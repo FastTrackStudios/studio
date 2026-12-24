@@ -19,6 +19,7 @@
 
 mod bars;
 mod chords_copied;
+mod clef;
 mod leave_out;
 mod lines;
 mod marks;
@@ -31,6 +32,7 @@ mod transpose;
 
 pub use bars::{bars_put, section_again};
 pub use chords_copied::{Chords, chords_in, chords_over};
+pub use clef::section_clef;
 pub use leave_out::leaving_out;
 pub use lines::{Header, header_of, retitled, setting_of};
 pub use marks::bar_marks;

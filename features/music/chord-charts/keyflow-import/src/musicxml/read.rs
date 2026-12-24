@@ -54,6 +54,8 @@ pub(super) struct Bar {
     pub signs: Vec<&'static str>,
     pub harmonies: Vec<(Ticks, Symbol)>,
     pub voices: Vec<Vec<Note>>,
+    /// Another player's line, printed small: a voice each.
+    pub cues: Vec<Vec<Note>>,
     pub sung: Vec<Sung>,
 }
 
@@ -96,6 +98,8 @@ pub(super) struct Note {
     pub tied: bool,
     pub slur_starts: bool,
     pub slur_stops: bool,
+    pub beam_starts: bool,
+    pub beam_stops: bool,
     pub marks: Vec<&'static str>,
 }
 
@@ -114,6 +118,8 @@ impl Note {
             tied: false,
             slur_starts: false,
             slur_stops: false,
+            beam_starts: false,
+            beam_stops: false,
             marks: Vec::new(),
         }
     }
@@ -172,6 +178,9 @@ pub(super) fn part(part: Node) -> Part {
     reader.close_wedges();
     reader.out
 }
+
+/// What the name of a voice's cue notes begins with: they're a line of their own.
+const CUE: &str = "cue ";
 
 struct Reader {
     out: Part,
@@ -244,9 +253,14 @@ impl Reader {
         bar.clef = self.clef;
         bar.simile = self.simile;
         bar.length = if reached > 0 { reached } else { bar_length(self.meter) };
-        for (_, mut notes) in voices {
+        for (name, mut notes) in voices {
             notes.sort_by_key(|note| note.start);
-            bar.voices.push(end_to_end(notes, bar.length));
+            let notes = end_to_end(notes, bar.length);
+            if name.starts_with(CUE) {
+                bar.cues.push(notes);
+            } else {
+                bar.voices.push(notes);
+            }
         }
         self.out.bars.push(bar);
     }
@@ -373,10 +387,9 @@ impl Reader {
         if length == 0 || !shown {
             return;
         }
-        if has("cue") {
-            if bar.sung.len() == words_from {
-                self.lose("Cue notes");
-            }
+        // One that carries words is only where they're sung.
+        let cue = has("cue");
+        if cue && bar.sung.len() > words_from {
             return;
         }
         let slash = child(node, "notehead")
@@ -391,7 +404,7 @@ impl Reader {
                 .and_then(|node| pitch(node, self.sounding_key().1))
                 .map_or(Head::Slash, |pitch| Head::Pitches(vec![pitch]))
         };
-        let voice = text_in(node, "voice").unwrap_or("1").to_owned();
+        let voice = format!("{}{}", if cue { CUE } else { "" }, text_in(node, "voice").unwrap_or("1"));
         let place = voices.iter().position(|(name, _)| *name == voice).unwrap_or_else(|| {
             voices.push((voice, Vec::new()));
             voices.len() - 1
@@ -409,8 +422,16 @@ impl Reader {
             node.children()
                 .any(|node| node.has_tag_name("tie") && node.attribute("type") == Some(kind))
         };
+        // The eighths' beam is the one that says which notes stand together.
+        let beam = node
+            .children()
+            .find(|node| node.has_tag_name("beam") && node.attribute("number").is_none_or(|number| number == "1"))
+            .and_then(|beam| beam.text())
+            .map(str::trim);
         let mut note = Note {
             head,
+            beam_starts: beam == Some("begin"),
+            beam_stops: beam == Some("end"),
             stemless: text_in(node, "stem") == Some("none"),
             tied_from: tied("stop"),
             tied: tied("start"),

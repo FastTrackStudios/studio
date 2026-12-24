@@ -599,3 +599,59 @@ fn a_score_s_long_rest_is_one_rest_up_to_what_is_written_in_it() {
     );
     assert_eq!(bars_of(&done.text), [6], "{}", done.text);
 }
+
+#[test]
+fn another_player_s_cue_notes_come_in_small() {
+    let cue = |step: &str| {
+        format!(
+            "<note><cue/><pitch><step>{step}</step><octave>5</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type></note>"
+        )
+    };
+    let done = imported(
+        "cues.musicxml",
+        &score(&[
+            &format!("{C}{REST}"),
+            &format!(
+                "{REST}<backup><duration>16</duration></backup><forward><duration>8</duration></forward>{}{}",
+                cue("E"),
+                cue("F")
+            ),
+        ]),
+    );
+    assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    assert!(done.text.contains("m{ cue s2 E:54 F:54 }"), "{}", done.text);
+    assert!(!done.losses.iter().any(|lost| lost.contains("Cue")), "{:?}", done.losses);
+}
+
+#[test]
+fn a_beam_is_kept_where_the_chart_would_draw_another() {
+    let eighth = |step: &str, beam: &str| {
+        let beam = if beam.is_empty() {
+            String::new()
+        } else {
+            format!("<beam number=\"1\">{beam}</beam>")
+        };
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type>{beam}</note>"
+        )
+    };
+    let notes = |beams: [&str; 8]| {
+        ["C", "D", "E", "F", "G", "A", "B", "C"]
+            .iter()
+            .zip(beams)
+            .map(|(step, beam)| eighth(step, beam))
+            .collect::<String>()
+    };
+    // Fours, as most programs beam a bar of eighths: nothing to write.
+    let fours = notes(["begin", "continue", "continue", "end", "begin", "continue", "continue", "end"]);
+    // Three, three and two.
+    let threes = notes(["begin", "continue", "end", "begin", "continue", "end", "begin", "end"]);
+    let done = imported("beams.musicxml", &score(&[&format!("{C}{fours}"), &threes]));
+    assert_eq!(bars_of(&done.text), [2], "{}", done.text);
+    assert!(done.text.contains("m{ C:48 D:48 E:48 F:48 G:48 A:48 B:48 C:48 }"), "{}", done.text);
+    assert!(
+        done.text.contains("m{ C:48[ D:48 E:48] F:48[ G:48 A:48] B:48 C:48 }"),
+        "{}",
+        done.text
+    );
+}
