@@ -35,14 +35,25 @@ pub(super) fn phone_page(chart: &chord_chart::Chart, page: u32, (width, height):
     let fonts = crate::engraver::fonts::ChartFontBundle::shared().expect("fonts");
     let style: &'static crate::engraver::style::MStyle = Box::leak(Box::new(crate::engraver::style::MStyle::new()));
     let config = ChartLayoutConfig::phone_column(Some(height));
-    let layout = fonts.create_layout_engine(style).layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width }, &config);
+    let layout = fonts
+        .create_layout_engine(style)
+        .layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width }, &config);
     let (pw, ph) = ((width * scale).ceil() as u32, (height * scale).ceil() as u32);
     let mut buf = Vec::new();
     VelloCpuImageRenderer::new(pw, ph).render_to_vec(
         |scene| {
             let paper = kurbo::Rect::new(0.0, 0.0, f64::from(pw), f64::from(ph));
-            anyrender::PaintScene::fill(scene, peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::WHITE, None, &paper);
-            let base = crate::engraver::renderer::scene_renderer::SceneRenderBuilder::new().spatium(config.spatium).build();
+            anyrender::PaintScene::fill(
+                scene,
+                peniko::Fill::NonZero,
+                kurbo::Affine::IDENTITY,
+                peniko::Color::WHITE,
+                None,
+                &paper,
+            );
+            let base = crate::engraver::renderer::scene_renderer::SceneRenderBuilder::new()
+                .spatium(config.spatium)
+                .build();
             let place = kurbo::Affine::scale(scale) * kurbo::Affine::translate((0.0, -f64::from(page) * height));
             fonts.configure_renderer(base).render_with_transform(scene, &layout.scene, place);
         },
@@ -72,7 +83,9 @@ fn read_png(path: &Path) -> Picture {
 /// Holds a picture to `tests/golden/<name>.png`, allowing anti-aliasing
 /// noise: at most 0.2% of its pixels may differ.
 pub(super) fn assert_golden(name: &str, (w, h, rgba): &Picture) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(format!("{name}.png"));
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(format!("{name}.png"));
     if std::env::var_os("KEYFLOW_UPDATE_GOLDEN").is_some() {
         write_png(&path, *w, *h, rgba);
         return;

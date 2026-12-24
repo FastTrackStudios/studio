@@ -17,8 +17,8 @@ use crate::Chart;
 use crate::chart::RestRun;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment_list::SegmentList;
-use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::text_metrics::TextFontMetrics;
+use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
@@ -111,7 +111,10 @@ impl Line {
 
 /// Whether `node` is the accent, marcato or staccato over a chord's slash.
 fn is_attack_mark(node: &SceneNode) -> bool {
-    matches!(node.metadata.get("element_type").map(String::as_str), Some("accent" | "marcato" | "staccato"))
+    matches!(
+        node.metadata.get("element_type").map(String::as_str),
+        Some("accent" | "marcato" | "staccato")
+    )
 }
 
 impl ChartLayoutEngine {
@@ -146,7 +149,11 @@ impl ChartLayoutEngine {
             text_metrics,
             ctx,
         } = frame;
-        let BarRun { meter_run, previous_chord_symbol, id_counter } = run;
+        let BarRun {
+            meter_run,
+            previous_chord_symbol,
+            id_counter,
+        } = run;
         let spatium = self.config.spatium;
         let staff_height = spatium * 4.0;
         let bar_end = measure_x + this_measure_width;
@@ -241,7 +248,8 @@ impl ChartLayoutEngine {
             ctx,
         );
         line.chords.extend(bar_chords.chords.into_iter().map(|node| (node, "chord")));
-        line.chords.extend(bar_chords.spillback_chords.into_iter().map(|node| (node, "spillback_chord")));
+        line.chords
+            .extend(bar_chords.spillback_chords.into_iter().map(|node| (node, "spillback_chord")));
 
         // Render text cues below the staff. They are routed
         // through the notation skyline below so they avoid
@@ -321,7 +329,11 @@ impl ChartLayoutEngine {
 
         // Start-of-measure forward repeat (left edge).
         if matches!(measure.start_repeat, crate::chart::notations::RepeatMark::Forward) {
-            line.draw(root, self.draw_barline(measure_x, staff_y, staff_height, BarlineType::StartRepeat), "start_repeat");
+            line.draw(
+                root,
+                self.draw_barline(measure_x, staff_y, staff_height, BarlineType::StartRepeat),
+                "start_repeat",
+            );
         }
 
         // Closing barline: style and end-repeat aware, and thin-thick on the
@@ -353,7 +365,11 @@ impl ChartLayoutEngine {
             measure_idx,
             x: measure_x,
             width: this_measure_width,
-            onsets: segment_ticks.iter().zip(&segment_positions).map(|(&tick, x)| (tick, measure_x + x)).collect(),
+            onsets: segment_ticks
+                .iter()
+                .zip(&segment_positions)
+                .map(|(&tick, x)| (tick, measure_x + x))
+                .collect(),
             ticks: i32::from(measure_ts.0) * (1920 / i32::from(measure_ts.1.max(1))),
             ticks_per_beat: super::symbol_spacing::ticks_per_beat(measure_ts),
             notes: melody_data.is_some_and(|data| data.segments.iter().any(|seg| !seg.is_rest)),
@@ -442,7 +458,12 @@ impl ChartLayoutEngine {
         }
         // The lyric lane goes under everything else below the staff.
         if lyrics {
-            let system = lyric_lane::LyricSystem { section, bars: &line.bars, span, style: self.style() };
+            let system = lyric_lane::LyricSystem {
+                section,
+                bars: &line.bars,
+                span,
+                style: self.style(),
+            };
             for node in lyric_lane::place_system_lyrics(&mut line.skyline, &system, text_metrics, id_counter) {
                 line.draw(root, node, "lyrics");
             }

@@ -160,9 +160,16 @@ impl ChartLayoutEngine {
     fn gap_in_column(&self, line: &SystemOnPage<'_>) -> f64 {
         let bars = line.chart.sections[line.section_idx].measures();
         let marked = line.systems.get(line.sys_idx + 1).is_some_and(|next| {
-            next.iter().filter_map(|&bar| bars.get(bar)).any(|bar| draws_above_staff(std::slice::from_ref(bar)))
+            next.iter()
+                .filter_map(|&bar| bars.get(bar))
+                .any(|bar| draws_above_staff(std::slice::from_ref(bar)))
         });
-        bare_system_gap(&self.config) + if marked && !line.section_folded { self.config.spatium * 2.2 } else { 0.0 }
+        bare_system_gap(&self.config)
+            + if marked && !line.section_folded {
+                self.config.spatium * 2.2
+            } else {
+                0.0
+            }
     }
 
     /// The room a line of a phone's column keeps under its staff: what hangs
@@ -181,7 +188,11 @@ impl ChartLayoutEngine {
     /// How tall a line of a phone's column came out, from its `top`: at least
     /// the `reserved` height, and clear of the lowest ink on it.
     pub(super) fn column_line_height(&self, reserved: f64, top: f64, ink_bottom: f64) -> f64 {
-        if ink_bottom.is_finite() { reserved.max(ink_bottom - top + self.config.spatium * 1.5) } else { reserved }
+        if ink_bottom.is_finite() {
+            reserved.max(ink_bottom - top + self.config.spatium * 1.5)
+        } else {
+            reserved
+        }
     }
 
     /// A system's height as drawn: at least its reserved height, and as far
@@ -306,7 +317,11 @@ pub(super) fn bare_system_gap(config: &ChartLayoutConfig) -> f64 {
 
 /// Is a bar's first chord pushed, so drawn over the barline before it?
 pub(super) fn opens_pushed(measure: &Measure) -> bool {
-    measure.chords.iter().find(|chord| chord.original_token != "s").is_some_and(|chord| chord.push_pull.is_some())
+    measure
+        .chords
+        .iter()
+        .find(|chord| chord.original_token != "s")
+        .is_some_and(|chord| chord.push_pull.is_some())
 }
 
 /// Are these bars chords over beat slashes and nothing else: no stems, no
@@ -317,14 +332,22 @@ pub(super) fn only_slashes(measures: &[Measure]) -> bool {
             measure.melodies.is_empty()
                 && measure.chords.iter().all(|chord| {
                     chord.push_pull.is_none()
-                        && matches!(chord.rhythm, crate::chord::ChordRhythm::Default | crate::chord::ChordRhythm::Slashes { tied: false, .. })
+                        && matches!(
+                            chord.rhythm,
+                            crate::chord::ChordRhythm::Default | crate::chord::ChordRhythm::Slashes { tied: false, .. }
+                        )
                 })
         })
 }
 
 /// Does a chord of this bar carry a fermata (drawn over its symbol)?
 pub(super) fn holds_a_fermata(measure: &Measure) -> bool {
-    measure.chords.iter().any(|chord| chord.commands.iter().any(|command| matches!(command, crate::chart::commands::Command::Fermata)))
+    measure.chords.iter().any(|chord| {
+        chord
+            .commands
+            .iter()
+            .any(|command| matches!(command, crate::chart::commands::Command::Fermata))
+    })
 }
 
 /// The gap above and below a folded row.

@@ -162,6 +162,8 @@ fn a_phone_s_page_is_full_of_music() {
 fn a_phone_on_its_side_loses_no_page_to_the_header() {
     phone("phone-sideways", 0, (970.0, 260.0));
     phone("phone-sideways-next", 1, (970.0, 260.0));
+}
+
 /// A beam written by hand (`[` to `]`) replaces the meter's own; `[]` is a
 /// note by itself, with its flag.
 #[test]

@@ -265,7 +265,12 @@ impl ChartLayoutConfig {
     #[must_use]
     pub fn phone_column(page_height: Option<f64>) -> Self {
         Self {
-            margins: PageMargins { top: 6.0, right: 8.0, bottom: 24.0, left: 8.0 },
+            margins: PageMargins {
+                top: 6.0,
+                right: 8.0,
+                bottom: 24.0,
+                left: 8.0,
+            },
             tight_system_spacing: true,
             section_labels_over_staff: true,
             column_page_height: page_height,

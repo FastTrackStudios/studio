@@ -2619,10 +2619,18 @@ fn a_tight_column_keeps_its_room_only_where_text_uses_it() {
             italic: false,
         });
     }
-    let height = |chart, config| engine.layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width: 420.0 }, config).total_height;
+    let height = |chart, config| {
+        engine
+            .layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width: 420.0 }, config)
+            .total_height
+    };
     assert!(height(&plain, &tight) < height(&plain, &roomy), "plain lines close up");
     assert!(height(&plain, &tight) < height(&annotated, &tight), "text keeps its room");
-    assert_eq!(height(&plain, &roomy), height(&annotated, &roomy), "by default every line gets the same gap");
+    assert_eq!(
+        height(&plain, &roomy),
+        height(&annotated, &roomy),
+        "by default every line gets the same gap"
+    );
 }
 
 /// Where a section's capsule and a line's staff are drawn in a phone's
@@ -2642,8 +2650,14 @@ fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
     for (node, at) in layout.scene.iter_with_transforms() {
         for command in &node.commands {
             match command {
-                PaintCommand::Rect { rect, corner_radius: Some(_), .. } => capsules.push(at.transform_rect_bbox(*rect)),
-                PaintCommand::Line { start, end, .. } if (start.y - end.y).abs() < 0.01 && end.x - start.x > 300.0 => lines.push((at * *start).y),
+                PaintCommand::Rect {
+                    rect,
+                    corner_radius: Some(_),
+                    ..
+                } => capsules.push(at.transform_rect_bbox(*rect)),
+                PaintCommand::Line { start, end, .. } if (start.y - end.y).abs() < 0.01 && end.x - start.x > 300.0 => {
+                    lines.push((at * *start).y)
+                }
                 _ => {}
             }
         }
@@ -2652,8 +2666,14 @@ fn a_section_named_over_its_staff_leaves_the_width_to_the_music() {
     assert_eq!(capsules.len(), 3, "one capsule a section");
     for capsule in &capsules {
         assert!(capsule.x0 >= 8.0 && capsule.x1 < 100.0, "{capsule:?}");
-        assert!(!lines.iter().any(|y| (capsule.y0..=capsule.y1).contains(y)), "{capsule:?} is clear of every staff: {lines:?}");
-        assert!(lines.iter().any(|y| *y > capsule.y1 && *y - capsule.y1 < 40.0), "{capsule:?} sits over its own staff: {lines:?}");
+        assert!(
+            !lines.iter().any(|y| (capsule.y0..=capsule.y1).contains(y)),
+            "{capsule:?} is clear of every staff: {lines:?}"
+        );
+        assert!(
+            lines.iter().any(|y| *y > capsule.y1 && *y - capsule.y1 < 40.0),
+            "{capsule:?} sits over its own staff: {lines:?}"
+        );
     }
 }
 
@@ -2672,7 +2692,11 @@ fn a_phone_s_sections_stand_evenly() {
     for (node, at) in layout.scene.iter_with_transforms() {
         for command in &node.commands {
             match command {
-                PaintCommand::Rect { rect, corner_radius: Some(_), .. } => capsules.push(at.transform_rect_bbox(*rect)),
+                PaintCommand::Rect {
+                    rect,
+                    corner_radius: Some(_),
+                    ..
+                } => capsules.push(at.transform_rect_bbox(*rect)),
                 PaintCommand::Text { text, position, .. } if text.contains("words") => words = Some((at * *position).y),
                 _ => {}
             }
@@ -2682,10 +2706,19 @@ fn a_phone_s_sections_stand_evenly() {
     assert_eq!(capsules.len(), 5, "{capsules:?}");
     // From the staff over a section's name to the name.
     let over = |n: usize| {
-        let above = layout.beat_positions.iter().map(|beat| beat.staff_y + beat.staff_height).filter(|bottom| *bottom < capsules[n].y0);
+        let above = layout
+            .beat_positions
+            .iter()
+            .map(|beat| beat.staff_y + beat.staff_height)
+            .filter(|bottom| *bottom < capsules[n].y0);
         capsules[n].y0 - above.fold(f64::NEG_INFINITY, f64::max)
     };
-    assert!((over(1) - over(2)).abs() < 0.01, "a direction makes no band: {} and {} spaces", over(1) / sp, over(2) / sp);
+    assert!(
+        (over(1) - over(2)).abs() < 0.01,
+        "a direction makes no band: {} and {} spaces",
+        over(1) / sp,
+        over(2) / sp
+    );
     let words = words.expect("the words are drawn");
     let clear = (capsules[4].y0 - words) / sp;
     assert!((1.0..4.0).contains(&clear), "the next name is {clear} spaces under the words");
@@ -2712,9 +2745,18 @@ fn a_column_s_words_leave_no_empty_band_under_them() {
                 _ => None,
             })
             .expect("the words are drawn");
-        let next = layout.beat_positions.iter().map(|beat| beat.staff_y).filter(|top| *top > words).fold(f64::INFINITY, f64::min);
+        let next = layout
+            .beat_positions
+            .iter()
+            .map(|beat| beat.staff_y)
+            .filter(|top| *top > words)
+            .fold(f64::INFINITY, f64::min);
         let sp = config.spatium;
-        assert!((5.0 * sp..most * sp).contains(&(next - words)), "{line}: the next staff is {} spaces under the words", (next - words) / sp);
+        assert!(
+            (5.0 * sp..most * sp).contains(&(next - words)),
+            "{line}: the next staff is {} spaces under the words",
+            (next - words) / sp
+        );
     }
 }
 
@@ -2732,7 +2774,10 @@ fn a_second_verse_is_a_row_under_the_first() {
     for (config, width) in [(page, 900.0), (phone, 460.0)] {
         let layout = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width }, &config);
         let row = |word: &str| {
-            let mut commands = layout.scene.iter_with_transforms().flat_map(|(node, at)| node.commands.iter().map(move |command| (command, at)));
+            let mut commands = layout
+                .scene
+                .iter_with_transforms()
+                .flat_map(|(node, at)| node.commands.iter().map(move |command| (command, at)));
             commands
                 .find_map(|(command, at)| match command {
                     PaintCommand::Text { text, position, .. } if text == word => Some((at * *position).y),
@@ -2744,8 +2789,16 @@ fn a_second_verse_is_a_row_under_the_first() {
         for (first, second) in [("Alpha", "Bravo"), ("Delta", "Echo")] {
             assert!(row(second) - row(first) > 1.5 * sp, "{second} is a row under {first}, {width} wide");
         }
-        let next = layout.beat_positions.iter().map(|beat| beat.staff_y).filter(|top| *top > row("Bravo")).fold(f64::INFINITY, f64::min);
-        assert!(next < row("Delta") && next - row("Bravo") > 3.0 * sp, "the next staff is clear of the second verse, {width} wide");
+        let next = layout
+            .beat_positions
+            .iter()
+            .map(|beat| beat.staff_y)
+            .filter(|top| *top > row("Bravo"))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            next < row("Delta") && next - row("Bravo") > 3.0 * sp,
+            "the next staff is clear of the second verse, {width} wide"
+        );
     }
 }
 
@@ -2772,8 +2825,14 @@ fn a_column_in_pages_breaks_between_its_lines() {
         assert_eq!(paged.len(), whole.len(), "every line, in pages of {page}");
         for (top, height) in &paged {
             let on = (top / page).floor();
-            assert!(top + height <= (on + 1.0) * page, "a staff at {top} crosses the end of page {on} of {page}");
-            assert!(on == 0.0 || top - on * page >= 20.0, "a staff at {top} leaves its chords no room at the top of page {on}");
+            assert!(
+                top + height <= (on + 1.0) * page,
+                "a staff at {top} crosses the end of page {on} of {page}"
+            );
+            assert!(
+                on == 0.0 || top - on * page >= 20.0,
+                "a staff at {top} leaves its chords no room at the top of page {on}"
+            );
         }
         assert!(paged.last().unwrap().0 > page, "more than one page of {page}");
     }
@@ -2805,7 +2864,11 @@ fn a_page_s_last_line_may_end_in_its_own_air_when_nothing_hangs_there() {
     assert_eq!(on_first(&bare), 2, "the second line is on the first page");
 
     let mut stemmed = bare.clone();
-    stemmed.sections[0].measures_mut()[5].chords[0].rhythm = ChordRhythm::Slashes { count: 4, dotted: false, tied: true };
+    stemmed.sections[0].measures_mut()[5].chords[0].rhythm = ChordRhythm::Slashes {
+        count: 4,
+        dotted: false,
+        tied: true,
+    };
     assert_eq!(on_first(&stemmed), 1, "a tied chord hangs a stem there");
 }
 
@@ -2897,15 +2960,24 @@ fn a_chart_opens_in_its_first_meter_and_only_its_change_is_red() {
 #[test]
 fn a_tempo_change_is_drawn_over_its_bar() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
-    let chart = keyflow_lang::text::chart::parse_chart("Tempo - Test\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 4\nG | ->132 C | D\nG\n").expect("it reads");
+    let chart = keyflow_lang::text::chart::parse_chart("Tempo - Test\n#G 100bpm 4/4\n\nVS 2\nG\nC\n\nCH 4\nG | ->132 C | D\nG\n")
+        .expect("it reads");
     for mode in [LayoutMode::default(), LayoutMode::ContinuousScroll { width: 2000.0 }] {
         let scene = engine.layout_chart(&chart, &mode).scene;
-        let marks: Vec<&SceneNode> = scene.iter_with_transforms().map(|(node, _)| node).filter(|node| node.get_element_type() == Some("tempo_change")).collect();
+        let marks: Vec<&SceneNode> = scene
+            .iter_with_transforms()
+            .map(|(node, _)| node)
+            .filter(|node| node.get_element_type() == Some("tempo_change"))
+            .collect();
         assert_eq!(marks.len(), 1, "{mode:?}: one change, one mark");
-        let says: Vec<String> = marks[0].commands.iter().filter_map(|cmd| match cmd {
-            PaintCommand::Text { text, .. } => Some(text.clone()),
-            _ => None,
-        }).collect();
+        let says: Vec<String> = marks[0]
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                PaintCommand::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
         assert_eq!(says, ["= 132"], "{mode:?}");
         if !matches!(mode, LayoutMode::ContinuousScroll { .. }) {
             assert_eq!(marks[0].get_measure(), Some(1), "the chorus's second bar");
@@ -2920,7 +2992,11 @@ fn a_tempo_change_is_drawn_over_its_bar() {
 fn a_snippets_beats_are_where_its_staff_is_drawn() {
     let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
     let chart = keyflow_lang::text::chart::parse_chart("Turn - Snippet\n#D 4/4\n\nVS 2\nBm7 // A //\nG // 'D //\n").expect("it reads");
-    let result = engine.layout_chart_with_config(&chart, &LayoutMode::snippet(600.0), &crate::engraver::layout::chart::ChartLayoutConfig::snippet());
+    let result = engine.layout_chart_with_config(
+        &chart,
+        &LayoutMode::snippet(600.0),
+        &crate::engraver::layout::chart::ChartLayoutConfig::snippet(),
+    );
     let staff_tops: Vec<f64> = result
         .scene
         .iter_with_transforms()
@@ -2964,7 +3040,9 @@ fn a_cue_at_a_lines_start_stands_clear_of_the_bar_number() {
             .iter_with_transforms()
             .flat_map(|(node, transform)| {
                 node.commands.iter().filter_map(move |command| match command {
-                    PaintCommand::Text { text, font_size, position, .. } => {
+                    PaintCommand::Text {
+                        text, font_size, position, ..
+                    } => {
                         let at = transform * *position;
                         let wide = text.chars().count() as f64 * font_size * 0.56;
                         Some((text.clone(), kurbo::Rect::new(at.x, at.y - font_size * 0.75, at.x + wide, at.y)))
@@ -2973,9 +3051,18 @@ fn a_cue_at_a_lines_start_stands_clear_of_the_bar_number() {
                 })
             })
             .collect();
-        let of = |wanted: &str| boxes.iter().find(|(text, _)| text == wanted).unwrap_or_else(|| panic!("{wanted} is drawn")).1;
+        let of = |wanted: &str| {
+            boxes
+                .iter()
+                .find(|(text, _)| text == wanted)
+                .unwrap_or_else(|| panic!("{wanted} is drawn"))
+                .1
+        };
         let (cue, number) = (of("Lift"), of("17"));
-        assert!(cue.intersect(number).area() <= 0.0, "the cue {cue:?} is over the bar number {number:?}");
+        assert!(
+            cue.intersect(number).area() <= 0.0,
+            "the cue {cue:?} is over the bar number {number:?}"
+        );
     }
 }
 
@@ -2990,12 +3077,21 @@ fn a_long_rest_is_drawn_as_one_bar_that_holds_all_its_bars() {
     let page = LayoutMode::default();
     for mode in [page.clone(), LayoutMode::ContinuousScroll { width: 2000.0 }] {
         let result = engine.layout_chart(&chart, &mode);
-        let rests: Vec<&SceneNode> = result.scene.iter_with_transforms().map(|(node, _)| node).filter(|node| node.metadata.contains_key("multi_rest")).collect();
+        let rests: Vec<&SceneNode> = result
+            .scene
+            .iter_with_transforms()
+            .map(|(node, _)| node)
+            .filter(|node| node.metadata.contains_key("multi_rest"))
+            .collect();
         assert_eq!(rests.len(), 1, "{mode:?}: one rest");
-        let count: Vec<&str> = rests[0].commands.iter().filter_map(|cmd| match cmd {
-            PaintCommand::Text { text, .. } => Some(text.as_str()),
-            _ => None,
-        }).collect();
+        let count: Vec<&str> = rests[0]
+            .commands
+            .iter()
+            .filter_map(|cmd| match cmd {
+                PaintCommand::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
         assert_eq!(count, ["\u{e081}\u{e082}"], "{mode:?}: 12, in the meter's figures");
         // Every bar has its beats, one after another across the rest.
         let mut starts: Vec<(usize, f64, f64)> = Vec::new();
@@ -3005,7 +3101,12 @@ fn a_long_rest_is_drawn_as_one_bar_that_holds_all_its_bars() {
             }
         }
         assert_eq!(starts.len(), 15, "{mode:?}: {starts:?}");
-        assert!(starts[3..].windows(2).all(|two| two[1].1 > two[0].1 && (two[1].2 - two[0].2).abs() < 0.1), "{mode:?}: on one line, in order: {starts:?}");
+        assert!(
+            starts[3..]
+                .windows(2)
+                .all(|two| two[1].1 > two[0].1 && (two[1].2 - two[0].2).abs() < 0.1),
+            "{mode:?}: on one line, in order: {starts:?}"
+        );
         let (bar, rest) = (starts[2].1 - starts[1].1, starts[14].1 - starts[3].1);
         assert!(rest < bar * 1.6, "{mode:?}: twelve bars of rest take {rest}, one bar {bar}");
     }
