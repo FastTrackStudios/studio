@@ -364,6 +364,8 @@ fn notes_carried_sideways_by_touch_go_to_another_place() {
         let by = |x, y| Point { x, y };
         held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
         assert!(held.goes_to(&geometry).is_some());
+        let drawn = held.shadow(&context, &geometry, by(0.0, 0.0), 1.0).expect("drawn");
+        assert_eq!((drawn.at.bar, drawn.top), (1, 100.0), "drawn where it goes");
         held.lifted(&mut context, None)
     };
     let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {

@@ -186,10 +186,38 @@ const ROW: f64 = 24.0;
 const LINE: f64 = 9.0;
 const EDGE: f64 = 5.0;
 
-/// How tall the menu of `groups` is, px.
-fn height(groups: &[Vec<Row>]) -> f64 {
+/// By finger: a row's height, and what stays clear under the menu (the
+/// chart's own keys, which opened it, and a docked window's status line).
+const TOUCH_ROW: f64 = 44.0;
+const FOOT: f64 = 172.0;
+
+/// `groups` without what the keys under the menu do.
+fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
+    let on_a_key = |row: &Row| {
+        matches!(
+            row.runs,
+            Runs::Window(Action::CutNotes | Action::CopyBars | Action::PasteBars | Action::Tie | Action::Slur | Action::Articulate(_))
+                | Runs::Page { view: V::ChartDelete, .. }
+        )
+    };
+    groups
+        .into_iter()
+        .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
+        .filter(|group| !group.is_empty())
+        .collect()
+}
+
+/// Where the menu `tall` high goes by finger, and how high it is there: over
+/// the keys at the foot, at the right, what doesn't fit scrolled to.
+fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
+    let shown = tall.min(room.1 - FOOT - 16.0).max(TOUCH_ROW);
+    (((room.0 - WIDTH - 8.0).max(0.0), (room.1 - FOOT - 8.0 - shown).max(0.0)), shown)
+}
+
+/// How tall the menu of `groups` is with rows `row` high, px.
+fn height(groups: &[Vec<Row>], row: f64) -> f64 {
     let rows: usize = groups.iter().map(Vec::len).sum();
-    rows as f64 * ROW + groups.len().saturating_sub(1) as f64 * LINE + 2.0 * EDGE
+    rows as f64 * row + groups.len().saturating_sub(1) as f64 * LINE + 2.0 * EDGE
 }
 
 /// Where a menu `size` asked for at `at` goes to be whole in a window of
@@ -247,7 +275,17 @@ pub fn ChartMenu() -> Element {
         notes: notation_view::picks::copied(),
     };
     let groups = rows(&keyflow.page.read(), copied);
-    let (left, top) = placed(at, (WIDTH, height(&groups)), (keyflow.viewport)());
+    let room = (keyflow.viewport)();
+    let by_finger = room.filter(|_| keyflow.touch_pane().is_some());
+    let groups = if by_finger.is_some() { beyond_the_keys(groups) } else { groups };
+    let ((left, top), tallest) = match by_finger {
+        Some(room) => {
+            let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
+            (at, format!("{shown}px"))
+        }
+        None => (placed(at, (WIDTH, height(&groups, ROW)), room), "100%".to_owned()),
+    };
+    let font = if by_finger.is_some() { 16 } else { 12 };
     rsx! {
         div {
             "data-chart-menu-outside": "",
@@ -261,8 +299,8 @@ pub fn ChartMenu() -> Element {
         div {
             "data-chart-menu": "",
             style: "position:absolute; left:{left}px; top:{top}px; z-index:49; width:{WIDTH}px; \
-                    max-height:100%; overflow-y:auto; box-sizing:border-box; \
-                    padding:{EDGE - 1.0}px; border:1px solid {RIM}; border-radius:8px; background:{PILL}; color:{INK}; font-size:12px; \
+                    max-height:{tallest}; overflow-y:auto; box-sizing:border-box; \
+                    padding:{EDGE - 1.0}px; border:1px solid {RIM}; border-radius:8px; background:{PILL}; color:{INK}; font-size:{font}px; \
                     box-shadow:0 10px 28px rgba(0,0,0,0.45); cursor:default;",
             oncontextmenu: move |event: MouseEvent| event.prevent_default(),
             for (n, group) in groups.into_iter().enumerate() {
@@ -271,7 +309,7 @@ pub fn ChartMenu() -> Element {
                         div { style: "height:1px; margin:4px 6px; background:{RIM};" }
                     }
                     for row in group {
-                        MenuRow { key: "{row.id()}", row }
+                        MenuRow { key: "{row.id()}", row, by_finger: by_finger.is_some() }
                     }
                 }
             }
@@ -279,20 +317,54 @@ pub fn ChartMenu() -> Element {
     }
 }
 
-/// A row: its label at the left, its key at the right.
+/// A row: its label at the left, its key at the right (a finger has none).
 #[component]
-fn MenuRow(row: Row) -> Element {
+fn MenuRow(row: Row, by_finger: bool) -> Element {
     let keyflow: Keyflow = use_context();
+    let tall = if by_finger { TOUCH_ROW } else { ROW };
     rsx! {
         div {
             "data-menu-row": "{row.id()}",
             role: "button",
             aria_label: "{row.label}",
-            style: "box-sizing:border-box; height:{ROW}px; padding:0 8px; border-radius:5px; display:flex; align-items:center; \
+            style: "box-sizing:border-box; height:{tall}px; padding:0 8px; border-radius:5px; display:flex; align-items:center; \
                     justify-content:space-between; gap:12px; white-space:nowrap;",
             onclick: move |_| choose(keyflow, row.runs),
             span { "{row.label}" }
-            span { style: "color:{DIM}; font-size:11px;", "{row.key()}" }
+            if !by_finger {
+                span { style: "color:{DIM}; font-size:11px;", "{row.key()}" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_by_touch_leaves_out_what_the_keys_do() {
+        let page = PageState {
+            selected: Selected::Bar(2),
+            ..PageState::default()
+        };
+        let every = rows(&page, Copied { bars: true, notes: true });
+        let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
+        assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
+        assert!(
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after"),
+            "{left:?}"
+        );
+    }
+
+    #[test]
+    fn the_menu_by_touch_stands_over_the_keys_and_inside_the_window() {
+        for room in [(402.0, 874.0), (820.0, 1180.0), (844.0, 390.0)] {
+            for tall in [44.0, 300.0, 1200.0] {
+                let ((x, y), shown) = over_the_keys(tall, room);
+                assert!(x >= 0.0 && x + WIDTH <= room.0, "{room:?}");
+                assert!(y >= 0.0 && y + shown <= room.1 - FOOT, "{room:?} {tall}: {y} {shown}");
+            }
         }
     }
 }
