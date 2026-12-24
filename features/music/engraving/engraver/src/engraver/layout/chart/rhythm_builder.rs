@@ -117,6 +117,8 @@ pub struct RhythmBuildResult {
     /// Parallel to `note_pitches`; the engraver loops over both to emit one
     /// notehead per pitch sharing a single stem.
     pub note_pitch_stacks: Vec<Vec<(i32, Accidental)>>,
+    /// The beams written by hand: the first and last entry of each.
+    pub beams: Vec<(usize, usize)>,
 }
 
 /// How much of the beat before an internal push the anticipation is carved
@@ -605,6 +607,7 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
     }
 
     result.tuplet_specs = melody_tuplets(&data.segments, &mut result.entries);
+    result.beams = crate::chart::melody::beams(data.segments.iter().map(|segment| segment.beam));
     result.total_ticks = result.entries.iter().map(|e| e.duration().ticks()).sum();
 
     // Store the count of melody notes so fill_to_measure can add Slash overrides
@@ -619,11 +622,23 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
 /// up to its time to the tick.
 fn melody_tuplets(segments: &[super::MelodyNoteSegment], entries: &mut [RhythmEntry]) -> Vec<TupletSpec> {
     use chord_chart::core::TupletRatio as Written;
-    let plain = |duration: Duration| Duration { tuplet: None, over: 0, ..duration }.ticks();
+    let plain = |duration: Duration| {
+        Duration {
+            tuplet: None,
+            over: 0,
+            ..duration
+        }
+        .ticks()
+    };
     let line: Vec<_> = segments
         .iter()
         .zip(&*entries)
-        .map(|(segment, entry)| (segment.tuplet.map(|r| Written::new(r.numerator, r.denominator)), plain(entry.duration()).unsigned_abs()))
+        .map(|(segment, entry)| {
+            (
+                segment.tuplet.map(|r| Written::new(r.numerator, r.denominator)),
+                plain(entry.duration()).unsigned_abs(),
+            )
+        })
         .collect();
     let groups = crate::chart::melody::tuplets(&line);
     for &(from, to, ratio) in &groups {
@@ -636,7 +651,10 @@ fn melody_tuplets(segments: &[super::MelodyNoteSegment], entries: &mut [RhythmEn
             duration.over = u8::try_from(ticks - duration.ticks()).unwrap_or(0);
         }
     }
-    groups.into_iter().map(|(from, to, ratio)| TupletSpec::new(from, to, TupletRatio::new(ratio.numerator, ratio.denominator))).collect()
+    groups
+        .into_iter()
+        .map(|(from, to, ratio)| TupletSpec::new(from, to, TupletRatio::new(ratio.numerator, ratio.denominator)))
+        .collect()
 }
 
 /// Info about a push that affects a particular beat.
@@ -717,7 +735,10 @@ fn extract_from_slash(
 
         // The silence a section's pushed first chord is read with (it isn't
         // written, and lasts nothing): that chord is still the bar's first.
-        let is_unwritten = chord.original_token == "s" && chords.get(chord_idx + 1).is_some_and(|next| matches!(next.push_pull, Some((true, _))));
+        let is_unwritten = chord.original_token == "s"
+            && chords
+                .get(chord_idx + 1)
+                .is_some_and(|next| matches!(next.push_pull, Some((true, _))));
         if is_unwritten {
             continue;
         }
@@ -1259,11 +1280,11 @@ pub fn simple_beat(time_signature: (u8, u8)) -> Duration {
 #[must_use]
 pub fn calculate_measure_ticks(time_signature: (u8, u8)) -> i32 {
     let beat_ticks = match time_signature.1 {
-        2 => 960, // Half note beat
-        4 => 480, // Quarter note beat
-        8 => 240, // Eighth note beat
+        2 => 960,  // Half note beat
+        4 => 480,  // Quarter note beat
+        8 => 240,  // Eighth note beat
         16 => 120, // Sixteenth note beat
-        _ => 480, // Default to quarter
+        _ => 480,  // Default to quarter
     };
     beat_ticks * i32::from(time_signature.0)
 }

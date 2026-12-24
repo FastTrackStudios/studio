@@ -152,6 +152,8 @@ contracts! {
     Recording: "read.get_project";
     Group: "read.get_project";
     MixSnapshot: "read.get_project";
+    Reference: "read.get_project";
+    GainStaging: "read.get_project";
     Timebase: "read.get_project";
     Editing: "read.get_project";
     Fixture: "read.get_project";
@@ -288,6 +290,16 @@ reasons! {
         NotFound: NoSuchSnapshot NoSuchTrack;
         Conflict: SnapshotExists NameTaken;
         Refused: EmptyName OutOfRange;
+    }
+    reference_compare::Refused {
+        NotFound: NoReference NoSuchTrack;
+        Refused: NotALevel Silent;
+        Failed: NotMeasured;
+    }
+    gain_staging::Refused {
+        NotFound: NoSuchTrack;
+        Refused: NoTracks EmptySpan NoSuchLevel Silent;
+        Failed: NotMeasured;
     }
     timebase::TimebaseError {
         NotFound: NoSuchTrack;

@@ -28,6 +28,8 @@ pub struct Told {
     pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
     pub bypassed: BTreeMap<(String, String), bool>,
     pub muted: bool,
+    /// The patches each panic built again.
+    pub panics: Vec<Vec<String>>,
     /// Not heard, beside the others open on its device.
     pub silent: bool,
     /// What the instrument "played", for the tuner.
@@ -137,7 +139,11 @@ impl LiveRig for FakeRig {
 
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         let mut told = lock(&self.told);
-        let at = told.patches.iter().position(|(each, _)| each == id).ok_or_else(|| RigError::NoPatch { id: id.to_owned() })?;
+        let at = told
+            .patches
+            .iter()
+            .position(|(each, _)| each == id)
+            .ok_or_else(|| RigError::NoPatch { id: id.to_owned() })?;
         told.patches[at].1 = chain.clone();
         told.bypassed.retain(|(patch, _), _| patch != id);
         for block in chain.lanes.iter().flat_map(|lane| &lane.blocks) {
@@ -146,9 +152,20 @@ impl LiveRig for FakeRig {
         Ok(())
     }
 
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        lock(&self.told).panics.push(patches.iter().map(|(id, _)| id.clone()).collect());
+        patches
+            .iter()
+            .map(|(id, chain)| self.replace_patch(id, chain))
+            .fold(Ok(()), Result::and)
+    }
+
     /// Every block has a made-up `level` (−24 to 24 dB) and an `on` switch.
     fn parameters_of(&self, _block: &signal::Block) -> Option<Vec<Parameter>> {
-        Some(vec![Parameter::new("level", "Level", Unit::Decibels, -24.0, 24.0, 0.0), Parameter::toggle("on", "On", true)])
+        Some(vec![
+            Parameter::new("level", "Level", Unit::Decibels, -24.0, 24.0, 0.0),
+            Parameter::toggle("on", "On", true),
+        ])
     }
 
     fn health(&self) -> DeviceHealth {
@@ -210,17 +227,30 @@ impl RigFiles for FakeFiles {
 
     fn captures_beside(&self, capture: &str) -> Vec<String> {
         let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_owned());
-        self.captures.iter().filter(|(_, path)| folder(path) == folder(capture)).map(|(_, path)| path.clone()).collect()
+        self.captures
+            .iter()
+            .filter(|(_, path)| folder(path) == folder(capture))
+            .map(|(_, path)| path.clone())
+            .collect()
     }
 
     fn presets(&self, kind: &str) -> Vec<String> {
-        let mut names: Vec<String> = lock(&self.presets).keys().filter(|(k, _)| k == kind).map(|(_, name)| name.clone()).collect();
+        let mut names: Vec<String> = lock(&self.presets)
+            .keys()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, name)| name.clone())
+            .collect();
         names.sort_by_key(|name| name.to_lowercase());
         names
     }
 
     fn load_preset(&self, kind: &str, name: &str) -> Result<BlockPreset, PresetError> {
-        lock(&self.presets).get(&(kind.to_owned(), name.to_owned())).cloned().ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+        lock(&self.presets)
+            .get(&(kind.to_owned(), name.to_owned()))
+            .cloned()
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no preset {name}"),
+            })
     }
 
     fn save_preset(&self, kind: &str, name: &str, preset: &BlockPreset) -> Result<(), PresetError> {
@@ -235,13 +265,22 @@ impl RigFiles for FakeFiles {
         if presets.contains_key(&(kind.to_owned(), to.to_owned())) {
             return Err(PresetError::Taken { name: to.to_owned() });
         }
-        let preset = presets.remove(&(kind.to_owned(), from.to_owned())).ok_or_else(|| PresetError::Files { why: format!("no preset {from}") })?;
+        let preset = presets
+            .remove(&(kind.to_owned(), from.to_owned()))
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no preset {from}"),
+            })?;
         presets.insert((kind.to_owned(), to.to_owned()), preset);
         Ok(())
     }
 
     fn delete_preset(&self, kind: &str, name: &str) -> Result<(), PresetError> {
-        lock(&self.presets).remove(&(kind.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no preset {name}") })
+        lock(&self.presets)
+            .remove(&(kind.to_owned(), name.to_owned()))
+            .map(|_| ())
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no preset {name}"),
+            })
     }
 
     fn modules(&self) -> Vec<String> {
@@ -251,21 +290,44 @@ impl RigFiles for FakeFiles {
     }
 
     fn module_presets(&self, module: &str) -> Vec<String> {
-        lock(&self.modules).keys().filter(|(m, _)| m == module).map(|(_, name)| name.clone()).collect()
+        lock(&self.modules)
+            .keys()
+            .filter(|(m, _)| m == module)
+            .map(|(_, name)| name.clone())
+            .collect()
     }
 
     fn load_module_preset(&self, module: &str, name: &str) -> Result<ModulePreset, PresetError> {
-        lock(&self.modules).get(&(module.to_owned(), name.to_owned())).cloned().ok_or_else(|| PresetError::Files { why: format!("no module preset {name}") })
+        lock(&self.modules)
+            .get(&(module.to_owned(), name.to_owned()))
+            .cloned()
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no module preset {name}"),
+            })
     }
 
     fn load_profile(&self, name: &str) -> Result<Profile, PresetError> {
-        lock(&self.saved).iter().rev().find(|p| p.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| PresetError::Files { why: format!("no profile {name}") })
+        lock(&self.saved)
+            .iter()
+            .rev()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no profile {name}"),
+            })
     }
 
     fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
         check_name(&profile.name)?;
-        if self.profiles.iter().chain(lock(&self.saved).iter().map(|p| &p.name)).any(|name| name.eq_ignore_ascii_case(&profile.name)) {
-            return Err(PresetError::Taken { name: profile.name.clone() });
+        if self
+            .profiles
+            .iter()
+            .chain(lock(&self.saved).iter().map(|p| &p.name))
+            .any(|name| name.eq_ignore_ascii_case(&profile.name))
+        {
+            return Err(PresetError::Taken {
+                name: profile.name.clone(),
+            });
         }
         lock(&self.saved).push(profile.clone());
         Ok(())
@@ -283,13 +345,22 @@ impl RigFiles for FakeFiles {
         if modules.contains_key(&(module.to_owned(), to.to_owned())) {
             return Err(PresetError::Taken { name: to.to_owned() });
         }
-        let preset = modules.remove(&(module.to_owned(), from.to_owned())).ok_or_else(|| PresetError::Files { why: format!("no module preset {from}") })?;
+        let preset = modules
+            .remove(&(module.to_owned(), from.to_owned()))
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no module preset {from}"),
+            })?;
         modules.insert((module.to_owned(), to.to_owned()), preset);
         Ok(())
     }
 
     fn delete_module_preset(&self, module: &str, name: &str) -> Result<(), PresetError> {
-        lock(&self.modules).remove(&(module.to_owned(), name.to_owned())).map(|_| ()).ok_or_else(|| PresetError::Files { why: format!("no module preset {name}") })
+        lock(&self.modules)
+            .remove(&(module.to_owned(), name.to_owned()))
+            .map(|_| ())
+            .ok_or_else(|| PresetError::Files {
+                why: format!("no module preset {name}"),
+            })
     }
 }
 
@@ -304,7 +375,10 @@ impl FakeDocument {
     /// A session holding `profile` on its rig's track.
     #[must_use]
     pub fn holding(profile: Profile) -> FakeDocument {
-        FakeDocument { profile: Mutex::new(Some(profile)), edits: Mutex::default() }
+        FakeDocument {
+            profile: Mutex::new(Some(profile)),
+            edits: Mutex::default(),
+        }
     }
 
     /// Every edit, in order.
@@ -327,7 +401,9 @@ impl ProfileDocument for FakeDocument {
     fn edit(&self, profile: &Profile) -> Result<(), RigError> {
         let mut held = lock(&self.profile);
         if held.is_none() {
-            return Err(RigError::Refused { why: "no profile on the track".into() });
+            return Err(RigError::Refused {
+                why: "no profile on the track".into(),
+            });
         }
         *held = Some(profile.clone());
         lock(&self.edits).push(profile.clone());

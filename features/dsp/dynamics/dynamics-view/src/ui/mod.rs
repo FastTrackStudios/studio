@@ -30,10 +30,9 @@ pub mod profile_view;
 #[cfg(feature = "comp-viz")]
 pub mod viz;
 
-
 pub use profile_view::{
-    ProfileControlGroup, ProfileControlKind, ProfileControlView, ProfileParamWrite, ProfileSkin,
-    ProfileSkinGroup, ProfileView, profile_skin,
+    ProfileControlGroup, ProfileControlKind, ProfileControlView, ProfileParamWrite, ProfileSkin, ProfileSkinGroup, ProfileView,
+    profile_skin,
 };
 
 // ── The Blitz/vello plugin editor ──
@@ -50,9 +49,9 @@ pub mod sc_eq_view;
 #[cfg(feature = "comp-native")]
 pub mod stack_strip;
 #[cfg(feature = "comp-native")]
-pub(crate) use plugin_core::editor::param_adapter;
-#[cfg(feature = "comp-native")]
 use fts_audio_ui::hardware;
+#[cfg(feature = "comp-native")]
+pub(crate) use plugin_core::editor::param_adapter;
 #[cfg(feature = "comp-native")]
 pub mod param_map;
 #[cfg(feature = "comp-native")]

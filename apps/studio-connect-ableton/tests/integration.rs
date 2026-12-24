@@ -22,10 +22,20 @@ fn run(home: &std::path::Path, args: &[&str]) -> String {
 fn it_installs_says_the_last_step_and_uninstalls() {
     let home = tempfile::tempdir().expect("a home");
     let said = run(home.path(), &[]);
-    let library = if cfg!(windows) { home.path().join("Documents/Ableton/User Library") } else { home.path().join("Music/Ableton/User Library") };
+    let library = if cfg!(windows) {
+        home.path().join("Documents/Ableton/User Library")
+    } else {
+        home.path().join("Music/Ableton/User Library")
+    };
     let script = library.join("Remote Scripts/Studio_Link");
-    assert!(script.join("studio_link.py").is_file() && script.join("__init__.py").is_file(), "{said}");
-    assert!(said.contains("pick \"Studio Link\"") && said.contains("studio connect-ableton"), "{said}");
+    assert!(
+        script.join("studio_link.py").is_file() && script.join("__init__.py").is_file(),
+        "{said}"
+    );
+    assert!(
+        said.contains("pick \"Studio Link\"") && said.contains("studio connect-ableton"),
+        "{said}"
+    );
     let again = run(home.path(), &[]);
     assert!(again.contains("the earlier install is kept in"), "{again}");
     let removed = run(home.path(), &["--uninstall"]);

@@ -212,5 +212,8 @@ fn a_table_written_a_line_an_action_reads_back_as_itself() {
     let text = written(&table);
     assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), table, "{text}");
     assert_eq!(text.lines().filter(|line| line.contains("set_volume")).count(), 1);
-    assert_eq!(sentence("Play, or stop\nwhen playing. Then more.\n\nMore."), "Play, or stop when playing.");
+    assert_eq!(
+        sentence("Play, or stop\nwhen playing. Then more.\n\nMore."),
+        "Play, or stop when playing."
+    );
 }

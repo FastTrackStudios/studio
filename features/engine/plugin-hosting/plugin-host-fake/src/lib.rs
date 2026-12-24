@@ -21,8 +21,8 @@ use processor::Processor;
 
 use parameters::{Normalized, Parameter, ParameterId, Taper, Unit};
 use plugin_host::{
-    AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, PluginError, PluginHost,
-    ParameterChange, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
+    AudioPort, Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, ParameterChange,
+    PluginError, PluginHost, PluginId, Ports, ReloadError, ReloadReport, Reloading, ScanReport, State, Tail,
 };
 
 /// The made-up gain effect, as a CLAP would be.
@@ -113,7 +113,9 @@ impl Running {
     fn publish(&self, parameters: &[Parameter]) {
         let plain = |id: ParameterId| {
             let parameter = parameters.iter().find(|parameter| parameter.id == id);
-            parameter.zip(self.values.get(&id)).map(|(parameter, value)| parameter.plain(*value))
+            parameter
+                .zip(self.values.get(&id))
+                .map(|(parameter, value)| parameter.plain(*value))
         };
         let db = plain(ParameterId::Number(0)).unwrap_or(0.0);
         let invert = plain(ParameterId::Number(1)).unwrap_or(0.0) >= 0.5;
@@ -174,7 +176,9 @@ impl FakeHost {
         let held = self.value(instance, parameter.clone())?;
         self.with_running(instance, |running| {
             running.changes.extend([
-                ParameterChange::Begin { parameter: parameter.clone() },
+                ParameterChange::Begin {
+                    parameter: parameter.clone(),
+                },
                 ParameterChange::Value {
                     parameter: parameter.clone(),
                     value: held,
@@ -189,7 +193,11 @@ impl FakeHost {
     /// graph for it. Refused for an instance that's gone or has crashed.
     pub fn processor(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
         let (plugin, live, lifecycle) = self.with_running(instance, |running| {
-            Ok((running.instance.plugin.clone(), running.live.clone(), running.instance.lifecycle.clone()))
+            Ok((
+                running.instance.plugin.clone(),
+                running.live.clone(),
+                running.instance.lifecycle.clone(),
+            ))
         })?;
         if let Lifecycle::Crashed { why } = lifecycle {
             return Err(PluginError::Crashed { why });
@@ -292,6 +300,10 @@ impl PluginHost for FakeHost {
 
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
         self.made(&id).map(|made| made.descriptor.clone())
+    }
+
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
     }
 
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
@@ -505,7 +517,10 @@ mod tests {
         for n in 1..=3 {
             let instance = host.instantiate(gain()).unwrap();
             host.crash(instance, "boom").unwrap();
-            assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::Crashed { why: "boom".into() }));
+            assert_eq!(
+                host.execute(InstanceAction::StartProcessing { instance }),
+                Err(PluginError::Crashed { why: "boom".into() })
+            );
             assert_eq!(host.health(gain()).is_blocked(), n == 3);
         }
         assert!(matches!(host.instantiate(gain()), Err(PluginError::Blocked { .. })));
@@ -518,7 +533,14 @@ mod tests {
         let instance = host.instantiate(gain()).unwrap();
         host.touch(instance, 0.into(), Normalized::new(0.5)).unwrap();
         let changes = host.changes(instance).unwrap();
-        assert!(matches!(changes.as_slice(), [ParameterChange::Begin { .. }, ParameterChange::Value { .. }, ParameterChange::End { .. }]));
+        assert!(matches!(
+            changes.as_slice(),
+            [
+                ParameterChange::Begin { .. },
+                ParameterChange::Value { .. },
+                ParameterChange::End { .. }
+            ]
+        ));
         assert_eq!(host.changes(instance), Ok(Vec::new()), "asking takes them");
     }
 
@@ -526,7 +548,10 @@ mod tests {
     fn a_state_from_elsewhere_is_refused() {
         let host = FakeHost::new();
         let instance = host.instantiate(tone()).unwrap();
-        assert!(matches!(host.load_state(instance, State(vec![1, 2, 3])), Err(PluginError::BadState { .. })));
+        assert!(matches!(
+            host.load_state(instance, State(vec![1, 2, 3])),
+            Err(PluginError::BadState { .. })
+        ));
     }
 }
 
@@ -570,7 +595,11 @@ mod sound {
         let host = FakeHost::new();
         let instance = host.instantiate(tone()).unwrap();
         let mut sound = host.processor(instance, 48_000.0).unwrap();
-        assert_eq!(sound.latency(), host.instance(instance).unwrap().latency.0, "it declares what the host reports");
+        assert_eq!(
+            sound.latency(),
+            host.instance(instance).unwrap().latency.0,
+            "it declares what the host reports"
+        );
         let mut rig = Rig::new(&*sound, &FORMAT);
         rig.clear_inputs(128);
         rig.input::<midi::Midi>(0).unwrap().push(midi::MidiEvent::note_on(10, 0, 60, 127));

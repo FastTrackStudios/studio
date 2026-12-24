@@ -32,7 +32,11 @@ pub struct Scene {
 
 impl Default for Scene {
     fn default() -> Scene {
-        Scene { strips: Vec::new(), values: ValueBindings::default(), feel: Feel::DEFAULT }
+        Scene {
+            strips: Vec::new(),
+            values: ValueBindings::default(),
+            feel: Feel::DEFAULT,
+        }
     }
 }
 
@@ -106,7 +110,11 @@ pub fn place_of(drag: Drag) -> Place {
 /// The keys as the value map holds them (Cmd is Ctrl).
 #[must_use]
 pub fn keys(held: Held) -> value_drag::Held {
-    value_drag::Held { ctrl: held.ctrl || held.meta, shift: held.shift, alt: held.alt }
+    value_drag::Held {
+        ctrl: held.ctrl || held.meta,
+        shift: held.shift,
+        alt: held.alt,
+    }
 }
 
 /// Where a press landed, by the anchors under it (topmost first): a
@@ -128,7 +136,10 @@ pub fn spot(anchors: &[String]) -> Option<Spot> {
         }
         let rest = id.strip_prefix("strip:")?;
         Some(match rest.split_once('@') {
-            Some((guid, area)) => Spot::Area { guid: guid.to_owned(), control: Control::named(area)? },
+            Some((guid, area)) => Spot::Area {
+                guid: guid.to_owned(),
+                control: Control::named(area)?,
+            },
             None => Spot::Strip { guid: rest.to_owned() },
         })
     })
@@ -151,13 +162,25 @@ pub struct Grab {
 /// What a press does on `strip` at `control`, `clicks` in a row with
 /// `held`: the grab it starts (a drag the map binds), and what it says.
 #[must_use]
-pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held, clicks: u8, values: &ValueBindings) -> (Option<Grab>, Out<Act>) {
+pub fn press(
+    strip: &Strip,
+    control: Control,
+    at_y: f32,
+    held: value_drag::Held,
+    clicks: u8,
+    values: &ValueBindings,
+) -> (Option<Grab>, Out<Act>) {
     let pressed = hit::press(control, strip);
     if clicks >= 2 {
         let Press::Hold(drag) = pressed else { return (None, Out::Nothing) };
         let out = match values.double_click(place_of(drag), held) {
             Some(Does::Reset) => gesture::reset(drag, strip).map_or(Out::Nothing, |edit| Out::Commit(vec![Act::Edit(edit)])),
-            Some(Does::TypeValue) => entry_of(drag).map_or(Out::Nothing, |entry| Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
+            Some(Does::TypeValue) => entry_of(drag).map_or(Out::Nothing, |entry| {
+                Out::Commit(vec![Act::Type {
+                    guid: strip.guid.clone(),
+                    entry,
+                }])
+            }),
             Some(Does::Adjust | Does::AdjustFine | Does::AdjustAlone) | None => Out::Nothing,
         };
         return (None, out);
@@ -168,7 +191,14 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         Press::Hold(drag) if values.drag(place_of(drag), held).is_some() => {
             let from = gesture::grabbed(drag, strip);
             let alone = values.drag(place_of(drag), held) == Some(Does::AdjustAlone);
-            let grab = Grab { guid: strip.guid.clone(), drag, from, from_y: at_y, value: from, alone };
+            let grab = Grab {
+                guid: strip.guid.clone(),
+                drag,
+                from,
+                from_y: at_y,
+                value: from,
+                alone,
+            };
             (Some(grab), Out::Cursor("ns-resize".into()))
         }
         Press::Fold => (None, Out::Commit(vec![Act::Fold { guid: strip.guid.clone() }])),
@@ -176,9 +206,21 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         Press::Open(hit::Menu::Sends | hit::Menu::Group | hit::Menu::Output) if !strip.is_track() => (None, Out::Nothing),
         // Icons: their list lands with #856.
         Press::Open(hit::Menu::Icon) => (None, Out::Nothing),
-        Press::Open(menu) => (None, Out::Commit(vec![Act::Open { guid: strip.guid.clone(), menu }])),
+        Press::Open(menu) => (
+            None,
+            Out::Commit(vec![Act::Open {
+                guid: strip.guid.clone(),
+                menu,
+            }]),
+        ),
         // Its readout, its name, its notes: typed over.
-        Press::Type(entry) => (None, Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
+        Press::Type(entry) => (
+            None,
+            Out::Commit(vec![Act::Type {
+                guid: strip.guid.clone(),
+                entry,
+            }]),
+        ),
         Press::Hold(_) | Press::Nothing => (None, Out::Nothing),
     }
 }
@@ -204,7 +246,11 @@ pub struct MixerTool {
 impl MixerTool {
     #[must_use]
     pub fn new(scene: SceneRef) -> MixerTool {
-        MixerTool { scene, grab: None, over: None }
+        MixerTool {
+            scene,
+            grab: None,
+            over: None,
+        }
     }
 
     fn strip(&self, guid: &str) -> Option<Strip> {
@@ -225,14 +271,27 @@ impl Tool for MixerTool {
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
         match input {
-            Input::Press { at, anchors, held, clicks, button, .. } => {
+            Input::Press {
+                at,
+                anchors,
+                held,
+                clicks,
+                button,
+                ..
+            } => {
                 self.grab = None;
                 let Some(spot) = spot(anchors) else { return Out::Nothing };
                 // A right press anywhere on a strip: all it has, in a list.
                 if *button == tool::Button::Right {
                     let (Spot::Step { guid } | Spot::Strip { guid } | Spot::Area { guid, .. }) = spot;
-                    let track = self.strip(&guid).is_some_and(|strip| strip.is_track());
-                    return if track { Out::Commit(vec![Act::Open { guid, menu: hit::Menu::Strip }]) } else { Out::Nothing };
+                    return if self.strip(&guid).is_some() {
+                        Out::Commit(vec![Act::Open {
+                            guid,
+                            menu: hit::Menu::Strip,
+                        }])
+                    } else {
+                        Out::Nothing
+                    };
                 }
                 match spot {
                     Spot::Step { guid } => match self.strip(&guid) {
@@ -253,13 +312,26 @@ impl Tool for MixerTool {
                 let scene = self.scene.borrow();
                 let Some(grab) = &mut self.grab else { return Out::Nothing };
                 grab.value = dragged(grab, at.y as f32, keys(*held), &scene.values, scene.feel);
-                Out::Preview { actions: vec![Act::Set { guid: grab.guid.clone(), drag: grab.drag, value: grab.value, alone: grab.alone }], readout: None }
+                Out::Preview {
+                    actions: vec![Act::Set {
+                        guid: grab.guid.clone(),
+                        drag: grab.drag,
+                        value: grab.value,
+                        alone: grab.alone,
+                    }],
+                    readout: None,
+                }
             }
             Input::Release { at, held } => {
                 let scene = self.scene.borrow();
                 let Some(grab) = self.grab.take() else { return Out::Nothing };
                 let value = dragged(&grab, at.y as f32, keys(*held), &scene.values, scene.feel);
-                Out::Commit(vec![Act::Set { guid: grab.guid, drag: grab.drag, value, alone: grab.alone }])
+                Out::Commit(vec![Act::Set {
+                    guid: grab.guid,
+                    drag: grab.drag,
+                    value,
+                    alone: grab.alone,
+                }])
             }
             Input::Cancel => {
                 self.grab = None;
@@ -273,7 +345,9 @@ impl Tool for MixerTool {
                 Out::Nothing
             }
             Input::Key { name, .. } if name == "Enter" => {
-                let Some((guid, control)) = self.over.clone() else { return Out::Pass };
+                let Some((guid, control)) = self.over.clone() else {
+                    return Out::Pass;
+                };
                 let Some(strip) = self.strip(&guid) else { return Out::Pass };
                 entered(&strip, control).map_or(Out::Pass, |entry| Out::Commit(vec![Act::Type { guid, entry }]))
             }
@@ -286,7 +360,18 @@ impl Tool for MixerTool {
 /// strip or its step.
 #[must_use]
 pub fn profile() -> tool::Profile {
-    let pick = |over: &str, button| tool::Pick { over: over.into(), held: None, on: tool::Trigger::Press { button, clicks: None }, tool: MIXER.into() };
+    let pick = |over: &str, button| tool::Pick {
+        over: over.into(),
+        held: None,
+        on: tool::Trigger::Press { button, clicks: None },
+        tool: MIXER.into(),
+    };
     let buttons = [tool::Button::Left, tool::Button::Right];
-    tool::Profile { name: "mixer".into(), picks: buttons.into_iter().flat_map(|button| [pick("step", button), pick("strip", button)]).collect() }
+    tool::Profile {
+        name: "mixer".into(),
+        picks: buttons
+            .into_iter()
+            .flat_map(|button| [pick("step", button), pick("strip", button)])
+            .collect(),
+    }
 }

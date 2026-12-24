@@ -59,7 +59,8 @@ impl Graph for FakeGraph {
 
     fn remove(&mut self, node: NodeId) -> Result<(), GraphError> {
         self.nodes.remove(&node).ok_or(GraphError::UnknownNode(node))?;
-        self.connections.retain(|connection| connection.from != node && connection.to != node);
+        self.connections
+            .retain(|connection| connection.from != node && connection.to != node);
         Ok(())
     }
 

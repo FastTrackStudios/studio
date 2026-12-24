@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use effect_making::{LivePatches, MakeBlock, Made, Making, Values, slot_values};
+use effect_making::{LivePatches, Made, MakeBlock, Making, Values, slot_values};
 use signal::{Chain, Patches, PatchesError};
 use signal_engine::patches::{MadeBlock, PatchesControl, PatchesProcessor};
 
@@ -55,11 +55,12 @@ pub fn chain(preset: &Chain, making: Making) -> Result<Made, String> {
 /// known here (another kind, an algorithm this machine doesn't have).
 pub fn numbered(preset: &Chain) -> Option<usize> {
     let blocks = preset.lanes.iter().flat_map(|layer| &layer.blocks);
-    blocks.map(|block| match &block.kind {
-        signal::BlockKind::Signal(name) => signal_dsp::blocks::parameter_ids(name, block.algorithm.as_deref()).map(|ids| ids.len()),
-        signal::BlockKind::Plugin(_) => None,
-    })
-    .try_fold(signal_engine::HOST_PARAMETERS, |count, more| Some(count + more?))
+    blocks
+        .map(|block| match &block.kind {
+            signal::BlockKind::Signal(name) => signal_dsp::blocks::parameter_ids(name, block.algorithm.as_deref()).map(|ids| ids.len()),
+            signal::BlockKind::Plugin(_) => None,
+        })
+        .try_fold(signal_engine::HOST_PARAMETERS, |count, more| Some(count + more?))
 }
 
 /// What a chain's blocks load (a cabinet's impulse response, a capture):
@@ -99,7 +100,21 @@ fn signal_chain(preset: &Chain, making: Making) -> Result<(signal_engine::SlotPa
 pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result<(Arc<PatchesControl>, PatchesProcessor), PatchesError> {
     let rendering = making.rendering;
     let make: signal_engine::patches::MakeBlock = Arc::new(move |block: &signal::Block, made_for: signal_engine::patches::Making| {
-        let Made { processor, parameters, collect, .. } = make_block(block, Making { rate: made_for.rate, max_frames: made_for.max_frames, channels: 2, rendering }).map_err(|why| why.to_string())?;
+        let Made {
+            processor,
+            parameters,
+            collect,
+            ..
+        } = make_block(
+            block,
+            Making {
+                rate: made_for.rate,
+                max_frames: made_for.max_frames,
+                channels: 2,
+                rendering,
+            },
+        )
+        .map_err(|why| why.to_string())?;
         Ok(MadeBlock {
             processor,
             // The latency a value asks for isn't compensated inside a patch.
@@ -109,7 +124,14 @@ pub fn build(patches: &Patches, making: Making, make_block: MakeBlock) -> Result
             collect,
         })
     });
-    signal_engine::patches::build(patches, signal_engine::patches::Making { rate: making.rate, max_frames: making.max_frames }, make)
+    signal_engine::patches::build(
+        patches,
+        signal_engine::patches::Making {
+            rate: making.rate,
+            max_frames: making.max_frames,
+        },
+        make,
+    )
 }
 
 /// [`build`], as the engine holds a live rig: its control, and the
@@ -161,5 +183,8 @@ impl LivePatches for Live {
     }
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.0.replace_patch(id, chain)
+    }
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), PatchesError> {
+        self.0.panic(patches)
     }
 }

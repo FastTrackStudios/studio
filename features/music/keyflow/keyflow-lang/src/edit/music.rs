@@ -177,13 +177,18 @@ impl Duration {
         }
         let short = || format!("{notes} notes in a {} are too short to write", self.name().to_lowercase());
         let mut of = if self.dots == 0 { 1u8 } else { 3 };
-        let mut unit = (self.value.index() as usize).checked_sub(usize::from(self.dots)).ok_or_else(short)?;
+        let mut unit = (self.value.index() as usize)
+            .checked_sub(usize::from(self.dots))
+            .ok_or_else(short)?;
         while notes >= of.saturating_mul(2) {
             of = of.saturating_mul(2);
             unit = unit.checked_sub(1).ok_or_else(short)?;
         }
         if notes < 2 || notes == of {
-            return Err(format!("{notes} notes in a {} are plain notes, not a tuplet", self.name().to_lowercase()));
+            return Err(format!(
+                "{notes} notes in a {} are plain notes, not a tuplet",
+                self.name().to_lowercase()
+            ));
         }
         Ok(Self::new(Value::ALL[unit]).within(Some(TupletRatio::new(notes, of))))
     }
@@ -250,7 +255,11 @@ impl Duration {
         while ticks > 0 {
             let fit = Value::ALL.iter().rev().flat_map(|v| [Self::dotted(*v), Self::new(*v)]).find(|d| {
                 let plain = Self::new(d.value).ticks();
-                let on_grid = if d.dots > 0 { at.is_multiple_of(2 * plain) && at.is_multiple_of(beat) } else { at.is_multiple_of(plain) };
+                let on_grid = if d.dots > 0 {
+                    at.is_multiple_of(2 * plain) && at.is_multiple_of(beat)
+                } else {
+                    at.is_multiple_of(plain)
+                };
                 let to_the_end = at.is_multiple_of(beat) && at + d.ticks() == group_end;
                 d.ticks() <= ticks && (on_grid || to_the_end)
             });
@@ -286,7 +295,11 @@ impl Duration {
     pub fn split_tuplet(mut ticks: u32, ratio: TupletRatio) -> Vec<Self> {
         let mut out = Vec::new();
         while ticks > 0 {
-            let fit = Value::ALL.iter().rev().map(|v| Self::new(*v).within(Some(ratio))).find(|d| d.ticks() <= ticks);
+            let fit = Value::ALL
+                .iter()
+                .rev()
+                .map(|v| Self::new(*v).within(Some(ratio)))
+                .find(|d| d.ticks() <= ticks);
             let Some(d) = fit else { break };
             out.push(d);
             ticks -= d.ticks();
@@ -474,6 +487,8 @@ pub struct Event {
     pub slur_start: bool,
     /// A slur ends on it (`)`).
     pub slur_stop: bool,
+    /// A beam written by hand starts on it (`[`), and ends on it (`]`).
+    pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
 }
@@ -488,6 +503,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -501,6 +517,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -654,7 +671,11 @@ impl Bar {
     /// Its tuplets: where each starts and ends, and its ratio.
     #[must_use]
     pub fn tuplets(&self) -> Vec<(u32, u32, TupletRatio)> {
-        let line: Vec<_> = self.events.iter().map(|event| (event.duration.tuplet, event.duration.written())).collect();
+        let line: Vec<_> = self
+            .events
+            .iter()
+            .map(|event| (event.duration.tuplet, event.duration.written()))
+            .collect();
         let starts = self.starts();
         tuplets(&line)
             .into_iter()
@@ -791,6 +812,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         })
         .collect()
@@ -836,7 +858,11 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         marks |= 1 << bit;
     }
     if note.pitch == "/" {
-        return Ok(Event { marks, kind: EventKind::Slash, ..Event::rest(duration) });
+        return Ok(Event {
+            marks,
+            kind: EventKind::Slash,
+            ..Event::rest(duration)
+        });
     }
     if note.is_rest() || note.pitch == "s" {
         return Ok(Event {
@@ -869,6 +895,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         marks,
         slur_start: note.slur_start,
         slur_stop: note.slur_stop,
+        beam: (note.beam_start, note.beam_stop),
         above,
     })
 }
@@ -943,6 +970,8 @@ fn note_text(event: &Event) -> String {
     if event.slur_start {
         out.push('(');
     }
+    out.push_str(if event.beam.0 { "[" } else { "" });
+    out.push_str(if event.beam.1 { "]" } else { "" });
     out
 }
 
@@ -967,6 +996,7 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.tie_start = event.tie;
             n.slur_start = event.slur_start;
             n.slur_stop = event.slur_stop;
+            (n.beam_start, n.beam_stop) = event.beam;
             n
         }
     };
@@ -1004,7 +1034,11 @@ mod tests {
 
     #[test]
     fn a_duration_is_divided_as_musescore_divides_it() {
-        let of = |duration: Duration, notes| duration.divided(notes).map(|d| (d.value, d.tuplet.map(|r| (r.numerator, r.denominator))));
+        let of = |duration: Duration, notes| {
+            duration
+                .divided(notes)
+                .map(|d| (d.value, d.tuplet.map(|r| (r.numerator, r.denominator))))
+        };
         let quarter = Duration::new(Value::Quarter);
         assert_eq!(of(quarter, 3), Ok((Value::Eighth, Some((3, 2)))));
         assert_eq!(of(quarter, 5), Ok((Value::Sixteenth, Some((5, 4)))));
@@ -1012,7 +1046,10 @@ mod tests {
         assert_eq!(of(quarter, 9), Ok((Value::ThirtySecond, Some((9, 8)))));
         assert_eq!(of(Duration::dotted(Value::Quarter), 2), Ok((Value::Eighth, Some((2, 3)))));
         assert_eq!(of(Duration::dotted(Value::Quarter), 4), Ok((Value::Eighth, Some((4, 3)))));
-        assert!(of(quarter, 2).is_err() && of(quarter, 4).is_err() && of(quarter, 8).is_err(), "plain notes");
+        assert!(
+            of(quarter, 2).is_err() && of(quarter, 4).is_err() && of(quarter, 8).is_err(),
+            "plain notes"
+        );
         assert!(of(Duration::triplet(Value::Quarter), 3).is_err() && of(Duration::new(Value::SixtyFourth), 3).is_err());
         // Every one adds up to the note it was made of, to the tick.
         for value in Value::ALL {

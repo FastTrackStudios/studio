@@ -329,7 +329,9 @@ impl MarkerRegionCollection {
         // place, so regions and `all` come out in the order they were
         // written, the same on every parse (a hash map's order isn't).
         let place = |all: &[MarkerRegion], m: &MarkerRegion| {
-            all.iter().position(|x| x.id == m.id && x.position.to_bits() == m.position.to_bits()).unwrap_or(usize::MAX)
+            all.iter()
+                .position(|x| x.id == m.id && x.position.to_bits() == m.position.to_bits())
+                .unwrap_or(usize::MAX)
         };
         let written: Vec<MarkerRegion> = self.all.clone();
         let mut ids: Vec<i32> = Vec::new();

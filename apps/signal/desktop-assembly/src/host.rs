@@ -10,15 +10,15 @@ use std::time::Instant;
 
 use architect::Traced;
 use carrier::{CarrierRef, PeerId};
+use follower::{Follower, SyncStatus};
 use launcher_model::{Launcher, RowKind, RunningOrder};
 use setlist::{EntryId, SetlistId, SetlistStore as _};
 use setlist_files::FolderStore;
-use follower::{Follower, SyncStatus};
-use signal_live_view::Live;
-use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_arrangement_view::SongOnDisk;
+use signal_live_view::Live;
 use signal_pages::new_rig::NewRig;
 use signal_pages::open_rigs::{OpenRigs, TabId};
+use signal_pages::song_rig::{profile_in_session, rig_in_session, rig_to_play};
 use signal_pages::{Link, Mode, RigCard, RigNow, SignalHost, SongSection, Tick};
 use signal_performance::{FootController, Profile, ProfileDocument as _, RigFiles};
 use signal_rig_link::{Asked, Dialled, RigDial, RigServer};
@@ -32,13 +32,13 @@ use song_base::SongBase;
 use open::Tabs;
 use working_copy::WorkingCopy;
 
+#[cfg(test)]
+mod auto_tests;
 mod library;
 mod live;
 mod open;
 mod overrides;
 mod working_copy;
-#[cfg(test)]
-mod auto_tests;
 
 /// The cue sheet's file in Signal's home: each song's sections and the
 /// patch each plays, stepped through from the pedal.
@@ -84,7 +84,10 @@ pub struct Plan {
 }
 
 /// What the links are.
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 enum Links {
     None,
     /// A Remote device: following Session (when dialled), serving its rig.
@@ -109,7 +112,8 @@ struct Follow {
 /// its link opened, the follower on it.
 fn open_follow(address: &str, pass: &str) -> Result<Follow, String> {
     let pass = lan_carrier::Pass::parse(pass).map_err(|why| format!("the session's pass: {why}"))?;
-    let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass).map_err(|why| format!("following Session at {address}: {why}"))?;
+    let link = lan_carrier::Link::open(&with_port(address, SHOW_PORT), own_peer(), pass)
+        .map_err(|why| format!("following Session at {address}: {why}"))?;
     Ok(Follow {
         show: Follower::studio(with_port(address, SHOW_PORT), traced(link.clone())),
         link,
@@ -349,7 +353,12 @@ impl Desktop {
 
     fn foot(&self, state: &mut State) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let mut done: Vec<Gesture> = self.pedal.take_edges().into_iter().filter_map(|edge| state.gestures.feed(edge, now)).collect();
+        let mut done: Vec<Gesture> = self
+            .pedal
+            .take_edges()
+            .into_iter()
+            .filter_map(|edge| state.gestures.feed(edge, now))
+            .collect();
         done.extend(state.gestures.due(now));
         for gesture in done {
             tracing::info!(?gesture, "signal: the pedal");
@@ -378,7 +387,11 @@ impl Desktop {
     fn keep_tempo(&self, state: &mut State, followed: Option<EntryId>, seconds: Option<f64>, rate: f64) {
         let tempo = match (followed, seconds) {
             (Some(entry), Some(seconds)) => Self::base(state, entry).map(|base| {
-                let title = state.songs.iter().find(|(each, _)| *each == entry).map_or_else(String::new, |(_, title)| title.clone());
+                let title = state
+                    .songs
+                    .iter()
+                    .find(|(each, _)| *each == entry)
+                    .map_or_else(String::new, |(_, title)| title.clone());
                 let bpm = followed_bpm(&base, seconds, rate);
                 TempoNow {
                     bpm,
@@ -390,11 +403,26 @@ impl Desktop {
                 let base = Self::base(state, entry)?;
                 let cue = state.sheet.cues(&title).get(at.cue).map(|cue| cue.section.clone());
                 let spans = spans_of(&base);
-                let span = cue.as_deref().and_then(|name| spans.iter().find(|span| signal_cues::section_key(&span.name, span.nth).eq_ignore_ascii_case(name.trim())));
-                let at_seconds = span.map_or(base.start.max(0.0), |span| base.tempo.seconds_at_bar(tempo_map::BarPosition { bar: span.bar, beat: 1, fraction: 0.0 }).0);
+                let span = cue.as_deref().and_then(|name| {
+                    spans
+                        .iter()
+                        .find(|span| signal_cues::section_key(&span.name, span.nth).eq_ignore_ascii_case(name.trim()))
+                });
+                let at_seconds = span.map_or(base.start.max(0.0), |span| {
+                    base.tempo
+                        .seconds_at_bar(tempo_map::BarPosition {
+                            bar: span.bar,
+                            beat: 1,
+                            fraction: 0.0,
+                        })
+                        .0
+                });
                 Some(TempoNow {
                     bpm: base.tempo.tempo_at(time::Seconds(at_seconds)),
-                    source: format!("song document: {title}, its tempo map at {}", cue.unwrap_or_else(|| "its start".to_owned())),
+                    source: format!(
+                        "song document: {title}, its tempo map at {}",
+                        cue.unwrap_or_else(|| "its start".to_owned())
+                    ),
                 })
             }),
         };
@@ -408,7 +436,10 @@ impl Desktop {
                 continue;
             }
             let Some(times) = open.copy.with(|profile| {
-                let mut patches = profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)));
+                let mut patches = profile
+                    .stacks
+                    .iter()
+                    .flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)));
                 let (_, patch) = patches.find(|(stack, patch)| signal_performance::patch_id(&stack.id.0, &patch.id.0) == id)?;
                 Some(signal_cues::synced_times(&patch.chain, tempo.bpm))
             }) else {
@@ -434,8 +465,16 @@ impl Desktop {
             .iter()
             .find(|(each, _)| *each == entry)
             .and_then(|(_, folder)| session_file(Path::new(folder.as_deref()?)))
-            .and_then(|file| std::fs::read_to_string(&file).inspect_err(|why| tracing::warn!(file = %file.display(), %why, "signal: the song's session doesn't read")).ok())
-            .and_then(|text| session_text::from_text(&text).inspect_err(|why| tracing::warn!(%why, "signal: the song's session doesn't parse")).ok())
+            .and_then(|file| {
+                std::fs::read_to_string(&file)
+                    .inspect_err(|why| tracing::warn!(file = %file.display(), %why, "signal: the song's session doesn't read"))
+                    .ok()
+            })
+            .and_then(|text| {
+                session_text::from_text(&text)
+                    .inspect_err(|why| tracing::warn!(%why, "signal: the song's session doesn't parse"))
+                    .ok()
+            })
             .map(|project| song_base_project::base_of(&project));
         state.bases.push((entry, base.clone()));
         base
@@ -449,7 +488,9 @@ impl Desktop {
         if let Some(rig) = Self::live_rig(state) {
             state.auto.rig_plays(&rig.playing());
         }
-        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return;
+        };
         let title = state.songs[song].1.clone();
         let cues = state.sheet.cues(&title).to_vec();
         // Where the song's session reads, its own sections place the show;
@@ -460,20 +501,31 @@ impl Desktop {
             _ => match section {
                 Some(section) => Spot { section, nth: 1, bar: 0 },
                 None => match cues.first() {
-                    Some(first) => Spot { section: first.section.clone(), nth: 1, bar: 0 },
+                    Some(first) => Spot {
+                        section: first.section.clone(),
+                        nth: 1,
+                        bar: 0,
+                    },
                     None => return,
                 },
             },
         };
-        let Some(point) = signal_cues::change_point(&cues, &spot) else { return };
+        let Some(point) = signal_cues::change_point(&cues, &spot) else {
+            return;
+        };
         let profile = self.profile_on(state);
         let Some(action) = signal_cues::play(&profile, &point.patch) else {
             tracing::warn!(song = %title, patch = %point.patch, "signal: the cue's patch isn't in the profile");
             return;
         };
-        let signal_performance::PerformAction::PlayPatch { stack, patch } = &action else { return };
+        let signal_performance::PerformAction::PlayPatch { stack, patch } = &action else {
+            return;
+        };
         let id = signal_performance::patch_id(&stack.0, &patch.0);
-        let at = ChangePoint { patch: id, ..point.clone() };
+        let at = ChangePoint {
+            patch: id,
+            ..point.clone()
+        };
         let place = Place { song, cue: point.cue };
         if state.place != Some(place) {
             state.place = Some(place);
@@ -484,7 +536,9 @@ impl Desktop {
                 tracing::info!(song = %title, section = %spot.section, nth = spot.nth, bar = spot.bar, patch = %point.patch, "signal: a patch change");
                 self.pedal.act(action);
             }
-            Change::Held => tracing::info!(song = %title, section = %spot.section, held = ?state.auto.held(), "signal: a patch change held by hand"),
+            Change::Held => {
+                tracing::info!(song = %title, section = %spot.section, held = ?state.auto.held(), "signal: a patch change held by hand")
+            }
             Change::Off => tracing::info!(song = %title, section = %spot.section, "signal: auto patches off: no change"),
             Change::Nothing => {}
         }
@@ -494,7 +548,9 @@ impl Desktop {
     /// played).
     fn mark(&self, state: &mut State) {
         let Some(at) = state.place else { return };
-        let Some((entry, title)) = state.songs.get(at.song).cloned() else { return };
+        let Some((entry, title)) = state.songs.get(at.song).cloned() else {
+            return;
+        };
         state.following = Some((entry, true));
         let cues = state.sheet.cues(&title);
         state.cue = cues.get(at.cue).map(|cue| cue_words(cue, at.cue, cues.len()));
@@ -504,7 +560,9 @@ impl Desktop {
     /// shown as the one on.
     fn cue(&self, state: &mut State) {
         let Some(at) = state.place else { return };
-        let Some((entry, title)) = state.songs.get(at.song).cloned() else { return };
+        let Some((entry, title)) = state.songs.get(at.song).cloned() else {
+            return;
+        };
         state.following = Some((entry, true));
         let cues = state.sheet.cues(&title);
         let Some(cue) = cues.get(at.cue) else {
@@ -657,7 +715,10 @@ fn spans_of(base: &SongBase) -> Vec<signal_cues::SectionSpan> {
         .enumerate()
         .map(|(at, section)| {
             let name = section.name.trim();
-            let nth = base.sections[..=at].iter().filter(|each| each.name.trim().eq_ignore_ascii_case(name)).count();
+            let nth = base.sections[..=at]
+                .iter()
+                .filter(|each| each.name.trim().eq_ignore_ascii_case(name))
+                .count();
             let bar = bar_of(section.start);
             signal_cues::SectionSpan {
                 name: name.to_owned(),
@@ -679,7 +740,10 @@ fn spot_at(base: &SongBase, seconds: f64) -> Spot {
         .or_else(|| sections.iter().rposition(|section| section.start <= seconds))
         .unwrap_or(0);
     let name = sections[at].name.trim();
-    let nth = sections[..=at].iter().filter(|section| section.name.trim().eq_ignore_ascii_case(name)).count();
+    let nth = sections[..=at]
+        .iter()
+        .filter(|section| section.name.trim().eq_ignore_ascii_case(name))
+        .count();
     let bar_of = |seconds: f64| base.tempo.bar_at(time::Seconds(seconds)).bar;
     let bar = (bar_of(seconds.max(sections[at].start)) - bar_of(sections[at].start)).max(0);
     Spot {
@@ -744,10 +808,12 @@ fn tell_controllers(state: &mut State) {
     let Links::Device { server: Some(served), .. } = &mut state.links else {
         return;
     };
-    let rig = state
-        .tabs
-        .active()
-        .and_then(|open| Some((open.playing.as_ref()?.rig.clone(), serde_json::to_value(open.copy.now()).unwrap_or_default())));
+    let rig = state.tabs.active().and_then(|open| {
+        Some((
+            open.playing.as_ref()?.rig.clone(),
+            serde_json::to_value(open.copy.now()).unwrap_or_default(),
+        ))
+    });
     let failed = state.tabs.active().and_then(|open| open.failed.clone()).or(state.failed.clone());
     served.server.serve(rig, failed);
 }
@@ -816,7 +882,9 @@ fn save_sheet(home: &Path, sheet: &CueSheet) -> Result<(), String> {
     let path = home.join(CUE_SHEET);
     std::fs::create_dir_all(home).map_err(|why| format!("Signal's home: {why}"))?;
     if path.exists() {
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
         std::fs::copy(&path, home.join(format!("{CUE_SHEET}.bak-{secs}"))).map_err(|why| format!("the cue sheet's backup: {why}"))?;
         prune_backups(home);
     }
@@ -942,7 +1010,16 @@ impl SignalHost for Desktop {
         let mut live = match made {
             Some(playing) => {
                 let starter = signal_performance_store::starter_named(&self.home, &profile.name);
-                Live::new(playing.rig.clone(), open.copy.clone(), files, None, playing.device.clone(), playing.block, profile, starter)
+                Live::new(
+                    playing.rig.clone(),
+                    open.copy.clone(),
+                    files,
+                    None,
+                    playing.device.clone(),
+                    playing.block,
+                    profile,
+                    starter,
+                )
             }
             None => Live::unplugged_with(profile, open.copy.clone(), files),
         };
@@ -1030,6 +1107,30 @@ impl SignalHost for Desktop {
         state.tabs.hear();
     }
 
+    fn panic_others(&self) {
+        let mut state = self.state.borrow_mut();
+        let on = state.tabs.active().map(|open| open.id);
+        for open in state.tabs.heard_mut() {
+            // Their patches are as the profile has them: the tempo is set
+            // on their delays again at the next tick.
+            open.tempo_applied = None;
+            let Some(playing) = open.playing.as_ref().filter(|_| Some(open.id) != on) else {
+                continue;
+            };
+            let patch = playing.rig.playing();
+            let patches: Vec<_> = open
+                .copy
+                .with(Profile::rig_patches)
+                .patches
+                .into_iter()
+                .filter(|(id, _)| *id == patch)
+                .collect();
+            if let Err(why) = playing.rig.panic(&patches) {
+                tracing::warn!(%why, rig = open.name(), "signal: panic");
+            }
+        }
+    }
+
     fn save_rig(&self, id: TabId) -> Result<(), String> {
         let state = self.state.borrow();
         let Some(open) = state.tabs.get(id) else { return Ok(()) };
@@ -1053,7 +1154,9 @@ impl SignalHost for Desktop {
 
     fn choose(&self, entry: EntryId) {
         let mut state = self.state.borrow_mut();
-        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return;
+        };
         if state.place.is_some_and(|at| at.song == song) {
             return;
         }
@@ -1075,7 +1178,9 @@ impl SignalHost for Desktop {
 
     fn sections(&self, entry: EntryId) -> Vec<SongSection> {
         let state = self.state.borrow();
-        let Some((_, title)) = state.songs.iter().find(|(each, _)| *each == entry) else { return Vec::new() };
+        let Some((_, title)) = state.songs.iter().find(|(each, _)| *each == entry) else {
+            return Vec::new();
+        };
         state
             .sheet
             .cues(title)
@@ -1119,8 +1224,17 @@ impl SignalHost for Desktop {
                 setlist::Piece::Section { .. } | setlist::Piece::Item { .. } => None,
             }
         });
-        let table = set.as_ref().and_then(|set| crate::song::table_start(&self.store.folders().setlists, &set.0, entry.0));
-        let song_start = || self.song(entry).and_then(|song| song.markers.iter().find(|marker| marker.name == "SONGSTART").map(|marker| marker.at));
+        let table = set
+            .as_ref()
+            .and_then(|set| crate::song::table_start(&self.store.folders().setlists, &set.0, entry.0));
+        let song_start = || {
+            self.song(entry).and_then(|song| {
+                song.markers
+                    .iter()
+                    .find(|marker| marker.name == "SONGSTART")
+                    .map(|marker| marker.at)
+            })
+        };
         let start = signal_arrangement_view::timeline::entry_start(part, table, if part.or(table).is_some() { None } else { song_start() });
         tracing::debug!(entry = entry.0, ?part, ?table, start, "signal: where the entry starts its song");
         start
@@ -1128,7 +1242,11 @@ impl SignalHost for Desktop {
 
     fn patches(&self) -> Vec<String> {
         let profile = self.profile_on(&self.state.borrow());
-        profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone())).collect()
+        profile
+            .stacks
+            .iter()
+            .flat_map(|stack| stack.patches.iter().map(|patch| patch.name.clone()))
+            .collect()
     }
 
     fn transport(&self, ask: signal_pages::Transport) -> bool {
@@ -1152,7 +1270,14 @@ impl SignalHost for Desktop {
     }
 
     fn edit_overrides(&self, entry: EntryId, edit: signal_cues::OverrideEdit) -> Result<(), String> {
-        let title = self.state.borrow().songs.iter().find(|(each, _)| *each == entry).map(|(_, title)| title.clone()).ok_or_else(|| "that song isn't in the set open".to_owned())?;
+        let title = self
+            .state
+            .borrow()
+            .songs
+            .iter()
+            .find(|(each, _)| *each == entry)
+            .map(|(_, title)| title.clone())
+            .ok_or_else(|| "that song isn't in the set open".to_owned())?;
         tracing::info!(song = %title, ?edit, "signal: a song's override");
         self.edit_song_overrides(&title, &edit)
     }
@@ -1203,10 +1328,20 @@ impl SignalHost for Desktop {
 
     fn set_sections(&self, entry: EntryId, sections: Vec<SongSection>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
-        let title = state.songs.iter().find(|(each, _)| *each == entry).map(|(_, title)| title.clone()).ok_or("the song isn't in the set open")?;
+        let title = state
+            .songs
+            .iter()
+            .find(|(each, _)| *each == entry)
+            .map(|(_, title)| title.clone())
+            .ok_or("the song isn't in the set open")?;
         // A section's alternation is the sheet's alone: kept by its name.
         let before = state.sheet.cues(&title).to_vec();
-        let kept = |name: &str| before.iter().find(|cue| cue.section.eq_ignore_ascii_case(name)).and_then(|cue| cue.alternate.clone());
+        let kept = |name: &str| {
+            before
+                .iter()
+                .find(|cue| cue.section.eq_ignore_ascii_case(name))
+                .and_then(|cue| cue.alternate.clone())
+        };
         let cues = sections
             .into_iter()
             .map(|section| signal_cues::Cue {
@@ -1238,7 +1373,9 @@ impl SignalHost for Desktop {
 
     fn go_to(&self, entry: EntryId, section: usize) {
         let mut state = self.state.borrow_mut();
-        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else { return };
+        let Some(song) = state.songs.iter().position(|(each, _)| *each == entry) else {
+            return;
+        };
         let (_, title) = &state.songs[song];
         let cue = section.min(state.sheet.cues(title).len().saturating_sub(1));
         state.place = Some(Place { song, cue });
@@ -1258,7 +1395,12 @@ impl SignalHost for Desktop {
         let mut out: Vec<String> = self
             .can_follow
             .iter()
-            .map(|(address, _)| follower::Source::Studio { address: with_port(address, SHOW_PORT) }.label())
+            .map(|(address, _)| {
+                follower::Source::Studio {
+                    address: with_port(address, SHOW_PORT),
+                }
+                .label()
+            })
             .collect();
         out.push(signal_live_view::status::OWN.to_owned());
         out
@@ -1278,7 +1420,10 @@ impl SignalHost for Desktop {
             }
             Some(source) => {
                 let Some((address, pass)) = &self.can_follow else { return };
-                let label = follower::Source::Studio { address: with_port(address, SHOW_PORT) }.label();
+                let label = follower::Source::Studio {
+                    address: with_port(address, SHOW_PORT),
+                }
+                .label();
                 if source != label || follow.is_some() {
                     return;
                 }
@@ -1303,7 +1448,10 @@ impl SignalHost for Desktop {
                 return Err("the song followed isn't in the set open".to_owned());
             };
             let after = state.place.filter(|at| at.song == song).map(|at| at.cue);
-            (entry, signal_cues::programmed(state.sheet.cues(&state.songs[song].1), &section, patch, after))
+            (
+                entry,
+                signal_cues::programmed(state.sheet.cues(&state.songs[song].1), &section, patch, after),
+            )
         };
         let cue = match &edit {
             CueEdit::SetPatch { section, .. } => *section,
@@ -1325,7 +1473,12 @@ impl SignalHost for Desktop {
         let mut sheet = read_sheet(&self.home);
         signal_cues::apply(&mut sheet, &title, &edit).map_err(|why| why.to_string())?;
         save_sheet(&self.home, &sheet)?;
-        let on = |state: &State| state.place.filter(|at| at.song == song).and_then(|at| state.sheet.cues(&title).get(at.cue).cloned());
+        let on = |state: &State| {
+            state
+                .place
+                .filter(|at| at.song == song)
+                .and_then(|at| state.sheet.cues(&title).get(at.cue).cloned())
+        };
         let before = on(&state);
         state.sheet = sheet;
         if let Some(at) = state.place
@@ -1348,7 +1501,10 @@ impl SignalHost for Desktop {
         let open = state.tabs.active();
         if let Some(open) = open {
             if let Some(playing) = &open.playing {
-                return RigNow::Playing { profile: open.name(), device: playing.device.clone() };
+                return RigNow::Playing {
+                    profile: open.name(),
+                    device: playing.device.clone(),
+                };
             }
             if open.is_coming() {
                 return RigNow::Loading { profile: open.name() };
@@ -1465,14 +1621,21 @@ impl SignalHost for Desktop {
         }
         let seconds = wanted.as_ref().map(|wanted| wanted.seconds);
         let rate = wanted.as_ref().map_or(1.0, |wanted| wanted.rate);
-        let said = wanted.as_ref().and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone())));
+        let said = wanted
+            .as_ref()
+            .and_then(|wanted| Some((EntryId(wanted.entry?), wanted.section.clone())));
         let followed = wanted.and_then(|wanted| Some((EntryId(wanted.entry?), wanted.playing)));
         let following = followed.or(state.following);
         if followed.is_some()
             && following.map(|(entry, _)| entry) != state.following.map(|(entry, _)| entry)
             && let Some((entry, _)) = following
             && let Some(profile) = rig_to_play(
-                state.tabs.active().filter(|open| open.playing.is_some() || open.is_coming()).map(|open| open.copy.now()).as_ref(),
+                state
+                    .tabs
+                    .active()
+                    .filter(|open| open.playing.is_some() || open.is_coming())
+                    .map(|open| open.copy.now())
+                    .as_ref(),
                 self.song_profile(&state, entry),
             )
         {
@@ -1495,7 +1658,9 @@ impl SignalHost for Desktop {
             source,
             seconds,
             cue: state.cue.clone(),
-            place: state.place.and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
+            place: state
+                .place
+                .and_then(|at| state.songs.get(at.song).map(|(entry, _)| (*entry, at.cue))),
             tempo: state.tempo.as_ref().map(|tempo| tempo.bpm),
         }
     }

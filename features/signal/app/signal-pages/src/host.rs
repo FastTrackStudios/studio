@@ -79,7 +79,9 @@ mod tests {
     use super::*;
 
     fn loading(profile: &str) -> RigNow {
-        RigNow::Loading { profile: profile.to_owned() }
+        RigNow::Loading {
+            profile: profile.to_owned(),
+        }
     }
 
     fn playing(profile: &str) -> RigNow {
@@ -91,17 +93,35 @@ mod tests {
 
     #[test]
     fn opening_on_a_rig_or_choosing_one_puts_up_a_fresh_loading_screen() {
-        assert_eq!(loading("Worship Guitar").loading_round(Began::Opening, 0), 1, "the remembered rig at a start");
+        assert_eq!(
+            loading("Worship Guitar").loading_round(Began::Opening, 0),
+            1,
+            "the remembered rig at a start"
+        );
         assert_eq!(loading("Rock").loading_round(Began::Chosen, 1), 2, "a rig chosen in the chooser");
     }
 
     #[test]
     fn no_screen_without_a_load_or_for_a_load_mid_set() {
         let none = RigNow::None { failed: None };
-        assert_eq!(none.loading_round(Began::Opening, 0), 0, "a first start with no rig: the chooser, no screen");
-        assert_eq!(loading("Rock").loading_round(Began::Other, 2), 2, "Load pressed or a song's rig: the mode bar says it");
-        assert_eq!(playing("Rock").loading_round(Began::Chosen, 2), 2, "a rig made at once: nothing to wait for");
-        let failed = RigNow::None { failed: Some("no card".into()) };
+        assert_eq!(
+            none.loading_round(Began::Opening, 0),
+            0,
+            "a first start with no rig: the chooser, no screen"
+        );
+        assert_eq!(
+            loading("Rock").loading_round(Began::Other, 2),
+            2,
+            "Load pressed or a song's rig: the mode bar says it"
+        );
+        assert_eq!(
+            playing("Rock").loading_round(Began::Chosen, 2),
+            2,
+            "a rig made at once: nothing to wait for"
+        );
+        let failed = RigNow::None {
+            failed: Some("no card".into()),
+        };
         assert_eq!(failed.loading_round(Began::Chosen, 2), 2);
         assert!(!playing("Rock").loading() && !RigNow::Asked.loading() && loading("Rock").loading());
         assert_eq!(loading("Rock").kind(), "loading");
@@ -204,7 +224,14 @@ pub trait SignalHost {
     }
     /// The rigs as Home lists them, those opened last first.
     fn library(&self) -> Vec<RigCard> {
-        self.rigs().into_iter().map(|name| RigCard { name, stacks: Vec::new(), opened: None }).collect()
+        self.rigs()
+            .into_iter()
+            .map(|name| RigCard {
+                name,
+                stacks: Vec::new(),
+                opened: None,
+            })
+            .collect()
     }
     /// A copy of rig `name` in the library: its name.
     ///
@@ -270,6 +297,9 @@ pub trait SignalHost {
     fn pin_rig(&self, id: TabId, pinned: bool) {
         let _ = (id, pinned);
     }
+    /// Panic was pressed on the rig on screen: the rigs heard beside it are
+    /// cut off too, and the tempo is set on their delays again.
+    fn panic_others(&self) {}
     /// Tab `id`'s changes saved in the library.
     ///
     /// # Errors

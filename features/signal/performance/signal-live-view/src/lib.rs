@@ -29,13 +29,21 @@ pub use tablet::audio::{AudioDevice, AudioHere, AudioPanel, LinkState, Live as L
 pub use tablet::sidebar::{RigHere, RigState};
 pub use tablet::{colors, menu, song_stacks, status, tokens};
 // The foot bar and its buttons: Session's window has one too.
+pub use tablet::{
+    Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, SignalBrowser, SignalLive, SignalMacros, SignalProfile,
+    SignalSwitches, SongSwitch, ViewPrefs,
+};
 pub use tablet::{FootBar, FootButton, WindowButtons, WindowDrag, drag_window, window_buttons};
-pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHost, ViewPrefs, SongSwitch, SignalBrowser, SignalLive, SignalMacros, SignalProfile, SignalSwitches};
 
 /// How much of the window's top is over the rig's page (the family
 /// window's title strip), points: given as a context by who mounts it.
 #[derive(Clone, Copy)]
 pub struct StripAbove(pub dioxus::prelude::Signal<f64>);
+
+/// Panic for whatever else sounds beside the rig on screen (another tab's
+/// rig, kept playing). Given as a context by who plays them.
+#[derive(Clone, Copy)]
+pub struct AlsoPanic(pub dioxus::prelude::Callback<()>);
 
 /// The rig's page while it's on screen: what the window gives the keyboard
 /// to, so the page's keys are heard with nothing in it pressed first. Given

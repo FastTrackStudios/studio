@@ -45,12 +45,7 @@ pub struct DockWindow {
 }
 
 impl DockWindow {
-    pub fn new(
-        title: impl Into<String>,
-        layout: DockLayout,
-        bounds: WindowBounds,
-        is_main: bool,
-    ) -> Self {
+    pub fn new(title: impl Into<String>, layout: DockLayout, bounds: WindowBounds, is_main: bool) -> Self {
         Self {
             id: WindowId::new(),
             layout,
@@ -79,12 +74,7 @@ pub struct DockWorkspace {
 
 impl DockWorkspace {
     /// Create a workspace with a single main window.
-    pub fn with_main_window(
-        layout: DockLayout,
-        title: impl Into<String>,
-        bounds: WindowBounds,
-        panel_registry: PanelRegistry,
-    ) -> Self {
+    pub fn with_main_window(layout: DockLayout, title: impl Into<String>, bounds: WindowBounds, panel_registry: PanelRegistry) -> Self {
         let main = DockWindow::new(title, layout, bounds, true);
         let main_window = main.id;
         let mut windows = HashMap::new();
@@ -122,27 +112,16 @@ impl DockWorkspace {
 
     /// Apply context-driven panel visibility rules.
     pub fn apply_context_visibility(&mut self, ctx: &ActionContext) {
-        let should_visible: HashSet<String> = self
-            .panel_registry
-            .visible_panels(ctx)
-            .into_iter()
-            .collect();
+        let should_visible: HashSet<String> = self.panel_registry.visible_panels(ctx).into_iter().collect();
 
         // Once context no longer requires a panel, clear the user-close override.
-        self.user_closed_contextual
-            .retain(|panel_id| should_visible.contains(panel_id));
+        self.user_closed_contextual.retain(|panel_id| should_visible.contains(panel_id));
 
-        let managed: HashSet<String> = self
-            .panel_registry
-            .context_managed_panels()
-            .into_iter()
-            .collect();
+        let managed: HashSet<String> = self.panel_registry.context_managed_panels().into_iter().collect();
 
         for panel_id in &managed {
             let should_show = should_visible.contains(panel_id);
-            let is_present = panel_from_str(panel_id)
-                .and_then(|panel| self.find_panel(panel))
-                .is_some();
+            let is_present = panel_from_str(panel_id).and_then(|panel| self.find_panel(panel)).is_some();
 
             if should_show && !is_present {
                 if self.user_closed_contextual.contains(panel_id) {
@@ -157,25 +136,14 @@ impl DockWorkspace {
 
     /// Find a panel across all windows. Returns `(window_id, node_id)` if found.
     pub fn find_panel(&self, panel: PanelId) -> Option<(WindowId, NodeId)> {
-        self.windows.iter().find_map(|(window_id, window)| {
-            window
-                .layout
-                .find_node_for_panel(panel)
-                .map(|node| (*window_id, node))
-        })
+        self.windows
+            .iter()
+            .find_map(|(window_id, window)| window.layout.find_node_for_panel(panel).map(|node| (*window_id, node)))
     }
 
     /// Tear a panel into a new floating window.
-    pub fn tear_off(
-        &mut self,
-        panel: PanelId,
-        source_window: WindowId,
-        bounds: WindowBounds,
-    ) -> WindowId {
-        let can_move = self
-            .windows
-            .get(&source_window)
-            .is_some_and(|w| w.layout.contains_panel(panel));
+    pub fn tear_off(&mut self, panel: PanelId, source_window: WindowId, bounds: WindowBounds) -> WindowId {
+        let can_move = self.windows.get(&source_window).is_some_and(|w| w.layout.contains_panel(panel));
         if !can_move {
             return source_window;
         }
@@ -207,10 +175,7 @@ impl DockWorkspace {
                 .is_some_and(|w| w.layout.move_panel(panel, target_node, zone));
         }
 
-        let source_ok = self
-            .windows
-            .get_mut(&source_window)
-            .is_some_and(|w| w.layout.remove_panel(panel));
+        let source_ok = self.windows.get_mut(&source_window).is_some_and(|w| w.layout.remove_panel(panel));
         if !source_ok {
             return false;
         }
@@ -230,11 +195,7 @@ impl DockWorkspace {
             return false;
         }
 
-        let should_close = source_window != self.main_window
-            && self
-                .windows
-                .get(&source_window)
-                .is_some_and(|w| w.layout.is_empty());
+        let should_close = source_window != self.main_window && self.windows.get(&source_window).is_some_and(|w| w.layout.is_empty());
         if should_close {
             self.windows.remove(&source_window);
         }
@@ -261,9 +222,7 @@ impl DockWorkspace {
                 continue;
             }
             if let Some(root) = main_window.layout.root() {
-                let _ = main_window
-                    .layout
-                    .add_panel_at(panel, root, DropZone::Center);
+                let _ = main_window.layout.add_panel_at(panel, root, DropZone::Center);
             } else {
                 main_window.layout = DockLayout::single(panel);
             }
@@ -281,20 +240,12 @@ impl DockWorkspace {
         };
         let default_position = desc.default_position;
 
-        if self
-            .windows
-            .get(&self.main_window)
-            .is_some_and(|w| w.layout.contains_panel(panel))
-        {
+        if self.windows.get(&self.main_window).is_some_and(|w| w.layout.contains_panel(panel)) {
             return;
         }
 
         if default_position == DockPosition::Float {
-            let Some(source_bounds) = self
-                .windows
-                .get(&self.main_window)
-                .map(|w| w.bounds.clone())
-            else {
+            let Some(source_bounds) = self.windows.get(&self.main_window).map(|w| w.bounds.clone()) else {
                 return;
             };
             let bounds = WindowBounds::new(
@@ -338,12 +289,7 @@ impl DockWorkspace {
                     let _ = window.layout.remove_panel(panel);
                 }
             }
-            if window_id != self.main_window
-                && self
-                    .windows
-                    .get(&window_id)
-                    .is_some_and(|w| w.layout.is_empty())
-            {
+            if window_id != self.main_window && self.windows.get(&window_id).is_some_and(|w| w.layout.is_empty()) {
                 self.windows.remove(&window_id);
             }
         }

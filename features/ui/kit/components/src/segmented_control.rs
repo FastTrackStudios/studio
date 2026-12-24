@@ -22,12 +22,8 @@ pub enum SegmentedControlSize {
 impl SegmentedControlSize {
     const fn active_classes(self) -> &'static str {
         match self {
-            Self::Small => {
-                "px-2 py-0.5 text-[11px] font-medium rounded bg-accent text-accent-foreground"
-            }
-            Self::Medium => {
-                "px-2.5 py-1 text-xs font-semibold rounded bg-accent text-accent-foreground"
-            }
+            Self::Small => "px-2 py-0.5 text-[11px] font-medium rounded bg-accent text-accent-foreground",
+            Self::Medium => "px-2.5 py-1 text-xs font-semibold rounded bg-accent text-accent-foreground",
         }
     }
 
@@ -36,9 +32,7 @@ impl SegmentedControlSize {
             Self::Small => {
                 "px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded transition-colors"
             }
-            Self::Medium => {
-                "px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded transition-colors"
-            }
+            Self::Medium => "px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded transition-colors",
         }
     }
 }

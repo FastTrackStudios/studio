@@ -211,11 +211,7 @@ fn StatusView(item: StatusItem) -> Element {
                 ),
             }
         },
-        StatusItem::Meter {
-            level,
-            color,
-            width_px,
-        } => {
+        StatusItem::Meter { level, color, width_px } => {
             let pct = (level.clamp(0.0, 1.0) * 100.0) as u32;
             rsx! {
                 div {

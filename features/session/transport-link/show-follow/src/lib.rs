@@ -50,7 +50,10 @@ pub struct Cue {
 pub enum ToFollower {
     Cue(Cue),
     /// A ping's answer: its own time, and the host's clock then.
-    Pong { sent: f64, host: f64 },
+    Pong {
+        sent: f64,
+        host: f64,
+    },
 }
 
 /// What a follower sends.
@@ -67,9 +70,13 @@ pub enum ToHost {
 pub enum Ask {
     Play,
     Stop,
-    Seek { seconds: f64 },
+    Seek {
+        seconds: f64,
+    },
     /// The song of this setlist entry, at its start.
-    GoToSong { entry: u64 },
+    GoToSong {
+        entry: u64,
+    },
     NextSong,
     PreviousSong,
 }
@@ -95,9 +102,13 @@ pub struct Here {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
     /// Open the set's song `entry` (once it's open, the rest follows).
-    GoToSong { entry: u64 },
+    GoToSong {
+        entry: u64,
+    },
     /// Put the playhead at `seconds`.
-    Seek { seconds: f64 },
+    Seek {
+        seconds: f64,
+    },
     Play,
     Stop,
 }

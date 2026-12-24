@@ -39,14 +39,21 @@ impl PartialEq for HandsOut {
 ///
 /// The text doesn't read as a chart.
 pub fn paper(text: &str) -> Result<Vec<String>, String> {
-    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(|page| page.svg()).collect())
+    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?
+        .pages
+        .iter()
+        .map(|page| page.svg())
+        .collect())
 }
 
 /// `title` as the name of a file with `extension`: what a disk won't take in
 /// one left out.
 #[must_use]
 pub fn file_name(title: &str, extension: &str) -> String {
-    let kept: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
+    let kept: String = title
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })
+        .collect();
     let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = words.trim_matches('.').trim();
     format!("{}.{extension}", if name.is_empty() { "Chart" } else { name })
@@ -96,7 +103,10 @@ pub fn HandOutChoice() -> Element {
     let mut offers = vec![(Action::CopyChart, "Make a copy")];
     if out {
         offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
-        offers.extend([(Action::SaveAs(Format::MusicXml), "Save as MusicXML"), (Action::SaveAs(Format::Midi), "Save as MIDI")]);
+        offers.extend([
+            (Action::SaveAs(Format::MusicXml), "Save as MusicXML"),
+            (Action::SaveAs(Format::Midi), "Save as MIDI"),
+        ]);
     }
     let heading = if out { "Copy, print and share" } else { "Copy" };
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 28.0 };
@@ -107,7 +117,7 @@ pub fn HandOutChoice() -> Element {
                 button {
                     key: "{words}",
                     "data-hand-out": "{action.id()}",
-                    title: "{action.label()} ({action.key_here()})",
+                    title: action.tip(&action.label()),
                     style: "height:{height}px; padding:0 12px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; font-weight:700; cursor:pointer;",
                     onclick: move |_| keyflow.run(action),
                     "{words}"

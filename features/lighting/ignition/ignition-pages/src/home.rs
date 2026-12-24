@@ -20,7 +20,11 @@ struct Song {
 fn facts_of(key: Option<&str>, tempo: Option<f64>, length: Option<f64>) -> String {
     let tempo = tempo.map(|tempo| format!("{}", tempo.round()));
     let length = length.map(clock);
-    [key.map(str::to_owned), tempo, length].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
+    [key.map(str::to_owned), tempo, length]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ")
 }
 
 /// The link's words without its dot, which is drawn: `voyager · 12 ms`.
@@ -29,13 +33,17 @@ fn link_words(words: &str) -> String {
 }
 
 #[component]
-pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<LightAsk>, #[props(default)] on_settings: Option<EventHandler<()>>) -> Element {
+pub fn HomePage(
+    #[props(default)] venue: Option<String>,
+    on_light: Callback<LightAsk>,
+    #[props(default)] on_settings: Option<EventHandler<()>>,
+) -> Element {
     let shell = use_shell();
     let launcher = try_use_context::<InLauncher>();
     let choosing = try_use_context::<ChoosingSet>();
     // Whose lights this device plays, and the sheet that picks them.
     let link = try_use_context::<LinkChip>().and_then(|LinkChip(chip, open)| Some((chip.read().clone()?, open?)));
-    let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
+    let (_, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let on = launcher.map_or(0, |launcher| launcher.at.read().song);
     let songs: Vec<Song> = launcher.map_or_else(Vec::new, |launcher| {
         let order = launcher.order.read();
@@ -48,12 +56,14 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
                         RowKind::Song { key, tempo, length, .. } => facts_of(key.as_deref(), *tempo, *length),
                         _ => String::new(),
                     };
-                    Song { title: row.title.clone(), facts }
+                    Song {
+                        title: row.title.clone(),
+                        facts,
+                    }
                 })
                 .collect()
         })
     });
-    let _ = song;
     let load = move |_| {
         if let Some(ChoosingSet(mut choosing)) = choosing {
             choosing.set(true);
@@ -70,7 +80,7 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
             }
             div { class: "gn-songs",
                 for (n , song) in songs.into_iter().enumerate() {
-                    button { key: "{n}", class: if n == on { "gn-line on" } else { "gn-line" }, "data-home-song": "{song.title}",
+                    button { key: "{n}", class: if n == on { "gn-line on" } else if n < on { "gn-line done-with" } else { "gn-line" }, "data-home-song": "{song.title}",
                         onclick: move |_| {
                             let mut home = shell.home;
                             if let Some(launcher) = launcher && n != on {

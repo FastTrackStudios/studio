@@ -70,7 +70,6 @@ fn look(id: &str) -> (&'static str, &'static str) {
     }
 }
 
-
 /// What the rig is hearing, as the bar reacts to it (0..1 each).
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Heard {
@@ -99,14 +98,7 @@ fn reaction(id: &str, v: f64, h: Heard) -> (f64, Option<(f64, f64)>) {
         "reverb" => (h.reverb * wet, None),
         "space" => (h.reverb * 0.6 * wet, None),
         "clarity" => (h.delay * v, None),
-        "mod" => (
-            if v > 0.0 {
-                h.modulation * wet * 0.7
-            } else {
-                0.0
-            },
-            None,
-        ),
+        "mod" => (if v > 0.0 { h.modulation * wet * 0.7 } else { 0.0 }, None),
         "motion" => (if v > 0.0 { h.tremolo * v } else { 0.0 }, None),
         _ => (0.0, None),
     }
@@ -116,19 +108,9 @@ fn reaction(id: &str, v: f64, h: Heard) -> (f64, Option<(f64, f64)>) {
 fn greyish(colour: &str) -> bool {
     matches!(
         colour.to_ascii_uppercase().as_str(),
-        "#6B7280"
-            | "#94A3B8"
-            | "#E5E7EB"
-            | "#FAFAF9"
-            | "#F3F4F6"
-            | "#D1D5DB"
-            | "#F9FAFB"
-            | "#E2E8F0"
-            | "#F1F5F9"
-            | "#CBD5E1"
+        "#6B7280" | "#94A3B8" | "#E5E7EB" | "#FAFAF9" | "#F3F4F6" | "#D1D5DB" | "#F9FAFB" | "#E2E8F0" | "#F1F5F9" | "#CBD5E1"
     )
 }
-
 
 /// The playing patch's macros, as the bar draws them.
 fn knobs(rig: &Rig) -> Vec<Knob> {
@@ -142,7 +124,15 @@ fn knobs(rig: &Rig) -> Vec<Knob> {
             let id = m.name.to_lowercase();
             let (color, scale) = look(&id);
             let off = !m.targets.is_empty() && m.targets.iter().all(|t| bypassed(&t.block));
-            Knob { name: m.name.clone(), id, color: color.into(), value: m.value.get(), rest: rig.macro_rest(&m.name), scale: scale.into(), off }
+            Knob {
+                name: m.name.clone(),
+                id,
+                color: color.into(),
+                value: m.value.get(),
+                rest: rig.macro_rest(&m.name),
+                scale: scale.into(),
+                off,
+            }
         })
         .collect()
 }
@@ -156,7 +146,11 @@ pub fn PhoneMacros() -> Element {
     let rig = use_context::<Rig>();
     let knobs = knobs(&rig);
     let out = rig.health.read().level();
-    let heard = Heard { output: out, input: out, ..Heard::default() };
+    let heard = Heard {
+        output: out,
+        input: out,
+        ..Heard::default()
+    };
     let rows = knobs.len().div_ceil(2).max(1);
     rsx! {
         div { "data-signal-macros": "phone",
@@ -194,7 +188,11 @@ pub fn TouchMacroBar() -> Element {
     let rig = use_context::<Rig>();
     let knobs = knobs(&rig);
     let out = rig.health.read().level();
-    let heard = Heard { output: out, input: out, ..Heard::default() };
+    let heard = Heard {
+        output: out,
+        input: out,
+        ..Heard::default()
+    };
     let pad = CELLS.saturating_sub(knobs.len());
     rsx! {
         div {
@@ -272,11 +270,7 @@ fn Cell(
     let offset = ((v - rest) * 200.0).round() as i32;
     let pct = (v * if wet { 200.0 } else { 100.0 }).round() as i32;
     let readout = if relative {
-        if offset > 0 {
-            format!("+{offset}")
-        } else {
-            format!("{offset}")
-        }
+        if offset > 0 { format!("+{offset}") } else { format!("{offset}") }
     } else if pct == 0 {
         "off".to_string()
     } else if wet && pct == 200 {
@@ -285,18 +279,10 @@ fn Cell(
         format!("{pct}%")
     };
     let quiet = if relative { offset == 0 } else { pct == 0 };
-    let (lo, hi) = if relative {
-        (v.min(rest), v.max(rest))
-    } else {
-        (0.0, v)
-    };
+    let (lo, hi) = if relative { (v.min(rest), v.max(rest)) } else { (0.0, v) };
     let fill_hi = if wet { hi.min(0.5) } else { hi };
     let (glow, meter) = reaction(&id, v, heard);
-    let label_ink = if greyish(&colour) {
-        INK_2.to_string()
-    } else {
-        lift(&colour)
-    };
+    let label_ink = if greyish(&colour) { INK_2.to_string() } else { lift(&colour) };
     let value_ink = if quiet {
         INK_3.to_string()
     } else if wet && v > 0.5 {
@@ -311,24 +297,14 @@ fn Cell(
     } else {
         SHEET_2
     };
-    let fill = format!(
-        "color-mix(in oklab, {colour} {}%, transparent)",
-        if active() { 32 } else { 22 }
-    );
+    let fill = format!("color-mix(in oklab, {colour} {}%, transparent)", if active() { 32 } else { 22 });
     let hatch = format!(
         "repeating-linear-gradient(135deg, color-mix(in oklab, {colour} {a}%, transparent) 0px, color-mix(in oklab, {colour} {a}%, transparent) 4px, color-mix(in oklab, {colour} {b}%, transparent) 4px, color-mix(in oklab, {colour} {b}%, transparent) 8px)",
         a = if active() { 46 } else { 36 },
         b = if active() { 24 } else { 16 }
     );
-    let glow_bg = format!(
-        "color-mix(in oklab, {colour} {}%, transparent)",
-        (glow * 26.0).round() as i32
-    );
-    let mid_line = if wet {
-        ("10px", INK_3)
-    } else {
-        ("8px", RULE_STRONG)
-    };
+    let glow_bg = format!("color-mix(in oklab, {colour} {}%, transparent)", (glow * 26.0).round() as i32);
+    let mid_line = if wet { ("10px", INK_3) } else { ("8px", RULE_STRONG) };
     let send = {
         let rig = rig.clone();
         let name = name.clone();

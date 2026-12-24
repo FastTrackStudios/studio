@@ -55,7 +55,11 @@ pub fn under(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Op
     }
     let index = number.checked_sub(1)? as usize;
     let length = model.score.bars.get(index)?.length;
-    let (tick, x) = snapped(&places(geometry, &model.score, bar, length, grid(state.duration, bar)), rect.x + rect.w, at.x)?;
+    let (tick, x) = snapped(
+        &places(geometry, &model.score, bar, length, grid(state.duration, bar)),
+        rect.x + rect.w,
+        at.x,
+    )?;
     Some(Shadow {
         at: Pos { bar: index, tick },
         line,
@@ -72,14 +76,24 @@ pub fn under(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Op
 /// The bar the pointer is at: over it, above or below it, the line of bar
 /// `writing` favoured.
 fn bar_near(geometry: &Geometry, writing: u32, at: Point) -> Option<&Anchor> {
-    let line = geometry.of_kind("bar").find(|bar| bar.num("number") as u32 == writing).map(|bar| bar.rect.y);
+    let line = geometry
+        .of_kind("bar")
+        .find(|bar| bar.num("number") as u32 == writing)
+        .map(|bar| bar.rect.y);
     let beside = |rect: &Rect| (rect.x - at.x).max(at.x - (rect.x + rect.w)).max(0.0);
     let away = |rect: &Rect| {
         let dy = (rect.y - at.y).max(at.y - (rect.y + rect.h)).max(0.0);
-        let dy = if line.is_some_and(|y| (y - rect.y).abs() < 1.0) { dy * WRITING_LINE } else { dy };
+        let dy = if line.is_some_and(|y| (y - rect.y).abs() < 1.0) {
+            dy * WRITING_LINE
+        } else {
+            dy
+        };
         dy.hypot(beside(rect))
     };
-    geometry.of_kind("bar").min_by(|a, b| away(&a.rect).total_cmp(&away(&b.rect))).filter(|bar| beside(&bar.rect) <= BESIDE * bar.rect.h / 4.0)
+    geometry
+        .of_kind("bar")
+        .min_by(|a, b| away(&a.rect).total_cmp(&away(&b.rect)))
+        .filter(|bar| beside(&bar.rect) <= BESIDE * bar.rect.h / 4.0)
 }
 
 /// How far apart notes of `duration` are offered in a stretch with nothing
@@ -87,7 +101,12 @@ fn bar_near(geometry: &Geometry, writing: u32, at: Point) -> Option<&Anchor> {
 /// the beat is dotted (6/8).
 fn grid(duration: Duration, bar: &Anchor) -> u32 {
     let compound = bar.num("unit") as u32 == 8 && (bar.num("beats") as u32).is_multiple_of(3);
-    if compound { duration.ticks() } else { Duration { dots: 0, ..duration }.ticks() }.max(1)
+    if compound {
+        duration.ticks()
+    } else {
+        Duration { dots: 0, ..duration }.ticks()
+    }
+    .max(1)
 }
 
 /// Where in `bar` a note may go: each thing drawn in it, and between two of
@@ -97,7 +116,12 @@ fn places(geometry: &Geometry, score: &Score, bar: &Anchor, length: u32, grid: u
     let mut slots: Vec<(u32, f64)> = geometry
         .of_kind("beat")
         .filter(|slot| slot.parent.as_deref() == Some(bar.id.as_str()))
-        .map(|slot| (modes::pos(score, bar.num("number") as u32, slot.num("tick") as i32).tick, slot.rect.x))
+        .map(|slot| {
+            (
+                modes::pos(score, bar.num("number") as u32, slot.num("tick") as i32).tick,
+                slot.rect.x,
+            )
+        })
         .filter(|(tick, _)| *tick < length)
         .collect();
     slots.sort_by_key(|(tick, _)| *tick);
@@ -121,17 +145,22 @@ fn places(geometry: &Geometry, score: &Score, bar: &Anchor, length: u32, grid: u
 /// The place `x` is at: up to half way to the next is this one's.
 fn snapped(places: &[(u32, f64)], right: f64, x: f64) -> Option<(u32, f64)> {
     let nexts = places.iter().skip(1).map(|(_, x)| *x).chain([right]);
-    places.iter().zip(nexts).find(|((_, from), to)| x < from + (to - from) / 2.0).map(|(place, _)| *place).or(places.last().copied())
+    places
+        .iter()
+        .zip(nexts)
+        .find(|((_, from), to)| x < from + (to - from) / 2.0)
+        .map(|(place, _)| *place)
+        .or(places.last().copied())
 }
 
 /// The clef bar `index` (from 0) is drawn in, as the engraver reads it: its
-/// section's, else the chart's, else bass.
+/// section's, else the chart's.
 fn clef_of(model: &Model, index: usize) -> Option<ChartClef> {
     let mut before = 0;
     for section in keyflow_lang::edit::sections(&model.chart) {
         before += section.measures().len();
         if index < before {
-            return Some(section.clef.or(model.chart.initial_clef).unwrap_or(ChartClef::Bass));
+            return Some(section.clef.unwrap_or_else(|| model.chart.clef()));
         }
     }
     None

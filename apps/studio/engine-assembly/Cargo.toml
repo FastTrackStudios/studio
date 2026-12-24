@@ -39,6 +39,10 @@ live-tap.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
 automation-writing.workspace = true
+# The mix against a reference track at one loudness (`reference.*`).
+reference-compare.workspace = true
+# Tracks brought to a loudness (`gain_staging.match_loudness`).
+gain-staging.workspace = true
 automation-writer.workspace = true
 automation.workspace = true
 # Each send's level and pan.

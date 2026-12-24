@@ -298,7 +298,8 @@ impl<K: Clone + Ord + fmt::Debug> Description<K> {
     pub fn diff(&self, next: &Description<K>) -> Changes<K> {
         use alloc::collections::BTreeSet;
         let (mine, theirs): (BTreeSet<&K>, BTreeSet<&K>) = (self.nodes.iter().collect(), next.nodes.iter().collect());
-        let (made, making): (BTreeSet<&Connection<K>>, BTreeSet<&Connection<K>>) = (self.connections.iter().collect(), next.connections.iter().collect());
+        let (made, making): (BTreeSet<&Connection<K>>, BTreeSet<&Connection<K>>) =
+            (self.connections.iter().collect(), next.connections.iter().collect());
         Changes {
             remove: self.nodes.iter().filter(|key| !theirs.contains(key)).cloned().collect(),
             add: next.nodes.iter().filter(|key| !mine.contains(key)).cloned().collect(),
@@ -309,7 +310,12 @@ impl<K: Clone + Ord + fmt::Debug> Description<K> {
                 .filter(|connection| theirs.contains(&connection.from) && theirs.contains(&connection.to))
                 .cloned()
                 .collect(),
-            connect: next.connections.iter().filter(|connection| !made.contains(connection)).cloned().collect(),
+            connect: next
+                .connections
+                .iter()
+                .filter(|connection| !made.contains(connection))
+                .cloned()
+                .collect(),
         }
     }
 }

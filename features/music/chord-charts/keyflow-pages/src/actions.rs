@@ -87,6 +87,8 @@ pub enum Action {
     Tie,
     /// A slur over the notes selected.
     Slur,
+    /// One beam over the notes selected, or a note by itself.
+    Beam,
     Tenuto,
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
@@ -307,7 +309,15 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([Mark::RepeatBar, Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
+        all.extend([
+            Mark::RepeatBar,
+            Mark::RepeatStart,
+            Mark::RepeatEnd(2),
+            Mark::RepeatEnd(3),
+            Mark::Ending(1),
+            Mark::Ending(2),
+            Mark::Ending(3),
+        ]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
@@ -385,17 +395,33 @@ impl Mark {
     #[must_use]
     pub fn bar_mark(self, tempo: u32) -> BarMark {
         match self {
-            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into(), beat: 1 },
+            Mark::Dynamic(n) => BarMark::Dynamic {
+                level: Mark::dynamic(n).into(),
+                beat: 1,
+            },
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
-            Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
-            Mark::OneBar(numerator, denominator) => BarMark::Meter { numerator, denominator, once: true },
+            Mark::Meter(numerator, denominator) => BarMark::Meter {
+                numerator,
+                denominator,
+                once: false,
+            },
+            Mark::OneBar(numerator, denominator) => BarMark::Meter {
+                numerator,
+                denominator,
+                once: true,
+            },
             Mark::RepeatBar => BarMark::RepeatBar,
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
             Mark::Break(starts) => BarMark::Break { starts },
-            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1, beat: 1, until: 0 },
+            Mark::Hairpin(swell) => BarMark::Hairpin {
+                swell,
+                bars: 1,
+                beat: 1,
+                until: 0,
+            },
         }
     }
 
@@ -442,7 +468,16 @@ pub enum Does {
 
 /// What a tuplet of `notes` (2 to 9) is called.
 fn tuplet_name(notes: u8) -> &'static str {
-    ["Duplet", "Triplet", "Quadruplet", "Quintuplet", "Sextuplet", "Septuplet", "Octuplet", "Nonuplet"][usize::from(notes.clamp(2, 9)) - 2]
+    [
+        "Duplet",
+        "Triplet",
+        "Quadruplet",
+        "Quintuplet",
+        "Sextuplet",
+        "Septuplet",
+        "Octuplet",
+        "Nonuplet",
+    ][usize::from(notes.clamp(2, 9)) - 2]
 }
 
 impl Action {
@@ -453,7 +488,14 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Rest, Action::SilentSpace]);
+        all.extend([
+            Action::Dot,
+            Action::Tie,
+            Action::Slur,
+            Action::Beam,
+            Action::Rest,
+            Action::SilentSpace,
+        ]);
         all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
@@ -482,9 +524,26 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::CutNotes, Action::PasteBars, Action::Repeat, Action::LongRest]);
+        all.extend([
+            Action::Transpose(1),
+            Action::Transpose(-1),
+            Action::CopyBars,
+            Action::CutNotes,
+            Action::PasteBars,
+            Action::Repeat,
+            Action::LongRest,
+        ]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
-        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Plays, Action::Annotate]);
+        all.extend([
+            Action::Mix(1),
+            Action::Mix(-1),
+            Action::Speed(1),
+            Action::Speed(-1),
+            Action::Loop,
+            Action::Click,
+            Action::Plays,
+            Action::Annotate,
+        ]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -525,6 +584,7 @@ impl Action {
             Action::Dot => "note.dot".into(),
             Action::Tie => "note.tie".into(),
             Action::Slur => "note.slur".into(),
+            Action::Beam => "note.beam".into(),
             Action::Tenuto => "note.tenuto".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
@@ -615,6 +675,7 @@ impl Action {
             Action::Dot => "Dot".into(),
             Action::Tie => "Tie".into(),
             Action::Slur => "Slur".into(),
+            Action::Beam => "Beam".into(),
             Action::Tenuto => "Tenuto".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
@@ -707,8 +768,10 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace => "palette",
-            Action::Tuplet(notes) => ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2],
+            Action::SilentSpace | Action::Beam => "palette",
+            Action::Tuplet(notes) => {
+                ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
+            }
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
@@ -797,13 +860,27 @@ impl Action {
     /// when it has one ([`Action::web_key`]), else its own.
     #[must_use]
     pub fn key_on(self, web: bool) -> &'static str {
-        if web { self.web_key().unwrap_or_else(|| self.key()) } else { self.key() }
+        if web {
+            self.web_key().unwrap_or_else(|| self.key())
+        } else {
+            self.key()
+        }
     }
 
     /// [`Action::key_on`] where this is running.
     #[must_use]
     pub fn key_here(self) -> &'static str {
         self.key_on(cfg!(target_arch = "wasm32"))
+    }
+
+    /// `name` with the key that does this after it, as a tooltip says it:
+    /// `Tie (T)`, or `name` alone when no key does.
+    #[must_use]
+    pub fn tip(self, name: &str) -> String {
+        match self.key_here() {
+            "palette" | "" => name.to_owned(),
+            key => format!("{name} ({key})"),
+        }
     }
 
     /// The action a browser's second key asks for ([`Action::web_key`]):
@@ -817,7 +894,11 @@ impl Action {
         Action::all().into_iter().find(|action| {
             action.web_key().is_some_and(|key| {
                 let last = key.rsplit('+').next().unwrap_or_default();
-                let place = if last.len() == 1 && last.as_bytes()[0].is_ascii_digit() { format!("Digit{last}") } else { format!("Key{last}") };
+                let place = if last.len() == 1 && last.as_bytes()[0].is_ascii_digit() {
+                    format!("Digit{last}")
+                } else {
+                    format!("Key{last}")
+                };
                 place == code
             })
         })
@@ -839,6 +920,7 @@ impl Action {
             Action::Dot => page(V::ToggleDot),
             Action::Tie => page(V::ToggleTie),
             Action::Slur => page(V::ToggleSlur),
+            Action::Beam => page(V::ToggleBeam),
             Action::Tenuto => page(V::ToggleTenuto),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),

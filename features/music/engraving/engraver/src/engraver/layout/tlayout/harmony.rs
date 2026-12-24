@@ -161,7 +161,14 @@ impl HarmonyStyle {
     /// How far left and right of its anchor `symbol` reaches in this style,
     /// printed as `shown` if that's given: measured by `measure` the first
     /// time it is asked.
-    pub(crate) fn reach(&self, symbol: &str, shown: Option<&str>, vertical_bass: bool, stack: f64, measure: impl FnOnce() -> (f64, f64)) -> (f64, f64) {
+    pub(crate) fn reach(
+        &self,
+        symbol: &str,
+        shown: Option<&str>,
+        vertical_bass: bool,
+        stack: f64,
+        measure: impl FnOnce() -> (f64, f64),
+    ) -> (f64, f64) {
         let by = MeasuredAs {
             shown: shown.map(str::to_owned),
             vertical_bass,
@@ -1592,13 +1599,55 @@ mod tests {
     #[test]
     fn every_part_of_a_symbol_is_drawn() {
         for symbol in [
-            "C", "Cm", "C6/9", "Cm6/9", "C6/9/G", "Cmaj7", "Cmaj9", "Cmaj11", "Cmaj13", "Cmaj7#11", "Cmaj9#11", "Cmaj7#5", "CmMaj7", "CmMaj9",
-            "CmMaj11", "CmMaj7/Eb", "Cm7b5", "Cm11", "C7b5", "C7#5#9", "C7b9b13", "C7alt", "C9#11", "C13b9", "C13#11", "C9sus4", "Cmadd9", "Cadd9",
-            "C5", "Csus2", "C+7", "Cdim7", "F#m7b5/C", "Bbmaj7#11",
+            "C",
+            "Cm",
+            "C6/9",
+            "Cm6/9",
+            "C6/9/G",
+            "Cmaj7",
+            "Cmaj9",
+            "Cmaj11",
+            "Cmaj13",
+            "Cmaj7#11",
+            "Cmaj9#11",
+            "Cmaj7#5",
+            "CmMaj7",
+            "CmMaj9",
+            "CmMaj11",
+            "CmMaj7/Eb",
+            "Cm7b5",
+            "Cm11",
+            "C7b5",
+            "C7#5#9",
+            "C7b9b13",
+            "C7alt",
+            "C9#11",
+            "C13b9",
+            "C13#11",
+            "C9sus4",
+            "Cmadd9",
+            "Cadd9",
+            "C5",
+            "Csus2",
+            "C+7",
+            "Cdim7",
+            "F#m7b5/C",
+            "Bbmaj7#11",
         ] {
             let params = parse_chord(symbol);
-            let bass = params.bass.as_ref().map(|bass| format!("/{bass}{}", params.bass_accidental)).unwrap_or_default();
-            let drawn = format!("{}{}{}{}{}{bass}", params.root, params.root_accidental, params.quality, params.extension, params.alterations.concat());
+            let bass = params
+                .bass
+                .as_ref()
+                .map(|bass| format!("/{bass}{}", params.bass_accidental))
+                .unwrap_or_default();
+            let drawn = format!(
+                "{}{}{}{}{}{bass}",
+                params.root,
+                params.root_accidental,
+                params.quality,
+                params.extension,
+                params.alterations.concat()
+            );
             let drawn = drawn.replace("aug", "+").to_lowercase();
             assert_eq!(drawn, symbol.to_lowercase(), "{symbol}");
         }

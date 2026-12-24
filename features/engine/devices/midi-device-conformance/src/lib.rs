@@ -19,12 +19,19 @@ fn output() -> PortInfo {
 
 /// A port plugged in is listed; unplugged it isn't, and its settings wait
 /// for it to come back.
-pub fn it_follows_ports_coming_and_going<D: MidiDevice>(new: impl Fn() -> D, plug: impl Fn(&D, PortInfo) -> PortId, unplug: impl Fn(&D, &PortId)) {
+pub fn it_follows_ports_coming_and_going<D: MidiDevice>(
+    new: impl Fn() -> D,
+    plug: impl Fn(&D, PortInfo) -> PortId,
+    unplug: impl Fn(&D, &PortId),
+) {
     let device = new();
     let id = plug(&device, input());
     assert_eq!(device.state().port(&id).map(|port| port.direction), Some(Direction::Input));
     device
-        .execute(MidiDeviceAction::EnableInput { port: id.clone(), enabled: true })
+        .execute(MidiDeviceAction::EnableInput {
+            port: id.clone(),
+            enabled: true,
+        })
         .expect("an input can be turned on");
     unplug(&device, &id);
     assert_eq!(device.state().port(&id), None);
@@ -80,7 +87,11 @@ pub fn it_changes_settings_by_the_rule<D: MidiDevice>(new: impl Fn() -> D, plug:
 }
 
 /// A message goes only to an output that's plugged in and on.
-pub fn it_sends_only_to_an_output_that_is_on<D: MidiDevice>(new: impl Fn() -> D, plug: impl Fn(&D, PortInfo) -> PortId, _: impl Fn(&D, &PortId)) {
+pub fn it_sends_only_to_an_output_that_is_on<D: MidiDevice>(
+    new: impl Fn() -> D,
+    plug: impl Fn(&D, PortInfo) -> PortId,
+    _: impl Fn(&D, &PortId),
+) {
     let device = new();
     let (input, output) = (plug(&device, input()), plug(&device, output()));
     let note = vec![0x90, 60, 100];
@@ -95,7 +106,10 @@ pub fn it_sends_only_to_an_output_that_is_on<D: MidiDevice>(new: impl Fn() -> D,
         })
         .unwrap();
     assert_eq!(device.send(output.clone(), note.clone()), Ok(()));
-    assert!(matches!(device.send(input.clone(), note.clone()), Err(MidiDeviceError::WrongDirection { .. })));
+    assert!(matches!(
+        device.send(input.clone(), note.clone()),
+        Err(MidiDeviceError::WrongDirection { .. })
+    ));
     assert!(matches!(device.send("gone".into(), note), Err(MidiDeviceError::NoSuchPort { .. })));
 }
 

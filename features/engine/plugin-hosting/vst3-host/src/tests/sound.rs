@@ -11,6 +11,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+use crate::{Setup, Vst3Host};
 use audio::Audio;
 use parameters::{Normalized, ParameterId};
 use plugin_host::{Format, InstanceAction, InstanceId, PluginHost, PluginId};
@@ -18,7 +19,6 @@ use processor::{Format as Buffers, Processor, Rig};
 use test_plugins::sound;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
-use crate::{Setup, Vst3Host};
 
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
@@ -113,7 +113,10 @@ fn its_sound_is_its_input_its_latency_late_at_its_gain() {
         let buffer = rig.input::<Audio>(0).unwrap();
         buffer.channel_mut(0).copy_from_slice(chunk);
         buffer.channel_mut(1).copy_from_slice(chunk);
-        rig.run(&mut sound, &Block::new(n as u64 * u64::from(BLOCK), BLOCK, SampleRate::constant(RATE)));
+        rig.run(
+            &mut sound,
+            &Block::new(n as u64 * u64::from(BLOCK), BLOCK, SampleRate::constant(RATE)),
+        );
         heard.extend_from_slice(rig.output::<Audio>(0).unwrap().channel(0));
     }
     let delay = sound::DELAY as usize;
@@ -134,7 +137,10 @@ fn a_loop_wrap_mid_block_is_a_call_of_its_own_with_its_own_position() {
     timeline.push(timeline_event(0, 9_000, true));
     timeline.push(timeline_event(100, 1_000, true));
     rig.run(&mut sound, &Block::new(0, BLOCK, SampleRate::constant(RATE)));
-    let (tempo, position) = (rig.output::<Audio>(0).unwrap().channel(0).to_vec(), rig.output::<Audio>(0).unwrap().channel(1).to_vec());
+    let (tempo, position) = (
+        rig.output::<Audio>(0).unwrap().channel(0).to_vec(),
+        rig.output::<Audio>(0).unwrap().channel(1).to_vec(),
+    );
     assert!(tempo.iter().all(|tempo| *tempo == 120.0), "playing at 120");
     assert!(position[..100].iter().all(|at| *at == 9_000.0), "the first call starts at 9000");
     assert!(position[100..].iter().all(|at| *at == 1_000.0), "the wrap's call starts at 1000");
@@ -193,7 +199,8 @@ fn a_block_never_allocates_while_values_are_set_from_another_thread() {
         std::thread::spawn(move || {
             let mut n = 0u64;
             while !stop.load(Ordering::Relaxed) {
-                host.set_value(instance, ParameterId::Number(0), Normalized::new((n % 100) as f64 / 100.0)).unwrap();
+                host.set_value(instance, ParameterId::Number(0), Normalized::new((n % 100) as f64 / 100.0))
+                    .unwrap();
                 n += 1;
                 sent.store(n, Ordering::Relaxed);
             }
@@ -213,7 +220,10 @@ fn a_block_never_allocates_while_values_are_set_from_another_thread() {
     });
     stop.store(true, Ordering::Relaxed);
     sender.join().unwrap();
-    assert!(sent.load(Ordering::Relaxed) >= 2_000, "values were sent meanwhile, in {blocks} blocks");
+    assert!(
+        sent.load(Ordering::Relaxed) >= 2_000,
+        "values were sent meanwhile, in {blocks} blocks"
+    );
 }
 
 /// An offline host sets its plug-ins up to render offline (VST3's
@@ -227,7 +237,12 @@ fn an_offline_host_sets_its_plug_ins_up_to_render_offline() {
     for offline in [false, true] {
         let host = Vst3Host::new(Setup { offline, ..host_setup() });
         let instance = host.instantiate(gain_delay()).unwrap();
-        host.execute(InstanceAction::Activate { instance, rate: RATE, max_frames: 64 }).unwrap();
+        host.execute(InstanceAction::Activate {
+            instance,
+            rate: RATE,
+            max_frames: 64,
+        })
+        .unwrap();
         let state = host.save_state(instance).unwrap();
         let (component, _) = state.vst3_parts().expect("a VST3's state");
         let probe = f64::from_le_bytes(component[8..16].try_into().unwrap());
@@ -240,11 +255,19 @@ fn an_offline_host_sets_its_plug_ins_up_to_render_offline() {
 #[test]
 fn an_instance_of_a_live_host_told_it_renders_offline_is_set_up_so() {
     use plugin_host::PluginHost as _;
-    let host = Vst3Host::new(Setup { offline: false, ..host_setup() });
+    let host = Vst3Host::new(Setup {
+        offline: false,
+        ..host_setup()
+    });
     let [live, copy] = [(), ()].map(|()| host.instantiate(gain_delay()).unwrap());
     host.set_offline(copy, true).unwrap();
     for (instance, told) in [(live, 0.0), (copy, 1.0)] {
-        host.execute(InstanceAction::Activate { instance, rate: RATE, max_frames: 64 }).unwrap();
+        host.execute(InstanceAction::Activate {
+            instance,
+            rate: RATE,
+            max_frames: 64,
+        })
+        .unwrap();
         let state = host.save_state(instance).unwrap();
         let (component, _) = state.vst3_parts().expect("a VST3's state");
         assert_eq!(f64::from_le_bytes(component[8..16].try_into().unwrap()), told);

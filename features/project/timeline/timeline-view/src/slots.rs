@@ -36,4 +36,3 @@ pub(crate) fn notes(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, notes: &[NotePre
     }
     fill(canvas, slot, slot.ink, &shape);
 }
-

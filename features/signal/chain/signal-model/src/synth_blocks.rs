@@ -445,10 +445,7 @@ pub struct NoiseParams {
 impl SynthBlockParams for NoiseParams {
     const BLOCK_TYPE: BlockType = BlockType::Noise;
     fn default_params() -> Self {
-        Self {
-            color: 0,
-            level: 0.5,
-        }
+        Self { color: 0, level: 0.5 }
     }
 }
 

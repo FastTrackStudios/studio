@@ -92,10 +92,24 @@ impl Page {
             // A list with a play mark.
             Page::Show => ShellIcon(&["M3 6h18", "M12 12h9", "M12 18h9", "m3 11 6 4-6 4z"]),
             // Three overlapping gels.
-            Page::Looks => ShellIcon(&["M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", "M8 10.5a5 5 0 1 0 5 8", "M16 10.5a5 5 0 1 1-5 8"]),
+            Page::Looks => ShellIcon(&[
+                "M12 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
+                "M8 10.5a5 5 0 1 0 5 8",
+                "M16 10.5a5 5 0 1 1-5 8",
+            ]),
             Page::Fx => ShellIcon(&["M2 12c2.5-9 5-9 7.5 0s5 9 7.5 0c1-3.600 2-5.600 3-6.500", "M20 12h2"]),
             // Fixtures on a bar.
-            Page::Rig => ShellIcon(&["M3 5h18", "M7 5v3", "M17 5v3", "M4.500 8h5l1 5h-7z", "M14.500 8h5l1 5h-7z", "M5 17v2", "M9 17v2", "M15 17v2", "M19 17v2"]),
+            Page::Rig => ShellIcon(&[
+                "M3 5h18",
+                "M7 5v3",
+                "M17 5v3",
+                "M4.500 8h5l1 5h-7z",
+                "M14.500 8h5l1 5h-7z",
+                "M5 17v2",
+                "M9 17v2",
+                "M15 17v2",
+                "M19 17v2",
+            ]),
         }
     }
 }
@@ -165,7 +179,16 @@ pub struct Strip {
 
 impl Default for Strip {
     fn default() -> Self {
-        Strip { song: String::new(), under: String::new(), output: Output::Live, master: 1.0, bpm: 120.0, hold: None, stage: true, playing: None }
+        Strip {
+            song: String::new(),
+            under: String::new(),
+            output: Output::Live,
+            master: 1.0,
+            bpm: 120.0,
+            hold: None,
+            stage: true,
+            playing: None,
+        }
     }
 }
 
@@ -185,6 +208,8 @@ pub enum ShellPress {
     Tap,
     /// Black out, or back.
     Black,
+    /// Black out and panic opened, each a key to hold.
+    Safety,
     /// The song played or paused; songs and sections stepped.
     Play,
     Song(isize),
@@ -205,7 +230,13 @@ pub struct Shell {
 
 impl Shell {
     fn new(size: ReadSignal<Option<(f64, f64)>>) -> Shell {
-        Shell { size, page: Signal::new(Page::Busk), home: Signal::new(false), strip: Signal::new(Strip::default()), on: Signal::new(None) }
+        Shell {
+            size,
+            page: Signal::new(Page::Busk),
+            home: Signal::new(false),
+            strip: Signal::new(Strip::default()),
+            on: Signal::new(None),
+        }
     }
 
     pub fn press(self, press: ShellPress) {
@@ -226,7 +257,11 @@ pub fn use_shell() -> Shell {
 /// A window this wide and high is a phone's: narrow, or a phone on its side.
 #[must_use]
 pub fn form_factor(width: f64, height: f64) -> FormFactor {
-    if width < 600.0 || (height < 480.0 && width < 1000.0) { FormFactor::Phone } else { FormFactor::Desktop }
+    if width < 600.0 || (height < 480.0 && width < 1000.0) {
+        FormFactor::Phone
+    } else {
+        FormFactor::Desktop
+    }
 }
 
 /// A phone held sideways: one bar and no foot, its height the page's.
@@ -239,7 +274,11 @@ pub fn on_its_side(size: Option<(f64, f64)>) -> bool {
 #[must_use]
 pub fn theme(phone: bool) -> Theme {
     let grounds = Grounds::SESSION;
-    let theme = if phone { Theme::dark().set("--as-topbar-bg", grounds.seam).set("--as-topbar-border", "none") } else { app_frame::frame::theme(grounds) };
+    let theme = if phone {
+        Theme::dark().set("--as-topbar-bg", grounds.seam).set("--as-topbar-border", "none")
+    } else {
+        app_frame::frame::theme(grounds)
+    };
     theme
         .set("--as-bg", grounds.seam)
         .set("--as-surface", grounds.panel)
@@ -277,12 +316,20 @@ pub fn IgnitionFrame(
     // No room for the song on a narrow window's bar: it's the window's title.
     let song = use_memo(move || {
         let strip = shell.strip.read();
-        (form() != FormFactor::Phone && !bar_has_transport(size()) && !strip.song.is_empty()).then(|| if strip.under.is_empty() { strip.song.clone() } else { format!("{} \u{b7} {}", strip.song, strip.under) })
+        (form() != FormFactor::Phone && !bar_has_transport(size()) && !strip.song.is_empty()).then(|| {
+            if strip.under.is_empty() {
+                strip.song.clone()
+            } else {
+                format!("{} \u{b7} {}", strip.song, strip.under)
+            }
+        })
     });
     let title = song().unwrap_or(title);
     // On a phone's side the notch is beside the page.
     let sides = match (phone, side()) {
-        (true, true) => "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px); bottom:env(safe-area-inset-bottom, 0px);",
+        (true, true) => {
+            "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px); bottom:env(safe-area-inset-bottom, 0px);"
+        }
         (true, false) => "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);",
         _ => "",
     };
@@ -331,7 +378,15 @@ pub fn SongTabs(songs: ReadSignal<Vec<String>>, open: ReadSignal<Option<usize>>,
 pub fn LiveStrip() -> Element {
     let shell = use_shell();
     let strip = shell.strip.read().clone();
-    let (song, under, stage) = (if strip.song.is_empty() { "No song".to_owned() } else { strip.song.clone() }, strip.under.clone(), strip.stage);
+    let (song, under, stage) = (
+        if strip.song.is_empty() {
+            "No song".to_owned()
+        } else {
+            strip.song.clone()
+        },
+        strip.under.clone(),
+        strip.stage,
+    );
     let home = (shell.home)();
     rsx! {
         div { class: "gn-strip", "data-strip": "",
@@ -383,6 +438,7 @@ fn LiveState(strip: Strip) -> Element {
         }
         Guarded { class: if black { "gn-live black on" } else { "gn-live black" }, ms: HOLD_MS, title: "Hold to black out", "data-strip-press": "black", "data-on": "{black}",
             on_fire: move |()| shell.press(ShellPress::Black),
+            on_tap: move |()| shell.press(ShellPress::Safety),
             span { class: "gn-live-k", "BLACK" br {} "OUT" }
         }
     }
@@ -461,7 +517,10 @@ pub fn Transport(playing: bool, on: EventHandler<ShellPress>, #[props(default = 
 
 const MENU: ShellIcon = ShellIcon(&["M4 6h16", "M4 12h16", "M4 18h10"]);
 const BACK: ShellIcon = ShellIcon(&["m15 18-6-6 6-6"]);
-const EYE: ShellIcon = ShellIcon(&["M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"]);
+const EYE: ShellIcon = ShellIcon(&[
+    "M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z",
+    "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+]);
 
 #[cfg(test)]
 mod tests {

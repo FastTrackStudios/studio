@@ -134,7 +134,9 @@ impl OpenCard {
             Box::new(move |block: &Block, _late: u64, input: &AudioBuffer, out: &mut AudioBuffer| {
                 let frames = block.frames as usize;
                 let mut channels = out.channels_mut();
-                let (Some(left), Some(right)) = (channels.next(), channels.next()) else { return };
+                let (Some(left), Some(right)) = (channels.next(), channels.next()) else {
+                    return;
+                };
                 let (left, right) = (&mut left[..frames], &mut right[..frames]);
                 played.process(&input.channel(0)[..frames], left, right);
                 // The second pair plays the same; the channels between, nothing.
@@ -250,6 +252,9 @@ impl LiveRig for CardRig {
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
         self.control.replace_patch(id, chain).map_err(RigError::from)
     }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
+        self.control.panic(patches).map_err(RigError::from)
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         crate::effects::parameters_of(block)
     }
@@ -319,7 +324,10 @@ mod tests {
 
     fn gain() -> signal::Patches {
         let chain = signal::Chain::serial("clean", vec![signal::Block::signal("gain", "gain")]);
-        signal::Patches { patches: vec![("clean/one".into(), chain)], playing: "clean/one".into() }
+        signal::Patches {
+            patches: vec![("clean/one".into(), chain)],
+            playing: "clean/one".into(),
+        }
     }
 
     /// The card rig's promises: its patches made as a sound card's are,
@@ -362,10 +370,27 @@ mod tests {
     #[test]
     fn only_what_the_card_is_opened_with_makes_it_another_interface() {
         let setup = RigSetup::default();
-        let renamed = RigSetup { name: "Church".into(), trim_db: -3.0, rate: 48_000, ..setup.clone() };
+        let renamed = RigSetup {
+            name: "Church".into(),
+            trim_db: -3.0,
+            rate: 48_000,
+            ..setup.clone()
+        };
         assert!(same_interface(&setup, &renamed), "48 kHz is what a rate of 0 means");
-        assert!(!same_interface(&setup, &RigSetup { input_channel: 1, ..setup.clone() }));
-        assert!(!same_interface(&setup, &RigSetup { buffer: 64, ..setup.clone() }));
+        assert!(!same_interface(
+            &setup,
+            &RigSetup {
+                input_channel: 1,
+                ..setup.clone()
+            }
+        ));
+        assert!(!same_interface(
+            &setup,
+            &RigSetup {
+                buffer: 64,
+                ..setup.clone()
+            }
+        ));
     }
 
     #[test]
@@ -375,12 +400,27 @@ mod tests {
             mirror,
             ..RigSetup::default()
         };
-        let plain = Outputs { first: 2, channels: 2, mirror_at: None };
+        let plain = Outputs {
+            first: 2,
+            channels: 2,
+            mirror_at: None,
+        };
         assert_eq!(Outputs::of(&setup(2, None)), plain);
-        let phones_and_mains = Outputs { first: 0, channels: 4, mirror_at: Some(2) };
+        let phones_and_mains = Outputs {
+            first: 0,
+            channels: 4,
+            mirror_at: Some(2),
+        };
         assert_eq!(Outputs::of(&setup(0, Some((2, 3)))), phones_and_mains);
         assert_eq!(Outputs::of(&setup(2, Some((0, 1)))), phones_and_mains, "either pair named first");
-        assert_eq!(Outputs::of(&setup(0, Some((6, 7)))), Outputs { first: 0, channels: 8, mirror_at: Some(6) });
+        assert_eq!(
+            Outputs::of(&setup(0, Some((6, 7)))),
+            Outputs {
+                first: 0,
+                channels: 8,
+                mirror_at: Some(6)
+            }
+        );
         assert_eq!(Outputs::of(&setup(2, Some((3, 4)))), plain, "an overlapping mirror is none");
     }
 }

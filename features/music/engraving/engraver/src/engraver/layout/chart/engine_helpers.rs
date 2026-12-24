@@ -217,7 +217,10 @@ impl ChartLayoutEngine {
                     })
                     .collect()
             }
-            None => vec![(section_layout::section_label(&section.section_type, section.number, letter), self.get_section_theme(&section.section_type))],
+            None => vec![(
+                section_layout::section_label(&section.section_type, section.number, letter),
+                self.get_section_theme(&section.section_type),
+            )],
         };
         let mut x = left;
         for (label, style) in labels {
@@ -230,7 +233,13 @@ impl ChartLayoutEngine {
                     stroke_width: style.border_width,
                     corner_radius: Some(height / 4.0),
                 },
-                PaintCommand::text_centered(label, "sans-serif", font_size, Point::new(x + width / 2.0, baseline), style.text_color),
+                PaintCommand::text_centered(
+                    label,
+                    "sans-serif",
+                    font_size,
+                    Point::new(x + width / 2.0, baseline),
+                    style.text_color,
+                ),
             ]));
             x += width + sp * 0.8;
         }
@@ -374,18 +383,16 @@ impl ChartLayoutEngine {
         section_layout::compute_section_letters(sections)
     }
 
-    /// Map the proto-side ChartClef onto the engraver's ClefType. Defaults
-    /// to Bass for charts that don't declare a clef.
+    /// The chart's clef ([`Chart::clef`]) as the engraver's.
     pub(super) fn chart_clef_for(&self, chart: &Chart) -> ClefType {
         use crate::chart::ChartClef;
-        match chart.initial_clef {
-            // No clef declared → bass by default.
-            Some(ChartClef::Bass) | None => ClefType::Bass,
-            Some(ChartClef::Alto) => ClefType::Alto,
-            Some(ChartClef::Tenor) => ClefType::Tenor,
+        match chart.clef() {
+            ChartClef::Bass => ClefType::Bass,
+            ChartClef::Alto => ClefType::Alto,
+            ChartClef::Tenor => ClefType::Tenor,
             // Percussion has no SMuFL clef glyph in our font set yet —
             // fall back to Treble so prefix layout still measures sensibly.
-            Some(ChartClef::Treble) | Some(ChartClef::Percussion) => ClefType::Treble,
+            ChartClef::Treble | ChartClef::Percussion => ClefType::Treble,
         }
     }
 
@@ -410,7 +417,7 @@ impl ChartLayoutEngine {
     /// Proto-side clef (untranslated) for callers that need to feed
     /// `melody_pitch_to_line_for_clef` or other pitch-mapping code.
     pub(super) fn chart_proto_clef_for(&self, chart: &Chart) -> crate::chart::ChartClef {
-        chart.initial_clef.unwrap_or(crate::chart::ChartClef::Bass)
+        chart.clef()
     }
 
     /// A section's melodies, expanded across measure boundaries and

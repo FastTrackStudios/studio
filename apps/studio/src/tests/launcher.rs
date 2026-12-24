@@ -5,9 +5,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use project::Project as _;
-use crate::launcher::{self as home, Places};
 use crate::hub::Hub;
+use crate::launcher::{self as home, Places};
+use project::Project as _;
 use studio_engine::{Config, Output};
 
 /// The bound New project is held to, press to opened: the owner's target
@@ -71,6 +71,18 @@ fn new_project_opens_within_its_bound() {
     assert!(took < NEW_PROJECT_MS, "New project took {took:.0} ms");
 }
 
+/// What's opening apart from the window's frames stepped to its end, as
+/// each frame does; `Ok` at once with nothing opening.
+fn opened(hub: &mut Hub) -> Result<(), String> {
+    while hub.opening_in_window() {
+        if let Some(over) = hub.step_opening(0.0) {
+            return over;
+        }
+        std::thread::yield_now();
+    }
+    Ok(())
+}
+
 #[test]
 fn a_recent_project_opens_again_and_comes_first() {
     let root = tempfile::tempdir().expect("a folder");
@@ -80,16 +92,16 @@ fn a_recent_project_opens_again_and_comes_first() {
     home::new_project(&mut hub, &places, 0.0).expect("another");
     home::open_project(&mut hub, &places, &first, 0.0).expect("opening");
     // Opened apart from the window's frames: each frame steps it on.
-    let opened = loop {
-        if let Some(opened) = hub.step_opening(0.0) {
-            break opened;
-        }
-        std::thread::yield_now();
-    };
-    opened.expect("opens");
+    opened(&mut hub).expect("opens");
     assert_eq!(hub.session_folder().as_deref(), Some(first.as_path()));
     assert_eq!(places.recents().list()[0].title, "Untitled");
-    assert!(hub.engine().loading.progress().is_some_and(|load| load.finished() && load.name == "Untitled"), "a load, over");
+    assert!(
+        hub.engine()
+            .loading
+            .progress()
+            .is_some_and(|load| load.finished() && load.name == "Untitled"),
+        "a load, over"
+    );
 }
 
 #[test]
@@ -107,7 +119,13 @@ fn with_nothing_home_offers_to_start_and_says_where() {
     let root = tempfile::tempdir().expect("a folder");
     let places = places(root.path());
     let hub = hub();
-    let shown = launcher_home::home(&launcher_home::files::Disk, &places, hub.engine().setlist_store().as_deref(), &hub.engine().presets(), None);
+    let shown = launcher_home::home(
+        &launcher_home::files::Disk,
+        &places,
+        hub.engine().setlist_store().as_deref(),
+        &hub.engine().presets(),
+        None,
+    );
     assert!(shown.is_empty());
     assert_eq!(shown.songs_folder, places.songs.display().to_string());
 }
@@ -119,7 +137,10 @@ fn studio_with_nothing_asked_for_starts_on_home() {
         !home::starts_on_launcher(Some(std::path::Path::new("Song")), &[], false),
         "a path opens straight into it"
     );
-    assert!(!home::starts_on_launcher(None, &["sunday".into()], false), "a setlist opens into it");
+    assert!(
+        !home::starts_on_launcher(None, &["sunday".into()], false),
+        "a setlist opens into it"
+    );
     assert!(!home::starts_on_launcher(None, &[], true), "the stage desk is its own");
 }
 
@@ -193,7 +214,8 @@ fn order(folder: Option<String>) -> launcher_model::RunningOrder {
 fn a_songs_chart_and_lyrics_are_read_from_its_session_file_alone() {
     let root = tempfile::tempdir().expect("a folder");
     let folder = song_folder(root.path());
-    let read = launcher_home::read_song(&launcher_home::files::Disk, &order(Some(folder.display().to_string())), 0).expect("the first song");
+    let read =
+        launcher_home::read_song(&launcher_home::files::Disk, &order(Some(folder.display().to_string())), 0).expect("the first song");
     assert_eq!(read.none, None);
     assert_eq!((read.sheet.number, read.sheet.of), (1, 2));
     assert_eq!(read.sheet.key.as_deref(), Some("G"));
@@ -222,9 +244,13 @@ fn a_song_not_on_this_machine_or_without_a_chart_says_why() {
     let broken = root.path().join("Broken");
     std::fs::create_dir_all(&broken).expect("a folder");
     std::fs::write(broken.join("Broken.session"), "not a session").expect("written");
-    let read = launcher_home::read_song(&launcher_home::files::Disk, &order(Some(broken.display().to_string())), 0).expect("the first song");
+    let read =
+        launcher_home::read_song(&launcher_home::files::Disk, &order(Some(broken.display().to_string())), 0).expect("the first song");
     assert!(read.none.is_some(), "a session that doesn't read says so");
-    assert!(launcher_home::read_song(&launcher_home::files::Disk, &order(None), 5).is_none(), "no such song");
+    assert!(
+        launcher_home::read_song(&launcher_home::files::Disk, &order(None), 5).is_none(),
+        "no such song"
+    );
 }
 
 #[test]
@@ -263,16 +289,29 @@ fn art_is_read_from_a_songs_folder_and_from_beside_a_setlist() {
     let (song, setlists) = (root.path().join("Songs/One"), root.path().join("Setlists"));
     std::fs::create_dir_all(&song).expect("a song");
     std::fs::create_dir_all(&setlists).expect("setlists");
-    assert_eq!(launcher_home::art_in(&launcher_home::files::Disk, &song, None), None, "no image, no art: a cover is generated");
+    assert_eq!(
+        launcher_home::art_in(&launcher_home::files::Disk, &song, None),
+        None,
+        "no image, no art: a cover is generated"
+    );
     // A song's only image is its art; with several, the one named cover.
     std::fs::write(song.join("front.png"), b"one").expect("an image");
-    assert_eq!(launcher_home::art_in(&launcher_home::files::Disk, &song, None).as_deref(), Some("data:image/png;base64,b25l"));
+    assert_eq!(
+        launcher_home::art_in(&launcher_home::files::Disk, &song, None).as_deref(),
+        Some("data:image/png;base64,b25l")
+    );
     std::fs::write(song.join("Cover.jpg"), b"two").expect("its cover");
-    assert_eq!(launcher_home::art_in(&launcher_home::files::Disk, &song, None).as_deref(), Some("data:image/jpeg;base64,dHdv"));
+    assert_eq!(
+        launcher_home::art_in(&launcher_home::files::Disk, &song, None).as_deref(),
+        Some("data:image/jpeg;base64,dHdv")
+    );
     // A setlist's is beside its file, named as it is.
     assert_eq!(launcher_home::art_in(&launcher_home::files::Disk, &setlists, Some("Sunday")), None);
     std::fs::write(setlists.join("Sunday.png"), b"one").expect("its art");
-    assert_eq!(launcher_home::art_in(&launcher_home::files::Disk, &setlists, Some("Sunday")).as_deref(), Some("data:image/png;base64,b25l"));
+    assert_eq!(
+        launcher_home::art_in(&launcher_home::files::Disk, &setlists, Some("Sunday")).as_deref(),
+        Some("data:image/png;base64,b25l")
+    );
 }
 
 /// An engine with two setlists, "sunday" and "friday", of songs 1–2 and
@@ -304,10 +343,20 @@ fn two_sets(root: &std::path::Path) -> Hub {
     let store = engine.setlist_store().expect("the setlists, opened");
     for (id, name, first) in [("sunday", "Sunday", 1), ("friday", "Friday", 3)] {
         let id = SetlistId(id.into());
-        store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: name.into(), details: Details::default() }).expect("made");
+        store
+            .execute(SetlistAction::CreateSetlist {
+                id: id.clone(),
+                name: name.into(),
+                details: Details::default(),
+            })
+            .expect("made");
         for n in first..first + 2 {
             store
-                .execute(SetlistAction::AddEntry { setlist: id.clone(), piece: Piece::song(song::SongId(format!("song-{n}")), ""), at: None })
+                .execute(SetlistAction::AddEntry {
+                    setlist: id.clone(),
+                    piece: Piece::song(song::SongId(format!("song-{n}")), ""),
+                    at: None,
+                })
                 .expect("added");
         }
     }
@@ -320,7 +369,11 @@ fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
     match hub.sets().shown.clone() {
         Some(setlist) => launcher_model::loaded::Loaded::Set {
             setlist,
-            current: hub.engine().performer().and_then(|performer| performer.performance()).map(|performance| performance.current),
+            current: hub
+                .engine()
+                .performer()
+                .and_then(|performer| performer.performance())
+                .map(|performance| performance.current),
             playing,
         },
         None => launcher_model::loaded::Loaded::Nothing,
@@ -329,12 +382,14 @@ fn loaded(hub: &Hub, playing: bool) -> launcher_model::loaded::Loaded {
 
 fn browse(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, entry: setlist::EntryId, now_ms: f64) -> Result<(), String> {
     let loaded = loaded(hub, playing);
-    home::browse_song(hub, &loaded, setlist, entry, now_ms)
+    home::browse_song(hub, &loaded, setlist, entry, now_ms)?;
+    opened(hub)
 }
 
 fn play(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, from: Option<setlist::EntryId>, now_ms: f64) -> Result<bool, String> {
     let loaded = loaded(hub, playing);
-    home::play_from(hub, &loaded, setlist, from, now_ms)
+    let moved = home::play_from(hub, &loaded, setlist, from, now_ms, Box::new(|_, _| Ok(())))?;
+    opened(hub).map(|()| moved)
 }
 
 /// Realtime runs the transport for its effects; a set opened after it waits
@@ -347,12 +402,45 @@ fn a_set_opened_while_busking_does_not_play() {
     let mut hub = two_sets(root.path());
     let engine = hub.engine().clone();
     let mut rendered = Vec::new();
-    engine.transport.execute(transport::TransportAction::Play).expect("the busk's clock");
+    engine
+        .transport
+        .execute(transport::TransportAction::Play)
+        .expect("the busk's clock");
     engine.render_into(4_800, &mut rendered).expect("rendered");
     assert!(engine.transport.state().playing, "busking, the clock runs");
     browse(&mut hub, true, &SetlistId("sunday".into()), EntryId(1), 0.0).expect("opened");
     engine.render_into(4_800, &mut rendered).expect("rendered");
     assert!(!engine.transport.state().playing, "the set waits for Play");
+}
+
+/// Loading a set gives the window back at once: the engine opens it on a
+/// thread of its own, and what comes after (Play) waits for it.
+#[test]
+fn a_set_opens_apart_from_the_window_and_what_follows_waits_for_it() {
+    use setlist::{EntryId, SetPerformer as _, SetlistId};
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let friday = SetlistId("friday".into());
+    let nothing = loaded(&hub, false);
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let after = {
+        let seen = seen.clone();
+        Box::new(move |hub: &mut Hub, _: f64| {
+            *seen.borrow_mut() = hub
+                .engine()
+                .performer()
+                .and_then(|performer| performer.performance())
+                .map(|performance| performance.current);
+            Ok(())
+        })
+    };
+    assert!(home::play_from(&mut hub, &nothing, &friday, Some(EntryId(2)), 0.0, after).expect("opening"));
+    assert!(hub.opening_in_window(), "the window has its frame back while the set opens");
+    assert_eq!(hub.sets().shown, None, "not shown before it's open");
+    assert_eq!(*seen.borrow(), None, "nothing follows yet");
+    opened(&mut hub).expect("opened");
+    assert_eq!(hub.sets().shown.as_ref(), Some(&friday));
+    assert_eq!(*seen.borrow(), Some(EntryId(2)), "then what follows, on the song asked for");
 }
 
 /// Browsing never unloads the loaded set (docs/devices-and-modes.md,

@@ -64,8 +64,7 @@ pub const HEADER_H: u32 = 44 * 2 + 1 + 1;
 pub const SIDEBAR_W: u32 = 360;
 
 /// The font every surface uses.
-pub const FONT: &str =
-    "-apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif";
+pub const FONT: &str = "-apple-system, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif";
 
 pub const CLEAR: &str = "transparent";
 pub const NO_SHADOW: &str = "none";
@@ -76,7 +75,7 @@ pub const STRIKE: &str = "text-decoration: line-through;";
 pub const NOTHING: &str = "";
 pub const DANGER_INK: &str = "#1a0505";
 /// A dock toggle's margin, and a view tab's.
-pub const PIN_MARGIN: &str = "6px 2px";
+pub const PIN_MARGIN: &str = "5px 2px";
 pub const TAB_MARGIN: &str = "0 2px";
 
 /// `a` when `cond`, else `b` — for a value inside an rsx style string,

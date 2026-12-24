@@ -101,11 +101,22 @@ fn chain((algo, variant): (AlgorithmType, usize), bands: bool) -> ReverbChain {
 /// Every decay band and every post band shaping, with 48 dB cuts at the ends.
 fn every_band(c: &mut ReverbChain) {
     for (band, freq_hz) in c.params.decay_bands.iter_mut().zip([60.0, 125.0, 250.0, 500.0, 1e3, 2e3, 4e3, 8e3]) {
-        *band = DecayBand { shape: 0, freq_hz, rate: 0.8, q: 1.0 };
+        *band = DecayBand {
+            shape: 0,
+            freq_hz,
+            rate: 0.8,
+            q: 1.0,
+        };
     }
     let post = [(3, 80.0), (0, 200.0), (0, 600.0), (0, 1500.0), (0, 4000.0), (4, 12_000.0)];
     for (band, (shape, freq_hz)) in c.post_eq.iter_mut().zip(post) {
-        *band = PostEqBand { shape, freq_hz, gain_db: -3.0, slope_db: 48, ..PostEqBand::default() };
+        *band = PostEqBand {
+            shape,
+            freq_hz,
+            gain_db: -3.0,
+            slope_db: 48,
+            ..PostEqBand::default()
+        };
     }
 }
 
@@ -130,7 +141,13 @@ fn automate(c: &mut ReverbChain, t: f64) {
     let swing = |hz: f64, phase: f64| (std::f64::consts::TAU * (hz * t + phase)).sin();
     for (k, band) in c.params.decay_bands.iter_mut().enumerate() {
         let k = k as f64;
-        band.shape = if k == 0.0 { 1 } else if k == 7.0 { 2 } else { 0 };
+        band.shape = if k == 0.0 {
+            1
+        } else if k == 7.0 {
+            2
+        } else {
+            0
+        };
         band.freq_hz = 60.0 * 2.0f64.powf(k + 0.5 * swing(0.7 + 0.1 * k, 0.1 * k));
         band.rate = 3.0f64.powf(swing(0.9 + 0.13 * k, 0.07 * k));
         band.q = 1.0;

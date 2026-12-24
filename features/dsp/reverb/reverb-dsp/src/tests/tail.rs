@@ -42,7 +42,11 @@ fn chain(profile: &Profile, set: impl Fn(&mut ReverbChain)) -> ReverbChain {
 /// swell on: a second of noise, the tail taken from its end.
 fn response(chain: &mut ReverbChain, seconds: f64) -> [Vec<f64>; 2] {
     let n = dsp_core::num::f64_to_index(seconds * RATE);
-    let lead = if chain.algorithm_type() == AlgorithmType::Swell { 48_000 } else { 1 };
+    let lead = if chain.algorithm_type() == AlgorithmType::Swell {
+        48_000
+    } else {
+        1
+    };
     let mut noise = dsp_core::audio::prng::XorShift32::new(0x1234_5678);
     let mut left: Vec<f64> = (0..n + lead)
         .map(|k| match k {
@@ -98,8 +102,18 @@ fn percent(said: f64, played: f64) -> f64 {
 }
 
 fn print(what: &str, row: &Row) {
-    let cells: Vec<String> = row.errors.iter().map(|(_, said, played)| format!("{said:5.2}/{played:5.2} {:+4.0}%", percent(*said, *played))).collect();
-    println!("{what:<28} {}  | all {:5.2}/{:5.2} {:+4.0}%", cells.join("  "), row.overall.0, row.overall.1, percent(row.overall.0, row.overall.1));
+    let cells: Vec<String> = row
+        .errors
+        .iter()
+        .map(|(_, said, played)| format!("{said:5.2}/{played:5.2} {:+4.0}%", percent(*said, *played)))
+        .collect();
+    println!(
+        "{what:<28} {}  | all {:5.2}/{:5.2} {:+4.0}%",
+        cells.join("  "),
+        row.overall.0,
+        row.overall.1,
+        percent(row.overall.0, row.overall.1)
+    );
 }
 
 /// How far (±%) the bands from 125 Hz up may be from what is measured, by
@@ -120,7 +134,10 @@ fn within(profile: &Profile) -> f64 {
 fn assert_close(what: &str, profile: &Profile, row: &Row) {
     for (hz, said, played) in row.errors.iter().filter(|(hz, ..)| *hz > 100.0) {
         let off = percent(*said, *played);
-        assert!(off.abs() <= within(profile), "{what} at {hz} Hz: said {said:.2} s, played {played:.2} s ({off:+.0} %)");
+        assert!(
+            off.abs() <= within(profile),
+            "{what} at {hz} Hz: said {said:.2} s, played {played:.2} s ({off:+.0} %)"
+        );
     }
 }
 
@@ -147,10 +164,42 @@ fn it_is_what_each_space_measures() {
 #[test]
 fn it_follows_the_decay_bands() {
     let bands = [
-        ("bell 1k x0.5", DecayBand { shape: 0, freq_hz: 1000.0, rate: 0.5, q: 1.0 }),
-        ("bell 1k x2", DecayBand { shape: 0, freq_hz: 1000.0, rate: 2.0, q: 1.0 }),
-        ("low shelf 300 x0.5", DecayBand { shape: 1, freq_hz: 300.0, rate: 0.5, q: 0.7 }),
-        ("high shelf 2k x2", DecayBand { shape: 2, freq_hz: 2000.0, rate: 2.0, q: 0.7 }),
+        (
+            "bell 1k x0.5",
+            DecayBand {
+                shape: 0,
+                freq_hz: 1000.0,
+                rate: 0.5,
+                q: 1.0,
+            },
+        ),
+        (
+            "bell 1k x2",
+            DecayBand {
+                shape: 0,
+                freq_hz: 1000.0,
+                rate: 2.0,
+                q: 1.0,
+            },
+        ),
+        (
+            "low shelf 300 x0.5",
+            DecayBand {
+                shape: 1,
+                freq_hz: 300.0,
+                rate: 0.5,
+                q: 0.7,
+            },
+        ),
+        (
+            "high shelf 2k x2",
+            DecayBand {
+                shape: 2,
+                freq_hz: 2000.0,
+                rate: 2.0,
+                q: 0.7,
+            },
+        ),
     ];
     for profile in looped() {
         for (name, band) in bands {
@@ -172,8 +221,18 @@ fn the_longest_bands_never_run_away() {
     for profile in looped() {
         let mut chain = chain(profile, |c| {
             c.params.decay = 0.9;
-            for (band, hz) in c.params.decay_bands.iter_mut().zip([80.0, 160.0, 320.0, 640.0, 1280.0, 2560.0, 5120.0, 10_240.0]) {
-                *band = DecayBand { shape: 0, freq_hz: hz, rate: 4.0, q: 0.7 };
+            for (band, hz) in c
+                .params
+                .decay_bands
+                .iter_mut()
+                .zip([80.0, 160.0, 320.0, 640.0, 1280.0, 2560.0, 5120.0, 10_240.0])
+            {
+                *band = DecayBand {
+                    shape: 0,
+                    freq_hz: hz,
+                    rate: 4.0,
+                    q: 0.7,
+                };
             }
         });
         let mut noise = dsp_core::audio::prng::XorShift32::new(0x51ab_1234);
@@ -190,6 +249,10 @@ fn the_longest_bands_never_run_away() {
         let early = power_of(&mut chain, 2, 0.0);
         let late = power_of(&mut chain, 10, 0.0);
         println!("{:<18} {early:.2e} -> {late:.2e}", profile.id);
-        assert!(late.is_finite() && late <= early * 1.05, "{} grew from {early:.2e} to {late:.2e}", profile.id);
+        assert!(
+            late.is_finite() && late <= early * 1.05,
+            "{} grew from {early:.2e} to {late:.2e}",
+            profile.id
+        );
     }
 }

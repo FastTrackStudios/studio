@@ -63,7 +63,9 @@ pub enum LinkState {
     Off,
     Connecting,
     /// Joined; the control link's round trip, ms (not the audio's: that is the machine's own).
-    Up { control_ms: Option<f64> },
+    Up {
+        control_ms: Option<f64>,
+    },
     Failed(String),
 }
 
@@ -127,10 +129,10 @@ impl Verdict {
     #[must_use]
     pub fn words(self) -> &'static str {
         match self {
-            Verdict::Unmeasured => "Not measured: patch an output back to this input and press Measure.",
-            Verdict::Live => "Playable live.",
-            Verdict::Tight => "Playable, a little late: fine to practise, tight on stage.",
-            Verdict::Practice => "Too late to play live: practice only. For the stage, use Live (the rig on a computer running Signal).",
+            Verdict::Unmeasured => "Not measured",
+            Verdict::Live => "Live",
+            Verdict::Tight => "Tight",
+            Verdict::Practice => "Practice only",
         }
     }
 
@@ -147,26 +149,38 @@ impl Verdict {
 /// The channels to pick from, as a person counts them.
 #[must_use]
 pub fn channel_choices(channels: u32) -> Vec<(u32, String)> {
-    (0..channels.max(1)).map(|channel| (channel, format!("Input {}", channel + 1))).collect()
+    (0..channels.max(1))
+        .map(|channel| (channel, format!("Input {}", channel + 1)))
+        .collect()
 }
 
 /// A latency in ms, as the panel prints it.
 #[must_use]
 pub fn ms(value: f64) -> String {
-    if value < 10.0 { format!("{value:.1} ms") } else { format!("{value:.0} ms") }
+    if value < 10.0 {
+        format!("{value:.1} ms")
+    } else {
+        format!("{value:.0} ms")
+    }
 }
 
 fn select_style() -> String {
-    format!("flex: 1; min-width: 0; height: 34px; padding: 0 8px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {SHEET_2}; color: {INK}; font-family: {FONT}; font-size: 13px;")
+    format!(
+        "flex: 1; min-width: 0; height: 34px; padding: 0 8px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {SHEET_2}; color: {INK}; font-family: {FONT}; font-size: 13px;"
+    )
 }
 
 fn small_button() -> String {
-    format!("flex-shrink: 0; height: 34px; padding: 0 12px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 13px; font-weight: 650; cursor: pointer;")
+    format!(
+        "flex-shrink: 0; height: 34px; padding: 0 12px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 13px; font-weight: 650; cursor: pointer;"
+    )
 }
 
 fn mode_button(on: bool) -> String {
     let (bg, ink) = if on { (LIVE_BG, LIVE) } else { (CLEAR, INK_2) };
-    format!("flex: 1; height: 32px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {bg}; color: {ink}; font-family: {FONT}; font-size: 13px; font-weight: 700; cursor: pointer;")
+    format!(
+        "flex: 1; height: 32px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {bg}; color: {ink}; font-family: {FONT}; font-size: 13px; font-weight: 700; cursor: pointer;"
+    )
 }
 
 /// The panel, under the rig's row.
@@ -286,11 +300,8 @@ fn LiveRow(panel: AudioPanel) -> Element {
         LinkState::Failed(why) => (format!("Couldn't connect: {why}"), VOID),
     };
     let up = matches!(live.state, LinkState::Up { .. } | LinkState::Connecting);
-    let placeholder = if live.has_pass { "Pass (remembered)" } else { "The rig's pass (on the Signal computer)" };
+    let placeholder = if live.has_pass { "Pass (remembered)" } else { "Pass" };
     rsx! {
-        span { style: "font-size: 12px; line-height: 1.35; color: {INK_3};",
-            "The sound is made by Signal on a computer with the interface (as a Remote device), at its own latency; this page is its controls."
-        }
         input {
             "data-signal-live-address": "",
             style: select_style(),
@@ -332,7 +343,7 @@ mod tests {
         assert_eq!(verdict(Some(14.2)), Verdict::Tight);
         assert_eq!(verdict(Some(20.0)), Verdict::Tight);
         assert_eq!(verdict(Some(64.0)), Verdict::Practice);
-        assert!(Verdict::Practice.words().contains("practice only"));
+        assert!(Verdict::Practice.words().contains("Practice only"));
     }
 
     #[test]

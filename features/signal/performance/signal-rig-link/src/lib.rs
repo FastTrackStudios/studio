@@ -44,13 +44,20 @@ pub enum Command {
     /// Play patch `id` (`stack/patch`), with the switch's fade.
     Play(String),
     /// A block's value, plain.
-    Set { patch: String, block: String, parameter: String, value: f64 },
+    Set {
+        patch: String,
+        block: String,
+        parameter: String,
+        value: f64,
+    },
     /// Bypass a block, or put it back.
     Bypass { patch: String, block: String, bypass: bool },
     /// Mute the instrument into the chain (the tuner's), tails ringing on.
     Mute(bool),
     /// Patch `id` built again as `chain`, swapped in with the fade.
     Replace { id: String, chain: Chain },
+    /// Everything sounding cut off, tails too, these patches built again.
+    Panic { patches: Vec<(String, Chain)> },
     /// What it plays now ([`RigState`]).
     State,
     /// The latest frames the instrument played (the tuner's).
@@ -122,7 +129,11 @@ fn lock(mirror: &Mutex<Mirror>) -> MutexGuard<'_, Mirror> {
 }
 
 fn bypasses(id: &str, chain: &Chain) -> impl Iterator<Item = ((String, String), bool)> {
-    chain.lanes.iter().flat_map(|lane| &lane.blocks).map(move |block| ((id.to_owned(), block.id.clone()), block.bypass))
+    chain
+        .lanes
+        .iter()
+        .flat_map(|lane| &lane.blocks)
+        .map(move |block| ((id.to_owned(), block.id.clone()), block.bypass))
 }
 
 impl LinkedRig {
@@ -209,15 +220,26 @@ impl LiveRig for LinkedRig {
         if !Self::has_block(&mirror, patch, block) {
             return false;
         }
-        mirror.outgoing.push(Command::Set { patch: patch.into(), block: block.into(), parameter: parameter.into(), value });
+        mirror.outgoing.push(Command::Set {
+            patch: patch.into(),
+            block: block.into(),
+            parameter: parameter.into(),
+            value,
+        });
         true
     }
 
     fn bypass(&self, patch: &str, block: &str, bypass: bool) -> bool {
         let mut mirror = lock(&self.mirror);
-        let Some(off) = mirror.bypassed.get_mut(&(patch.to_owned(), block.to_owned())) else { return false };
+        let Some(off) = mirror.bypassed.get_mut(&(patch.to_owned(), block.to_owned())) else {
+            return false;
+        };
         *off = bypass;
-        mirror.outgoing.push(Command::Bypass { patch: patch.into(), block: block.into(), bypass });
+        mirror.outgoing.push(Command::Bypass {
+            patch: patch.into(),
+            block: block.into(),
+            bypass,
+        });
         true
     }
 
@@ -241,6 +263,22 @@ impl LiveRig for LinkedRig {
         mirror.heard.clone()
     }
 
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        let mut mirror = lock(&self.mirror);
+        if let Some((id, _)) = patches.iter().find(|(id, _)| !mirror.patches.iter().any(|(have, _)| have == id)) {
+            return Err(RigError::NoPatch { id: id.clone() });
+        }
+        for (id, chain) in patches {
+            mirror.bypassed.retain(|(patch, _), _| patch != id);
+            mirror.bypassed.extend(bypasses(id, chain).collect::<Vec<_>>());
+            for have in mirror.patches.iter_mut().filter(|(have, _)| have == id) {
+                have.1.clone_from(chain);
+            }
+        }
+        mirror.outgoing.push(Command::Panic { patches: patches.to_vec() });
+        Ok(())
+    }
+
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
         let mut mirror = lock(&self.mirror);
         let Some(at) = mirror.patches.iter().position(|(have, _)| have == id) else {
@@ -250,7 +288,10 @@ impl LiveRig for LinkedRig {
         let fresh: Vec<_> = bypasses(id, chain).collect();
         mirror.bypassed.extend(fresh);
         mirror.patches[at].1 = chain.clone();
-        mirror.outgoing.push(Command::Replace { id: id.into(), chain: chain.clone() });
+        mirror.outgoing.push(Command::Replace {
+            id: id.into(),
+            chain: chain.clone(),
+        });
         Ok(())
     }
 
@@ -292,8 +333,17 @@ mod tests {
             rig.take_outgoing(),
             vec![
                 Command::Play("a/a".into()),
-                Command::Set { patch: "a/a".into(), block: "eq".into(), parameter: "output_gain".into(), value: 3.0 },
-                Command::Bypass { patch: "a/a".into(), block: "eq".into(), bypass: true },
+                Command::Set {
+                    patch: "a/a".into(),
+                    block: "eq".into(),
+                    parameter: "output_gain".into(),
+                    value: 3.0
+                },
+                Command::Bypass {
+                    patch: "a/a".into(),
+                    block: "eq".into(),
+                    bypass: true
+                },
             ]
         );
         assert!(rig.take_outgoing().is_empty());
@@ -302,14 +352,24 @@ mod tests {
     #[test]
     fn the_rigs_own_state_wins_over_the_mirror() {
         let patches = Patches {
-            patches: vec![("a/a".into(), Chain::serial("a", vec![])), ("b/b".into(), Chain::serial("b", vec![]))],
+            patches: vec![
+                ("a/a".into(), Chain::serial("a", vec![])),
+                ("b/b".into(), Chain::serial("b", vec![])),
+            ],
             playing: "a/a".into(),
         };
         let rig = rig(&patches);
-        rig.heard_state(&RigState { playing: "b/b".into(), peak: 0.5, ..RigState::default() });
+        rig.heard_state(&RigState {
+            playing: "b/b".into(),
+            peak: 0.5,
+            ..RigState::default()
+        });
         assert_eq!(rig.playing(), "b/b", "another controller switched it");
         assert_eq!(rig.take_peak(), 0.5);
-        rig.heard_state(&RigState { playing: "x/x".into(), ..RigState::default() });
+        rig.heard_state(&RigState {
+            playing: "x/x".into(),
+            ..RigState::default()
+        });
         assert_eq!(rig.playing(), "b/b", "a patch it doesn't know is ignored");
     }
 

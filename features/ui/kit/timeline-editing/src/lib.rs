@@ -14,10 +14,9 @@
 //! old architect's action macro) did not move: old architect isn't on
 //! rewrite.
 
+pub mod camera;
 pub mod clipboard;
 pub mod cursor;
-pub mod select;
-pub mod camera;
 pub mod drag;
 pub mod gestures;
 pub mod glyph;
@@ -28,6 +27,7 @@ pub mod mouse;
 pub mod razor;
 pub mod rows;
 pub mod scroll;
+pub mod select;
 pub mod snap;
 pub mod time;
 pub mod zoom;

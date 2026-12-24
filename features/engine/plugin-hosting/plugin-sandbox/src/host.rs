@@ -30,8 +30,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use parameters::{Normalized, Parameter, ParameterId};
 use clap_extensions::{ExtError, host::HostActions};
+use parameters::{Normalized, Parameter, ParameterId};
 use plugin_audio::PluginSound;
 use plugin_host::{
     Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, Latency, Lifecycle, ParameterChange, PluginError,
@@ -87,7 +87,10 @@ pub const PROCESSES_SETTING: &str = "FTS_PLUGIN_PROCESSES";
 /// none), else [`MOST_PROCESSES`].
 #[must_use]
 pub fn most_processes_from(setting: Option<&str>) -> usize {
-    setting.and_then(|text| text.trim().parse().ok()).filter(|most| *most > 0).unwrap_or(MOST_PROCESSES)
+    setting
+        .and_then(|text| text.trim().parse().ok())
+        .filter(|most| *most > 0)
+        .unwrap_or(MOST_PROCESSES)
 }
 
 /// How long a block waits for its child.
@@ -239,7 +242,10 @@ impl SandboxHost {
     }
 
     fn hosted(&self, instance: InstanceId) -> Result<Arc<Hosted>, PluginError> {
-        lock(&self.0.instances).get(&instance).cloned().ok_or(PluginError::NoSuchInstance { id: instance })
+        lock(&self.0.instances)
+            .get(&instance)
+            .cloned()
+            .ok_or(PluginError::NoSuchInstance { id: instance })
     }
 
     fn ask<T: DeserializeOwned>(&self, instance: InstanceId, request: Request) -> Result<T, PluginError> {
@@ -296,7 +302,9 @@ impl SandboxHost {
         let most = self.0.setup.most_processes;
         self.0
             .processes
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |running| (running < most).then_some(running + 1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |running| {
+                (running < most).then_some(running + 1)
+            })
             .map(drop)
             .map_err(|_| PluginError::LoadFailed {
                 id: plugin.to_string(),
@@ -364,7 +372,13 @@ impl SandboxHost {
     /// Make the instance `instance` of `plugin` in `child`, watched by
     /// `watch` (a reloaded instance keeps its sound's).
     fn load(&self, child: &Child, instance: InstanceId, watch: Arc<Watch>) -> Result<(), PluginError> {
-        child.ask::<()>(instance, Request::Load { plugin: child.plugin.clone() }, self.0.setup.answer_within)?;
+        child.ask::<()>(
+            instance,
+            Request::Load {
+                plugin: child.plugin.clone(),
+            },
+            self.0.setup.answer_within,
+        )?;
         lock(&child.watches).insert(instance, watch);
         Ok(())
     }
@@ -433,7 +447,9 @@ impl SandboxHost {
 
 /// A plug-in's call of the engine's actions, answered by them.
 fn answer_call(actions: Option<&dyn HostActions>, call: Call) -> Result<serde_json::Value, CallError> {
-    let Some(actions) = actions else { return Err(CallError::Unsupported) };
+    let Some(actions) = actions else {
+        return Err(CallError::Unsupported);
+    };
     let text = |answer: Result<String, ExtError>| answer.map(serde_json::Value::String);
     let answered = match call {
         Call::List => text(actions.list()),
@@ -474,6 +490,10 @@ impl PluginHost for SandboxHost {
         self.0.setup.catalog.describe(id)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     /// A new instance in its plug-in's child, which is started for the
     /// plug-in's first.
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
@@ -506,7 +526,9 @@ impl PluginHost for SandboxHost {
     /// Let the instance go from its child; the child, once it has none,
     /// ends (or is killed after a grace).
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
-        let hosted = lock(&self.0.instances).remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        let hosted = lock(&self.0.instances)
+            .remove(&instance)
+            .ok_or(PluginError::NoSuchInstance { id: instance })?;
         hosted.watch.die();
         let child = hosted.child();
         let gate = self.gate(&child.plugin.id);
@@ -571,7 +593,9 @@ impl PluginHost for SandboxHost {
     /// instance's from then on (its region and its sound's ports).
     fn set_main_channels(&self, instance: InstanceId, channels: u16) -> Result<plugin_host::Ports, PluginError> {
         let hosted = self.hosted(instance)?;
-        let ports: plugin_host::Ports = hosted.child().ask(instance, Request::SetMainChannels { channels }, self.0.setup.answer_within)?;
+        let ports: plugin_host::Ports = hosted
+            .child()
+            .ask(instance, Request::SetMainChannels { channels }, self.0.setup.answer_within)?;
         *lock(&hosted.main) = Some((channels, ports.clone()));
         Ok(ports)
     }
@@ -580,7 +604,9 @@ impl PluginHost for SandboxHost {
     /// each is told its own.
     fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
         let hosted = self.hosted(instance)?;
-        hosted.child().ask::<()>(instance, Request::SetOffline { offline }, self.0.setup.answer_within)?;
+        hosted
+            .child()
+            .ask::<()>(instance, Request::SetOffline { offline }, self.0.setup.answer_within)?;
         *lock(&hosted.offline) = Some(offline);
         Ok(())
     }
@@ -632,7 +658,13 @@ impl SandboxHost {
             Lifecycle::Crashed { why } => return Err(PluginError::Crashed { why }),
             Lifecycle::Inactive => return Err(PluginError::NotActive),
         };
-        let main = |ports: &[plugin_host::AudioPort]| ports.iter().find(|port| port.main).or(ports.first()).map_or(0, |port| port.channels);
+        let main = |ports: &[plugin_host::AudioPort]| {
+            ports
+                .iter()
+                .find(|port| port.main)
+                .or(ports.first())
+                .map_or(0, |port| port.channels)
+        };
         let selected = lock(&hosted.main).clone().map(|(_, ports)| ports);
         let ports = selected.as_ref().unwrap_or(&child.plugin.ports);
         let shape = Shape {
@@ -656,7 +688,14 @@ impl SandboxHost {
             id: child.plugin.id.to_string(),
             why: format!("its block region: {why}"),
         })?;
-        let latency: u32 = child.ask(instance, Request::Sound { region: path.clone(), rate }, self.0.setup.answer_within)?;
+        let latency: u32 = child.ask(
+            instance,
+            Request::Sound {
+                region: path.clone(),
+                rate,
+            },
+            self.0.setup.answer_within,
+        )?;
         *lock(&hosted.serving) = Some((path, rate));
         let block = Duration::from_secs_f64(f64::from(max_frames) / f64::from(rate.max(1.0)));
         let deadline = match wait {
@@ -699,14 +738,21 @@ impl Reloading for SandboxHost {
         for (instance, hosted) in lock(&self.0.instances).iter() {
             let plugin = &hosted.child().plugin;
             if plugin.path.as_deref() == Some(path.as_str()) {
-                by_plugin.entry(plugin.id.clone()).or_default().push((*instance, Arc::clone(hosted)));
+                by_plugin
+                    .entry(plugin.id.clone())
+                    .or_default()
+                    .push((*instance, Arc::clone(hosted)));
             }
         }
         if by_plugin.is_empty() {
             let has = |plugins: &[Descriptor]| plugins.iter().any(|plugin| plugin.path.as_deref() == Some(path.as_str()));
             // Reloading is a developer's step: a scan to know the path is fine.
             let known = has(&self.plugins()) || has(&self.scan(Format::ALL.to_vec()).found);
-            return Err(if known { ReloadError::NoInstances { path } } else { ReloadError::NotABundle { path } });
+            return Err(if known {
+                ReloadError::NoInstances { path }
+            } else {
+                ReloadError::NotABundle { path }
+            });
         }
         let mut report = ReloadReport {
             path: path.clone(),
@@ -734,7 +780,9 @@ impl SandboxHost {
         let new = match self.start(plugin) {
             Ok(new) => new,
             Err(why) => {
-                report.failed.extend(instances.iter().map(|(instance, _)| (*instance, why.to_string())));
+                report
+                    .failed
+                    .extend(instances.iter().map(|(instance, _)| (*instance, why.to_string())));
                 return;
             }
         };
@@ -794,7 +842,13 @@ struct Kept {
 
 /// Give `instance` in `child` what it had in its old one.
 fn carry(child: &Child, instance: InstanceId, kept: Kept, within: Duration) -> Result<(), PluginError> {
-    let Kept { state, main, offline, lifecycle, serving } = kept;
+    let Kept {
+        state,
+        main,
+        offline,
+        lifecycle,
+        serving,
+    } = kept;
     if !state.0.is_empty() {
         child.ask::<()>(instance, Request::LoadState { state }, within)?;
     }
@@ -805,7 +859,11 @@ fn carry(child: &Child, instance: InstanceId, kept: Kept, within: Duration) -> R
         child.ask::<()>(instance, Request::SetOffline { offline }, within)?;
     }
     if let Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames } = lifecycle {
-        let activate = InstanceAction::Activate { instance, rate, max_frames };
+        let activate = InstanceAction::Activate {
+            instance,
+            rate,
+            max_frames,
+        };
         child.ask::<()>(instance, Request::Execute { action: activate }, within)?;
     }
     if lifecycle.is_processing() {

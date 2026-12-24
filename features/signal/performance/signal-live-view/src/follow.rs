@@ -9,10 +9,22 @@ use signal_performance::{LiveRig, Profile, RigError, patch_id};
 /// One thing to tell the rig.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tell {
-    Set { patch: String, block: String, parameter: String, value: f64 },
-    Bypass { patch: String, block: String, bypass: bool },
+    Set {
+        patch: String,
+        block: String,
+        parameter: String,
+        value: f64,
+    },
+    Bypass {
+        patch: String,
+        block: String,
+        bypass: bool,
+    },
     /// The patch built again as this chain.
-    Build { patch: String, chain: Box<Chain> },
+    Build {
+        patch: String,
+        chain: Box<Chain>,
+    },
 }
 
 /// What changed in the sound from `was` to `now`, for the patches both
@@ -31,7 +43,10 @@ pub fn changes(was: &Profile, now: &Profile, rest: &dyn Fn(&Block, &str) -> Opti
 #[must_use]
 pub fn rest_of(rig: &dyn LiveRig, block: &Block, key: &str) -> Option<f64> {
     let parameters = rig.parameters_of(block)?;
-    parameters.iter().find(|parameter| signal::parameter_key(&parameter.id) == key).map(|parameter| parameter.default)
+    parameters
+        .iter()
+        .find(|parameter| signal::parameter_key(&parameter.id) == key)
+        .map(|parameter| parameter.default)
 }
 
 /// Tell `rig` every one of `tells`, in order.
@@ -43,7 +58,12 @@ pub fn tell(rig: &dyn LiveRig, tells: Vec<Tell>) -> Result<(), RigError> {
     let mut refused = Ok(());
     for each in tells {
         match each {
-            Tell::Set { patch, block, parameter, value } => {
+            Tell::Set {
+                patch,
+                block,
+                parameter,
+                value,
+            } => {
                 rig.set(&patch, &block, &parameter, value);
             }
             Tell::Bypass { patch, block, bypass } => {
@@ -59,33 +79,55 @@ pub fn tell(rig: &dyn LiveRig, tells: Vec<Tell>) -> Result<(), RigError> {
     refused
 }
 
-fn chains(profile: &Profile) -> impl Iterator<Item = (String, &Chain)> {
-    profile
-        .stacks
-        .iter()
-        .flat_map(|stack| stack.patches.iter().map(move |patch| (patch_id(&stack.id.0, &patch.id.0), &patch.chain)))
+/// Every patch's chain in `profile`, by the rig's id for it.
+pub(crate) fn chains(profile: &Profile) -> impl Iterator<Item = (String, &Chain)> {
+    profile.stacks.iter().flat_map(|stack| {
+        stack
+            .patches
+            .iter()
+            .map(move |patch| (patch_id(&stack.id.0, &patch.id.0), &patch.chain))
+    })
 }
 
 fn chain_changes(patch: &str, was: &Chain, now: &Chain, rest: &dyn Fn(&Block, &str) -> Option<f64>) -> Vec<Tell> {
     if was == now {
         return Vec::new();
     }
-    let build = || vec![Tell::Build { patch: patch.to_owned(), chain: Box::new(now.clone()) }];
+    let build = || {
+        vec![Tell::Build {
+            patch: patch.to_owned(),
+            chain: Box::new(now.clone()),
+        }]
+    };
     if built(was) != built(now) {
         return build();
     }
     let mut tells = Vec::new();
     for (was, now) in blocks(was).zip(blocks(now)) {
-        let set = |key: &String, value: f64| Tell::Set { patch: patch.to_owned(), block: now.id.clone(), parameter: key.clone(), value };
+        let set = |key: &String, value: f64| Tell::Set {
+            patch: patch.to_owned(),
+            block: now.id.clone(),
+            parameter: key.clone(),
+            value,
+        };
         for key in was.params.keys().filter(|key| !now.params.contains_key(*key)) {
             match rest(now, key) {
                 Some(value) => tells.push(set(key, value)),
                 None => return build(),
             }
         }
-        tells.extend(now.params.iter().filter(|(key, value)| was.params.get(*key) != Some(value)).map(|(key, value)| set(key, *value)));
+        tells.extend(
+            now.params
+                .iter()
+                .filter(|(key, value)| was.params.get(*key) != Some(value))
+                .map(|(key, value)| set(key, *value)),
+        );
         if was.bypass != now.bypass {
-            tells.push(Tell::Bypass { patch: patch.to_owned(), block: now.id.clone(), bypass: now.bypass });
+            tells.push(Tell::Bypass {
+                patch: patch.to_owned(),
+                block: now.id.clone(),
+                bypass: now.bypass,
+            });
         }
     }
     tells
@@ -98,7 +140,11 @@ fn blocks(chain: &Chain) -> impl Iterator<Item = &Block> {
 /// `chain` as what has to be built for it: without what the rig can be told
 /// while it plays, and without what is only on screen.
 fn built(chain: &Chain) -> Chain {
-    let mut chain = Chain { name: String::new(), macros: Vec::new(), ..chain.clone() };
+    let mut chain = Chain {
+        name: String::new(),
+        macros: Vec::new(),
+        ..chain.clone()
+    };
     for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
         block.params.clear();
         block.bypass = false;
@@ -140,13 +186,28 @@ mod tests {
         assert_eq!(
             changes(&was, &now, &unknown),
             [
-                Tell::Set { patch: patch.clone(), block: id.clone(), parameter: "made-up".into(), value: 3.0 },
-                Tell::Bypass { patch: patch.clone(), block: id, bypass: block.bypass },
+                Tell::Set {
+                    patch: patch.clone(),
+                    block: id.clone(),
+                    parameter: "made-up".into(),
+                    value: 3.0
+                },
+                Tell::Bypass {
+                    patch: patch.clone(),
+                    block: id,
+                    bypass: block.bypass
+                },
             ]
         );
-        assert!(matches!(&changes(&now, &was, &unknown)[..], [Tell::Build { .. }]), "back to a rest nobody knows");
+        assert!(
+            matches!(&changes(&now, &was, &unknown)[..], [Tell::Build { .. }]),
+            "back to a rest nobody knows"
+        );
         let back = changes(&now, &was, &|_, key| (key == "made-up").then_some(1.5));
-        assert!(matches!(&back[..], [Tell::Set { value, .. }, Tell::Bypass { .. }] if *value == 1.5), "back to its rest: {back:?}");
+        assert!(
+            matches!(&back[..], [Tell::Set { value, .. }, Tell::Bypass { .. }] if *value == 1.5),
+            "back to its rest: {back:?}"
+        );
         assert!(changes(&was, &was, &unknown).is_empty());
     }
 

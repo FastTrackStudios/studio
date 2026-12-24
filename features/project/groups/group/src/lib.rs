@@ -147,6 +147,10 @@ pub enum Modifier {
     NoLeadWhenFollow,
     /// Its VCA acts before its effects rather than at its fader.
     VcaPreFx,
+    /// Following, its volume gives back its share of what the moved one
+    /// takes: a balance group, whose members' moves add up to nothing. Ours,
+    /// not one of REAPER's flags.
+    VolumeBalance,
 }
 
 /// One track's membership of a group.
@@ -216,7 +220,11 @@ impl Group {
     /// modifier counted.
     fn leads(&self, track: TrackId, family: Family) -> bool {
         let Some(role) = self.role(track, family) else { return false };
-        let quiet = role == Role::Both && self.members.get(&track).is_some_and(|member| member.modifiers.contains(&Modifier::NoLeadWhenFollow));
+        let quiet = role == Role::Both
+            && self
+                .members
+                .get(&track)
+                .is_some_and(|member| member.modifiers.contains(&Modifier::NoLeadWhenFollow));
         role.leads() && !quiet
     }
 
@@ -226,7 +234,9 @@ impl Group {
         let linked = self.linked.clone();
         for member in self.members.values_mut() {
             let role = member.role;
-            member.except.retain(|family, except| linked.contains(family) && *except != Some(role));
+            member
+                .except
+                .retain(|family, except| linked.contains(family) && *except != Some(role));
         }
     }
 }
@@ -262,10 +272,7 @@ pub struct Vca {
 
 impl Vca {
     /// No lead.
-    pub const NONE: Vca = Vca {
-        gain: 1.0,
-        pre_fx: false,
-    };
+    pub const NONE: Vca = Vca { gain: 1.0, pre_fx: false };
 }
 
 /// A track that moves with a gesture, and whether it moves the other way.
@@ -273,6 +280,31 @@ impl Vca {
 pub struct Follower {
     pub track: TrackId,
     pub reversed: bool,
+    /// Its volume makes up its share of the move ([`Modifier::VolumeBalance`]).
+    pub balances: bool,
+}
+
+/// Below this gain a fader is out of a balance group: it is not moved, nor
+/// does its first move back up move the others.
+const OUT: f64 = 1e-5;
+
+/// A fader pulled to nothing counts as moved down to here (-60 dB), and a
+/// fader making room for another goes no lower.
+const BOTTOM: f64 = 1e-3;
+
+/// `x`'s `n`th root (Newton's, `core` having no powers).
+fn root(x: f64, n: usize) -> f64 {
+    let n = n.max(1) as i32;
+    let mut y = if x > 1.0 { x } else { 1.0 };
+    for _ in 0..200 {
+        let power = (1..n).fold(1.0, |power, _| power * y);
+        let next = (f64::from(n - 1) * y + x / power) / f64::from(n);
+        if (next - y).abs() <= 1e-15 * y {
+            return next;
+        }
+        y = next;
+    }
+    y
 }
 
 /// The 128 slots in old Studio's instrument partition (`groups.rs`,
@@ -333,12 +365,17 @@ impl Groups {
 
     /// The first slot from `first` to `last` with no group in it.
     pub fn first_free(&self, first: u32, last: u32) -> Option<GroupId> {
-        (first.max(1)..=last.min(SLOTS)).map(GroupId).find(|id| !self.groups.contains_key(id))
+        (first.max(1)..=last.min(SLOTS))
+            .map(GroupId)
+            .find(|id| !self.groups.contains_key(id))
     }
 
     /// The actions that make these groups from none.
     pub fn building_actions(&self) -> Vec<GroupAction> {
-        let mut out: Vec<GroupAction> = self.all().map(|(id, group)| GroupAction::PutGroup { id, group: group.clone() }).collect();
+        let mut out: Vec<GroupAction> = self
+            .all()
+            .map(|(id, group)| GroupAction::PutGroup { id, group: group.clone() })
+            .collect();
         if !self.ganging {
             out.push(GroupAction::SetGanging { on: false });
         }
@@ -367,16 +404,19 @@ impl Groups {
             Family::Width => Some(Modifier::WidthReverse),
             _ => None,
         };
-        let mut out: BTreeMap<TrackId, bool> = BTreeMap::new();
+        let mut out: BTreeMap<TrackId, (bool, bool)> = BTreeMap::new();
         for group in self.groups.values().filter(|group| group.enabled && group.leads(origin, family)) {
             for (track, member) in &group.members {
                 if *track != origin && group.role(*track, family).is_some_and(Role::follows) {
                     let reversed = reverse.is_some_and(|reverse| member.modifiers.contains(&reverse));
-                    out.entry(*track).or_insert(reversed);
+                    let balances = family == Family::Volume && member.modifiers.contains(&Modifier::VolumeBalance);
+                    out.entry(*track).or_insert((reversed, balances));
                 }
             }
         }
-        out.into_iter().map(|(track, reversed)| Follower { track, reversed }).collect()
+        out.into_iter()
+            .map(|(track, (reversed, balances))| Follower { track, reversed, balances })
+            .collect()
     }
 
     /// `action` with what it does to `origin`'s followers: the action
@@ -385,25 +425,54 @@ impl Groups {
     /// [`MAX_GAIN`], so a group pushed into the top keeps its balance; a pan
     /// or a width stops alone (overheads panned hard apart must not hold the
     /// rest). An action on the master, or on nothing a group links, is
-    /// itself alone.
+    /// itself alone. In a balance group ([`Modifier::VolumeBalance`]) the
+    /// others move against it, so what one takes the rest give back.
     pub fn ganged(&self, mixer: &Mixer, action: &MixerAction) -> Vec<MixerAction> {
         let mut out = vec![action.clone()];
         match action {
-            MixerAction::SetVolume { id: StripId::Track(origin), gain } => {
+            MixerAction::SetVolume {
+                id: StripId::Track(origin),
+                gain,
+            } => {
                 let old = mixer.strip(*origin).gain;
                 let asked = if old > 1e-12 { gain / old } else { 0.0 };
-                let followers: Vec<(Follower, f64)> = self.followers(*origin, Family::Volume).into_iter().map(|follower| (follower, mixer.strip(follower.track).gain)).collect();
+                let (balancing, followers): (Vec<_>, Vec<_>) = self
+                    .followers(*origin, Family::Volume)
+                    .into_iter()
+                    .map(|follower| (follower, mixer.strip(follower.track).gain))
+                    .partition(|(follower, _)| follower.balances);
                 // As far as the first follower to reach the top lets it go:
                 // one going up with it, or a reversed one as it goes down.
                 // A volume the mixer refuses is left as it is, for it to refuse.
                 let moves = asked > 0.0 && *gain <= MAX_GAIN;
-                let ratio = followers.iter().filter(|(_, now)| moves && *now > 1e-12).fold(asked, |ratio, (follower, now)| {
-                    if follower.reversed { ratio.max(now / MAX_GAIN) } else { ratio.min(MAX_GAIN / now) }
-                });
+                let ratio = followers
+                    .iter()
+                    .filter(|(_, now)| moves && *now > 1e-12)
+                    .fold(asked, |ratio, (follower, now)| {
+                        if follower.reversed {
+                            ratio.max(now / MAX_GAIN)
+                        } else {
+                            ratio.min(MAX_GAIN / now)
+                        }
+                    });
                 if ratio != asked {
-                    out[0] = MixerAction::SetVolume { id: StripId::Track(*origin), gain: old * ratio };
+                    out[0] = MixerAction::SetVolume {
+                        id: StripId::Track(*origin),
+                        gain: old * ratio,
+                    };
                 }
-                for (Follower { track, reversed }, now) in followers {
+                // Each of a balance group still in takes an equal share, in dB,
+                // of the move the other way.
+                let balancing: Vec<_> = balancing.into_iter().filter(|(_, now)| *now > OUT).collect();
+                if old > OUT && !balancing.is_empty() {
+                    let share = root(old.max(BOTTOM) / (old * ratio).max(BOTTOM), balancing.len());
+                    for (Follower { track, .. }, now) in balancing {
+                        // Making up for one pulled out never boosts it past unity.
+                        let gain = (now * share).clamp(BOTTOM.min(now), now.max(1.0));
+                        out.push(MixerAction::SetVolume { id: track.into(), gain });
+                    }
+                }
+                for (Follower { track, reversed, .. }, now) in followers {
                     let next = match (ratio > 0.0, reversed) {
                         (false, _) => *gain,
                         (true, false) => now * ratio,
@@ -415,9 +484,12 @@ impl Groups {
                     });
                 }
             }
-            MixerAction::SetPan { id: StripId::Track(origin), pan } => {
+            MixerAction::SetPan {
+                id: StripId::Track(origin),
+                pan,
+            } => {
                 let delta = pan - mixer.strip(*origin).pan;
-                for Follower { track, reversed } in self.followers(*origin, Family::Pan) {
+                for Follower { track, reversed, .. } in self.followers(*origin, Family::Pan) {
                     let moved = mixer.strip(track).pan + if reversed { -delta } else { delta };
                     out.push(MixerAction::SetPan {
                         id: track.into(),
@@ -425,9 +497,12 @@ impl Groups {
                     });
                 }
             }
-            MixerAction::SetWidth { id: StripId::Track(origin), width } => {
+            MixerAction::SetWidth {
+                id: StripId::Track(origin),
+                width,
+            } => {
                 let delta = width - mixer.strip(*origin).width;
-                for Follower { track, reversed } in self.followers(*origin, Family::Width) {
+                for Follower { track, reversed, .. } in self.followers(*origin, Family::Width) {
                     let moved = mixer.strip(track).width + if reversed { -delta } else { delta };
                     out.push(MixerAction::SetWidth {
                         id: track.into(),
@@ -435,12 +510,21 @@ impl Groups {
                     });
                 }
             }
-            MixerAction::SetMute { id: StripId::Track(origin), muted } => {
+            MixerAction::SetMute {
+                id: StripId::Track(origin),
+                muted,
+            } => {
                 for Follower { track, .. } in self.followers(*origin, Family::Mute) {
-                    out.push(MixerAction::SetMute { id: track.into(), muted: *muted });
+                    out.push(MixerAction::SetMute {
+                        id: track.into(),
+                        muted: *muted,
+                    });
                 }
             }
-            MixerAction::SetPolarity { id: StripId::Track(origin), inverted } => {
+            MixerAction::SetPolarity {
+                id: StripId::Track(origin),
+                inverted,
+            } => {
                 for Follower { track, .. } in self.followers(*origin, Family::Polarity) {
                     out.push(MixerAction::SetPolarity {
                         id: track.into(),
@@ -450,7 +534,10 @@ impl Groups {
             }
             MixerAction::SetSolo { id: origin, soloed } => {
                 for Follower { track, .. } in self.followers(*origin, Family::Solo) {
-                    out.push(MixerAction::SetSolo { id: track, soloed: *soloed });
+                    out.push(MixerAction::SetSolo {
+                        id: track,
+                        soloed: *soloed,
+                    });
                 }
             }
             MixerAction::SetRecordArm { id: origin, armed } => {
@@ -494,7 +581,13 @@ impl Groups {
         let mut out = BTreeSet::new();
         for group in self.groups.values() {
             if group.role(track, Family::Vca).is_some_and(Role::follows) {
-                out.extend(group.members.keys().copied().filter(|lead| group.role(*lead, Family::Vca).is_some_and(Role::leads)));
+                out.extend(
+                    group
+                        .members
+                        .keys()
+                        .copied()
+                        .filter(|lead| group.role(*lead, Family::Vca).is_some_and(Role::leads)),
+                );
             }
         }
         out
@@ -525,23 +618,32 @@ impl Groups {
     pub fn vca(&self, mixer: &Mixer, track: TrackId) -> Vca {
         let leads = self.vca_leads(track);
         let pre_fx = self.groups.values().any(|group| {
-            group.role(track, Family::Vca).is_some_and(Role::follows) && group.members.get(&track).is_some_and(|member| member.modifiers.contains(&Modifier::VcaPreFx))
+            group.role(track, Family::Vca).is_some_and(Role::follows)
+                && group
+                    .members
+                    .get(&track)
+                    .is_some_and(|member| member.modifiers.contains(&Modifier::VcaPreFx))
         });
-        leads.iter().fold(Vca { pre_fx, ..Vca::NONE }, |vca, lead| {
-            Vca { gain: vca.gain * mixer.strip(*lead).gain, pre_fx }
+        leads.iter().fold(Vca { pre_fx, ..Vca::NONE }, |vca, lead| Vca {
+            gain: vca.gain * mixer.strip(*lead).gain,
+            pre_fx,
         })
     }
 
     /// [`Mixer::mix`] with the VCA rule: what `track`'s fader and its VCA
     /// leads do to its sound. The engine and the mixer view use this.
     pub fn mix(&self, mixer: &Mixer, tracks: &Tracks, routing: &Routing, track: TrackId) -> Mix {
-        let Some((sign, strip)) = self.effective(mixer, tracks, routing, track) else { return Mix::SILENT };
+        let Some((sign, strip)) = self.effective(mixer, tracks, routing, track) else {
+            return Mix::SILENT;
+        };
         Mix::of(sign * strip.gain, strip.pan)
     }
 
     /// [`Mixer::matrix`] with the VCA rule.
     pub fn matrix(&self, mixer: &Mixer, tracks: &Tracks, routing: &Routing, track: TrackId) -> Matrix {
-        let Some((sign, strip)) = self.effective(mixer, tracks, routing, track) else { return Matrix::SILENT };
+        let Some((sign, strip)) = self.effective(mixer, tracks, routing, track) else {
+            return Matrix::SILENT;
+        };
         mixer.panning(&strip).matrix().scaled(sign * strip.gain)
     }
 
@@ -553,13 +655,25 @@ impl Groups {
             return None;
         }
         let sign = if strip.inverted { -1.0 } else { 1.0 };
-        Some((sign, mixer::Strip { gain: strip.gain * vca.gain, ..strip }))
+        Some((
+            sign,
+            mixer::Strip {
+                gain: strip.gain * vca.gain,
+                ..strip
+            },
+        ))
     }
 
     /// The groups after `action` with these `tracks`, or why it's refused.
     pub fn apply(&self, tracks: &Tracks, action: &GroupAction) -> Result<Groups, GroupError> {
         let mut next = self.clone();
-        let track_exists = |track: TrackId| if tracks.get(track).is_some() { Ok(()) } else { Err(GroupError::NoSuchTrack { track }) };
+        let track_exists = |track: TrackId| {
+            if tracks.get(track).is_some() {
+                Ok(())
+            } else {
+                Err(GroupError::NoSuchTrack { track })
+            }
+        };
         match action {
             GroupAction::CreateGroup { id, name, linked } => {
                 if !(1..=SLOTS).contains(&id.0) {
@@ -569,7 +683,13 @@ impl Groups {
                     return Err(GroupError::GroupExists { id: *id });
                 }
                 let linked = linked.clone().unwrap_or_else(Family::gang);
-                next.groups.insert(*id, Group { linked, ..Group::new(name.clone()) });
+                next.groups.insert(
+                    *id,
+                    Group {
+                        linked,
+                        ..Group::new(name.clone())
+                    },
+                );
             }
             GroupAction::DeleteGroup { id } => {
                 next.groups.remove(id).ok_or(GroupError::NoSuchGroup { id: *id })?;
@@ -590,7 +710,10 @@ impl Groups {
                 group.members.insert(*track, Member::new(*role));
             }
             GroupAction::RemoveMember { id, track } => {
-                group(&mut next, *id)?.members.remove(track).ok_or(GroupError::NotMember { id: *id, track: *track })?;
+                group(&mut next, *id)?
+                    .members
+                    .remove(track)
+                    .ok_or(GroupError::NotMember { id: *id, track: *track })?;
             }
             GroupAction::SetMemberRole { id, track, family, role } => {
                 let group = group(&mut next, *id)?;
@@ -599,7 +722,10 @@ impl Groups {
                 {
                     return Err(GroupError::NotLinked { id: *id, family: *family });
                 }
-                let member = group.members.get_mut(track).ok_or(GroupError::NotMember { id: *id, track: *track })?;
+                let member = group
+                    .members
+                    .get_mut(track)
+                    .ok_or(GroupError::NotMember { id: *id, track: *track })?;
                 match (family, role) {
                     (None, Some(role)) => member.role = *role,
                     (None, None) => return Err(GroupError::NoRole),
@@ -610,7 +736,10 @@ impl Groups {
                 group.tidy();
             }
             GroupAction::SetModifier { id, track, modifier, on } => {
-                let member = group(&mut next, *id)?.members.get_mut(track).ok_or(GroupError::NotMember { id: *id, track: *track })?;
+                let member = group(&mut next, *id)?
+                    .members
+                    .get_mut(track)
+                    .ok_or(GroupError::NotMember { id: *id, track: *track })?;
                 if *on {
                     member.modifiers.insert(*modifier);
                 } else {
@@ -636,7 +765,10 @@ impl Groups {
                 if group.role(*track, Family::Vca).is_none() {
                     return Err(GroupError::NotMember { id: *id, track: *track });
                 }
-                let member = group.members.get_mut(track).ok_or(GroupError::NotMember { id: *id, track: *track })?;
+                let member = group
+                    .members
+                    .get_mut(track)
+                    .ok_or(GroupError::NotMember { id: *id, track: *track })?;
                 member.except.insert(Family::Vca, None);
                 let linked = group.linked.clone();
                 group.tidy();
@@ -714,7 +846,12 @@ pub enum GroupAction {
         role: Option<Role>,
     },
     /// Switch one of a member's modifiers.
-    SetModifier { id: GroupId, track: TrackId, modifier: Modifier, on: bool },
+    SetModifier {
+        id: GroupId,
+        track: TrackId,
+        modifier: Modifier,
+        on: bool,
+    },
     /// Make a track a VCA lead (`lead`) or follower in a group, linking
     /// the VCA there.
     AssignVca { id: GroupId, track: TrackId, lead: bool },

@@ -166,7 +166,9 @@ impl<'a> EffectPlay<'a> {
         if self.is_plain() {
             return named;
         }
-        let Some(mut recipe) = named.resolve(show).into_iter().next() else { return named };
+        let Some(mut recipe) = named.resolve(show).into_iter().next() else {
+            return named;
+        };
         if let Some(preset) = self.trick_preset.and_then(|name| presets.get(name)) {
             preset.apply(&mut recipe);
         }
@@ -207,7 +209,11 @@ fn retime(recipe: &mut light_show::Timing, timing: &TimingOverride) {
     if let Some(FromTo { from, to }) = speed {
         let base = if *from > 0.0 { *from } else { *to };
         recipe.speed = Speed::Bpm(f32_of(base));
-        (recipe.speed_from, recipe.speed_to) = if base > 0.0 { (f32_of(from / base), f32_of(to / base)) } else { (1.0, 1.0) };
+        (recipe.speed_from, recipe.speed_to) = if base > 0.0 {
+            (f32_of(from / base), f32_of(to / base))
+        } else {
+            (1.0, 1.0)
+        };
     }
     if let Some(direction) = direction {
         recipe.direction = play(*direction);
@@ -218,7 +224,14 @@ fn retime(recipe: &mut light_show::Timing, timing: &TimingOverride) {
 /// beats) over units of its own tricks.
 #[must_use]
 pub fn fanned(cue: Cue, fan: Option<&ClipFan>) -> Cue {
-    let Some(ClipFan { fade, delay, tricks: chain }) = fan else { return cue };
+    let Some(ClipFan {
+        fade,
+        delay,
+        tricks: chain,
+    }) = fan
+    else {
+        return cue;
+    };
     let spread = |v: &FromTo| Fan::new(f32_of(v.from), f32_of(v.to));
     Cue {
         fan: Some(CueFan {

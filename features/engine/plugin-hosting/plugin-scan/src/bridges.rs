@@ -94,7 +94,12 @@ fn bridges_under(top: Pid) -> Vec<Pid> {
         under.extend(running.iter().filter(|(_, of)| **of == parent).map(|(pid, _)| *pid));
         looked += 1;
     }
-    under.into_iter().skip(1).filter(|pid| is_bridge(*pid)).filter_map(Pid::from_raw).collect()
+    under
+        .into_iter()
+        .skip(1)
+        .filter(|pid| is_bridge(*pid))
+        .filter_map(Pid::from_raw)
+        .collect()
 }
 
 /// Every running process, and its parent.
@@ -125,7 +130,11 @@ fn is_bridge(pid: i32) -> bool {
 /// it before the plug-in is the bridge's program (Wine's loader or a shell
 /// may come first), and it isn't a group's.
 fn names_a_bridge(line: &[u8]) -> bool {
-    let words: Vec<&str> = line.split(|byte| *byte == 0).take(3).filter_map(|word| std::str::from_utf8(word).ok()).collect();
+    let words: Vec<&str> = line
+        .split(|byte| *byte == 0)
+        .take(3)
+        .filter_map(|word| std::str::from_utf8(word).ok())
+        .collect();
     let bridge = words.iter().position(|word| {
         let name = Path::new(word).file_name().and_then(|name| name.to_str());
         name.is_some_and(|name| name.starts_with("yabridge-host"))
@@ -149,7 +158,10 @@ mod tests {
     fn only_one_plug_ins_bridge_is_a_bridge() {
         assert!(names_a_bridge(b"/usr/bin/yabridge-host.exe.so\0VST3\0/v/X.vst3\0"));
         assert!(names_a_bridge(b"/bin/sh\0/usr/bin/yabridge-host.exe\0VST3\0"), "started by a shell");
-        assert!(!names_a_bridge(b"/usr/bin/yabridge-host.exe.so\0group\0/run/socket\0"), "a group's: other plug-ins use it");
+        assert!(
+            !names_a_bridge(b"/usr/bin/yabridge-host.exe.so\0group\0/run/socket\0"),
+            "a group's: other plug-ins use it"
+        );
         assert!(!names_a_bridge(b"/usr/bin/wineserver\0"));
         assert!(!names_a_bridge(b"C:\\windows\\system32\\services.exe\0"));
         assert!(!names_a_bridge(b"grep\0-r\0-n\0yabridge-host\0"));
@@ -167,7 +179,11 @@ mod tests {
         let (bridge, service) = (folder.join("bridge"), folder.join("service"));
         let script = format!(
             "(setsid '{}' '{}' >/dev/null 2>&1 &); (setsid sh -c 'echo $$ > \"{}\"; sleep 20' >/dev/null 2>&1 &); while ! [ -s '{}' ] || ! [ -s '{}' ]; do sleep 0.02; done",
-            host.display(), bridge.display(), service.display(), bridge.display(), service.display()
+            host.display(),
+            bridge.display(),
+            service.display(),
+            bridge.display(),
+            service.display()
         );
         (folder, script)
     }

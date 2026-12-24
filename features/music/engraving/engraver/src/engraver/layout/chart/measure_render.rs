@@ -169,16 +169,24 @@ impl ChartLayoutEngine {
             .collect();
 
         // Capture spillback positions and note pitches from rhythm result
-        let spillback_positions = rhythm_result.spillback_positions.clone();
+        let mut spillback_positions = rhythm_result.spillback_positions.clone();
         let spillback_onsets = rhythm_result.spillback_onsets();
         let note_pitches = rhythm_result.note_pitches.clone();
         let note_pitch_stacks = rhythm_result.note_pitch_stacks.clone();
+        let beams = rhythm_result.beams.clone();
         // Where pushed chords are drawn, before the entries are re-split
         // below (so the ticks hold whatever the segments become).
         let push_onsets = rhythm_result.internal_push_onsets();
+        // When each entry starts, and the bar's end.
+        let starts: Vec<i32> = std::iter::once(0)
+            .chain(rhythm_result.entries.iter().scan(0, |tick, entry| {
+                *tick += entry.duration().ticks();
+                Some(*tick)
+            }))
+            .collect();
 
         // Convert RhythmBuildResult to the format expected by MeasureBuilder
-        let (rhythm_entries, full_rhythm, _rhythm_ticks, tuplet_specs, internal_push_positions) =
+        let (rhythm_entries, full_rhythm, _rhythm_ticks, mut tuplet_specs, mut internal_push_positions) =
             if has_explicit_chord_rhythm || melody_data.is_some() {
                 // Use entries directly for explicit rhythms and melody data
                 (
@@ -210,7 +218,8 @@ impl ChartLayoutEngine {
         // else, including `Fadd2_2 Dm_4`, is a groove bar and reads as beat
         // slashes; and chords written with `/` are beat slashes even inside
         // a figure, because writing slashes is the writer saying "groove".
-        let written_rhythm = !has_melodies && self.config.use_stems && reads_as_rhythm_figure(measure, time_signature);
+        let written_rhythm =
+            !has_melodies && self.config.use_stems && reads_as_rhythm_figure(measure, time_signature, !spillback_positions.is_empty());
 
         // Apply auto_rhythm_slashes: expand whole/half notes to quarter slashes
         // This makes master rhythm charts easier to read by showing consistent quarter slashes
@@ -218,7 +227,10 @@ impl ChartLayoutEngine {
         let beat = rhythm_builder::simple_beat(time_signature);
         let auto_expanded = self.config.auto_rhythm_slashes && !has_melodies && !has_explicit_chord_rhythm;
         let full_rhythm = if auto_expanded {
-            expand_to_beats(full_rhythm.into_iter().map(RhythmEntry::Note), beat).iter().map(RhythmEntry::duration).collect()
+            expand_to_beats(full_rhythm.into_iter().map(RhythmEntry::Note), beat)
+                .iter()
+                .map(RhythmEntry::duration)
+                .collect()
         } else {
             full_rhythm
         };
@@ -245,12 +257,27 @@ impl ChartLayoutEngine {
             Some(entries) => entries.iter().map(|e| e.duration().ticks()).collect::<Vec<_>>(),
             None => full_rhythm.iter().map(Duration::ticks).collect(),
         });
+        // An entry written out as beats has moved those after it along.
+        let moved = |entry: usize| {
+            let tick = starts.get(entry).copied().unwrap_or(i32::MAX);
+            segments.iter().position(|(start, _)| *start >= tick).unwrap_or(segments.len())
+        };
+        for (at, _) in &mut spillback_positions {
+            *at = moved(*at);
+        }
+        for (_, at) in &mut internal_push_positions {
+            *at = moved(*at);
+        }
+        for spec in &mut tuplet_specs {
+            (spec.start_idx, spec.end_idx) = (moved(spec.start_idx), moved(spec.end_idx));
+        }
 
         // Each segment wide enough that every chord symbol clears the next
         // one while sitting on its own slash: the beats widen, the symbols
         // stay put.
         let symbol_spacing = super::symbol_spacing::SymbolSpacing::new(self.config.spatium, self.config.min_chord_symbol_gap);
-        let symbols = super::symbol_spacing::printed_symbols(measure, harmony_style, time_signature, is_boundary, &push_onsets, &spillback_onsets);
+        let symbols =
+            super::symbol_spacing::printed_symbols(measure, harmony_style, time_signature, is_boundary, &push_onsets, &spillback_onsets);
         let mut chord_min_widths = super::symbol_spacing::symbol_segment_minimums(&segments, &symbols, symbol_spacing);
         // Equal beats, equal space — as far as the bar has room for it. The
         // room past the symbols' own minimums goes first to evening the
@@ -311,7 +338,9 @@ impl ChartLayoutEngine {
             .segment_min_widths(chord_min_widths);
 
         // Set the rhythm using either entries (for explicit rhythms) or rhythm (for slash fills)
-        let opens_on_rest = rhythm_entries.as_ref().is_some_and(|entries| matches!(entries.first(), Some(RhythmEntry::Rest(_))));
+        let opens_on_rest = rhythm_entries
+            .as_ref()
+            .is_some_and(|entries| matches!(entries.first(), Some(RhythmEntry::Rest(_))));
         if let Some(entries) = rhythm_entries {
             builder = builder.entries(entries);
         } else {
@@ -330,6 +359,7 @@ impl ChartLayoutEngine {
         if note_pitch_stacks.iter().any(|s| !s.is_empty()) {
             builder = builder.note_pitch_stacks(note_pitch_stacks);
         }
+        builder = builder.beams(beams);
 
         // Use rhythmic (slash) notation when:
         // - We have explicit chord rhythms (these should render as slashes with stems)
@@ -393,14 +423,16 @@ impl ChartLayoutEngine {
             })
             .unwrap_or_default();
         if has_written_notes && !lower_voices.is_empty() {
-            builder = builder
-                .stem_direction(StemDirection::Up)
-                .rest_line(4);
+            builder = builder.stem_direction(StemDirection::Up).rest_line(4);
         }
 
         let altered = |seg: &super::MelodyNoteSegment| {
             let key = melody_data.map_or(0, |data| data.key_signature);
-            !seg.is_rest && seg.octave.is_some_and(|octave| super::types::melody_pitch_to_line_for_clef_and_key(&seg.pitch, octave, clef, key).1 != crate::engraver::layout::tlayout::Accidental::None)
+            !seg.is_rest
+                && seg.octave.is_some_and(|octave| {
+                    super::types::melody_pitch_to_line_for_clef_and_key(&seg.pitch, octave, clef, key).1
+                        != crate::engraver::layout::tlayout::Accidental::None
+                })
         };
         let lower_altered = lower_voices.iter().any(|(_, voice)| voice.first().is_some_and(altered));
         // The player's own rests make room for the cue notes over them.
@@ -435,8 +467,14 @@ impl ChartLayoutEngine {
 
         // Rhythm-slash ties (chord-side, independent of melody ties).
         self.add_slash_ties(&mut result, measure, ctx);
-        let opens_on_rest = if has_written_notes { melody_data.and_then(|d| d.segments.first()).is_some_and(|s| s.is_rest) } else { opens_on_rest };
-        result.open_arcs.first_head = (!opens_on_rest).then(|| super::chord_layout::get_chord_rest_positions(&result).first().copied()).flatten();
+        let opens_on_rest = if has_written_notes {
+            melody_data.and_then(|d| d.segments.first()).is_some_and(|s| s.is_rest)
+        } else {
+            opens_on_rest
+        };
+        result.open_arcs.first_head = (!opens_on_rest)
+            .then(|| super::chord_layout::get_chord_rest_positions(&result).first().copied())
+            .flatten();
 
         // A simile bar swaps its ink for the mark, and keeps everything else.
         //
@@ -453,7 +491,10 @@ impl ChartLayoutEngine {
         // Nor do a long rest's bars change but in what's drawn: its first bar
         // draws the whole of it, the others nothing (`rest_runs`).
         if let Some(run) = measure.rest_run {
-            let from = super::chord_layout::get_chord_rest_positions(&result).first().copied().unwrap_or(0.0);
+            let from = super::chord_layout::get_chord_rest_positions(&result)
+                .first()
+                .copied()
+                .unwrap_or(0.0);
             result.scene = super::rest_runs::scene(&result.scene, run, from, measure_width, ctx, id_base);
             result.open_arcs = Default::default();
         }
@@ -479,7 +520,17 @@ impl ChartLayoutEngine {
         let positions = beat_positions(result);
         for (k, (voice_index, segments)) in voices.iter().enumerate() {
             let id_base = id_base + 100_000 * (k as u64 + 1);
-            let mut built = self.voice_scene(&positions, data, segments, StemDirection::Down, config, width_spatiums, id_base, ctx, clef);
+            let mut built = self.voice_scene(
+                &positions,
+                data,
+                segments,
+                StemDirection::Down,
+                config,
+                width_spatiums,
+                id_base,
+                ctx,
+                clef,
+            );
             result.open_arcs.ties.append(&mut built.open_arcs.ties);
             // Its notes and rests are this voice's: a selection draws them
             // in its colour.
@@ -502,7 +553,17 @@ impl ChartLayoutEngine {
         clef: crate::chart::ChartClef,
     ) {
         let positions = beat_positions(result);
-        let mut built = self.voice_scene(&positions, data, &data.cues, StemDirection::Up, config, width_spatiums, id_base + 400_000, ctx, clef);
+        let mut built = self.voice_scene(
+            &positions,
+            data,
+            &data.cues,
+            StemDirection::Up,
+            config,
+            width_spatiums,
+            id_base + 400_000,
+            ctx,
+            clef,
+        );
         super::cue_notes::shrink(&mut built.scene);
         result.scene.add_child(built.scene);
     }
@@ -547,6 +608,7 @@ impl ChartLayoutEngine {
         if rhythm.note_pitch_stacks.iter().any(|s| !s.is_empty()) {
             builder = builder.note_pitch_stacks(rhythm.note_pitch_stacks);
         }
+        builder = builder.beams(rhythm.beams);
         for spec in &rhythm.tuplet_specs {
             builder = builder.tuplet_group(spec.start_idx, spec.end_idx, spec.ratio);
         }
@@ -563,7 +625,9 @@ impl ChartLayoutEngine {
 /// after its last note is placed before the barline.
 fn beat_positions(result: &MeasureScene) -> Vec<(i32, f64)> {
     let beats = || result.segments.iter().filter(|s| s.seg_type.is_chord_rest());
-    let end = beats().last().map(|last| (last.tick + last.ticks, result.width.max(last.x + last.width)));
+    let end = beats()
+        .last()
+        .map(|last| (last.tick + last.ticks, result.width.max(last.x + last.width)));
     beats().map(|s| (s.tick, s.x)).chain(end).collect()
 }
 
@@ -619,8 +683,9 @@ fn simile_scene(measure_width: f64, ctx: &LayoutContext<'_>, id_base: u64) -> Sc
 
 /// Whether a bar's written values make it a rhythm figure (see
 /// `layout_measure`): a rest, or a `_N` value that is shorter than the
-/// beat, tied, or articulated / held.
-fn reads_as_rhythm_figure(measure: &crate::chart::types::Measure, time_signature: (u8, u8)) -> bool {
+/// beat, tied, or articulated / held. `pushed_into`: the next bar's first
+/// chord comes in before this one ends.
+fn reads_as_rhythm_figure(measure: &crate::chart::types::Measure, time_signature: (u8, u8), pushed_into: bool) -> bool {
     use crate::chart::commands::Command;
     use crate::chart::types::RhythmElement;
     use crate::time::{MusicalPositionExt as _, TimeSignature};
@@ -630,12 +695,14 @@ fn reads_as_rhythm_figure(measure: &crate::chart::types::Measure, time_signature
     }
     let ts = TimeSignature::new(time_signature.0.into(), time_signature.1.into());
     // One written value filling the bar (`A_1`, `A_2.` in 3/4) is a hold:
-    // the chord struck and let ring, drawn as the held slash it is.
+    // the chord struck and let ring, drawn as the held slash it is. Pushed
+    // into, it isn't held: its beats are counted to the push.
     let bar_beats = f64::from(time_signature.0);
     let mut chords = measure.rhythm_elements.iter().filter(|e| !matches!(e, RhythmElement::Space(_)));
     if let (Some(RhythmElement::Chord(only)), None) = (chords.next(), chords.next())
         && only.rhythm.has_lily_duration()
         && !only.rhythm.is_space()
+        && !pushed_into
         && only.duration.to_beats(ts) >= bar_beats - 1e-6
     {
         return true;

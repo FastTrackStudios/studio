@@ -23,7 +23,12 @@ fn noise(seed: &mut u32) -> f32 {
 }
 
 fn write(path: &Path, channels: u16, seconds: f32, sample: impl Fn(u32, u16) -> f32) {
-    let spec = hound::WavSpec { channels, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..(seconds * RATE as f32) as u32 {
         for channel in 0..channels {
@@ -58,13 +63,24 @@ pub fn make(folder: &Path) -> Vec<ProjectAction> {
     });
 
     let (drums, bass, keys, vox, bus) = (TrackId(1), TrackId(2), TrackId(3), TrackId(4), TrackId(5));
-    let track = |id, name: &str| ProjectAction::from(TrackAction::AddTrack { track: Track::new(id, name) });
+    let track = |id, name: &str| {
+        ProjectAction::from(TrackAction::AddTrack {
+            track: Track::new(id, name),
+        })
+    };
     let item = |id, track, file: &str, position, length| AudioItem::new(file).item(ItemId(id), track, position, length);
     let mut keys_item = item(3, keys, "keys.wav", 1.0, 2.5);
     keys_item.offset = 0.25;
     keys_item.fade_in = Fade::linear(0.1);
     keys_item.fade_out = Fade::linear(0.2);
-    let mut send = Send::new(SendId(1), keys, Destination::Track { track: bus, channels: Channels::STEREO });
+    let mut send = Send::new(
+        SendId(1),
+        keys,
+        Destination::Track {
+            track: bus,
+            channels: Channels::STEREO,
+        },
+    );
     send.gain = 0.5;
     vec![
         track(drums, "Drums"),
@@ -72,15 +88,44 @@ pub fn make(folder: &Path) -> Vec<ProjectAction> {
         track(keys, "Keys"),
         track(vox, "Vox"),
         track(bus, "Bus"),
-        ItemAction::AddItem { item: item(1, drums, "drums.wav", 0.0, 4.0) }.into(),
-        ItemAction::AddItem { item: item(2, bass, "bass.wav", 0.5, 3.0) }.into(),
+        ItemAction::AddItem {
+            item: item(1, drums, "drums.wav", 0.0, 4.0),
+        }
+        .into(),
+        ItemAction::AddItem {
+            item: item(2, bass, "bass.wav", 0.5, 3.0),
+        }
+        .into(),
         ItemAction::AddItem { item: keys_item }.into(),
-        ItemAction::AddItem { item: item(4, vox, "vox.wav", 0.0, 4.0) }.into(),
-        MixerAction::SetVolume { id: StripId::Track(bass), gain: 0.5 }.into(),
-        MixerAction::SetPan { id: StripId::Track(bass), pan: -0.4 }.into(),
-        MixerAction::SetPan { id: StripId::Track(keys), pan: 0.3 }.into(),
-        MixerAction::SetMute { id: StripId::Track(vox), muted: true }.into(),
-        MixerAction::SetVolume { id: StripId::Track(bus), gain: 0.8 }.into(),
+        ItemAction::AddItem {
+            item: item(4, vox, "vox.wav", 0.0, 4.0),
+        }
+        .into(),
+        MixerAction::SetVolume {
+            id: StripId::Track(bass),
+            gain: 0.5,
+        }
+        .into(),
+        MixerAction::SetPan {
+            id: StripId::Track(bass),
+            pan: -0.4,
+        }
+        .into(),
+        MixerAction::SetPan {
+            id: StripId::Track(keys),
+            pan: 0.3,
+        }
+        .into(),
+        MixerAction::SetMute {
+            id: StripId::Track(vox),
+            muted: true,
+        }
+        .into(),
+        MixerAction::SetVolume {
+            id: StripId::Track(bus),
+            gain: 0.8,
+        }
+        .into(),
         RoutingAction::AddSend { send }.into(),
     ]
 }

@@ -66,6 +66,9 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("ArrowRight" | "ArrowLeft", false, false, true) => Some(A::ExtendChartSelection { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", false, false, false) => Some(A::StepChart { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", true, false, false) => Some(A::StepChartBar { by: way(forward) }),
+        ("ArrowRight" | "ArrowLeft", true, false, true) => Some(A::ExtendChartSelectionBar { by: way(forward) }),
+        ("Home", true, false, true) => Some(A::ExtendChartToFirst),
+        ("End", true, false, true) => Some(A::ExtendChartToLast),
         ("Home", true, false, false) => Some(A::ChartToFirst),
         ("End", true, false, false) => Some(A::ChartToLast),
         ("ArrowUp" | "ArrowDown", false, false, false) => Some(A::StepPitch { up }),
@@ -102,13 +105,24 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+I is the window's.
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),
+        ('a', true, false) => Some(A::SelectWholeChart),
         ('c', true, false) => Some(A::ChartCopy),
         ('x', true, false) => Some(A::ChartCut),
         ('v', true, false) => Some(A::ChartPaste),
+        // Shift held too: Ctrl+W is the window's.
+        ('Q', true, false) => Some(A::ChartPasteHalf),
+        ('W', true, false) => Some(A::ChartPasteDouble),
+        ('X', true, false) => Some(A::ChartSwap),
         ('s', false, false) => Some(A::ToggleSlur),
-        ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
-        ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
-        ('O', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Marcato }),
+        ('S', false, false) => Some(A::ToggleChordMark {
+            articulation: Articulation::Staccato,
+        }),
+        ('V', false, false) => Some(A::ToggleChordMark {
+            articulation: Articulation::Accent,
+        }),
+        ('O', false, false) => Some(A::ToggleChordMark {
+            articulation: Articulation::Marcato,
+        }),
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
@@ -133,7 +147,13 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('\'', false, false) => Some(A::TogglePush { by: Push::Eighth }),
         ('"', false, false) => Some(A::TogglePush { by: Push::Sixteenth }),
         ('/', false, false) => Some(A::ToggleSpelling),
-        (_, false, false) => note.map(|letter| if c.is_uppercase() { A::AddToChord { letter } } else { A::ChartLetter { letter } }),
+        (_, false, false) => note.map(|letter| {
+            if c.is_uppercase() {
+                A::AddToChord { letter }
+            } else {
+                A::ChartLetter { letter }
+            }
+        }),
         _ => None,
     }
 }
@@ -180,9 +200,9 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         _ if !input => None,
         A::LeaveChartInput => Some(Op::Escape),
         A::StepChart { by } | A::ExtendChartSelection { by } => Some(if by >= 0 { Op::Next } else { Op::Prev }),
-        A::StepChartBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
-        A::ChartToFirst => Some(Op::First),
-        A::ChartToLast => Some(Op::Last),
+        A::StepChartBar { by } | A::ExtendChartSelectionBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
+        A::ChartToFirst | A::ExtendChartToFirst => Some(Op::First),
+        A::ChartToLast | A::ExtendChartToLast => Some(Op::Last),
         A::StepPitch { up } => Some(Op::Semitone(up)),
         A::StepOctave { up } => Some(Op::Octave(up)),
         A::StepDiatonic { up } => Some(Op::Diatonic(up)),
@@ -206,7 +226,27 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::ChartCopy | A::ChartCut | A::ChartPaste | A::ToggleSlur | A::ToggleTenuto | A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
+        A::SelectWholeChart
+        | A::ChartCopy
+        | A::ChartCut
+        | A::ChartPaste
+        | A::ChartPasteHalf
+        | A::ChartPasteDouble
+        | A::ChartSwap
+        | A::ToggleSlur
+        | A::ToggleBeam
+        | A::ToggleTenuto
+        | A::SwitchNoteTarget
+        | A::ChartRemoveBar
+        | A::TypeChord
+        | A::TypeKeyChange
+        | A::TypeWords
+        | A::TypeCue
+        | A::ToggleChordMark { .. }
+        | A::ToggleSpelling
+        | A::TogglePush { .. }
+        | A::InsertBar
+        | A::RenameSection => None,
     }
 }
 
@@ -214,7 +254,10 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
 mod tests {
     #[test]
     fn a_ctrl_letter_is_its_binding_whatever_its_case() {
-        let ctrl = super::Held { ctrl: true, ..super::Held::default() };
+        let ctrl = super::Held {
+            ctrl: true,
+            ..super::Held::default()
+        };
         assert_eq!(super::action_for("K", ctrl), super::action_for("k", ctrl));
         assert_eq!(super::action_for("k", ctrl), Some(super::A::TypeChord));
         // Shift held too: Ctrl+Shift+K, another chord, which the keymap
@@ -227,10 +270,26 @@ mod tests {
 
     use super::*;
 
-    const NONE: Held = Held { shift: false, ctrl: false, alt: false };
-    const SHIFT: Held = Held { shift: true, ctrl: false, alt: false };
-    const CTRL: Held = Held { shift: false, ctrl: true, alt: false };
-    const ALT: Held = Held { shift: false, ctrl: false, alt: true };
+    const NONE: Held = Held {
+        shift: false,
+        ctrl: false,
+        alt: false,
+    };
+    const SHIFT: Held = Held {
+        shift: true,
+        ctrl: false,
+        alt: false,
+    };
+    const CTRL: Held = Held {
+        shift: false,
+        ctrl: true,
+        alt: false,
+    };
+    const ALT: Held = Held {
+        shift: false,
+        ctrl: false,
+        alt: true,
+    };
 
     /// What `key` does in `mode`, as the view's keys and the op together.
     fn op(key: &str, held: Held, mode: Mode) -> Option<Op> {
@@ -258,7 +317,18 @@ mod tests {
         assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
         assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Tuplet(3)));
-        assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
+        assert_eq!(
+            op(
+                "2",
+                Held {
+                    shift: false,
+                    ctrl: true,
+                    alt: true
+                },
+                Mode::NoteName
+            ),
+            Some(Op::Voice(1))
+        );
         assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }
 
@@ -267,7 +337,10 @@ mod tests {
         let alt_shift = Held { shift: true, ..ALT };
         // Option+3 types `£`, Option+Shift+3 `‹`: read by the key's place.
         assert_eq!(op(&named("£", "Digit3", ALT), ALT, Mode::NoteName), Some(Op::Interval(3)));
-        assert_eq!(op(&named("‹", "Digit3", alt_shift), alt_shift, Mode::NoteName), Some(Op::Interval(-3)));
+        assert_eq!(
+            op(&named("‹", "Digit3", alt_shift), alt_shift, Mode::NoteName),
+            Some(Op::Interval(-3))
+        );
         assert_eq!(op(&named("º", "Digit0", ALT), ALT, Mode::NoteName), Some(Op::Interval(10)));
         assert_eq!(op("1", alt_shift, Mode::NoteName), None, "a unison below is the one above");
         // Without Alt a digit's key is what it types.
@@ -291,8 +364,16 @@ mod tests {
         assert_eq!(op("ArrowLeft", CTRL, Mode::NoteName), Some(Op::PrevBar));
         assert_eq!(op("ArrowUp", NONE, Mode::NoteName), Some(Op::Semitone(true)));
         assert_eq!(op("ArrowDown", CTRL, Mode::NoteName), Some(Op::Octave(false)));
-        assert_eq!(op("ArrowUp", ALT, Mode::Normal), Some(Op::Quality(true)), "a chord's quality, in any mode");
-        assert_eq!(op("ArrowRight", SHIFT, Mode::NoteName), Some(Op::Next), "Shift doesn't extend in note input");
+        assert_eq!(
+            op("ArrowUp", ALT, Mode::Normal),
+            Some(Op::Quality(true)),
+            "a chord's quality, in any mode"
+        );
+        assert_eq!(
+            op("ArrowRight", SHIFT, Mode::NoteName),
+            Some(Op::Next),
+            "Shift doesn't extend in note input"
+        );
     }
 
     #[test]

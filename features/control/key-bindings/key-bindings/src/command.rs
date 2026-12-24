@@ -117,6 +117,9 @@ pub enum Command {
     /// On each selected track, the comp that plays made into plain items
     /// on a lane of its own, which plays then; the comp and its takes stay.
     FlattenComp,
+    /// The selected takes, or the ones playing under the edit cursor on the
+    /// selected tracks, rated 1 to 5 stars; 0 takes their rating away.
+    RateTake { stars: u8 },
     /// The selected items muted, or unmuted when all are (40719).
     MuteSelectedItems,
     /// The selected tracks soloed, or unsoloed when all are (40280).
@@ -378,6 +381,7 @@ impl Command {
             Command::SplitAtCursor => "command.split_at_cursor",
             Command::SwapCompArea { .. } => "command.swap_comp_area",
             Command::FlattenComp => "command.flatten_comp",
+            Command::RateTake { .. } => "command.rate_take",
             Command::MuteSelectedItems => "command.mute_selected_items",
             Command::SoloSelectedTracks => "command.solo_selected_tracks",
             Command::MuteSelectedTracks => "command.mute_selected_tracks",
@@ -429,12 +433,19 @@ impl Command {
     /// The call a binding holds for it.
     pub fn call(&self) -> Call {
         let call = Call::new(self.name());
-        let int = |n: i32| if n < 0 { Value::Int(i64::from(n)) } else { Value::Uint(n.unsigned_abs().into()) };
+        let int = |n: i32| {
+            if n < 0 {
+                Value::Int(i64::from(n))
+            } else {
+                Value::Uint(n.unsigned_abs().into())
+            }
+        };
         match *self {
             Command::MoveCursorBars { by } | Command::MoveCursorBeats { by } | Command::StepMarker { by } => call.with("by", int(by)),
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::SwapCompArea { back } => call.with("back", Value::Bool(back)),
+            Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),

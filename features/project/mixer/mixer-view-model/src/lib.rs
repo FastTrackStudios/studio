@@ -35,8 +35,8 @@ use routing::RoutingAction;
 use timeline::{Pick, Timeline, TimelineAction};
 use track::TrackId;
 
-pub mod fader;
 pub mod entry;
+pub mod fader;
 pub mod gang;
 pub mod gesture;
 pub mod groups;
@@ -44,6 +44,7 @@ pub mod hit;
 pub mod input;
 pub mod inserts;
 pub mod list;
+pub mod loudness;
 pub mod meters;
 pub mod modes;
 pub mod output;
@@ -51,6 +52,7 @@ pub mod pointer;
 pub mod rack;
 pub mod rides;
 pub mod sends;
+pub mod staging;
 
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s
 /// fields that the strip reads, under their old names.
@@ -344,7 +346,12 @@ pub fn visible_in_mixer(strips: &[Strip], folded: &[TrackId]) -> (Vec<Strip>, Ve
 /// REAPER's deltas.)
 fn shown(strips: &[Strip], folded: &[TrackId], left_out: impl Fn(&Strip) -> bool) -> (Vec<Strip>, Vec<u32>) {
     let shut: Vec<String> = folded.iter().map(|track| guid_of((*track).into())).collect();
-    let parent = |guid: &str| strips.iter().find(|strip| strip.guid == guid).and_then(|strip| strip.parent_guid.clone());
+    let parent = |guid: &str| {
+        strips
+            .iter()
+            .find(|strip| strip.guid == guid)
+            .and_then(|strip| strip.parent_guid.clone())
+    };
     let hidden = |strip: &Strip| {
         let mut at = strip.parent_guid.clone();
         for _ in 0..strips.len() {
@@ -404,7 +411,10 @@ impl From<RoutingAction> for Edit {
 /// An edit a strip asks for: of the project (the document, one undo step),
 /// or of the arrangement's timeline (presence or view, never undone).
 #[derive(Debug, Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum Edit {
     Project(ProjectAction),
     /// Several project actions as one step, all or none, one undo.
@@ -441,7 +451,9 @@ pub struct FxRow {
 /// The effects on `chain`: every block of its signal chain, layer by
 /// layer, in order.
 pub fn fx_rows(project: &ProjectState, chain: effect_chains::Owner) -> Vec<FxRow> {
-    let Some(chain) = project.effects.chain(chain) else { return Vec::new() };
+    let Some(chain) = project.effects.chain(chain) else {
+        return Vec::new();
+    };
     chain
         .lanes
         .iter()
@@ -469,12 +481,18 @@ fn fresh_track(project: &ProjectState) -> TrackId {
 fn fresh_name(project: &ProjectState, name: &str) -> String {
     let taken = |name: &str| project.tracks.all().iter().any(|track| track.name == name);
     let numbered = (2..).map(|n| format!("{name} {n}"));
-    std::iter::once(name.to_owned()).chain(numbered).find(|name| !taken(name)).unwrap_or_default()
+    std::iter::once(name.to_owned())
+        .chain(numbered)
+        .find(|name| !taken(name))
+        .unwrap_or_default()
 }
 
 /// How many effects `chain` holds, in every layer.
 fn block_count(project: &ProjectState, chain: effect_chains::Owner) -> usize {
-    project.effects.chain(chain).map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
+    project
+        .effects
+        .chain(chain)
+        .map_or(0, |chain| chain.lanes.iter().map(|layer| layer.blocks.len()).sum())
 }
 
 impl From<mixer::MixerAction> for Edit {

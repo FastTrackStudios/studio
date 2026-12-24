@@ -75,21 +75,12 @@ fn separates_a_two_note_chord() {
     let ab = corr(sep_a, &ref_b);
     let bb = corr(sep_b, &ref_b);
     let ba = corr(sep_b, &ref_a);
-    assert!(
-        aa > 0.8 && aa > ab + 0.5,
-        "stream A should track note A (aa={aa:.3}, ab={ab:.3})"
-    );
-    assert!(
-        bb > 0.8 && bb > ba + 0.5,
-        "stream B should track note B (bb={bb:.3}, ba={ba:.3})"
-    );
+    assert!(aa > 0.8 && aa > ab + 0.5, "stream A should track note A (aa={aa:.3}, ab={ab:.3})");
+    assert!(bb > 0.8 && bb > ba + 0.5, "stream B should track note B (bb={bb:.3}, ba={ba:.3})");
 
     // Streams must sum back to (close to) the original mix — no lost energy.
     let recon: Vec<f64> = sep_a.iter().zip(sep_b).map(|(x, y)| x + y).collect();
-    assert!(
-        corr(&recon, &m) > 0.95,
-        "separated streams should reconstruct the mix"
-    );
+    assert!(corr(&recon, &m) > 0.95, "separated streams should reconstruct the mix");
 }
 
 #[test]
@@ -104,14 +95,8 @@ fn retuning_one_note_leaves_the_other() {
 
     // Mute note A entirely; the remainder must still contain note B.
     let only_b = &notes[1].audio;
-    assert!(
-        corr(only_b, &ref_b) > 0.8,
-        "muting A should leave a clean B"
-    );
+    assert!(corr(only_b, &ref_b) > 0.8, "muting A should leave a clean B");
     // And it must NOT contain note A (low correlation with a 220 reference).
     let ref_a = tone(220.0, len);
-    assert!(
-        corr(only_b, &ref_a) < 0.4,
-        "the isolated B stream should be largely free of A"
-    );
+    assert!(corr(only_b, &ref_a) < 0.4, "the isolated B stream should be largely free of A");
 }

@@ -16,7 +16,11 @@ const LOOK_MS: u64 = 250;
 /// What drives the lights, and its dot's colour.
 #[must_use]
 pub fn words(manual: bool) -> (&'static str, &'static str) {
-    if manual { ("Lights · Manual", "#f5a524") } else { ("Lights · Synced", "#3ecf6e") }
+    if manual {
+        ("Lights · Manual", "#f5a524")
+    } else {
+        ("Lights · Synced", "#3ecf6e")
+    }
 }
 
 /// The face. `read` gives whether the lights are manual now; `on_manual`
@@ -35,7 +39,11 @@ pub fn LightsSyncFace(read: Callback<(), bool>, on_manual: EventHandler<bool>) -
     });
     let shown = manual();
     let (head, dot) = words(shown);
-    let title = if shown { "The show is out of the lights: press (⌘/Ctrl+Shift+L) to rejoin it at the playhead" } else { "The show drives the lights: press (⌘/Ctrl+Shift+L) to take them by hand" };
+    let title = if shown {
+        "The show is out of the lights: press (⌘/Ctrl+Shift+L) to rejoin it at the playhead"
+    } else {
+        "The show drives the lights: press (⌘/Ctrl+Shift+L) to take them by hand"
+    };
     let state = if shown { "manual" } else { "synced" };
     rsx! {
         div {

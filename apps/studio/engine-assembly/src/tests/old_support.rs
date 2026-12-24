@@ -16,8 +16,10 @@ use std::{
     },
 };
 
+use crate::{Config, Engine, Output};
 use audio_item::AudioItem;
 use effect_chains::{EffectsAction, Owner};
+use effect_making::Hosting;
 use item::{ItemAction, ItemId};
 use parameters::{Normalized, Parameter, ParameterId, Unit};
 use plugin_host::{
@@ -26,8 +28,6 @@ use plugin_host::{
 };
 use processor::Processor;
 use project::{Project as _, ProjectAction};
-use crate::{Config, Engine, Output};
-use effect_making::{Hosting};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport as _, TransportAction};
 
@@ -254,7 +254,10 @@ impl InProcess {
 
     fn with<T>(&self, instance: InstanceId, f: impl FnOnce(&Plug, &mut Running) -> Result<T, PluginError>) -> Result<T, PluginError> {
         let mut running = self.lock();
-        let running = running.get_mut(&instance).filter(|running| !running.released).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        let running = running
+            .get_mut(&instance)
+            .filter(|running| !running.released)
+            .ok_or(PluginError::NoSuchInstance { id: instance })?;
         f(&self.plugs[running.plug], running)
     }
 }
@@ -273,6 +276,10 @@ impl PluginHost for InProcess {
 
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
         Ok(InProcess::descriptor(&self.plugs[self.plug(&id)?]))
+    }
+
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
     }
 
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
@@ -488,7 +495,14 @@ impl Song {
             block_frames: block,
             ..Config::default()
         };
-        Song::configured(name, host, Config { transport: crate::tests::already_playing(&config), ..config })
+        Song::configured(
+            name,
+            host,
+            Config {
+                transport: crate::tests::already_playing(&config),
+                ..config
+            },
+        )
     }
 
     /// [`new`](Self::new), the graph on `workers` threads beside the
@@ -518,8 +532,7 @@ impl Song {
         let folder = std::env::temp_dir().join(format!("studio-engine-old-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
-        let engine = crate::tests::studio_parts::start_hosting(config, hosting)
-        .expect("the offline output always opens");
+        let engine = crate::tests::studio_parts::start_hosting(config, hosting).expect("the offline output always opens");
         // A session, so renders go beside it (`<folder>/Song/Renders`).
         engine.new_session(&folder.join("Song")).expect("a session");
         engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();

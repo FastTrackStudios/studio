@@ -6,12 +6,6 @@ mod old_support;
 #[path = "../tests/studio_parts/mod.rs"]
 mod studio_parts;
 // Shared with the `ignition` bench, which includes it by path as an outside user of this crate.
-#[path = "../tests/lighting_support/mod.rs"]
-mod support;
-mod template;
-mod pitch_correction;
-mod tuning;
-mod watching;
 mod automation;
 mod chains;
 mod chart;
@@ -20,10 +14,10 @@ mod device;
 mod device_hosts;
 mod editing;
 mod effects;
-mod plugin_scan;
 mod engine;
 mod export;
 mod follow;
+mod gain_staging;
 mod graph;
 mod guide;
 mod history;
@@ -38,12 +32,11 @@ mod lighting_no_allocation;
 mod live_taps;
 mod loading;
 mod media_pin;
-mod missing_media;
 mod midi;
 mod midi_in;
 mod midi_out;
 mod midi_record;
-mod virtual_keyboard;
+mod missing_media;
 mod no_allocation;
 mod offline;
 mod old_ahead;
@@ -60,10 +53,9 @@ mod outside;
 mod peaks;
 mod perf;
 mod playback_position;
+mod plugin_scan;
 mod plugins;
-mod signal_clap;
 mod preloaded;
-mod seek_preroll;
 mod prepare;
 mod presets;
 mod preview;
@@ -72,25 +64,35 @@ mod readings;
 mod recording;
 mod recording_latency;
 mod reference;
+mod reference_compare;
 mod reference_mode;
 mod render;
 mod render_copies;
 mod rooms;
+mod seek_preroll;
 mod sends;
 mod served;
 mod session;
 mod setlist;
 mod show_plays;
 mod signal;
+mod signal_clap;
 mod signal_live;
 mod signal_view;
 mod song_analysis;
 mod streaming;
+#[path = "../tests/lighting_support/mod.rs"]
+mod support;
 mod surface_meters;
+mod template;
+mod pitch_correction;
+mod tuning;
 mod video;
 mod video_capture;
 mod video_linked;
 mod view_switch;
+mod virtual_keyboard;
+mod watching;
 mod web_fixtures;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.
@@ -106,8 +108,15 @@ fn target_tmpdir() -> &'static str {
 #[test]
 fn a_tests_engine_never_looks_at_the_installed_plug_ins() {
     use studio_parts::built_in_effects::{jsfx_folders, vst3_folders};
-    let of_tests = |folder: &std::path::PathBuf| folder.starts_with(std::env::temp_dir()) || folder.components().any(|part| part.as_os_str() == "target");
-    assert!(vst3_folders().iter().chain(&jsfx_folders()).all(of_tests), "{:?} {:?}", vst3_folders(), jsfx_folders());
+    let of_tests = |folder: &std::path::PathBuf| {
+        folder.starts_with(std::env::temp_dir()) || folder.components().any(|part| part.as_os_str() == "target")
+    };
+    assert!(
+        vst3_folders().iter().chain(&jsfx_folders()).all(of_tests),
+        "{:?} {:?}",
+        vst3_folders(),
+        jsfx_folders()
+    );
 }
 
 /// Host the plug-ins in `folders` and wait until their scan has found them
@@ -116,7 +125,9 @@ fn a_tests_engine_never_looks_at_the_installed_plug_ins() {
 /// scanned, and its slot passing its sound through.
 fn host_and_find(engine: &crate::Engine, folders: Vec<std::path::PathBuf>) {
     engine.host_plugins(folders);
-    engine.wait_for_plugins(std::time::Duration::from_secs(120)).expect("the plug-ins are found within two minutes");
+    engine
+        .wait_for_plugins(std::time::Duration::from_secs(120))
+        .expect("the plug-ins are found within two minutes");
 }
 
 /// The transport `config` starts with, playing from 0 on its first block

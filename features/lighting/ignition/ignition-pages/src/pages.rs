@@ -18,9 +18,10 @@ use crate::groups::{Hands, use_picked};
 use crate::home::HomePage;
 use crate::looks::LooksPage;
 use crate::parts::{Room, Say};
-use crate::show::ShowPage;
 use crate::rig::RigPage;
+use crate::safety::Safety;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
+use crate::show::ShowPage;
 
 /// How the page is laid out: a phone's one column, a phone on its
 /// side (two, and no stage), an iPad upright (the
@@ -169,6 +170,7 @@ pub fn Pages(
     let send = use_send(light);
     let say = use_context_provider(Say::new);
     let mut ui = use_signal(Ui::default);
+    let mut safety = use_signal(|| false);
     let empty = use_signal(PhoneDesk::default);
     let here: ReadSignal<PhoneDesk> = desk.unwrap_or_else(|| empty.into());
     let ig = use_ignition(&shows, start, manual);
@@ -183,14 +185,20 @@ pub fn Pages(
     // On a device that plays another machine's lights, the output is that machine's.
     let link = try_use_context::<LinkChip>();
     let linked = try_use_context::<RemoteBusk>().is_some();
-    let output = link.filter(|_| linked).and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref())).unwrap_or(output);
+    let output = link
+        .filter(|_| linked)
+        .and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref()))
+        .unwrap_or(output);
     // Something to play: a set's song.
-    let playing = launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine()).then_some(playing);
+    let playing = launcher
+        .is_some_and(|launcher| launcher.at.read().drives_the_engine())
+        .then_some(playing);
     tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
     let pressed = use_callback(move |press: ShellPress| {
         let mut home = shell.home;
         match press {
             ShellPress::Page(to) => {
+                safety.set(false);
                 home.set(false);
                 ui.write().more = false;
                 if to != page {
@@ -224,7 +232,11 @@ pub fn Pages(
                 }
             }
             ShellPress::Tap => send.call(BuskPress::Tap(now_ms())),
-            ShellPress::Black => send.call(BuskPress::Hold(Hold::BlackOut)),
+            ShellPress::Black => {
+                safety.set(false);
+                send.call(BuskPress::Hold(Hold::BlackOut));
+            }
+            ShellPress::Safety => safety.toggle(),
             ShellPress::Play => ask_launcher(launcher, Press::PlaySong),
             ShellPress::Song(by) => ask_launcher(launcher, Press::Step(by)),
             ShellPress::Section(by) => ask_launcher(launcher, Press::Section(by)),
@@ -234,10 +246,16 @@ pub fn Pages(
         let mut on = shell.on;
         on.set(Some(pressed));
     });
-    let hands = Hands { desk: here, picked: use_picked(), press: desk_press, send };
+    let hands = Hands {
+        desk: here,
+        picked: use_picked(),
+        press: desk_press,
+        send,
+    };
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();
     let view = busk.read().view;
+    let black = busk.read().hold == Some(Hold::BlackOut);
     let mode = ig.read().mode();
     let body = if home {
         rsx! { HomePage { venue: venue.clone(), on_light: light, on_settings } }
@@ -252,7 +270,9 @@ pub fn Pages(
             Page::Show => rsx! { ShowPage { ig, at, press } },
             Page::Looks if desk.is_some() => rsx! { LooksPage { tab, hands, on_light: light } },
             Page::Fx if desk.is_some() => rsx! { FxPage { hands, on_light: light } },
-            Page::Rig => rsx! { RigPage { hands, on_light: light, patch, on_address: address_press, tested, on_test: test_press, wire, output, on_output: output_press } },
+            Page::Rig => {
+                rsx! { RigPage { hands, on_light: light, patch, on_address: address_press, tested, on_test: test_press, wire, output, on_output: output_press } }
+            }
             // The desk isn't here (a browser on its own): nothing to program.
             Page::Looks | Page::Fx => rsx! { div { class: "gn-empty", b { "No desk here" } } },
         }
@@ -269,7 +289,7 @@ pub fn Pages(
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
                 // Kept while Home or an action's controls cover it: a stage takes seconds to start.
                 if layout == Layout::Phone && stage() {
-                    div { class: if !staged { "gn-stage out" } else if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                    div { class: if !staged { "gn-stage out" } else if page == Page::Busk { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
                     if viewed {
@@ -278,7 +298,12 @@ pub fn Pages(
                     {body}
                 }
                 {song}
-                if view != View::Live {
+                if safety() {
+                    Safety { show: shows.loaded.is_some(), desk: here, send, press: desk_press, on_show: move |()| press.call(IgnitionPress::Resume), on_close: move |()| safety.set(false) }
+                }
+                if black {
+                    div { class: "gn-ring v-black" }
+                } else if view != View::Live {
                     div { class: "gn-ring v-{view.name().to_lowercase()}" }
                 }
             }
@@ -314,7 +339,16 @@ fn linked_output(chip: Option<&(String, String)>) -> Option<Output> {
 }
 
 /// The strip told what's live, only when it changed.
-fn tell(shell: Shell, page: Page, busk: Signal<launcher_model::busk::Busk>, stage: Signal<bool>, venue: &Option<String>, output: Output, launcher: Option<InLauncher>, playing: Option<bool>) {
+fn tell(
+    shell: Shell,
+    page: Page,
+    busk: Signal<launcher_model::busk::Busk>,
+    stage: Signal<bool>,
+    venue: &Option<String>,
+    output: Output,
+    launcher: Option<InLauncher>,
+    playing: Option<bool>,
+) {
     let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let now = busk.read();
     let strip = Strip {

@@ -20,14 +20,24 @@ use timeline_view_model::pointing::{Target, Unplaced};
 #[derive(Debug, Clone, PartialEq)]
 pub enum PointerInput {
     /// Pressed at `at`: `clicks` 2 is a double-click (pressed and let go).
-    Press { at: Target, held: tool::Held, button: tool::Button, clicks: u8 },
+    Press {
+        at: Target,
+        held: tool::Held,
+        button: tool::Button,
+        clicks: u8,
+    },
     /// Moved to `to`, the button held if it was pressed.
     Move { to: Target, held: tool::Held },
     /// Let go, where it is unless `at` says.
     Release { at: Option<Target>, held: tool::Held },
     /// The wheel turned `lines` down (and `across` right), where it is
     /// unless `at` says.
-    Wheel { at: Option<Target>, lines: f64, across: f64, held: tool::Held },
+    Wheel {
+        at: Option<Target>,
+        lines: f64,
+        across: f64,
+        held: tool::Held,
+    },
     /// Only where `at` is in the window now: nothing done.
     Place { at: Target },
 }
@@ -93,7 +103,12 @@ impl AgentPointer {
     pub fn feed(&self, input: PointerInput) -> Result<Pointed, Unplaced> {
         // Out of the cell first: what the input does may render the view,
         // which sets the cell again.
-        let feed = self.0.borrow().feed.clone().ok_or_else(|| Unplaced("no arrangement is drawn in this window".into()))?;
+        let feed = self
+            .0
+            .borrow()
+            .feed
+            .clone()
+            .ok_or_else(|| Unplaced("no arrangement is drawn in this window".into()))?;
         feed(input)
     }
 
@@ -103,7 +118,12 @@ impl AgentPointer {
     /// # Errors
     /// When no arrangement has drawn, or it has no such tool.
     pub fn arm(&self, tool: &str) -> Result<(), String> {
-        let arm = self.0.borrow().arm.clone().ok_or_else(|| "no arrangement is drawn in this window".to_owned())?;
+        let arm = self
+            .0
+            .borrow()
+            .arm
+            .clone()
+            .ok_or_else(|| "no arrangement is drawn in this window".to_owned())?;
         if (arm.arm)(tool) {
             Ok(())
         } else {
@@ -119,6 +139,9 @@ impl AgentPointer {
     }
 
     pub(crate) fn serve(&self, feed: Feed, arm: Arm) {
-        *self.0.borrow_mut() = Served { feed: Some(feed), arm: Some(arm) };
+        *self.0.borrow_mut() = Served {
+            feed: Some(feed),
+            arm: Some(arm),
+        };
     }
 }

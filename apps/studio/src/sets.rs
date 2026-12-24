@@ -132,7 +132,10 @@ mod tests {
     }
 
     fn open(setlist: &str) -> PerformAction {
-        PerformAction::OpenSetlist { setlist: SetlistId(setlist.into()), from: None }
+        PerformAction::OpenSetlist {
+            setlist: SetlistId(setlist.into()),
+            from: None,
+        }
     }
 
     #[test]
@@ -151,7 +154,13 @@ mod tests {
         sets.after(&PerformAction::NextSong, Some(&performance("a", 2)));
         sets.leave(42.0);
         sets.after(&open("b"), Some(&performance("b", 1)));
-        assert_eq!(sets.before(open("a")), Before::Perform(PerformAction::OpenSetlist { setlist: SetlistId("a".into()), from: Some(EntryId(2)) }));
+        assert_eq!(
+            sets.before(open("a")),
+            Before::Perform(PerformAction::OpenSetlist {
+                setlist: SetlistId("a".into()),
+                from: Some(EntryId(2))
+            })
+        );
         assert_eq!(sets.after(&open("a"), Some(&performance("a", 2))), Some(42.0));
     }
 
@@ -169,7 +178,10 @@ mod tests {
         sets.after(&open("b"), Some(&performance("b", 1)));
         assert_eq!(
             sets.before(PerformAction::CloseSetlist),
-            Before::CloseThenOpen(PerformAction::OpenSetlist { setlist: SetlistId("a".into()), from: Some(EntryId(2)) })
+            Before::CloseThenOpen(PerformAction::OpenSetlist {
+                setlist: SetlistId("a".into()),
+                from: Some(EntryId(2))
+            })
         );
         sets.after(&PerformAction::CloseSetlist, None);
         assert_eq!(sets.open.len(), 1);
@@ -180,7 +192,10 @@ mod tests {
     fn closing_the_last_closes_it() {
         let mut sets = Sets::default();
         sets.after(&open("a"), Some(&performance("a", 1)));
-        assert_eq!(sets.before(PerformAction::CloseSetlist), Before::Perform(PerformAction::CloseSetlist));
+        assert_eq!(
+            sets.before(PerformAction::CloseSetlist),
+            Before::Perform(PerformAction::CloseSetlist)
+        );
         sets.after(&PerformAction::CloseSetlist, None);
         assert!(sets.open.is_empty() && sets.shown.is_none());
     }

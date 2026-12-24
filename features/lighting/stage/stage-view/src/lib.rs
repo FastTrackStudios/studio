@@ -32,7 +32,13 @@ pub struct StageLook {
 
 impl Default for StageLook {
     fn default() -> Self {
-        StageLook { ground: "#0b0c0e".into(), deck: "#16181c".into(), rule: "#33363d".into(), ink: "#e8e6e1".into(), faint: "#6b6f78".into() }
+        StageLook {
+            ground: "#0b0c0e".into(),
+            deck: "#16181c".into(),
+            rule: "#33363d".into(),
+            ink: "#e8e6e1".into(),
+            faint: "#6b6f78".into(),
+        }
     }
 }
 
@@ -76,26 +82,30 @@ pub fn StageView(picture: Option<StagePicture>, width: f32, height: f32, #[props
             }
         }
     });
-    let beams = picture.fixtures.iter().filter(|f| f.kind == Kind::Mover && f.intensity > 0.01).filter_map(|fixture| {
-        let (from, to) = place.beam(fixture)?;
-        let lit = fixture.lit();
-        let name = fixture.name.clone();
-        Some(rsx! {
-            line {
-                key: "b{fixture.chan}",
-                "data-beam": "{name}",
-                x1: "{from.0}",
-                y1: "{from.1}",
-                x2: "{to.0}",
-                y2: "{to.1}",
-                stroke: "{lit}",
-                stroke_width: "6",
-                stroke_linecap: "round",
-                opacity: "0.8",
-            }
-            circle { cx: "{to.0}", cy: "{to.1}", r: "14", fill: "{lit}", opacity: "0.45" }
-        })
-    });
+    let beams = picture
+        .fixtures
+        .iter()
+        .filter(|f| f.kind == Kind::Mover && f.intensity > 0.01)
+        .filter_map(|fixture| {
+            let (from, to) = place.beam(fixture)?;
+            let lit = fixture.lit();
+            let name = fixture.name.clone();
+            Some(rsx! {
+                line {
+                    key: "b{fixture.chan}",
+                    "data-beam": "{name}",
+                    x1: "{from.0}",
+                    y1: "{from.1}",
+                    x2: "{to.0}",
+                    y2: "{to.1}",
+                    stroke: "{lit}",
+                    stroke_width: "6",
+                    stroke_linecap: "round",
+                    opacity: "0.8",
+                }
+                circle { cx: "{to.0}", cy: "{to.1}", r: "14", fill: "{lit}", opacity: "0.45" }
+            })
+        });
     let (deck_x, deck_y, deck_w, deck_h) = place.deck();
     rsx! {
         div {

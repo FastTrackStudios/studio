@@ -36,14 +36,15 @@ const fn fields(family: Family) -> (usize, usize) {
     }
 }
 
-/// A modifier's field number (`modifier_field`).
-const fn field(modifier: Modifier) -> usize {
+/// A modifier's field number (`modifier_field`); none for ours alone.
+const fn field(modifier: Modifier) -> Option<usize> {
     match modifier {
-        Modifier::VolumeReverse => 15,
-        Modifier::PanReverse => 16,
-        Modifier::NoLeadWhenFollow => 17,
-        Modifier::WidthReverse => 18,
-        Modifier::VcaPreFx => 23,
+        Modifier::VolumeReverse => Some(15),
+        Modifier::PanReverse => Some(16),
+        Modifier::NoLeadWhenFollow => Some(17),
+        Modifier::WidthReverse => Some(18),
+        Modifier::VcaPreFx => Some(23),
+        Modifier::VolumeBalance => None,
     }
 }
 
@@ -67,7 +68,10 @@ fn bit(id: GroupId) -> u128 {
 /// modifier of following, not following: REAPER 7 writes it alone when
 /// only "VCA pre-FX follow" is ticked, and such a track doesn't follow the
 /// VCA (measured; the old engine read it as `vca_follow | vca_prefx_follow`).
-pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: impl IntoIterator<Item = (u32, String)>) -> Vec<(GroupId, Group)> {
+pub fn from_flags(
+    tracks: impl IntoIterator<Item = (TrackId, Flags)>,
+    names: impl IntoIterator<Item = (u32, String)>,
+) -> Vec<(GroupId, Group)> {
     let tracks: Vec<(TrackId, Flags)> = tracks.into_iter().collect();
     let mut names: BTreeMap<u32, String> = names.into_iter().collect();
     let mut out = Vec::new();
@@ -86,7 +90,16 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
         };
         let roles: Vec<(TrackId, BTreeMap<Family, Role>, &Flags)> = tracks
             .iter()
-            .map(|(track, flags)| (*track, Family::ALL.into_iter().filter_map(|family| Some((family, role_in(flags, family)?))).collect(), flags))
+            .map(|(track, flags)| {
+                (
+                    *track,
+                    Family::ALL
+                        .into_iter()
+                        .filter_map(|family| Some((family, role_in(flags, family)?)))
+                        .collect(),
+                    flags,
+                )
+            })
             .filter(|(_, roles, _): &(TrackId, BTreeMap<Family, Role>, &Flags)| !roles.is_empty())
             .collect();
         let name = names.remove(&id.0);
@@ -98,11 +111,19 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
             .into_iter()
             .map(|(track, roles, flags)| {
                 let count = |role| roles.values().filter(|has| **has == role).count();
-                let role = [Role::Both, Role::Lead, Role::Follow].into_iter().max_by_key(|role| (count(*role), match role {
-                    Role::Both => 2,
-                    Role::Lead => 1,
-                    Role::Follow => 0,
-                })).expect("three roles");
+                let role = [Role::Both, Role::Lead, Role::Follow]
+                    .into_iter()
+                    .max_by_key(|role| {
+                        (
+                            count(*role),
+                            match role {
+                                Role::Both => 2,
+                                Role::Lead => 1,
+                                Role::Follow => 0,
+                            },
+                        )
+                    })
+                    .expect("three roles");
                 let except = linked
                     .iter()
                     .filter_map(|family| {
@@ -110,7 +131,10 @@ pub fn from_flags(tracks: impl IntoIterator<Item = (TrackId, Flags)>, names: imp
                         (has != Some(role)).then_some((*family, has))
                     })
                     .collect();
-                let modifiers = MODIFIERS.into_iter().filter(|modifier| flags[field(*modifier) - 1] & at != 0).collect();
+                let modifiers = MODIFIERS
+                    .into_iter()
+                    .filter(|modifier| field(*modifier).is_some_and(|field| flags[field - 1] & at != 0))
+                    .collect();
                 (track, Member { role, except, modifiers })
             })
             .collect();
@@ -150,8 +174,14 @@ pub fn to_flags<'a>(groups: impl IntoIterator<Item = (GroupId, &'a Group)>) -> B
                 }
             }
             let follows_vca = group.role(*track, Family::Vca).is_some_and(Role::follows);
-            for modifier in member.modifiers.iter().filter(|modifier| **modifier != Modifier::VcaPreFx || follows_vca) {
-                flags[field(*modifier) - 1] |= at;
+            for modifier in member
+                .modifiers
+                .iter()
+                .filter(|modifier| **modifier != Modifier::VcaPreFx || follows_vca)
+            {
+                if let Some(field) = field(*modifier) {
+                    flags[field - 1] |= at;
+                }
             }
         }
     }

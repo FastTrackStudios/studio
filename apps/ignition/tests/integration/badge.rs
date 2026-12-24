@@ -44,7 +44,12 @@ impl Run {
             if done(self) {
                 return;
             }
-            assert!(Instant::now() < until, "{}: {what} never came; showing the view:\n{}", self.step, self.view_controls().join("\n"));
+            assert!(
+                Instant::now() < until,
+                "{}: {what} never came; showing the view:\n{}",
+                self.step,
+                self.view_controls().join("\n")
+            );
         }
     }
 
@@ -53,7 +58,10 @@ impl Run {
     }
 
     fn tap(&mut self, selector: &str) {
-        let at = self.harness.people[0].window.middle(selector).unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
+        let at = self.harness.people[0]
+            .window
+            .middle(selector)
+            .unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
         self.harness.point_at("Phone", at).expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
@@ -63,9 +71,17 @@ impl Run {
     /// The bottom bar's button `word`, pressed, and its page there.
     fn go_to(&mut self, word: &str) {
         let tree = self.harness.people[0].window.tree();
-        let said = tree.elements.iter().filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
-        let (x, y, w, h) = said.map(|element| element.shown).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
-        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        let said = tree
+            .elements
+            .iter()
+            .filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
+        let (x, y, w, h) = said
+            .map(|element| element.shown)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
+        self.harness
+            .point_at("Phone", (x + w / 2.0, y + h / 2.0))
+            .expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
         let page = word.to_lowercase();
@@ -79,7 +95,11 @@ impl Run {
                 let picture = self.harness.people[0].window.pixels();
                 headless_window::write_png(&folder.join("missing.png"), &picture).expect("the picture saved");
             }
-            panic!("{}: nothing at {selector}; showing the view:\n{}", self.step, self.view_controls().join("\n"));
+            panic!(
+                "{}: nothing at {selector}; showing the view:\n{}",
+                self.step,
+                self.view_controls().join("\n")
+            );
         };
         self.harness.point_at("Phone", at).expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
@@ -116,7 +136,9 @@ impl Run {
             .filter(|element| element.shown.2 > 0.0 && element.shown.3 > 0.0)
             .filter(|element| {
                 let words = element.text.to_lowercase();
-                VIEW_WORDS.iter().any(|view| words == *view || words.starts_with(&format!("{view} ·")))
+                VIEW_WORDS
+                    .iter()
+                    .any(|view| words == *view || words.starts_with(&format!("{view} ·")))
             })
             .map(|element| format!("{:?} {:?}", element.attrs, element.text))
             .collect()
@@ -131,9 +153,20 @@ impl Run {
             headless_window::write_png(&file, &picture).expect("the picture saved");
         }
         let controls = self.view_controls();
-        assert_eq!(controls.len(), 1, "{}: on {tab}, one Live · Queued · Blind control, not:\n{}", self.step, controls.join("\n"));
+        assert_eq!(
+            controls.len(),
+            1,
+            "{}: on {tab}, one Live · Queued · Blind control, not:\n{}",
+            self.step,
+            controls.join("\n")
+        );
         let words = self.view_words();
-        assert!(words.len() <= 1, "{}: on {tab}, the view's name drawn once, not:\n{}", self.step, words.join("\n"));
+        assert!(
+            words.len() <= 1,
+            "{}: on {tab}, the view's name drawn once, not:\n{}",
+            self.step,
+            words.join("\n")
+        );
     }
 }
 
@@ -162,7 +195,12 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
     copy_tree(&recital, &library);
     let folders = library_bundle::Folders::in_root(&library);
     let store = studio_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
-    let set = store.setlists().setlists().next().map(|set| set.id.clone()).expect("the recital's set");
+    let set = store
+        .setlists()
+        .setlists()
+        .next()
+        .map(|set| set.id.clone())
+        .expect("the recital's set");
     let follow = root.path().join("home-at");
     std::fs::write(&follow, format!("setlist={}", set.0)).expect("the place to start");
     // SAFETY of the call: the in-process launches take turns
@@ -174,7 +212,11 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
         studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
         _ => None,
     };
-    let platform = studio_config::Platform { config_dir: None, data_dir: Some(library.clone()), home_dir: None };
+    let platform = studio_config::Platform {
+        config_dir: None,
+        data_dir: Some(library.clone()),
+        home_dir: None,
+    };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
     let places = Rc::new(studio::launcher::Places::of(&config, Some(&library), &|_| None));
     let first = std::fs::read_dir(&folders.songs)
@@ -195,10 +237,21 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
     let mut harness = Harness::open(&first, options).expect("the engine opens a song");
     harness.engine.open_library(&config);
     harness.join("Phone").expect("the phone's window");
-    harness.setlist(&folders.songs.display().to_string(), &folders.setlists.display().to_string(), &set.0).expect("the recital opened");
-    let mut run = Run { harness, step: "Open Ignition".to_owned() };
+    harness
+        .setlist(
+            &folders.songs.display().to_string(),
+            &folders.setlists.display().to_string(),
+            &set.0,
+        )
+        .expect("the recital opened");
+    let mut run = Run {
+        harness,
+        step: "Open Ignition".to_owned(),
+    };
 
-    run.until("the live page", Duration::from_secs(30), |run| run.has("[data-page-shown=busk] [data-console]"));
+    run.until("the live page", Duration::from_secs(30), |run| {
+        run.has("[data-page-shown=busk] [data-console]")
+    });
 
     run.step = "Busk".to_owned();
     run.one_badge("Busk");

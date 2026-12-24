@@ -263,6 +263,7 @@ dependencies = [
  "effect-chains",
  "effect-library",
  "fixture",
+ "gain-staging",
  "group",
  "history",
  "item",
@@ -290,6 +291,7 @@ dependencies = [
  "project-export",
  "project-file",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "room",
@@ -9535,6 +9537,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gain-staging"
+version = "26.12.3"
+dependencies = [
+ "mixer",
+ "render",
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "gate"
 version = "26.12.3"
 dependencies = [
@@ -14558,6 +14572,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "gain-staging",
  "group",
  "input-select",
  "kurbo 0.13.1",
@@ -14586,6 +14601,7 @@ dependencies = [
  "automation",
  "curve",
  "effect-chains",
+ "gain-staging",
  "group",
  "key-bindings",
  "mixer",
@@ -18943,6 +18959,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "reference-compare"
+version = "26.12.3"
+dependencies = [
+ "automation",
+ "effect-chains",
+ "mix-variants",
+ "mixer",
+ "project",
+ "schemars",
+ "serde",
+ "signal",
+ "song-base",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
 name = "reference-lane"
 version = "26.12.3"
 dependencies = [
@@ -22683,6 +22716,7 @@ dependencies = [
  "fts-theme",
  "futures-timer",
  "fx-bay",
+ "gain-staging",
  "golden-template",
  "group",
  "headless-window",
@@ -22751,6 +22785,7 @@ dependencies = [
  "project",
  "project-file",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "render-view",
@@ -23032,6 +23067,7 @@ dependencies = [
  "fixture",
  "fixture-test",
  "flate2",
+ "gain-staging",
  "gate",
  "gate-engine",
  "golden-prepare",
@@ -23124,6 +23160,7 @@ dependencies = [
  "realtime-thread",
  "recorder",
  "recording",
+ "reference-compare",
  "render",
  "render-ahead",
  "render-ahead-player",

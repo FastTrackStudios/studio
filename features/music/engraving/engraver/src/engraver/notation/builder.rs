@@ -10,8 +10,8 @@ use crate::engraver::layout::segment_list::SegmentList;
 use crate::engraver::layout::spacing::HorizontalSpacing;
 use crate::engraver::layout::tlayout::{
     Accidental, BarlineParams, BarlineType, BeamLayoutConfig, BeamNote, ChordNote, ChordParams, ClefParams, ClefType, NoteHeadType,
-    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote, TupletRatio, layout_barline,
-    layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
+    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote,
+    TupletRatio, layout_barline, layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
 };
 use crate::engraver::quantize::{QuantizeConfig, QuantizedDuration, detect_tuplet_groups};
 use crate::engraver::scene::id::{ElementType, SemanticId};
@@ -161,6 +161,8 @@ pub struct MeasureBuilder {
     /// at every beat/pulse boundary); `JazzHalfBar` and `FullBar` widen the
     /// pulse windows — see [`TimeSignature::beam_pulses`].
     beam_grouping: BeamGroupingMode,
+    /// The beams written by hand: the first and last note of each.
+    beams: Vec<(usize, usize)>,
     /// Stem direction for notes whose weight sits exactly on the middle
     /// line: `false` (default) stems them up — the lead-sheet convention the
     /// chart pipeline uses; `true` stems them down, the engraving rule
@@ -213,6 +215,7 @@ impl MeasureBuilder {
             note_pitches: Vec::new(),
             note_pitch_stacks: Vec::new(),
             beam_grouping: BeamGroupingMode::default(),
+            beams: Vec::new(),
             middle_line_stem_down: false,
             stem_override: None,
             rest_line: 0,
@@ -253,6 +256,13 @@ impl MeasureBuilder {
     #[must_use]
     pub fn beam_grouping(mut self, mode: BeamGroupingMode) -> Self {
         self.beam_grouping = mode;
+        self
+    }
+
+    /// Set the beams written by hand (the first and last note of each),
+    /// drawn in place of the meter's own.
+    pub fn beams(mut self, beams: Vec<(usize, usize)>) -> Self {
+        self.beams = beams;
         self
     }
 
@@ -470,10 +480,12 @@ impl MeasureBuilder {
         // 4. Eighth notes and shorter → stemmed (specific rhythms need visual clarity)
         // 5. In a meter of plain eighths (7/8) the eighth is the beat, a
         //    slash like any other → stemless (sixteenths in 5/16)
-        let short_beat = self.time_signature.and_then(|ts| match simple_beat((ts.numerator, ts.denominator)).kind {
-            DurationKind::Quarter => None,
-            kind => Some(kind),
-        });
+        let short_beat = self
+            .time_signature
+            .and_then(|ts| match simple_beat((ts.numerator, ts.denominator)).kind {
+                DurationKind::Quarter => None,
+                kind => Some(kind),
+            });
         for (i, dur) in self.rhythm.iter().enumerate() {
             // Skip tuplet notes - they need stems for bracket attachment
             if in_tuplet[i] {
@@ -1217,7 +1229,11 @@ impl MeasureBuilder {
         if self.beam_grouping == BeamGroupingMode::HalfBarEighths {
             groups = merge_half_bar_eighths(groups, ts);
         }
-        groups
+        if self.beams.is_empty() {
+            groups
+        } else {
+            by_hand(groups, &self.beams, &self.rest_positions)
+        }
     }
 
     /// Build the final scene from computed segment positions.
@@ -1313,7 +1329,8 @@ impl MeasureBuilder {
                     rhythm_index: _,
                 } => {
                     let x = find_chord_x(*tick);
-                    let mut container = SceneNode::group(SemanticId::new(ElementType::Rest, *id)).with_metadata(metadata_keys::TICK, tick.to_string());
+                    let mut container =
+                        SceneNode::group(SemanticId::new(ElementType::Rest, *id)).with_metadata(metadata_keys::TICK, tick.to_string());
                     container.transform = Affine::translate((x, 0.0));
                     container.add_child(node.clone());
                     root.add_child(container);
@@ -1371,7 +1388,8 @@ impl MeasureBuilder {
                             },
                             ctx,
                         );
-                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id)).with_metadata(metadata_keys::TICK, info.tick.to_string());
+                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id))
+                            .with_metadata(metadata_keys::TICK, info.tick.to_string());
                         container.transform = Affine::translate((x, 0.0));
                         container.add_child(note_node);
                         root.add_child(container);
@@ -1395,7 +1413,8 @@ impl MeasureBuilder {
                                 ctx,
                             );
                             let mut extra_container =
-                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32))).with_metadata(metadata_keys::TICK, info.tick.to_string());
+                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32)))
+                                    .with_metadata(metadata_keys::TICK, info.tick.to_string());
                             extra_container.transform = Affine::translate((x, 0.0));
                             extra_container.add_child(extra_node);
                             root.add_child(extra_container);
@@ -1405,7 +1424,12 @@ impl MeasureBuilder {
                     // Layout beam
                     let beam_config = BeamLayoutConfig::default();
                     let beam_result = layout_beam(&beam_notes, spatium, &beam_config);
-                    beamed_tips.extend(notes.iter().map(|info| info.rhythm_index).zip(beam_result.stem_tips.iter().copied()));
+                    beamed_tips.extend(
+                        notes
+                            .iter()
+                            .map(|info| info.rhythm_index)
+                            .zip(beam_result.stem_tips.iter().copied()),
+                    );
                     // The beam (with the stems it draws) names the notes it
                     // joins: a selection of all of them draws it too.
                     let beamed: Vec<String> = notes.iter().map(|info| info.id.to_string()).collect();
@@ -1520,8 +1544,14 @@ impl MeasureBuilder {
                             (None, StemDirection::Up) // Default for stemless
                         } else {
                             match stem_dir {
-                                StemDirection::Up => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head - stem_length)), StemDirection::Up),
-                                StemDirection::Down => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head + stem_length)), StemDirection::Down),
+                                StemDirection::Up => (
+                                    Some(beamed_tips.get(&idx).copied().unwrap_or(y_head - stem_length)),
+                                    StemDirection::Up,
+                                ),
+                                StemDirection::Down => (
+                                    Some(beamed_tips.get(&idx).copied().unwrap_or(y_head + stem_length)),
+                                    StemDirection::Down,
+                                ),
                                 StemDirection::Auto => {
                                     // Auto defaults to up for slash notation
                                     (Some(y_head - stem_length), StemDirection::Up)
@@ -1778,6 +1808,35 @@ fn draw_staff_lines(x: f64, y: f64, width: f64, spatium: f64) -> Vec<PaintComman
     }
 
     commands
+}
+
+/// `groups` with each beam of `beams` (its first and last note) one group,
+/// and nothing beside it joined to it. A rest or a note with no flag in it
+/// still breaks it.
+fn by_hand(groups: Vec<BeamGroup>, beams: &[(usize, usize)], rests: &[bool]) -> Vec<BeamGroup> {
+    let beam_of = |note: usize| beams.iter().position(|&(first, last)| (first..=last).contains(&note));
+    let mut out: Vec<BeamGroup> = Vec::with_capacity(groups.len());
+    let mut note = 0;
+    let mut joins = false;
+    for group in groups {
+        for (nth, duration) in group.notes.into_iter().enumerate() {
+            let beam = beam_of(note);
+            let flagged = duration.needs_flag() && !rests.get(note).copied().unwrap_or(false);
+            let before = note.checked_sub(1).and_then(beam_of);
+            let with = if beam.is_some() {
+                beam == before && joins && flagged
+            } else {
+                nth > 0 && before.is_none()
+            };
+            match out.last_mut().filter(|_| with) {
+                Some(last) => last.notes.push(duration),
+                None => out.push(BeamGroup { notes: vec![duration] }),
+            }
+            joins = flagged;
+            note += 1;
+        }
+    }
+    out
 }
 
 /// In 4/4, two adjacent beats of plain eighths in the same half bar
@@ -2084,6 +2143,27 @@ mod tests {
             .rhythm(vec![Duration::Sixteenth; 8]);
         let groups = builder.compute_beam_groups();
         assert_eq!(groups.len(), 2);
+    }
+
+    #[test]
+    fn a_beam_by_hand_replaces_the_meter_s() {
+        use RhythmEntry::{Note, Rest};
+        let sizes = |entries: Vec<RhythmEntry>, beams: &[(usize, usize)]| -> Vec<usize> {
+            let builder = MeasureBuilder::new()
+                .time_signature(4, 4)
+                .beam_grouping(BeamGroupingMode::HalfBarEighths)
+                .entries(entries)
+                .beams(beams.to_vec());
+            builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
+        };
+        let eighths = || vec![Note(Duration::Eighth); 8];
+        assert_eq!(sizes(eighths(), &[]), [4, 4]);
+        assert_eq!(sizes(eighths(), &[(0, 2), (3, 5), (6, 7)]), [3, 3, 2], "three and three and two");
+        assert_eq!(sizes(eighths(), &[(0, 0)]), [1, 3, 4], "one alone; the rest of its beam stays");
+        assert_eq!(sizes(eighths(), &[(2, 5)]), [2, 4, 2]);
+        let mut rest = eighths();
+        rest[1] = Rest(Duration::Eighth);
+        assert_eq!(sizes(rest, &[(0, 3)]), [1, 1, 2, 4], "a rest still breaks it");
     }
 
     #[test]

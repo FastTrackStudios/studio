@@ -17,8 +17,8 @@ use setlist::{EntryId, PerformAction, SetlistId};
 use project::Project as _;
 
 use carrier::{CarrierRef, Connection, Invite};
-use studio_engine::SessionHost as Host;
 use session_link::link::Arrived;
+use studio_engine::SessionHost as Host;
 use studio_engine::{Engine, Output};
 
 /// The most an offline engine renders at once to catch up: a second.
@@ -161,6 +161,15 @@ impl Hub {
         if let Some(going) = &self.opening {
             return Err(format!("{} is still opening", going.name()));
         }
+        // What it opened written out for everyone there too (a big song's
+        // whole session, most of a second), before the windows follow: the
+        // host is locked meanwhile, and following asks it which song this is.
+        let host = self.host.clone();
+        let work = move |engine: &Engine| {
+            let opened = work(engine);
+            host.announce();
+            opened
+        };
         self.opening = Some(crate::opening::InWindow::start(&self.engine, name, opening, work, then)?);
         Ok(())
     }
@@ -205,7 +214,11 @@ impl Hub {
         }
         let Some(out) = self.engine.dmx_out() else { return };
         use dmx_out::DmxOut as _;
-        let mut wanted: Vec<(u16, u16)> = self.stages.values().flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe))).collect();
+        let mut wanted: Vec<(u16, u16)> = self
+            .stages
+            .values()
+            .flat_map(|(port, universes)| universes.iter().map(move |universe| (*port, *universe)))
+            .collect();
         wanted.sort_unstable();
         wanted.dedup();
         for (port, universe) in self.routed.iter().filter(|routed| !wanted.contains(routed)) {
@@ -270,7 +283,10 @@ impl Hub {
     /// Where the engine's playhead is, seconds.
     fn position(&self) -> f64 {
         use transport::Transport as _;
-        f64::from(crate::screen::playhead_seconds(&self.engine.transport.state(), self.engine.transport.now()))
+        f64::from(crate::screen::playhead_seconds(
+            &self.engine.transport.state(),
+            self.engine.transport.now(),
+        ))
     }
 
     /// Do a setlist's `action` (`perform.*`) on the engine, as the bar, a
@@ -289,7 +305,11 @@ impl Hub {
     /// when there are no setlists to play.
     pub fn perform_typed(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
         use setlist::SetPerformer as _;
-        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        let not_here = || {
+            actions::Refusal::Action(actions::ActionError::NotServed {
+                name: actions::Action::Perform(action.clone()).name().to_string(),
+            })
+        };
         // Studio a remote: the outside player moves, the setlist as it's heard to.
         if let Some(sent) = self.engine.remote_perform(&action) {
             return sent;
@@ -303,7 +323,9 @@ impl Hub {
                 self.sets.after(&action, performer.performance().as_ref())
             }
             crate::sets::Before::CloseThenOpen(open) => {
-                self.engine.perform(PerformAction::CloseSetlist).map_err(actions::Refusal::Perform)?;
+                self.engine
+                    .perform(PerformAction::CloseSetlist)
+                    .map_err(actions::Refusal::Perform)?;
                 self.sets.after(&PerformAction::CloseSetlist, None);
                 self.engine.perform(open.clone()).map_err(actions::Refusal::Perform)?;
                 self.sets.after(&open, performer.performance().as_ref())
@@ -331,13 +353,34 @@ impl Hub {
     ///
     /// Not served here (no setlists), or something is opening already.
     pub fn perform_apart(&mut self, action: PerformAction, now_ms: f64) -> Result<(), actions::Refusal> {
-        let not_here = || actions::Refusal::Action(actions::ActionError::NotServed { name: actions::Action::Perform(action.clone()).name().to_string() });
+        self.perform_apart_then(action, now_ms, Box::new(|_, _| Ok(())))
+    }
+
+    /// [`Hub::perform_apart`], then `after` on the window's thread once it
+    /// is done and followed (a set opened, then played). Not when refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`Hub::perform_apart`]'s, and `after`'s when it was done at once.
+    pub fn perform_apart_then(&mut self, action: PerformAction, now_ms: f64, after: crate::opening::Then) -> Result<(), actions::Refusal> {
+        let not_here = || {
+            actions::Refusal::Action(actions::ActionError::NotServed {
+                name: actions::Action::Perform(action.clone()).name().to_string(),
+            })
+        };
+        let failed = |why| {
+            actions::Refusal::Action(actions::ActionError::BadArguments {
+                name: "perform".into(),
+                why,
+            })
+        };
         if let Some(sent) = self.engine.remote_perform(&action) {
-            return sent;
+            return sent.and_then(|()| after(self, now_ms).map_err(failed));
         }
         self.engine.performer().ok_or_else(not_here)?;
         if self.opening.is_some() {
-            return self.perform_typed(action, now_ms);
+            self.perform_typed(action, now_ms)?;
+            return after(self, now_ms).map_err(failed);
         }
         self.sets.leave(self.position());
         let steps = match self.sets.before(action.clone()) {
@@ -346,7 +389,11 @@ impl Hub {
         };
         let work = {
             let steps = steps.clone();
-            move |engine: &Engine| steps.into_iter().try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+            move |engine: &Engine| {
+                steps
+                    .into_iter()
+                    .try_for_each(|step| engine.perform(step).map_err(|why| why.to_string()))
+            }
         };
         let then: crate::opening::Then = Box::new(move |hub: &mut Hub, now_ms: f64| {
             use setlist::SetPerformer as _;
@@ -365,10 +412,11 @@ impl Hub {
             hub.following.revision += 1;
             hub.follow(now_ms);
             tracing::info!(action = ?action, "setlist: performed apart and followed");
-            Ok(())
+            after(hub, now_ms)
         });
         // The song's name is the engine's to say once it reaches its folder.
-        self.open_apart("the next song", loading::Opening::SetlistSong, work, then).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: "perform".into(), why }))
+        self.open_apart("the next song", loading::Opening::SetlistSong, work, then)
+            .map_err(failed)
     }
 
     /// When the engine has opened another session (a song switched to,
@@ -387,7 +435,9 @@ impl Hub {
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
         let now = (self.engine.session_folder(), song);
-        let Some(was) = self.following.session.replace(now.clone()) else { return false };
+        let Some(was) = self.following.session.replace(now.clone()) else {
+            return false;
+        };
         if was == now {
             return false;
         }
@@ -396,9 +446,15 @@ impl Hub {
         let replaced = was.0 != now.0;
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
-            && (self.sets.shown.as_ref() != Some(&performance.setlist) || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
+            && (self.sets.shown.as_ref() != Some(&performance.setlist)
+                || self.sets.shown().and_then(|open| open.current) != Some(performance.current))
         {
-            self.sets.after(&PerformAction::GoToSong { entry: performance.current }, Some(performance));
+            self.sets.after(
+                &PerformAction::GoToSong {
+                    entry: performance.current,
+                },
+                Some(performance),
+            );
             self.following.revision += 1;
         }
         if !replaced {
@@ -408,6 +464,9 @@ impl Hub {
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
         let mut followed = true;
+        // Asked once, first: a window that has rejoined is sent the whole
+        // song by the receiving thread, the host locked while it's written.
+        let document = self.host.document();
         for (studio, copy) in &self.following.windows {
             let Ok(mut studio) = studio.try_borrow_mut() else {
                 followed = false;
@@ -416,7 +475,6 @@ impl Hub {
             let peer = studio.who().author.peer();
             let fresh = copy(peer);
             tracing::debug!(carrier = fresh_carrier(peer), "a window rejoins the session");
-            let document = self.host.document();
             match rejoin(fresh_carrier(peer)) {
                 Ok((carrier, invite)) => {
                     studio.follow_session(
@@ -443,7 +501,7 @@ impl Hub {
             self.following.session = Some(was);
         }
         // Whatever the engine had announced was for the old copies.
-        self.host.announce();
+        self.announce();
         followed
     }
 
@@ -461,7 +519,9 @@ impl Hub {
         let mut outlines = BTreeMap::new();
         let mut unread = Vec::new();
         for (entry, available) in resolved.setlist.entries.iter().zip(&resolved.availability) {
-            let setlist::Availability::Here { folder, .. } = available else { continue };
+            let setlist::Availability::Here { folder, .. } = available else {
+                continue;
+            };
             // A part of a show is cut to its part by the bar (`Song::part`).
             match self.outlines.get(folder) {
                 Some(Some(outline)) => {
@@ -479,8 +539,12 @@ impl Hub {
     /// whether it's open here and shown.
     #[tracing::instrument(skip_all, name = "hub.listed")]
     pub fn listed(&self) -> Vec<setlist_bar::model::Listed> {
-        let Some(store) = self.engine.setlist_store() else { return Vec::new() };
-        let Some(shelved) = self.shelf.read(&store, self.following.revision, self.sets.shown.as_ref()) else { return Vec::new() };
+        let Some(store) = self.engine.setlist_store() else {
+            return Vec::new();
+        };
+        let Some(shelved) = self.shelf.read(&store, self.following.revision, self.sets.shown.as_ref()) else {
+            return Vec::new();
+        };
         let mut listed: Vec<setlist_bar::model::Listed> = shelved
             .setlists
             .setlists()
@@ -551,7 +615,13 @@ impl Hub {
         }
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let folder = Arc::new(std::sync::Mutex::new(self.engine.session_folder()));
-        let (engine, host, names, stopping, folder_now) = (self.engine.clone(), self.host.clone(), self.names.clone(), stop.clone(), folder.clone());
+        let (engine, host, names, stopping, folder_now) = (
+            self.engine.clone(),
+            self.host.clone(),
+            self.names.clone(),
+            stop.clone(),
+            folder.clone(),
+        );
         let template = self.template.clone();
         let thread = std::thread::Builder::new()
             .name("engine-receive".into())
@@ -574,7 +644,11 @@ impl Hub {
                 }
             })
             .ok();
-        self.apart = thread.map(|thread| Apart { stop, folder, thread: Some(thread) });
+        self.apart = thread.map(|thread| Apart {
+            stop,
+            folder,
+            thread: Some(thread),
+        });
     }
 
     pub fn engine(&self) -> &Arc<Engine> {
@@ -598,8 +672,11 @@ impl Hub {
 
     /// Everyone gets what the engine's document gained that they weren't
     /// sent: an edit through the command line, HTTP or MCP, a folder opened.
-    pub fn announce(&mut self) {
-        self.host.announce();
+    /// Its own thread does it while it receives apart.
+    pub fn announce(&self) {
+        if self.apart.is_none() {
+            self.host.announce();
+        }
     }
 
     /// Now and then: say what the engine has, so anyone missing something
@@ -640,6 +717,11 @@ impl Hub {
             return;
         }
         let Some(last) = self.kept.replace(now_ms) else { return };
+        // The engine opening a set holds its set playback: a render would
+        // wait for it here, in the window's frame.
+        if self.opening.as_ref().is_some_and(crate::opening::InWindow::engine_working) {
+            return;
+        }
         let seconds = ((now_ms - last) / 1_000.0 * self.speed).clamp(0.0, MOST_SECONDS * self.speed.max(1.0));
         self.owed += seconds * f64::from(self.engine.config.rate.hz());
         let frames = self.owed.floor();
@@ -711,7 +793,11 @@ impl Shelf {
 
     /// The read under way, taken in if it's done.
     fn take_in(&self) {
-        let arrived = self.reading.borrow().as_ref().and_then(|(asked, told)| told.try_recv().ok().map(|shelved| (asked.clone(), shelved)));
+        let arrived = self
+            .reading
+            .borrow()
+            .as_ref()
+            .and_then(|(asked, told)| told.try_recv().ok().map(|shelved| (asked.clone(), shelved)));
         if let Some((asked, shelved)) = arrived {
             *self.reading.borrow_mut() = None;
             *self.read.borrow_mut() = Some((asked, Arc::new(shelved)));
@@ -751,7 +837,11 @@ struct Outlines {
 impl Outlines {
     /// `folder`'s outline: read (none: it has none), or not read yet.
     fn get(&self, folder: &str) -> Option<Option<setlist_bar::model::Outline>> {
-        self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder).cloned()
+        self.read
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(folder)
+            .cloned()
     }
 
     fn arrived(&self) -> u64 {
@@ -768,7 +858,9 @@ impl Outlines {
         let spawned = std::thread::Builder::new().name("setlist-outlines".into()).spawn(move || {
             for folder in folders {
                 let outline = outline_of(std::path::Path::new(&folder));
-                read.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(folder, outline);
+                read.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(folder, outline);
                 arrived.fetch_add(1, std::sync::atomic::Ordering::Release);
             }
         });
@@ -832,7 +924,10 @@ mod shelf_tests {
     #[test]
     fn a_read_nobody_prompts_is_told_when_it_is_done() {
         let folder = tempfile::tempdir().expect("a folder");
-        let store: setlist::SetlistStoreRef = std::sync::Arc::new(studio_assembly::setlist_store(folder.path().join("Songs"), folder.path().join("Setlists")));
+        let store: setlist::SetlistStoreRef = std::sync::Arc::new(studio_assembly::setlist_store(
+            folder.path().join("Songs"),
+            folder.path().join("Setlists"),
+        ));
         let shelf = super::Shelf::default();
         assert!(shelf.read(&store, 1, None).is_none(), "asked for, not read yet");
         let until = Instant::now() + Duration::from_secs(20);

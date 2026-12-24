@@ -23,13 +23,22 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
     let done = |ok: bool, why: &str| if ok { Ok(Value::Bool(true)) } else { Err(why.to_owned()) };
     match command {
         Command::Play(id) => done(control.play(&id), "no such patch"),
-        Command::Set { patch, block, parameter, value } => done(control.set(&patch, &block, &parameter, value), "no such block"),
+        Command::Set {
+            patch,
+            block,
+            parameter,
+            value,
+        } => done(control.set(&patch, &block, &parameter, value), "no such block"),
         Command::Bypass { patch, block, bypass } => done(control.bypass(&patch, &block, bypass), "no such block"),
         Command::Mute(muted) => {
             control.mute_input(muted);
             Ok(Value::Bool(true))
         }
-        Command::Replace { id, chain } => control.replace_patch(&id, &chain).map(|()| Value::Bool(true)).map_err(|why| why.to_string()),
+        Command::Replace { id, chain } => control
+            .replace_patch(&id, &chain)
+            .map(|()| Value::Bool(true))
+            .map_err(|why| why.to_string()),
+        Command::Panic { patches } => control.panic(&patches).map(|()| Value::Bool(true)).map_err(|why| why.to_string()),
         Command::State => Ok(json!({
             "patches": control.patches(),
             "playing": control.playing(),

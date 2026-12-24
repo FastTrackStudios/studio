@@ -57,12 +57,12 @@ use std::{
 use audio::Audio;
 use std::collections::BTreeMap;
 
-use signal::Block as Effect;
+use crate::registry;
+use effect_making::Making;
 use midi::{Midi, MidiEvent};
 use parameters::{Parameter, Steps, Unit};
 use processor::{Format, Rig};
-use crate::{registry};
-use effect_making::{Making};
+use signal::Block as Effect;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -86,7 +86,23 @@ fn ours(trace: &str) -> String {
         .lines()
         .map(str::trim)
         .filter(|line| line.contains("::") && !line.starts_with("at "))
-        .filter(|line| ["_engine", "_dsp", "dsp_core", "signal", "processor::", "architect::", "sampler", "synth", "nam", "rig", "metronome"].iter().any(|ours| line.contains(ours)))
+        .filter(|line| {
+            [
+                "_engine",
+                "_dsp",
+                "dsp_core",
+                "signal",
+                "processor::",
+                "architect::",
+                "sampler",
+                "synth",
+                "nam",
+                "rig",
+                "metronome",
+            ]
+            .iter()
+            .any(|ours| line.contains(ours))
+        })
         .filter(|line| !line.contains("no_allocation::"))
         .take(10)
         .collect();
@@ -162,10 +178,15 @@ fn values(list: &[ParamValue]) -> BTreeMap<String, f64> {
 }
 
 fn sweep(parameters: Option<&[Parameter]>) -> Vec<Vec<ParamValue>> {
-    let value = |index: usize, value: f64| ParamValue { index: index as u32, value };
+    let value = |index: usize, value: f64| ParamValue {
+        index: index as u32,
+        value,
+    };
     let Some(parameters) = parameters else {
         // By number: the first 64, five values each.
-        return (0..64).flat_map(|n| (0..5).map(move |k| vec![value(n, f64::from(k) / 4.0)])).collect();
+        return (0..64)
+            .flat_map(|n| (0..5).map(move |k| vec![value(n, f64::from(k) / 4.0)]))
+            .collect();
     };
     let mode = parameters.iter().position(|p| matches!(p.unit, Unit::Choice(_)));
     let modes: Vec<Option<ParamValue>> = match mode {
@@ -174,7 +195,10 @@ fn sweep(parameters: Option<&[Parameter]>) -> Vec<Vec<ParamValue>> {
     };
     let mut lists: Vec<Vec<ParamValue>> = modes.iter().map(|mode| mode.iter().copied().collect()).collect();
     let others = parameters.iter().enumerate().filter(|(at, _)| Some(*at) != mode);
-    for (n, (at, v)) in others.flat_map(|(at, parameter)| values_of(parameter).into_iter().map(move |v| (at, v))).enumerate() {
+    for (n, (at, v)) in others
+        .flat_map(|(at, parameter)| values_of(parameter).into_iter().map(move |v| (at, v)))
+        .enumerate()
+    {
         lists.push(modes[(n / 8) % modes.len()].iter().copied().chain([value(at, v)]).collect());
     }
     lists
@@ -210,7 +234,9 @@ impl Files {
         let mut writer = hound::WavWriter::create(folder.path().join("sine.wav"), spec).expect("create the wav");
         for i in 0..RATE.hz() {
             let t = f64::from(i) / f64::from(RATE.hz());
-            writer.write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5).expect("write");
+            writer
+                .write_sample((t * 220.0 * std::f64::consts::TAU).sin() as f32 * 0.5)
+                .expect("write");
         }
         writer.finalize().expect("finish the wav");
         std::fs::write(
@@ -225,7 +251,13 @@ impl Files {
         let path = |file: &str| self.folder.path().join(file).display().to_string();
         match name {
             "nam" => Some(path("amp.nam")),
-            "amp-sim" => Some(serde_json::to_string(&amp_sim::Rig { amp: path("amp.nam"), cab: None }).expect("a rig")),
+            "amp-sim" => Some(
+                serde_json::to_string(&amp_sim::Rig {
+                    amp: path("amp.nam"),
+                    cab: None,
+                })
+                .expect("a rig"),
+            ),
             "sampler" => Some(path("library.styx")),
             "signal" => Some(serde_json::to_string(&registry::one_block("drive")).expect("a chain")),
             _ => None,
@@ -244,8 +276,13 @@ fn feed(rig: &mut Rig, start: u64) {
                 for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
                     let n = start as usize + k;
                     // Bursts (a drum for the trigger and the gate) over a ramp.
-                    let burst = if n % 6_000 < 400 { (-((n % 6_000) as f32) / 60.0).exp() } else { 0.0 };
-                    *sample = burst * if n.is_multiple_of(2) { 0.9 } else { -0.9 } + (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
+                    let burst = if n % 6_000 < 400 {
+                        (-((n % 6_000) as f32) / 60.0).exp()
+                    } else {
+                        0.0
+                    };
+                    *sample =
+                        burst * if n.is_multiple_of(2) { 0.9 } else { -0.9 } + (((n * 13 + channel * 7) % 97) as f32 / 97.0 - 0.5) * 0.2;
                 }
             }
         }
@@ -254,7 +291,11 @@ fn feed(rig: &mut Rig, start: u64) {
             let on = (start / u64::from(FRAMES)).is_multiple_of(2);
             for (k, note) in (36..44_u8).enumerate() {
                 let at = (k as u32 * 29) % FRAMES;
-                let _ = notes.push(if on { MidiEvent::note_on(at, 0, note, 100) } else { MidiEvent::note_off(at, 0, note) });
+                let _ = notes.push(if on {
+                    MidiEvent::note_on(at, 0, note, 100)
+                } else {
+                    MidiEvent::note_off(at, 0, note)
+                });
             }
         }
         if let Some(timeline) = rig.input::<Timeline>(input) {
@@ -283,12 +324,22 @@ fn feed(rig: &mut Rig, start: u64) {
 /// A made-up profile's patches: three scenes of the engine's own effects
 /// and the signal blocks, as a rig's are.
 fn made_up_rig() -> signal::Patches {
-    let patch = |blocks: &[(&str, &str)]| signal::Chain::serial("scene", blocks.iter().map(|(id, kind)| Effect::signal(*id, *kind)).collect());
+    let patch =
+        |blocks: &[(&str, &str)]| signal::Chain::serial("scene", blocks.iter().map(|(id, kind)| Effect::signal(*id, *kind)).collect());
     signal::Patches {
         patches: vec![
-            ("clean/one".into(), patch(&[("gate", "gate"), ("comp", "comp"), ("eq", "eq"), ("limit", "limiter")])),
-            ("dirty/one".into(), patch(&[("drive", "drive"), ("sat", "saturation"), ("echo", "delay")])),
-            ("wide/one".into(), patch(&[("gain", "gain"), ("mod", "modulation"), ("room", "reverb")])),
+            (
+                "clean/one".into(),
+                patch(&[("gate", "gate"), ("comp", "comp"), ("eq", "eq"), ("limit", "limiter")]),
+            ),
+            (
+                "dirty/one".into(),
+                patch(&[("drive", "drive"), ("sat", "saturation"), ("echo", "delay")]),
+            ),
+            (
+                "wide/one".into(),
+                patch(&[("gain", "gain"), ("mod", "modulation"), ("room", "reverb")]),
+            ),
         ],
         playing: "clean/one".into(),
     }
@@ -297,17 +348,36 @@ fn made_up_rig() -> signal::Patches {
 /// What the control thread does to the rig, in order.
 enum RigMove {
     Play(String),
-    Set { patch: String, block: String, key: String, value: f64 },
-    Bypass { patch: String, block: String, bypass: bool },
+    Set {
+        patch: String,
+        block: String,
+        key: String,
+        value: f64,
+    },
+    Bypass {
+        patch: String,
+        block: String,
+        bypass: bool,
+    },
     Mute(bool),
-    Rebuild { patch: String, chain: signal::Chain },
+    Rebuild {
+        patch: String,
+        chain: signal::Chain,
+    },
 }
 
 /// Sweep the live rig: `None` when nothing allocated on this thread, else the call site.
 fn sweep_rig() -> Result<Option<String>, String> {
     let patches = made_up_rig();
-    let making = Making { rate: RATE, max_frames: FRAMES, channels: 2, rendering: effect_making::Rendering::Live };
-    let (control, mut processor) = studio_parts::signal::build(&patches, making, crate::rig::make_block(studio_parts::built_in_effects::all())).map_err(|why| format!("signal patches: not built: {why}"))?;
+    let making = Making {
+        rate: RATE,
+        max_frames: FRAMES,
+        channels: 2,
+        rendering: effect_making::Rendering::Live,
+    };
+    let (control, mut processor) =
+        studio_parts::signal::build(&patches, making, crate::rig::make_block(studio_parts::built_in_effects::all()))
+            .map_err(|why| format!("signal patches: not built: {why}"))?;
     let mut moves = Vec::new();
     for (id, chain) in &patches.patches {
         moves.push(RigMove::Play(id.clone()));
@@ -316,20 +386,39 @@ fn sweep_rig() -> Result<Option<String>, String> {
             for parameter in &parameters {
                 for v in values_of(parameter) {
                     let value = parameter.plain(parameters::Normalized::new(v));
-                    moves.push(RigMove::Set { patch: id.clone(), block: block.id.clone(), key: signal::parameter_key(&parameter.id), value });
+                    moves.push(RigMove::Set {
+                        patch: id.clone(),
+                        block: block.id.clone(),
+                        key: signal::parameter_key(&parameter.id),
+                        value,
+                    });
                 }
             }
-            moves.push(RigMove::Bypass { patch: id.clone(), block: block.id.clone(), bypass: true });
-            moves.push(RigMove::Bypass { patch: id.clone(), block: block.id.clone(), bypass: false });
+            moves.push(RigMove::Bypass {
+                patch: id.clone(),
+                block: block.id.clone(),
+                bypass: true,
+            });
+            moves.push(RigMove::Bypass {
+                patch: id.clone(),
+                block: block.id.clone(),
+                bypass: false,
+            });
         }
         moves.push(RigMove::Mute(true));
         moves.push(RigMove::Mute(false));
     }
     // Rebuilt: one not playing, then the playing one (its old one rings out).
     let (first, second) = (&patches.patches[0], &patches.patches[1]);
-    moves.push(RigMove::Rebuild { patch: second.0.clone(), chain: second.1.clone() });
+    moves.push(RigMove::Rebuild {
+        patch: second.0.clone(),
+        chain: second.1.clone(),
+    });
     moves.push(RigMove::Play(first.0.clone()));
-    moves.push(RigMove::Rebuild { patch: first.0.clone(), chain: first.1.clone() });
+    moves.push(RigMove::Rebuild {
+        patch: first.0.clone(),
+        chain: first.1.clone(),
+    });
     let count = moves.len();
     let started = std::time::Instant::now();
     let blocks = Arc::new(AtomicU64::new(0));
@@ -340,8 +429,14 @@ fn sweep_rig() -> Result<Option<String>, String> {
             let apply = |change: &RigMove| -> Result<(), String> {
                 match change {
                     RigMove::Play(id) => control.play(id).then_some(()).ok_or(format!("signal patches: no patch {id}")),
-                    RigMove::Set { patch, block, key, value } => control.set(patch, block, key, *value).then_some(()).ok_or(format!("signal patches: no block {block}")),
-                    RigMove::Bypass { patch, block, bypass } => control.bypass(patch, block, *bypass).then_some(()).ok_or(format!("signal patches: no block {block}")),
+                    RigMove::Set { patch, block, key, value } => control
+                        .set(patch, block, key, *value)
+                        .then_some(())
+                        .ok_or(format!("signal patches: no block {block}")),
+                    RigMove::Bypass { patch, block, bypass } => control
+                        .bypass(patch, block, *bypass)
+                        .then_some(())
+                        .ok_or(format!("signal patches: no block {block}")),
                     RigMove::Mute(muted) => {
                         control.mute_input(*muted);
                         Ok(())
@@ -403,11 +498,17 @@ fn sweep_rig() -> Result<Option<String>, String> {
         }
         block = block.next();
     }
-    thread.join().map_err(|_| "signal patches: the control thread panicked".to_owned())??;
+    thread
+        .join()
+        .map_err(|_| "signal patches: the control thread panicked".to_owned())??;
     if control.blocks() == 0 {
         return Err("signal patches: it never ran".into());
     }
-    eprintln!("signal patches: {count} moves, {} blocks, {:.1} s", block.start / u64::from(FRAMES), started.elapsed().as_secs_f64());
+    eprintln!(
+        "signal patches: {count} moves, {} blocks, {:.1} s",
+        block.start / u64::from(FRAMES),
+        started.elapsed().as_secs_f64()
+    );
     Ok(found)
 }
 
@@ -423,7 +524,8 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
         channels: 2,
         rendering: effect_making::Rendering::Live,
     };
-    let made = registry::make(&slot, &studio_parts::built_in_effects::all(), None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
+    let made =
+        registry::make(&slot, &studio_parts::built_in_effects::all(), None, making).map_err(|why| format!("{name}: not made: {why:?}"))?;
     let (count, started) = (lists.len(), std::time::Instant::now());
     let mut processor = made.processor;
     let set = made.parameters;
@@ -461,7 +563,11 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
         blocks.fetch_add(1, Ordering::Release);
     }
     control.join().map_err(|_| format!("{name}: the control thread panicked"))?;
-    eprintln!("{name}: {count} lists, {} blocks, {:.1} s", block.start / u64::from(FRAMES), started.elapsed().as_secs_f64());
+    eprintln!(
+        "{name}: {count} lists, {} blocks, {:.1} s",
+        block.start / u64::from(FRAMES),
+        started.elapsed().as_secs_f64()
+    );
     Ok(found)
 }
 
@@ -471,7 +577,14 @@ fn sweep_one(name: &str, files: &Files) -> Result<Option<String>, String> {
 fn sweep_fader() -> Option<String> {
     use curve::{Point, Shape};
     use strip_fader::{Lane, Lanes, Settings, StripFader};
-    let shapes = [Shape::Linear, Shape::Square, Shape::SlowStartEnd, Shape::FastStart, Shape::FastEnd, Shape::Bezier];
+    let shapes = [
+        Shape::Linear,
+        Shape::Square,
+        Shape::SlowStartEnd,
+        Shape::FastStart,
+        Shape::FastEnd,
+        Shape::Bezier,
+    ];
     let lanes = |n: u32| -> Lanes {
         let lane = |scale: f64, offset: f64| {
             Some(Lane {
@@ -498,7 +611,11 @@ fn sweep_fader() -> Option<String> {
         }
     };
     let sets: Vec<Lanes> = (0..200).map(lanes).collect();
-    let settings = Settings { gain: 0.8, pan: 0.1, ..Settings::UNITY };
+    let settings = Settings {
+        gain: 0.8,
+        pan: 0.1,
+        ..Settings::UNITY
+    };
     let (controller, mut fader) = StripFader::new(settings, RATE);
     let blocks = Arc::new(AtomicU64::new(0));
     let done = Arc::new(AtomicBool::new(false));
@@ -540,7 +657,17 @@ fn sweep_fader() -> Option<String> {
             // Playing along, sought every 300 blocks, and a loop going round
             // every 4 frames in every 37th block (as many runs as fit).
             let position = (n / 300) * 1_200_017 % 900_000 + (n % 300) * i64::from(FRAMES);
-            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), };
+            let event = |offset: u32, position: i64| TimelineEvent {
+                offset,
+                position: Samples(position),
+                playing: true,
+                bpm: 120.0,
+                metronome: false,
+                rate: 1.0,
+                fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
+            };
             let _ = timeline.push(event(0, position));
             if n % 37 == 36 {
                 for k in 1..FRAMES / 4 {
@@ -570,9 +697,15 @@ fn sweep_metronome() -> Option<String> {
     // Each tempo moved, and a ramp added: what an edit publishes.
     let edited = |n: u32| -> TempoMap {
         let faster = 0.8 + f64::from(n % 7) * 0.07;
-        let points = golden.points().iter().map(|point| TempoPoint { bpm: point.bpm * faster, ..*point });
+        let points = golden.points().iter().map(|point| TempoPoint {
+            bpm: point.bpm * faster,
+            ..*point
+        });
         let map = TempoMap::from_points(golden.bpm * faster, golden.signature, points);
-        let ramp = TempoPoint { shape: TempoShape::Linear, ..TempoPoint::new(10.0 + f64::from(n % 5), 90.0) };
+        let ramp = TempoPoint {
+            shape: TempoShape::Linear,
+            ..TempoPoint::new(10.0 + f64::from(n % 5), 90.0)
+        };
         map.apply(&TempoAction::AddTempoPoint { point: ramp }).unwrap_or(map)
     };
     let maps: Vec<TempoMap> = (0..200).map(edited).collect();
@@ -606,7 +739,17 @@ fn sweep_metronome() -> Option<String> {
             // Sought somewhere in the song every 500 blocks (before the start
             // too); a loop going round mid-block every 61st.
             let position = (n / 500) * 2_400_017 % 17_000_000 - 96_000 + (n % 500) * i64::from(FRAMES);
-            let event = |offset: u32, position: i64| TimelineEvent { offset, position: Samples(position), playing: true, bpm: 120.0, metronome: true, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), };
+            let event = |offset: u32, position: i64| TimelineEvent {
+                offset,
+                position: Samples(position),
+                playing: true,
+                bpm: 120.0,
+                metronome: true,
+                rate: 1.0,
+                fraction: 0.0,
+                looping: Default::default(),
+                meter: Default::default(),
+            };
             // Room for 256 events: two always fit.
             let _ = timeline.push(event(0, position));
             if n % 61 == 60 {
@@ -704,6 +847,10 @@ fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_move
         eprintln!("not swept: {why}");
     }
     let report: Vec<String> = failures.iter().map(|(name, site)| format!("{name}: {site}")).collect();
-    assert!(failures.is_empty(), "allocated or freed on the audio thread:\n{}", report.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "allocated or freed on the audio thread:\n{}",
+        report.join("\n")
+    );
     eprintln!("clean: {rounds} round(s) of every built-in and the metronome under load");
 }

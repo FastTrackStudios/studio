@@ -72,11 +72,7 @@ impl Source {
             (None, _) => rev,
             _ => return Err(bad()),
         };
-        let ok = |s: &str| {
-            !s.is_empty()
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        };
+        let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
         if !ok(owner) || !ok(repo) {
             return Err(bad());
         }
@@ -101,10 +97,7 @@ pub const FIRST_PARTY: &[(&str, &str)] = &[
 /// itself: `fts` is `FastTrackStudios/studio-fts-theme`.
 #[must_use]
 pub fn first_party(name: &str) -> &str {
-    FIRST_PARTY
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map_or(name, |(_, link)| link)
+    FIRST_PARTY.iter().find(|(n, _)| *n == name).map_or(name, |(_, link)| link)
 }
 
 /// `~/x` as a path under the home folder.
@@ -132,13 +125,7 @@ pub struct Installed {
 /// `git` failed (no network, no such repo or rev), or what it fetched is
 /// not a pack.
 pub fn install(source: &Source, cache: &Path) -> Result<Installed, Error> {
-    let Source::Git {
-        url,
-        owner,
-        repo,
-        rev,
-    } = source
-    else {
+    let Source::Git { url, owner, repo, rev } = source else {
         let Source::Folder(dir) = source else {
             return Err(Error::Link(String::new()));
         };
@@ -162,16 +149,7 @@ pub fn install(source: &Source, cache: &Path) -> Result<Installed, Error> {
     std::fs::create_dir_all(&home).map_err(|e| Error::Io(home.clone(), e))?;
     let staging = home.join(format!(".fetch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
-    git(
-        &home,
-        &[
-            "clone",
-            "--quiet",
-            "--no-checkout",
-            url,
-            &staging.to_string_lossy(),
-        ],
-    )?;
+    git(&home, &["clone", "--quiet", "--no-checkout", url, &staging.to_string_lossy()])?;
     let fetched = checkout(&staging, rev.as_deref());
     let commit = match fetched {
         Ok(c) => c,
@@ -196,10 +174,7 @@ pub fn install(source: &Source, cache: &Path) -> Result<Installed, Error> {
 /// Check `rev` out in `dir` (the default branch's head when `None`); the
 /// commit it is.
 fn checkout(dir: &Path, rev: Option<&str>) -> Result<String, Error> {
-    git(
-        dir,
-        &["checkout", "--quiet", "--detach", rev.unwrap_or("HEAD")],
-    )?;
+    git(dir, &["checkout", "--quiet", "--detach", rev.unwrap_or("HEAD")])?;
     git(dir, &["rev-parse", "HEAD"]).map(|out| out.trim().to_owned())
 }
 
@@ -221,10 +196,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, Error> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(Error::Git(
-            what,
-            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        ))
+        Err(Error::Git(what, String::from_utf8_lossy(&out.stderr).trim().to_owned()))
     }
 }
 
@@ -264,10 +236,7 @@ mod tests {
             assert_eq!(Source::parse(link).expect(link), want, "{link}");
         }
         let pinned = gh("a", "studio-x-theme", Some("v1.2"));
-        assert_eq!(
-            Source::parse("a/studio-x-theme@v1.2").expect("pinned"),
-            pinned
-        );
+        assert_eq!(Source::parse("a/studio-x-theme@v1.2").expect("pinned"), pinned);
         assert_eq!(
             Source::parse("https://github.com/a/studio-x-theme/tree/v1.2").expect("tree"),
             pinned
@@ -285,16 +254,7 @@ mod tests {
         for args in [
             &["init", "--quiet", "-b", "main"][..],
             &["add", "."],
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "--quiet",
-                "-m",
-                "one",
-            ],
+            &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "one"],
         ] {
             git(&r, args).expect("git");
         }
@@ -315,35 +275,16 @@ mod tests {
         let first = install(&source, &cache).expect("installs");
         let commit = first.commit.clone().expect("a commit");
         assert!(is_commit(&commit));
-        assert_eq!(
-            first.pack.root,
-            cache.join("o/studio-flat-theme").join(&commit)
-        );
-        assert_eq!(
-            first.pack.themes.first().map(|t| t.name.as_str()),
-            Some("flat")
-        );
+        assert_eq!(first.pack.root, cache.join("o/studio-flat-theme").join(&commit));
+        assert_eq!(first.pack.themes.first().map(|t| t.name.as_str()), Some("flat"));
         assert_eq!(first.pack.name, "flat");
 
         // A second commit upstream: the pinned rev still gives the first.
-        std::fs::write(
-            origin.join("themes/flat/more.frame"),
-            TOKENS.replace("text", "accent"),
-        )
-        .expect("write");
+        std::fs::write(origin.join("themes/flat/more.frame"), TOKENS.replace("text", "accent")).expect("write");
         git(&origin, &["add", "."]).expect("add");
         git(
             &origin,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "--quiet",
-                "-m",
-                "two",
-            ],
+            &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "two"],
         )
         .expect("commit");
         let pinned = Source::Git {
@@ -365,8 +306,7 @@ mod tests {
         let s = Scratch::new("folder");
         s.write("themes/flat.frame", TOKENS);
         let link = s.0.to_string_lossy().into_owned();
-        let got =
-            install(&Source::parse(&link).expect("folder"), &s.0.join("cache")).expect("installs");
+        let got = install(&Source::parse(&link).expect("folder"), &s.0.join("cache")).expect("installs");
         assert_eq!(got.commit, None);
         assert_eq!(got.pack.root, s.0);
     }

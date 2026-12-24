@@ -237,6 +237,10 @@ impl PluginHost for JsfxHost {
         self.find(&mut held, &id).map(|(described, _)| described)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         let mut held = lock(&self.held);
         if held.blocked.contains(&id) {
@@ -407,7 +411,13 @@ impl JsfxHost {
                 return Err(PluginError::AlreadyProcessing);
             }
             hosted.sounding = true;
-            Ok(crate::sound::JsfxSound::new(Arc::clone(&hosted.fx), &hosted.ports, Arc::clone(&hosted.parameters), rate, max_frames))
+            Ok(crate::sound::JsfxSound::new(
+                Arc::clone(&hosted.fx),
+                &hosted.ports,
+                Arc::clone(&hosted.parameters),
+                rate,
+                max_frames,
+            ))
         })
     }
 }

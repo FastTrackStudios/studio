@@ -12,7 +12,11 @@ fn the_oscillators_parameters_are_the_contracts_in_its_order() {
         assert_eq!(own.id as usize, at);
         assert_eq!(parameters::ParameterId::name(own.name.as_str()), theirs.id);
         let (starts, default) = (own.default, theirs.default_position().get());
-        assert!((starts - default).abs() < 1e-6, "{}: starts at {starts}, the contract's default is at {default}", own.name);
+        assert!(
+            (starts - default).abs() < 1e-6,
+            "{}: starts at {starts}, the contract's default is at {default}",
+            own.name
+        );
     }
 }
 

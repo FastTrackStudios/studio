@@ -224,7 +224,13 @@ impl<const OFFLINE: bool> BuiltIns for StudioEffects<OFFLINE> {
 /// their own (both remembered in `cache`) and what they find is usable as
 /// it's found (the hosting's [`catalog`](Hosting::catalog)); without, the
 /// first look-up of each format waits for its whole scan.
-pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Option<PathBuf>, rendering: effect_making::Rendering, background: bool) -> Hosting {
+pub fn routed(
+    clap: &clap_host::ClapHost,
+    vst3_folders: Vec<PathBuf>,
+    cache: Option<PathBuf>,
+    rendering: effect_making::Rendering,
+    background: bool,
+) -> Hosting {
     use plugin_host::Format;
     use plugin_router::{Backend, PluginRouter, Sandbox};
     let program = helper("sandboxed-plugin");
@@ -283,7 +289,10 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
     ];
     #[cfg(target_os = "macos")]
     {
-        let au = au_host::AuHost::new(au_host::Setup { editors: false, shown: None });
+        let au = au_host::AuHost::new(au_host::Setup {
+            editors: false,
+            shown: None,
+        });
         in_the_engine.push((
             Format::Au,
             Backend {
@@ -361,23 +370,41 @@ pub fn routed(clap: &clap_host::ClapHost, vst3_folders: Vec<PathBuf>, cache: Opt
 /// Where JSFX are for this user: `FTS_JSFX_PATH`'s folders, then REAPER's
 /// `Effects` folders (`jsfx_host::folders::standard`).
 pub fn jsfx_folders() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
     let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-    plugin_scan::tested::readable(jsfx_host::folders::standard(&|name| std::env::var(name).ok(), home.as_deref(), appdata.as_deref()))
+    plugin_scan::tested::readable(jsfx_host::folders::standard(
+        &|name| std::env::var(name).ok(),
+        home.as_deref(),
+        appdata.as_deref(),
+    ))
 }
 
 /// The platform's VST3 folders and `VST3_PATH`'s, for this user.
 pub fn vst3_folders() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
-    plugin_scan::tested::readable(plugin_scan::standard_folders(plugin_host::Format::Vst3, &|name| std::env::var(name).ok(), home.as_deref()))
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    plugin_scan::tested::readable(plugin_scan::standard_folders(
+        plugin_host::Format::Vst3,
+        &|name| std::env::var(name).ok(),
+        home.as_deref(),
+    ))
 }
 
 /// The file every program's scan on this machine takes turns by: in the
 /// session's own folder, or the system's temporary one. Tests take turns
 /// among themselves, not with the person's Studio.
 fn scan_turn() -> PathBuf {
-    let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|folder| folder.is_dir());
-    let name = if plugin_scan::tested::in_a_test() { "fts-plugin-scan-tests.lock" } else { "fts-plugin-scan.lock" };
+    let folder = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_dir());
+    let name = if plugin_scan::tested::in_a_test() {
+        "fts-plugin-scan-tests.lock"
+    } else {
+        "fts-plugin-scan.lock"
+    };
     folder.unwrap_or_else(std::env::temp_dir).join(name)
 }
 
@@ -386,8 +413,16 @@ fn scan_cache() -> Option<PathBuf> {
     if plugin_scan::tested::in_a_test() {
         return None;
     }
-    let env = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty());
-    scan_cache_in(cfg!(target_os = "macos"), env("XDG_CACHE_HOME"), env("HOME").or_else(|| env("LOCALAPPDATA")))
+    let env = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| !path.as_os_str().is_empty())
+    };
+    scan_cache_in(
+        cfg!(target_os = "macos"),
+        env("XDG_CACHE_HOME"),
+        env("HOME").or_else(|| env("LOCALAPPDATA")),
+    )
 }
 
 /// The scan's cache file: the platform's cache folder for the user, under
@@ -401,14 +436,22 @@ fn scan_cache_in(macos: bool, xdg_cache: Option<PathBuf>, home: Option<PathBuf>)
     } else {
         xdg_cache.or_else(|| home.map(|home| home.join(".cache")))?
     };
-    Some(folder.join("FastTrackStudio").join(format!("plugin-scan-{}.json", plugin_scan::CACHE_REVISION)))
+    Some(
+        folder
+            .join("FastTrackStudio")
+            .join(format!("plugin-scan-{}.json", plugin_scan::CACHE_REVISION)),
+    )
 }
 
 /// Where a sandboxed plug-in's blocks are shared: memory, where the
 /// system has a folder of it.
 fn regions_folder() -> PathBuf {
     let memory = Path::new("/dev/shm");
-    if memory.is_dir() { memory.to_path_buf() } else { std::env::temp_dir() }
+    if memory.is_dir() {
+        memory.to_path_buf()
+    } else {
+        std::env::temp_dir()
+    }
 }
 
 /// CLAP plug-ins hosted by `host` (`clap-host`).
@@ -434,7 +477,10 @@ pub fn scan_helper() -> PathBuf {
 /// beside this program, or one folder up (cargo puts tests in `deps/`).
 fn helper(name: &str) -> PathBuf {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let here = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let here = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_default();
     let beside = here.join(&name);
     match (beside.exists(), here.parent()) {
         (false, Some(up)) if up.join(&name).exists() => up.join(&name),
@@ -466,9 +512,7 @@ macro_rules! made {
             instance: None,
         });
     }};
-    ($pair:expr, collect) => {{
-        made!($pair, collect, |_| None)
-    }};
+    ($pair:expr, collect) => {{ made!($pair, collect, |_| None) }};
     ($pair:expr, collect, $feeds:expr) => {{
         let (controller, processor) = $pair;
         let controller = std::sync::Arc::new(controller);
@@ -516,9 +560,7 @@ macro_rules! made {
             instance: None,
         });
     }};
-    ($pair:expr, latency) => {{
-        made!($pair, latency, |_| None, |_| None)
-    }};
+    ($pair:expr, latency) => {{ made!($pair, latency, |_| None, |_| None) }};
     // One a panel reads while it plays: its compressor meters, its feeds.
     ($pair:expr, latency, $reader:expr, $feeds:expr) => {{
         let (controller, processor) = $pair;
@@ -589,7 +631,11 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         "delay" => made!(delay_engine::Delay::new(making.rate, making.max_frames), collect),
         "eq" => {
             let (controller, processor) = eq_engine::Eq::from_slot(&block.params, making.rate, making.max_frames);
-            let label = if block.name.is_empty() { format!("EQ {}", block.id) } else { block.name.clone() };
+            let label = if block.name.is_empty() {
+                format!("EQ {}", block.id)
+            } else {
+                block.name.clone()
+            };
             controller.analyzer().set_label(&label);
             let reader = controller.reader();
             made!((controller, processor.with_sidechain().with_midi()), latency, |_| None, |_| {
@@ -637,7 +683,8 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             // The models are private files, installed where old Studio put them.
             let env = std::env::var_os;
             let folder = mic_modeling_engine::models_folder(env("FTS_MIC_MODELS"), env("XDG_DATA_HOME"), env("HOME"));
-            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder)).map_err(|why| failed(why.to_string()))?;
+            let pair = mic_modeling_engine::Mic::new(making.rate, mic_modeling_engine::installed(folder))
+                .map_err(|why| failed(why.to_string()))?;
             made!(pair, collect)
         }
         "drum-trigger" => made!(drum_trigger_engine::Trigger::new(making.rate, making.max_frames), latency_collect),
@@ -657,7 +704,9 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
         "synth" => {
             let (controller, processor) = synth_engine::Synth::new(making.max_frames, making.rate.hz() as f32);
             let oscillator = synth_dsp::NativeOscillator::new(making.rate.hz());
-            controller.play(Box::new(oscillator)).map_err(|_| failed("its generator wasn't taken".into()))?;
+            controller
+                .play(Box::new(oscillator))
+                .map_err(|_| failed("its generator wasn't taken".into()))?;
             made!((controller, processor), collect)
         }
         // No folder: old Studio's synthesized kit, what its references played.
@@ -678,20 +727,24 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
             })
         }
         "sampler" => {
-            let spec = block.state.as_deref().ok_or_else(|| failed("its state names no instrument".into()))?;
+            let spec = block
+                .state
+                .as_deref()
+                .ok_or_else(|| failed("its state names no instrument".into()))?;
             let spec = Path::new(spec);
             let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
-            bank.load_instrument("slot", spec, spec.parent(), "", "").map_err(|why| failed(why.to_string()))?;
+            bank.load_instrument("slot", spec, spec.parent(), "", "")
+                .map_err(|why| failed(why.to_string()))?;
             bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
             controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
             made!((controller, processor), collect)
         }
-        other => Err(Unmade::NoSuchBuiltIn { id: format!("fts:{other}") }),
+        other => Err(Unmade::NoSuchBuiltIn {
+            id: format!("fts:{other}"),
+        }),
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -700,9 +753,18 @@ mod tests {
         use super::{PathBuf, scan_cache_in};
         let home = || Some(PathBuf::from("/home/someone"));
         let file = format!("FastTrackStudio/plugin-scan-{}.json", plugin_scan::CACHE_REVISION);
-        assert_eq!(scan_cache_in(true, None, home()), Some(PathBuf::from("/home/someone/Library/Caches").join(&file)));
-        assert_eq!(scan_cache_in(false, None, home()), Some(PathBuf::from("/home/someone/.cache").join(&file)));
-        assert_eq!(scan_cache_in(false, Some(PathBuf::from("/cache")), home()), Some(PathBuf::from("/cache").join(&file)));
+        assert_eq!(
+            scan_cache_in(true, None, home()),
+            Some(PathBuf::from("/home/someone/Library/Caches").join(&file))
+        );
+        assert_eq!(
+            scan_cache_in(false, None, home()),
+            Some(PathBuf::from("/home/someone/.cache").join(&file))
+        );
+        assert_eq!(
+            scan_cache_in(false, Some(PathBuf::from("/cache")), home()),
+            Some(PathBuf::from("/cache").join(&file))
+        );
         assert_eq!(scan_cache_in(false, None, None), None);
     }
 }

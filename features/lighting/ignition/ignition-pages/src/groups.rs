@@ -5,13 +5,21 @@
 
 use dioxus::prelude::*;
 use launcher_model::busk::{BuskPress, Change};
-use launcher_model::desk::{DeskColumn, DeskEntry, DeskParam, DeskPress, Family, Hold, PhoneDesk};
+use launcher_model::desk::{DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, Hold, PhoneDesk};
 use launcher_view::{I, Icon, Picked, now_ms};
 
 use crate::parts::{Fader, Grab, Held, Seg, bands};
+use crate::picture::{FxPicture, lamp_colour, worded};
 
 /// What the programmer sets.
-const FAMILIES: [Family; 6] = [Family::Level, Family::Colour, Family::Position, Family::Beam, Family::Look, Family::Special];
+const FAMILIES: [Family; 6] = [
+    Family::Level,
+    Family::Colour,
+    Family::Position,
+    Family::Beam,
+    Family::Look,
+    Family::Special,
+];
 
 /// The groups picked, shared by the programmer and the FX page.
 #[must_use]
@@ -34,12 +42,21 @@ impl Hands {
     /// Selections: state, so they land as the view says.
     pub fn queue(self, presses: Vec<DeskPress>) {
         if !presses.is_empty() {
-            self.send.call(BuskPress::Change { change: Change::Desk(presses), at: now_ms() });
+            self.send.call(BuskPress::Change {
+                change: Change::Desk(presses),
+                at: now_ms(),
+            });
         }
     }
 
     pub fn select(self, family: Family, name: &str) {
-        let presses = self.desk.peek().press_entry(&self.picked.peek(), family, name, |column, entry| DeskPress::Select { column, entry });
+        let presses = self
+            .desk
+            .peek()
+            .press_entry(&self.picked.peek(), family, name, |column, entry| DeskPress::Select {
+                column,
+                entry,
+            });
         self.queue(presses);
     }
 
@@ -54,7 +71,13 @@ impl Hands {
     /// A fader's `value` put on every picked column, once per whole
     /// percent: a drag doesn't flood the engine.
     pub fn param(self, family: Family, param: DeskParam, read: fn(&DeskColumn) -> f32, value: f32, grain: f32) {
-        let columns: Vec<(u32, f32)> = self.desk.peek().columns(&self.picked.peek(), family).iter().map(|column| (column.id, read(column))).collect();
+        let columns: Vec<(u32, f32)> = self
+            .desk
+            .peek()
+            .columns(&self.picked.peek(), family)
+            .iter()
+            .map(|column| (column.id, read(column)))
+            .collect();
         for (column, was) in columns {
             if (was - value).abs() >= grain {
                 self.press.call(DeskPress::Param { column, param, value });
@@ -76,13 +99,39 @@ pub fn NoDesk(press: Callback<DeskPress>) -> Element {
 
 /// The groups with a column of one of `families`.
 fn groups_with(desk: &PhoneDesk, families: &[Family]) -> Vec<usize> {
-    (0..desk.groups.len()).filter(|n| families.iter().any(|family| desk.groups[*n].column(*family).is_some())).collect()
+    (0..desk.groups.len())
+        .filter(|n| families.iter().any(|family| desk.groups[*n].column(*family).is_some()))
+        .collect()
+}
+
+/// What `group` is at in `family`, in a word: its level, its colour, its
+/// position… (empty: nothing of it on).
+#[must_use]
+pub fn value_of(group: &DeskGroup, family: Family) -> String {
+    if family == Family::Level {
+        return group.level().map_or_else(String::new, |level| {
+            if level > 0.0 {
+                format!("{}%", (level * 100.0).round())
+            } else {
+                "Out".to_owned()
+            }
+        });
+    }
+    let on = group
+        .column(family)
+        .and_then(|column| column.entries.iter().find(|entry| entry.live && !entry.off));
+    on.map_or_else(String::new, |entry| worded(&entry.name))
 }
 
 /// The groups: their families across the top, a tile each; a tap picks or
 /// unpicks, a family's second tap picks all of it.
 #[component]
-pub fn Picker(hands: Hands, families: Vec<Family>) -> Element {
+pub fn Picker(
+    hands: Hands,
+    families: Vec<Family>,
+    /// The family whose value each tile says.
+    says: Family,
+) -> Element {
     let mut cluster = use_signal(|| None::<usize>);
     let desk = hands.desk.read();
     let mut picked = hands.picked;
@@ -127,8 +176,8 @@ pub fn Picker(hands: Hands, families: Vec<Family>) -> Element {
                     {
                         let group = &desk.groups[n];
                         let level = group.level();
-                        let colour = group.colour();
-                        let fill = if colour.is_empty() { "#d8d8de".to_owned() } else { bands(&colour) };
+                        let fill = lamp_colour(&group.colour());
+                        let value = value_of(group, says);
                         let on = chosen.contains(&n);
                         rsx! {
                             button { key: "{n}", class: if group.taken() { "gn-tile taken" } else { "gn-tile" }, "aria-pressed": "{on}", "data-desk-group": "{group.name}",
@@ -140,6 +189,7 @@ pub fn Picker(hands: Hands, families: Vec<Family>) -> Element {
                                     }
                                 },
                                 b { "{group.name}" }
+                                i { "data-says": "{value}", "{value}" }
                                 span { class: "gn-tile-bar", span { style: "width:{level.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0:.0}%; background:{fill};" } }
                             }
                         }
@@ -182,6 +232,7 @@ pub fn Palettes(hands: Hands, family: Family) -> Element {
         Family::Level => "level",
         Family::Colour => "colour",
         Family::Hit => "hit",
+        Family::Fx => "fx",
         _ => "word",
     };
     // Six levels still fit across: one row, so the fader under it keeps its height.
@@ -204,12 +255,22 @@ pub fn Palettes(hands: Hands, family: Family) -> Element {
 fn Palette(hands: Hands, family: Family, entry: DeskEntry) -> Element {
     let waits = {
         let busk = launcher_view::use_busk();
-        let presses = hands.desk.read().press_entry(&hands.picked.read(), family, &entry.name, |column, entry| DeskPress::Select { column, entry });
+        let presses = hands
+            .desk
+            .read()
+            .press_entry(&hands.picked.read(), family, &entry.name, |column, entry| DeskPress::Select {
+                column,
+                entry,
+            });
         !presses.is_empty() && presses.iter().all(|press| busk.read().pending.desk.contains(press))
     };
     let level = if entry.off { 0.0 } else { entry.level.unwrap_or(1.0) };
     let name = entry.name.clone();
-    let words = if entry.off { "Out".to_owned() } else { entry.name.clone() };
+    let words = match (entry.off, family) {
+        (true, Family::Fx) => "Off".to_owned(),
+        (true, _) => "Out".to_owned(),
+        _ => entry.name.clone(),
+    };
     rsx! {
         button { class: "gn-palette", "aria-pressed": "{entry.live}", "data-waits": "{waits}", "data-desk-entry": "{entry.name}", onclick: move |_| hands.select(family, &name),
             if family == Family::Colour {
@@ -218,7 +279,10 @@ fn Palette(hands: Hands, family: Family, entry: DeskEntry) -> Element {
             if family == Family::Level {
                 span { class: "gn-palette-level", style: "height:{level * 100.0:.0}%;" }
             }
-            b { "{words}" }
+            if family == Family::Fx {
+                FxPicture { name: words.clone() }
+            }
+            b { {worded(&words)} }
         }
     }
 }
@@ -262,11 +326,15 @@ pub fn GroupsPage(hands: Hands) -> Element {
         return rsx! { NoDesk { press: hands.press } };
     }
     let offered = desk.families(&hands.picked.read(), &FAMILIES);
-    let now = offered.iter().copied().find(|each| *each == family()).or_else(|| offered.first().copied());
+    let now = offered
+        .iter()
+        .copied()
+        .find(|each| *each == family())
+        .or_else(|| offered.first().copied());
     let master = now.and_then(|now| desk.columns(&hands.picked.read(), now).first().map(|column| column.level));
     rsx! {
         div { class: "gn-program", "data-macros": "{hands.picked.read().len()}",
-            Picker { hands, families: FAMILIES.to_vec() }
+            Picker { hands, families: FAMILIES.to_vec(), says: now.unwrap_or(Family::Level) }
             if let Some(now) = now {
                 div { class: "gn-paint",
                     Seg { mark: "family", options: offered.iter().map(|each| (*each, each.name().to_owned())).collect::<Vec<_>>(), on: now, pick: move |each| family.set(each) }
@@ -280,5 +348,59 @@ pub fn GroupsPage(hands: Hands) -> Element {
                 div { class: "gn-empty small", Icon { name: I::Bulb, size: 22 } b { "Pick a group" } }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use launcher_model::desk::Whose;
+
+    use super::*;
+
+    fn entry(name: &str, live: bool) -> DeskEntry {
+        DeskEntry {
+            id: 1,
+            name: name.to_owned(),
+            swatch: Vec::new(),
+            flash: false,
+            live,
+            held: false,
+            off: false,
+            level: Some(0.5),
+            effect: None,
+            tags: Vec::new(),
+        }
+    }
+
+    fn column(family: Family, entries: Vec<DeskEntry>) -> DeskColumn {
+        DeskColumn {
+            id: 1,
+            name: String::new(),
+            family,
+            whose: Whose::Show,
+            locked: false,
+            active: true,
+            level: 1.0,
+            rate: 1.0,
+            size: 1.0,
+            phase: 0.0,
+            entries,
+        }
+    }
+
+    #[test]
+    fn a_tile_says_what_its_group_is_at() {
+        let group = DeskGroup {
+            name: "Movers".to_owned(),
+            columns: vec![
+                column(Family::Level, vec![entry("Half", true)]),
+                column(Family::Position, vec![entry("Home", false), entry("fan-out", true)]),
+                column(Family::Beam, vec![entry("Open", false)]),
+            ],
+        };
+        assert_eq!(
+            [Family::Level, Family::Position, Family::Beam, Family::Colour].map(|family| value_of(&group, family)),
+            ["50%", "fan out", "", ""]
+        );
     }
 }

@@ -6,18 +6,18 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s hosting actions (its arms, as they were).
     pub(crate) fn run_hosting(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action, Refusal, ActionError};
+        use actions::{Action, ActionError, Refusal};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         let not_served = || {
             Refusal::Action(ActionError::NotServed {
@@ -38,7 +38,10 @@ impl Engine {
             }
             // A track's effects and an effect's parameters listed, and a
             // rebuilt bundle reloaded under its instances.
-            Action::PluginQuery(query) => self.plugin_query(query).map(|listed| listed.map(Some)).unwrap_or_else(|| Err(not_served())),
+            Action::PluginQuery(query) => self
+                .plugin_query(query)
+                .map(|listed| listed.map(Some))
+                .unwrap_or_else(|| Err(not_served())),
             // Presets: a save keeps the owner's chain in the library; a load
             // changes that chain as one step of the project.
             Action::Presets(preset) => {
@@ -48,7 +51,13 @@ impl Engine {
                 let owner = preset.owner().map(chain_owner);
                 let chain = owner.map_or_else(
                     || signal::Chain::serial("", Vec::new()),
-                    |owner| state.effects.chain(owner).cloned().unwrap_or_else(|| effect_chains::new_chain(owner)),
+                    |owner| {
+                        state
+                            .effects
+                            .chain(owner)
+                            .cloned()
+                            .unwrap_or_else(|| effect_chains::new_chain(owner))
+                    },
                 );
                 // A save keeps what each plug-in holds now: its own window's
                 // changes are in no block until then.
@@ -59,7 +68,10 @@ impl Engine {
                         let mut after = state.clone();
                         let others = state.effects.chains().iter().filter(|owned| owned.owner != owner).cloned();
                         after.effects = effect_chains::EffectChains::from_parts(
-                            others.chain([effect_chains::OwnedChain { owner, chain: changed.clone() }]),
+                            others.chain([effect_chains::OwnedChain {
+                                owner,
+                                chain: changed.clone(),
+                            }]),
                             |_| true,
                         );
                         let actions = session_text::changes(&state, &after);
@@ -91,7 +103,9 @@ impl Engine {
             return;
         }
         // An app whose built-ins host no plug-ins (Ignition) has no host.
-        let Some(hosting) = mix.built_ins.host(folders, self.rendering) else { return };
+        let Some(hosting) = mix.built_ins.host(folders, self.rendering) else {
+            return;
+        };
         mix.hosting = Some(Arc::new(hosting));
         for node in mix.effects.values_mut() {
             if matches!(node.status, EffectStatus::Unavailable { .. }) {
@@ -107,10 +121,20 @@ impl Engine {
     /// on one made as soon as the scan has it, on a thread of its own that
     /// ends with the scan. Nothing when they're all known.
     pub(crate) fn watch_catalog(&self) {
-        let catalog = self.mix.lock().unwrap_or_else(PoisonError::into_inner).hosting.as_ref().and_then(|hosting| hosting.catalog.clone());
-        let Some(catalog) = catalog.filter(|catalog| catalog.scanning()) else { return };
+        let catalog = self
+            .mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hosting
+            .as_ref()
+            .and_then(|hosting| hosting.catalog.clone());
+        let Some(catalog) = catalog.filter(|catalog| catalog.scanning()) else {
+            return;
+        };
         let (mix, project) = (Arc::clone(&self.mix), self.project.clone());
-        let watching = std::thread::Builder::new().name("plug-in catalog".into()).spawn(move || remake_as_found(catalog.as_ref(), &mix, &project));
+        let watching = std::thread::Builder::new()
+            .name("plug-in catalog".into())
+            .spawn(move || remake_as_found(catalog.as_ref(), &mix, &project));
         if let Err(why) = watching {
             tracing::warn!(%why, "no thread to watch the plug-in scan: slots waiting on it are made at the next render");
         }
@@ -126,7 +150,13 @@ impl Engine {
     ///
     /// [`RenderError::PluginsLoading`] with the slots still waiting.
     pub fn wait_for_plugins(&self, timeout: std::time::Duration) -> Result<(), RenderError> {
-        let catalog = self.mix.lock().unwrap_or_else(PoisonError::into_inner).hosting.as_ref().and_then(|hosting| hosting.catalog.clone());
+        let catalog = self
+            .mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hosting
+            .as_ref()
+            .and_then(|hosting| hosting.catalog.clone());
         if let Some(catalog) = &catalog {
             let began = std::time::Instant::now();
             while catalog.scanning() && began.elapsed() < timeout {
@@ -139,6 +169,52 @@ impl Engine {
             true => Ok(()),
             false => Err(RenderError::PluginsLoading { slots: waiting }),
         }
+    }
+
+    /// Whether `action` sets an effect's parameter to a value within its
+    /// range: one outside would be changed to something else, and said done.
+    /// An effect that isn't one of ours, or that this copy hasn't been told
+    /// of yet, isn't judged; a name the effect hasn't is
+    /// [`check_from_outside`](Self::check_from_outside)'s to refuse.
+    ///
+    /// # Errors
+    /// The range it has.
+    pub fn within_its_range(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
+        let actions::Action::Effects(effect_chains::EffectsAction { owner, action: set }) = action else {
+            return Ok(());
+        };
+        let signal::ChainAction::SetBlockParameter {
+            block, parameter, value, ..
+        } = set
+        else {
+            return Ok(());
+        };
+        let state = self.project.state();
+        let known = block.parse().ok().and_then(|id| state.effects.block(id));
+        let Some((_, _, block)) = known.filter(|(of, _, _)| of == owner) else {
+            return Ok(());
+        };
+        let Some(listed) = effects::parameters_of(block, &self.built_ins()) else {
+            return Ok(());
+        };
+        // By its name, or its number: its place in the list.
+        let numbered = parameter.parse::<usize>().ok().and_then(|number| listed.get(number));
+        let Some(has) = listed
+            .iter()
+            .find(|has| has.id == parameters::ParameterId::name(parameter))
+            .or(numbered)
+        else {
+            return Ok(());
+        };
+        if *value >= has.min.min(has.max) && *value <= has.min.max(has.max) {
+            return Ok(());
+        }
+        let why = format!("{parameter} of {} goes from {} to {}, not {value}", block.name, has.min, has.max);
+        Err(actions::ActionError::BadArguments {
+            name: action.name().to_string(),
+            why,
+        }
+        .into())
     }
 
     /// Register the app's built-in effects (`fts:reverb`, `fts:sampler`, …)
@@ -222,13 +298,15 @@ impl Engine {
             PluginQuery::ListEffects { track } => {
                 let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(*track)));
                 let plain = chain.and_then(|chain| Some((chain, project_graph::effects::plain(chain)?)));
-                let blocks = plain.iter().flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));
+                let blocks = plain
+                    .iter()
+                    .flat_map(|(chain, layer)| layer.blocks.iter().map(move |block| (chain, layer, block)));
                 let listed: Vec<EffectListing> = blocks
                     .enumerate()
                     .filter_map(|(place, (chain, layer, block))| {
                         let id = block.id.parse::<u64>().ok()?;
                         let instance = instances.get(&id).copied();
-                        let described = host.describe(block.kind.processor()).ok();
+                        let described = host.find(block.kind.processor());
                         let name = match (block.name.is_empty(), described) {
                             (false, _) => block.name.clone(),
                             (true, Some(described)) => described.name,
@@ -259,15 +337,24 @@ impl Engine {
                         .collect()
                 };
                 match (state.effects.block(*slot), instances.get(slot)) {
-                    (None, _) => Err(refused(PluginError::NoSuchPlugin { id: format!("slot {slot}") })),
+                    (None, _) => Err(refused(PluginError::NoSuchPlugin {
+                        id: format!("slot {slot}"),
+                    })),
                     // A hosted plug-in: its own parameters, values and text.
                     (Some(_), Some(instance)) => host.parameters(*instance).map_err(refused).and_then(|parameters| {
-                        let listed = parameters.iter().enumerate().filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name)).map(|(index, parameter)| {
-                            let value = host.value(*instance, parameter.id.clone())?;
-                            let text = host.value_text(*instance, parameter.id.clone(), value)?;
-                            Ok(ParameterListing::of(index as u32, parameter, value, text, *choices))
-                        });
-                        listed.collect::<Result<Vec<_>, PluginError>>().map_err(refused).map(|listed| json(serde_json::to_value(listed)))
+                        let listed = parameters
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
+                            .map(|(index, parameter)| {
+                                let value = host.value(*instance, parameter.id.clone())?;
+                                let text = host.value_text(*instance, parameter.id.clone(), value)?;
+                                Ok(ParameterListing::of(index as u32, parameter, value, text, *choices))
+                            });
+                        listed
+                            .collect::<Result<Vec<_>, PluginError>>()
+                            .map_err(refused)
+                            .map(|listed| json(serde_json::to_value(listed)))
                     }),
                     // A built-in effect: its contract's parameters, by name, each
                     // holding the slot's value (or the contract's default).
@@ -279,7 +366,12 @@ impl Engine {
                             .filter(|(_, parameter)| keeps(filter.as_deref(), &parameter.name))
                             .map(|(index, parameter)| {
                                 // By its number (normalized), or by its id (plain).
-                                let by_name = || block.params.get(&signal::parameter_key(&parameter.id)).map(|plain| parameter.normalize(*plain).get());
+                                let by_name = || {
+                                    block
+                                        .params
+                                        .get(&signal::parameter_key(&parameter.id))
+                                        .map(|plain| parameter.normalize(*plain).get())
+                                };
                                 let value = block
                                     .params
                                     .get(&index.to_string())
@@ -314,7 +406,9 @@ impl Engine {
             PluginQuery::OpenEditor { slot } | PluginQuery::CloseEditor { slot } => {
                 let open = matches!(query, PluginQuery::OpenEditor { .. });
                 let done = match instances.get(slot) {
-                    None => Err(PluginError::NoSuchPlugin { id: format!("slot {slot}") }),
+                    None => Err(PluginError::NoSuchPlugin {
+                        id: format!("slot {slot}"),
+                    }),
                     Some(instance) if open => host.open_editor(*instance).map(|token| json(serde_json::to_value(token))),
                     Some(instance) => host.close_editor(*instance).map(|()| serde_json::Value::Null),
                 };
@@ -333,7 +427,9 @@ impl Engine {
                     .reload(path.clone())
                     .map(|report| json(serde_json::to_value(report)))
                     .map_err(actions::Refusal::PluginQuery),
-                None => Err(actions::Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { path: path.clone() })),
+                None => Err(actions::Refusal::PluginQuery(plugin_host::ReloadError::NotABundle {
+                    path: path.clone(),
+                })),
             },
         })
     }
@@ -363,7 +459,12 @@ impl Engine {
             drop(mix);
             instances
                 .into_iter()
-                .filter_map(|(block, instance)| Some((block, base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0))))
+                .filter_map(|(block, instance)| {
+                    Some((
+                        block,
+                        base64::engine::general_purpose::STANDARD.encode(host.save_state(instance).ok()?.0),
+                    ))
+                })
                 .collect()
         };
         let state = self.project.state();
@@ -372,11 +473,13 @@ impl Engine {
         for (block, text) in read {
             let id = block.to_string();
             let Some((owner, layer, was)) = state.effects.chains().iter().find_map(|owned| {
-                owned
-                    .chain
-                    .lanes
-                    .iter()
-                    .find_map(|layer| layer.blocks.iter().find(|b| b.id == id).map(|b| (owned.owner, layer.name.clone(), b.state.clone())))
+                owned.chain.lanes.iter().find_map(|layer| {
+                    layer
+                        .blocks
+                        .iter()
+                        .find(|b| b.id == id)
+                        .map(|b| (owned.owner, layer.name.clone(), b.state.clone()))
+                })
             }) else {
                 continue;
             };
@@ -385,7 +488,11 @@ impl Engine {
             }
             actions.push(project::ProjectAction::Effects(effect_chains::EffectsAction {
                 owner,
-                action: signal::ChainAction::SetBlockState { layer, block: id, state: Some(text.clone()) },
+                action: signal::ChainAction::SetBlockState {
+                    layer,
+                    block: id,
+                    state: Some(text.clone()),
+                },
             }));
             kept.push((block, text));
         }
@@ -438,7 +545,9 @@ impl Engine {
     pub(crate) fn release_plugins(&self) {
         let (host, instances) = {
             let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else { return };
+            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else {
+                return;
+            };
             let instances: Vec<InstanceId> = mix.effects.values_mut().filter_map(|node| node.instance.take()).collect();
             (host, instances)
         };
@@ -452,7 +561,11 @@ impl Engine {
     /// (`effect_slot`'s sleep).
     pub fn effects_slept(&self) -> u64 {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.effects.values().filter_map(|node| node.controller.as_ref()).map(EffectSlotController::slept).sum()
+        mix.effects
+            .values()
+            .filter_map(|node| node.controller.as_ref())
+            .map(EffectSlotController::slept)
+            .sum()
     }
 
     /// How many blocks effects slept through in this engine's renders and
@@ -501,6 +614,37 @@ impl Engine {
     pub fn late_answers(&self) -> Option<u64> {
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         mix.hosting.as_ref()?.late_answers.as_ref().map(|count| count())
+    }
+
+    /// The blocks whose effect isn't running, their sound passing through,
+    /// each with why: neither those waiting on the scan (it may still find
+    /// them) nor whole chains. `None` while the engine is making effects: a
+    /// window asks again rather than wait on them.
+    pub fn not_running(&self) -> Option<Vec<(u64, String)>> {
+        use plugin_host::PluginError;
+        let mix = match self.mix.try_lock() {
+            Ok(mix) => mix,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let mut slots: Vec<(u64, String)> = mix
+            .effects
+            .iter()
+            .filter_map(|(id, node)| match (id, &node.status) {
+                (Effect::Block(slot), EffectStatus::Unavailable { why }) if !why.is_scanning() => Some((
+                    *slot,
+                    match why {
+                        effects::Unmade::Host {
+                            error: PluginError::NoSuchPlugin { .. },
+                        } => "not on this computer".to_owned(),
+                        why => why.to_string(),
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
+        slots.sort_unstable();
+        Some(slots)
     }
 
     /// How many effects the engine has made, ever: what a change that
@@ -601,6 +745,12 @@ fn waiting_slots(mix: &Mix) -> Vec<String> {
     mix.effects
         .values()
         .filter(|node| matches!(&node.status, EffectStatus::Unavailable { why } if why.is_scanning()))
-        .map(|node| if node.made.name.is_empty() { node.made.kind.processor().to_string() } else { node.made.name.clone() })
+        .map(|node| {
+            if node.made.name.is_empty() {
+                node.made.kind.processor().to_string()
+            } else {
+                node.made.name.clone()
+            }
+        })
         .collect()
 }

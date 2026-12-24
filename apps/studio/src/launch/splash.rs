@@ -25,9 +25,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::{hub::Hub, screen::Platform};
 use loading::{Opening, Progress};
 use serde::{Deserialize, Serialize};
-use crate::{hub::Hub, screen::Platform};
 use studio_engine::{Engine, load_feed::Feed};
 
 /// One line the splash reads.
@@ -87,7 +87,8 @@ fn something_to_read(path: &Path) -> bool {
         return path.exists();
     }
     // `session_history::HISTORY`, as `home.rs` names it too.
-    launcher_home::session_file(&launcher_home::files::Disk, path).is_some_and(|file| file.exists()) || path.join(".session-history").exists()
+    launcher_home::session_file(&launcher_home::files::Disk, path).is_some_and(|file| file.exists())
+        || path.join(".session-history").exists()
 }
 
 /// The splash process, its stdin ours to write.
@@ -295,7 +296,7 @@ fn splash_window() -> dioxus::prelude::Element {
     });
     rsx! {
         div { style: "position:fixed; inset:0;",
-            loading_view::LoadingView { progress }
+            loading_view::LoadingView { progress, app: crate::launch::product().name() }
         }
     }
 }
@@ -333,7 +334,11 @@ mod tests {
         std::fs::create_dir(&there).unwrap();
         let made = root.path().join("Made");
         std::fs::create_dir(&made).unwrap();
-        assert_eq!(wanted(Some(&made), &[], false, false, &none), None, "a New project's folder, made by taking its lock");
+        assert_eq!(
+            wanted(Some(&made), &[], false, false, &none),
+            None,
+            "a New project's folder, made by taking its lock"
+        );
         std::fs::write(there.join("Song.session"), "").unwrap();
         assert_eq!(wanted(Some(&there), &[], false, false, &none), Some("Song".into()));
         assert_eq!(

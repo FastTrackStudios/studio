@@ -28,13 +28,34 @@ fn geometry(model: &Model) -> Geometry {
     for (n, bar) in model.score.bars.iter().enumerate() {
         let left = n as f64 * 400.0;
         let number = Field::Num(n as f64 + 1.0);
-        anchors.push(Anchor::new(format!("bar:{}", n + 1).as_str(), "bar", Rect { x: left, y: 100.0, w: 400.0, h: 40.0 }).with("number", number.clone()));
+        anchors.push(
+            Anchor::new(
+                format!("bar:{}", n + 1).as_str(),
+                "bar",
+                Rect {
+                    x: left,
+                    y: 100.0,
+                    w: 400.0,
+                    h: 40.0,
+                },
+            )
+            .with("number", number.clone()),
+        );
         for (tick, event) in bar.starts().into_iter().map(shown).zip(&bar.events) {
             let at = |kind: &str, id: String, y: f64| {
-                Anchor::new(id.as_str(), kind, Rect { x: left + f64::from(tick), y, w: 12.0, h: 2.0 * STEP })
-                    .with("bar", number.clone())
-                    .with("tick", Field::Num(f64::from(tick) * 5.0))
-                    .with("voice", Field::Num(0.0))
+                Anchor::new(
+                    id.as_str(),
+                    kind,
+                    Rect {
+                        x: left + f64::from(tick),
+                        y,
+                        w: 12.0,
+                        h: 2.0 * STEP,
+                    },
+                )
+                .with("bar", number.clone())
+                .with("tick", Field::Num(f64::from(tick) * 5.0))
+                .with("voice", Field::Num(0.0))
             };
             if event.pitch().is_none() {
                 anchors.push(at("rest", format!("rest:{}.0.{tick}", n + 1), 115.0));
@@ -45,7 +66,11 @@ fn geometry(model: &Model) -> Geometry {
             }
         }
     }
-    Geometry { view: "keyflow".into(), anchors, ..Geometry::default() }
+    Geometry {
+        view: "keyflow".into(),
+        anchors,
+        ..Geometry::default()
+    }
 }
 
 /// The chart tool over a chart, pressed and typed at as the page does it.
@@ -57,7 +82,10 @@ struct Page {
 impl Page {
     fn new(bars: &[&str]) -> Page {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
-        let page = Page { tool: ChartTool::new(context.clone()), context };
+        let page = Page {
+            tool: ChartTool::new(context.clone()),
+            context,
+        };
         page.read(&chart(bars));
         page
     }
@@ -74,7 +102,9 @@ impl Page {
     fn wrote(&self, out: Out<ChartAction>) -> usize {
         let Out::Commit(actions) = out else { return 0 };
         for action in &actions {
-            let ChartAction::SetChartText { text } = action else { panic!("an edit of the text: {action:?}") };
+            let ChartAction::SetChartText { text } = action else {
+                panic!("an edit of the text: {action:?}")
+            };
             self.read(text);
         }
         actions.len()
@@ -88,11 +118,21 @@ impl Page {
 
     fn down(&mut self, at: Point, held: tool::Held) -> usize {
         let anchors = geometry(&self.model()).at(at).into_iter().map(|a| a.id.to_string()).collect();
-        self.send(&Input::Press { at, mark: None, anchors, held, button: Button::Left, clicks: 1 })
+        self.send(&Input::Press {
+            at,
+            mark: None,
+            anchors,
+            held,
+            button: Button::Left,
+            clicks: 1,
+        })
     }
 
     fn up(&mut self, at: Point) -> usize {
-        self.send(&Input::Release { at, held: tool::Held::default() })
+        self.send(&Input::Release {
+            at,
+            held: tool::Held::default(),
+        })
     }
 
     fn click(&mut self, id: &str, held: tool::Held) {
@@ -102,15 +142,27 @@ impl Page {
 
     fn drag(&mut self, from: Point, to: Point) -> usize {
         self.down(from, tool::Held::default());
-        self.send(&Input::Move { at: Point { x: (from.x + to.x) / 2.0, y: (from.y + to.y) / 2.0 }, held: tool::Held::default() });
-        self.send(&Input::Move { at: to, held: tool::Held::default() });
+        self.send(&Input::Move {
+            at: Point {
+                x: (from.x + to.x) / 2.0,
+                y: (from.y + to.y) / 2.0,
+            },
+            held: tool::Held::default(),
+        });
+        self.send(&Input::Move {
+            at: to,
+            held: tool::Held::default(),
+        });
         self.up(to)
     }
 
     /// The middle of the anchor `id`.
     fn on(&self, id: &str) -> Point {
         let rect = geometry(&self.model()).get(id).unwrap_or_else(|| panic!("no {id}")).rect;
-        Point { x: rect.x + rect.w / 2.0, y: rect.y + rect.h / 2.0 }
+        Point {
+            x: rect.x + rect.w / 2.0,
+            y: rect.y + rect.h / 2.0,
+        }
     }
 
     /// The edits `action` makes.
@@ -122,7 +174,20 @@ impl Page {
     /// What's selected, as `bar.tick` with the note of a chord.
     fn picked(&self) -> Vec<String> {
         let context = self.context.borrow();
-        context.input.state.picks.iter().map(|p| format!("{}.{}{}", p.bar + 1, shown(p.tick), p.head.map_or(String::new(), |h| format!("/{h}")))).collect()
+        context
+            .input
+            .state
+            .picks
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}.{}{}",
+                    p.bar + 1,
+                    shown(p.tick),
+                    p.head.map_or(String::new(), |h| format!("/{h}"))
+                )
+            })
+            .collect()
     }
 
     /// Bar `n`'s notes (from 1): each its pitches and length.
@@ -130,7 +195,11 @@ impl Page {
         let model = self.model();
         let events = model.score.bars[n - 1].events.iter().map(|event| {
             let notes: Vec<String> = event.notes().iter().map(|p| p.name()).collect();
-            format!("{}:{}", if notes.is_empty() { "r".to_owned() } else { notes.join("+") }, shown(event.duration.ticks()))
+            format!(
+                "{}:{}",
+                if notes.is_empty() { "r".to_owned() } else { notes.join("+") },
+                shown(event.duration.ticks())
+            )
         });
         events.collect::<Vec<_>>().join(" ")
     }
@@ -140,7 +209,12 @@ impl Page {
     }
 }
 
-const PLAIN: tool::Held = tool::Held { shift: false, ctrl: false, alt: false, meta: false };
+const PLAIN: tool::Held = tool::Held {
+    shift: false,
+    ctrl: false,
+    alt: false,
+    meta: false,
+};
 const SHIFT: tool::Held = tool::Held { shift: true, ..PLAIN };
 const META: tool::Held = tool::Held { meta: true, ..PLAIN };
 
@@ -156,7 +230,13 @@ fn a_press_picks_one_note_and_one_head_of_a_chord_and_a_rest() {
     assert_eq!(page.picked(), ["1.192"]);
     // Close by is on it; the paper isn't.
     let near = page.on("note:1.0.288.0");
-    page.down(Point { x: near.x + 9.0, y: near.y }, PLAIN);
+    page.down(
+        Point {
+            x: near.x + 9.0,
+            y: near.y,
+        },
+        PLAIN,
+    );
     page.up(near);
     assert_eq!(page.picked(), ["1.288"]);
     page.down(Point { x: 5000.0, y: 5000.0 }, PLAIN);
@@ -195,9 +275,29 @@ fn a_note_dragged_moves_by_steps_and_is_one_edit() {
     let was = page.bar(1);
     let from = page.on("note:1.0.96.0");
     // A hand that shakes moves nothing.
-    assert_eq!(page.drag(from, Point { x: from.x + 1.0, y: from.y - 2.0 }), 0);
+    assert_eq!(
+        page.drag(
+            from,
+            Point {
+                x: from.x + 1.0,
+                y: from.y - 2.0
+            }
+        ),
+        0
+    );
     assert_eq!(page.bar(1), was);
-    assert_eq!(page.drag(from, Point { x: from.x, y: from.y - 3.0 * STEP }), 1, "one edit: {}", page.said());
+    assert_eq!(
+        page.drag(
+            from,
+            Point {
+                x: from.x,
+                y: from.y - 3.0 * STEP
+            }
+        ),
+        1,
+        "one edit: {}",
+        page.said()
+    );
     let names: Vec<String> = page.bar(1).split(' ').map(|e| e.chars().next().unwrap().to_string()).collect();
     assert_eq!(names, ["C", "G", "E", "F"]);
     assert_eq!(page.picked(), ["1.96"], "still the one selected");
@@ -209,7 +309,16 @@ fn several_selected_are_dragged_together_and_a_click_leaves_one() {
     page.click("note:1.0.0.0", PLAIN);
     page.click("note:1.0.96.0", SHIFT);
     let from = page.on("note:1.0.96.0");
-    assert_eq!(page.drag(from, Point { x: from.x, y: from.y - STEP }), 1);
+    assert_eq!(
+        page.drag(
+            from,
+            Point {
+                x: from.x,
+                y: from.y - STEP
+            }
+        ),
+        1
+    );
     assert_eq!(page.picked().len(), 2);
     let names: Vec<String> = page.bar(1).split(' ').map(|e| e.chars().next().unwrap().to_string()).collect();
     assert_eq!(names, ["D", "E", "E", "F"]);
@@ -223,7 +332,13 @@ fn escape_in_a_drag_puts_it_all_back() {
     page.click("note:1.0.0.0", PLAIN);
     let from = page.on("note:1.0.96.0");
     page.down(from, PLAIN);
-    page.send(&Input::Move { at: Point { x: from.x, y: from.y - 20.0 }, held: PLAIN });
+    page.send(&Input::Move {
+        at: Point {
+            x: from.x,
+            y: from.y - 20.0,
+        },
+        held: PLAIN,
+    });
     assert!(matches!(page.context.borrow().dragging, Some(Drag::Notes { by: 4, .. })));
     let was = page.bar(1);
     page.send(&Input::Cancel);
@@ -239,7 +354,10 @@ fn a_box_takes_what_it_goes_round() {
     assert!(page.context.borrow().dragging.is_none());
     // Shift adds what's in another.
     page.down(Point { x: 480.0, y: 20.0 }, SHIFT);
-    page.send(&Input::Move { at: Point { x: 520.0, y: 260.0 }, held: SHIFT });
+    page.send(&Input::Move {
+        at: Point { x: 520.0, y: 260.0 },
+        held: SHIFT,
+    });
     page.up(Point { x: 520.0, y: 260.0 });
     assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.96"]);
 }
@@ -267,6 +385,59 @@ fn the_arrows_go_note_by_note_and_change_the_one_selected() {
     assert_eq!(page.picked(), ["2.288"]);
     assert_eq!(page.run(A::StepDiatonic { up: true }), 1);
     assert!(page.bar(2).contains(" D"), "{}", page.bar(2));
+}
+
+#[test]
+fn a_selection_reaches_by_the_bar_and_to_the_ends_of_the_chart() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:42 A:42", "B:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288"], "to the end of its bar");
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192"]);
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(page.picked(), ["1.0", "1.96"], "from where it began, the other way");
+    page.run(A::ExtendChartToLast);
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192", "3.0"]);
+}
+
+#[test]
+fn bars_selected_reach_either_way_from_where_they_began() {
+    use ChartViewAction as A;
+    let bar = "C:44 D:44 E:44 F:44";
+    let mut page = Page::new(&[bar; 5]);
+    let selected = |page: &Page| page.context.borrow().editing.selected;
+    let bars = |from, to| Selected::Bars { from, to };
+    {
+        let mut context = page.context.borrow_mut();
+        let bars = (1..=5)
+            .map(|number| chart::PageBar {
+                number,
+                ..chart::PageBar::default()
+            })
+            .collect();
+        context.page.sections = vec![chart::PageSection {
+            name: "Verse".into(),
+            bars,
+        }];
+        context.editing.selected = Selected::Bar(3);
+    }
+    page.run(A::ExtendChartSelection { by: -1 });
+    page.run(A::ExtendChartSelection { by: -1 });
+    assert_eq!(selected(&page), bars(1, 3), "further back, not in again");
+    for _ in 0..3 {
+        page.run(A::ExtendChartSelectionBar { by: 1 });
+    }
+    assert_eq!(selected(&page), bars(3, 4), "back past where it began, and on");
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(selected(&page), bars(1, 3));
+    // All of it, from note input too: its notes there to be changed at once.
+    page.run(A::NoteInputByName);
+    page.run(A::SelectWholeChart);
+    assert_eq!((selected(&page), page.picked().len()), (bars(1, 5), 20));
+    assert_eq!(page.run(A::StepOctave { up: true }), 1);
+    assert_eq!(page.bar(5).matches('5').count(), 4, "{}", page.bar(5));
 }
 
 #[test]
@@ -318,7 +489,13 @@ fn a_letter_begins_note_input_there_and_escape_leaves_its_note_selected() {
     assert!(page.bar(1).split(' ').nth(1).unwrap().starts_with('A'), "{}", page.bar(1));
     page.run(A::LeaveChartInput);
     assert_eq!(page.picked(), ["1.96"]);
-    assert_eq!(page.context.borrow().input.state.selected, Some(Pos { bar: 0, tick: TICKS_PER_WHOLE / 4 }));
+    assert_eq!(
+        page.context.borrow().input.state.selected,
+        Some(Pos {
+            bar: 0,
+            tick: TICKS_PER_WHOLE / 4
+        })
+    );
 }
 
 #[test]
@@ -327,14 +504,23 @@ fn notes_are_copied_repeated_pasted_and_cut() {
     page.click("note:1.0.0.0", PLAIN);
     page.click("note:1.0.96.0", SHIFT);
     assert_eq!(page.run(ChartViewAction::ChartCopy), 0);
-    assert!(page.context.borrow().said.as_deref().is_some_and(|said| said.contains("2 notes copied")));
+    assert!(
+        page.context
+            .borrow()
+            .said
+            .as_deref()
+            .is_some_and(|said| said.contains("2 notes copied"))
+    );
     assert_eq!(page.run(ChartViewAction::RepeatNote), 1, "after themselves, one edit");
     assert_eq!(page.picked(), ["1.192", "1.288"]);
     let names = |page: &Page, bar: usize| page.bar(bar).split(' ').map(|e| e.chars().next().unwrap()).collect::<String>();
     assert_eq!(names(&page, 1), "CDCD");
     page.click("rest:2.0.0", PLAIN);
     assert_eq!(page.run(ChartViewAction::ChartPaste), 1);
-    assert_eq!((names(&page, 2).as_str(), page.picked()), ("CDr", vec!["2.0".to_owned(), "2.96".to_owned()]));
+    assert_eq!(
+        (names(&page, 2).as_str(), page.picked()),
+        ("CDr", vec!["2.0".to_owned(), "2.96".to_owned()])
+    );
     // Past the end, a bar is added for them.
     page.click("note:2.0.96.0", PLAIN);
     page.click("rest:2.0.192", SHIFT);
@@ -345,12 +531,46 @@ fn notes_are_copied_repeated_pasted_and_cut() {
 }
 
 #[test]
+fn what_was_copied_is_pasted_at_half_or_double_its_length_or_swapped() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44. E:48 F:44", "r1", "r1", "G:42 A:42"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    page.run(A::ChartCopy);
+    page.click("rest:2.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteHalf), 1);
+    assert_eq!(page.bar(2), "C4:48 D4:72 E4:24 F4:48 r:192");
+    page.click("rest:3.0.0", PLAIN);
+    page.click("note:2.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartPasteDouble), 1);
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("C4:192 D4:192", "D4:96 E4:96 F4:192"),
+        "a note past the barline tied over it"
+    );
+    // The two of bar 4 for the first of them, which is then what is copied.
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(A::ChartCopy);
+    page.click("note:4.0.0.0", PLAIN);
+    assert_eq!(page.run(A::ChartSwap), 1);
+    assert_eq!(page.bar(4), "C4:96 r:96 A4:192");
+    page.click("note:4.0.192.0", PLAIN);
+    page.run(A::ChartPaste);
+    assert_eq!(page.bar(4), "C4:96 r:96 G4:192", "what was there before is what's copied now");
+}
+
+#[test]
 fn a_slur_and_an_accent_go_on_the_notes_selected() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
     page.click("note:1.0.0.0", PLAIN);
     page.click("note:1.0.192.0", SHIFT);
     assert_eq!(page.run(ChartViewAction::ToggleSlur), 1);
-    assert_eq!(page.run(ChartViewAction::ToggleChordMark { articulation: Articulation::Accent }), 1);
+    assert_eq!(
+        page.run(ChartViewAction::ToggleChordMark {
+            articulation: Articulation::Accent
+        }),
+        1
+    );
     let line = page.model().score.bars[0].to_melody();
     assert_eq!(line.matches("->").count(), 3, "{line}");
     assert!(line.contains('(') && line.contains(')'), "{line}");
@@ -384,14 +604,33 @@ fn a_note_lengthened_past_the_last_bar_gets_a_bar_to_go_on_in() {
 #[test]
 fn a_slash_or_a_rest_of_a_bar_of_chords_is_no_note() {
     let anchor = |kind: &str, bar: f64, beat: f64| {
-        let rect = Rect { x: beat * 100.0, y: 115.0, w: 12.0, h: 10.0 };
-        let anchor = Anchor::new(format!("{kind}:{bar}.0.{beat}").as_str(), kind, rect).with("bar", Field::Num(bar)).with("tick", Field::Num(beat * 480.0)).with("voice", Field::Num(0.0));
-        if kind == "note" { anchor.with("nth", Field::Num(0.0)) } else { anchor }
+        let rect = Rect {
+            x: beat * 100.0,
+            y: 115.0,
+            w: 12.0,
+            h: 10.0,
+        };
+        let anchor = Anchor::new(format!("{kind}:{bar}.0.{beat}").as_str(), kind, rect)
+            .with("bar", Field::Num(bar))
+            .with("tick", Field::Num(beat * 480.0))
+            .with("voice", Field::Num(0.0));
+        if kind == "note" {
+            anchor.with("nth", Field::Num(0.0))
+        } else {
+            anchor
+        }
     };
     let on = |text: &str, anchor: Anchor| {
         let model = Model::read(text).expect("reads");
-        let middle = Point { x: anchor.rect.x + 6.0, y: anchor.rect.y + 5.0 };
-        let geometry = Geometry { view: "keyflow".into(), anchors: vec![anchor], ..Geometry::default() };
+        let middle = Point {
+            x: anchor.rect.x + 6.0,
+            y: anchor.rect.y + 5.0,
+        };
+        let geometry = Geometry {
+            view: "keyflow".into(),
+            anchors: vec![anchor],
+            ..Geometry::default()
+        };
         at(&geometry, &model.score, middle).map(|(pick, _)| pick.pos())
     };
     let chords = "Song\n4/4 #C\n\nvs 2\nBb\nG_2 r2\n";
@@ -400,5 +639,8 @@ fn a_slash_or_a_rest_of_a_bar_of_chords_is_no_note() {
     }
     assert_eq!(on(chords, anchor("rest", 2.0, 2.0)), None);
     // An empty bar's rest is one to change.
-    assert_eq!(on("Song\n4/4 #C\n\nvs 1\nr1\n", anchor("rest", 1.0, 0.0)), Some(Pos { bar: 0, tick: 0 }));
+    assert_eq!(
+        on("Song\n4/4 #C\n\nvs 1\nr1\n", anchor("rest", 1.0, 0.0)),
+        Some(Pos { bar: 0, tick: 0 })
+    );
 }

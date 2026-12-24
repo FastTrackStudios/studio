@@ -101,21 +101,27 @@ pub fn write_only(out: &std::path::Path, only: &[String]) -> usize {
     let chosen = |file: &str| only.is_empty() || only.iter().any(|o| file.starts_with(o.as_str()));
     for f in faces.iter().filter(|f| chosen(f.file)) {
         let path = out.join(f.plugin).join(format!("{}.frame", f.file));
-        frame::document::io::save_surface(&path, &f.scene)
-            .unwrap_or_else(|e| panic!("write face: {e}"));
+        frame::document::io::save_surface(&path, &f.scene).unwrap_or_else(|e| panic!("write face: {e}"));
     }
     for (plugin, catalog) in catalogs(&faces) {
         let path = out.join(plugin).join(format!("{plugin}.catalog.json"));
         // A plugin none of the chosen faces belong to has no folder yet.
         std::fs::create_dir_all(out.join(plugin)).expect("make the plugin's folder");
-        std::fs::write(&path, serde_json::to_string_pretty(&catalog).expect("json"))
-            .expect("write catalog");
+        std::fs::write(&path, serde_json::to_string_pretty(&catalog).expect("json")).expect("write catalog");
     }
     std::fs::create_dir_all(out.join(rig_faces::PLUGIN)).expect("make the rig faces' folder");
+    std::fs::write(out.join(rig_faces::PLUGIN).join("faces.json"), rig_faces::manifest()).expect("write faces.json");
+    // The faces with a sidecar, for a browser: it can't look for one
+    // without a request that fails.
+    let mut pictured: Vec<String> = std::fs::read_dir(out.join(rig_faces::PLUGIN))
+        .expect("the rig faces' folder")
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_str()?.strip_suffix(".frame.assets")?.to_owned()))
+        .collect();
+    pictured.sort();
     std::fs::write(
-        out.join(rig_faces::PLUGIN).join("faces.json"),
-        rig_faces::manifest(),
+        out.join(rig_faces::PLUGIN).join("pictured.json"),
+        serde_json::to_string(&pictured).expect("json"),
     )
-    .expect("write faces.json");
+    .expect("write pictured.json");
     faces.iter().filter(|f| chosen(f.file)).count()
 }

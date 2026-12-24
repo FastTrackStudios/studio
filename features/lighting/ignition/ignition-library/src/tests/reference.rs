@@ -5,7 +5,12 @@
 //! stale, or when the library changed and `library.json`'s version didn't;
 //! `UPDATE_REFERENCE=1` rewrites both (after the version is bumped).
 
-#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing, reason = "integration test — see docs/ops/clippy.md")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration test — see docs/ops/clippy.md"
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -54,8 +59,18 @@ fn the_library_holds_together() {
     let tags = tags_in_use(&effects);
     let names: BTreeSet<&str> = effects.iter().map(|e| e.name.as_str()).collect();
     let profile: serde_json::Value = serde_json::from_str(lighting_data::IGNITION_PROFILE).unwrap();
-    let colours: BTreeSet<&str> = profile["colors"].as_array().unwrap().iter().filter_map(|c| c["name"].as_str()).collect();
-    let profile_roles: BTreeSet<&str> = profile["roles"].as_array().unwrap().iter().filter_map(|r| r["name"].as_str()).collect();
+    let colours: BTreeSet<&str> = profile["colors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    let profile_roles: BTreeSet<&str> = profile["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["name"].as_str())
+        .collect();
     let roles: BTreeSet<&str> = library.roles.iter().map(|r| r.id.as_str()).collect();
     let mut bad: Vec<String> = Vec::new();
     let mut need = |ok: bool, what: String| {
@@ -65,15 +80,24 @@ fn the_library_holds_together() {
     };
     for role in &library.roles {
         if let Some(p) = &role.profile_role {
-            need(profile_roles.contains(p.as_str()), format!("role {}: profile role {p:?} isn't in the profile", role.id));
+            need(
+                profile_roles.contains(p.as_str()),
+                format!("role {}: profile role {p:?} isn't in the profile", role.id),
+            );
         }
         for f in &role.fallback {
             need(roles.contains(f.as_str()), format!("role {}: fallback {f:?} isn't a role", role.id));
         }
     }
     for (id, look) in &library.looks {
-        need(["look", "hold", "overlay"].contains(&look.kind.as_str()), format!("look {id}: kind {:?}", look.kind));
-        need(look.level.is_some() == (look.kind == "overlay") && look.level.is_none_or(|l| (0.0..=1.0).contains(&l)), format!("look {id}: an overlay, and only an overlay, has a level, 0 to 1"));
+        need(
+            ["look", "hold", "overlay"].contains(&look.kind.as_str()),
+            format!("look {id}: kind {:?}", look.kind),
+        );
+        need(
+            look.level.is_some() == (look.kind == "overlay") && look.level.is_none_or(|l| (0.0..=1.0).contains(&l)),
+            format!("look {id}: an overlay, and only an overlay, has a level, 0 to 1"),
+        );
         for role in look.roles.keys().chain(look.colour_slots.keys()) {
             need(roles.contains(role.as_str()), format!("look {id}: {role:?} isn't a role"));
         }
@@ -82,19 +106,35 @@ fn the_library_holds_together() {
         }
         let mut at = -1.0;
         for step in &look.steps {
-            need(step.at > at && (0.0..=1.0).contains(&step.at), format!("look {id}: step {} out of order", step.name));
+            need(
+                step.at > at && (0.0..=1.0).contains(&step.at),
+                format!("look {id}: step {} out of order", step.name),
+            );
             at = step.at;
             for role in step.levels.keys() {
-                need(roles.contains(role.as_str()), format!("look {id}, step {}: {role:?} isn't a role", step.name));
+                need(
+                    roles.contains(role.as_str()),
+                    format!("look {id}, step {}: {role:?} isn't a role", step.name),
+                );
             }
         }
-        need(library.presets.contains_key(&look.default_preset), format!("look {id}: no preset {:?}", look.default_preset));
+        need(
+            library.presets.contains_key(&look.default_preset),
+            format!("look {id}: no preset {:?}", look.default_preset),
+        );
         for (key, value) in &look.focus {
-            let ok = if key == "default" { FOCUSES.contains(&value.as_str()) } else { FOCUSES.contains(&key.as_str()) };
+            let ok = if key == "default" {
+                FOCUSES.contains(&value.as_str())
+            } else {
+                FOCUSES.contains(&key.as_str())
+            };
             need(ok, format!("look {id}: focus {key:?}: {value:?}"));
         }
         for c in &look.continuous {
-            need(look.steps.iter().any(|s| s.name == c.from), format!("look {id}: continuous from {:?}", c.from));
+            need(
+                look.steps.iter().any(|s| s.name == c.from),
+                format!("look {id}: continuous from {:?}", c.from),
+            );
             for t in &c.tags {
                 need(tags.contains(t), format!("look {id}: continuous tag {t:?} is on no effect"));
             }
@@ -102,8 +142,14 @@ fn the_library_holds_together() {
         for (action, bands) in &look.palettes {
             need(ACTIONS.contains(&action.as_str()), format!("look {id}: action {action:?}"));
             for band in bands {
-                need(WEIGHTS.contains(&band.weight.as_str()), format!("look {id}: weight {:?}", band.weight));
-                need(!matches(band, &effects).is_empty(), format!("look {id}: {action} {:?} {:?} picks no effect", band.weight, band.any));
+                need(
+                    WEIGHTS.contains(&band.weight.as_str()),
+                    format!("look {id}: weight {:?}", band.weight),
+                );
+                need(
+                    !matches(band, &effects).is_empty(),
+                    format!("look {id}: {action} {:?} {:?} picks no effect", band.weight, band.any),
+                );
             }
         }
         for t in look.include.iter().chain(&look.exclude) {
@@ -113,9 +159,16 @@ fn the_library_holds_together() {
     for (id, preset) in &library.presets {
         let slots: Vec<&str> = preset.slots.keys().map(String::as_str).collect();
         need(slots == ["accent", "back", "front", "hit"], format!("preset {id}: slots {slots:?}"));
-        let all = preset.slots.values().chain(&preset.extra).chain(preset.variants.values().flat_map(BTreeMap::values));
+        let all = preset
+            .slots
+            .values()
+            .chain(&preset.extra)
+            .chain(preset.variants.values().flat_map(BTreeMap::values));
         for colour in all {
-            need(colours.contains(colour.as_str()), format!("preset {id}: colour {colour:?} isn't in the profile"));
+            need(
+                colours.contains(colour.as_str()),
+                format!("preset {id}: colour {colour:?} isn't in the profile"),
+            );
         }
     }
     for (id, venue) in &library.venues {
@@ -140,7 +193,10 @@ fn the_library_holds_together() {
                 need(FOCUSES.contains(&f.as_str()), format!("plan {id}: focus {f:?}"));
             }
             for t in &s.timed {
-                need(t.target.as_ref().is_none_or(target_ok), format!("plan {id}: a target names no role"));
+                need(
+                    t.target.as_ref().is_none_or(target_ok),
+                    format!("plan {id}: a target names no role"),
+                );
                 for tag in t.fx.iter().flat_map(|f| &f.tags) {
                     need(tags.contains(tag), format!("plan {id}: tag {tag:?} is on no effect"));
                 }
@@ -149,7 +205,10 @@ fn the_library_holds_together() {
     }
     for (id, cues) in &library.cues {
         for cue in &cues.cues {
-            need(cue.target.as_ref().is_none_or(target_ok), format!("cues {id}/{}: a target names no role", cue.id));
+            need(
+                cue.target.as_ref().is_none_or(target_ok),
+                format!("cues {id}/{}: a target names no role", cue.id),
+            );
             for tag in cue.fx.iter().flat_map(|f| &f.tags) {
                 need(tags.contains(tag), format!("cues {id}/{}: tag {tag:?} is on no effect", cue.id));
             }
@@ -166,7 +225,10 @@ fn the_library_holds_together() {
             need(WEIGHTS.contains(&b.weight.as_str()), format!("action {id}: weight {:?}", b.weight));
         }
         for name in a.effects.iter().flat_map(|b| &b.names).chain(&a.crash) {
-            need(names.contains(name.as_str()), format!("action {id}: effect {name:?} isn't in the library"));
+            need(
+                names.contains(name.as_str()),
+                format!("action {id}: effect {name:?} isn't in the library"),
+            );
         }
     }
     for (path, text) in crate::FILES {
@@ -214,14 +276,27 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
          today), **data** (stored and checked, documented, not yet read by the engine).\n"
     );
 
-    let _ = writeln!(o, "## Roles\n\n| Role | Profile role | What it is | Why it matters | Falls back to |\n|---|---|---|---|---|");
+    let _ = writeln!(
+        o,
+        "## Roles\n\n| Role | Profile role | What it is | Why it matters | Falls back to |\n|---|---|---|---|---|"
+    );
     for r in &library.roles {
-        let profile = r.profile_role.as_deref().map_or_else(|| "*(proposed)*".to_owned(), |p| format!("`{p}`"));
-        let fb = if r.fallback.is_empty() { "— (a finding)".to_owned() } else { r.fallback.join(" → ") };
+        let profile = r
+            .profile_role
+            .as_deref()
+            .map_or_else(|| "*(proposed)*".to_owned(), |p| format!("`{p}`"));
+        let fb = if r.fallback.is_empty() {
+            "— (a finding)".to_owned()
+        } else {
+            r.fallback.join(" → ")
+        };
         let _ = writeln!(o, "| **{}** | {profile} | {} | {} | {fb} |", r.id, esc(&r.about), esc(&r.intent));
     }
 
-    let _ = writeln!(o, "\n## Looks (data)\n\n| Look | Kind | Energy steps | Opens at focus | Default preset | Used by |\n|---|---|---|---|---|---|");
+    let _ = writeln!(
+        o,
+        "\n## Looks (data)\n\n| Look | Kind | Energy steps | Opens at focus | Default preset | Used by |\n|---|---|---|---|---|---|"
+    );
     for (id, l) in &library.looks {
         let steps: Vec<&str> = l.steps.iter().map(|s| s.name.as_str()).collect();
         let _ = writeln!(
@@ -240,29 +315,50 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
         let _ = writeln!(o, "\n### {} <a id=\"{id}\"></a>\n\n`looks/{id}.json` · {}\n", l.name, l.kind);
         let _ = writeln!(o, "**Intent.** {}\n\n**When.** {}\n\n**Avoid.** {}\n", l.intent, l.when, l.avoid);
         if let Some(level) = l.level {
-            let _ = writeln!(o, "**Level.** {level}, over whatever plays, whatever the Energy fader and the focus.\n");
+            let _ = writeln!(
+                o,
+                "**Level.** {level}, over whatever plays, whatever the Energy fader and the focus.\n"
+            );
         }
         let heads: Vec<String> = l.steps.iter().map(|s| format!("{} ({})", s.name, s.at)).collect();
         let _ = writeln!(o, "| Role | Does | Slot | {} |", heads.join(" | "));
         let _ = writeln!(o, "|---|---|---|{}", "---|".repeat(heads.len()));
         for role in &roles {
             let Some(does) = l.roles.get(*role) else { continue };
-            let levels: Vec<String> =
-                l.steps.iter().map(|s| s.levels.get(*role).map_or_else(|| "·".to_owned(), |v| format!("{v}"))).collect();
+            let levels: Vec<String> = l
+                .steps
+                .iter()
+                .map(|s| s.levels.get(*role).map_or_else(|| "·".to_owned(), |v| format!("{v}")))
+                .collect();
             let slot = l.colour_slots.get(*role).map_or("", String::as_str);
             let _ = writeln!(o, "| {role} | {} | {slot} | {} |", esc(does), levels.join(" | "));
         }
-        let _ = writeln!(o, "\nSteps: {}\n", l.steps.iter().map(|s| format!("**{}**: {}", s.name, s.picture)).collect::<Vec<_>>().join("; "));
+        let _ = writeln!(
+            o,
+            "\nSteps: {}\n",
+            l.steps
+                .iter()
+                .map(|s| format!("**{}**: {}", s.name, s.picture))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
         let _ = writeln!(o, "| Focus | Does |\n|---|---|");
         for f in FOCUSES {
             if let Some(does) = l.focus.get(f) {
-                let mark = if l.focus.get("default").is_some_and(|d| d == f) { " (opens here)" } else { "" };
+                let mark = if l.focus.get("default").is_some_and(|d| d == f) {
+                    " (opens here)"
+                } else {
+                    ""
+                };
                 let _ = writeln!(o, "| {f}{mark} | {} |", esc(does));
             }
         }
         if !l.continuous.is_empty() {
-            let runs: Vec<String> =
-                l.continuous.iter().map(|c| format!("`{}` on {} from {}", c.tags.join("`/`"), c.roles.join(", "), c.from)).collect();
+            let runs: Vec<String> = l
+                .continuous
+                .iter()
+                .map(|c| format!("`{}` on {} from {}", c.tags.join("`/`"), c.roles.join(", "), c.from))
+                .collect();
             let _ = writeln!(o, "\nUnder it: {}.", runs.join("; "));
         }
         let bands: Vec<(&String, &Band)> = ACTIONS
@@ -275,7 +371,11 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
             for (action, b) in bands {
                 let picks = matches(b, effects);
                 let shown: Vec<&str> = picks.iter().take(6).copied().collect();
-                let more = if picks.len() > 6 { format!(" … ({} in all)", picks.len()) } else { String::new() };
+                let more = if picks.len() > 6 {
+                    format!(" … ({} in all)", picks.len())
+                } else {
+                    String::new()
+                };
                 let _ = writeln!(
                     o,
                     "| {action} | {}–{} | {} | {} | {}{more} |",
@@ -312,19 +412,50 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
         .into_iter()
         .flatten()
         .collect();
-        let crash = if a.crash.is_empty() { String::new() } else { format!(" Crash: {}.", a.crash.join(", ")) };
+        let crash = if a.crash.is_empty() {
+            String::new()
+        } else {
+            format!(" Crash: {}.", a.crash.join(", "))
+        };
         if a.effects.is_empty() {
-            let _ = writeln!(o, "| {id} | **{}** | all | — | — | (freezes the look) | {} | {}{crash} |", a.name, timing.join(", "), esc(&a.about));
+            let _ = writeln!(
+                o,
+                "| {id} | **{}** | all | — | — | (freezes the look) | {} | {}{crash} |",
+                a.name,
+                timing.join(", "),
+                esc(&a.about)
+            );
         }
         for (n, b) in a.effects.iter().enumerate() {
-            let tags = a.palettes.iter().find(|p| p.energy == b.energy).map_or_else(String::new, |p| p.any.join(", "));
-            let (head, rest) = if n == 0 { (format!("| {id} | **{}** ", a.name), format!("{} | {}{crash} |", timing.join(", "), esc(&a.about))) } else { ("| | ".to_owned(), "| |".to_owned()) };
-            let _ = writeln!(o, "{head}| {}–{} | {} | {tags} | {} | {rest}", b.energy[0], b.energy[1], b.weight, b.names.join(", "));
+            let tags = a
+                .palettes
+                .iter()
+                .find(|p| p.energy == b.energy)
+                .map_or_else(String::new, |p| p.any.join(", "));
+            let (head, rest) = if n == 0 {
+                (
+                    format!("| {id} | **{}** ", a.name),
+                    format!("{} | {}{crash} |", timing.join(", "), esc(&a.about)),
+                )
+            } else {
+                ("| | ".to_owned(), "| |".to_owned())
+            };
+            let _ = writeln!(
+                o,
+                "{head}| {}–{} | {} | {tags} | {} | {rest}",
+                b.energy[0],
+                b.energy[1],
+                b.weight,
+                b.names.join(", ")
+            );
         }
     }
 
     for (kind, title) in [("generic", "Colour presets (data)"), ("song", "Song colour presets (data)")] {
-        let _ = writeln!(o, "\n## {title}\n\n| Preset | Back | Accent | Front | Hit | More | Variants | About |\n|---|---|---|---|---|---|---|---|");
+        let _ = writeln!(
+            o,
+            "\n## {title}\n\n| Preset | Back | Accent | Front | Hit | More | Variants | About |\n|---|---|---|---|---|---|---|---|"
+        );
         for (id, p) in library.presets.iter().filter(|(_, p)| p.kind == kind) {
             let variants: Vec<String> = p
                 .variants
@@ -349,14 +480,24 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
     let _ = writeln!(o, "\n## Effects (wired: kind, weight and tags select the busk's live FX)\n");
     let _ = writeln!(o, "The hit ladder, light to heavy (the names a look's hit bands pick from):\n");
     for w in WEIGHTS {
-        let hits: Vec<&str> = effects.iter().filter(|e| e.kind == "hit" && e.weight == w).map(|e| e.name.as_str()).collect();
+        let hits: Vec<&str> = effects
+            .iter()
+            .filter(|e| e.kind == "hit" && e.weight == w)
+            .map(|e| e.name.as_str())
+            .collect();
         let _ = writeln!(o, "- **{w}**: {}", hits.join(", "));
     }
     for kind in KINDS {
-        let _ = writeln!(o, "\n### {kind}\n\n| Effect | Weight | Tags | Family | Plays as | Song | Portable | About |\n|---|---|---|---|---|---|---|---|");
+        let _ = writeln!(
+            o,
+            "\n### {kind}\n\n| Effect | Weight | Tags | Family | Plays as | Song | Portable | About |\n|---|---|---|---|---|---|---|---|"
+        );
         for e in effects.iter().filter(|e| e.kind == kind && e.alias.is_none()) {
             let plays = if e.recipe.is_some() { "recipe" } else { "per frame" };
-            let portable = e.not_portable.as_ref().map_or_else(|| "yes".to_owned(), |why| format!("**not yet**: {}", esc(why)));
+            let portable = e
+                .not_portable
+                .as_ref()
+                .map_or_else(|| "yes".to_owned(), |why| format!("**not yet**: {}", esc(why)));
             let _ = writeln!(
                 o,
                 "| {} | {} | {} | {} | {plays} | {} | {portable} | {} |",
@@ -377,23 +518,54 @@ fn reference(library: &Library, effects: &[Effect]) -> String {
          | Alias | Is | Song |\n|---|---|---|"
     );
     for e in effects.iter().filter(|e| e.alias.is_some()) {
-        let _ = writeln!(o, "| {} | {} | {} |", e.name, e.alias.as_deref().unwrap_or_default(), e.song.as_deref().unwrap_or_default());
+        let _ = writeln!(
+            o,
+            "| {} | {} | {} |",
+            e.name,
+            e.alias.as_deref().unwrap_or_default(),
+            e.song.as_deref().unwrap_or_default()
+        );
     }
 
-    let _ = writeln!(o, "\n## Example venues (data)\n\n| Venue | Has | Lacks | Strobe ceiling | About |\n|---|---|---|---|---|");
+    let _ = writeln!(
+        o,
+        "\n## Example venues (data)\n\n| Venue | Has | Lacks | Strobe ceiling | About |\n|---|---|---|---|---|"
+    );
     for (id, v) in &library.venues {
         let has: Vec<String> = v.roles.iter().map(|(r, g)| format!("{r}: {}", g.join(", "))).collect();
-        let _ = writeln!(o, "| **{}** `{id}` | {} | {} | {} Hz | {} |", v.name, esc(&has.join("; ")), v.missing.join(", "), v.strobe_ceiling_hz, esc(&v.about));
+        let _ = writeln!(
+            o,
+            "| **{}** `{id}` | {} | {} | {} Hz | {} |",
+            v.name,
+            esc(&has.join("; ")),
+            v.missing.join(", "),
+            v.strobe_ceiling_hz,
+            esc(&v.about)
+        );
     }
     let _ = writeln!(o, "\n## Plans (data, not yet wired)\n");
     for (id, p) in &library.plans {
         let sections: Vec<String> = p.sections.iter().map(|s| format!("{} → {}", section_name(s), s.look)).collect();
-        let _ = writeln!(o, "- **{}** `plans/{id}.json` (preset {}): {} — {}", p.song, p.preset, esc(&p.about), sections.join(", "));
+        let _ = writeln!(
+            o,
+            "- **{}** `plans/{id}.json` (preset {}): {} — {}",
+            p.song,
+            p.preset,
+            esc(&p.about),
+            sections.join(", ")
+        );
     }
     let _ = writeln!(o, "\n## Intent cues (data, not yet wired)\n");
     for (id, c) in &library.cues {
         let ids: Vec<&str> = c.cues.iter().map(|q| q.id.as_str()).collect();
-        let _ = writeln!(o, "- **{}** `cues/{id}.json`: {} — {} cues: {}", c.song, esc(&c.about), ids.len(), ids.join(", "));
+        let _ = writeln!(
+            o,
+            "- **{}** `cues/{id}.json`: {} — {} cues: {}",
+            c.song,
+            esc(&c.about),
+            ids.len(),
+            ids.join(", ")
+        );
     }
     o
 }
@@ -404,7 +576,11 @@ fn or_none(list: &[String]) -> String {
 
 /// The factory inventory: every library file and every effect file.
 fn inventory(library: &Library) -> Inventory {
-    let files = crate::FILES.iter().copied().filter(|(p, _)| *p != "library.json").chain(light_effect_library::shipped::FILES.iter().copied());
+    let files = crate::FILES
+        .iter()
+        .copied()
+        .filter(|(p, _)| *p != "library.json")
+        .chain(light_effect_library::shipped::FILES.iter().copied());
     Inventory::of(library.version(), files)
 }
 
@@ -417,7 +593,9 @@ fn the_reference_and_the_inventory_are_current() {
 
     let inventory_path = crate_dir().join("library/factory-inventory.json");
     let now = inventory(&library);
-    let was: Option<Inventory> = std::fs::read_to_string(&inventory_path).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let was: Option<Inventory> = std::fs::read_to_string(&inventory_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
     if let Some(was) = &was {
         let changes = crate::layers::update(was, &now);
         assert!(
@@ -435,7 +613,13 @@ fn the_reference_and_the_inventory_are_current() {
         std::fs::write(&inventory_path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();
         return;
     }
-    assert!(was.as_ref() == Some(&now), "library/factory-inventory.json is stale: UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference");
+    assert!(
+        was.as_ref() == Some(&now),
+        "library/factory-inventory.json is stale: UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference"
+    );
     let on_disk = std::fs::read_to_string(&doc).unwrap_or_default();
-    assert!(on_disk == made, "docs/ignition/REFERENCE.md is stale: UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference");
+    assert!(
+        on_disk == made,
+        "docs/ignition/REFERENCE.md is stale: UPDATE_REFERENCE=1 cargo test -p ignition-library tests::reference"
+    );
 }

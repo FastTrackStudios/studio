@@ -53,10 +53,21 @@ pub fn signal_track() -> Vec<project::ProjectAction> {
     use track::{Track, TrackAction, TrackId};
     let id = TrackId(SIGNAL_TRACK);
     vec![
-        TrackAction::AddTrack { track: Track::new(id, "Signal") }.into(),
-        MixerAction::SetInput { id, input: Some(Input::Audio { channel: SIGNAL_INPUT }) }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(id, "Signal"),
+        }
+        .into(),
+        MixerAction::SetInput {
+            id,
+            input: Some(Input::Audio { channel: SIGNAL_INPUT }),
+        }
+        .into(),
         MixerAction::SetRecordArm { id, armed: true }.into(),
-        MixerAction::SetMonitoring { id, monitoring: Monitoring::On }.into(),
+        MixerAction::SetMonitoring {
+            id,
+            monitoring: Monitoring::On,
+        }
+        .into(),
     ]
 }
 
@@ -90,7 +101,11 @@ pub enum Source {
 /// Where `path` (as a profile names it) is read from.
 pub fn source_of(path: &str) -> Source {
     let path = path.trim_start_matches('/');
-    if path.starts_with("factory/") { Source::Site(path.to_owned()) } else { Source::Drive(format!("{SIGNAL_FILES}/{path}")) }
+    if path.starts_with("factory/") {
+        Source::Site(path.to_owned())
+    } else {
+        Source::Drive(format!("{SIGNAL_FILES}/{path}"))
+    }
 }
 
 /// What this browser (its user agent) is known to add, when it's much:
@@ -145,9 +160,19 @@ struct Remote {
 
 /// A machine's name from its gateway's address: `wss://studio.example.ts.net:47713` → `studio`.
 pub fn machine_of(address: &str) -> String {
-    let host = address.split("://").last().unwrap_or(address).split(['/', ':']).next().unwrap_or(address);
+    let host = address
+        .split("://")
+        .last()
+        .unwrap_or(address)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or(address);
     let first = host.split('.').next().unwrap_or(host);
-    if first.is_empty() || first.parse::<u8>().is_ok() { host.to_owned() } else { first.to_owned() }
+    if first.is_empty() || first.parse::<u8>().is_ok() {
+        host.to_owned()
+    } else {
+        first.to_owned()
+    }
 }
 
 /// Studio's Signal tab, over the set's library (its Drive) and the engine's door.
@@ -172,7 +197,8 @@ pub fn RigFirst() -> Element {
 /// The factory profile, from beside the rig; the starter when it isn't served.
 async fn load_factory_profile() -> Profile {
     let text = crate::browser::get_text(&format!("{}{FACTORY_PROFILE}", signal_base())).await;
-    text.and_then(|text| factory_profile(&text).ok()).unwrap_or_else(|| signal_performance::worship_guitar(FACTORY_CAPTURES))
+    text.and_then(|text| factory_profile(&text).ok())
+        .unwrap_or_else(|| signal_performance::worship_guitar(FACTORY_CAPTURES))
 }
 
 #[component]
@@ -181,8 +207,15 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let mut failed = use_signal(|| None::<String>);
     let mut loading = use_signal(|| false);
     let mut mode = use_signal(|| stored::mode());
-    let mut practice = use_signal(|| Practice { browser: stored::agent().as_deref().and_then(browser_word).map(str::to_owned), ..Practice::default() });
-    let mut live = use_signal(|| LiveLink { address: stored::address(), has_pass: !stored::pass().is_empty(), state: LinkState::Off });
+    let mut practice = use_signal(|| Practice {
+        browser: stored::agent().as_deref().and_then(browser_word).map(str::to_owned),
+        ..Practice::default()
+    });
+    let mut live = use_signal(|| LiveLink {
+        address: stored::address(),
+        has_pass: !stored::pass().is_empty(),
+        state: LinkState::Off,
+    });
     let mut remote = use_signal(|| None::<Rc<Remote>>);
     let state = match (&*started.read(), loading()) {
         (Some(_), _) => RigState::Loaded,
@@ -268,13 +301,22 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
             shown.measuring = false;
             match heard {
                 Ok(true) => {}
-                Ok(false) => shown.note = Some("No click heard: patch an output back to this input (a cable, or the interface's loopback), then Measure.".to_owned()),
+                Ok(false) => {
+                    shown.note = Some(
+                        "No click heard: patch an output back to this input (a cable, or the interface's loopback), then Measure."
+                            .to_owned(),
+                    )
+                }
                 Err(why) => shown.note = Some(why),
             }
         });
     });
     let on_connect = EventHandler::new(move |(address, typed): (String, String)| {
-        let pass = if typed.trim().is_empty() { stored::pass() } else { typed.trim().to_owned() };
+        let pass = if typed.trim().is_empty() {
+            stored::pass()
+        } else {
+            typed.trim().to_owned()
+        };
         let address = address.trim().to_owned();
         if address.is_empty() || pass.is_empty() {
             live.write().state = LinkState::Failed("its address and its pass, both".to_owned());
@@ -321,25 +363,65 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     // Made again as the rig's state changes (the sidebar reads it once, the
     // page holds its `Live`): a one-item list keyed by the state, the way
     // Dioxus remounts for certain.
-    let key = format!("{state:?}{}{:?}", loading(), started.read().as_ref().map(|now| Arc::as_ptr(&now.linked)));
+    let key = format!(
+        "{state:?}{}{:?}",
+        loading(),
+        started.read().as_ref().map(|now| Arc::as_ptr(&now.linked))
+    );
     let here = RigHere { state, on_load };
     let now = started();
+    // A phone's width: the rig's pages, one at a time, the tabs at the foot.
+    let width = crate::browser::use_width();
+    let phone = whole && width() <= launcher_view::PHONE_WIDTH;
+    let mut page = use_signal(|| tab);
     rsx! {
         for key in [key] {
-            SignalPage { key: "{key}", tab, profile: profile.clone(), started: now.clone(), here: here.clone(), whole }
+            SignalPage { key: "{key}", tab: if phone { page() } else { tab }, profile: profile.clone(), started: now.clone(), here: here.clone(), whole: whole && !phone }
+        }
+        if phone {
+            PhoneTabs { on: page(), onpick: move |to| page.set(to) }
+        }
+    }
+}
+
+/// The rig's pages on a phone, at its foot under a thumb.
+#[component]
+fn PhoneTabs(on: Tab, onpick: EventHandler<Tab>) -> Element {
+    rsx! {
+        nav { "data-signal-tabs": "",
+            style: "position:absolute; left:12px; right:12px; bottom:calc(14px + env(safe-area-inset-bottom, 0px)); height:54px; display:flex; padding:4px; box-sizing:border-box; border:1px solid #2c2c31; border-radius:27px; background:#1c1c1f;",
+            for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser] {
+                button {
+                    key: "{tab.name()}",
+                    "data-signal-to": "{tab.name()}",
+                    "aria-current": if tab == on { "page" } else { "false" },
+                    style: format!(
+                        "flex:1; min-width:0; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border:none; border-radius:23px; background:{}; color:{}; font:600 11px system-ui, sans-serif; cursor:pointer;",
+                        if tab == on { "#17351f" } else { "transparent" },
+                        if tab == on { "#4ade80" } else { "#9aa0aa" },
+                    ),
+                    onclick: move |_| onpick.call(tab),
+                    launcher_view::Icon { name: launcher_view::tab_icon(tab), size: 20 }
+                    span { "{tab.name()}" }
+                }
+            }
         }
     }
 }
 
 /// One of Signal's pages over `profile`, played by the rig `started` here
 /// (none: unplugged); `here` its sidebar's Load. `whole`: the rig's whole
-/// screen (Signal's site), else the tab's page.
+/// screen (Signal's site, wider than a phone), else the tab's page.
 #[component]
 fn SignalPage(tab: Tab, profile: Profile, started: Option<Started>, here: RigHere, whole: bool) -> Element {
     use_context_provider(|| here.clone());
     let live = use_hook(|| {
         LiveRef(Rc::new(match &started {
-            Some(now) => Live::held(now.linked.clone(), now.place.clone(), now.profile.clone().unwrap_or_else(|| profile.clone())),
+            Some(now) => Live::held(
+                now.linked.clone(),
+                now.place.clone(),
+                now.profile.clone().unwrap_or_else(|| profile.clone()),
+            ),
             None => Live::unplugged(profile.clone()),
         }))
     });
@@ -367,7 +449,12 @@ fn unload(started: &Started) {
     started.stopped.set(true);
     if let Some(engine) = &started.engine {
         engine.keep_inputs(Vec::new());
-        (engine.forward())(&track::TrackAction::RemoveTrack { id: track::TrackId(SIGNAL_TRACK) }.into());
+        (engine.forward())(
+            &track::TrackAction::RemoveTrack {
+                id: track::TrackId(SIGNAL_TRACK),
+            }
+            .into(),
+        );
     }
     #[cfg(target_arch = "wasm32")]
     if let Some(rig) = &started.rig {
@@ -411,7 +498,11 @@ mod stored {
     fn set(_key: &str, _value: &str) {}
 
     pub fn mode() -> RigMode {
-        if get(MODE).as_deref() == Some("live") { RigMode::Live } else { RigMode::Practice }
+        if get(MODE).as_deref() == Some("live") {
+            RigMode::Live
+        } else {
+            RigMode::Practice
+        }
     }
 
     pub fn set_mode(mode: RigMode) {
@@ -462,8 +553,19 @@ async fn start(profile: &Profile, library: Option<&Library>, engine: Option<crat
     if let Some(engine) = &engine {
         engine.keep_inputs(signal_track());
     }
-    let linked = Arc::new(LinkedRig::new(&profile.rig_patches(), rate, Arc::new(studio_web_assembly::builtin_parameters)));
-    let started = Started { linked, place: "This browser".to_owned(), profile: None, rig: Some(rig), stopped: Rc::default(), engine };
+    let linked = Arc::new(LinkedRig::new(
+        &profile.rig_patches(),
+        rate,
+        Arc::new(studio_web_assembly::builtin_parameters),
+    ));
+    let started = Started {
+        linked,
+        place: "This browser".to_owned(),
+        profile: None,
+        rig: Some(rig),
+        stopped: Rc::default(),
+        engine,
+    };
     web::carry(started.clone());
     Ok(started)
 }
@@ -508,8 +610,22 @@ async fn refresh_practice(started: &Started, mut practice: Signal<Practice>) {
         let (devices, latency) = (web::devices().await, web::latency(rig));
         let mut shown = practice.write();
         if let Some(devices) = devices {
-            shown.inputs = devices.inputs.into_iter().map(|device| AudioDevice { label: device.shown(), id: device.device_id }).collect();
-            shown.outputs = devices.outputs.into_iter().map(|device| AudioDevice { label: device.shown(), id: device.device_id }).collect();
+            shown.inputs = devices
+                .inputs
+                .into_iter()
+                .map(|device| AudioDevice {
+                    label: device.shown(),
+                    id: device.device_id,
+                })
+                .collect();
+            shown.outputs = devices
+                .outputs
+                .into_iter()
+                .map(|device| AudioDevice {
+                    label: device.shown(),
+                    id: device.device_id,
+                })
+                .collect();
         }
         if let Some(latency) = latency {
             shown.input = latency.input.map(|input| input.device_id);
@@ -523,7 +639,14 @@ async fn refresh_practice(started: &Started, mut practice: Signal<Practice>) {
         }
         return;
     }
-    let _ = (started, &mut practice, AudioDevice { id: String::new(), label: String::new() });
+    let _ = (
+        started,
+        &mut practice,
+        AudioDevice {
+            id: String::new(),
+            label: String::new(),
+        },
+    );
 }
 
 /// Into the machine's rig at `address` with `pass`.
@@ -532,7 +655,11 @@ async fn connect(address: &str, pass: &str) -> Result<Rc<Remote>, String> {
     {
         let me = (js_sys::Math::random() * 9.0e15) as u64 + (1 << 32);
         let link = studio_web_assembly::RigLink::open(address, pass, me).await?;
-        Ok(Rc::new(Remote { link, place: machine_of(address), closed: Cell::new(false) }))
+        Ok(Rc::new(Remote {
+            link,
+            place: machine_of(address),
+            closed: Cell::new(false),
+        }))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -546,7 +673,11 @@ fn ask_remote(link: &Remote, load: bool) {
     #[cfg(target_arch = "wasm32")]
     {
         let dial = link.link.dial.borrow();
-        if load { dial.load(serde_json::Value::Null) } else { dial.unload() };
+        if load {
+            dial.load(serde_json::Value::Null)
+        } else {
+            dial.unload()
+        };
         drop(dial);
         link.link.flush();
     }
@@ -581,7 +712,9 @@ fn carry_remote(link: Rc<Remote>, mut started: Signal<Option<Started>>, mut live
                 (Some(why), _) => LinkState::Failed(why),
                 (None, Dialled::Waiting) => LinkState::Connecting,
                 (None, Dialled::NoRig { failed: Some(why) }) => LinkState::Failed(format!("the Signal computer couldn't load: {why}")),
-                (None, Dialled::NoRig { failed: None } | Dialled::Rig) => LinkState::Up { control_ms: link.link.round_trip_ms() },
+                (None, Dialled::NoRig { failed: None } | Dialled::Rig) => LinkState::Up {
+                    control_ms: link.link.round_trip_ms(),
+                },
             };
             if live.peek().state != state {
                 live.write().state = state.clone();
@@ -614,18 +747,25 @@ mod web {
     use crate::library::Library;
 
     fn said(why: JsValue) -> String {
-        why.as_string().or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message()))).unwrap_or_else(|| format!("{why:?}"))
+        why.as_string()
+            .or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message())))
+            .unwrap_or_else(|| format!("{why:?}"))
     }
 
     /// `object.name(args…)`.
     pub fn call(object: &JsValue, name: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let method: Function = Reflect::get(object, &name.into()).map_err(said)?.dyn_into().map_err(|_| format!("no {name}"))?;
+        let method: Function = Reflect::get(object, &name.into())
+            .map_err(said)?
+            .dyn_into()
+            .map_err(|_| format!("no {name}"))?;
         method.apply(object, &args.iter().collect::<Array>()).map_err(said)
     }
 
     /// `object.name(args…)`, awaited.
     async fn ask(object: &JsValue, name: &str, args: &[JsValue]) -> Result<JsValue, String> {
-        let promise: Promise = call(object, name, args)?.dyn_into().map_err(|_| format!("{name} gave no promise"))?;
+        let promise: Promise = call(object, name, args)?
+            .dyn_into()
+            .map_err(|_| format!("{name} gave no promise"))?;
         JsFuture::from(promise).await.map_err(said)
     }
 
@@ -640,12 +780,18 @@ mod web {
     /// The module at `url`, imported (the page's own `import()`).
     async fn import(url: &str) -> Result<JsValue, String> {
         let importer = Function::new_with_args("url", "return import(url)");
-        let promise: Promise = importer.call1(&JsValue::NULL, &url.into()).map_err(said)?.dyn_into().map_err(|_| "import gave no promise".to_owned())?;
+        let promise: Promise = importer
+            .call1(&JsValue::NULL, &url.into())
+            .map_err(said)?
+            .dyn_into()
+            .map_err(|_| "import gave no promise".to_owned())?;
         JsFuture::from(promise).await.map_err(said)
     }
 
     async fn rig_class() -> Result<JsValue, String> {
-        let module = import(&format!("{}signal_rig.js", signal_base())).await.map_err(|why| format!("Signal's rig isn't served here ({why})"))?;
+        let module = import(&format!("{}signal_rig.js", signal_base()))
+            .await
+            .map_err(|why| format!("Signal's rig isn't served here ({why})"))?;
         Reflect::get(&module, &"SignalRig".into()).map_err(said)
     }
 
@@ -661,7 +807,10 @@ mod web {
 
     /// A path as a URL's path: each segment encoded (the captures' names have spaces and `+`).
     fn url_path(path: &str) -> String {
-        path.split('/').map(|segment| String::from(js_sys::encode_uri_component(segment))).collect::<Vec<_>>().join("/")
+        path.split('/')
+            .map(|segment| String::from(js_sys::encode_uri_component(segment)))
+            .collect::<Vec<_>>()
+            .join("/")
     }
 
     /// The worklet's rig made, the instrument in, `profile` loaded with
@@ -675,10 +824,15 @@ mod web {
             Reflect::set(&options, &"context".into(), &Reflect::get(engine, &"context".into()).map_err(said)?).map_err(said)?;
             Reflect::set(&options, &"connect".into(), &false.into()).map_err(said)?;
         }
-        let rig = ask(&class, "create", &[options.into()]).await.map_err(|why| format!("No instrument: {why}"))?;
+        let rig = ask(&class, "create", &[options.into()])
+            .await
+            .map_err(|why| format!("No instrument: {why}"))?;
         if let Some(engine) = engine {
             call(engine, "mountSignal", &[rig.clone(), super::SIGNAL_INPUT.into()])?;
-            if let Some(root) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.document_element()) {
+            if let Some(root) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.document_element())
+            {
                 let _ = root.set_attribute("data-signal-mounted", &super::SIGNAL_INPUT.to_string());
             }
         }
@@ -691,7 +845,9 @@ mod web {
                 let path = path.as_string().unwrap_or_default();
                 // A file that isn't there: the block passes its sound through.
                 Ok(match source_of(&path) {
-                    Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path))).await.unwrap_or(JsValue::NULL),
+                    Source::Site(path) => site_bytes(&format!("{}{}", signal_base(), url_path(&path)))
+                        .await
+                        .unwrap_or(JsValue::NULL),
                     Source::Drive(path) => match (library, DocPath::new(&path)) {
                         (Some(library), Some(doc)) => match library.drive.read(&library.org, &doc).await {
                             Ok(bytes) => Uint8Array::from(bytes.as_slice()).buffer().into(),
@@ -707,7 +863,10 @@ mod web {
         fetch_bytes.forget();
         loaded.map_err(|why| format!("The rig refused the profile: {why}"))?;
         let context = Reflect::get(&rig, &"ctx".into()).map_err(said)?;
-        let rate = Reflect::get(&context, &"sampleRate".into()).map_err(said)?.as_f64().unwrap_or(48_000.0);
+        let rate = Reflect::get(&context, &"sampleRate".into())
+            .map_err(said)?
+            .as_f64()
+            .unwrap_or(48_000.0);
         Ok((rig, rate as u32))
     }
 
@@ -723,7 +882,11 @@ mod web {
     impl Device {
         /// Its label; a browser that hides it (no permission yet) gets its id's start.
         pub fn shown(&self) -> String {
-            if self.label.is_empty() { format!("Device {}", self.device_id.chars().take(6).collect::<String>()) } else { self.label.clone() }
+            if self.label.is_empty() {
+                format!("Device {}", self.device_id.chars().take(6).collect::<String>())
+            } else {
+                self.label.clone()
+            }
         }
     }
 
@@ -794,8 +957,12 @@ mod web {
                 }
                 for command in commands {
                     let Ok(message) = json(&command) else { continue };
-                    let Ok(answer) = ask(&rig, "command", &[message]).await else { continue };
-                    let Some(text) = js_sys::JSON::stringify(&answer).ok().and_then(|text| text.as_string()) else { continue };
+                    let Ok(answer) = ask(&rig, "command", &[message]).await else {
+                        continue;
+                    };
+                    let Some(text) = js_sys::JSON::stringify(&answer).ok().and_then(|text| text.as_string()) else {
+                        continue;
+                    };
                     match command {
                         RigCommand::State => {
                             if let Ok(state) = serde_json::from_str::<LinkedRigState>(&text) {
@@ -823,7 +990,8 @@ mod tests {
 
     #[test]
     fn the_factory_profile_names_its_captures_where_the_site_serves_them() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../signal/factory/profiles/Worship.json")).expect("the factory profile");
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../signal/factory/profiles/Worship.json"))
+            .expect("the factory profile");
         let profile = factory_profile(&text).expect("a profile");
         assert_eq!(profile.name, "Worship");
         let json = serde_json::to_string(&profile).expect("it writes");
@@ -833,8 +1001,14 @@ mod tests {
 
     #[test]
     fn a_factory_file_comes_from_the_site_and_any_other_from_drive() {
-        assert_eq!(source_of("factory/captures/Dumble ODS/Dumble ODS HiGain.nam"), Source::Site("factory/captures/Dumble ODS/Dumble ODS HiGain.nam".into()));
-        assert_eq!(source_of("/captures/Amp/x.nam"), Source::Drive("Studio/Signal/captures/Amp/x.nam".into()));
+        assert_eq!(
+            source_of("factory/captures/Dumble ODS/Dumble ODS HiGain.nam"),
+            Source::Site("factory/captures/Dumble ODS/Dumble ODS HiGain.nam".into())
+        );
+        assert_eq!(
+            source_of("/captures/Amp/x.nam"),
+            Source::Drive("Studio/Signal/captures/Amp/x.nam".into())
+        );
     }
 
     #[test]
@@ -846,8 +1020,10 @@ mod tests {
 
     #[test]
     fn safari_windows_and_chrome_on_linux_are_told_what_they_add() {
-        let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
-        let chrome_mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
+        let safari =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+        let chrome_mac =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
         let chrome_linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
         let firefox_linux = "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0";
         assert!(browser_word(safari).expect("Safari").contains("100 ms"));

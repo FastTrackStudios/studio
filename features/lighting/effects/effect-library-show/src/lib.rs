@@ -9,7 +9,7 @@
 //! library's frame budget; one that fails or runs over gives its last good
 //! frame, kept per effect across builds ([`LastGood`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use show_cook::per_frame::{MusicAt, PerFrameAt, PerFrameClip, PerFrameEffects, PerFramePlayer, PerFrameTricks, PerFrameValue};
@@ -116,13 +116,24 @@ impl PerFrameEffects for PerFrame {
         self.effects.contains_key(effect)
     }
 
-    fn player(&self) -> Box<dyn PerFramePlayer> {
+    fn player(&self, clips: &[Arc<PerFrameClip>]) -> Box<dyn PerFramePlayer> {
         let mut library = Library::new(self.limits);
         for (name, text) in &self.modules {
             library.set_module(name, text);
         }
-        for (name, text) in self.presets.iter().chain(&self.effects) {
+        let effects: BTreeSet<&str> = clips.iter().map(|clip| clip.effect.as_str()).collect();
+        let mut presets: BTreeSet<String> = clips.iter().filter_map(|clip| clip.matricks.clone()).collect();
+        for name in effects {
+            let Some(text) = self.effects.get(name) else { continue };
             library.load(name, text);
+            if let Some(MatricksRef::Named(preset)) = library.effect(name).and_then(|effect| effect.matricks.as_ref()) {
+                presets.insert(preset.clone());
+            }
+        }
+        for name in &presets {
+            if let Some(text) = self.presets.get(name) {
+                library.load(name, text);
+            }
         }
         for (name, frame) in self.last_good.0.lock().unwrap_or_else(PoisonError::into_inner).iter() {
             library.keep_last_frame(name, frame);
@@ -282,7 +293,14 @@ fn played_with(library: &Library, clip: &PerFrameClip) -> Option<Matricks> {
 
 /// The clip's `tricks` set over `matricks`.
 fn over(matricks: &mut Matricks, tricks: PerFrameTricks) {
-    let PerFrameTricks { block, group, wings, interleave, shuffle, phase } = tricks;
+    let PerFrameTricks {
+        block,
+        group,
+        wings,
+        interleave,
+        shuffle,
+        phase,
+    } = tricks;
     matricks.block = block.unwrap_or(matricks.block);
     matricks.group = group.unwrap_or(matricks.group);
     matricks.wings = wings.unwrap_or(matricks.wings);

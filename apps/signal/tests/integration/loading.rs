@@ -37,7 +37,9 @@ fn the_remembered_rig_loads_under_the_opening_screen() {
 
     run.step = "the rig in";
     drop(opener);
-    run.until("the loading screen gone", Duration::from_secs(20), |run| !run.has("[data-signal-loading]"));
+    run.until("the loading screen gone", Duration::from_secs(20), |run| {
+        !run.has("[data-signal-loading]")
+    });
     assert_eq!(playing(&host).as_deref(), Some("Worship Guitar"), "the remembered rig plays");
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "made once");
     assert!(run.has("[data-signal-page=signal]"), "straight into the rig");
@@ -55,7 +57,7 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
     run.step = "Home";
     run.opened();
     assert!(!run.has("[data-signal-loading]"), "nothing loads at a first start");
-    run.tap("[data-foot=way-out]");
+    run.tap("[data-tab=Home]");
     run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
 
     run.step = "the guitar chosen";
@@ -66,7 +68,9 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
 
     run.step = "the rig in";
     drop(opener);
-    run.until("the loading screen gone", Duration::from_secs(20), |run| !run.has("[data-signal-loading]"));
+    run.until("the loading screen gone", Duration::from_secs(20), |run| {
+        !run.has("[data-signal-loading]")
+    });
     assert_eq!(playing(&host).as_deref(), Some("Worship Guitar"), "the chosen rig plays");
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "made once");
 }

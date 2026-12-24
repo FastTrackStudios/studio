@@ -39,7 +39,10 @@ pub struct Now<'a> {
 
 /// One thing a command asks for, in order.
 #[derive(Debug, Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum Asked {
     /// Of the project, the timeline or the transport.
     Edit(Edit),
@@ -149,6 +152,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
         Command::FlattenComp => together(flatten_comps(now.project, &presence.tracks)),
+        Command::RateTake { stars } => together(rate_takes(now.project, now.timeline, stars)),
         Command::MuteSelectedItems => {
             let items: Vec<&item::Item> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).collect();
             let muted = !items.iter().all(|item| item.muted);
@@ -253,13 +257,21 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
         let owner = Owner::Track(*track);
         let comping = project.comping(owner);
         let Some(comp) = comping.active_comp() else { continue };
-        let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else { continue };
-        let action = CompingAction::SwapCompArea { comp: comp.id, index, back };
+        let Some(index) = comp.area_at(at).and_then(|index| u32::try_from(index).ok()) else {
+            continue;
+        };
+        let action = CompingAction::SwapCompArea {
+            comp: comp.id,
+            index,
+            back,
+        };
         if comping.apply(&action).is_err() {
             continue;
         }
         let follows = !group.is_some_and(|group| apart.contains(&group));
-        let spread = follows.then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok()).flatten();
+        let spread = follows
+            .then(|| project.comped_across_group(*track, core::slice::from_ref(&action)).ok())
+            .flatten();
         if let Some(spread) = spread {
             together.extend(group);
             out.extend(spread.into_iter().map(ProjectAction::from));
@@ -283,6 +295,43 @@ fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
     }
 }
 
+/// The takes rated `stars` (0: no rating): the selected items that are on
+/// a take lane, or with none selected the take that plays under the edit
+/// cursor on each selected track.
+fn rate_takes(project: &ProjectState, timeline: &timeline::Timeline, stars: u8) -> Vec<ProjectAction> {
+    let (picked, cursor) = (&timeline.presence.items, timeline.presence.edit_cursor);
+    let rating = (stars > 0).then(|| item::Rating::Up(stars.min(5)));
+    let rate = |item: &item::Item| {
+        Some(
+            ItemAction::RateTake {
+                id: item.id,
+                lane: item.lane?,
+                rating,
+            }
+            .into(),
+        )
+    };
+    if !picked.is_empty() {
+        return picked.iter().filter_map(|id| project.items.get(*id)).filter_map(rate).collect();
+    }
+    let playing = |track: &TrackId| {
+        let comping = project.comping(Owner::Track(*track));
+        let lane = match comping.active()? {
+            comping::Choice::Lane(lane) => lane,
+            comping::Choice::Comp(comp) => {
+                let comp = comping.comp(comp)?;
+                comp.areas.get(comp.area_at(cursor)?)?.lane
+            }
+        };
+        project
+            .items
+            .on(*track)
+            .find(|item| item.lane == Some(lane) && (item.position..item.end()).contains(&cursor))
+            .and_then(rate)
+    };
+    timeline.presence.tracks.iter().filter_map(playing).collect()
+}
+
 /// The comp playing on each of `tracks` made into plain items on a lane of
 /// its own, that lane chosen: what's heard doesn't change
 /// ([`audio_item::comp::flatten`], the rule the comp plays by), and it is
@@ -303,22 +352,46 @@ fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectActio
         }
         let lane = comping::LaneId(fresh_ids(comping.lanes().iter().map(|lane| lane.id.0))());
         let audio = project.items.on(*track).filter(|item| item.kind == audio_item::KIND);
-        let items = audio_item::comp::flatten(audio, &comping, |item| project.compings.get(Owner::Item(item)), lane, || item::ItemId(item_id()));
+        let items = audio_item::comp::flatten(
+            audio,
+            &comping,
+            |item| project.compings.get(Owner::Item(item)),
+            lane,
+            || item::ItemId(item_id()),
+        );
         if items.is_empty() {
             continue;
         }
         let named = |name: &String| comping.lanes().iter().any(|lane| lane.name.trim().eq_ignore_ascii_case(name));
         let name = (1u32..).map(|n| format!("C{n}")).find(|name| !named(name)).unwrap_or_default();
-        out.push(LaneAction { owner, action: CompingAction::AddLane { lane: comping::Lane::new(lane, name), at: None } }.into());
+        out.push(
+            LaneAction {
+                owner,
+                action: CompingAction::AddLane {
+                    lane: comping::Lane::new(lane, name),
+                    at: None,
+                },
+            }
+            .into(),
+        );
         out.extend(items.into_iter().map(|item| ItemAction::AddItem { item }.into()));
-        out.push(LaneAction { owner, action: CompingAction::PlayLane { lane } }.into());
+        out.push(
+            LaneAction {
+                owner,
+                action: CompingAction::PlayLane { lane },
+            }
+            .into(),
+        );
     }
     out
 }
 
 /// The tracks drawn `factor` times as tall, kept inside the contract's range.
 fn rows_by(view: &timeline::View, factor: f64) -> Edit {
-    TimelineAction::SetRows { rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS) }.into()
+    TimelineAction::SetRows {
+        rows: (view.rows * factor).clamp(timeline::MIN_ROWS, timeline::MAX_ROWS),
+    }
+    .into()
 }
 
 /// The edit cursor to `at`, never before the start.
@@ -357,7 +430,12 @@ fn marker_numbered(project: &ProjectState, number: u32) -> Option<f64> {
 pub(crate) fn shown_tracks(project: &ProjectState, timeline: &Timeline) -> Vec<TrackId> {
     let tracks = &project.tracks;
     let folded = &timeline.view.folded;
-    tracks.all().iter().map(|track| track.id).filter(|id| !folded.iter().any(|folder| folder != id && tracks.is_within(*id, *folder))).collect()
+    tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| !folded.iter().any(|folder| folder != id && tracks.is_within(*id, *folder)))
+        .collect()
 }
 
 /// The next (`by` 1) or previous (−1) track selected (old 40285/40286, j
@@ -372,7 +450,13 @@ fn step_track(project: &ProjectState, timeline: &Timeline, by: i32, extend: bool
     let from = selected.last().and_then(|last| tracks.iter().position(|track| track == last))?;
     let to = i64::try_from(from).ok()? + i64::from(by);
     let next = *tracks.get(usize::try_from(to).ok()?)?;
-    Some(TimelineAction::SelectTracks { tracks: vec![next], how: Pick::Add }.into())
+    Some(
+        TimelineAction::SelectTracks {
+            tracks: vec![next],
+            how: Pick::Add,
+        }
+        .into(),
+    )
 }
 
 #[cfg(test)]
@@ -397,24 +481,61 @@ mod tests {
         let mut numbered = Marker::new(MarkId(31), 5.0, "Chorus");
         numbered.number = Some(7);
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
-            TrackAction::AddTrack { track: Track::new(BASS, "Bass") }.into(),
-            TrackAction::AddTrack { track: Track::new(KEYS, "Keys") }.into(),
-            ItemAction::AddItem { item: AudioItem::new("drums.wav").item(LOOP, DRUMS, 0.0, 4.0) }.into(),
-            ItemAction::AddItem { item: AudioItem::new("bass.wav").item(RIFF, BASS, 2.0, 4.0) }.into(),
-            MarkerAction::AddMarker { marker: Marker::new(MarkId(30), 1.0, "Verse") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(DRUMS, "Drums"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(BASS, "Bass"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(KEYS, "Keys"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: AudioItem::new("drums.wav").item(LOOP, DRUMS, 0.0, 4.0),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: AudioItem::new("bass.wav").item(RIFF, BASS, 2.0, 4.0),
+            }
+            .into(),
+            MarkerAction::AddMarker {
+                marker: Marker::new(MarkId(30), 1.0, "Verse"),
+            }
+            .into(),
             MarkerAction::AddMarker { marker: numbered }.into(),
-            TempoAction::ReplaceTempoMap { bpm: 120.0, signature: TimeSignature::new(4, 4), points: Vec::new() }.into(),
+            TempoAction::ReplaceTempoMap {
+                bpm: 120.0,
+                signature: TimeSignature::new(4, 4),
+                points: Vec::new(),
+            }
+            .into(),
         ];
         ProjectState::default().apply_all(&actions).expect("the project builds")
     }
 
     fn timeline(actions: &[TimelineAction]) -> Timeline {
-        actions.iter().try_fold(Timeline::default(), |timeline, action| timeline.apply(action)).expect("applies")
+        actions
+            .iter()
+            .try_fold(Timeline::default(), |timeline, action| timeline.apply(action))
+            .expect("applies")
     }
 
     fn asked(command: Command, project: &ProjectState, timeline: &Timeline) -> Vec<Asked> {
-        resolve(command, &Now { project, timeline, playing: false, looping: false, metronome: false, playhead: 0.0, loop_range: None })
+        resolve(
+            command,
+            &Now {
+                project,
+                timeline,
+                playing: false,
+                looping: false,
+                metronome: false,
+                playhead: 0.0,
+                loop_range: None,
+            },
+        )
     }
 
     fn edit(edit: impl Into<Edit>) -> Vec<Asked> {
@@ -425,44 +546,125 @@ mod tests {
     fn j_and_k_step_the_track_selection_and_shift_extends_it() {
         let project = project();
         let none = Timeline::default();
-        let only = |track| edit(TimelineAction::SelectTracks { tracks: vec![track], how: Pick::Only });
-        assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &none), only(DRUMS), "j with none selected: the first");
-        let on_drums = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
-        assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &on_drums), only(BASS), "j: the next");
-        assert_eq!(asked(Command::StepTrack { by: -1, extend: false }, &project, &on_drums), only(DRUMS), "k at the top stays");
+        let only = |track| {
+            edit(TimelineAction::SelectTracks {
+                tracks: vec![track],
+                how: Pick::Only,
+            })
+        };
+        assert_eq!(
+            asked(Command::StepTrack { by: 1, extend: false }, &project, &none),
+            only(DRUMS),
+            "j with none selected: the first"
+        );
+        let on_drums = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        }]);
+        assert_eq!(
+            asked(Command::StepTrack { by: 1, extend: false }, &project, &on_drums),
+            only(BASS),
+            "j: the next"
+        );
+        assert_eq!(
+            asked(Command::StepTrack { by: -1, extend: false }, &project, &on_drums),
+            only(DRUMS),
+            "k at the top stays"
+        );
         assert_eq!(
             asked(Command::StepTrack { by: 1, extend: true }, &project, &on_drums),
-            edit(TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Add }),
+            edit(TimelineAction::SelectTracks {
+                tracks: vec![BASS],
+                how: Pick::Add
+            }),
             "J adds the next"
         );
-        let on_keys = timeline(&[TimelineAction::SelectTracks { tracks: vec![KEYS], how: Pick::Only }]);
-        assert!(asked(Command::StepTrack { by: 1, extend: true }, &project, &on_keys).is_empty(), "J past the last: nothing");
+        let on_keys = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![KEYS],
+            how: Pick::Only,
+        }]);
+        assert!(
+            asked(Command::StepTrack { by: 1, extend: true }, &project, &on_keys).is_empty(),
+            "J past the last: nothing"
+        );
     }
 
     #[test]
     fn a_folded_folders_tracks_are_stepped_over() {
         let actions: Vec<ProjectAction> = vec![
-            TrackAction::AddTrack { track: Track::new(DRUMS, "Drums") }.into(),
-            TrackAction::AddTrack { track: Track { parent: Some(DRUMS), ..Track::new(BASS, "Kick") } }.into(),
-            TrackAction::AddTrack { track: Track::new(KEYS, "Keys") }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(DRUMS, "Drums"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track {
+                    parent: Some(DRUMS),
+                    ..Track::new(BASS, "Kick")
+                },
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(KEYS, "Keys"),
+            }
+            .into(),
         ];
         let project = ProjectState::default().apply_all(&actions).expect("builds");
-        let folded = timeline(&[TimelineAction::FoldTrack { track: DRUMS, folded: true }, TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
-        assert_eq!(asked(Command::StepTrack { by: 1, extend: false }, &project, &folded), edit(TimelineAction::SelectTracks { tracks: vec![KEYS], how: Pick::Only }));
+        let folded = timeline(&[
+            TimelineAction::FoldTrack {
+                track: DRUMS,
+                folded: true,
+            },
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS],
+                how: Pick::Only,
+            },
+        ]);
+        assert_eq!(
+            asked(Command::StepTrack { by: 1, extend: false }, &project, &folded),
+            edit(TimelineAction::SelectTracks {
+                tracks: vec![KEYS],
+                how: Pick::Only
+            })
+        );
     }
 
     #[test]
     fn play_stop_depends_on_whether_it_plays_and_repeat_loops_the_time_selection() {
         let (project, none) = (project(), Timeline::default());
-        let now = |playing, looping| Now { project: &project, timeline: &none, playing, looping, metronome: true, playhead: 0.0, loop_range: None };
+        let now = |playing, looping| Now {
+            project: &project,
+            timeline: &none,
+            playing,
+            looping,
+            metronome: true,
+            playhead: 0.0,
+            loop_range: None,
+        };
         assert_eq!(resolve(Command::PlayStop, &now(false, false)), edit(TransportAction::Play));
         assert_eq!(resolve(Command::PlayStop, &now(true, false)), edit(TransportAction::Stop));
-        assert_eq!(resolve(Command::ToggleRepeat, &now(false, true)), edit(TransportAction::SetLooping { on: false }));
-        assert_eq!(resolve(Command::ToggleMetronome, &now(false, false)), edit(TransportAction::SetMetronome { on: false }));
-        assert_eq!(resolve(Command::ToggleRecording, &now(false, false)), [Asked::Recorder(RecorderAction::ToggleRecording)]);
-        let selected = timeline(&[TimelineAction::SetTimeSelection { range: Some(Range { start: 2.0, end: 4.0 }) }]);
         assert_eq!(
-            resolve(Command::ToggleRepeat, &Now { timeline: &selected, ..now(false, false) }),
+            resolve(Command::ToggleRepeat, &now(false, true)),
+            edit(TransportAction::SetLooping { on: false })
+        );
+        assert_eq!(
+            resolve(Command::ToggleMetronome, &now(false, false)),
+            edit(TransportAction::SetMetronome { on: false })
+        );
+        assert_eq!(
+            resolve(Command::ToggleRecording, &now(false, false)),
+            [Asked::Recorder(RecorderAction::ToggleRecording)]
+        );
+        let selected = timeline(&[TimelineAction::SetTimeSelection {
+            range: Some(Range { start: 2.0, end: 4.0 }),
+        }]);
+        assert_eq!(
+            resolve(
+                Command::ToggleRepeat,
+                &Now {
+                    timeline: &selected,
+                    ..now(false, false)
+                }
+            ),
             [
                 Asked::Edit(TransportAction::SetLoopRange { start: 2.0, end: 4.0 }.into()),
                 Asked::Edit(TransportAction::SetLooping { on: true }.into())
@@ -475,32 +677,72 @@ mod tests {
         let project = project();
         let at = |seconds| timeline(&[TimelineAction::SetEditCursor { at: seconds }]);
         let cursor = |seconds| edit(TimelineAction::SetEditCursor { at: seconds });
-        assert_eq!(asked(Command::MoveCursorBars { by: 1 }, &project, &at(3.0)), cursor(5.0), "a bar is 2 s");
-        assert_eq!(asked(Command::MoveCursorBars { by: -1 }, &project, &at(1.0)), cursor(0.0), "never before the start");
+        assert_eq!(
+            asked(Command::MoveCursorBars { by: 1 }, &project, &at(3.0)),
+            cursor(5.0),
+            "a bar is 2 s"
+        );
+        assert_eq!(
+            asked(Command::MoveCursorBars { by: -1 }, &project, &at(1.0)),
+            cursor(0.0),
+            "never before the start"
+        );
         assert_eq!(asked(Command::MoveCursorBeats { by: 1 }, &project, &at(3.0)), cursor(3.5));
-        assert_eq!(asked(Command::StepMarker { by: 1 }, &project, &at(1.0)), cursor(5.0), "the next, not the one it's on");
+        assert_eq!(
+            asked(Command::StepMarker { by: 1 }, &project, &at(1.0)),
+            cursor(5.0),
+            "the next, not the one it's on"
+        );
         assert_eq!(asked(Command::StepMarker { by: -1 }, &project, &at(3.0)), cursor(1.0));
         assert!(asked(Command::StepMarker { by: 1 }, &project, &at(6.0)).is_empty(), "none after");
-        assert_eq!(asked(Command::GoToMarker { number: 7 }, &project, &at(0.0)), cursor(5.0), "the number on it");
-        assert_eq!(asked(Command::GoToMarker { number: 1 }, &project, &at(0.0)), cursor(1.0), "else the first");
+        assert_eq!(
+            asked(Command::GoToMarker { number: 7 }, &project, &at(0.0)),
+            cursor(5.0),
+            "the number on it"
+        );
+        assert_eq!(
+            asked(Command::GoToMarker { number: 1 }, &project, &at(0.0)),
+            cursor(1.0),
+            "else the first"
+        );
         assert!(asked(Command::GoToMarker { number: 3 }, &project, &at(0.0)).is_empty());
         assert_eq!(
             asked(Command::InsertMarker, &project, &at(3.0)),
-            edit(Edit::Project(MarkerAction::AddMarker { marker: Marker::new(MarkId(32), 3.0, "") }.into()))
+            edit(Edit::Project(
+                MarkerAction::AddMarker {
+                    marker: Marker::new(MarkId(32), 3.0, "")
+                }
+                .into()
+            ))
         );
     }
 
     #[test]
     fn item_commands_act_on_the_selection_as_one_step() {
         let project = project();
-        let both = timeline(&[TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
-        let Some(Asked::Edit(Edit::Together(removed))) = asked(Command::DeleteSelectedItems, &project, &both).pop() else { panic!("one step") };
+        let both = timeline(&[
+            TimelineAction::SelectItems {
+                items: vec![LOOP, RIFF],
+                how: Pick::Only,
+            },
+            TimelineAction::SetEditCursor { at: 3.0 },
+        ]);
+        let Some(Asked::Edit(Edit::Together(removed))) = asked(Command::DeleteSelectedItems, &project, &both).pop() else {
+            panic!("one step")
+        };
         assert_eq!(removed.len(), 2);
-        assert!(asked(Command::DeleteSelectedItems, &project, &Timeline::default()).is_empty(), "nothing selected");
+        assert!(
+            asked(Command::DeleteSelectedItems, &project, &Timeline::default()).is_empty(),
+            "nothing selected"
+        );
         assert_eq!(asked(Command::SplitAtCursor, &project, &both).len(), 2, "both are under the cursor");
-        let Some(Asked::Edit(Edit::Together(muted))) = asked(Command::MuteSelectedItems, &project, &both).pop() else { panic!("one step") };
+        let Some(Asked::Edit(Edit::Together(muted))) = asked(Command::MuteSelectedItems, &project, &both).pop() else {
+            panic!("one step")
+        };
         assert_eq!(muted[0], ItemAction::SetItemMute { id: LOOP, muted: true }.into());
-        let Some(Asked::Edit(Edit::Timeline(TimelineAction::SelectItems { items, .. }))) = asked(Command::SelectAllItems, &project, &Timeline::default()).pop() else {
+        let Some(Asked::Edit(Edit::Timeline(TimelineAction::SelectItems { items, .. }))) =
+            asked(Command::SelectAllItems, &project, &Timeline::default()).pop()
+        else {
             panic!("selects")
         };
         assert_eq!(items, [LOOP, RIFF]);
@@ -509,61 +751,234 @@ mod tests {
     #[test]
     fn delete_with_no_items_picked_deletes_the_tracks_picked_with_their_items_as_one_step() {
         let project = project();
-        let two = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Only }]);
+        let two = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS, BASS],
+            how: Pick::Only,
+        }]);
         let deleting = asked(Command::DeleteSelectedItems, &project, &two);
-        let [Asked::Edit(Edit::Together(removed)), Asked::Edit(Edit::Timeline(unpicked))] = deleting.as_slice() else { panic!("one step, then the selection let go: {deleting:?}") };
+        let [Asked::Edit(Edit::Together(removed)), Asked::Edit(Edit::Timeline(unpicked))] = deleting.as_slice() else {
+            panic!("one step, then the selection let go: {deleting:?}")
+        };
         let after = project.apply_all(removed).expect("the deletion applies");
         assert_eq!(after.tracks.all().iter().map(|track| track.id).collect::<Vec<_>>(), [KEYS]);
         assert!(after.items.all().is_empty(), "their items went with them");
-        assert_eq!(*unpicked, TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Remove });
-        let both = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }]);
-        assert_eq!(asked(Command::DeleteSelectedItems, &project, &both), vec![Asked::Edit(Edit::Project(ItemAction::RemoveItem { id: RIFF }.into()))], "items picked: only they go");
+        assert_eq!(
+            *unpicked,
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS, BASS],
+                how: Pick::Remove
+            }
+        );
+        let both = timeline(&[
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS],
+                how: Pick::Only,
+            },
+            TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: Pick::Only,
+            },
+        ]);
+        assert_eq!(
+            asked(Command::DeleteSelectedItems, &project, &both),
+            vec![Asked::Edit(Edit::Project(ItemAction::RemoveItem { id: RIFF }.into()))],
+            "items picked: only they go"
+        );
     }
 
     #[test]
     fn alt_down_and_up_swap_the_comp_area_under_the_cursor_on_the_selected_tracks() {
         use comping::{Area, CompId, Lane, LaneId};
-        let on = |track, action| ProjectAction::from(LaneAction { owner: Owner::Track(track), action });
+        let on = |track, action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(track),
+                action,
+            })
+        };
         let mut actions = Vec::new();
         for track in [DRUMS, BASS] {
-            actions.extend([1, 2, 3].map(|lane| on(track, CompingAction::AddLane { lane: Lane::new(LaneId(lane), "take"), at: None })));
-            actions.push(on(track, CompingAction::CreateComp { id: CompId(9), name: "C1".into() }));
-            actions.push(on(track, CompingAction::AddCompArea { comp: CompId(9), area: Area::new(0.0, 2.0, LaneId(1)) }));
-            actions.push(on(track, CompingAction::AddCompArea { comp: CompId(9), area: Area::new(2.0, 4.0, LaneId(2)) }));
+            actions.extend([1, 2, 3].map(|lane| {
+                on(
+                    track,
+                    CompingAction::AddLane {
+                        lane: Lane::new(LaneId(lane), "take"),
+                        at: None,
+                    },
+                )
+            }));
+            actions.push(on(
+                track,
+                CompingAction::CreateComp {
+                    id: CompId(9),
+                    name: "C1".into(),
+                },
+            ));
+            actions.push(on(
+                track,
+                CompingAction::AddCompArea {
+                    comp: CompId(9),
+                    area: Area::new(0.0, 2.0, LaneId(1)),
+                },
+            ));
+            actions.push(on(
+                track,
+                CompingAction::AddCompArea {
+                    comp: CompId(9),
+                    area: Area::new(2.0, 4.0, LaneId(2)),
+                },
+            ));
         }
         let project = project().apply_all(&actions).expect("comps");
-        let both = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS, KEYS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
-        let swap = |back| CompingAction::SwapCompArea { comp: CompId(9), index: 1, back };
+        let both = timeline(&[
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS, BASS, KEYS],
+                how: Pick::Only,
+            },
+            TimelineAction::SetEditCursor { at: 3.0 },
+        ]);
+        let swap = |back| CompingAction::SwapCompArea {
+            comp: CompId(9),
+            index: 1,
+            back,
+        };
         assert_eq!(
             asked(Command::SwapCompArea { back: false }, &project, &both),
             edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])),
             "one step over both comped tracks; Keys has no comp and is left"
         );
-        let drums = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 3.0 }]);
-        assert_eq!(asked(Command::SwapCompArea { back: true }, &project, &drums), edit(on(DRUMS, swap(true))));
-        let past = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }, TimelineAction::SetEditCursor { at: 5.0 }]);
-        assert!(asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(), "no area under the cursor");
+        let drums = timeline(&[
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS],
+                how: Pick::Only,
+            },
+            TimelineAction::SetEditCursor { at: 3.0 },
+        ]);
+        assert_eq!(
+            asked(Command::SwapCompArea { back: true }, &project, &drums),
+            edit(on(DRUMS, swap(true)))
+        );
+        let past = timeline(&[
+            TimelineAction::SelectTracks {
+                tracks: vec![DRUMS],
+                how: Pick::Only,
+            },
+            TimelineAction::SetEditCursor { at: 5.0 },
+        ]);
+        assert!(
+            asked(Command::SwapCompArea { back: false }, &project, &past).is_empty(),
+            "no area under the cursor"
+        );
         // Drums and Bass an edit group: Drums' swap is the group's, Bass not swapped twice.
         let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Band", editing::Preset::plain());
         group.tracks = vec![editing::GroupTrack::new(DRUMS, []), editing::GroupTrack::new(BASS, [])];
-        let grouped = project.apply(&editing::EditingAction::AddEditGroup { group }.into()).expect("groups");
-        let [Asked::Edit(Edit::Together(spread))] = &asked(Command::SwapCompArea { back: false }, &grouped, &both)[..] else { panic!("one step") };
+        let grouped = project
+            .apply(&editing::EditingAction::AddEditGroup { group }.into())
+            .expect("groups");
+        let [Asked::Edit(Edit::Together(spread))] = &asked(Command::SwapCompArea { back: false }, &grouped, &both)[..] else {
+            panic!("one step")
+        };
         let done = grouped.apply_all(spread).expect("applies");
-        let lanes = |track| done.comping(Owner::Track(track)).comp(CompId(9)).map(|comp| comp.areas.iter().map(|area| area.lane).collect::<Vec<_>>());
+        let lanes = |track| {
+            done.comping(Owner::Track(track))
+                .comp(CompId(9))
+                .map(|comp| comp.areas.iter().map(|area| area.lane).collect::<Vec<_>>())
+        };
         assert_eq!(lanes(DRUMS), Some(vec![LaneId(1), LaneId(3)]));
         assert_eq!(lanes(BASS), lanes(DRUMS), "the group swapped once, together");
         // Bass without the lane Drums swaps to: each swapped alone, once.
-        let renamed = grouped.apply(&on(BASS, CompingAction::RenameLane { id: LaneId(3), name: "other".into() })).expect("renames");
-        assert_eq!(asked(Command::SwapCompArea { back: false }, &renamed, &both), edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])));
+        let renamed = grouped
+            .apply(&on(
+                BASS,
+                CompingAction::RenameLane {
+                    id: LaneId(3),
+                    name: "other".into(),
+                },
+            ))
+            .expect("renames");
+        assert_eq!(
+            asked(Command::SwapCompArea { back: false }, &renamed, &both),
+            edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))]))
+        );
     }
 
     /// What plays of a track's items: where, from what, with which fades.
     fn heard(project: &ProjectState, track: TrackId) -> Vec<(f64, f64, f64, item::Fade, item::Fade, item::KindData)> {
         let comping = project.compings.get(Owner::Track(track));
         let pieces = audio_item::comp::pieces(project.items.on(track), comping, |item| project.compings.get(Owner::Item(item)));
-        let mut heard: Vec<_> = pieces.into_iter().map(|piece| (piece.position, piece.length, piece.offset, piece.fade_in, piece.fade_out, piece.data)).collect();
+        let mut heard: Vec<_> = pieces
+            .into_iter()
+            .map(|piece| {
+                (
+                    piece.position,
+                    piece.length,
+                    piece.offset,
+                    piece.fade_in,
+                    piece.fade_out,
+                    piece.data,
+                )
+            })
+            .collect();
         heard.sort_by(|a, b| a.0.total_cmp(&b.0));
         heard
+    }
+
+    /// The take playing under the edit cursor is rated on its lane, the
+    /// selected takes when some are, and 0 takes a rating away; the item is
+    /// named with its stars.
+    #[test]
+    fn a_take_is_rated_under_the_cursor_or_where_it_is_selected() {
+        use comping::{Lane, LaneId};
+        let on = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(DRUMS),
+                action,
+            })
+        };
+        let take = |id: u64, lane: u64| {
+            ProjectAction::from(ItemAction::AddItem {
+                item: item::Item {
+                    lane: Some(LaneId(lane)),
+                    ..item::Item::new(ItemId(id), DRUMS, "audio", 0.0, 4.0)
+                },
+            })
+        };
+        let project = project()
+            .apply_all(&[
+                on(CompingAction::AddLane {
+                    lane: Lane::new(LaneId(1), "Take 1"),
+                    at: None,
+                }),
+                on(CompingAction::AddLane {
+                    lane: Lane::new(LaneId(2), "Take 2"),
+                    at: None,
+                }),
+                take(901, 1),
+                take(902, 2),
+                on(CompingAction::PlayLane { lane: LaneId(2) }),
+            ])
+            .expect("takes");
+        let mut timeline = Timeline::default();
+        timeline.presence.tracks = vec![DRUMS];
+        timeline.presence.edit_cursor = 1.0;
+        let rated = |project: &ProjectState, timeline: &Timeline, stars| {
+            let actions = rate_takes(project, timeline, stars);
+            project.apply_all(&actions).expect("rated")
+        };
+        let stars = |project: &ProjectState, id| crate::rating_of(project.items.get(ItemId(id)).expect("the take"));
+        let four = rated(&project, &timeline, 4);
+        assert_eq!(
+            (stars(&four, 901), stars(&four, 902)),
+            (None, Some(item::Rating::Up(4))),
+            "the one playing"
+        );
+        assert!(
+            crate::items(&four, None)
+                .iter()
+                .any(|row| row.name.starts_with("\u{2605}\u{2605}\u{2605}\u{2605} "))
+        );
+        timeline.presence.items = vec![ItemId(901), ItemId(902)];
+        let none = rated(&four, &timeline, 0);
+        assert_eq!((stars(&none, 901), stars(&none, 902)), (None, None));
     }
 
     /// Two takes comped with a crossfade: flattened, the same is heard, from
@@ -571,32 +986,68 @@ mod tests {
     #[test]
     fn a_comp_flattened_is_plain_items_that_sound_the_same_and_the_comp_stays() {
         use comping::{Area, Choice, CompId, Lane, LaneId};
-        let on = |action| ProjectAction::from(LaneAction { owner: Owner::Track(KEYS), action });
+        let on = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(KEYS),
+                action,
+            })
+        };
         let take = |id: u64, lane: u64, name: &str| {
             let mut item = item::Item::new(ItemId(id), KEYS, "audio", 1.0, 8.0);
             item.lane = Some(LaneId(lane));
             item.data.insert("source".into(), item::KindValue::Text(name.into()));
             ProjectAction::from(ItemAction::AddItem { item })
         };
-        let areas = [Area { fade_out: 0.2, ..Area::new(1.0, 4.0, LaneId(1)) }, Area { fade_in: 0.2, ..Area::new(4.0, 6.0, LaneId(2)) }];
+        let areas = [
+            Area {
+                fade_out: 0.2,
+                ..Area::new(1.0, 4.0, LaneId(1))
+            },
+            Area {
+                fade_in: 0.2,
+                ..Area::new(4.0, 6.0, LaneId(2))
+            },
+        ];
         let mut build = vec![
-            on(CompingAction::AddLane { lane: Lane::new(LaneId(1), "1"), at: None }),
-            on(CompingAction::AddLane { lane: Lane::new(LaneId(2), "2"), at: None }),
-            on(CompingAction::AddLane { lane: Lane::new(LaneId(3), "C1"), at: None }),
+            on(CompingAction::AddLane {
+                lane: Lane::new(LaneId(1), "1"),
+                at: None,
+            }),
+            on(CompingAction::AddLane {
+                lane: Lane::new(LaneId(2), "2"),
+                at: None,
+            }),
+            on(CompingAction::AddLane {
+                lane: Lane::new(LaneId(3), "C1"),
+                at: None,
+            }),
             take(101, 1, "a.wav"),
             take(102, 2, "b.wav"),
-            on(CompingAction::CreateComp { id: CompId(1), name: "Comp".into() }),
+            on(CompingAction::CreateComp {
+                id: CompId(1),
+                name: "Comp".into(),
+            }),
         ];
         build.extend(areas.map(|area| on(CompingAction::AddCompArea { comp: CompId(1), area })));
         let comped = project().apply_all(&build).expect("builds");
-        let tracks = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, KEYS], how: Pick::Only }]);
-        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else { panic!("one step; Drums has no comp") };
+        let tracks = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS, KEYS],
+            how: Pick::Only,
+        }]);
+        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else {
+            panic!("one step; Drums has no comp")
+        };
         let after = comped.apply_all(flat).expect("applies");
         let lanes = after.comping(Owner::Track(KEYS));
         assert_eq!(lanes.active(), Some(Choice::Lane(LaneId(4))));
         assert_eq!(lanes.lane(LaneId(4)).map(|lane| lane.name.as_str()), Some("C2"), "C1 is taken");
         assert_eq!(heard(&after, KEYS), heard(&comped, KEYS), "the same, to the crossfade");
-        let plain: Vec<_> = after.items.on(KEYS).filter(|item| item.lane == Some(LaneId(4))).map(|item| (item.position, item.end())).collect();
+        let plain: Vec<_> = after
+            .items
+            .on(KEYS)
+            .filter(|item| item.lane == Some(LaneId(4)))
+            .map(|item| (item.position, item.end()))
+            .collect();
         assert_eq!(plain, [(1.0, 4.1), (3.9, 6.0)], "each half the crossfade past the join");
         assert_eq!(lanes.comp(CompId(1)), comped.comping(Owner::Track(KEYS)).comp(CompId(1)));
         // A lane plays now, no comp: nothing to flatten.
@@ -605,19 +1056,38 @@ mod tests {
         // Takes that snap past where a piece ends, a MIDI item on a lane (it
         // sounds whatever the comp says: not to be doubled), and the highest
         // ids taken.
-        let mut awkward: Vec<ProjectAction> = [101, 102].map(|id| ItemAction::SetSnapOffset { id: ItemId(id), seconds: 5.0 }.into()).into();
+        let mut awkward: Vec<ProjectAction> = [101, 102]
+            .map(|id| {
+                ItemAction::SetSnapOffset {
+                    id: ItemId(id),
+                    seconds: 5.0,
+                }
+                .into()
+            })
+            .into();
         let mut notes = item::Item::new(ItemId(u64::MAX), KEYS, "midi", 1.0, 8.0);
         notes.lane = Some(LaneId(1));
         awkward.push(ItemAction::AddItem { item: notes }.into());
-        awkward.push(on(CompingAction::AddLane { lane: Lane::new(LaneId(u64::MAX), "3"), at: None }));
+        awkward.push(on(CompingAction::AddLane {
+            lane: Lane::new(LaneId(u64::MAX), "3"),
+            at: None,
+        }));
         let comped = comped.apply_all(&awkward).expect("builds");
-        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else { panic!("one step") };
+        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else {
+            panic!("one step")
+        };
         let after = comped.apply_all(flat).expect("every piece is an item that can be kept");
         let kinds = |project: &ProjectState, kind: &str| project.items.on(KEYS).filter(|item| item.kind == kind).count();
         assert_eq!((kinds(&after, "midi"), kinds(&after, "audio")), (1, kinds(&comped, "audio") + 2));
         // MIDI alone on the lanes: the comp plays none of it.
-        let midi_only = comped.apply_all(&[101, 102].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into())).expect("removes");
-        let audio = midi_only.items.on(KEYS).filter(|item| item.kind == "audio" && item.lane.is_some()).count();
+        let midi_only = comped
+            .apply_all(&[101, 102].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into()))
+            .expect("removes");
+        let audio = midi_only
+            .items
+            .on(KEYS)
+            .filter(|item| item.kind == "audio" && item.lane.is_some())
+            .count();
         assert_eq!(audio, 0);
         assert!(asked(Command::FlattenComp, &midi_only, &tracks).is_empty());
     }
@@ -625,23 +1095,68 @@ mod tests {
     #[test]
     fn solo_and_mute_toggle_the_selected_tracks_together() {
         let project = project();
-        let two = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, BASS], how: Pick::Only }]);
-        let Some(Asked::Edit(Edit::Together(soloed))) = asked(Command::SoloSelectedTracks, &project, &two).pop() else { panic!("one step") };
+        let two = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS, BASS],
+            how: Pick::Only,
+        }]);
+        let Some(Asked::Edit(Edit::Together(soloed))) = asked(Command::SoloSelectedTracks, &project, &two).pop() else {
+            panic!("one step")
+        };
         assert_eq!(soloed[1], MixerAction::SetSolo { id: BASS, soloed: true }.into());
-        let muted = project.apply(&MixerAction::SetMute { id: DRUMS.into(), muted: true }.into()).expect("mutes");
-        let muted = muted.apply(&MixerAction::SetMute { id: BASS.into(), muted: true }.into()).expect("mutes");
-        let Some(Asked::Edit(Edit::Together(unmuted))) = asked(Command::MuteSelectedTracks, &muted, &two).pop() else { panic!("one step") };
-        assert_eq!(unmuted[0], MixerAction::SetMute { id: DRUMS.into(), muted: false }.into(), "all muted: unmute");
+        let muted = project
+            .apply(
+                &MixerAction::SetMute {
+                    id: DRUMS.into(),
+                    muted: true,
+                }
+                .into(),
+            )
+            .expect("mutes");
+        let muted = muted
+            .apply(
+                &MixerAction::SetMute {
+                    id: BASS.into(),
+                    muted: true,
+                }
+                .into(),
+            )
+            .expect("mutes");
+        let Some(Asked::Edit(Edit::Together(unmuted))) = asked(Command::MuteSelectedTracks, &muted, &two).pop() else {
+            panic!("one step")
+        };
+        assert_eq!(
+            unmuted[0],
+            MixerAction::SetMute {
+                id: DRUMS.into(),
+                muted: false
+            }
+            .into(),
+            "all muted: unmute"
+        );
         // Drums leading Bass in a group: Drums alone selected, both solo.
         use group::{GroupAction, GroupId, Role};
         let id = GroupId(1);
-        let make = GroupAction::CreateGroup { id, name: "Low".into(), linked: None };
+        let make = GroupAction::CreateGroup {
+            id,
+            name: "Low".into(),
+            linked: None,
+        };
         let join = |track, role| ProjectAction::from(GroupAction::AddMember { id, track, role });
-        let grouped = project.apply_all(&[make.into(), join(DRUMS, Role::Lead), join(BASS, Role::Follow)]).expect("groups");
-        let one = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
-        let Some(Asked::Edit(Edit::Project(solo))) = asked(Command::SoloSelectedTracks, &grouped, &one).pop() else { panic!("one edit") };
+        let grouped = project
+            .apply_all(&[make.into(), join(DRUMS, Role::Lead), join(BASS, Role::Follow)])
+            .expect("groups");
+        let one = timeline(&[TimelineAction::SelectTracks {
+            tracks: vec![DRUMS],
+            how: Pick::Only,
+        }]);
+        let Some(Asked::Edit(Edit::Project(solo))) = asked(Command::SoloSelectedTracks, &grouped, &one).pop() else {
+            panic!("one edit")
+        };
         let soloed = grouped.apply(&solo).expect("solos");
-        assert_eq!([DRUMS, BASS, KEYS].map(|track| soloed.mixer.strip(track).soloed), [true, true, false]);
+        assert_eq!(
+            [DRUMS, BASS, KEYS].map(|track| soloed.mixer.strip(track).soloed),
+            [true, true, false]
+        );
     }
 
     #[test]
@@ -649,20 +1164,41 @@ mod tests {
         let (project, none) = (project(), Timeline::default());
         assert_eq!(asked(Command::Undo, &project, &none), [Asked::History(HistoryAction::Undo)]);
         assert_eq!(asked(Command::Redo, &project, &none), [Asked::History(HistoryAction::Redo)]);
-        assert_eq!(asked(Command::GoToStart, &project, &none), edit(TransportAction::Seek { seconds: 0.0 }));
-        assert_eq!(asked(Command::ToggleSnap, &project, &none), edit(TimelineAction::SetSnap { on: false }), "snap starts on");
+        assert_eq!(
+            asked(Command::GoToStart, &project, &none),
+            edit(TransportAction::Seek { seconds: 0.0 })
+        );
+        assert_eq!(
+            asked(Command::ToggleSnap, &project, &none),
+            edit(TimelineAction::SetSnap { on: false }),
+            "snap starts on"
+        );
         assert_eq!(asked(Command::ZoomIn, &project, &none), edit(gesture::zoom_by(&none.view, 1.25)));
-        assert_eq!(asked(Command::ClearSelection, &project, &none).len(), 2, "the selection and the time selection");
+        assert_eq!(
+            asked(Command::ClearSelection, &project, &none).len(),
+            2,
+            "the selection and the time selection"
+        );
         assert_eq!(asked(Command::RecallScreenset { slot: 3 }, &project, &none), [Asked::Screenset(3)]);
     }
 
     #[test]
     fn the_rows_zoom_steps_inside_its_range_and_a_frame_is_the_windows() {
         let (project, none) = (project(), Timeline::default());
-        assert_eq!(asked(Command::ZoomRowsIn, &project, &none), edit(TimelineAction::SetRows { rows: 1.25 }));
-        assert_eq!(asked(Command::ZoomRowsOut, &project, &none), edit(TimelineAction::SetRows { rows: 0.8 }));
+        assert_eq!(
+            asked(Command::ZoomRowsIn, &project, &none),
+            edit(TimelineAction::SetRows { rows: 1.25 })
+        );
+        assert_eq!(
+            asked(Command::ZoomRowsOut, &project, &none),
+            edit(TimelineAction::SetRows { rows: 0.8 })
+        );
         let tall = timeline(&[TimelineAction::SetRows { rows: timeline::MAX_ROWS }]);
-        assert_eq!(asked(Command::ZoomRowsIn, &project, &tall), edit(TimelineAction::SetRows { rows: timeline::MAX_ROWS }), "no taller than the most");
+        assert_eq!(
+            asked(Command::ZoomRowsIn, &project, &tall),
+            edit(TimelineAction::SetRows { rows: timeline::MAX_ROWS }),
+            "no taller than the most"
+        );
         for frame in [Command::ZoomAll, Command::ZoomFitTracks, Command::ZoomSong, Command::ZoomBack] {
             assert!(asked(frame, &project, &none).is_empty(), "{frame:?}: framed by the window");
         }
@@ -671,30 +1207,103 @@ mod tests {
     #[test]
     fn play_pause_stops_where_it_is_heard_and_plays_from_there() {
         let (project, none) = (project(), Timeline::default());
-        let now = |playing| Now { project: &project, timeline: &none, playing, looping: false, metronome: false, playhead: 3.5, loop_range: Some((1.0, 2.0)) };
+        let now = |playing| Now {
+            project: &project,
+            timeline: &none,
+            playing,
+            looping: false,
+            metronome: false,
+            playhead: 3.5,
+            loop_range: Some((1.0, 2.0)),
+        };
         assert_eq!(
             resolve(Command::PlayPause, &now(true)),
-            vec![Asked::Edit(TransportAction::Stop.into()), Asked::Edit(TransportAction::Seek { seconds: 3.5 }.into())],
+            vec![
+                Asked::Edit(TransportAction::Stop.into()),
+                Asked::Edit(TransportAction::Seek { seconds: 3.5 }.into())
+            ],
             "stopped, then back where it was heard (not where play started)"
         );
         assert_eq!(resolve(Command::PlayPause, &now(false)), edit(TransportAction::Play));
-        assert_eq!(resolve(Command::GoToEnd, &now(false)), edit(TransportAction::Seek { seconds: 6.0 }), "the bass ends last, at 6 s");
-        assert_eq!(resolve(Command::GoToLoopStart, &now(false)), edit(TransportAction::Seek { seconds: 1.0 }));
-        assert_eq!(resolve(Command::GoToLoopEnd, &now(false)), edit(TransportAction::Seek { seconds: 2.0 }));
-        assert_eq!(resolve(Command::GoToLoopEnd, &Now { loop_range: None, ..now(false) }), Vec::new(), "no loop: nowhere to go");
-        assert_eq!(resolve(Command::ToggleFollow, &now(false)), edit(TimelineAction::SetFollow { on: true }));
+        assert_eq!(
+            resolve(Command::GoToEnd, &now(false)),
+            edit(TransportAction::Seek { seconds: 6.0 }),
+            "the bass ends last, at 6 s"
+        );
+        assert_eq!(
+            resolve(Command::GoToLoopStart, &now(false)),
+            edit(TransportAction::Seek { seconds: 1.0 })
+        );
+        assert_eq!(
+            resolve(Command::GoToLoopEnd, &now(false)),
+            edit(TransportAction::Seek { seconds: 2.0 })
+        );
+        assert_eq!(
+            resolve(
+                Command::GoToLoopEnd,
+                &Now {
+                    loop_range: None,
+                    ..now(false)
+                }
+            ),
+            Vec::new(),
+            "no loop: nowhere to go"
+        );
+        assert_eq!(
+            resolve(Command::ToggleFollow, &now(false)),
+            edit(TimelineAction::SetFollow { on: true })
+        );
     }
 
     #[test]
     fn items_are_selected_by_track_or_time_and_the_time_selection_set_over_them() {
         let project = project();
         let at = |timeline: Timeline, action: TimelineAction| timeline.apply(&action).expect("applies");
-        let timeline = at(Timeline::default(), TimelineAction::SelectTracks { tracks: vec![BASS], how: Pick::Only });
-        let timeline = at(timeline, TimelineAction::SetTimeSelection { range: Some(Range { start: 4.5, end: 5.0 }) });
-        assert_eq!(asked(Command::SelectItemsOnSelectedTracks, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }));
-        assert_eq!(asked(Command::SelectItemsInTimeSelection, &project, &timeline), edit(TimelineAction::SelectItems { items: vec![RIFF], how: Pick::Only }), "only the bass reaches past 4 s");
-        assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), Vec::new(), "no items selected");
-        let timeline = at(timeline, TimelineAction::SelectItems { items: vec![LOOP, RIFF], how: Pick::Only });
-        assert_eq!(asked(Command::TimeSelectionToItems, &project, &timeline), edit(TimelineAction::SetTimeSelection { range: Some(Range { start: 0.0, end: 6.0 }) }));
+        let timeline = at(
+            Timeline::default(),
+            TimelineAction::SelectTracks {
+                tracks: vec![BASS],
+                how: Pick::Only,
+            },
+        );
+        let timeline = at(
+            timeline,
+            TimelineAction::SetTimeSelection {
+                range: Some(Range { start: 4.5, end: 5.0 }),
+            },
+        );
+        assert_eq!(
+            asked(Command::SelectItemsOnSelectedTracks, &project, &timeline),
+            edit(TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: Pick::Only
+            })
+        );
+        assert_eq!(
+            asked(Command::SelectItemsInTimeSelection, &project, &timeline),
+            edit(TimelineAction::SelectItems {
+                items: vec![RIFF],
+                how: Pick::Only
+            }),
+            "only the bass reaches past 4 s"
+        );
+        assert_eq!(
+            asked(Command::TimeSelectionToItems, &project, &timeline),
+            Vec::new(),
+            "no items selected"
+        );
+        let timeline = at(
+            timeline,
+            TimelineAction::SelectItems {
+                items: vec![LOOP, RIFF],
+                how: Pick::Only,
+            },
+        );
+        assert_eq!(
+            asked(Command::TimeSelectionToItems, &project, &timeline),
+            edit(TimelineAction::SetTimeSelection {
+                range: Some(Range { start: 0.0, end: 6.0 })
+            })
+        );
     }
 }

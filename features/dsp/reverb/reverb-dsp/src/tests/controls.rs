@@ -69,7 +69,11 @@ fn the_decay_rate_multiplies_the_tail() {
         let (half, as_set, twice) = (told(0.5), told(1.0), told(2.0));
         println!("{:<18} {as_set:6.2} s: x0.5 {half:6.2} s, x2 {twice:6.2} s", profile.id);
         assert!(half <= as_set && as_set <= twice && twice.is_finite(), "{}", profile.id);
-        assert!(half < 0.85 * as_set || twice > 1.2 * as_set, "{}: the rate does nothing", profile.id);
+        assert!(
+            half < 0.85 * as_set || twice > 1.2 * as_set,
+            "{}: the rate does nothing",
+            profile.id
+        );
     }
 }
 
@@ -98,7 +102,12 @@ fn freeze_holds_the_tail_and_takes_nothing_in() {
         chain.update_params();
         play(&mut chain, &mut noise, 20 * SECOND, 0.0);
         let [after, _] = play(&mut chain, &mut noise, SECOND / 2, 0.0);
-        assert!(power(&after) < power(&early) * 0.3 || power(&after) < 1e-12, "{} still holds: {} dB", profile.id, db(power(&after) / power(&early)));
+        assert!(
+            power(&after) < power(&early) * 0.3 || power(&after) < 1e-12,
+            "{} still holds: {} dB",
+            profile.id,
+            db(power(&after) / power(&early))
+        );
     }
 }
 
@@ -135,11 +144,17 @@ fn a_cut_falls_at_its_slope_and_is_3_db_down_at_its_corner() {
                 ..PostEqBand::default()
             };
             let (at_corner, _) = gains(&[cut], corner, (1.0, 1.0));
-            assert!((at_corner + 3.01).abs() < 0.1, "{slope_db} dB/oct shape {shape}: {at_corner} dB at its corner");
+            assert!(
+                (at_corner + 3.01).abs() < 0.1,
+                "{slope_db} dB/oct shape {shape}: {at_corner} dB at its corner"
+            );
             // An octave on, a Butterworth is down 10·log10(1 + 4^order).
             let (down, _) = gains(&[cut], octave_down, (1.0, 1.0));
             let ideal = -db(4.0_f64.powf(f64::from(slope_db) / 6.0) + 1.0);
-            assert!((down - ideal).abs() < 0.12 * -ideal, "{slope_db} dB/oct shape {shape}: {down} dB an octave on, not {ideal}");
+            assert!(
+                (down - ideal).abs() < 0.12 * -ideal,
+                "{slope_db} dB/oct shape {shape}: {down} dB an octave on, not {ideal}"
+            );
         }
     }
 }
@@ -162,7 +177,10 @@ fn a_band_shapes_only_the_part_it_is_placed_on() {
         (Placement::Side, (0.0, 0.0), (12.0, 12.0)),
     ] {
         let (m, s) = (gains(&[bell(placement)], 1000.0, middle), gains(&[bell(placement)], 1000.0, sides));
-        assert!(close(m, on_middle) && close(s, on_sides), "{placement:?}: {m:?} in the middle, {s:?} at the sides");
+        assert!(
+            close(m, on_middle) && close(s, on_sides),
+            "{placement:?}: {m:?} in the middle, {s:?} at the sides"
+        );
     }
 }
 
@@ -198,12 +216,30 @@ fn the_reverb_stays_as_loud_whatever_the_bands_do() {
         }
         level(bands) - flat
     };
-    let bell = PostEqBand { gain_db: 6.0, q: 0.5, ..PostEqBand::default() };
+    let bell = PostEqBand {
+        gain_db: 6.0,
+        q: 0.5,
+        ..PostEqBand::default()
+    };
     for (what, bands) in [
         ("a bell", vec![bell]),
-        ("a bell on the sides", vec![PostEqBand { placement: Placement::Side, ..bell }]),
+        (
+            "a bell on the sides",
+            vec![PostEqBand {
+                placement: Placement::Side,
+                ..bell
+            }],
+        ),
         ("a cut bell", vec![PostEqBand { gain_db: -6.0, ..bell }]),
-        ("a low cut of 48 dB", vec![PostEqBand { shape: 3, freq_hz: 100.0, slope_db: 48, ..PostEqBand::default() }]),
+        (
+            "a low cut of 48 dB",
+            vec![PostEqBand {
+                shape: 3,
+                freq_hz: 100.0,
+                slope_db: 48,
+                ..PostEqBand::default()
+            }],
+        ),
     ] {
         let moved = with(&bands);
         println!("{what}: {moved:+.2} dB");
@@ -249,7 +285,10 @@ fn a_gate_turned_off_lets_the_tail_back_without_a_step() {
     chain.gate = false;
     chain.update_params();
     let [tail, _] = play(&mut chain, &mut noise, SECOND / 4, 0.0);
-    assert!(tail[0].abs() < 0.1 * tail.iter().fold(0.0_f64, |p, x| p.max(x.abs())), "it starts from shut");
+    assert!(
+        tail[0].abs() < 0.1 * tail.iter().fold(0.0_f64, |p, x| p.max(x.abs())),
+        "it starts from shut"
+    );
     assert!(power(&tail[4800..]) > 1e-8, "the tail is back");
 }
 

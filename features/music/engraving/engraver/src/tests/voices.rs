@@ -12,7 +12,7 @@ use crate::scene::{ElementType, SceneNode};
 const CHART: &str = "\
 Title: Voices
 Tempo: 120
-Time: 4/4
+Time: 4/4 bass
 
 Verse
 << C m{ E:52 G:52 } ; m{ C:44 C:44 C:44 C:44 } >> | G / / / |

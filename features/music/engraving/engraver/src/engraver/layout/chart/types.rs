@@ -646,6 +646,8 @@ pub struct MelodyNoteSegment {
     pub slur_start: bool,
     /// A slur ends on this note (its last piece).
     pub slur_stop: bool,
+    /// A beam written by hand begins on this note, and ends on it.
+    pub beam: (bool, bool),
     /// Articulations by name (`staccato`, `accent`, …), on the first piece.
     pub articulations: Vec<String>,
     /// Resolved absolute octave (None for rests)
@@ -677,7 +679,9 @@ impl MelodyNoteSegment {
     pub fn to_duration(&self) -> Duration {
         // Map beats to duration (approximating to nearest standard duration)
         // For dotted notes, divide by 1.5 to get the base duration
-        let written = self.tuplet.map_or(self.beats, |ratio| self.beats * f64::from(ratio.numerator) / f64::from(ratio.denominator));
+        let written = self.tuplet.map_or(self.beats, |ratio| {
+            self.beats * f64::from(ratio.numerator) / f64::from(ratio.denominator)
+        });
         let base_beats = if self.dotted { written / 1.5 } else { written };
 
         let base_duration = match base_beats {
@@ -690,7 +694,10 @@ impl MelodyNoteSegment {
         };
 
         if let Some(ratio) = self.tuplet {
-            return Duration { dots: u8::from(self.dotted), ..Duration::with_tuplet(base_duration.kind, ratio) };
+            return Duration {
+                dots: u8::from(self.dotted),
+                ..Duration::with_tuplet(base_duration.kind, ratio)
+            };
         }
         // Return dotted version if appropriate
         if self.dotted {
@@ -1056,11 +1063,15 @@ pub fn expand_melodies_across_measures(
     beats_per_measure: f64,
     key_signature: i8,
 ) -> HashMap<usize, MeasureMelodyData> {
-    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(0));
+    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| {
+        own_voice(measure, melody) == Some(0)
+    });
     // Voices 2 to 4 sound with the first, each its own line through the
     // bar (and on over the barline, as the first does).
     for voice in 1..=3u8 {
-        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(voice)) {
+        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| {
+            own_voice(measure, melody) == Some(voice)
+        }) {
             let entry = result.entry(m).or_default();
             entry.key_signature = key_signature;
             let slot = usize::from(voice) - 1;
@@ -1082,7 +1093,9 @@ pub fn expand_melodies_across_measures(
 /// Which voice of `measure` `melody` is, from 0, its cue notes not counted
 /// (they are none of its voices).
 fn own_voice(measure: &crate::chart::types::Measure, melody: &crate::chart::melody::Melody) -> Option<u8> {
-    let cues_before = (0..melody.voice).filter(|voice| measure.melodies.iter().any(|other| other.cue && other.voice == *voice)).count();
+    let cues_before = (0..melody.voice)
+        .filter(|voice| measure.melodies.iter().any(|other| other.cue && other.voice == *voice))
+        .count();
     (!melody.cue).then(|| melody.voice - cues_before as u8)
 }
 
@@ -1171,6 +1184,7 @@ fn expand_voice(
                         is_rest: note.is_rest(),
                         slur_start: note.slur_start && is_first_segment,
                         slur_stop: note.slur_stop && is_last_segment,
+                        beam: (note.beam_start && is_first_segment, note.beam_stop && is_last_segment),
                         articulations: if is_first_segment { note.articulations.clone() } else { Vec::new() },
                         octave: resolved_octave,
                         accidental: resolved_accidental,
@@ -1276,7 +1290,12 @@ fn center_melody_octaves(section_measures: &[crate::chart::types::Measure], resu
                         range
                     );
                     for data in result.values_mut() {
-                        for seg in data.segments.iter_mut().chain(data.voices.iter_mut().flatten()).chain(&mut data.cues) {
+                        for seg in data
+                            .segments
+                            .iter_mut()
+                            .chain(data.voices.iter_mut().flatten())
+                            .chain(&mut data.cues)
+                        {
                             if let Some(ref mut oct) = seg.octave {
                                 *oct = (*oct as i8 + octave_shift).max(0) as u8;
                             }

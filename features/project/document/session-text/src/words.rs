@@ -5,13 +5,13 @@
 use automation::{EnvelopeTime, Mode, Placement};
 use curve::Shape;
 use group::{Family, Modifier, Role};
+use item::FadeShape;
 use mix_snapshot::Category;
 use mixer::{Monitoring, PanMode, Record, SoloMode};
-use item::FadeShape;
 use recording::LanePolicy;
-use timebase::Timebase;
 use routing::Tap;
 use tempo_map::TempoShape;
+use timebase::Timebase;
 
 /// An enum written as one word.
 pub trait Word: Sized + Copy + 'static {
@@ -190,8 +190,7 @@ impl Word for SoloMode {
 
 impl Word for Family {
     const ALL: &'static [Self] = &Family::ALL;
-    const WHAT: &'static str =
-        "a family (volume, vca, pan, width, mute, solo, record-arm, polarity, automation-mode or media-edit)";
+    const WHAT: &'static str = "a family (volume, vca, pan, width, mute, solo, record-arm, polarity, automation-mode or media-edit)";
     fn word(self) -> &'static str {
         match self {
             Family::Volume => "volume",
@@ -227,8 +226,9 @@ impl Word for Modifier {
         Modifier::WidthReverse,
         Modifier::NoLeadWhenFollow,
         Modifier::VcaPreFx,
+        Modifier::VolumeBalance,
     ];
-    const WHAT: &'static str = "a modifier (volume-reverse, pan-reverse, width-reverse, no-lead-when-follow or vca-pre-fx)";
+    const WHAT: &'static str = "a modifier (volume-reverse, pan-reverse, width-reverse, no-lead-when-follow, vca-pre-fx or volume-balance)";
     fn word(self) -> &'static str {
         match self {
             Modifier::VolumeReverse => "volume-reverse",
@@ -236,6 +236,7 @@ impl Word for Modifier {
             Modifier::WidthReverse => "width-reverse",
             Modifier::NoLeadWhenFollow => "no-lead-when-follow",
             Modifier::VcaPreFx => "vca-pre-fx",
+            Modifier::VolumeBalance => "volume-balance",
         }
     }
 }
@@ -294,8 +295,7 @@ impl Word for FadeShape {
         FadeShape::SlowStartEndSteep,
         FadeShape::EqualPower,
     ];
-    const WHAT: &'static str =
-        "a fade shape (linear, fast-start, fast-end, fast-start-steep, fast-end-steep, slow-start-end, slow-start-end-steep or equal-power)";
+    const WHAT: &'static str = "a fade shape (linear, fast-start, fast-end, fast-start-steep, fast-end-steep, slow-start-end, slow-start-end-steep or equal-power)";
     fn word(self) -> &'static str {
         match self {
             FadeShape::Linear => "linear",

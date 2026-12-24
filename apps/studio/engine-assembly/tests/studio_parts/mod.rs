@@ -11,11 +11,11 @@
 #[path = "../../../desktop-assembly/src/effects.rs"]
 pub mod built_in_effects;
 
+#[path = "../../../desktop-assembly/src/rig.rs"]
+pub mod rig;
 /// Signal's core and its files: the assembly's own source too.
 #[path = "../../../desktop-assembly/src/signal.rs"]
 pub mod signal;
-#[path = "../../../desktop-assembly/src/rig.rs"]
-pub mod rig;
 
 /// Studio's video: the assembly's own source too.
 #[path = "../../../desktop-assembly/src/video.rs"]
@@ -45,5 +45,7 @@ pub fn start_hosting(config: Config, hosting: Option<Hosting>) -> Result<Engine,
 /// register it themselves, and check its refusal without it).
 pub fn register(engine: &Engine) {
     engine.register_import(std::sync::Arc::new(self::import::ReaperImport));
-    engine.register_video(std::sync::Arc::new(self::video::SystemVideo)).expect("the video reader and writer start");
+    engine
+        .register_video(std::sync::Arc::new(self::video::SystemVideo))
+        .expect("the video reader and writer start");
 }

@@ -8,7 +8,9 @@
 //! promises: `plugin_host_conformance::suite!(catalog: <make one>)`.
 
 use parameters::{Normalized, ParameterId};
-use plugin_host::{Health, InstanceAction, InstanceId, Lifecycle, PluginCatalog, PluginError, PluginHost, PluginId, ReloadError, Reloading};
+use plugin_host::{
+    Health, InstanceAction, InstanceId, Lifecycle, PluginCatalog, PluginError, PluginHost, PluginId, ReloadError, Reloading,
+};
 use std::{sync::Arc, time::Duration};
 
 /// A scan finds the plug-in, lists it, and describes it as `describe` does;
@@ -27,6 +29,11 @@ pub fn it_finds_and_describes_what_it_has<H: PluginHost>(new: impl Fn() -> H, pl
     assert_eq!(
         host.describe(missing.clone()),
         Err(PluginError::NoSuchPlugin { id: missing.to_string() })
+    );
+    assert_eq!(
+        (host.find(plugin).as_ref(), host.find(missing)),
+        (Some(found), None),
+        "found as it's described, or not at all"
     );
 }
 
@@ -54,12 +61,23 @@ pub fn it_runs_an_instance_by_the_lifecycle_rule<H: PluginHost>(new: impl Fn() -
         expected = expected.apply(&step).expect("the steps are in order");
         host.execute(step).expect("each step in order is taken");
         assert_eq!(host.instance(instance).unwrap().lifecycle, expected);
-        let told = if expected == Lifecycle::Inactive { Ok(()) } else { Err(PluginError::AlreadyActive) };
+        let told = if expected == Lifecycle::Inactive {
+            Ok(())
+        } else {
+            Err(PluginError::AlreadyActive)
+        };
         assert_eq!(host.set_offline(instance, false), told, "{expected:?}");
     }
     assert_eq!(host.execute(InstanceAction::Deactivate { instance }), Err(PluginError::NotActive));
-    assert_eq!(host.execute(InstanceAction::StartProcessing { instance }), Err(PluginError::NotActive));
-    assert_eq!(host.instance(instance).unwrap().lifecycle, Lifecycle::Inactive, "a refusal changes nothing");
+    assert_eq!(
+        host.execute(InstanceAction::StartProcessing { instance }),
+        Err(PluginError::NotActive)
+    );
+    assert_eq!(
+        host.instance(instance).unwrap().lifecycle,
+        Lifecycle::Inactive,
+        "a refusal changes nothing"
+    );
 
     host.release(instance).unwrap();
     assert_eq!(host.instance(instance), Err(PluginError::NoSuchInstance { id: instance }));
@@ -76,7 +94,11 @@ pub fn it_reports_only_changes_the_plugin_made<H: PluginHost>(new: impl Fn() -> 
     let instance = host.instantiate(plugin).unwrap();
     let first = host.parameters(instance).unwrap()[0].id.clone();
     host.set_value(instance, first, Normalized::new(0.25)).unwrap();
-    assert_eq!(host.changes(instance), Ok(Vec::new()), "a value the host set isn't the plug-in's change");
+    assert_eq!(
+        host.changes(instance),
+        Ok(Vec::new()),
+        "a value the host set isn't the plug-in's change"
+    );
     host.release(instance).unwrap();
     assert_eq!(host.changes(instance), Err(PluginError::NoSuchInstance { id: instance }));
 }
@@ -91,13 +113,22 @@ pub fn it_keeps_its_parameters<H: PluginHost>(new: impl Fn() -> H, plugin: Plugi
     for parameter in &parameters {
         assert_eq!(parameter.check(), Ok(()), "{}", parameter.name);
         let id = parameter.id.clone();
-        assert_eq!(host.value(instance, id.clone()), Ok(parameter.default_position()), "it starts at its default");
+        assert_eq!(
+            host.value(instance, id.clone()),
+            Ok(parameter.default_position()),
+            "it starts at its default"
+        );
         let wanted = parameter.normalize(parameter.plain(Normalized::new(0.75)));
         host.set_value(instance, id.clone(), Normalized::new(0.75)).unwrap();
         assert_eq!(host.value(instance, id.clone()), Ok(wanted), "{}: held on a step", parameter.name);
         let text = host.value_text(instance, id.clone(), wanted).unwrap();
         let back = host.text_value(instance, id.clone(), text.clone()).unwrap();
-        assert_eq!(host.value_text(instance, id, back), Ok(text), "{}: its text reads back", parameter.name);
+        assert_eq!(
+            host.value_text(instance, id, back),
+            Ok(text),
+            "{}: its text reads back",
+            parameter.name
+        );
     }
     let missing = ParameterId::name("no such parameter");
     assert_eq!(
@@ -187,7 +218,11 @@ pub fn a_catalog_ends_its_scan_and_then_holds_still(new: impl Fn() -> Arc<dyn Pl
     }
     let done = catalog.generation();
     assert!(done >= seen);
-    assert_eq!(catalog.wait(done, Duration::from_secs(60)), done, "nothing scanning: no wait, and nothing more found");
+    assert_eq!(
+        catalog.wait(done, Duration::from_secs(60)),
+        done,
+        "nothing scanning: no wait, and nothing more found"
+    );
     assert!(!catalog.scanning(), "it stays done");
 }
 

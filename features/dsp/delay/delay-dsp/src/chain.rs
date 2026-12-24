@@ -360,11 +360,21 @@ struct Jump {
 
 impl Jump {
     const fn new() -> Jump {
-        Jump { playing: 0.0, asked: 0.0, still: 0.0, waited: 0.0, gain: 1.0 }
+        Jump {
+            playing: 0.0,
+            asked: 0.0,
+            still: 0.0,
+            waited: 0.0,
+            gain: 1.0,
+        }
     }
 
     fn reset(&mut self, time: f64) {
-        *self = Jump { playing: time, asked: time, ..Jump::new() };
+        *self = Jump {
+            playing: time,
+            asked: time,
+            ..Jump::new()
+        };
     }
 
     /// The time to play for `time`, and whether it was jumped to just now.
@@ -410,7 +420,11 @@ impl Ramp {
 
     #[inline]
     fn tick(&mut self, step: f64) -> f64 {
-        self.now = if self.now < self.to { (self.now + step).min(self.to) } else { (self.now - step).max(self.to) };
+        self.now = if self.now < self.to {
+            (self.now + step).min(self.to)
+        } else {
+            (self.now - step).max(self.to)
+        };
         self.now
     }
 }
@@ -753,7 +767,11 @@ impl DelayChain {
         let stereo_field = self.delay_l.is_stereo_field_style();
         // One machine for both sides plays the left's time, and so do two
         // until the sides' loops differ.
-        let base_time_r = if stereo_field && !self.in_loop.sides_differ() { self.eff_time_l } else { self.eff_time_r };
+        let base_time_r = if stereo_field && !self.in_loop.sides_differ() {
+            self.eff_time_l
+        } else {
+            self.eff_time_r
+        };
 
         // The loop's own effects and the taps: asked once a block, so that
         // a delay with none of them runs as it always has.
@@ -814,7 +832,11 @@ impl DelayChain {
             self.jumps[0].reset(base_time_l);
             self.jumps[1].reset(base_time_r);
         }
-        let late_ms = if self.delay_l.one_tap() { self.loop_fx.latency() * 1000.0 / self.sample_rate } else { 0.0 };
+        let late_ms = if self.delay_l.one_tap() {
+            self.loop_fx.latency() * 1000.0 / self.sample_rate
+        } else {
+            0.0
+        };
 
         for (slot_l, slot_r) in left.iter_mut().zip(right.iter_mut()).take(n) {
             let dry_l = *slot_l;
@@ -938,7 +960,10 @@ impl DelayChain {
             // --- A changed time, jumped to ---
             let mut jumped = [1.0; 2];
             if jumps {
-                for (ch, (engine, time)) in [(&mut self.delay_l, &mut time_l), (&mut self.delay_r, &mut time_r)].into_iter().enumerate() {
+                for (ch, (engine, time)) in [(&mut self.delay_l, &mut time_l), (&mut self.delay_r, &mut time_r)]
+                    .into_iter()
+                    .enumerate()
+                {
                     let (playing, now) = self.jumps[ch].tick(*time, self.sample_rate);
                     *time = playing;
                     jumped[ch] = self.jumps[ch].gain;
@@ -1008,11 +1033,19 @@ impl DelayChain {
                 self.loop_fx.begin(freeze_amt);
                 // What came back on each side a sample ago: what's thrown
                 // across. The diffuse machine has no one way back.
-                let back = if tank { [0.0; 2] } else { [self.delay_l.last_feedback(), self.delay_r.last_feedback()] };
+                let back = if tank {
+                    [0.0; 2]
+                } else {
+                    [self.delay_l.last_feedback(), self.delay_r.last_feedback()]
+                };
                 let fx = &mut self.loop_fx;
                 let mut laid = [0.0; 2];
                 let mut record = |ch: usize, input: f64, own: f64, raw: f64| {
-                    let x = if loops { fx.record(ch, input, own, back[1 - ch], raw) } else { input + own };
+                    let x = if loops {
+                        fx.record(ch, input, own, back[1 - ch], raw)
+                    } else {
+                        input + own
+                    };
                     laid[ch] = x;
                     x
                 };
@@ -1020,21 +1053,33 @@ impl DelayChain {
                 let wet = if apart {
                     // Each heard on its own side: the one machine's image
                     // while the loops agree.
-                    let (left, one) = self.delay_l.tick_at_stereo_loop(in_l, at[0], |input, own, raw| record(0, input, own, raw));
-                    let (_, right) = self.delay_r.tick_at_stereo_loop(in_r, at[1], |input, own, raw| record(1, input, own, raw));
+                    let (left, one) = self
+                        .delay_l
+                        .tick_at_stereo_loop(in_l, at[0], |input, own, raw| record(0, input, own, raw));
+                    let (_, right) = self
+                        .delay_r
+                        .tick_at_stereo_loop(in_r, at[1], |input, own, raw| record(1, input, own, raw));
                     let wet = (left, right + self.hand_back.tick(hand_step) * (one - right));
-                    self.agreed = if (laid[0] - laid[1]).abs() < AGREES { self.agreed + 1.0 } else { 0.0 };
+                    self.agreed = if (laid[0] - laid[1]).abs() < AGREES {
+                        self.agreed + 1.0
+                    } else {
+                        0.0
+                    };
                     wet
                 } else if stereo_field {
                     let mono = (in_l + in_r) * 0.5;
-                    let wet = self.delay_l.tick_at_stereo_loop(mono, at[0], |input, own, raw| record(0, input, own, raw));
+                    let wet = self
+                        .delay_l
+                        .tick_at_stereo_loop(mono, at[0], |input, own, raw| record(0, input, own, raw));
                     self.delay_r.follow(&self.delay_l);
                     laid[1] = laid[0];
                     wet
                 } else {
                     (
-                        self.delay_l.tick_at_loop(in_l, 0, at[0], |input, own, raw| record(0, input, own, raw)),
-                        self.delay_r.tick_at_loop(in_r, 1, at[1], |input, own, raw| record(1, input, own, raw)),
+                        self.delay_l
+                            .tick_at_loop(in_l, 0, at[0], |input, own, raw| record(0, input, own, raw)),
+                        self.delay_r
+                            .tick_at_loop(in_r, 1, at[1], |input, own, raw| record(1, input, own, raw)),
                     )
                 };
                 if taps {

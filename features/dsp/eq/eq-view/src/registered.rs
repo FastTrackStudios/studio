@@ -4,8 +4,8 @@
 //! ([`response`]: each band that's on, through the EQ's own filters,
 //! `eq_dsp::Filter`, as the engine designs them).
 
-mod history;
 mod fitting;
+mod history;
 mod panel;
 mod tools;
 use dioxus::prelude::*;

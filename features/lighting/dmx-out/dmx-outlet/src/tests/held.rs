@@ -2,8 +2,8 @@
 //! outlet publishes when the control side reads it (`Source::lights`), the
 //! show's bytes beside them as they were, and gone when released.
 
-use dmx::{Dmx, DmxEvent};
 use crate::{DmxOutlet, Lights, Source};
+use dmx::{Dmx, DmxEvent};
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
@@ -73,9 +73,17 @@ fn panic_lets_nothing_held_through_and_strobes_off_closes_its_strobe() {
     let (source, _processor) = showing(&[10, 20, 30, 40]);
     source.hold(vec![(1, 1, 255), (1, 3, 200)], vec![(1, 3, 0)]);
     source.set_safety(false, false);
-    assert_eq!(&source.lights().unwrap().universe(1).unwrap()[..4], &[10, 255, 30, 0], "strobes off: its strobe closed");
+    assert_eq!(
+        &source.lights().unwrap().universe(1).unwrap()[..4],
+        &[10, 255, 30, 0],
+        "strobes off: its strobe closed"
+    );
     source.set_safety(true, true);
-    assert_eq!(&source.lights().unwrap().universe(1).unwrap()[..4], &[10, 20, 30, 40], "panic: the show's frame alone");
+    assert_eq!(
+        &source.lights().unwrap().universe(1).unwrap()[..4],
+        &[10, 20, 30, 40],
+        "panic: the show's frame alone"
+    );
     source.set_safety(false, true);
     assert_eq!(&source.lights().unwrap().universe(1).unwrap()[..4], &[10, 255, 30, 200]);
 }

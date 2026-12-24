@@ -13,7 +13,9 @@ fn names(app: App) -> Vec<&'static str> {
 }
 
 fn on_set(app: App) -> Where {
-    Where::at(Place::Setlists).within(app).push(Opened::Setlist(SetlistId("sunday".into())))
+    Where::at(Place::Setlists)
+        .within(app)
+        .push(Opened::Setlist(SetlistId("sunday".into())))
 }
 
 #[test]
@@ -21,7 +23,11 @@ fn each_apps_top_level_tabs_are_its_own() {
     assert_eq!(names(App::Session), ["Home", "Setlists", "Sessions"]);
     assert_eq!(names(App::Ignition), ["Home", "Setlists", "Shows"]);
     assert_eq!(names(App::Signal), ["Home", "Setlists", "Rig"]);
-    assert_eq!(names(App::Studio), ["Home", "Sessions", "Setlists", "Shows", "Rig"], "Studio keeps everything");
+    assert_eq!(
+        names(App::Studio),
+        ["Home", "Sessions", "Setlists", "Shows", "Rig"],
+        "Studio keeps everything"
+    );
 }
 
 #[test]
@@ -52,20 +58,55 @@ fn no_app_has_another_apps_tabs() {
     // Session: no Signal tab, no Ignition tabs, anywhere in a set.
     assert_eq!(session.sets(), [TabSet::Overview]);
     assert_eq!(session.pill(false), [Tab::Overview, Tab::Teams, Tab::Chart, Tab::Lyrics, Tab::More]);
-    assert_eq!(session.open_view().pill(false), [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]);
-    for tab in [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser, Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig] {
+    assert_eq!(
+        session.open_view().pill(false),
+        [Tab::Session, Tab::Mixer, Tab::SessionFx, Tab::Editor]
+    );
+    for tab in [
+        Tab::Signal,
+        Tab::Switches,
+        Tab::Macros,
+        Tab::Browser,
+        Tab::Ignition,
+        Tab::Looks,
+        Tab::LightFx,
+        Tab::Rig,
+    ] {
         assert_eq!(session.show_tab(tab), session, "Session has no {tab:?}");
     }
     // Signal: its Overview, then Signal · Switches · Macros · Browser.
     assert_eq!(signal.pill(false), [Tab::Overview]);
-    assert_eq!(signal.open_view().pill(false), [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]);
-    for tab in [Tab::Chart, Tab::Lyrics, Tab::Teams, Tab::Session, Tab::Mixer, Tab::Ignition, Tab::Looks] {
+    assert_eq!(
+        signal.open_view().pill(false),
+        [Tab::Signal, Tab::Switches, Tab::Macros, Tab::Browser]
+    );
+    for tab in [
+        Tab::Chart,
+        Tab::Lyrics,
+        Tab::Teams,
+        Tab::Session,
+        Tab::Mixer,
+        Tab::Ignition,
+        Tab::Looks,
+    ] {
         assert_eq!(signal.show_tab(tab), signal, "Signal has no {tab:?}");
     }
     // Ignition: its Overview, then Ignition · Looks · FX · Rig (+ More).
     assert_eq!(ignition.pill(false), [Tab::Overview, Tab::More]);
-    assert_eq!(ignition.open_view().pill(false), [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]);
-    for tab in [Tab::Chart, Tab::Lyrics, Tab::Teams, Tab::Session, Tab::Mixer, Tab::Signal, Tab::Switches, Tab::Browser] {
+    assert_eq!(
+        ignition.open_view().pill(false),
+        [Tab::Ignition, Tab::Looks, Tab::LightFx, Tab::Rig, Tab::More]
+    );
+    for tab in [
+        Tab::Chart,
+        Tab::Lyrics,
+        Tab::Teams,
+        Tab::Session,
+        Tab::Mixer,
+        Tab::Signal,
+        Tab::Switches,
+        Tab::Browser,
+    ] {
         assert_eq!(ignition.show_tab(tab), ignition, "Ignition has no {tab:?}");
     }
 }
@@ -93,7 +134,9 @@ fn a_move_keeps_the_app() {
             at.pop().pop(),
             at.push(Opened::Notes(SetlistId("sunday".into()))),
             at.with_drawer(true).push(Opened::Session("/a".into())),
-            at.show_place(Place::Setlists).show_place(Place::Home).push(Opened::Setlist(SetlistId("x".into()))),
+            at.show_place(Place::Setlists)
+                .show_place(Place::Home)
+                .push(Opened::Setlist(SetlistId("x".into()))),
         ] {
             assert_eq!(next.app, app, "{app:?}");
         }
@@ -110,7 +153,11 @@ fn a_place_the_app_hasnt_isnt_shown() {
     ] {
         for place in foreign {
             assert_eq!(home(app).show_place(place), home(app), "{app:?} has no {place:?}");
-            assert_eq!(Where::at(place).within(app).place, Place::Home, "{app:?}: a link to {place:?} is Home");
+            assert_eq!(
+                Where::at(place).within(app).place,
+                Place::Home,
+                "{app:?}: a link to {place:?} is Home"
+            );
         }
     }
     assert_eq!(home(App::Studio).show_place(Place::Rig).place, Place::Rig);
@@ -119,8 +166,14 @@ fn a_place_the_app_hasnt_isnt_shown() {
 #[test]
 fn deep_links_work_in_every_app_and_say_where_the_other_lives() {
     for app in [App::Session, App::Signal, App::Ignition] {
-        let set = Where::at(Place::Setlists).push(Opened::Setlist(SetlistId("sunday".into()))).within(app);
-        assert_eq!((set.place, set.app, set.top()), (Place::Setlists, app, Some(&Opened::Setlist(SetlistId("sunday".into())))), "/setlists/<id> on {app:?}");
+        let set = Where::at(Place::Setlists)
+            .push(Opened::Setlist(SetlistId("sunday".into())))
+            .within(app);
+        assert_eq!(
+            (set.place, set.app, set.top()),
+            (Place::Setlists, app, Some(&Opened::Setlist(SetlistId("sunday".into())))),
+            "/setlists/<id> on {app:?}"
+        );
         assert_eq!(Where::at(Place::Home).within(app).place, Place::Home, "/home on {app:?}");
     }
     assert_eq!(Place::Rig.owner(), Some(App::Signal));
@@ -138,7 +191,10 @@ fn realtime_and_foreign_tabs_are_dropped_outside_the_lights() {
         assert_eq!(realtime.clone().within(app).top(), None, "{app:?} has no lights to busk");
     }
     // A tab asked for that the app hasn't: the first.
-    let signal_tab = Where { tab: Some(Tab::Switches), ..on_set(App::Studio) };
+    let signal_tab = Where {
+        tab: Some(Tab::Switches),
+        ..on_set(App::Studio)
+    };
     assert_eq!(signal_tab.clone().within(App::Session).tab(), Some(Tab::Overview));
     assert_eq!(signal_tab.within(App::Signal).tab(), Some(Tab::Switches));
 }
@@ -166,8 +222,23 @@ fn ignition_is_its_lighting_view_and_nothing_in_front_of_it() {
     // A set opened (the last one, `--setlist`, a link): its live page, never its Overview.
     let set = ignition(Where::at(Place::Setlists).push(sunday.clone()));
     assert_eq!((set.top(), set.tab(), set.stack.len()), (Some(&sunday), Some(Tab::Ignition), 1));
-    assert_eq!(ignition(Where { tab: Some(Tab::Overview), ..set.clone() }).tab(), Some(Tab::Ignition));
-    assert_eq!(ignition(Where { tab: Some(Tab::Chart), ..set.clone() }).tab(), Some(Tab::Ignition), "Session's tabs aren't Ignition's");
+    assert_eq!(
+        ignition(Where {
+            tab: Some(Tab::Overview),
+            ..set.clone()
+        })
+        .tab(),
+        Some(Tab::Ignition)
+    );
+    assert_eq!(
+        ignition(Where {
+            tab: Some(Tab::Chart),
+            ..set.clone()
+        })
+        .tab(),
+        Some(Tab::Ignition),
+        "Session's tabs aren't Ignition's"
+    );
     // Its own tabs as asked, More's lighting pages too.
     for tab in [Tab::Looks, Tab::LightFx, Tab::Rig, Tab::Cues, Tab::LightColours] {
         assert_eq!(set.show_tab(tab).within(App::Ignition).tab(), Some(tab), "{tab:?}");

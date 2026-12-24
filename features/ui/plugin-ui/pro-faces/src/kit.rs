@@ -89,7 +89,13 @@ impl Sheet {
     /// what a picture reads; its address.
     pub fn view(&mut self, name: &str, param: &str, law: &str, range: (f64, f64)) -> String {
         let address = self.address(name);
-        self.views.push(crate::ProView { address: address.clone(), param: param.to_string(), law: law.to_string(), range, synced: None });
+        self.views.push(crate::ProView {
+            address: address.clone(),
+            param: param.to_string(),
+            law: law.to_string(),
+            range,
+            synced: None,
+        });
         address
     }
 
@@ -434,9 +440,17 @@ pub fn file_picker(b: &mut Builder<'_>, parent: NodeId, key: &str, label: &str, 
     root.fills = vec![draw::solid(WELL)];
     root.corner_radii = CornerRadii::uniform(4.0);
     let root = b.add(parent, draw::stroked(root, LINE, 1.0));
-    let legend = b.add(root, draw::text("legend", &label.to_uppercase(), 10.0, 5.0, 160.0, 8.0, FAINT, TextAlign::Left));
-    let name = b.add(root, draw::text("name", "None", 10.0, h - 22.0, w - 120.0, 12.0, TEXT, TextAlign::Left));
-    let shown = Control::new(ControlKind::Readout).bound(Binding::param(format!("{key}/name"))).slot(SlotRole::Value, name.0);
+    let legend = b.add(
+        root,
+        draw::text("legend", &label.to_uppercase(), 10.0, 5.0, 160.0, 8.0, FAINT, TextAlign::Left),
+    );
+    let name = b.add(
+        root,
+        draw::text("name", "None", 10.0, h - 22.0, w - 120.0, 12.0, TEXT, TextAlign::Left),
+    );
+    let shown = Control::new(ControlKind::Readout)
+        .bound(Binding::param(format!("{key}/name")))
+        .slot(SlotRole::Value, name.0);
     b.controls.insert(root, shown);
     let _ = legend;
     let mut chip = draw::frame("Choose", w - 104.0, (h - 26.0) / 2.0, 94.0, 26.0);
