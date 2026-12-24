@@ -79,7 +79,7 @@ pub(crate) fn LoudnessHere(length: ReadSignal<f64>) -> Element {
                 if on && !compared.peek().on {
                     to_match.call(());
                 }
-                hearing.run_action(ReferenceAction::Hear { reference: on }.into());
+                hearing.run_action(ReferenceAction::HearReference { reference: on }.into());
             },
         }
     }

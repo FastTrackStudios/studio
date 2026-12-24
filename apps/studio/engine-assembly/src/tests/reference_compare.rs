@@ -84,7 +84,7 @@ fn the_reference_is_heard_at_the_mixs_loudness_then_the_mix_again() {
     let measured = ReferenceAction::Match { from: Some(0.0), to: Some(2.0), mix_lufs: Some(-17.0) };
     assert!((run(&engine, measured).unwrap().db + 9.04).abs() < 0.1);
 
-    assert!(!run(&engine, ReferenceAction::Hear { reference: false }).unwrap().on);
+    assert!(!run(&engine, ReferenceAction::HearReference { reference: false }).unwrap().on);
     let mix = heard(&engine);
     assert!((mix - 0.1).abs() < 1e-3, "the drums again: {mix}");
     assert_eq!(engine.project.state(), before, "nothing of the song changed");

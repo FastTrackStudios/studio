@@ -71,7 +71,7 @@ fn every_action_sets_what_it_says() {
     let song = song();
     let run = |compared, action| after(compared, &song, &action);
     let off = Compared { on: false, ..on() };
-    assert_eq!(run(off, ReferenceAction::Hear { reference: true }), Ok(on()));
+    assert_eq!(run(off, ReferenceAction::HearReference { reference: true }), Ok(on()));
     assert_eq!(run(on(), ReferenceAction::Swap), Ok(off));
     assert_eq!(run(on(), ReferenceAction::SetLevel { db: 3.0 }), Ok(Compared { db: 3.0, ..on() }));
     assert_eq!(run(on(), ReferenceAction::SetLevel { db: -90.0 }), Ok(Compared { db: -MOST_DB, ..on() }));
@@ -86,7 +86,7 @@ fn what_cant_be_compared_is_refused() {
     let without = ProjectState::from_parts([Track::new(DRUMS, "Drums")], []);
     let off = Compared::default();
     assert_eq!(after(off, &without, &ReferenceAction::Swap), Err(Refused::NoReference));
-    assert_eq!(after(off, &without, &ReferenceAction::Hear { reference: false }), Ok(off), "the mix is always there");
+    assert_eq!(after(off, &without, &ReferenceAction::HearReference { reference: false }), Ok(off), "the mix is always there");
     assert_eq!(after(off, &song(), &ReferenceAction::Choose { track: Some(TrackId(9)) }), Err(Refused::NoSuchTrack { track: TrackId(9) }));
     assert_eq!(after(off, &song(), &ReferenceAction::SetLevel { db: f64::NAN }), Err(Refused::NotALevel));
 }

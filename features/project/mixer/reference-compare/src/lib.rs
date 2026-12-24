@@ -51,7 +51,7 @@ pub struct Compared {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ReferenceAction {
     /// Hear the reference (`true`) or the mix, from where the song is.
-    Hear { reference: bool },
+    HearReference { reference: bool },
     /// Hear the other one.
     Swap,
     /// Move the reference by `db`, by hand.
@@ -116,7 +116,7 @@ fn over(project: &ProjectState, track: TrackId) -> impl Iterator<Item = TrackId>
 pub fn after(compared: Compared, project: &ProjectState, action: &ReferenceAction) -> Result<Compared, Refused> {
     let hear = |on: bool| if on && tracks(project, compared.track).is_empty() { Err(Refused::NoReference) } else { Ok(Compared { on, ..compared }) };
     match action {
-        ReferenceAction::Hear { reference } => hear(*reference),
+        ReferenceAction::HearReference { reference } => hear(*reference),
         ReferenceAction::Swap => hear(!compared.on),
         ReferenceAction::SetLevel { db } if db.is_finite() => Ok(Compared { db: db.clamp(-MOST_DB, MOST_DB), ..compared }),
         ReferenceAction::SetLevel { .. } => Err(Refused::NotALevel),

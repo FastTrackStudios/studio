@@ -2240,7 +2240,7 @@ actions! {
     }
     // The mix against a reference, at one loudness.
     Reference("reference", reference_compare::ReferenceAction, reference_compare::ReferenceAction) {
-        Hear "hear" Changes,
+        HearReference "hear_reference" Changes,
         Swap "swap" Changes,
         SetLevel "set_level" Changes,
         Choose "choose" Changes,
