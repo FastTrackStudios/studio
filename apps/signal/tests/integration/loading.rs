@@ -55,7 +55,7 @@ fn a_rig_chosen_loads_under_the_opening_screen() {
     run.step = "Home";
     run.opened();
     assert!(!run.has("[data-signal-loading]"), "nothing loads at a first start");
-    run.tap("[data-foot=way-out]");
+    run.tap("[data-tab=Home]");
     run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
 
     run.step = "the guitar chosen";

@@ -244,6 +244,9 @@ pub fn Guarded(
     ms: f64,
     on_fire: Callback<()>,
     #[props(default)] hint: Option<String>,
+    /// A press let go before it fired (in place of the hint).
+    #[props(default)]
+    on_tap: Option<Callback<()>>,
     #[props(default)] title: String,
     #[props(extends = GlobalAttributes, extends = button)] attributes: Vec<Attribute>,
     children: Element,
@@ -274,12 +277,20 @@ pub fn Guarded(
                     }
                 });
             },
-            onpointerup: move |_| let_go(hint.clone()),
+            onpointerup: move |_| {
+                let early = arming.peek().0;
+                let_go(hint.clone());
+                if let Some(on_tap) = on_tap.filter(|_| early) {
+                    on_tap.call(());
+                }
+            },
             onpointerleave: move |_| let_go(None),
             onpointercancel: move |_| let_go(None),
             ..attributes,
             {children}
-            span { class: "gn-arm" }
+            if armed {
+                span { class: "gn-arm" }
+            }
         }
     }
 }

@@ -37,6 +37,11 @@ pub use tablet::{Around, InitialWindow, LiveRef, MainView, PrefsHost, ProgramHos
 #[derive(Clone, Copy)]
 pub struct StripAbove(pub dioxus::prelude::Signal<f64>);
 
+/// Panic for whatever else sounds beside the rig on screen (another tab's
+/// rig, kept playing). Given as a context by who plays them.
+#[derive(Clone, Copy)]
+pub struct AlsoPanic(pub dioxus::prelude::Callback<()>);
+
 /// The rig's page while it's on screen: what the window gives the keyboard
 /// to, so the page's keys are heard with nothing in it pressed first. Given
 /// as a context by who mounts it; the page fills it.

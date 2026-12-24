@@ -139,6 +139,8 @@ pub enum CanvasPick {
     /// A block right-clicked, or pressed for [`HELD`]: its id, and where on
     /// the grid.
     Menu(String, (f64, f64)),
+    /// A block dragged onto another of its module: into its place.
+    Move(String, String),
     /// Empty grid: nothing.
     Clear,
 }
@@ -445,6 +447,11 @@ mod painter {
         Pan {
             at: (f64, f64),
             pan0: (f64, f64),
+        },
+        /// Block `id` carried by the finger, now at `at`.
+        Carry {
+            id: String,
+            at: (f64, f64),
         },
         Pinch {
             d0: f64,
@@ -835,6 +842,30 @@ mod painter {
     }
 
     impl State {
+        /// What is under element px `p`.
+        fn under(&self, p: (f64, f64)) -> Option<Hit> {
+            let at = Point::new((p.0 - self.pan.0) / self.zoom, (p.1 - self.pan.1) / self.zoom);
+            self.hits.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, hit)| hit.clone())
+        }
+
+        /// The block a press at `p` picks up: none on a slot nothing fills.
+        fn block_under(&self, p: (f64, f64)) -> Option<String> {
+            match self.under(p) {
+                Some(Hit::Cell(id)) if !id.starts_with("slot:") => Some(id),
+                _ => None,
+            }
+        }
+
+        /// The block whose place block `id` takes, dropped at `p`: another
+        /// of its module.
+        fn place_for(&self, id: &str, p: (f64, f64)) -> Option<String> {
+            let onto = self.block_under(p).filter(|onto| onto != id)?;
+            self.modules.iter().any(|module| {
+                let ids = module.ids();
+                ids.iter().any(|each| each == id) && ids.contains(&onto)
+            }).then_some(onto)
+        }
+
         /// A finger (or the mouse) down at `at`, element px: a pinch when it
         /// is the second, else a tap or a pan to be.
         fn down(&mut self, key: u64, at: (f64, f64)) {
@@ -850,17 +881,27 @@ mod painter {
             };
         }
 
-        /// A finger moved to `p`: a pan past 6 px, or the pinch's zoom.
+        /// A finger moved to `p`: past 6 px a block carried (by the mouse at
+        /// once, by a finger that held it first), else a pan; or the
+        /// pinch's zoom.
         fn moved(&mut self, key: u64, p: (f64, f64)) {
             if !self.fingers.contains_key(&key) {
                 return;
             }
             self.fingers.insert(key, p);
             match self.gesture {
-                Gesture::Pending { at, pan0, .. } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
-                    self.gesture = Gesture::Pan { at, pan0 };
+                Gesture::Pending { since, at, pan0 } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
+                    let picked = (key == 0 || since.elapsed() >= super::HELD).then(|| self.block_under(at)).flatten();
+                    self.gesture = match picked {
+                        Some(id) => Gesture::Carry { id, at: p },
+                        None => Gesture::Pan { at, pan0 },
+                    };
                 }
                 _ => {}
+            }
+            if let Gesture::Carry { at, .. } = &mut self.gesture {
+                *at = p;
+                self.dirty = true;
             }
             match self.gesture {
                 Gesture::Pan { at, pan0 } => {
@@ -890,14 +931,20 @@ mod painter {
         /// `picks`; true: one was picked).
         fn up(&mut self, key: u64, p: (f64, f64), secondary: bool) -> bool {
             self.fingers.remove(&key);
+            if let Gesture::Carry { id, .. } = &self.gesture {
+                let moved = self.place_for(id, p).map(|onto| CanvasPick::Move(id.clone(), onto));
+                self.gesture = Gesture::Idle;
+                self.dirty = true;
+                let any = moved.is_some();
+                self.picks.extend(moved);
+                return any;
+            }
             let held = match self.gesture {
                 Gesture::Pending { since, .. } => Some(secondary || since.elapsed() >= super::HELD),
                 _ => None,
             };
             if let Some(menu) = held {
-                let at = Point::new((p.0 - self.pan.0) / self.zoom, (p.1 - self.pan.1) / self.zoom);
-                let hit = self.hits.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, h)| h.clone());
-                let pick = match hit {
+                let pick = match self.under(p) {
                     Some(Hit::Cell(id)) if menu && id.starts_with("slot:") => CanvasPick::Clear,
                     Some(Hit::Cell(id)) if menu => CanvasPick::Menu(id, p),
                     Some(Hit::Cell(id)) => CanvasPick::Block(id),
@@ -1233,6 +1280,7 @@ mod painter {
                 }
             }
             st.hits = hits;
+            carried(&mut scene, st, t);
             scene
         }
     }
@@ -1410,6 +1458,34 @@ mod painter {
                 Point::new(r.x1 - PAD - 10.0, r.y0 + 16.0),
                 hits,
             );
+        }
+    }
+
+    /// The block carried, under the finger, and the place it would take.
+    fn carried(scene: &mut Scene, st: &mut State, t: Affine) {
+        let Gesture::Carry { id, at } = &st.gesture else { return };
+        let (id, at) = (id.clone(), *at);
+        let rect = |of: &str| st.hits.iter().find_map(|(r, hit)| matches!(hit, Hit::Cell(id) if id == of).then_some(*r));
+        let Some(home) = rect(&id) else { return };
+        let light = Color::from_rgba8(0xf4, 0xf4, 0xf5, 0xff);
+        if let Some(place) = st.place_for(&id, at).and_then(|onto| rect(&onto)) {
+            scene.stroke(&Stroke::new(3.0), t, light, None, &RoundedRect::from_rect(place.inflate(3.0, 3.0), 11.0));
+        }
+        // Its place, dimmed while it's in the hand.
+        scene.fill(Fill::NonZero, t, Color::from_rgba8(0x0b, 0x0b, 0x0d, 0xb0), None, &RoundedRect::from_rect(home, 9.0));
+        let finger = Point::new((at.0 - st.pan.0) / st.zoom, (at.1 - st.pan.1) / st.zoom);
+        let cell = st.modules.iter().flat_map(|module| &module.items).find_map(|item| cell_of(item, &id)).cloned();
+        if let Some(cell) = cell {
+            draw_cell(scene, st, t, Rect::from_center_size(finger, home.size()), &cell);
+        }
+    }
+
+    /// Block `id`'s cell, if it's in `item`.
+    fn cell_of<'a>(item: &'a CanvasItem, id: &str) -> Option<&'a CanvasCell> {
+        match item {
+            CanvasItem::Col(cells) => cells.iter().find(|cell| cell.id == id),
+            CanvasItem::Lanes(cells) => cells.iter().map(|(_, cell)| cell).find(|cell| cell.id == id),
+            CanvasItem::Merge(cells, into) => cells.iter().chain([into]).map(|(_, cell)| cell).find(|cell| cell.id == id),
         }
     }
 
