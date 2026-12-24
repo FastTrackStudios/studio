@@ -76,6 +76,8 @@ pub(crate) fn Key(
     };
     let font = if strong { 18 } else { 15 };
     let grows = if wide == 0.0 { 1.0 } else { wide };
+    let keyflow: Keyflow = use_context();
+    let least = if keyflow.sideways() { SIDE * grows } else { 0.0 };
     rsx! {
         div {
             "data-touch-key": "{mark}",
@@ -84,7 +86,7 @@ pub(crate) fn Key(
             role: "button",
             "aria-label": "{says}",
             "aria-pressed": "{lit}",
-            style: "flex:{grows} 1 0; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
+            style: "flex:{grows} 1 {least}px; min-width:0; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; -webkit-user-select:none; user-select:none;",
             onclick: move |_| onpress.call(()),
             // The target is the whole cell; the face leaves a gap.
             div { style: "width:calc(100% - 4px); height:{SIDE - 4.0}px; display:flex; align-items:center; justify-content:center; border-radius:9px; background:{ground}; color:{ink}; font-size:{font}px; font-weight:600; white-space:nowrap;",
@@ -103,6 +105,11 @@ pub(crate) fn Key(
 /// A row of keys.
 #[component]
 pub(crate) fn Line(children: Element) -> Element {
+    let keyflow: Keyflow = use_context();
+    // On its side a phone has the width: the keys follow on, as many a row as fit.
+    if keyflow.sideways() {
+        return rsx! { {children} };
+    }
     rsx! {
         div { style: "display:flex; width:100%; height:{SIDE}px;", {children} }
     }
@@ -148,6 +155,8 @@ fn TouchBar(pane: Pane) -> Element {
             }
         }
     });
+    let sideways = keyflow.sideways();
+    let panes = if sideways { 4.1 * SIDE } else { 0.0 };
     let now = touch();
     let step = move |by: i32| {
         move |()| {
@@ -163,9 +172,9 @@ fn TouchBar(pane: Pane) -> Element {
             if phone {
                 crate::phone::Said {}
             }
-            div { style: "width:100%; max-width:760px; margin:0 auto; padding:4px 0; box-sizing:border-box;",
+            div { style: if sideways { "display:flex; flex-wrap:wrap; padding:4px 0; box-sizing:border-box;" } else { "width:100%; max-width:760px; margin:0 auto; padding:4px 0; box-sizing:border-box;" },
                 Line {
-                    div { style: "flex:4.1 1 0; display:flex; height:{SIDE}px;",
+                    div { style: "flex:4.1 1 {panes}px; display:flex; height:{SIDE}px;",
                         for each in Pane::ALL {
                             Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, onpress: move |()| keyflow.choose_pane(each) }
                         }
