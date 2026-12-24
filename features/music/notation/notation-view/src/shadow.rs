@@ -125,13 +125,13 @@ fn snapped(places: &[(u32, f64)], right: f64, x: f64) -> Option<(u32, f64)> {
 }
 
 /// The clef bar `index` (from 0) is drawn in, as the engraver reads it: its
-/// section's, else the chart's, else bass.
+/// section's, else the chart's.
 fn clef_of(model: &Model, index: usize) -> Option<ChartClef> {
     let mut before = 0;
     for section in keyflow_lang::edit::sections(&model.chart) {
         before += section.measures().len();
         if index < before {
-            return Some(section.clef.or(model.chart.initial_clef).unwrap_or(ChartClef::Bass));
+            return Some(section.clef.unwrap_or_else(|| model.chart.clef()));
         }
     }
     None
