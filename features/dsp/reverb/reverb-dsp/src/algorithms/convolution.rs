@@ -48,7 +48,7 @@ use dsp_core::audio::smoothing::ParamSmoother;
 
 use crate::algorithm::{AlgorithmParams, ConvolutionModParams, ImpulseParams, IrSlot, ReverbAlgorithm};
 use crate::ir::IrAsset;
-use crate::ir::prepared::{BLOCK, FFT_LEN, IrTrash, PreparedIr, PreparedIrPair, SPECTRUM_LEN};
+use crate::ir::prepared::{BLOCK, FFT_LEN, IrTrash, PreparedIr, PreparedIrPair, SPECTRUM_LEN, write_partition};
 use crate::ir::transforms::IrTransforms;
 use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::modulated_delay::ModulatedDelay;
@@ -110,6 +110,16 @@ const MOTION_VOICES: [MotionVoice; 4] = [
     },
 ];
 
+/// The most a synthetic IR turns any one frequency up by, over its root
+/// energy. It is rebuilt on the audio thread, where its spectrum can't be
+/// taken; its taps are noise of one kind, so one figure holds for all of
+/// them: the highest found is 4.23.
+const SYNTH_CREST: f64 = 5.0;
+
+/// The most of the wet signal, at its strongest frequency, that Feedback at
+/// full sends round again: −1.4 dB each trip.
+const LOOP_CEILING: f64 = 0.85;
+
 /// Per-channel partitioned convolver.
 struct PartitionedConv {
     fft_fwd: Arc<dyn RealToComplex<f64>>,
@@ -155,6 +165,12 @@ struct PartitionedConv {
     ifft_out: [f64; FFT_LEN],
 
     gain: f64,
+    /// The most each IR, with its gain, turns any one frequency up by
+    /// ([`PreparedIr::peak`]): the current one's and the outgoing one's.
+    peak: f64,
+    old_peak: f64,
+    /// The same of what made `output_block`, a crossfade's mix included.
+    heard_peak: f64,
 }
 
 impl PartitionedConv {
@@ -182,6 +198,9 @@ impl PartitionedConv {
             accumulator: vec![Complex::new(0.0, 0.0); SPECTRUM_LEN],
             ifft_out: [0.0; FFT_LEN],
             gain: 1.0,
+            peak: 0.0,
+            old_peak: 0.0,
+            heard_peak: 0.0,
         }
     }
 
@@ -192,6 +211,14 @@ impl PartitionedConv {
         let mut planner = RealFftPlanner::<f64>::new();
         let prepared = PreparedIr::build_with_planner(ir, &mut planner);
         // Control path — dropping the displaced buffers inline is fine.
+        let _old = self.swap_prepared(prepared);
+    }
+
+    /// [`Self::load_ir`] for a synthetic IR, whose peak is known
+    /// ([`SYNTH_CREST`]): the same however it was loaded.
+    fn load_synth_ir(&mut self, ir: &[f64]) {
+        let mut prepared = PreparedIr::build_unmeasured(ir, &mut RealFftPlanner::new());
+        prepared.peak = synth_peak(prepared.gain, root_energy(ir));
         let _old = self.swap_prepared(prepared);
     }
 
@@ -224,7 +251,7 @@ impl PartitionedConv {
             && n <= self.input_history.capacity()
     }
 
-    /// Replace the IR in place, within what [`Self::reserve`] made:
+    /// Replace the IR, a synthetic one, in place, within what [`Self::reserve`] made:
     /// the partitions [`PreparedIr::build`] makes of `ir`, written into the
     /// ones there; no allocation. The input history is kept (it doesn't
     /// depend on the IR), so the convolution goes on from the input it
@@ -249,17 +276,14 @@ impl PartitionedConv {
         for (p, spec) in self.ir_partitions.iter_mut().enumerate() {
             let start = p.saturating_mul(BLOCK);
             let end = start.saturating_add(BLOCK).min(ir.len());
-            // As `PreparedIr::build`: the partition in the second half.
             let mut padded = [0.0_f64; FFT_LEN];
-            let end_pos = BLOCK.saturating_add(end.saturating_sub(start));
-            if let (Some(dst), Some(src)) = (padded.get_mut(BLOCK..end_pos), ir.get(start..end)) {
-                dst.copy_from_slice(src);
-            }
+            write_partition(&mut padded, ir.get(start..end).unwrap_or_default());
             // Lengths fixed at construction: the transform can't fail.
             let _ = self.fft_fwd.process(&mut padded, spec);
         }
-        let ir_energy: f64 = ir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-9);
+        let ir_energy = root_energy(ir);
         self.gain = 1.0 / (num::count_to_f64(FFT_LEN) * ir_energy * 0.5).max(1.0);
+        self.peak = synth_peak(self.gain, ir_energy);
         let held = self.input_history.len();
         if held < n {
             // Oldest first, so the ring grows without moving what it holds:
@@ -308,6 +332,8 @@ impl PartitionedConv {
             core::mem::swap(&mut self.ir_partitions, &mut self.old_partitions);
             self.old_gain = self.gain;
             self.gain = prepared.gain;
+            self.old_peak = self.peak;
+            self.peak = prepared.peak;
             self.xfade_len = num::f64_to_u32((0.08 * 48_000.0) / num::count_to_f64(BLOCK)).saturating_add(1);
             self.xfade_pos = self.xfade_len;
         } else {
@@ -315,6 +341,7 @@ impl PartitionedConv {
             // which invalidates ring continuity — instant swap.
             core::mem::swap(&mut self.ir_partitions, &mut prepared.partitions);
             self.gain = prepared.gain;
+            self.peak = prepared.peak;
             if self.input_history.len() < n {
                 self.input_history.reserve(n.saturating_sub(self.input_history.len()));
                 while self.input_history.len() < n {
@@ -342,6 +369,7 @@ impl PartitionedConv {
         self.input_block_fill = 0;
         self.prev_input_tail.fill(0.0);
         self.output_block.fill(0.0);
+        self.heard_peak = 0.0;
         self.output_block_read = BLOCK;
     }
 
@@ -376,6 +404,7 @@ impl PartitionedConv {
         self.history_head = 0;
         self.prev_input_tail.fill(0.0);
         self.output_block.fill(0.0);
+        self.heard_peak = 0.0;
         self.xfade_pos = 0;
     }
 
@@ -383,6 +412,7 @@ impl PartitionedConv {
     fn process_block(&mut self, in_block: &[f64; BLOCK]) {
         if self.ir_partitions.is_empty() {
             self.output_block.fill(0.0);
+            self.heard_peak = 0.0;
             return;
         }
 
@@ -416,6 +446,7 @@ impl PartitionedConv {
             w_old = theta.cos();
             self.xfade_pos = self.xfade_pos.saturating_sub(1);
         }
+        self.heard_peak = w_new.mul_add(self.peak, w_old * self.old_peak);
         let w = Complex::new(w_new * self.gain, 0.0);
         for (p, ir_p) in self.ir_partitions.iter().enumerate().take(n_parts) {
             let hist_idx = self
@@ -466,6 +497,16 @@ impl PartitionedConv {
         // Advance ring buffer head (modulo the history length).
         self.history_head = self.history_head.saturating_add(1).checked_rem(hist_len).unwrap_or(0);
     }
+}
+
+/// The root of an IR's energy, as [`PreparedIr::build`] takes it for the gain.
+fn root_energy(ir: &[f64]) -> f64 {
+    ir.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-9)
+}
+
+/// [`PreparedIr::peak`] of a synthetic IR.
+fn synth_peak(gain: f64, root_energy: f64) -> f64 {
+    SYNTH_CREST * gain * num::count_to_f64(FFT_LEN) * root_energy
 }
 
 /// Truncate an IR to at most `max` samples. Total: an IR already shorter
@@ -629,6 +670,11 @@ impl ConvPair {
         self.l.load_ir(left);
         self.r.load_ir(right);
     }
+
+    fn load_synth_ir(&mut self, left: &[f64], right: &[f64]) {
+        self.l.load_synth_ir(left);
+        self.r.load_synth_ir(right);
+    }
 }
 
 /// The optional stages around the convolver, engaged independently by
@@ -772,12 +818,12 @@ impl Convolution {
 
         let ir_l = synthesize_ir(sample_rate, 1.5, 0x00C0_FFEE);
         let ir_r = synthesize_ir(sample_rate, 1.5, 0x0BAD_BEEF);
-        direct_a.load_ir(&ir_l, &ir_r);
+        direct_a.load_synth_ir(&ir_l, &ir_r);
         // Slot B ships with a differently-seeded velvet IR so the morph
         // is audible before the user loads anything.
         let b_ir_l = synthesize_ir(sample_rate, 1.5, 0x005E_ED0B);
         let b_ir_r = synthesize_ir(sample_rate, 1.5, 0x000D_DB17);
-        direct_b.load_ir(&b_ir_l, &b_ir_r);
+        direct_b.load_synth_ir(&b_ir_l, &b_ir_r);
         let slots = IrSlots {
             a: IrSlotState {
                 original: Some((Arc::new(ir_l), Arc::new(ir_r))),
@@ -1162,7 +1208,7 @@ impl Convolution {
                 let (mut ir_l, mut ir_r) = (Vec::with_capacity(longest), Vec::with_capacity(longest));
                 synthesize_ir_into(&mut ir_l, sample_rate, seconds, seed_l);
                 synthesize_ir_into(&mut ir_r, sample_rate, seconds, seed_r);
-                pair.load_ir(&ir_l, &ir_r);
+                pair.load_synth_ir(&ir_l, &ir_r);
                 state.original = Some((Arc::new(ir_l), Arc::new(ir_r)));
             }
             state.applied_shape = ImpulseParams::default();
@@ -1488,11 +1534,14 @@ impl ReverbAlgorithm for Convolution {
 
         // ── Impulse feedback: wet recirculated into the pre-delay ────
         // (BigSky MX Impulse "Feedback" — character depends on the
-        // pre-delay time). DC-blocked and soft-clamped so fb = 1.0
-        // rings without running away; internal loop gain caps at 0.85.
+        // pre-delay time). What comes round was divided by the most the
+        // IR turns any frequency up by (below), and nothing else in the
+        // loop turns one up, so every trip loses at least a
+        // `LOOP_CEILING` and the tail fades at every setting. DC-blocked;
+        // the soft clamp only shapes how loud a level goes round.
         let fb = self.fb_smoother.tick();
         let (left, right) = if fb > GATE_EPS {
-            let g = fb * 0.85;
+            let g = fb * LOOP_CEILING;
             let inj_l = self.fb_dc_l.tick(self.fb_l) * g;
             let inj_r = self.fb_dc_r.tick(self.fb_r) * g;
             (left + inj_l / (1.0 + inj_l.abs()), right + inj_r / (1.0 + inj_r.abs()))
@@ -1527,6 +1576,15 @@ impl ReverbAlgorithm for Convolution {
             (0.0, 0.0)
         };
 
+        // The most those samples' IRs turn any frequency up by, read before
+        // the next block replaces them: a side's legs add up at worst.
+        let (mut peak_l, mut peak_r) = (self.direct_a.l.heard_peak, self.direct_a.r.heard_peak);
+        if self.true_stereo {
+            peak_l += self.cross.r.heard_peak;
+            peak_r += self.cross.l.heard_peak;
+        }
+        let (b_peak_l, b_peak_r) = (self.direct_b.l.heard_peak, self.direct_b.r.heard_peak);
+
         self.stage_input(in_l, in_r);
 
         // ── Option 3: equal-power A/B morph ───────────────────────────
@@ -1536,15 +1594,21 @@ impl ReverbAlgorithm for Convolution {
             let pos = self.sm.morph_lfo.value().mul_add(lfo, self.sm.morph.value()).clamp(0.0, 1.0);
             let theta = pos * FRAC_PI_2;
             let (ga, gb) = (theta.cos(), theta.sin());
+            peak_l = peak_l.mul_add(ga, b_peak_l * gb);
+            peak_r = peak_r.mul_add(ga, b_peak_r * gb);
             (out_l.mul_add(ga, b_out_l * gb), out_r.mul_add(ga, b_out_r * gb))
         } else {
             (out_l, out_r)
         };
 
         // Capture post-morph wet for the impulse feedback loop
-        // (pre-motion, per the recirculation point in the MX design).
-        self.fb_l = wet_l;
-        self.fb_r = wet_r;
+        // (pre-motion, per the recirculation point in the MX design), with
+        // the IRs' gain taken out so the loop only ever loses. One divisor
+        // for both sides, which the cross legs join into one loop and which
+        // keeps the image; an IR that only turns down goes round as it is.
+        let peak = peak_l.max(peak_r).max(1.0);
+        self.fb_l = wet_l / peak;
+        self.fb_r = wet_r / peak;
 
         // ── Option 1: motion stage ────────────────────────────────────
         if self.engaged.motion {
@@ -1580,5 +1644,192 @@ impl ReverbAlgorithm for Convolution {
         }
 
         (wet_l, wet_r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsp_core::golden::signal::{noise, widen};
+
+    /// `ir`'s taps summed one by one over `input`, [`BLOCK`] late.
+    fn summed(ir: &[f64], input: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0; input.len()];
+        for (at, tap) in ir.iter().enumerate() {
+            for (y, x) in out.iter_mut().skip(BLOCK + at).zip(input) {
+                *y += tap * x;
+            }
+        }
+        out
+    }
+
+    /// Play `input`, a sample at a time.
+    fn play(conv: &mut PartitionedConv, input: &[f64]) -> Vec<f64> {
+        let mut block = [0.0; BLOCK];
+        let mut out = Vec::with_capacity(input.len());
+        for (n, x) in input.iter().enumerate() {
+            out.push(conv.next_output());
+            block[n % BLOCK] = *x;
+            if n % BLOCK == BLOCK - 1 {
+                conv.process_block(&block);
+                conv.output_block_read = 0;
+            }
+        }
+        out
+    }
+
+    /// Whichever way the IR was loaded, and wherever in its partition a tap
+    /// falls (#1670: half of them came out 1024 samples from the others).
+    #[test]
+    fn it_plays_the_sum_of_the_irs_taps_a_block_late() {
+        let ir: Vec<f64> = widen(&noise(3 * BLOCK + 77, 3))
+            .iter()
+            .enumerate()
+            .map(|(n, x)| x * 0.998_f64.powi(n as i32))
+            .collect();
+        let input = widen(&noise(12 * BLOCK, 4));
+        let mut built = PartitionedConv::new(&mut RealFftPlanner::new());
+        built.load_ir(&ir);
+        let mut in_place = PartitionedConv::new(&mut RealFftPlanner::new());
+        in_place.reserve(4);
+        assert!(in_place.load_ir_in_place(&ir));
+        // The make-up gain, 2 over the IR's root energy, said here rather
+        // than read from either.
+        let gain = 2.0 / ir.iter().map(|tap| tap * tap).sum::<f64>().sqrt();
+        assert!(gain > 0.01, "{gain}");
+        let want: Vec<f64> = summed(&ir, &input).iter().map(|y| y * gain).collect();
+        let (built, in_place) = (play(&mut built, &input), play(&mut in_place, &input));
+        assert!(built.iter().any(|y| y.abs() > 0.1), "silent");
+        for (n, want) in want.iter().enumerate() {
+            assert!((want - built[n]).abs() < 1e-12, "built: {} at {n}, {want} summed", built[n]);
+            assert!((want - in_place[n]).abs() < 1e-12, "in place: {} at {n}, {want} summed", in_place[n]);
+            assert_eq!(built[n].to_bits(), in_place[n].to_bits(), "the two ways differ at {n}");
+        }
+    }
+
+    /// Feedback at 0 takes nothing from the loop: bit for bit the convolver
+    /// alone.
+    #[test]
+    fn without_feedback_the_engine_is_the_convolver_bit_for_bit() {
+        let ir = widen(&noise(5 * BLOCK + 9, 5));
+        let input = widen(&noise(14 * BLOCK, 6));
+        let mut engine = Convolution::new(48_000.0);
+        engine.load_ir_stereo(&ir, &ir);
+        engine.set_impulse(&ImpulseParams::default(), true);
+        let mut alone = PartitionedConv::new(&mut RealFftPlanner::new());
+        alone.load_ir(&ir);
+        for (n, (x, want)) in input.iter().zip(play(&mut alone, &input)).enumerate() {
+            let (left, right) = engine.tick(*x, *x);
+            // The cross legs' silence is added: −0 comes out as 0.
+            assert_eq!(left.to_bits(), (want + 0.0).to_bits(), "left at {n}");
+            assert_eq!(right.to_bits(), (want + 0.0).to_bits(), "right at {n}");
+        }
+    }
+
+    /// [`SYNTH_CREST`] stands in for a measurement: over sizes and decays
+    /// (which only set the length), seeds and rates, every synthetic IR stays
+    /// under it.
+    #[test]
+    fn no_synthetic_ir_is_stronger_than_its_crest_says() {
+        let crest = |rate: f64, seconds: f64, seed: u64| {
+            let ir = synthesize_ir(rate, seconds, seed);
+            crate::ir::prepared::strongest(&ir) / root_energy(&ir)
+        };
+        let seeds = SYNTH_SEEDS.into_iter().flat_map(|(left, right)| [left, right]);
+        let mut highest: f64 = 0.0;
+        for seed in seeds {
+            for rate in [44_100.0, 48_000.0] {
+                for (size, decay) in [(0.0, 0.0), (0.13, 0.1), (0.35, 0.2), (0.5, 0.25), (0.5, 0.5), (0.8, 0.6), (1.0, 1.0)] {
+                    highest = highest.max(crest(rate, synth_seconds(size, decay), seed));
+                }
+            }
+            for rate in [88_200.0, 96_000.0, 192_000.0] {
+                for seconds in [synth_seconds(0.0, 0.0), 1.5] {
+                    highest = highest.max(crest(rate, seconds, seed));
+                }
+            }
+        }
+        println!("highest crest {highest}");
+        assert!(highest < SYNTH_CREST, "{highest}");
+        assert!(highest > 0.75 * SYNTH_CREST, "{highest}: the allowance is far too wide");
+    }
+
+    /// Both ways a synthetic IR is loaded say the same peak, and a crossfade
+    /// says both IRs' at their weights.
+    #[test]
+    fn what_is_heard_says_its_own_peak() {
+        let ir = synthesize_ir(48_000.0, 0.2, 9);
+        let mut conv = PartitionedConv::new(&mut RealFftPlanner::new());
+        conv.load_synth_ir(&ir);
+        let made = conv.peak;
+        assert!(conv.load_ir_in_place(&ir));
+        assert_eq!(made.to_bits(), conv.peak.to_bits());
+        assert!((made - 2.0 * SYNTH_CREST).abs() < 1e-9, "{made}");
+
+        let silence = [0.0; BLOCK];
+        conv.process_block(&silence);
+        assert_eq!(conv.heard_peak.to_bits(), made.to_bits());
+        let next = PreparedIr::build(&[0.0, 1.0]);
+        let new = next.peak;
+        conv.swap_prepared_ext(next, true);
+        let length = conv.xfade_len;
+        for block in 0..length {
+            conv.process_block(&silence);
+            let (into, from) = (f64::from(block) / f64::from(length) * FRAC_PI_2).sin_cos();
+            assert!((conv.heard_peak - (into * new + from * made)).abs() < 1e-9, "block {block}: {}", conv.heard_peak);
+        }
+        conv.process_block(&silence);
+        assert_eq!(conv.heard_peak.to_bits(), new.to_bits());
+        conv.reset();
+        assert_eq!(conv.heard_peak.to_bits(), 0.0_f64.to_bits());
+    }
+
+    /// Every modulation option at its default: the engine is the plain
+    /// convolution of its impulse response, no more.
+    #[test]
+    fn with_its_options_at_rest_the_engine_plays_the_plain_convolution() {
+        const RATE: f64 = 48_000.0;
+        let mut engine = Convolution::new(RATE);
+        engine.set_conv_mod_params(&ConvolutionModParams::default(), true);
+        let tone = |n: usize, hz: f64| (2.0 * PI * hz * num::count_to_f64(n) / RATE).sin();
+        let left: Vec<f64> = (0..9600)
+            .map(|n| f64::from(u8::from(n == 0)) + 0.25 * tone(n, 440.0) + 0.1 * tone(n, 1337.0))
+            .collect();
+        let right: Vec<f64> = left.iter().map(|x| x * 0.8).collect();
+        let (got_l, got_r): (Vec<f64>, Vec<f64>) = left.iter().zip(&right).map(|(l, r)| engine.tick(*l, *r)).unzip();
+        for (seed, conv, input, got) in [
+            (0x00C0_FFEE, &engine.direct_a.l, &left, &got_l),
+            (0x0BAD_BEEF, &engine.direct_a.r, &right, &got_r),
+        ] {
+            let scale = conv.gain * num::count_to_f64(FFT_LEN);
+            let want = summed(&synthesize_ir(RATE, 1.5, seed), input);
+            assert!(want.iter().map(|x| x * scale).any(|x| x.abs() > 0.1), "silent");
+            for (n, (want, got)) in want.iter().zip(got).enumerate() {
+                assert!((want * scale - got).abs() < 1e-12, "{got} at {n}, {} summed", want * scale);
+            }
+        }
+    }
+
+    /// Two impulses, a tap each side of a partition's middle: each comes out
+    /// as late as the other.
+    #[test]
+    fn every_tap_is_as_late_as_every_other_wherever_the_hit_falls() {
+        for tap in [0, 100, 300, 511, 700] {
+            for at in [0, 100, 300, 500, 600] {
+                let mut ir = vec![0.0; 2 * BLOCK];
+                ir[tap] = 1.0;
+                let mut conv = PartitionedConv::new(&mut RealFftPlanner::new());
+                conv.load_ir(&ir);
+                let mut input = vec![0.0; 6 * BLOCK];
+                input[at] = 1.0;
+                let heard: Vec<usize> = play(&mut conv, &input)
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, y)| y.abs() > 1e-9)
+                    .map(|(n, _)| n)
+                    .collect();
+                assert_eq!(heard, [at + tap + BLOCK], "tap {tap}, hit at {at}");
+            }
+        }
     }
 }

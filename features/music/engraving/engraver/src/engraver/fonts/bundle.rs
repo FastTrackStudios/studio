@@ -75,6 +75,8 @@ pub struct ChartFontBundle {
 struct Outlines {
     glyphs: HashMap<(char, u64), Option<kurbo::BezPath>>,
     texts: HashMap<(String, String, u64, bool), (kurbo::BezPath, f64)>,
+    /// Each glyph's ink in staff spaces ([`ChartFontBundle::glyph_ink`]).
+    inks: HashMap<char, Option<kurbo::Rect>>,
 }
 
 impl ChartFontBundle {
@@ -123,6 +125,26 @@ impl ChartFontBundle {
             outlines.glyphs.insert(key, outline.clone());
         }
         outline
+    }
+
+    /// The ink of SMuFL glyph `codepoint` in staff spaces about its origin, y
+    /// down as pages are: what a layout keeps other marks clear of.
+    #[must_use]
+    pub fn glyph_ink(&self, codepoint: char) -> Option<kurbo::Rect> {
+        use kurbo::Shape as _;
+        // A music font's em is four staff spaces.
+        const EM_SPACES: f64 = 4.0;
+        if let Some(known) = self.outlines.lock().ok().and_then(|outlines| outlines.inks.get(&codepoint).copied()) {
+            return known;
+        }
+        let ink = self.cut_glyph(codepoint, EM_SPACES).map(|path| {
+            let up = path.bounding_box();
+            kurbo::Rect::new(up.x0, -up.y1, up.x1, -up.y0)
+        });
+        if let Ok(mut outlines) = self.outlines.lock() {
+            outlines.inks.insert(codepoint, ink);
+        }
+        ink
     }
 
     fn cut_glyph(&self, codepoint: char, font_size: f64) -> Option<kurbo::BezPath> {

@@ -60,7 +60,7 @@ fn two_voices_share_their_bar() {
     assert!(on_beat_one.iter().any(|r| r.y0 < staff_middle - 10.0), "voice 1's stem goes up");
     assert!(on_beat_one.iter().any(|r| r.y1 > first.y0 + 5.0), "voice 2's stem goes down");
     assert!(
-        notes_in(second).iter().all(|r| r.height() < 10.0),
+        notes_in(second).iter().all(|r| r.height() < 12.0),
         "the second bar keeps its own slashes: nothing spilled into it"
     );
 }

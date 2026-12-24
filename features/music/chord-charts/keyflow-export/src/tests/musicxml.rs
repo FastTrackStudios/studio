@@ -1,0 +1,344 @@
+//! What is in the MusicXML.
+
+use roxmltree::{Document, Node};
+
+use super::{chart, charts::CASES, xml};
+use crate::{Format, export};
+
+fn opened(text: &str) -> Document<'_> {
+    let allowed = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    Document::parse_with_options(text, allowed).expect("the export is well-formed")
+}
+
+fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
+    node.children().find(|node| node.has_tag_name(name))
+}
+
+fn number(node: Node, name: &str) -> i64 {
+    child(node, name)
+        .and_then(|node| node.text())
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(0)
+}
+
+/// How many of `text`'s export are `<name>`.
+fn count(text: &str, name: &str) -> usize {
+    let out = xml(text);
+    opened(&out).descendants().filter(|node| node.has_tag_name(name)).count()
+}
+
+/// Every text in a `<name>`, in order.
+fn texts(text: &str, name: &str) -> Vec<String> {
+    let out = xml(text);
+    opened(&out)
+        .descendants()
+        .filter(|node| node.has_tag_name(name))
+        .map(|node| node.text().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// What a value is, in the score's divisions.
+fn drawn(note: Node, divisions: i64) -> Option<i64> {
+    let whole = divisions * 4;
+    let mut length = match child(note, "type")?.text()? {
+        "whole" => whole,
+        "half" => whole / 2,
+        "quarter" => whole / 4,
+        "eighth" => whole / 8,
+        "16th" => whole / 16,
+        "32nd" => whole / 32,
+        "64th" => whole / 64,
+        other => panic!("a value of {other}"),
+    };
+    let dots = note.children().filter(|node| node.has_tag_name("dot")).count();
+    length = length * 2 - (length >> dots);
+    if let Some(tuplet) = child(note, "time-modification") {
+        length = length * number(tuplet, "normal-notes") / number(tuplet, "actual-notes");
+    }
+    Some(length)
+}
+
+#[test]
+fn every_bar_is_full_in_every_voice_and_every_value_as_long_as_it_is_drawn() {
+    for case in CASES {
+        let out = xml(case.text);
+        let score = opened(&out);
+        let divisions = score
+            .descendants()
+            .find(|node| node.has_tag_name("divisions"))
+            .and_then(|node| node.text()?.parse().ok())
+            .expect("divisions");
+        let mut meter = (4, 4);
+        for bar in score.descendants().filter(|node| node.has_tag_name("measure")) {
+            let which = format!("{}, bar {}", case.name, bar.attribute("number").unwrap_or("?"));
+            if let Some(time) = bar.descendants().find(|node| node.has_tag_name("time")) {
+                meter = (number(time, "beats"), number(time, "beat-type"));
+            }
+            let full = divisions * 4 * meter.0 / meter.1;
+            let mut at = 0;
+            for node in bar.children() {
+                match node.tag_name().name() {
+                    "note" if child(node, "chord").is_none() => {
+                        let length = number(node, "duration");
+                        assert!(length > 0, "{which}: a note with no length");
+                        if let Some(drawn) = drawn(node, divisions) {
+                            assert_eq!(drawn, length, "{which}: drawn as long as it is");
+                        }
+                        at += length;
+                    }
+                    "backup" => {
+                        assert_eq!(at, full, "{which}: a voice ends with the bar");
+                        at -= number(node, "duration");
+                    }
+                    "forward" => at += number(node, "duration"),
+                    _ => {}
+                }
+                assert!((0..=full).contains(&at), "{which}: inside the bar");
+            }
+            assert_eq!(at, full, "{which}: full");
+        }
+    }
+}
+
+#[test]
+fn ties_slurs_tuplets_and_hairpins_all_close() {
+    for case in CASES {
+        let out = xml(case.text);
+        let score = opened(&out);
+        for (name, starts, stops) in [
+            ("tie", &["start"][..], "stop"),
+            ("slur", &["start"], "stop"),
+            ("tuplet", &["start"], "stop"),
+            ("wedge", &["crescendo", "diminuendo"], "stop"),
+        ] {
+            let of = |kinds: &[&str]| {
+                let is = |node: &Node| {
+                    node.has_tag_name(name)
+                        && node.attribute("type").is_some_and(|kind| kinds.contains(&kind))
+                        && node.parent().is_none_or(|note| child(note, "chord").is_none())
+                };
+                score.descendants().filter(is).count()
+            };
+            assert_eq!(of(starts), of(&[stops]), "{}: {name}", case.name);
+        }
+    }
+}
+
+const HEAD: &str = "Made Up (The Small Print) - Nobody Real\nTranscribed By A Bot\n#Eb 96bpm 3/4 bass\n\n";
+
+#[test]
+fn the_heading_is_the_score_s_title_credits_key_meter_tempo_and_clef() {
+    let text = format!("{HEAD}VS\nEb Ab\n");
+    assert_eq!(texts(&text, "work-title"), ["Made Up"]);
+    let credits = texts(&text, "credit-words");
+    for said in ["Made Up", "The Small Print", "Nobody Real"] {
+        assert!(credits.iter().any(|credit| credit.contains(said)), "{said}: {credits:?}");
+    }
+    assert!(credits.iter().any(|credit| credit.contains("A Bot")), "{credits:?}");
+    assert_eq!(
+        (texts(&text, "fifths"), texts(&text, "beats"), texts(&text, "beat-type")),
+        (vec!["-3".into()], vec!["3".into()], vec!["4".into()])
+    );
+    assert_eq!(
+        (texts(&text, "per-minute"), texts(&text, "beat-unit")),
+        (vec!["96".into()], vec!["quarter".into()])
+    );
+    assert_eq!(texts(&text, "sign"), ["F"]);
+    assert_eq!(texts(&text, "rehearsal"), ["Verse"]);
+}
+
+#[test]
+fn short_notes_are_beamed_by_the_beat_and_plain_beats_never() {
+    let beams = |meter: &str, bar: &str| texts(&format!("Beams - Nobody\n#G 100bpm {meter}\n\nVS\n{bar}\n"), "beam").join(" ");
+    assert_eq!(beams("4/4", "G_8 C_8 D_8 r8 G_4 C_8 D_8"), "begin end begin end");
+    assert_eq!(
+        beams("4/4", "G_16 C_16 D_8 G_4 C_8. D_16 G_4"),
+        "begin begin continue end end begin end backward hook"
+    );
+    assert_eq!(beams("6/8", "G_8 C_8 D_8 G_8 C_8 D_8"), "begin continue end begin continue end");
+    assert_eq!(
+        beams("7/8", "G_8 C_8 D_8 G_8 C_8 D_8 G_8"),
+        "begin end begin end begin continue end"
+    );
+    assert_eq!(beams("7/8", "G"), "", "slashes for beats have no stems to beam");
+}
+
+#[test]
+fn six_eight_counts_dotted_quarters() {
+    let text = "Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n";
+    assert_eq!(texts(text, "beat-unit"), ["quarter"]);
+    assert_eq!(count(text, "beat-unit-dot"), 1);
+    // Heard: quarters a minute.
+    assert!(xml(text).contains("tempo=\"90\""));
+}
+
+/// `symbol` as (kind, degrees, bass).
+fn harmony(symbol: &str) -> (String, Vec<String>, Option<String>) {
+    let out = xml(&format!("Symbols - Nobody\n#C 100bpm 4/4\n\nVS\n{symbol}\n"));
+    let score = opened(&out);
+    let node = score
+        .descendants()
+        .find(|node| node.has_tag_name("harmony"))
+        .expect("a chord symbol");
+    let text = |node: Node, name: &str| {
+        node.descendants()
+            .find(|node| node.has_tag_name(name))
+            .and_then(|node| node.text())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let degrees = node
+        .children()
+        .filter(|node| node.has_tag_name("degree"))
+        .map(|node| {
+            format!(
+                "{} {} {}",
+                text(node, "degree-type"),
+                text(node, "degree-value"),
+                text(node, "degree-alter")
+            )
+        })
+        .collect();
+    (
+        text(node, "kind"),
+        degrees,
+        child(node, "bass").map(|bass| text(bass, "bass-step") + &text(bass, "bass-alter")),
+    )
+}
+
+#[test]
+fn chord_symbols_are_kinds_and_degrees() {
+    for (symbol, kind, degrees) in [
+        ("C", "major", &[][..]),
+        ("Cm", "minor", &[]),
+        ("Cmaj7", "major-seventh", &[]),
+        ("C7", "dominant", &[]),
+        ("Cm7b5", "half-diminished", &[]),
+        ("Cdim7", "diminished-seventh", &[]),
+        ("CmMaj7", "major-minor", &[]),
+        ("Csus4", "suspended-fourth", &[]),
+        ("C7sus4", "suspended-fourth", &["add 7 0"]),
+        ("C13", "dominant-13th", &[]),
+        ("Cadd9", "major", &["add 9 0"]),
+        ("C7b9", "dominant", &["add 9 -1"]),
+        ("C7(b9,#9)", "dominant", &["add 9 -1", "add 9 1"]),
+        ("Cmaj7#11", "major-seventh", &["add 11 1"]),
+        ("C7b5", "dominant", &["alter 5 -1"]),
+        ("C5", "power", &[]),
+    ] {
+        let (is, has, bass) = harmony(symbol);
+        assert_eq!(
+            (is.as_str(), has.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), bass),
+            (kind, degrees, None),
+            "{symbol}"
+        );
+    }
+    assert_eq!(harmony("Gb/Bb"), ("major".into(), vec![], Some("B-1".into())));
+}
+
+#[test]
+fn a_push_is_written_as_the_rhythm_it_makes_and_said() {
+    let text = "Pushes - Nobody\n#G 100bpm 4/4\n\nVS\nG // 'C //\n";
+    let out = export(&chart(text), Format::MusicXml);
+    assert_eq!(
+        out.notes,
+        ["Pushes and pulls (1 in the chart): written out as the rhythm they make"]
+    );
+    assert!(out.losses.is_empty(), "{:?}", out.losses);
+    // A beat, the next one's first half, the push tied into beat three, beat four.
+    assert_eq!(texts(text, "type"), ["quarter", "eighth", "eighth", "quarter", "quarter"]);
+    assert_eq!(count(text, "tied"), 2);
+}
+
+#[test]
+fn repeats_endings_jumps_long_rests_and_breaks_are_signs() {
+    let of = |name: &str| CASES.iter().find(|case| case.name == name).expect("the chart").text;
+    let out = xml(of("repeats"));
+    assert_eq!(
+        (
+            out.matches("direction=\"forward\"").count(),
+            out.matches("direction=\"backward\"").count()
+        ),
+        (4, 4)
+    );
+    assert!(
+        out.contains("times=\"4\"") && out.contains("<ending number=\"1,2\" type=\"start\""),
+        "{out}"
+    );
+    let out = xml(of("jumps"));
+    for sign in ["<segno", "<coda", ">D.S. al Coda<", ">To Coda<", "dalsegno=", "tocoda="] {
+        assert!(out.contains(sign), "{sign}");
+    }
+    let out = xml(of("fine"));
+    assert!(out.contains("fine=\"yes\"") && out.contains("dacapo=\"yes\""), "{out}");
+    assert_eq!(texts(of("rests"), "multiple-rest"), ["4", "2"]);
+    let out = xml(of("breaks"));
+    assert!(out.contains("new-system=\"yes\"") && out.contains("new-page=\"yes\""), "{out}");
+    // The last runs to the end: it needs no stop.
+    assert_eq!(count(of("simile"), "measure-repeat"), 3);
+}
+
+#[test]
+fn words_are_on_the_notes_they_are_sung_on() {
+    let of = |name: &str| CASES.iter().find(|case| case.name == name).expect("the chart").text;
+    let out = xml(of("words"));
+    let score = opened(&out);
+    let sung: Vec<(String, String, String)> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("lyric"))
+        .map(|lyric| {
+            let text = |name: &str| child(lyric, name).and_then(|node| node.text()).unwrap_or_default().to_owned();
+            (
+                lyric.attribute("number").unwrap_or_default().to_owned(),
+                text("syllabic"),
+                text("text"),
+            )
+        })
+        .collect();
+    let has = |verse: &str, syllabic: &str, text: &str| {
+        assert!(
+            sung.contains(&(verse.into(), syllabic.into(), text.into())),
+            "{verse} {syllabic} {text}: {sung:?}"
+        )
+    };
+    has("1", "begin", "Pa");
+    has("1", "end", "per");
+    has("1", "single", "boats");
+    has("2", "single", "string");
+    assert_eq!(count(of("words"), "extend"), 1);
+}
+
+#[test]
+fn what_the_score_can_t_hold_is_said() {
+    let said = |text: &str| export(&chart(text), Format::MusicXml).losses;
+    assert_eq!(
+        said("Free - Nobody\n#C 100bpm 4/4\n\nVS\nC\n[lyrics]\nla la\n"),
+        ["Lines of lyrics that name no beat (`[lyrics]` without `@` places) (1 in the chart): left out"]
+    );
+    for case in CASES {
+        assert!(said(case.text).is_empty(), "{}: {:?}", case.name, said(case.text));
+    }
+}
+
+#[test]
+fn words_with_marks_of_their_own_are_escaped() {
+    let text = "Salt & <Pepper> - Nobody\n#C 100bpm 4/4\n\nVS\n\"Rock & roll <loud>\" C\n";
+    assert!(texts(text, "words").contains(&"Rock & roll <loud>".to_owned()));
+    assert_eq!(texts(text, "work-title"), ["Salt & <Pepper>"]);
+}
+
+#[test]
+fn an_empty_chart_is_still_a_score() {
+    for text in ["Nothing - Nobody\n#C 100bpm 4/4\n", "Nothing - Nobody\n\nVS\n"] {
+        let Ok(empty) = keyflow_lang::text::chart::parse_chart(text) else {
+            continue;
+        };
+        for format in [Format::MusicXml, Format::Midi] {
+            assert!(!export(&empty, format).bytes.is_empty());
+        }
+        assert!(count(text, "measure") >= 1, "a part needs a bar");
+    }
+}
