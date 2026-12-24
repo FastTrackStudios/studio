@@ -16,7 +16,8 @@
 //!   copy still on the last song never merges it into the next one. A
 //!   copy that joined by invite learns its document from the first update.
 //! - **Who is here** is never saved: session actions travel as frames and
-//!   every host applies them by the session's rule; a device not heard
+//!   every host applies them by the session's rule, timed by its own clock
+//!   as they arrive (two programs' clocks needn't agree); a device not heard
 //!   from in [`session::PRESENCE_TIMEOUT_MS`] has gone.
 //! - **Locked**, nothing goes out and what arrives waits; unlocking hands
 //!   both over, this device's first.
@@ -366,7 +367,7 @@ impl Inner {
                     Err(why) => tracing::debug!(error = %why, "a version that isn't one, dropped"),
                 },
                 Frame::Version(_) => {}
-                Frame::Session(said) => arrived.said.push(said),
+                Frame::Session(said) => arrived.said.push(heard_at(said, now_ms)),
             }
         }
         // A document learned from the first update: ours from now on.
@@ -421,6 +422,18 @@ impl Inner {
         let now = self.now_ms;
         self.join_me(now);
     }
+}
+
+/// `said`, heard at `now_ms` on our clock. What it came with is their
+/// program's (one counts from its start, another from 1970): by it, everyone
+/// would be long gone, or here for ever.
+fn heard_at(mut said: Said, now_ms: f64) -> Said {
+    for action in &mut said.actions {
+        if let SessionAction::Join { at_ms, .. } | SessionAction::SetPresence { at_ms, .. } = action {
+            *at_ms = now_ms;
+        }
+    }
+    said
 }
 
 fn join_of(me: &Me, now_ms: f64) -> SessionAction {
