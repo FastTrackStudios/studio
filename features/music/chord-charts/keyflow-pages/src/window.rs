@@ -382,7 +382,7 @@ fn ControlBar() -> Element {
         numerator: meter.0.into(),
         denominator: meter.1.into(),
         key: page.key.as_deref().map(shown).unwrap_or_default(),
-        note: NoteValue::Quarter,
+        note: NoteValue::counted_in(meter.0.into(), meter.1.into()),
     };
     let layout = keyflow.shown_layout();
     let (palette, text, inspector) = (

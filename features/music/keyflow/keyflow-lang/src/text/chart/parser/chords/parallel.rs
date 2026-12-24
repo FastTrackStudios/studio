@@ -446,6 +446,8 @@ impl<'a> ChartParser<'a> {
         }
 
         let melody = measure.melodies.into_iter().next().expect("one melody");
+        let cue = melody.cue;
+        let bar_of = |notes| Melody { cue, ..Melody::with_notes(notes) };
         let mut split = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         let mut current_notes = Vec::new();
@@ -454,7 +456,7 @@ impl<'a> ChartParser<'a> {
         for note in melody.notes {
             let note_beats = note.duration_beats();
             if !current_notes.is_empty() && current_beats + note_beats > beats_per_measure + 0.001 {
-                current.melodies.push(Melody::with_notes(current_notes));
+                current.melodies.push(bar_of(current_notes));
                 split.push(current);
                 current = Self::fresh_measure(time_sig);
                 current_notes = Vec::new();
@@ -464,7 +466,7 @@ impl<'a> ChartParser<'a> {
             current_notes.push(note);
 
             if (current_beats - beats_per_measure).abs() < 0.001 {
-                current.melodies.push(Melody::with_notes(current_notes));
+                current.melodies.push(bar_of(current_notes));
                 split.push(current);
                 current = Self::fresh_measure(time_sig);
                 current_notes = Vec::new();
@@ -473,7 +475,7 @@ impl<'a> ChartParser<'a> {
         }
 
         if !current_notes.is_empty() {
-            current.melodies.push(Melody::with_notes(current_notes));
+            current.melodies.push(bar_of(current_notes));
             split.push(current);
         }
 

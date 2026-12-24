@@ -1142,7 +1142,12 @@ impl LayoutPipeline {
             config.min_chord_symbol_gap = gap.max(0.0);
         }
         match chart_mode {
-            ChartModeArg::Default | ChartModeArg::Written => self.engine.layout_chart_with_config(chart, &mode, &config),
+            ChartModeArg::Default => self.engine.layout_chart_with_config(chart, &mode, &config),
+            ChartModeArg::Written => {
+                let mut config = config;
+                config.draw_similes = true;
+                self.engine.layout_chart_with_config(chart, &mode, &config)
+            }
             ChartModeArg::Folded => {
                 let mut config = config;
                 config.fold_sections = true;

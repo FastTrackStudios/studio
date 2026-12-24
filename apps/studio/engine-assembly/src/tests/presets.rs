@@ -28,10 +28,9 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     })
 }
 
-/// A track with an EQ (block 7, gain 3) on its chain, the library in `dir`.
-fn engine(dir: &std::path::Path) -> Engine {
-    let engine = offline();
-    engine.open_library(&studio_config::Config {
+/// Where everything the library keeps is, all of it in `dir`.
+pub(super) fn library(dir: &std::path::Path) -> studio_config::Config {
+    studio_config::Config {
         songs: dir.join("Songs"),
         setlists: dir.join("Setlists"),
         presets: dir.join("Presets"),
@@ -45,7 +44,13 @@ fn engine(dir: &std::path::Path) -> Engine {
         plugin_folders: Vec::new(),
         file: None,
         reference: false,
-    });
+    }
+}
+
+/// A track with an EQ (block 7, gain 3) on its chain, the library in `dir`.
+fn engine(dir: &std::path::Path) -> Engine {
+    let engine = offline();
+    engine.open_library(&library(dir));
     run(&engine, "track.add_track", json!({"track": Track::new(TrackId(1), "Kick")})).unwrap();
     let eq = signal::Block::signal("7", "eq");
     run(&engine, "effects.add_block", json!({"owner": {"track": 1}, "layer": "Main", "block": eq})).unwrap();
