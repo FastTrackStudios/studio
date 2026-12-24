@@ -21,7 +21,7 @@
    9 analysis
    0 analysis-dsp
   25 annotations
-  13 app-frame
+  15 app-frame
   26 arrangement-canvas
    0 arrangement-raw
    4 arrangement-table
@@ -34,7 +34,7 @@
    8 audio-editor
    6 audio-editor-canvas
    5 audio-editor-view
-  80 audio-item
+  81 audio-item
    7 audio-item-document
   10 audio-item-player
   10 audio-session
@@ -262,7 +262,7 @@
   21 macro-modulation
  133 marker
    3 mcp-client
-  85 media
+  86 media
    4 media-bay
    3 media-conformance
   23 media-finding
