@@ -10,6 +10,8 @@ description = "The engraved page as an editor: the chart engraved, its bars, bea
 kind = "ui"
 
 [dependencies]
+# A person's own marks over the page.
+annotations.workspace = true
 # What an edit is, and the chart as the chart view reads it.
 chart.workspace = true
 # The engraver lays the music out; the language reads the text.

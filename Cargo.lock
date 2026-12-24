@@ -700,6 +700,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "annotations"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12057,6 +12067,7 @@ version = "26.12.3"
 name = "keyflow-app"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-shell",
  "app-shell-native",
  "deterministic",
@@ -12064,11 +12075,13 @@ dependencies = [
  "dioxus-native",
  "dirs",
  "fontique 0.12.0",
+ "futures-channel",
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",
  "keyflow-web-assembly",
  "project",
+ "serde_json",
  "session-chart",
  "session-text",
  "song-chart",
@@ -12119,6 +12132,7 @@ dependencies = [
 name = "keyflow-drive"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "chart",
  "chart-apply",
  "chart-editing",
@@ -12128,6 +12142,7 @@ dependencies = [
  "pollster",
  "project",
  "serde",
+ "serde_json",
  "session-chart",
  "session-text",
  "tempo-map",
@@ -12194,6 +12209,7 @@ dependencies = [
 name = "keyflow-pages"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "app-frame",
  "app-shell",
  "audio-item",
@@ -12246,6 +12262,7 @@ dependencies = [
 name = "keyflow-web-assembly"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "architect",
  "audio-item",
  "chart",
@@ -15234,6 +15251,7 @@ dependencies = [
 name = "notation-view"
 version = "26.12.3"
 dependencies = [
+ "annotations",
  "anyrender",
  "anyrender_vello",
  "blitz-dom",
