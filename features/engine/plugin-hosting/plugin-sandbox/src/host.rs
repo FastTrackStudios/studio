@@ -474,6 +474,10 @@ impl PluginHost for SandboxHost {
         self.0.setup.catalog.describe(id)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     /// A new instance in its plug-in's child, which is started for the
     /// plug-in's first.
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {

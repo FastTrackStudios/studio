@@ -50,6 +50,7 @@ mod parts;
 pub use parts::hosting::{EffectReport};
 pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
+pub use parts::gain_staging::gain_staged;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub use parts::health::{ProcessorMeter};
@@ -382,6 +383,8 @@ pub struct Engine {
     mix: Arc<Mutex<Mix>>,
     /// How songs are heard now, read without the mix's lock (`Mix::hearing_now`).
     hearing_now: Arc<Mutex<setlist::Hearing>>,
+    /// The mix against its reference, read without the mix's lock.
+    compared_now: Arc<Mutex<reference_compare::Compared>>,
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
@@ -737,6 +740,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let jobs: jobs::JobsRef = Arc::new(Traced(job_board::EngineJobs::new()));
     let tuner = tuner.unwrap_or_else(|| Arc::new(Traced(vocal_tuning_engine::TakeTuner::with_jobs(media.clone(), jobs.clone()))));
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
+    let compared_now = Arc::new(Mutex::new(reference_compare::Compared::default()));
     let rendering = if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live };
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -766,6 +770,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         following: false,
         hearing: setlist::Hearing::Stems,
         hearing_now: hearing_now.clone(),
+        compared: reference_compare::Compared::default(),
+        compared_now: compared_now.clone(),
         heard: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
@@ -901,6 +907,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let link = Arc::new(Mutex::new(LinkHost::default()));
     let engine = Engine {
         hearing_now,
+        compared_now,
         effect_watch: Mutex::new(None),
         rendering,
         clock,
@@ -1079,6 +1086,8 @@ impl Engine {
             | Action::Preview(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
+            Action::Reference(_) => self.run_reference(&action, asked),
+            Action::GainStaging(_) => self.run_gain_staging(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),
@@ -1136,8 +1145,12 @@ impl Engine {
             self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
         }
         // A song switched to by whatever ran (a setlist's perform, a file
-        // opened): its on-open steps, once.
-        self.song_opened_if_new();
+        // opened): its on-open steps, once. Not while a load goes on: the
+        // thread opening the song does them at its end, and this may be a
+        // window's (a read of the desk's state did them in its frame).
+        if !self.loading.loading() {
+            self.song_opened_if_new();
+        }
         ran
     }
 

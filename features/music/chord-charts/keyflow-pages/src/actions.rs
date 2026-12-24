@@ -87,6 +87,8 @@ pub enum Action {
     Tie,
     /// A slur over the notes selected.
     Slur,
+    /// One beam over the notes selected, or a note by itself.
+    Beam,
     Tenuto,
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
@@ -453,7 +455,7 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Rest, Action::SilentSpace]);
+        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Beam, Action::Rest, Action::SilentSpace]);
         all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
@@ -525,6 +527,7 @@ impl Action {
             Action::Dot => "note.dot".into(),
             Action::Tie => "note.tie".into(),
             Action::Slur => "note.slur".into(),
+            Action::Beam => "note.beam".into(),
             Action::Tenuto => "note.tenuto".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
@@ -615,6 +618,7 @@ impl Action {
             Action::Dot => "Dot".into(),
             Action::Tie => "Tie".into(),
             Action::Slur => "Slur".into(),
+            Action::Beam => "Beam".into(),
             Action::Tenuto => "Tenuto".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
@@ -707,7 +711,7 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace => "palette",
+            Action::SilentSpace | Action::Beam => "palette",
             Action::Tuplet(notes) => ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2],
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
@@ -806,6 +810,16 @@ impl Action {
         self.key_on(cfg!(target_arch = "wasm32"))
     }
 
+    /// `name` with the key that does this after it, as a tooltip says it:
+    /// `Tie (T)`, or `name` alone when no key does.
+    #[must_use]
+    pub fn tip(self, name: &str) -> String {
+        match self.key_here() {
+            "palette" | "" => name.to_owned(),
+            key => format!("{name} ({key})"),
+        }
+    }
+
     /// The action a browser's second key asks for ([`Action::web_key`]):
     /// Alt and Shift held, no Ctrl or ⌘, `code` the key's place
     /// (`KeyT`, `Digit1`).
@@ -839,6 +853,7 @@ impl Action {
             Action::Dot => page(V::ToggleDot),
             Action::Tie => page(V::ToggleTie),
             Action::Slur => page(V::ToggleSlur),
+            Action::Beam => page(V::ToggleBeam),
             Action::Tenuto => page(V::ToggleTenuto),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),

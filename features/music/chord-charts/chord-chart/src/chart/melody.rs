@@ -113,6 +113,13 @@ pub struct MelodyNote {
     /// A slur ends on this note (`C:54)`).
     #[facet(default)]
     pub slur_stop: bool,
+    /// A beam written by hand begins on this note (`C:48[`), in place of
+    /// the meter's own; `C:48[]` is one note alone.
+    #[facet(default)]
+    pub beam_start: bool,
+    /// The beam written by hand ends on this note (`F:48]`).
+    #[facet(default)]
+    pub beam_stop: bool,
     /// Articulations, by name: `staccato` (`-.`), `accent` (`->`),
     /// `tenuto` (`--`), `marcato` (`-^`), `staccatissimo` (`-!`),
     /// `fall` (`-fall`), `fermata` (`-fermata`).
@@ -144,6 +151,8 @@ impl MelodyNote {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            beam_start: false,
+            beam_stop: false,
             articulations: Vec::new(),
             lyric: None,
         }
@@ -166,6 +175,8 @@ impl MelodyNote {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            beam_start: false,
+            beam_stop: false,
             articulations: Vec::new(),
             lyric: None,
         }
@@ -288,10 +299,10 @@ impl MelodyNote {
             return Err("Empty note string".to_string());
         }
 
-        // Leading marks: `~` ties from the note before, `(` starts a slur.
-        // `(C:4 D:4)` is how a slur is written by hand; `C:4( D:4)` is how
-        // it prints.
-        let (mut tie_stop, mut slur_start) = (false, false);
+        // Leading marks: `~` ties from the note before, `(` starts a slur,
+        // `[` a beam. `(C:4 D:4)` is how a slur is written by hand;
+        // `C:4( D:4)` is how it prints.
+        let (mut tie_stop, mut slur_start, mut beam_start) = (false, false, false);
         loop {
             if let Some(rest) = s.strip_prefix('~') {
                 tie_stop = true;
@@ -299,13 +310,16 @@ impl MelodyNote {
             } else if let Some(rest) = s.strip_prefix('(') {
                 slur_start = true;
                 s = rest.trim_start();
+            } else if let Some(rest) = s.strip_prefix('[') {
+                beam_start = true;
+                s = rest.trim_start();
             } else {
                 break;
             }
         }
         // Trailing marks, in any order: `~` ties into the next note, `(`
-        // starts a slur, `)` ends one.
-        let (mut tie_start, mut slur_stop) = (false, false);
+        // starts a slur, `)` ends one; `[` and `]` a beam.
+        let (mut tie_start, mut slur_stop, mut beam_stop) = (false, false, false);
         let mut articulations: Vec<String> = Vec::new();
         loop {
             if let Some((rest, name)) = strip_articulation(s) {
@@ -319,6 +333,12 @@ impl MelodyNote {
                 s = rest.trim_end();
             } else if let Some(rest) = s.strip_suffix(')') {
                 slur_stop = true;
+                s = rest.trim_end();
+            } else if let Some(rest) = s.strip_suffix('[') {
+                beam_start = true;
+                s = rest.trim_end();
+            } else if let Some(rest) = s.strip_suffix(']') {
+                beam_stop = true;
                 s = rest.trim_end();
             } else {
                 break;
@@ -337,6 +357,7 @@ impl MelodyNote {
             note.tie_start = tie_start;
             note.tie_stop = tie_stop;
             note.articulations = articulations;
+            (note.beam_start, note.beam_stop) = (beam_start, beam_stop);
             return Ok(note);
         }
 
@@ -357,6 +378,7 @@ impl MelodyNote {
             primary.tie_stop = tie_stop;
             primary.slur_start = slur_start;
             primary.slur_stop = slur_stop;
+            (primary.beam_start, primary.beam_stop) = (beam_start, beam_stop);
             primary.articulations = articulations;
             return Ok(primary);
         }
@@ -378,6 +400,8 @@ impl MelodyNote {
                 tie_stop,
                 slur_start,
                 slur_stop,
+                beam_start,
+                beam_stop,
                 articulations: articulations.clone(),
                 lyric: None,
             });
@@ -428,6 +452,8 @@ impl MelodyNote {
                 tie_stop,
                 slur_start,
                 slur_stop,
+                beam_start,
+                beam_stop,
                 articulations: articulations.clone(),
                 lyric: None,
             });
@@ -470,6 +496,8 @@ impl MelodyNote {
             tie_stop,
             slur_start,
             slur_stop,
+            beam_start,
+            beam_stop,
             articulations: articulations.clone(),
             lyric: None,
         })
@@ -675,7 +703,7 @@ impl fmt::Display for MelodyNote {
         if self.slur_start {
             write!(f, "(")?;
         }
-        Ok(())
+        write_beam(self, f)
     }
 }
 
@@ -709,8 +737,7 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
     write_pitch_without_duration(note, f)?;
     for (idx, (pitch, octave)) in note.extra_pitches.iter().enumerate() {
         write!(f, " ")?;
-        let modifier = note.extra_pitch_modifiers.get(idx).copied().unwrap_or_default();
-        match modifier {
+        match note.extra_pitch_modifiers.get(idx).copied().unwrap_or_default() {
             OctaveModifier::Up => write!(f, "'")?,
             OctaveModifier::Down => write!(f, ",")?,
             OctaveModifier::UpBy(count) => write!(f, "{}", "'".repeat(count as usize))?,
@@ -719,7 +746,7 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
         }
         write!(f, "{pitch}")?;
         if let Some(oct) = octave {
-            write!(f, "({oct})")?;
+            write!(f, ":{oct}")?;
         }
     }
     write!(f, ">")?;
@@ -745,7 +772,29 @@ fn write_chord_note(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Resul
     if note.slur_start {
         write!(f, "(")?;
     }
-    Ok(())
+    write_beam(note, f)
+}
+
+/// The beams written by hand over a bar's notes, the first and last of each:
+/// `ends` says which begin one and which end it. An end with no other end
+/// (its note taken away) is none.
+#[must_use]
+pub fn beams(ends: impl IntoIterator<Item = (bool, bool)>) -> Vec<(usize, usize)> {
+    let mut open = None;
+    let mut out = Vec::new();
+    for (at, (begins, stops)) in ends.into_iter().enumerate() {
+        open = if begins { Some(at) } else { open };
+        if stops && let Some(first) = open.take() {
+            out.push((first, at));
+        }
+    }
+    out
+}
+
+/// The ends of a beam written by hand that `note` has.
+fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(if note.beam_start { "[" } else { "" })?;
+    f.write_str(if note.beam_stop { "]" } else { "" })
 }
 
 /// The articulation marks a note may carry after it, LilyPond's spellings.
@@ -775,14 +824,14 @@ fn write_articulations(names: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Res
     Ok(())
 }
 
-/// A token without its trailing marks — ties, slurs, articulations — which
+/// A token without its trailing marks — ties, slurs, beams, articulations — which
 /// are not part of its duration.
 fn strip_note_marks(token: &str) -> &str {
     let mut s = token;
     loop {
         if let Some((rest, _)) = strip_articulation(s) {
             s = rest;
-        } else if let Some(rest) = s.strip_suffix(&['~', '(', ')'][..]) {
+        } else if let Some(rest) = s.strip_suffix(&['~', '(', ')', '[', ']'][..]) {
             s = rest;
         } else {
             return s;
@@ -941,7 +990,7 @@ fn melody_token_has_duration(token: &str) -> bool {
 }
 
 fn melody_token_duration_suffix(token: &str) -> Result<String, String> {
-    let clean_token = token.trim().trim_start_matches('~');
+    let clean_token = token.trim().trim_start_matches(['~', '(', '[']);
     let clean_token = strip_note_marks(clean_token).trim_start_matches('!');
     let Some(start) = melody_token_duration_start(clean_token) else {
         return Err(format!("Melody token '{}' has no duration", token));
@@ -951,7 +1000,7 @@ fn melody_token_duration_suffix(token: &str) -> Result<String, String> {
 
 fn melody_token_duration_start(token: &str) -> Option<usize> {
     // Trailing marks (`~` tie, `(` `)` slur) are not part of the duration.
-    let token = strip_note_marks(token.trim().trim_start_matches('~')).trim_start_matches('!');
+    let token = strip_note_marks(token.trim().trim_start_matches(['~', '(', '['])).trim_start_matches('!');
     let plain = without_tuplet(token);
     if token.is_empty() {
         return None;
@@ -1014,8 +1063,7 @@ impl<'a> Iterator for MelodyTokenIter<'a> {
             return None;
         }
         let start = self.cursor;
-        let has_tie_stop = bytes[self.cursor] == b'~';
-        if has_tie_stop {
+        while self.cursor < bytes.len() && matches!(bytes[self.cursor], b'~' | b'(' | b'[') {
             self.cursor += 1;
         }
         while self.cursor < bytes.len() && matches!(bytes[self.cursor], b'\'' | b',') {
@@ -1765,6 +1813,27 @@ mod tests {
         assert_eq!(before, after);
         assert_eq!(before.to_string(), after.to_string());
         assert!(before.notes[0].slur_start && before.notes[2].slur_stop);
+    }
+
+    #[test]
+    fn a_beam_by_hand_opens_and_closes_on_its_notes() {
+        let melody = Melody::parse("C:48[ D:48 E:48)] F:48[] <G:4 B:4>8[ A:48]").unwrap();
+        assert_eq!(melody, Melody::parse("[C:48 D:48 E:48]) [F:48] [<G:4 B:4>8 A:48]").unwrap());
+        assert_eq!(beams(melody.notes.iter().map(|note| (note.beam_start, note.beam_stop))), [(0, 2), (3, 3), (4, 5)]);
+        assert_eq!(melody.to_string(), Melody::parse(melody.to_string().trim_start_matches("m{").trim_end_matches('}')).unwrap().to_string());
+        assert!(melody.to_string().contains("E:48)] F:48[]"), "{melody}");
+        // One end alone is none.
+        assert!(beams([(true, false), (false, false)]).is_empty() && beams([(false, true)]).is_empty());
+    }
+
+    #[test]
+    fn a_printed_chord_of_notes_reads_back() {
+        for text in ["<G:4 B:4 D:5>4", "<G B' D''>8", "<C, E G>2.", "<Bb:3 F#:4>8t"] {
+            let melody = Melody::parse(text).unwrap();
+            let printed = melody.to_string();
+            let inside = printed.trim_start_matches("m{").trim_end_matches('}');
+            assert_eq!(Melody::parse(inside).expect(inside), melody, "{text} was printed as {inside}");
+        }
     }
 
     #[test]

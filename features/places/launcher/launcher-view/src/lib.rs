@@ -58,7 +58,7 @@ use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
-pub use chrome::{ChoosingSet, NoSetPanel};
+pub use chrome::{ChoosingSet, NoSetPanel, tab_icon};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, LightShowsView, SignalView};
