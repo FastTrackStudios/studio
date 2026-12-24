@@ -122,6 +122,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+A, C and E are others.
         ('A'..='G', true, false) => Some(A::InsertNote { letter: c }),
         ('s', false, false) => Some(A::ToggleSlur),
+        ('x' | 'X', false, false) => Some(A::FlipStem),
         ('S', false, false) => Some(A::ToggleChordMark {
             articulation: Articulation::Staccato,
         }),
@@ -182,7 +183,9 @@ pub fn is_typing(held: Held) -> bool {
 /// else None (the keymap's).
 #[must_use]
 pub fn field_key(name: &str, held: Held) -> Option<&str> {
-    if is_typing(held) {
+    if name == " " && held.shift && is_typing(held) {
+        Some(BACK)
+    } else if is_typing(held) {
         Some(name)
     } else if held.ctrl && !held.alt && name.eq_ignore_ascii_case("a") {
         Some(SELECT_ALL)
@@ -190,6 +193,12 @@ pub fn field_key(name: &str, held: Held) -> Option<&str> {
         None
     }
 }
+
+/// Shift+Space in a field: back a syllable in the words, elsewhere a space.
+pub const BACK: &str = "ShiftSpace";
+
+/// Text pasted into a field: this, then the text, given as a key.
+pub const PASTED: &str = "Paste:";
 
 /// Ctrl+A in a field: what's typed selected, so the next key replaces it.
 pub const SELECT_ALL: &str = "SelectAll";
@@ -253,6 +262,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
         | A::AddGraceNote
+        | A::FlipStem
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
         | A::TypeChord
@@ -416,7 +426,8 @@ mod tests {
         assert_eq!(action_for("k", CTRL), Some(A::TypeChord));
         assert_eq!(action_for("Insert", NONE), Some(A::InsertBar));
         assert_eq!(action_for("Delete", CTRL), Some(A::ChartRemoveBar));
-        assert_eq!(action_for("x", NONE), None, "not the chart's: the window's");
+        assert_eq!(action_for("x", NONE), Some(A::FlipStem));
+        assert_eq!(action_for("z", NONE), None, "not the chart's: the window's");
         assert!(is_typing(NONE) && is_typing(SHIFT));
         assert!(!is_typing(CTRL), "Ctrl+T leaves the syntax mode: the keymap's");
         assert!(!is_typing(ALT));

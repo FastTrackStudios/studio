@@ -18,6 +18,7 @@ use chord_chart::chart::road_signs::{RoadSign, Until};
 use chord_chart::time::Tempo;
 use chord_chart::{Chart, Measure};
 use keyflow_lang::edit::commit::music;
+use keyflow_lang::edit::notes::mend_after_bars;
 use keyflow_lang::edit::{ChordBar, long_rests, replays};
 use keyflow_lang::text::chart::parser::bar_cells;
 use keyflow_lang::text::chart::read_chart;
@@ -74,7 +75,7 @@ pub(crate) fn remove(text: &str, from: u32, to: u32) -> Result<String, ChartRefu
             (bar > last).then(|| bar - taken as usize)
         }
     })?;
-    Ok(text)
+    loose_ends_off(text, &before[first.saturating_sub(1)..before.len().min(last + 2)], from)
 }
 
 /// Where bars are put.
@@ -155,7 +156,16 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
         text = joined(&text, rests.start..rests.end + added, bar)?;
     }
     kept(&chart, &*read(&text)?, bar, |bar| Some(if bar < place { bar } else { bar + added }))?;
-    Ok(text)
+    loose_ends_off(text, &before[place.saturating_sub(1)..before.len().min(place + 1)], bar)
+}
+
+/// `text` with no half of a tie or a slur left that went to or from a bar
+/// beside the edit (`around` it, as they were).
+fn loose_ends_off(text: String, around: &[&Measure], bar: u32) -> Result<String, ChartRefusal> {
+    if around.iter().all(|measure| measure.melodies.is_empty()) {
+        return Ok(text);
+    }
+    mend_after_bars(&text).map_err(|why| cannot(bar, why))
 }
 
 fn read(text: &str) -> Result<std::sync::Arc<Chart>, ChartRefusal> {
@@ -731,6 +741,8 @@ struct Left {
     repeat_start: bool,
     /// An ending begun in them that goes on after them, as it's written.
     ending: Option<String>,
+    /// The start of a system or a page.
+    starts: Option<BarMark>,
 }
 
 /// `text` without `bars` (of section `section`, not all of it).
@@ -773,6 +785,11 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
         text = set_bar_mark(&text, &*read(&text)?, first - 1, &BarMark::RepeatEnd { times }, true)?;
     }
     if bars.end < own.end {
+        if let Some(starts) = left.starts
+            && drawn_bars(&*read(&text)?).get(bars.start).is_some_and(|bar| bar.starts.is_none())
+        {
+            text = set_bar_mark(&text, &*read(&text)?, first, &starts, true)?;
+        }
         if left.repeat_start {
             text = set_bar_mark(&text, &*read(&text)?, first, &BarMark::RepeatStart, true)?;
         }
@@ -866,6 +883,7 @@ fn left_by(text: &str, measures: &[&Measure], bars: Range<usize>, end: usize) ->
     let mut left = Left::default();
     for at in bars.clone() {
         let measure = measures[at];
+        left.starts = left.starts.or_else(|| break_written(text, measure));
         if measure.start_repeat == RepeatMark::Forward {
             left.repeat_start = true;
         }
@@ -892,6 +910,16 @@ fn left_by(text: &str, measures: &[&Measure], bars: Range<usize>, end: usize) ->
     left
 }
 
+/// The break `measure` opens with, if one.
+fn break_written(text: &str, measure: &Measure) -> Option<BarMark> {
+    let own = measure.source_span?;
+    let marks = leading(text.get(own.start..own.start + own.len)?);
+    marks
+        .into_iter()
+        .filter_map(|(_, token)| read_prefix(token))
+        .find(|mark| matches!(mark, BarMark::Break { .. }))
+}
+
 /// The ending `measure` opens with, as it's written (`[1]`, `[1:2]`).
 fn ending_written<'a>(text: &'a str, measure: &Measure) -> Option<&'a str> {
     let own = measure.source_span?;
@@ -904,7 +932,11 @@ fn ending_written<'a>(text: &'a str, measure: &Measure) -> Option<&'a str> {
 /// Ending `token` made `bars` long, when it says how long it is.
 fn ending_of(token: &str, bars: usize) -> Option<String> {
     let (numbers, _) = token.split_once(':')?;
-    Some(format!("{numbers}:{bars}]"))
+    Some(if bars == 1 {
+        format!("{numbers}]")
+    } else {
+        format!("{numbers}:{bars}]")
+    })
 }
 
 /// The endings of a section's bars with none before them in their repeat
@@ -1272,6 +1304,7 @@ fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
             measure.start_repeat = RepeatMark::None;
             measure.end_repeat = RepeatMark::None;
             measure.volta_start = None;
+            measure.starts = None;
             measure.repeat_count = 1;
         }
         measure

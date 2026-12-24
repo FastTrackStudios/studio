@@ -5,8 +5,8 @@
 //!
 //! A bar's chord line is keyflow's to write (`ChordBar`, then
 //! `commit::splice_syntax` writes it over the bar); a bar added or gone is
-//! its line, its section's bar count and its lyric lane's bar numbers; a
-//! section is its header line and the lines down to the next one.
+//! [`crate::bars`]'s; a section is its header line and the lines down to the
+//! next one.
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
@@ -110,6 +110,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
+        ChartAction::SetSyllables { verse, syllables } => crate::syllables::set_syllables(text, &chart, *verse, syllables)?,
         ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
         ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
             .map(|(text, _)| text)
@@ -363,8 +364,8 @@ fn beat_at(meter: (u8, u8), beat: u32) -> u32 {
 /// Where each drawn bar is: its section (index into `chart.sections`), its
 /// index in it, and the byte range of its line.
 pub(crate) struct Place {
-    section: usize,
-    index: usize,
+    pub(crate) section: usize,
+    pub(crate) index: usize,
     pub(crate) line: (usize, usize),
 }
 
@@ -392,7 +393,7 @@ pub(crate) fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefus
 }
 
 /// The byte range of the line holding byte `at`, its newline included.
-fn line_of(text: &str, at: usize) -> (usize, usize) {
+pub(crate) fn line_of(text: &str, at: usize) -> (usize, usize) {
     let start = text[..at.min(text.len())].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at.min(text.len())..].find('\n').map_or(text.len(), |n| at + n + 1);
     (start, end)
@@ -549,7 +550,7 @@ pub(crate) fn shift(lines: &mut [(String, Vec<Stamp>)], from: usize, by: i64) {
 }
 
 /// Bar `bar`'s words gone.
-fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
+pub(crate) fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
     for (_, stamps) in lines.iter_mut() {
         stamps.retain(|stamp| stamp.bar != bar);
     }
@@ -577,9 +578,10 @@ pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     starts.iter().copied().zip(ends).collect()
 }
 
-/// `text` with each range replaced by its text (ranges not overlapping).
+/// `text` with each range replaced by its text (ranges not overlapping; what
+/// goes in where another starts comes before it).
 pub(crate) fn splice(text: &str, mut edits: Vec<((usize, usize), String)>) -> String {
-    edits.sort_by_key(|((start, _), _)| std::cmp::Reverse(*start));
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(*range));
     let mut out = text.to_owned();
     for ((start, end), with) in edits {
         out.replace_range(start..end, &with);

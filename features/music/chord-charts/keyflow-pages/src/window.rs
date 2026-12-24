@@ -453,7 +453,7 @@ fn ControlBar() -> Element {
         .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
-            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start;",
                 Pill {
                     {pill_button("palette", titled(Action::Palette), palette.then_some(ACCENT), palette_glyph, run(Action::Palette))}
                 }
@@ -479,7 +479,7 @@ fn ControlBar() -> Element {
             Pill {
                 {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
             }
-            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
+            div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px;",
                 People {}
                 Pill {
                     {pill_button("text", titled(Action::TextPanel), text.then_some(ACCENT), text_glyph, run(Action::TextPanel))}
@@ -652,6 +652,14 @@ fn MixPill() -> Element {
     let keyflow: Keyflow = use_context();
     let mix = f64::from((keyflow.mix)());
     let has = (keyflow.has_reference)();
+    // On a tablet held upright the bar has no room for it: gone with nothing to mix, else without its words.
+    let narrow = keyflow
+        .viewport
+        .read()
+        .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
+    if narrow && !has {
+        return rsx! {};
+    }
     let knob = (1.0 - mix) * TRACK;
     let title = if has {
         format!(
@@ -665,7 +673,7 @@ fn MixPill() -> Element {
     let opacity = if has { "1" } else { "0.45" };
     rsx! {
         div { "data-mix": "{mix:.2}", title: "{title}", style: "flex:none; display:flex; align-items:center; gap:6px; height:30px; padding:0 10px; border-radius:15px; border:1px solid {app_frame::look::RIM}; background:{app_frame::look::PILL}; opacity:{opacity}; font-size:10px; font-weight:700; letter-spacing:0.06em; color:{app_frame::look::DIM};",
-            span { "PIANO" }
+            if !narrow { span { "PIANO" } }
             div {
                 style: "position:relative; width:{TRACK}px; height:14px; cursor:pointer;",
                 onclick: move |event: MouseEvent| {
@@ -676,7 +684,7 @@ fn MixPill() -> Element {
                 div { style: "position:absolute; left:{TRACK / 2.0 - 0.5}px; top:3px; width:1px; height:8px; background:{app_frame::look::FAINT};" }
                 div { style: "position:absolute; left:{knob - 5.0}px; top:2px; width:10px; height:10px; border-radius:5px; background:{ACCENT};" }
             }
-            span { "REF" }
+            if !narrow { span { "REF" } }
         }
     }
 }
@@ -756,7 +764,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -772,6 +780,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
     ("/", "Notes to slashes and back"),
     ("T", "Tie"),
     ("S", "Slur over the notes selected"),
+    ("X", "Flip the stem"),
     ("Shift+R", "Repeat the note"),
     ("- / = / +", "Flat, natural, sharp"),
     ("J", "Respell: F♯ or G♭"),

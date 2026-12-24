@@ -1,6 +1,8 @@
+mod bars;
+mod bars_beside;
 mod editing;
 mod lines;
+mod syllables;
 
-mod bars;
 #[path = "tests/transpose.rs"]
 mod transpose;

@@ -254,7 +254,7 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         &PASTES,
         &["Swap with copied"],
         &TAKE_OUT,
-        &["Tie", "Slur", "Accent", "Staccato", "Respell"],
+        &["Tie", "Slur", "Accent", "Staccato", "Respell", "Flip the stem"],
         &["Regroup rhythm", "Hold to the next note", "Move to voice 2"],
         &ON_A_NOTE,
     ]
@@ -269,8 +269,10 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         [&["Cut", "Copy"][..], &TAKE_OUT, &ON_A_NOTE].concat(),
         "a rest has no tie, and nothing copied no paste"
     );
+    const CHORDS: &str = "Copy the chords only";
     let bar = [
         "Copy",
+        CHORDS,
         "Delete",
         "Add chord",
         "Words",
@@ -278,11 +280,12 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Remove the bar",
         "Select whole chart",
     ];
-    assert_eq!(labels(beat, None, false), bar, "a beat with no note picked");
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
+    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
-        [&["Copy"][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
+        [&["Copy", CHORDS][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
         "several bars have no one beat"
     );
     assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
@@ -413,6 +416,46 @@ mod window {
     }
 
     #[test]
+    fn words_are_typed_along_the_beats_and_one_pressed_on_the_page_goes_alone() {
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        let mut window = window();
+        let mut at = 0.0;
+        quiet(&mut window, &mut at);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        click(&mut window, "[data-kind=beat][data-bar=2]", &mut at);
+        window.in_runtime(|| assert!(keyflow.press("l", true, false, false)));
+        quiet(&mut window, &mut at);
+        for key in ["H", "o", "-", "l", "y", "Enter"] {
+            window.in_runtime(|| assert!(keyflow.press(key, false, false, false)));
+            at += 20.0;
+            window.settle(at);
+        }
+        assert!(
+            text(&mut window).contains("[lyrics lrc]\n@2 Ho- @2:2 ly\n"),
+            "{}",
+            text(&mut window)
+        );
+        quiet(&mut window, &mut at);
+        // The row's box is its words': the second ends it.
+        let row = window.find("[data-kind=lyrics]").expect("the words are drawn");
+        let second = (row.0 + row.2 - 4.0, row.1 + row.3 / 2.0);
+        window.down(second, at + 10.0);
+        window.up(second, at + 40.0);
+        quiet(&mut window, &mut at);
+        assert!(
+            window.find("[data-mark=selected-word]").is_some(),
+            "the word is selected: {row:?} {second:?}"
+        );
+        window.in_runtime(|| assert!(keyflow.press("Delete", false, false, false)));
+        quiet(&mut window, &mut at);
+        assert!(text(&mut window).contains("[lyrics lrc]\n@2 Ho-\n"), "{}", text(&mut window));
+    }
+
+    #[test]
     fn note_input_shows_the_note_under_the_pointer_and_a_click_enters_it() {
         const SHADOW: &str = "[data-overlay=notation-shadow]";
         let quiet = |window: &mut Headless, at: &mut f64| {
@@ -483,6 +526,29 @@ mod window {
         let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
         let buffer = window.in_runtime(|| keyflow.editor.peek().doc.to_string());
         assert_eq!(buffer, text, "the Text panel's buffer follows an edit made on the chart");
+    }
+
+    #[test]
+    fn chords_copied_alone_are_pasted_as_chords_in_one_step() {
+        use crate::actions::Action;
+        use notation_view::gesture::Selected;
+        let mut window = window();
+        window.settle(50.0);
+        let keyflow = state();
+        let was = window.in_runtime(|| keyflow.chart.peek().revision);
+        window.in_runtime(|| {
+            keyflow.select(Selected::Bar(2));
+            keyflow.run(Action::CopyChords);
+            keyflow.select(Selected::Bar(1));
+            keyflow.run(Action::PasteBars);
+        });
+        window.settle(100.0);
+        let pasted = text_of(&mut window);
+        assert!(
+            !pasted.contains("G C") && pasted.contains("Em"),
+            "bar 2's C over bar 1's G:\n{pasted}"
+        );
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().revision), was + 1, "one step");
     }
 
     #[test]

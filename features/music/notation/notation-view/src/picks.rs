@@ -690,7 +690,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         A::ToggleNoteMark { mark: NoteMark::Fall } => Change::Mark(mark("fall")?),
         A::ToggleNoteMark { mark: NoteMark::Flam } => Change::Mark(mark("flam")?),
         A::ToggleNoteMark { mark: NoteMark::Drag } => Change::Mark(mark("drag")?),
+        A::ToggleNoteMark { mark: NoteMark::LetRing } => Change::Mark(mark("let-ring")?),
         A::AddGraceNote => Change::Grace,
+        A::FlipStem => Change::FlipStem,
         // The band's stop is a chord's.
         A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
         A::ChartDelete | A::EnterRest => Change::Delete,

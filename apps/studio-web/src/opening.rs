@@ -4,7 +4,7 @@
 //! `?share=<org>/<token>`), an organization (`?org=`), the made-up library
 //! (`?fixture`), and another device to follow (`?follow=wss://…`).
 //!
-//! The path is the app's routes, the page never rewriting its own address:
+//! The path is the app's routes, written back as the page moves (`address`):
 //! `/home` is the app's home, the view it opens on with no words at all (the
 //! first setlist's Overview when there is one, else Home); a place by its name
 //! (`/sessions`, `/setlists`, `/shows`, `/rig`) opens that place, `/setlists/<id>` a
@@ -87,7 +87,8 @@ fn tab_named(name: &str) -> Option<Tab> {
         .tabs()
         .iter()
         .copied()
-        .find(|tab| tab.name().eq_ignore_ascii_case(name))
+        .find(|tab| crate::address::word(*tab).eq_ignore_ascii_case(name))
+        .or_else(|| (name.eq_ignore_ascii_case(Tab::LightColours.name())).then_some(Tab::LightColours))
 }
 
 /// `text` with `%xx` and `+` decoded.

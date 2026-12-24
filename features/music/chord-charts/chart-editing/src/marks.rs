@@ -228,15 +228,15 @@ fn first_on_line(text: &str, start: usize) -> bool {
 }
 
 /// The lines right above the one starting at `line` that are its first
-/// bar's: its dynamics, hairpins and instruments' cues (`@drums "Fill"`).
-/// Each one's byte range, its newline included, and its words, from the top.
+/// bar's: its dynamics, hairpins, instruments' cues (`@drums "Fill"`) and
+/// words alone (`"Band in"`). Each one's byte range, its newline included, and its words, from the top.
 pub(crate) fn lines_above(text: &str, line: usize) -> Vec<((usize, usize), &str)> {
     let mut found = Vec::new();
     let mut end = line;
     while end > 0 {
         let begin = line_start(text, end - 1);
         let words = text[begin..end].trim();
-        if ![DYNAMIC, HAIRPIN, "@"].iter().any(|kind| words.starts_with(kind)) {
+        if !marks_the_next_bar(words) {
             break;
         }
         found.push(((begin, end), words));
@@ -244,6 +244,20 @@ pub(crate) fn lines_above(text: &str, line: usize) -> Vec<((usize, usize), &str)
     }
     found.reverse();
     found
+}
+
+/// Whether a line is a mark of the bar after it, and nothing of its own.
+fn marks_the_next_bar(line: &str) -> bool {
+    let named = line.strip_prefix('\\').unwrap_or(line);
+    let mut rest = line;
+    let mut quotes = 0;
+    while let Some(quoted) = rest.strip_prefix(['^', '_']).unwrap_or(rest).strip_prefix('"') {
+        let Some(close) = quoted.find('"') else { return false };
+        rest = quoted[close + 1..].trim_start();
+        quotes += 1;
+    }
+    let is_words = quotes > 0 && rest.is_empty();
+    is_words || line.starts_with('@') || [DYNAMIC, "dynamic ", HAIRPIN].iter().any(|kind| named.starts_with(kind))
 }
 
 /// How many bars its section has from bar `bar` on, itself included.
@@ -306,7 +320,7 @@ fn played_again(line: &str) -> bool {
 
 /// Where a `|:` right before bar text `start` is (its byte range, with the
 /// space after it).
-fn repeat_start_at(text: &str, start: usize) -> Option<(usize, usize)> {
+pub(crate) fn repeat_start_at(text: &str, start: usize) -> Option<(usize, usize)> {
     let before = text[..start].trim_end_matches([' ', '\t']);
     before.ends_with("|:").then(|| (before.len() - 2, start))
 }
@@ -323,7 +337,7 @@ fn written_after(text: &str, at: usize) -> bool {
 
 /// A repeat sign is a barline: it takes the place of the plain `|` beside
 /// the bar, and gives it back when it goes.
-fn repeat_start(text: &str, start: usize, on: bool) -> String {
+pub(crate) fn repeat_start(text: &str, start: usize, on: bool) -> String {
     match (repeat_start_at(text, start), on) {
         (Some(_), true) | (None, false) => text.to_owned(),
         (None, true) => {
@@ -355,7 +369,7 @@ pub(crate) fn repeat_end_at(text: &str, end: usize) -> Option<((usize, usize), u
     Some(((end, end + len), times))
 }
 
-fn repeat_end(text: &str, end: usize, times: Option<u8>) -> String {
+pub(crate) fn repeat_end(text: &str, end: usize, times: Option<u8>) -> String {
     let sign = times.map(|times| if times == 2 { ":|".to_owned() } else { format!(":|x{times}") });
     match (repeat_end_at(text, end), sign) {
         (None, None) => text.to_owned(),
@@ -566,7 +580,7 @@ fn melody_beats(measure: &Measure) -> f64 {
 
 /// Where the chords of a bar of notes (`<< C ; m{ … } >>`, words maybe
 /// before it) begin: past its `<<`. 0 for a bar that isn't one.
-fn block_opens(bar: &str) -> usize {
+pub(crate) fn block_opens(bar: &str) -> usize {
     let words = leading(bar).last().map_or(0, |((_, to), _)| *to);
     let gap = bar[words..].len() - bar[words..].trim_start().len();
     if bar[words + gap..].starts_with("<<") { words + gap + 2 } else { 0 }
