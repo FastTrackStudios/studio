@@ -17,7 +17,7 @@ use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
 use crate::Edit;
-use crate::controls::{Gap, Press, icon};
+use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
 use crate::model::hits::{self, Heard, Offer, Picked};
@@ -163,6 +163,19 @@ pub fn AudioEditor(
     let marks = use_memo(move || heard.read().marks(opened.read().as_ref().and_then(|shown| shown.group), side()));
     let mut picked = use_signal(Picked::new);
     let mut menu = use_signal(|| None::<Opened>);
+    // Itself, to give the keys back to once a menu has had them.
+    let own = use_hook(|| Rc::new(RefCell::new(None::<Rc<MountedData>>)));
+    let refocus = {
+        let own = own.clone();
+        use_callback(move |()| {
+            let Some(own) = own.borrow().clone() else { return };
+            spawn(async move {
+                // A host that can't leaves the keys to the next press.
+                let _ = own.set_focus(true).await;
+            });
+        })
+    };
+    use_context_provider(|| Refocus(refocus));
     let made = {
         let sounds = sounds.clone();
         let look = look.clone();
@@ -682,6 +695,7 @@ pub fn AudioEditor(
         div {
             "data-audio-editor": "{name}",
             tabindex: "0",
+            onmounted: move |event| *own.borrow_mut() = Some(event.data()),
             style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden; outline:none; user-select:none; \
                     display:flex; flex-direction:column; background:{chrome.surface_sunken.css()};",
             div {
@@ -783,7 +797,10 @@ pub fn AudioEditor(
                             offered.call(offer.clone());
                         }
                     },
-                    on_close: move |()| menu.set(None),
+                    on_close: move |()| {
+                        menu.set(None);
+                        refocus.call(());
+                    },
                 }
             }
         }

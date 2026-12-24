@@ -3,6 +3,10 @@
 use dioxus::prelude::*;
 use theme::Look;
 
+/// The keys given back to the editor, once what held them is gone.
+#[derive(Clone, Copy)]
+pub struct Refocus(pub Callback<()>);
+
 /// A button of the toolbar: an icon's path, or a word.
 #[component]
 pub fn Press(
@@ -84,8 +88,12 @@ pub fn Number(
             onset.call(to);
         }
     };
+    let refocus = try_use_context::<Refocus>();
     let mut typed = move || {
         if let Some(words) = typing.take() {
+            if let Some(Refocus(back)) = refocus {
+                back.call(());
+            }
             let number: String = words.chars().filter(|c| c.is_ascii_digit() || ".-".contains(*c)).collect();
             if let Ok(to) = number.parse::<f64>() {
                 set(to);
@@ -108,7 +116,12 @@ pub fn Number(
                     event.stop_propagation();
                     match event.key() {
                         Key::Named(NamedKey::Enter) => typed(),
-                        Key::Named(NamedKey::Escape) => typing.set(None),
+                        Key::Named(NamedKey::Escape) => {
+                            typing.set(None);
+                            if let Some(Refocus(back)) = refocus {
+                                back.call(());
+                            }
+                        }
                         _ => {}
                     }
                 },
@@ -186,4 +199,17 @@ pub mod icon {
     pub const SELECTION: &str = "M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3M5 8h6";
     pub const ALL: &str = "M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3";
     pub const FOLLOW: &str = "M4 2v12M7 5l4 3-4 3M13 2v12";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::written;
+
+    #[test]
+    fn a_number_is_written_with_the_digits_it_needs_and_no_sign_on_nothing() {
+        assert_eq!(written(-0.01, " dB", true), "0 dB");
+        assert_eq!(written(3.0, " dB", true), "+3 dB");
+        assert_eq!(written(-6.0, " dB", true), "-6 dB");
+        assert_eq!(written(2.5, " ms", false), "2.5 ms");
+    }
 }

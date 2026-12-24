@@ -183,7 +183,7 @@ pub fn added(project: &ProjectState, shown: &Shown, side: Side, class: ClassLabe
 #[must_use]
 pub fn choices(group: &EditGroup) -> Vec<ClassLabel> {
     let mut specs: Vec<_> = group.preset.classes.iter().filter(|class| class.detects).collect();
-    specs.sort_by_key(|class| class.order);
+    specs.sort_by_key(|class| std::cmp::Reverse(class.order));
     specs.into_iter().map(|class| class.label.clone()).collect()
 }
 
