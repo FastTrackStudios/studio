@@ -210,6 +210,7 @@ pub fn KeyflowWindow(
     let only = keyflow.chart_only();
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
+    use_keyboard_kept(keyflow, editing);
     let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone {
@@ -254,7 +255,7 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
+                phone_top_bar: phone.then(|| if only || editing { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -508,6 +509,7 @@ fn ControlBar() -> Element {
                     tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
                     meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
+                    typed: Some(EventHandler::new(move |()| keyflow.page_takes_keys())),
                 },
             }
             // With nothing to mix, an upright tablet has the room for its buttons.
@@ -554,6 +556,53 @@ fn People() -> Element {
             }
         }
     }
+}
+
+/// What stands over or beside the page, and how the window is arranged: when
+/// any of it changes, what had the keyboard may be gone.
+#[derive(Clone, Copy, PartialEq)]
+struct Around {
+    space: SpaceId,
+    arrangement: crate::arrangement::Arrangement,
+    sideways: bool,
+    only: bool,
+    editing: bool,
+    sheet: Option<crate::arrangement::Sheet>,
+    text: bool,
+    help: bool,
+    menu: bool,
+    /// A field of its own has the keyboard while it's open.
+    field: bool,
+}
+
+/// The keyboard given back to the page when what had it closes, or is laid
+/// out anew: nothing tells of an element that went with the focus in it.
+fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
+    let around = Around {
+        space: keyflow.space(),
+        arrangement: keyflow.arrangement(),
+        sideways: keyflow.sideways(),
+        only: keyflow.chart_only(),
+        editing,
+        sheet: (keyflow.sheet)(),
+        text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
+        help: (keyflow.help)(),
+        menu: (keyflow.menu)().is_some(),
+        field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
+    };
+    let mut was = use_signal(|| around);
+    use_effect(use_reactive!(|around| {
+        let before = was.replace(around);
+        if before == around || around.field {
+            return;
+        }
+        let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text keeps it while its panel is there.
+        if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
+            return;
+        }
+        keyflow.page_takes_keys();
+    }));
 }
 
 /// The chart engraved and edited on the page; every edit goes through the
@@ -635,7 +684,7 @@ fn ChartCentre() -> Element {
                 whole_pages: only,
                 // The window's status bar says it all: a strip over the page
                 // only to name the part the chart is shown for.
-                quiet: only || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
+                quiet: only || (keyflow.phone() && keyflow.touch_pane().is_some()) || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
                 ontap: taps.then(|| EventHandler::new(move |()| keyflow.run(Action::ChartOnly))),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
@@ -651,6 +700,7 @@ fn ChartCentre() -> Element {
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
+                aim: keyflow.touch_aim(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),

@@ -454,6 +454,24 @@ fn a_gradual_tempo_comes_back_from_the_midi() {
     assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
 }
 
+/// A slash chord in numbers has the bass its number is in the key it's in, on
+/// a repeat's second time too, and the chart comes back as it was.
+#[test]
+fn a_slash_chord_in_numbers_sounds_its_own_bass() {
+    let text = "Song - Band\n#A 90bpm 4/4\n\nVS 2\n|: 5/7\n1/3 :|\n";
+    let chart = parse(text);
+    let heard = piano::piano(&write(&chart, &played_bars(&chart)));
+    let mut lows: BTreeMap<i64, u8> = BTreeMap::new();
+    for note in heard.notes.values() {
+        let low = lows.entry(note.start).or_insert(note.pitch);
+        *low = note.pitch.min(*low);
+    }
+    let basses: Vec<u8> = lows.into_values().map(|low| low % 12).collect();
+    assert_eq!(basses, [8, 1, 8, 1], "G#, C#, and again");
+    let (_, _, back) = round_trip(text);
+    assert!(back.contains("5/7") && back.contains("1/3"), "{back}");
+}
+
 /// One chord asked for by its place is what the piano plays of it there: led
 /// to from the chords before it, its slash in the bass, a pushed one found
 /// where it is written.

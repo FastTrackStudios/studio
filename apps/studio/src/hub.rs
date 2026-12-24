@@ -280,6 +280,12 @@ impl Hub {
         self.following.revision + self.outlines.arrived() + self.shelf.arrived()
     }
 
+    /// The setlists changed (edited on Home): what the bar shows of them is
+    /// read again.
+    pub fn sets_edited(&mut self) {
+        self.following.revision += 1;
+    }
+
     /// Where the engine's playhead is, seconds.
     fn position(&self) -> f64 {
         use transport::Transport as _;
