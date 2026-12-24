@@ -166,11 +166,16 @@ impl Processor for MetronomeProcessor {
                 if let Some(place) = next {
                     let click = grid.click(place);
                     if click.frame < passed {
-                        *sounding = Some(Sounding { accent: click.accent, at: 0 });
+                        *sounding = Some(Sounding {
+                            accent: click.accent,
+                            at: 0,
+                        });
                         next = Some(grid.after(place)).filter(clicks);
                     }
                 }
-                let Some(Sounding { accent: accented, at: n }) = *sounding else { continue };
+                let Some(Sounding { accent: accented, at: n }) = *sounding else {
+                    continue;
+                };
                 let samples = if accented { accent } else { beat };
                 let sample = samples.get(n).copied().unwrap_or(0.0);
                 for channel in out.channels_mut() {
@@ -178,7 +183,10 @@ impl Processor for MetronomeProcessor {
                         *out += sample;
                     }
                 }
-                *sounding = (n + 1 < samples.len()).then_some(Sounding { accent: accented, at: n + 1 });
+                *sounding = (n + 1 < samples.len()).then_some(Sounding {
+                    accent: accented,
+                    at: n + 1,
+                });
             }
         });
     }

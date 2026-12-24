@@ -49,7 +49,11 @@ impl Handed {
             Handed::Over => "Saved".to_owned(),
             Handed::Done(words) => words,
         };
-        Some(if lost.is_empty() { done } else { format!("{done}. Not in the file: {}", lost.join("; ")) })
+        Some(if lost.is_empty() {
+            done
+        } else {
+            format!("{done}. Not in the file: {}", lost.join("; "))
+        })
     }
 }
 
@@ -70,14 +74,21 @@ impl PartialEq for HandsOut {
 ///
 /// The text doesn't read as a chart.
 pub fn paper(text: &str) -> Result<Vec<String>, String> {
-    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(|page| page.svg()).collect())
+    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?
+        .pages
+        .iter()
+        .map(|page| page.svg())
+        .collect())
 }
 
 /// `title` as the name of a file with `extension`: what a disk won't take in
 /// one left out.
 #[must_use]
 pub fn file_name(title: &str, extension: &str) -> String {
-    let kept: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
+    let kept: String = title
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })
+        .collect();
     let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = words.trim_matches('.').trim();
     format!("{}.{extension}", if name.is_empty() { "Chart" } else { name })
@@ -94,7 +105,10 @@ impl Keyflow {
         let (handing, lost) = match action {
             Action::SaveFile => {
                 let name = file_name(&chart.title, "kf");
-                (out.save(&name, "text/plain;charset=utf-8", chart.text.as_bytes(), &chart.from), Vec::new())
+                (
+                    out.save(&name, "text/plain;charset=utf-8", chart.text.as_bytes(), &chart.from),
+                    Vec::new(),
+                )
             }
             Action::SaveAs(format) => match keyflow_export::export_text(&chart.text, format) {
                 Ok(file) => {
@@ -135,7 +149,10 @@ pub fn HandOutChoice() -> Element {
     let mut offers = vec![(Action::CopyChart, "Make a copy")];
     if out {
         offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
-        offers.extend([(Action::SaveAs(Format::MusicXml), "Save as MusicXML"), (Action::SaveAs(Format::Midi), "Save as MIDI")]);
+        offers.extend([
+            (Action::SaveAs(Format::MusicXml), "Save as MusicXML"),
+            (Action::SaveAs(Format::Midi), "Save as MIDI"),
+        ]);
     }
     let heading = if out { "Copy, print and share" } else { "Copy" };
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 28.0 };
@@ -183,7 +200,13 @@ mod tests {
         let lost = ["the lyrics".to_owned()];
         assert_eq!(Handed::Over.said(&[]), None);
         assert_eq!(Handed::Over.said(&lost).as_deref(), Some("Saved. Not in the file: the lyrics"));
-        assert_eq!(Handed::Done("Saved as a.mid".to_owned()).said(&lost).as_deref(), Some("Saved as a.mid. Not in the file: the lyrics"));
-        assert_eq!(Handed::Not("Not saved: no room".to_owned()).said(&lost).as_deref(), Some("Not saved: no room"));
+        assert_eq!(
+            Handed::Done("Saved as a.mid".to_owned()).said(&lost).as_deref(),
+            Some("Saved as a.mid. Not in the file: the lyrics")
+        );
+        assert_eq!(
+            Handed::Not("Not saved: no room".to_owned()).said(&lost).as_deref(),
+            Some("Not saved: no room")
+        );
     }
 }

@@ -99,13 +99,7 @@ impl Density {
     }
 
     /// Every named density, coarsest first — for a menu.
-    pub const NAMED: [Density; 5] = [
-        Density::Widest,
-        Density::Wide,
-        Density::Medium,
-        Density::Narrow,
-        Density::Narrowest,
-    ];
+    pub const NAMED: [Density; 5] = [Density::Widest, Density::Wide, Density::Medium, Density::Narrow, Density::Narrowest];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -269,10 +263,7 @@ mod tests {
         let wide = a.fit(1.0 / 16.0, 800.0).unwrap();
         // The same grid with the measure squeezed to 80px cannot.
         let tight = a.fit(1.0 / 16.0, 80.0).unwrap();
-        assert!(
-            tight > wide,
-            "zoomed out should be coarser: {tight} vs {wide}"
-        );
+        assert!(tight > wide, "zoomed out should be coarser: {tight} vs {wide}");
     }
 
     /// And no line is ever closer than the density asked for.
@@ -294,19 +285,9 @@ mod tests {
     #[test]
     fn density_orders_as_its_names_do() {
         let mut previous = 0.0;
-        for density in [
-            Density::Narrowest,
-            Density::Narrow,
-            Density::Medium,
-            Density::Wide,
-            Density::Widest,
-        ] {
+        for density in [Density::Narrowest, Density::Narrow, Density::Medium, Density::Wide, Density::Widest] {
             let d = adaptive(density).fit(1.0 / 16.0, 600.0).unwrap();
-            assert!(
-                d >= previous,
-                "{} should be no finer than the step below it",
-                density.label()
-            );
+            assert!(d >= previous, "{} should be no finer than the step below it", density.label());
             previous = d;
         }
     }

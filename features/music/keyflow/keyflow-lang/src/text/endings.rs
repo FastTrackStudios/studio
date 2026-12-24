@@ -16,7 +16,10 @@ pub fn reach_their_repeats(bars: &mut [Measure]) {
             continue;
         }
         let closes = |bar: &Measure| bar.end_repeat == RepeatMark::Backward;
-        let within = 1 + bars[at + 1..].iter().take_while(|bar| bar.volta_start.is_none() && bar.start_repeat != RepeatMark::Forward).count();
+        let within = 1 + bars[at + 1..]
+            .iter()
+            .take_while(|bar| bar.volta_start.is_none() && bar.start_repeat != RepeatMark::Forward)
+            .count();
         let to_repeat = bars[at..at + within].iter().position(closes).map(|last| last + 1);
         let rest = bars[at].rest_run.map_or(1, |run| run.bars);
         let length = to_repeat.unwrap_or(rest);
@@ -34,8 +37,15 @@ mod tests {
     /// Each ending's length, and the bars as they're played (from 1).
     fn read(line: &str) -> (Vec<u16>, Vec<usize>) {
         let chart = parse_chart(&format!("T - A\n120bpm 4/4 #C\n\nVS\n{line}\n")).expect(line);
-        let lengths = chart.sections[0].measures().iter().filter_map(|bar| Some(bar.volta_start.as_ref()?.length_measures)).collect();
-        (lengths, bar_times(&chart, BarClock::at(0.0)).iter().map(|bar| bar.index + 1).collect())
+        let lengths = chart.sections[0]
+            .measures()
+            .iter()
+            .filter_map(|bar| Some(bar.volta_start.as_ref()?.length_measures))
+            .collect();
+        (
+            lengths,
+            bar_times(&chart, BarClock::at(0.0)).iter().map(|bar| bar.index + 1).collect(),
+        )
     }
 
     #[test]

@@ -21,13 +21,26 @@ impl Show {
         let mut engine = WebEngine::new(RATE).unwrap();
         engine.load(project::ProjectState::default()).unwrap();
         let now = engine.clock_micros() + OFFSET;
-        Show { engine, from: (seconds, now), playing: true }
+        Show {
+            engine,
+            from: (seconds, now),
+            playing: true,
+        }
     }
 
     fn leader(&self) -> Leader {
         let now = self.engine.clock_micros() + OFFSET;
-        let seconds = if self.playing { self.from.0 + (now - self.from.1) * 1e-6 } else { self.from.0 };
-        Leader { seconds, at_micros: now, playing: self.playing, rate: 1.0 }
+        let seconds = if self.playing {
+            self.from.0 + (now - self.from.1) * 1e-6
+        } else {
+            self.from.0
+        };
+        Leader {
+            seconds,
+            at_micros: now,
+            playing: self.playing,
+            rate: 1.0,
+        }
     }
 
     /// `seconds` of blocks, pinging and hearing the leader every 100 ms
@@ -38,7 +51,12 @@ impl Show {
             if block % 37 == 0 {
                 let sent = self.engine.clock_micros();
                 let there = sent + OFFSET + 5_000.0 + (block % 3) as f64 * 300.0;
-                let exchange = Exchange { sent, there, answered: there + 100.0, received: sent + 10_100.0 };
+                let exchange = Exchange {
+                    sent,
+                    there,
+                    answered: there + 100.0,
+                    received: sent + 10_100.0,
+                };
                 self.engine.command(Command::Clock(exchange)).unwrap();
                 self.engine.command(Command::Follow(Some(self.leader()))).unwrap();
             }
@@ -55,7 +73,12 @@ fn a_follower_catches_up_with_the_leader_and_stays_with_it() {
     let behind = report.following.unwrap().behind.unwrap();
     assert!(report.transport.playing, "it plays because the leader does");
     assert!(behind.abs() < 0.002, "within 2 ms of the leader: {behind}");
-    assert!((report.seconds - show.leader().seconds).abs() < 0.01, "{} against {}", report.seconds, show.leader().seconds);
+    assert!(
+        (report.seconds - show.leader().seconds).abs() < 0.01,
+        "{} against {}",
+        report.seconds,
+        show.leader().seconds
+    );
 }
 
 #[test]
@@ -67,7 +90,12 @@ fn a_follower_stops_with_the_leader_and_lets_go_when_told() {
     show.run(0.5);
     let report = show.engine.report();
     assert!(!report.transport.playing, "stopped with the leader");
-    assert!((report.seconds - show.from.0).abs() < 0.01, "where the leader stopped: {} against {}", report.seconds, show.from.0);
+    assert!(
+        (report.seconds - show.from.0).abs() < 0.01,
+        "where the leader stopped: {} against {}",
+        report.seconds,
+        show.from.0
+    );
     show.engine.command(Command::Follow(None)).unwrap();
     assert!(show.engine.report().following.is_none());
     show.engine.command(Command::Transport(TransportAction::Play)).unwrap();

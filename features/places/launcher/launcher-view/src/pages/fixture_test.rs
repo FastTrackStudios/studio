@@ -159,7 +159,14 @@ pub fn FixtureTester(
 
 /// One channel's control, as its kind plays it.
 #[component]
-fn ControlRow(control: Control, tester: Tester, group: Group, set: Callback<(Attribute, f32)>, set_at: Callback<(u16, f32)>, set_raw: Callback<(u16, u8)>) -> Element {
+fn ControlRow(
+    control: Control,
+    tester: Tester,
+    group: Group,
+    set: Callback<(Attribute, f32)>,
+    set_at: Callback<(u16, f32)>,
+    set_raw: Callback<(u16, u8)>,
+) -> Element {
     let attr = control.attr.clone();
     let offset = control.offset;
     // One lamp's copy is set alone; every other control sets the attribute.

@@ -21,7 +21,10 @@ pub fn started_work_is_listed_until_it_finishes<J: Jobs>(new: impl Fn() -> J) {
     assert_eq!(ids(&jobs), [render, open], "oldest first");
     jobs.progress(render, 40, 100).expect("a running job moves on");
     let listed = jobs.list();
-    assert_eq!((listed[0].label.as_str(), listed[0].done, listed[0].total, listed[0].cancellable), ("Rendering the mix", 40, 100, true));
+    assert_eq!(
+        (listed[0].label.as_str(), listed[0].done, listed[0].total, listed[0].cancellable),
+        ("Rendering the mix", 40, 100, true)
+    );
     assert!(!listed[1].cancellable);
     jobs.finish(render);
     assert_eq!(ids(&jobs), [open]);

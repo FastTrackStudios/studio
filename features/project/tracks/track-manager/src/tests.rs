@@ -49,11 +49,22 @@ fn every_track_of_the_song_is_a_row_in_order_with_its_values() {
     assert_eq!(kick_in.input, "In 1");
     assert!(kick_in.items > 0, "the kick's mic has the song's takes on it");
     assert_eq!(row(&rows, KICK).input, "MIDI 31 · ch all");
-    assert!(rows.iter().all(|row| row.in_arrangement), "the song shows every track in the arrangement");
+    assert!(
+        rows.iter().all(|row| row.in_arrangement),
+        "the song shows every track in the arrangement"
+    );
     for row in &rows {
-        assert_eq!(row.in_mixer, !project.mixer.look(row.id).hidden_in_mixer, "{}: in the mixer as the song says", row.name);
+        assert_eq!(
+            row.in_mixer,
+            !project.mixer.look(row.id).hidden_in_mixer,
+            "{}: in the mixer as the song says",
+            row.name
+        );
     }
-    assert!(rows.iter().any(|row| !row.in_mixer), "the golden song hides its DI tracks from the mixer");
+    assert!(
+        rows.iter().any(|row| !row.in_mixer),
+        "the golden song hides its DI tracks from the mixer"
+    );
     assert!(rows.iter().any(|row| row.effects > 0), "and has effects on some");
     let items: usize = rows.iter().map(|row| row.items).sum();
     assert_eq!(items, project.items.all().len(), "every item counted on its track");

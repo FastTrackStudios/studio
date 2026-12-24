@@ -329,12 +329,20 @@ fn on_the_wire((pan, tilt): Aim) -> Aim {
 
 /// `hang` if it's a place, its turn made a rotation (a unit quaternion).
 fn somewhere(hang: Placement) -> Option<Placement> {
-    let Placement { position: at, orientation: Quat { w, x, y, z } } = hang;
+    let Placement {
+        position: at,
+        orientation: Quat { w, x, y, z },
+    } = hang;
     let long = (w * w + x * x + y * y + z * z).sqrt();
     let placed = at.x.is_finite() && at.y.is_finite() && at.z.is_finite() && long.is_finite() && long > 1e-6;
     placed.then(|| Placement {
         position: at,
-        orientation: Quat { w: w / long, x: x / long, y: y / long, z: z / long },
+        orientation: Quat {
+            w: w / long,
+            x: x / long,
+            y: y / long,
+            z: z / long,
+        },
     })
 }
 

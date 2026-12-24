@@ -20,7 +20,11 @@ return {
 /// A library whose effects may take their time: only the tests of the budget
 /// itself (their own [`Limits`]) are timed, so a busy machine fails none.
 fn unhurried() -> Library {
-    Library::new(Limits { frame: Duration::from_secs(60), load: Duration::from_secs(60), ..Limits::default() })
+    Library::new(Limits {
+        frame: Duration::from_secs(60),
+        load: Duration::from_secs(60),
+        ..Limits::default()
+    })
 }
 
 fn fixtures<'a>(groups: &'a [&'a str], can: &'a [Attribute]) -> Vec<Fixture<'a>> {
@@ -317,7 +321,14 @@ fn every_frame_effect_plays_on_any_rig() {
         for x in columns {
             for z in rows {
                 let index = out.len();
-                out.push(Fixture { chan: 1 + u32::try_from(index).unwrap_or(0), index, count, place: [*x, 2.0, *z], groups: &[], can: &[] });
+                out.push(Fixture {
+                    chan: 1 + u32::try_from(index).unwrap_or(0),
+                    index,
+                    count,
+                    place: [*x, 2.0, *z],
+                    groups: &[],
+                    can: &[],
+                });
             }
         }
         out
@@ -328,16 +339,36 @@ fn every_frame_effect_plays_on_any_rig() {
         rig(&[0.0], &[3.0]),
         rig(&[-4.0, -2.0, 0.0, 2.0, 4.0], &[6.0]),
     ];
-    let hits = [Hit { piece: "snare", level: 0.8, since: 0.1, strength: 0.8, next: 1.0, next_strength: 0.5 }];
-    let names: Vec<String> = library.effects().filter(|e| e.per_frame && e.phaser.is_none()).map(|e| e.name.clone()).collect();
+    let hits = [Hit {
+        piece: "snare",
+        level: 0.8,
+        since: 0.1,
+        strength: 0.8,
+        next: 1.0,
+        next_strength: 0.5,
+    }];
+    let names: Vec<String> = library
+        .effects()
+        .filter(|e| e.per_frame && e.phaser.is_none())
+        .map(|e| e.name.clone())
+        .collect();
     assert!(names.len() > 40, "{} per-frame effects", names.len());
     let mut out = Vec::new();
     for fixtures in &rigs {
         let fixtures: Vec<Fixture<'_>> = fixtures.iter().map(|f| Fixture { can: &can, ..*f }).collect();
         for name in &names {
             for beats in [0.0, 1.3, 7.9] {
-                let frame = Frame { beats, bar_phase: (beats / 4.0) % 1.0, beat_phase: beats % 1.0, tempo: 120.0, hits: &hits, ..Frame::default() };
-                library.frame(name, &frame, &fixtures, None, &BTreeMap::new(), &mut out).unwrap_or_else(|e| panic!("{name} on {} fixtures: {e}", fixtures.len()));
+                let frame = Frame {
+                    beats,
+                    bar_phase: (beats / 4.0) % 1.0,
+                    beat_phase: beats % 1.0,
+                    tempo: 120.0,
+                    hits: &hits,
+                    ..Frame::default()
+                };
+                library
+                    .frame(name, &frame, &fixtures, None, &BTreeMap::new(), &mut out)
+                    .unwrap_or_else(|e| panic!("{name} on {} fixtures: {e}", fixtures.len()));
                 assert!(out.iter().all(|v| v.value.is_finite()), "{name}: {out:?}");
             }
         }
@@ -357,7 +388,11 @@ fn an_alias_is_the_merged_effect_with_its_song_settings() {
     assert!((alias.params["white"].default - 0.6).abs() < 1e-6 && (merged.params["white"].default - 0.8).abs() < 1e-6);
     for effect in library.effects().filter(|e| e.alias.is_some()) {
         let target = effect.alias.as_deref().unwrap_or_default();
-        assert!(library.effect(target).is_some_and(|t| t.alias.is_none()), "{}: alias of {target:?}, which isn't an effect", effect.name);
+        assert!(
+            library.effect(target).is_some_and(|t| t.alias.is_none()),
+            "{}: alias of {target:?}, which isn't an effect",
+            effect.name
+        );
     }
 }
 

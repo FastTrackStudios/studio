@@ -54,19 +54,14 @@ impl ProfileEntry {
     /// The entry for `profile`; its patches are keyed by their slugs.
     #[must_use]
     pub fn of(profile: &Profile) -> Self {
-        let default_patch = profile.default_patch().map_or_else(
-            || format!("patch:{}", profile.default_patch_id),
-            Patch::doc_key,
-        );
+        let default_patch = profile
+            .default_patch()
+            .map_or_else(|| format!("patch:{}", profile.default_patch_id), Patch::doc_key);
         Self {
             id: profile.id.clone(),
             name: profile.name.clone(),
             default_patch,
-            patches: profile
-                .patches
-                .iter()
-                .map(|p| PatchRef { id: p.doc_key() })
-                .collect(),
+            patches: profile.patches.iter().map(|p| PatchRef { id: p.doc_key() }).collect(),
             metadata: profile.metadata.clone(),
         }
     }
@@ -81,11 +76,7 @@ impl ProfileEntry {
             id: self.id.clone(),
             name: self.name.clone(),
             default_patch_id: default.id.clone(),
-            patches: self
-                .patches
-                .iter()
-                .filter_map(|r| find(&r.id).cloned())
-                .collect(),
+            patches: self.patches.iter().filter_map(|r| find(&r.id).cloned()).collect(),
             metadata: self.metadata.clone(),
         })
     }
@@ -116,10 +107,7 @@ impl Library {
     ) -> Self {
         Self {
             rigs,
-            patches: profiles
-                .iter()
-                .flat_map(|p| p.patches.iter().cloned())
-                .collect(),
+            patches: profiles.iter().flat_map(|p| p.patches.iter().cloned()).collect(),
             profiles: profiles.iter().map(ProfileEntry::of).collect(),
             songs,
             setlists,
@@ -130,10 +118,7 @@ impl Library {
     /// The profiles, assembled from their entries and the patches.
     #[must_use]
     pub fn assembled_profiles(&self) -> Vec<Profile> {
-        self.profiles
-            .iter()
-            .filter_map(|e| e.assemble(&self.patches))
-            .collect()
+        self.profiles.iter().filter_map(|e| e.assemble(&self.patches)).collect()
     }
 
     /// The default profile's entry, if the library has one and holds it.
@@ -279,15 +264,8 @@ impl Library {
                 }
             }
         }
-        let default_profile = if inherits {
-            self.default_profile().cloned()
-        } else {
-            None
-        };
-        if let Some(patch) = default_profile
-            .as_ref()
-            .and_then(|p| self.patch(&p.default_patch))
-        {
+        let default_profile = if inherits { self.default_profile().cloned() } else { None };
+        if let Some(patch) = default_profile.as_ref().and_then(|p| self.patch(&p.default_patch)) {
             patch_ids.push(patch.id.clone());
         }
         let mut patches: Vec<Patch> = Vec::new();
@@ -309,21 +287,12 @@ impl Library {
         }
         patches.sort_by_key(DocEntity::doc_key);
         Self {
-            rigs: self
-                .rigs
-                .iter()
-                .filter(|r| rig_ids.contains(&r.id))
-                .cloned()
-                .collect(),
+            rigs: self.rigs.iter().filter(|r| rig_ids.contains(&r.id)).cloned().collect(),
             patches,
             profiles: default_profile.into_iter().collect(),
             songs,
             setlists: vec![setlist.clone()],
-            settings: if inherits {
-                self.settings.clone()
-            } else {
-                None
-            },
+            settings: if inherits { self.settings.clone() } else { None },
         }
     }
 
@@ -480,11 +449,7 @@ impl SignalDoc {
 ///
 /// # Errors
 /// When an entity does not serialize or a Loro operation fails.
-pub fn build(
-    layout: Layout,
-    library: &Library,
-    origin: &str,
-) -> Result<BTreeMap<String, SignalDoc>, DocError> {
+pub fn build(layout: Layout, library: &Library, origin: &str) -> Result<BTreeMap<String, SignalDoc>, DocError> {
     layout
         .contents(library)
         .into_iter()

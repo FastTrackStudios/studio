@@ -32,7 +32,15 @@ mod tests {
 
     #[test]
     fn what_no_sound_has_is_silence() {
-        for broken in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::MIN, LOUDEST.next_up()] {
+        for broken in [
+            f32::NAN,
+            -f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+            LOUDEST.next_up(),
+        ] {
             assert_eq!(playable(broken).to_bits(), 0.0_f32.to_bits(), "{broken}");
         }
     }

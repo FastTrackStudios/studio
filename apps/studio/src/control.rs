@@ -52,13 +52,22 @@ use studio_engine::Engine;
 use crate::screen::{Platform, Screen};
 
 /// What a request asks a window for.
-#[expect(clippy::large_enum_variant, reason = "a request is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a request is built once and sent; boxing a variant would change every caller"
+)]
 enum Ask {
     Run(Request),
     Describe,
     /// The window drawn again from its state at `size` points: its
     /// elements, and its pixels when `picture`.
-    Draw { size: (u32, u32), density: f32, picture: bool, anchor: Option<String>, press: Vec<String> },
+    Draw {
+        size: (u32, u32),
+        density: f32,
+        picture: bool,
+        anchor: Option<String>,
+        press: Vec<String>,
+    },
     /// One input to the arrangement's pointer, as the mouse's.
     Point(timeline_view::PointerInput),
     /// What runs a computed edit on this window's copy, on our thread: the
@@ -110,7 +119,10 @@ pub struct Inbox(Arc<Mutex<VecDeque<Job>>>);
 impl Inbox {
     fn put(&self, window: usize, ask: Ask) -> mpsc::Receiver<Answer> {
         let (reply, answer) = mpsc::channel();
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push_back(Job { window, ask, reply });
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Job { window, ask, reply });
         answer
     }
 
@@ -139,7 +151,20 @@ impl Slot {
             let answer = match job.ask {
                 Ask::Run(request) => Answer::Ran(screen.from(crate::studio::Source::Socket, || screen.run_request(request.action))),
                 Ask::Describe => Answer::Described(describe(self.window, screen)),
-                Ask::Draw { size, density, picture, anchor, press } => Answer::Drawn(draw(platform, screen, Drawing { size, density }, picture, anchor.as_deref(), &press)),
+                Ask::Draw {
+                    size,
+                    density,
+                    picture,
+                    anchor,
+                    press,
+                } => Answer::Drawn(draw(
+                    platform,
+                    screen,
+                    Drawing { size, density },
+                    picture,
+                    anchor.as_deref(),
+                    &press,
+                )),
                 Ask::Apart(engine, needed) => {
                     let studio = platform.studio.borrow();
                     Answer::Apart(studio.may(needed).map(|()| studio.apart_on(engine)))
@@ -180,7 +205,11 @@ fn describe(window: usize, screen: &Screen) -> Value {
 /// Window `window`'s id: app-shell's `main`, or the pop-out `person-<n>`
 /// (`native.rs`).
 fn window_id(window: usize) -> String {
-    if window == 0 { "main".to_owned() } else { format!("person-{window}") }
+    if window == 0 {
+        "main".to_owned()
+    } else {
+        format!("person-{window}")
+    }
 }
 
 /// How long a window may take to answer before it's said not to.
@@ -207,7 +236,16 @@ impl Host {
 
     fn draw(&self, window: usize, drawing: Drawing, picture: bool, anchor: Option<String>, press: Vec<String>) -> Result<Drawn, String> {
         let Drawing { size, density } = drawing;
-        match self.ask(window, Ask::Draw { size, density, picture, anchor, press }) {
+        match self.ask(
+            window,
+            Ask::Draw {
+                size,
+                density,
+                picture,
+                anchor,
+                press,
+            },
+        ) {
             Some(Answer::Drawn(drawn)) => drawn,
             _ => Err(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
         }
@@ -226,12 +264,22 @@ impl Host {
     fn point_step(&self, window: usize, step: PointStep, held: ::tool::Held) -> Result<Value, String> {
         use timeline_view::PointerInput;
         use timeline_view_model::pointing::{Target, path};
-        let target = |words: &str| crate::window_pointer::element_target(words).map_or_else(|| Target::parse(words).map_err(|why| why.to_string()), Ok);
+        let target = |words: &str| {
+            crate::window_pointer::element_target(words).map_or_else(|| Target::parse(words).map_err(|why| why.to_string()), Ok)
+        };
         let began = Instant::now();
         let mut done = match step {
             PointStep::Press { at, button, clicks } => {
                 let button = button_named(button.as_deref())?;
-                let mut done = self.feed(window, PointerInput::Press { at: target(&at)?, held, button, clicks })?;
+                let mut done = self.feed(
+                    window,
+                    PointerInput::Press {
+                        at: target(&at)?,
+                        held,
+                        button,
+                        clicks,
+                    },
+                )?;
                 done["do"] = json!(if clicks >= 2 { "double-click" } else { "press" });
                 done
             }
@@ -251,7 +299,13 @@ impl Host {
                         std::thread::sleep(wait);
                     }
                     let asked = Instant::now();
-                    last = self.feed(window, PointerInput::Move { to: Target::Window { x, y }, held })?;
+                    last = self.feed(
+                        window,
+                        PointerInput::Move {
+                            to: Target::Window { x, y },
+                            held,
+                        },
+                    )?;
                     slowest = slowest.max(asked.elapsed());
                     committed.extend(last["committed"].as_array().cloned().unwrap_or_default());
                 }
@@ -295,7 +349,12 @@ impl Host {
 pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> Result<Value, String> {
     use crate::screen::PointerOn;
     use crate::window_pointer::{held_here, point_here};
-    let (window, mixer, midi, was) = (&screen.window_pointer, &screen.mixer_remote, &screen.midi_remote, screen.pointer_on());
+    let (window, mixer, midi, was) = (
+        &screen.window_pointer,
+        &screen.mixer_remote,
+        &screen.midi_remote,
+        screen.pointer_on(),
+    );
     if held_here(&input, window.pressed(), window.last_here()) {
         return point_window(screen, &input);
     }
@@ -314,7 +373,11 @@ pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> R
     }
     screen.point_on(PointerOn::Arrangement);
     window.went_elsewhere(&input);
-    screen.agent_pointer.feed(input).map(|pointed| pointed_json(&pointed)).map_err(|why| why.to_string())
+    screen
+        .agent_pointer
+        .feed(input)
+        .map(|pointed| pointed_json(&pointed))
+        .map_err(|why| why.to_string())
 }
 
 /// `input` given to the window's own document as the mouse's events: where
@@ -322,7 +385,10 @@ pub(crate) fn point_in(screen: &Screen, input: timeline_view::PointerInput) -> R
 fn point_window(screen: &Screen, input: &timeline_view::PointerInput) -> Result<Value, String> {
     screen.point_on(crate::screen::PointerOn::Window);
     let held = match input {
-        timeline_view::PointerInput::Press { held, .. } | timeline_view::PointerInput::Move { held, .. } | timeline_view::PointerInput::Release { held, .. } | timeline_view::PointerInput::Wheel { held, .. } => *held,
+        timeline_view::PointerInput::Press { held, .. }
+        | timeline_view::PointerInput::Move { held, .. }
+        | timeline_view::PointerInput::Release { held, .. }
+        | timeline_view::PointerInput::Wheel { held, .. } => *held,
         timeline_view::PointerInput::Place { .. } => ::tool::Held::default(),
     };
     let (delivered, committed) = screen.hearing(|| screen.window_pointer.feed(input, held));
@@ -421,14 +487,22 @@ pub(crate) fn midi_action(edit: midi_editor_view::Edit) -> actions::Action {
 /// mixer's, a window point `over_mixer`, or (a move, a release, the wheel
 /// with no place of their own) the mixer's because the last input was
 /// (`was_mixer`). None: the arrangement's.
-pub(crate) fn to_mixer(input: &timeline_view::PointerInput, over_mixer: impl Fn((f64, f64)) -> bool, was_mixer: bool) -> Option<mixer_view::remote::PointerInput> {
+pub(crate) fn to_mixer(
+    input: &timeline_view::PointerInput,
+    over_mixer: impl Fn((f64, f64)) -> bool,
+    was_mixer: bool,
+) -> Option<mixer_view::remote::PointerInput> {
     use mixer_view::remote::{Aim, PointerInput as Mixer};
     use timeline_view::PointerInput;
     use timeline_view_model::pointing::Target;
     let aim = |target: &Target| match target {
         Target::Window { x, y } => Some(Aim::Window { x: *x, y: *y }),
         Target::Anchor(id) => Some(Aim::Anchor(id.clone())),
-        Target::Find { kind, field, value } => Some(Aim::Find { kind: kind.clone(), field: field.clone(), value: value.clone() }),
+        Target::Find { kind, field, value } => Some(Aim::Find {
+            kind: kind.clone(),
+            field: field.clone(),
+            value: value.clone(),
+        }),
         Target::Timeline { .. } => None,
     };
     // A target's own: the mixer's when it names the mixer's, or is a
@@ -444,12 +518,27 @@ pub(crate) fn to_mixer(input: &timeline_view::PointerInput, over_mixer: impl Fn(
         }
     };
     match input {
-        PointerInput::Press { at, held, clicks, .. } => Some(Mixer::Press { at: aimed(Some(at), false)??, held: *held, clicks: *clicks }),
+        PointerInput::Press { at, held, clicks, .. } => Some(Mixer::Press {
+            at: aimed(Some(at), false)??,
+            held: *held,
+            clicks: *clicks,
+        }),
         // Where a move goes (the socket places its end first): it follows a press as the move does.
-        PointerInput::Place { at } => Some(Mixer::Place { at: aimed(Some(at), true)?? }),
-        PointerInput::Move { to, held } => Some(Mixer::Move { to: aimed(Some(to), true)??, held: *held }),
-        PointerInput::Release { at, held } => Some(Mixer::Release { at: aimed(at.as_ref(), true)?, held: *held }),
-        PointerInput::Wheel { at, lines, across, .. } => Some(Mixer::Wheel { at: aimed(at.as_ref(), false)?, lines: lines + across }),
+        PointerInput::Place { at } => Some(Mixer::Place {
+            at: aimed(Some(at), true)??,
+        }),
+        PointerInput::Move { to, held } => Some(Mixer::Move {
+            to: aimed(Some(to), true)??,
+            held: *held,
+        }),
+        PointerInput::Release { at, held } => Some(Mixer::Release {
+            at: aimed(at.as_ref(), true)?,
+            held: *held,
+        }),
+        PointerInput::Wheel { at, lines, across, .. } => Some(Mixer::Wheel {
+            at: aimed(at.as_ref(), false)?,
+            lines: lines + across,
+        }),
     }
 }
 
@@ -512,7 +601,10 @@ fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
 impl Host {
     /// The project as `window` holds it.
     fn held_by(&self, window: usize, by: session::Author) -> Option<project::ProjectState> {
-        let read = Request { by, action: actions::read::ReadAction::GetProject.into() };
+        let read = Request {
+            by,
+            action: actions::read::ReadAction::GetProject.into(),
+        };
         match self.ask(window, Ask::Run(read))? {
             Answer::Ran(Ok(Some(held))) => serde_json::from_value(held).ok(),
             _ => None,
@@ -551,7 +643,9 @@ impl agent_socket::Host for Host {
         // listens to the song takes as long as the song may: the window
         // goes on drawing, and answering, meanwhile.
         if let actions::Action::Edit(_) | actions::Action::EditRead(_) | actions::Action::Listen(_) = &request.action {
-            let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else { return unanswered() };
+            let Some(Answer::Apart(apart)) = self.ask(window, Ask::Apart(self.engine.clone(), request.action.needs())) else {
+                return unanswered();
+            };
             let ran = apart?.run(request.action);
             if let Some(before) = ran.stepped_from {
                 // Not answered in time: it's sent with the next step.
@@ -599,7 +693,13 @@ impl agent_socket::Host for Host {
             _ => None,
         };
         let (scale, size) = match &live {
-            Some(Shot { picture, scale, .. }) => (*scale, ((f64::from(picture.width) / scale).round() as u32, (f64::from(picture.height) / scale).round() as u32)),
+            Some(Shot { picture, scale, .. }) => (
+                *scale,
+                (
+                    (f64::from(picture.width) / scale).round() as u32,
+                    (f64::from(picture.height) / scale).round() as u32,
+                ),
+            ),
             None => (1.0, (look.width.unwrap_or(HEADLESS_SIZE.0), look.height.unwrap_or(HEADLESS_SIZE.1))),
         };
         let shot_took = began.elapsed();
@@ -608,14 +708,22 @@ impl agent_socket::Host for Host {
         let needs_tree = look.elements || look.anchor.is_some() || !look.press.is_empty();
         let drawn = if needs_tree || live.is_none() {
             let density = look.density.map_or(1.0, |density| density.clamp(1.0, 4.0) as f32);
-            Some(self.draw(window, Drawing { size, density }, live.is_none() && look.picture, look.anchor.clone(), look.press.clone())?)
+            Some(self.draw(
+                window,
+                Drawing { size, density },
+                live.is_none() && look.picture,
+                look.anchor.clone(),
+                look.press.clone(),
+            )?)
         } else {
             None
         };
         if let (Some(anchor), Some(drawn)) = (&look.anchor, &drawn)
             && drawn.anchor.is_none()
         {
-            return Err(format!("nothing on screen matches {anchor} (studio.look with elements: true lists what is)"));
+            return Err(format!(
+                "nothing on screen matches {anchor} (studio.look with elements: true lists what is)"
+            ));
         }
         // Where the pixels came from, as app-shell says.
         let (source, why) = match &live {
@@ -626,7 +734,9 @@ impl agent_socket::Host for Host {
             Some(Answer::Described(described)) => described,
             _ => Value::Null,
         };
-        let picture = live.map(|shot| shot.picture).or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
+        let picture = live
+            .map(|shot| shot.picture)
+            .or_else(|| drawn.as_ref().and_then(|drawn| drawn.picture.clone()));
         let crop = look.crop.or_else(|| drawn.as_ref().and_then(|drawn| drawn.anchor));
         let mut seen = json!({
             "window": window,
@@ -694,7 +804,10 @@ impl agent_socket::Host for Host {
                 }
             }
         }
-        let committed: Vec<Value> = steps.iter().flat_map(|step| step["committed"].as_array().cloned().unwrap_or_default()).collect();
+        let committed: Vec<Value> = steps
+            .iter()
+            .flat_map(|step| step["committed"].as_array().cloned().unwrap_or_default())
+            .collect();
         Ok(json!({ "window": window, "steps": steps, "committed": committed, "took_ms": ms(began.elapsed()) }))
     }
 }
@@ -718,11 +831,16 @@ struct Shot {
 fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
     use std::io::{BufRead, BufReader, Write};
     let file = std::env::temp_dir().join(format!("studio-look-{}-{}.png", std::process::id(), nanos()));
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(30))).map_err(|why| why.to_string())?;
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).map_err(|why| format!("the window's shot socket {}: {why}", socket.display()))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .map_err(|why| why.to_string())?;
     writeln!(stream, "shot {} window {id}", file.display()).map_err(|why| why.to_string())?;
     let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line).map_err(|why| format!("the window's shot: {why}"))?;
+    BufReader::new(&stream)
+        .read_line(&mut line)
+        .map_err(|why| format!("the window's shot: {why}"))?;
     let answer: Value = serde_json::from_str(&line).map_err(|why| format!("the window's shot answered {line:?}: {why}"))?;
     if let Some(error) = answer["error"].as_str() {
         return Err(format!("the window's shot: {error}"));
@@ -741,7 +859,9 @@ fn shot(socket: &std::path::Path, id: &str) -> Result<Shot, String> {
 }
 
 fn nanos() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos())
 }
 
 fn decode(bytes: &[u8]) -> Result<Picture, String> {
@@ -749,12 +869,18 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().map_err(|why| format!("the shot isn't a PNG: {why}"))?;
     let mut rgba = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut rgba).map_err(|why| format!("the shot doesn't read: {why}"))?;
+    let info = reader
+        .next_frame(&mut rgba)
+        .map_err(|why| format!("the shot doesn't read: {why}"))?;
     rgba.truncate(info.buffer_size());
     if info.color_type != png::ColorType::Rgba {
         return Err(format!("the shot is {:?}, not RGBA", info.color_type));
     }
-    Ok(Picture { width: info.width, height: info.height, rgba })
+    Ok(Picture {
+        width: info.width,
+        height: info.height,
+        rgba,
+    })
 }
 
 /// What a window is drawn again at: its size (points) and how many pixels
@@ -769,7 +895,14 @@ pub(crate) struct Drawing {
 /// and anchors on screen, the box `anchor` names, and, asked for, pixels.
 /// On the window's thread (its state isn't `Send`): the window misses
 /// frames for as long as this takes (`took`).
-pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, picture: bool, anchor: Option<&str>, press: &[String]) -> Result<Drawn, String> {
+pub(crate) fn draw(
+    platform: &Platform,
+    screen: &Screen,
+    drawing: Drawing,
+    picture: bool,
+    anchor: Option<&str>,
+    press: &[String],
+) -> Result<Drawn, String> {
     use dioxus::prelude::*;
     let began = Instant::now();
     let (width, height) = (drawing.size.0.clamp(320, 7680), drawing.size.1.clamp(240, 4320));
@@ -788,7 +921,14 @@ pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, pictu
     // As the window is: inside the shell (its title bar, the setlist in it),
     // laid out at the window's size (an ultrawide's own layout).
     #[cfg(feature = "window")]
-    let vdom = VirtualDom::new_with_props(Shelled, ShelledProps { platform: shown.clone(), title, size: (f64::from(width), f64::from(height)) });
+    let vdom = VirtualDom::new_with_props(
+        Shelled,
+        ShelledProps {
+            platform: shown.clone(),
+            title,
+            size: (f64::from(width), f64::from(height)),
+        },
+    );
     #[cfg(not(feature = "window"))]
     let vdom = {
         let _ = title;
@@ -796,7 +936,10 @@ pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, pictu
     };
     // Still: a drawn frame doesn't advance animations, so the Launcher's
     // pages show as they rest, as the window does once it's settled.
-    let vdom = vdom.with_root_context(shown).with_root_context(crate::screen::WindowSize(width, height)).with_root_context(launcher_view::Still);
+    let vdom = vdom
+        .with_root_context(shown)
+        .with_root_context(crate::screen::WindowSize(width, height))
+        .with_root_context(launcher_view::Still);
     let mut drawn = headless_window::Headless::scaled(vdom, (width, height), drawing.density, 0.0);
     drawn.frame_cost(0.0);
     drawn.settle(0.0);
@@ -812,10 +955,16 @@ pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, pictu
     // time anyone looks.
     drawn.settle_until_quiet(0.0, Duration::from_millis(400), Duration::from_secs(2));
     let pressed = press.iter().map(|asked| press_in(&mut drawn, (width, height), asked)).collect();
-    let tree = [handles.geometry.borrow().clone(), handles.mixer_geometry.borrow().clone(), handles.midi_geometry.borrow().clone()]
-        .into_iter()
-        .flatten()
-        .fold(drawn.tree(), |tree, geometry| headless_window::with_anchors(tree, &geometry, (width, height)));
+    let tree = [
+        handles.geometry.borrow().clone(),
+        handles.mixer_geometry.borrow().clone(),
+        handles.midi_geometry.borrow().clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(drawn.tree(), |tree, geometry| {
+        headless_window::with_anchors(tree, &geometry, (width, height))
+    });
     let anchor = anchor
         .and_then(|selector| headless_window::find_matching(&tree, selector, Some((width, height))))
         .map(|at| {
@@ -834,7 +983,11 @@ pub(crate) fn draw(platform: &Platform, screen: &Screen, drawing: Drawing, pictu
         .collect();
     let picture = picture.then(|| {
         let pixels = drawn.pixels();
-        Picture { width: pixels.width, height: pixels.height, rgba: pixels.rgba }
+        Picture {
+            width: pixels.width,
+            height: pixels.height,
+            rgba: pixels.rgba,
+        }
     });
     Ok(Drawn {
         elements,
@@ -857,7 +1010,9 @@ fn press_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str
         _ => (asked, 0),
     };
     if let Some((selector, by)) = selector.rsplit_once('>')
-        && let Some((dx, dy)) = by.split_once(',').and_then(|(dx, dy)| Some((dx.trim().parse::<f32>().ok()?, dy.trim().parse::<f32>().ok()?)))
+        && let Some((dx, dy)) = by
+            .split_once(',')
+            .and_then(|(dx, dy)| Some((dx.trim().parse::<f32>().ok()?, dy.trim().parse::<f32>().ok()?)))
     {
         return drag_in(drawn, size, asked, selector, (dx, dy));
     }
@@ -894,7 +1049,9 @@ const DRAG_STEPS: u32 = 10;
 fn drag_in(drawn: &mut headless_window::Headless, size: (u32, u32), asked: &str, selector: &str, by: (f32, f32)) -> Value {
     // A point (`x,y`, window px) for what's drawn on a canvas (an item),
     // else the middle of what the selector matches.
-    let point = selector.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)));
+    let point = selector
+        .split_once(',')
+        .and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)));
     let from = match point {
         Some(point) => point,
         None => {
@@ -997,9 +1154,15 @@ pub fn scaled(picture: &Picture, factor: f64) -> Picture {
     let height = ((f64::from(picture.height) * factor).round() as u32).max(1);
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
     for row in 0..height {
-        let (y0, y1) = (row * picture.height / height, ((row + 1) * picture.height / height).max(row * picture.height / height + 1));
+        let (y0, y1) = (
+            row * picture.height / height,
+            ((row + 1) * picture.height / height).max(row * picture.height / height + 1),
+        );
         for column in 0..width {
-            let (x0, x1) = (column * picture.width / width, ((column + 1) * picture.width / width).max(column * picture.width / width + 1));
+            let (x0, x1) = (
+                column * picture.width / width,
+                ((column + 1) * picture.width / width).max(column * picture.width / width + 1),
+            );
             let mut sum = [0u64; 4];
             for y in y0..y1.min(picture.height) {
                 for x in x0..x1.min(picture.width) {

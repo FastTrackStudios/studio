@@ -8,10 +8,10 @@
 
 use std::time::Instant;
 
+use crate::{MidiItemPlayer, schedule};
 use item::{Item, ItemId, Song};
 use midi::Midi;
 use midi_item::{MidiItem, Note, NoteId};
-use crate::{MidiItemPlayer, schedule};
 use processor::{Format, Rig};
 use tempo_map::{TempoMap, TimeSignature};
 use time::{Block, SampleRate, Samples};

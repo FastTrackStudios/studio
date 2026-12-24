@@ -183,7 +183,9 @@ fn let_go_of_links(profile: &mut Profile, modules: &Path) {
 /// It couldn't be written.
 pub fn save_profile(path: impl AsRef<Path>, profile: &Profile) -> Result<(), FileError> {
     let path = path.as_ref();
-    let Some(places) = places_of(path) else { return write_json(path, profile) };
+    let Some(places) = places_of(path) else {
+        return write_json(path, profile);
+    };
     let mut portable = profile.clone();
     places.map_profile(&mut portable, Places::portable);
     let_go_of_links(&mut portable, &places.home.join("presets").join("modules"));
@@ -261,7 +263,10 @@ pub fn open_profile(path: &Path, starter: Profile) -> Profile {
         Ok(mut profile) => {
             if profile.fill_in() {
                 let kept = path.with_extension(format!("json.bak-{}", now_seconds()));
-                match fs::copy(path, &kept).map_err(FileError::from).and_then(|_| save_profile(path, &profile)) {
+                match fs::copy(path, &kept)
+                    .map_err(FileError::from)
+                    .and_then(|_| save_profile(path, &profile))
+                {
                     Ok(()) => tracing::info!(kept = %kept.display(), "the profile filled in: the gate's threshold, the macros"),
                     Err(why) => tracing::warn!(%why, "the filled-in profile wasn't saved; playing it"),
                 }
@@ -308,7 +313,10 @@ impl Files {
     /// The files under `home`, the profile saved to `profile`.
     #[must_use]
     pub fn under(home: PathBuf, profile: PathBuf) -> Files {
-        Files { home, saves: saver(profile) }
+        Files {
+            home,
+            saves: saver(profile),
+        }
     }
 
     fn presets_root(&self) -> PathBuf {
@@ -413,14 +421,18 @@ impl RigFiles for Files {
     }
 
     fn load_profile(&self, name: &str) -> Result<Profile, PresetError> {
-        load_profile(profile_path_in(&self.home, name)).map_err(|why| PresetError::Files { why: format!("profile {name}: {why}") })
+        load_profile(profile_path_in(&self.home, name)).map_err(|why| PresetError::Files {
+            why: format!("profile {name}: {why}"),
+        })
     }
 
     fn create_profile(&self, profile: &Profile) -> Result<(), PresetError> {
         presets::check_name(&profile.name)?;
         let path = profile_path_in(&self.home, &profile.name);
         if path.exists() || self.profiles().iter().any(|name| name.eq_ignore_ascii_case(profile.name.trim())) {
-            return Err(PresetError::Taken { name: profile.name.clone() });
+            return Err(PresetError::Taken {
+                name: profile.name.clone(),
+            });
         }
         save_profile(&path, profile).map_err(|why| PresetError::Files { why: why.to_string() })
     }

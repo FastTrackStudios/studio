@@ -96,7 +96,12 @@ impl Heard {
     pub fn tape(&self) -> Option<(usize, Vec<f32>)> {
         let tape = self.counts.tape.get()?;
         let played = usize::try_from(self.frames()).unwrap_or(usize::MAX).saturating_mul(tape.channels);
-        let samples = tape.samples.iter().take(played).map(|bits| f32::from_bits(bits.load(Relaxed))).collect();
+        let samples = tape
+            .samples
+            .iter()
+            .take(played)
+            .map(|bits| f32::from_bits(bits.load(Relaxed)))
+            .collect();
         Some((tape.channels, samples))
     }
 }
@@ -207,12 +212,18 @@ impl AudioDevice for NullDevice {
                     let late_ns = u64::try_from(late.as_nanos()).unwrap_or(u64::MAX);
                     callback.block(&Block::new(frames, config.block_frames, config.rate), late_ns, &input, &mut out);
                     let took = u64::try_from(woke.elapsed().as_nanos()).unwrap_or(u64::MAX);
-                    counts.times.record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
+                    counts
+                        .times
+                        .record(late_ns, took, u64::try_from(block.as_nanos()).unwrap_or(u64::MAX));
                     if let Some(tape) = counts.tape.get() {
                         let first = usize::try_from(frames).unwrap_or(usize::MAX);
                         for channel in 0..out.channels().min(tape.channels) {
                             for (n, sample) in out.channel(channel).iter().take(config.block_frames as usize).enumerate() {
-                                if let Some(slot) = first.checked_add(n).and_then(|f| f.checked_mul(tape.channels)).and_then(|i| tape.samples.get(i + channel)) {
+                                if let Some(slot) = first
+                                    .checked_add(n)
+                                    .and_then(|f| f.checked_mul(tape.channels))
+                                    .and_then(|i| tape.samples.get(i + channel))
+                                {
                                     slot.store(sample.to_bits(), Relaxed);
                                 }
                             }

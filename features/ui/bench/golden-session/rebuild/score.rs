@@ -80,7 +80,11 @@ pub fn read(path: &Path) -> Result<Score, String> {
 /// It doesn't read or unzip.
 pub fn file_text(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?;
-    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mxl")) { unzip(&bytes) } else { String::from_utf8(bytes).map_err(|why| why.to_string()) }
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mxl")) {
+        unzip(&bytes)
+    } else {
+        String::from_utf8(bytes).map_err(|why| why.to_string())
+    }
 }
 
 /// The score file inside an `.mxl`: the container's root file, else the
@@ -100,8 +104,13 @@ fn unzip(bytes: &[u8]) -> Result<String, String> {
     if let Some(text) = root.as_deref().and_then(&mut read) {
         return Ok(text);
     }
-    let names: Vec<String> = (0..zip.len()).filter_map(|n| zip.by_index(n).ok().map(|file| file.name().to_owned())).collect();
-    let name = names.iter().find(|name| !name.starts_with("META-INF") && (name.ends_with(".xml") || name.ends_with(".musicxml"))).ok_or("no score in the .mxl")?;
+    let names: Vec<String> = (0..zip.len())
+        .filter_map(|n| zip.by_index(n).ok().map(|file| file.name().to_owned()))
+        .collect();
+    let name = names
+        .iter()
+        .find(|name| !name.starts_with("META-INF") && (name.ends_with(".xml") || name.ends_with(".musicxml")))
+        .ok_or("no score in the .mxl")?;
     let mut file = zip.by_name(name).map_err(|why| why.to_string())?;
     let mut text = String::new();
     file.read_to_string(&mut text).map_err(|why| why.to_string())?;
@@ -170,12 +179,22 @@ struct Transpose {
 /// # Errors
 /// It isn't XML, or not a score-partwise.
 pub fn parse(text: &str) -> Result<Score, String> {
-    let document = roxmltree::Document::parse_with_options(text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|why| why.to_string())?;
+    let document = roxmltree::Document::parse_with_options(
+        text,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )
+    .map_err(|why| why.to_string())?;
     let root = document.root_element();
     if !root.has_tag_name("score-partwise") {
         return Err(format!("a <{}>, not a score-partwise", root.tag_name().name()));
     }
-    let title = child(root, "work").and_then(|work| text_of(work, "work-title")).or_else(|| text_of(root, "movement-title")).unwrap_or_default();
+    let title = child(root, "work")
+        .and_then(|work| text_of(work, "work-title"))
+        .or_else(|| text_of(root, "movement-title"))
+        .unwrap_or_default();
     // The parts' names, and each unpitched instrument's MIDI note.
     let mut names = BTreeMap::new();
     let mut unpitched: BTreeMap<String, u8> = BTreeMap::new();
@@ -211,7 +230,12 @@ pub fn parse(text: &str) -> Result<Score, String> {
                 }
             }
         }
-        parts.push(Part { id, name, notes: read.notes, places: read.places });
+        parts.push(Part {
+            id,
+            name,
+            notes: read.notes,
+            places: read.places,
+        });
     }
     Ok(Score { title, parts, measures })
 }
@@ -328,8 +352,14 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
                         continue;
                     }
                     let voice = text_of(element, "voice").unwrap_or_else(|| "1".into());
-                    let Some((pitch, spelling)) = sounding(element, transpose, unpitched) else { continue };
-                    let ties: Vec<&str> = element.children().filter(|n| n.has_tag_name("tie")).filter_map(|t| t.attribute("type")).collect();
+                    let Some((pitch, spelling)) = sounding(element, transpose, unpitched) else {
+                        continue;
+                    };
+                    let ties: Vec<&str> = element
+                        .children()
+                        .filter(|n| n.has_tag_name("tie"))
+                        .filter_map(|t| t.attribute("type"))
+                        .collect();
                     let start_q = measure_start + start / divisions;
                     let length_q = duration / divisions;
                     // A tie's second note is the first one, longer.
@@ -363,7 +393,10 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
                                     let number = mark.attribute("number").unwrap_or("1");
                                     notation.push(Notation::custom("score.slur", [kind, number]));
                                 }
-                                "tuplet" => notation.push(Notation::custom("score.tuplet-bracket", [mark.attribute("type").unwrap_or("start")])),
+                                "tuplet" => notation.push(Notation::custom(
+                                    "score.tuplet-bracket",
+                                    [mark.attribute("type").unwrap_or("start")],
+                                )),
                                 "articulations" => {
                                     for a in mark.children().filter(roxmltree::Node::is_element) {
                                         let name = articulation(a.tag_name().name());
@@ -398,7 +431,14 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
                             }
                         }
                     }
-                    notes.push(ScoreNote { start: start_q, length: length_q, pitch, velocity: velocity.clamp(1, 127), spelling, notation });
+                    notes.push(ScoreNote {
+                        start: start_q,
+                        length: length_q,
+                        pitch,
+                        velocity: velocity.clamp(1, 127),
+                        spelling,
+                        notation,
+                    });
                     if ties.contains(&"start") {
                         open_ties.insert((pitch, voice), notes.len() - 1);
                     }
@@ -407,11 +447,26 @@ fn read_part(part: roxmltree::Node<'_, '_>, unpitched: &BTreeMap<String, u8>) ->
             }
         }
         let by_time = f64::from(time.0) * 4.0 / f64::from(time.1.max(1));
-        let length = if measure.attribute("implicit") == Some("yes") { longest / divisions } else { by_time.max(longest / divisions) };
-        measures.push(Measure { start: measure_start, length, time, key, tempo });
+        let length = if measure.attribute("implicit") == Some("yes") {
+            longest / divisions
+        } else {
+            by_time.max(longest / divisions)
+        };
+        measures.push(Measure {
+            start: measure_start,
+            length,
+            time,
+            key,
+            tempo,
+        });
         measure_start += length;
     }
-    ReadPart { notes, places, measures, transposes }
+    ReadPart {
+        notes,
+        places,
+        measures,
+        transposes,
+    }
 }
 
 /// A note's sounding pitch and spelling: written pitch moved by the

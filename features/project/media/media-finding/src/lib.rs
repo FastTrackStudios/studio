@@ -69,7 +69,11 @@ impl Finding {
     pub fn standing<'a>(&self, sources: impl IntoIterator<Item = &'a str>) -> Finding {
         let named: alloc::collections::BTreeSet<&str> = sources.into_iter().collect();
         let (undone, found): (Vec<Found>, Vec<Found>) = self.found.iter().cloned().partition(|found| named.contains(found.from.as_str()));
-        let missing = undone.into_iter().map(|undone| undone.from).chain(self.missing.iter().cloned()).collect();
+        let missing = undone
+            .into_iter()
+            .map(|undone| undone.from)
+            .chain(self.missing.iter().cloned())
+            .collect();
         Finding { found, missing }
     }
 }

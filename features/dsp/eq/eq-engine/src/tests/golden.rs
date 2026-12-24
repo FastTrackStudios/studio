@@ -5,11 +5,11 @@
 //! back; the signals are `f32` already, so its output is the reference
 //! rounded to `f32`: within the golden's tolerance, never bit-exact.
 
+use crate::{Eq, Stage};
 use audio::Audio;
 use dsp_core::golden::{Golden, signal};
 use eq_dsp::engine::{BandConfig, BandDynamics};
 use eq_dsp::runtime::band::Placement;
-use crate::{Eq, Stage};
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 

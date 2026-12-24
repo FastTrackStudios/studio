@@ -23,11 +23,26 @@ impl Wasm {
         let module = Module::new(&engine, bytes).map_err(load)?;
         let mut store = Store::new(&engine, ());
         store.set_fuel(WASM_FUEL).map_err(load)?;
-        let instance: Instance = Linker::<()>::new(&engine).instantiate(&mut store, &module).map_err(load)?.start(&mut store).map_err(load)?;
-        let memory = instance.get_memory(&store, "memory").ok_or_else(|| ScriptError::Load("the module exports no `memory`".into()))?;
-        let alloc = instance.get_typed_func::<i32, i32>(&store, "alloc").map_err(|_| ScriptError::Load("the module exports no `alloc(len) -> ptr`".into()))?;
-        let input = instance.get_typed_func::<(i32, i32), i64>(&store, "input").map_err(|_| ScriptError::Load("the module exports no `input(ptr, len) -> i64`".into()))?;
-        Ok(Wasm { store, memory, alloc, input })
+        let instance: Instance = Linker::<()>::new(&engine)
+            .instantiate(&mut store, &module)
+            .map_err(load)?
+            .start(&mut store)
+            .map_err(load)?;
+        let memory = instance
+            .get_memory(&store, "memory")
+            .ok_or_else(|| ScriptError::Load("the module exports no `memory`".into()))?;
+        let alloc = instance
+            .get_typed_func::<i32, i32>(&store, "alloc")
+            .map_err(|_| ScriptError::Load("the module exports no `alloc(len) -> ptr`".into()))?;
+        let input = instance
+            .get_typed_func::<(i32, i32), i64>(&store, "input")
+            .map_err(|_| ScriptError::Load("the module exports no `input(ptr, len) -> i64`".into()))?;
+        Ok(Wasm {
+            store,
+            memory,
+            alloc,
+            input,
+        })
     }
 
     /// `input`'s answer to `event`, as JSON (none: null).
@@ -37,14 +52,18 @@ impl Wasm {
         let said = event.to_string();
         let len = i32::try_from(said.len()).map_err(|_| ScriptError::Run("the event is too big".into()))?;
         let at = self.alloc.call(&mut self.store, len).map_err(run)?;
-        self.memory.write(&mut self.store, offset(at)?, said.as_bytes()).map_err(|why| ScriptError::Run(why.to_string()))?;
+        self.memory
+            .write(&mut self.store, offset(at)?, said.as_bytes())
+            .map_err(|why| ScriptError::Run(why.to_string()))?;
         let answered = self.input.call(&mut self.store, (at, len)).map_err(run)?;
         let (ptr, len) = ((answered as u64 >> 32) as usize, (answered as u64 & 0xffff_ffff) as usize);
         if len == 0 {
             return Ok(Value::Null);
         }
         let mut out = vec![0u8; len];
-        self.memory.read(&self.store, ptr, &mut out).map_err(|why| ScriptError::Run(why.to_string()))?;
+        self.memory
+            .read(&self.store, ptr, &mut out)
+            .map_err(|why| ScriptError::Run(why.to_string()))?;
         serde_json::from_slice(&out).map_err(|why| ScriptError::Reply(why.to_string()))
     }
 }

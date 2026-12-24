@@ -30,7 +30,10 @@ use plugin_host::{EditorWindows, ParentWindow, PluginError, Waker};
 use crate::{Shown, mac::OwnedUnit};
 
 /// The size a view is asked to be; it answers with its own.
-const ASKED: NSSize = NSSize { width: 400.0, height: 300.0 };
+const ASKED: NSSize = NSSize {
+    width: 400.0,
+    height: 300.0,
+};
 
 /// Whether `unit` offers a Cocoa view (with none, the host draws its
 /// parameters).
@@ -42,7 +45,16 @@ pub(crate) fn has_view(unit: AudioUnit) -> bool {
 fn view_info_size(unit: AudioUnit) -> Option<u32> {
     let mut size = 0u32;
     // SAFETY: a live unit telling the size of its Cocoa view's info into ours.
-    let said = unsafe { AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &mut size, std::ptr::null_mut()) };
+    let said = unsafe {
+        AudioUnitGetPropertyInfo(
+            unit,
+            kAudioUnitProperty_CocoaUI,
+            kAudioUnitScope_Global,
+            0,
+            &mut size,
+            std::ptr::null_mut(),
+        )
+    };
     (said == 0 && size as usize >= 2 * size_of::<*const c_void>()).then_some(size)
 }
 
@@ -81,7 +93,9 @@ pub(crate) fn show(unit: Arc<OwnedUnit>, title: String, shown: &Shown) -> Result
     let windows = Arc::clone(&shown.windows);
     let (gone_there, closed_there) = (Arc::clone(&gone), Arc::clone(&closed_by_hand));
     let wake = shown.main_loop.adopt(Box::new(move || {
-        let made = MainThreadMarker::new().ok_or(PluginError::NoEditor).and_then(|main| View::made(main, unit, &title, windows));
+        let made = MainThreadMarker::new()
+            .ok_or(PluginError::NoEditor)
+            .and_then(|main| View::made(main, unit, &title, windows));
         match made {
             Ok(mut view) => {
                 let _ = answer.send(Ok(()));
@@ -94,7 +108,11 @@ pub(crate) fn show(unit: Arc<OwnedUnit>, title: String, shown: &Shown) -> Result
         }
     }));
     answered.recv().map_err(|_| PluginError::NoEditor)??;
-    Ok(Showing { gone, closed_by_hand, wake })
+    Ok(Showing {
+        gone,
+        closed_by_hand,
+        wake,
+    })
 }
 
 /// A view shown, on the main thread.
@@ -166,7 +184,11 @@ impl Drop for View {
 
 fn size_of_view(view: &NSView) -> (u32, u32) {
     let size = view.frame().size;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a window's sizes first")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to a window's sizes first"
+    )]
     let points = |length: f64| length.round().clamp(1.0, 16_384.0) as u32;
     (points(size.width), points(size.height))
 }
@@ -179,7 +201,14 @@ fn view_of(_main: MainThreadMarker, unit: AudioUnit) -> Result<(Retained<AnyObje
     let mut got = size;
     // SAFETY: a live unit writing at most `got` bytes into ours, as long.
     let said = unsafe {
-        AudioUnitGetProperty(unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, NonNull::new_unchecked(words.as_mut_ptr().cast()), NonNull::from(&mut got))
+        AudioUnitGetProperty(
+            unit,
+            kAudioUnitProperty_CocoaUI,
+            kAudioUnitScope_Global,
+            0,
+            NonNull::new_unchecked(words.as_mut_ptr().cast()),
+            NonNull::from(&mut got),
+        )
     };
     if said != 0 {
         return Err(PluginError::NoEditor);
@@ -187,16 +216,29 @@ fn view_of(_main: MainThreadMarker, unit: AudioUnit) -> Result<(Retained<AnyObje
     let mut words = words.into_iter().take(got as usize / size_of::<*mut c_void>());
     // SAFETY: the info's URL and class names are the caller's to release,
     // each a CF object (or null, where the AU gave none).
-    let url = words.next().and_then(NonNull::new).map(|url| unsafe { CFRetained::from_raw(url.cast::<CFURL>()) });
+    let url = words
+        .next()
+        .and_then(NonNull::new)
+        .map(|url| unsafe { CFRetained::from_raw(url.cast::<CFURL>()) });
     // SAFETY: as above.
-    let names: Vec<CFRetained<CFString>> = words.filter_map(NonNull::new).map(|name| unsafe { CFRetained::from_raw(name.cast::<CFString>()) }).collect();
+    let names: Vec<CFRetained<CFString>> = words
+        .filter_map(NonNull::new)
+        .map(|name| unsafe { CFRetained::from_raw(name.cast::<CFString>()) })
+        .collect();
     let (Some(url), Some(name)) = (url, names.first()) else {
         return Err(PluginError::NoEditor);
     };
     // SAFETY: CFURL and NSURL are toll-free bridged, as CFString and
     // NSString are: the same objects, borrowed while ours are kept.
-    let (url, name) = unsafe { (&*(CFRetained::as_ptr(&url).as_ptr() as *const NSURL), &*(CFRetained::as_ptr(name).as_ptr() as *const NSString)) };
-    let class = NSBundle::bundleWithURL(url).and_then(|bundle| bundle.classNamed(name)).ok_or(PluginError::NoEditor)?;
+    let (url, name) = unsafe {
+        (
+            &*(CFRetained::as_ptr(&url).as_ptr() as *const NSURL),
+            &*(CFRetained::as_ptr(name).as_ptr() as *const NSString),
+        )
+    };
+    let class = NSBundle::bundleWithURL(url)
+        .and_then(|bundle| bundle.classNamed(name))
+        .ok_or(PluginError::NoEditor)?;
     let make = sel!(uiViewForAudioUnit:withSize:);
     if class.instance_method(make).is_none() {
         return Err(PluginError::NoEditor);

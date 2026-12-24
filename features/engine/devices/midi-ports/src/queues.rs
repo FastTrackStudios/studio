@@ -51,7 +51,9 @@ impl Arrivals {
         let mut message = [0; 3];
         message[..len].copy_from_slice(&bytes[..len]);
         let event = MidiEvent { offset: 0, bytes: message };
-        let Some(passed) = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event) else { return };
+        let Some(passed) = settings::unpack(self.settings.load(Ordering::Acquire)).pass(event) else {
+            return;
+        };
         let stamped = Stamped {
             at_us: self.clock.now_us(),
             bytes: passed.bytes,
@@ -65,9 +67,23 @@ impl Arrivals {
 }
 
 /// A new queue for an input, and the end the audio thread reads.
-pub(crate) fn input_queue(settings: Arc<AtomicU64>, clock: Clock, dropped: Arc<AtomicU64>, arrived: Arc<AtomicU64>) -> (Arrivals, Consumer<Stamped>) {
+pub(crate) fn input_queue(
+    settings: Arc<AtomicU64>,
+    clock: Clock,
+    dropped: Arc<AtomicU64>,
+    arrived: Arc<AtomicU64>,
+) -> (Arrivals, Consumer<Stamped>) {
     let (queue, read) = RingBuffer::new(QUEUE_LEN);
-    (Arrivals { queue, settings, clock, dropped, arrived }, read)
+    (
+        Arrivals {
+            queue,
+            settings,
+            clock,
+            dropped,
+            arrived,
+        },
+        read,
+    )
 }
 
 /// An input's queue handed to the audio thread: which slot it reads.
@@ -101,7 +117,10 @@ pub(crate) fn reader() -> (InputReader, Handing) {
             back,
             window_us: None,
         },
-        Handing { to_audio, back: from_audio },
+        Handing {
+            to_audio,
+            back: from_audio,
+        },
     )
 }
 
@@ -119,7 +138,9 @@ impl InputReader {
                 let _ = self.back.push(old);
             }
         }
-        let window = self.window_us.unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
+        let window = self
+            .window_us
+            .unwrap_or_else(|| now_us.saturating_sub(stamp::frames_us(frames, rate)));
         for (slot, queue) in self.queues.iter_mut().enumerate() {
             let Some(queue) = queue else { continue };
             while let Ok(message) = queue.peek() {
@@ -128,10 +149,13 @@ impl InputReader {
                 }
                 let message = *message;
                 let _ = queue.pop();
-                each(slot, MidiEvent {
-                    offset: stamp::offset_in_block(message.at_us, window, frames, rate),
-                    bytes: message.bytes,
-                });
+                each(
+                    slot,
+                    MidiEvent {
+                        offset: stamp::offset_in_block(message.at_us, window, frames, rate),
+                        bytes: message.bytes,
+                    },
+                );
             }
         }
         self.window_us = Some(now_us);
@@ -183,7 +207,12 @@ mod tests {
     use midi_device::InputSettings;
 
     fn arrivals(settings: InputSettings, clock: &Clock) -> (Arrivals, Consumer<Stamped>) {
-        input_queue(Arc::new(AtomicU64::new(settings::pack(settings))), clock.clone(), Arc::default(), Arc::default())
+        input_queue(
+            Arc::new(AtomicU64::new(settings::pack(settings))),
+            clock.clone(),
+            Arc::default(),
+            Arc::default(),
+        )
     }
 
     const ON: InputSettings = InputSettings {
@@ -201,7 +230,14 @@ mod tests {
         arrivals.arrive(&[0x90, 60, 100]);
         arrivals.arrive(&[0xf8]);
         arrivals.arrive(&[0xf0, 1, 2, 0xf7]);
-        assert_eq!(read.pop(), Ok(Stamped { at_us: 7_000, bytes: [0x99, 60, 100] }), "moved to channel 10");
+        assert_eq!(
+            read.pop(),
+            Ok(Stamped {
+                at_us: 7_000,
+                bytes: [0x99, 60, 100]
+            }),
+            "moved to channel 10"
+        );
         assert!(read.pop().is_err(), "clock not followed, sysex not carried");
     }
 
@@ -221,7 +257,11 @@ mod tests {
         assert_eq!(offsets, [(3, 120), (3, 384)], "2.5 ms and 8 ms into the window");
         offsets.clear();
         reader.read_block(30_000, 480, 48_000, |slot, event| offsets.push((slot, event.offset)));
-        assert_eq!(offsets, [(3, 48)], "the one that arrived after the block started is the next block's");
+        assert_eq!(
+            offsets,
+            [(3, 48)],
+            "the one that arrived after the block started is the next block's"
+        );
     }
 
     #[test]
@@ -243,7 +283,14 @@ mod tests {
         let dropped = Arc::new(AtomicU64::new(0));
         let (mut writer, mut read) = writer(dropped.clone());
         assert!(writer.send(2, 50_000, 480, 48_000, MidiEvent::note_on(240, 0, 60, 100)));
-        assert_eq!(read.pop(), Ok(Outgoing { slot: 2, due_us: 65_000, bytes: [0x90, 60, 100] }));
+        assert_eq!(
+            read.pop(),
+            Ok(Outgoing {
+                slot: 2,
+                due_us: 65_000,
+                bytes: [0x90, 60, 100]
+            })
+        );
         for _ in 0..QUEUE_LEN {
             writer.send(0, 0, 480, 48_000, MidiEvent::note_on(0, 0, 60, 100));
         }

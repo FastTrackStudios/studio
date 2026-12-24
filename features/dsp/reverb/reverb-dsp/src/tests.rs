@@ -3,10 +3,10 @@
 dsp_core::install_counting_allocator!();
 
 mod cloud_character;
+mod controls;
 mod conv_mod;
 mod engine_params;
 mod generator_params;
-mod controls;
 mod golden;
 mod impulse_feedback;
 mod impulse_params;
@@ -19,8 +19,8 @@ mod reverb_block;
 mod reverb_keyed;
 mod reverb_reset;
 mod spectra;
-mod tail;
 mod stability;
+mod tail;
 mod true_stereo;
 mod velvet;
 mod voice_params;

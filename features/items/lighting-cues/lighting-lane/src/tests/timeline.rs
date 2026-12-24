@@ -41,17 +41,38 @@ struct Song {
 /// The base of a project: its sections, tempo map and reference clips (as
 /// `song-base-project` reads it; that's an implementation, so not here).
 fn base_of(project: &ProjectState) -> SongBase {
-    let sections = song_base::sections(&project.marks).into_iter().map(|region| Section { name: region.name.clone(), colour: region.color, start: region.start, end: region.end }).collect();
+    let sections = song_base::sections(&project.marks)
+        .into_iter()
+        .map(|region| Section {
+            name: region.name.clone(),
+            colour: region.color,
+            start: region.start,
+            end: region.end,
+        })
+        .collect();
     let tracks = song_base::reference_tracks(&project.tracks);
     let mut reference: Vec<Reference> = project
         .items
         .all()
         .iter()
         .filter(|item| tracks.contains(&item.track) && item.kind == audio_item::KIND && !item.muted)
-        .filter_map(|item| audio_item::AudioItem::from_data(&item.data).map(|audio| Reference { source: audio.source.0, at: item.position, length: item.length, offset: item.offset }))
+        .filter_map(|item| {
+            audio_item::AudioItem::from_data(&item.data).map(|audio| Reference {
+                source: audio.source.0,
+                at: item.position,
+                length: item.length,
+                offset: item.offset,
+            })
+        })
         .collect();
     reference.sort_by(|a, b| a.at.total_cmp(&b.at));
-    SongBase { start: 0.0, end: project.end(), sections, tempo: project.tempo.clone(), reference }
+    SongBase {
+        start: 0.0,
+        end: project.end(),
+        sections,
+        tempo: project.tempo.clone(),
+        reference,
+    }
 }
 
 /// A song's session joined with the show it plays (its `light-show`
@@ -67,7 +88,11 @@ fn recital() -> Option<Song> {
     let library = PathBuf::from(std::env::var_os("IGNITION_RECITAL")?);
     let name = std::env::var("IGNITION_SONG").unwrap_or_else(|_| "Fire".to_owned());
     let song = read(&library.join("Songs").join(&name).join(format!("{name}.session")));
-    Some(Song { name, base: base_of(&song), show: song })
+    Some(Song {
+        name,
+        base: base_of(&song),
+        show: song,
+    })
 }
 
 /// A small song made here: two sections, a tempo change, a reference clip
@@ -75,23 +100,43 @@ fn recital() -> Option<Song> {
 fn made_here() -> Song {
     use lighting_item::{Clip, ClipContent, ClipId, Lane, LaneId, LightingItem};
     let tempo = tempo_map::TempoMap::from_points(120.0, tempo_map::TimeSignature::new(4, 4), [tempo_map::TempoPoint::new(16.0, 90.0)]);
-    let section = |name: &str, colour: u32, start: f64, end: f64| Section { name: name.into(), colour: Some(colour), start, end };
+    let section = |name: &str, colour: u32, start: f64, end: f64| Section {
+        name: name.into(),
+        colour: Some(colour),
+        start,
+        end,
+    };
     let base = SongBase {
         start: 0.0,
         end: 40.0,
         sections: vec![section("Verse", 0x3b82f6, 0.0, 16.0), section("Chorus", 0xef4444, 16.0, 40.0)],
         tempo: tempo.clone(),
-        reference: vec![Reference { source: "Media/Song.wav".into(), at: 0.0, length: 40.0, offset: 0.0 }],
+        reference: vec![Reference {
+            source: "Media/Song.wav".into(),
+            at: 0.0,
+            length: 40.0,
+            offset: 0.0,
+        }],
     };
     let look = |id: u64, at: f64, name: &str| {
-        let mut lights = LightingItem { lanes: vec![Lane::new(LaneId(1), "Wash")], ..LightingItem::default() };
+        let mut lights = LightingItem {
+            lanes: vec![Lane::new(LaneId(1), "Wash")],
+            ..LightingItem::default()
+        };
         let clip = Clip::new(ClipId(1), LaneId(1), 0.0, 16.0, ClipContent::Look { look: name.into() });
         lights.clips.insert(clip.id, clip);
         lights.item(item::ItemId(id), track::TrackId(1), at, 16.0)
     };
-    let mut show = ProjectState::from_parts([track::Track::new(track::TrackId(1), "Looks")], [look(1, 0.0, "Verse wash"), look(2, 16.0, "Chorus hit")]);
+    let mut show = ProjectState::from_parts(
+        [track::Track::new(track::TrackId(1), "Looks")],
+        [look(1, 0.0, "Verse wash"), look(2, 16.0, "Chorus hit")],
+    );
     show.tempo = tempo;
-    Song { name: "made here".into(), base, show }
+    Song {
+        name: "made here".into(),
+        base,
+        show,
+    }
 }
 
 /// A stand-in for a reference file's peaks: quiet in each section's first
@@ -99,7 +144,12 @@ fn made_here() -> Song {
 fn stand_in(base: &SongBase) -> Arc<MediaPeaks> {
     let rate = 2_000u32;
     let seconds = base.end.max(1.0) + 60.0;
-    let loud = |at: f64| base.sections.iter().find(|s| s.start <= at && at < s.end).map_or(0.3, |s| if at > (s.start + s.end) / 2.0 { 0.9 } else { 0.4 });
+    let loud = |at: f64| {
+        base.sections
+            .iter()
+            .find(|s| s.start <= at && at < s.end)
+            .map_or(0.3, |s| if at > (s.start + s.end) / 2.0 { 0.9 } else { 0.4 })
+    };
     let samples = (0..(seconds * f64::from(rate)) as usize)
         .map(|n| {
             let at = n as f64 / f64::from(rate);
@@ -141,18 +191,41 @@ fn ignitions_timeline_draws_the_reference_and_the_lighting_and_seeks() {
     let look = Look::fts();
     let peaks = stand_in(&song.base);
     let mut lanes = vec![reference_lane::lane(&song.base, &|_| Some(peaks.clone()))];
-    let show = crate::Show { items: song.show.items.all(), tracks: song.show.tracks.all(), show: &song.show.show, tempo: &song.base.tempo };
+    let show = crate::Show {
+        items: song.show.items.all(),
+        tracks: song.show.tracks.all(),
+        show: &song.show.show,
+        tempo: &song.base.tempo,
+    };
     lanes.extend(crate::lanes(show));
     let lighting = lanes.len() - 1;
     let items: usize = lanes.iter().map(|lane| lane.items.len()).sum();
-    println!("{}: {} sections, {} tempo points, {} reference clips, {lighting} lighting lanes, {items} items", song.name, song.base.sections.len(), song.base.tempo.points().len(), song.base.reference.len());
+    println!(
+        "{}: {} sections, {} tempo points, {} reference clips, {lighting} lighting lanes, {items} items",
+        song.name,
+        song.base.sections.len(),
+        song.base.tempo.points().len(),
+        song.base.reference.len()
+    );
     assert!(lighting > 0, "the show has lighting lanes");
-    let painted = Rc::new(timeline_lanes::lanes(&look, &timeline_lanes::Song::of(&song.base), &lanes, timeline_lanes::Layout::default()));
+    let painted = Rc::new(timeline_lanes::lanes(
+        &look,
+        &timeline_lanes::Song::of(&song.base),
+        &lanes,
+        timeline_lanes::Layout::default(),
+    ));
     let top = painted.top;
     let seeks = Rc::new(RefCell::new(Vec::new()));
     // Pages fitted on the frame that wants them, never on threads: a host
     // that draws frame for frame (`arrangement_canvas::FitInPlace`).
-    let vdom = VirtualDom::new_with_props(Shown, ShownProps { lanes: painted, end: song.base.end, seeks: seeks.clone() });
+    let vdom = VirtualDom::new_with_props(
+        Shown,
+        ShownProps {
+            lanes: painted,
+            end: song.base.end,
+            seeks: seeks.clone(),
+        },
+    );
     let mut window = headless_window::Headless::new(vdom, SIZE, 0.0);
     // One frame drawn: the canvas learns its size, and the view fits the song.
     // (It's told its size from its paint, and the view fitted on the render
@@ -163,7 +236,17 @@ fn ignitions_timeline_draws_the_reference_and_the_lighting_and_seeks() {
         window.settle(now + 5.0);
     }
     let timeline = window.find("[data-timeline]").expect("the timeline");
-    let zoom: f64 = window.tree().elements.iter().find_map(|e| e.attrs.iter().find(|(k, _)| k == "data-zoom").map(|(_, v)| v.parse().unwrap_or(0.0))).expect("its zoom");
+    let zoom: f64 = window
+        .tree()
+        .elements
+        .iter()
+        .find_map(|e| {
+            e.attrs
+                .iter()
+                .find(|(k, _)| k == "data-zoom")
+                .map(|(_, v)| v.parse().unwrap_or(0.0))
+        })
+        .expect("its zoom");
     let fitted = timeline_lanes::gesture::fit(song.base.end, f64::from(SIZE.0) - timeline_lanes::Layout::default().panel);
     assert!((zoom - fitted).abs() < 1e-6, "fitted to the song: {zoom} not {fitted}");
     // A click on the lanes, halfway across: a seek to the second there.
@@ -175,7 +258,10 @@ fn ignitions_timeline_draws_the_reference_and_the_lighting_and_seeks() {
     window.settle(70.0);
     let half = f64::from((timeline.2 - panel) / 2.0) / zoom;
     let asked = seeks.borrow().clone();
-    assert!(asked.len() == 1 && (asked[0] - half).abs() < 0.5, "a click seeks to the second under it ({half:.1} s): {asked:?}");
+    assert!(
+        asked.len() == 1 && (asked[0] - half).abs() < 0.5,
+        "a click seeks to the second under it ({half:.1} s): {asked:?}"
+    );
     let picture = window.pixels();
     let lit = picture.rgba.chunks(4).filter(|px| px[0] > 60 || px[1] > 60 || px[2] > 60).count();
     assert!(lit > picture.rgba.len() / 4 / 20, "the canvas drew something: {lit} lit pixels");

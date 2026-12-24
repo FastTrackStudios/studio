@@ -113,7 +113,11 @@ impl Settling<'_> {
             return false;
         }
         if both_lead && played >= APART_IN_STEPS * sixteenth {
-            let before = if k >= 2 { self.lands(order[k - 2], fate, target) } else { f64::NEG_INFINITY };
+            let before = if k >= 2 {
+                self.lands(order[k - 2], fate, target)
+            } else {
+                f64::NEG_INFINITY
+            };
             let after = order.get(k + 1).map_or(f64::INFINITY, |n| self.lands(*n, fate, target));
             if let Some((moved, line)) = self.line_beside((a, b), (before, after), target) {
                 let was = target[moved].as_ref().map_or(line, |fit| fit.line);
@@ -155,7 +159,11 @@ impl Settling<'_> {
             (!holds_a && earlier - before >= ROOM && line_b - earlier >= ROOM).then(|| (a, earlier, cost(a, earlier) + cost(b, line_b))),
             (!holds_b && after - later >= ROOM && later - line_a >= ROOM).then(|| (b, later, cost(a, line_a) + cost(b, later))),
         ];
-        options.into_iter().flatten().min_by(|x, y| x.2.total_cmp(&y.2)).map(|(i, line, _)| (i, line))
+        options
+            .into_iter()
+            .flatten()
+            .min_by(|x, y| x.2.total_cmp(&y.2))
+            .map(|(i, line, _)| (i, line))
     }
 
     /// Who leads and who rides: a stroke left as played leads, then the
@@ -164,7 +172,12 @@ impl Settling<'_> {
         let rank = |i: usize| {
             let fixed = matches!(fate[i], Fate::Kept) || target[i].is_none();
             let written = target[i].as_ref().is_some_and(|fit| fit.reason == Reason::Midi);
-            (!fixed, self.preset.rank(&self.hits[i].class), !written, -(self.hits[i].peak_db * 10.0) as i64)
+            (
+                !fixed,
+                self.preset.rank(&self.hits[i].class),
+                !written,
+                -(self.hits[i].peak_db * 10.0) as i64,
+            )
         };
         if rank(b) < rank(a) { (b, a) } else { (a, b) }
     }

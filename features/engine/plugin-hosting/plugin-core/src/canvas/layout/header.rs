@@ -18,11 +18,7 @@ pub fn Header(
     let mut theme_signal = use_theme();
     let t = *theme_signal.read();
 
-    let play_bg = if is_playing {
-        t.signal_safe
-    } else {
-        t.toggle_off
-    };
+    let play_bg = if is_playing { t.signal_safe } else { t.toggle_off };
     let play_text = if is_playing { "PLAY" } else { "STOP" };
     let play_glow = if is_playing {
         format!("box-shadow:0 0 6px {};", t.signal_safe_glow)

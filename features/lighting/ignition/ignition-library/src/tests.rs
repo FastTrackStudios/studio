@@ -98,7 +98,13 @@ fn a_role_a_venue_lacks_plays_as_its_fallback() {
     let library = Library::factory().unwrap_or_default();
     let club = &library.venues["club-rig"];
     assert_eq!(resolve(&library, club, "key"), Resolved::Groups(vec!["Front Pars".to_owned()]));
-    assert_eq!(resolve(&library, club, "towers"), Resolved::Fallback { via: "back".to_owned(), groups: vec!["Back Truss".to_owned()] });
+    assert_eq!(
+        resolve(&library, club, "towers"),
+        Resolved::Fallback {
+            via: "back".to_owned(),
+            groups: vec!["Back Truss".to_owned()]
+        }
+    );
     assert!(matches!(resolve(&library, club, "floor"), Resolved::Fallback { .. }));
     let room = &library.venues["room138-mobile-rig"];
     assert_eq!(resolve(&library, room, "house"), Resolved::Unmapped);
@@ -171,13 +177,22 @@ fn talking_is_an_overlay_not_a_focus() {
     assert_eq!((talking.kind.as_str(), talking.level), ("overlay", Some(1.0)));
     assert!(talking.steps.iter().all(|s| s.at == 0.0), "the energy fader doesn't fade it");
     for (id, look) in &library.looks {
-        assert!(!look.focus.contains_key("talking") && look.focus.get("default").is_none_or(|d| d != "talking"), "{id} offers talking as a focus");
+        assert!(
+            !look.focus.contains_key("talking") && look.focus.get("default").is_none_or(|d| d != "talking"),
+            "{id} offers talking as a focus"
+        );
     }
 }
 
 #[test]
 fn an_older_look_with_a_talking_focus_still_reads() {
-    let mut old: serde_json::Value = serde_json::from_str(FILES.iter().find(|(p, _)| *p == "looks/groove-drive.json").map_or("{}", |(_, t)| *t)).unwrap_or_default();
+    let mut old: serde_json::Value = serde_json::from_str(
+        FILES
+            .iter()
+            .find(|(p, _)| *p == "looks/groove-drive.json")
+            .map_or("{}", |(_, t)| *t),
+    )
+    .unwrap_or_default();
     old["focus"]["talking"] = "house and audience up".into();
     old["focus"]["default"] = "talking".into();
     let text = old.to_string();
@@ -195,8 +210,14 @@ fn the_factory_library_ships_all_six_generic_actions() {
     want.sort_unstable();
     assert_eq!(shipped, want);
     for action in ACTIONS {
-        assert!(FILES.iter().any(|(path, _)| *path == format!("actions/{action}.json")), "{action} isn't in the binary");
-        assert!(Library::shared().actions.contains_key(action), "{action} isn't in the shared library");
+        assert!(
+            FILES.iter().any(|(path, _)| *path == format!("actions/{action}.json")),
+            "{action} isn't in the binary"
+        );
+        assert!(
+            Library::shared().actions.contains_key(action),
+            "{action} isn't in the shared library"
+        );
     }
 }
 
@@ -229,18 +250,32 @@ fn an_action_resolves_look_then_user_then_factory() {
     let factory = Library::factory().unwrap_or_default();
     let none = crate::actions::Actions::new();
     let look = &factory.looks["groove-drive"];
-    assert_eq!(resolve(Some(look), &none, &factory.actions, "hit").map(|r| r.source()), Some(Source::Look));
+    assert_eq!(
+        resolve(Some(look), &none, &factory.actions, "hit").map(|r| r.source()),
+        Some(Source::Look)
+    );
     let mut bare = look.clone();
     bare.palettes.clear();
-    assert_eq!(resolve(Some(&bare), &none, &factory.actions, "hit").map(|r| r.source()), Some(Source::Factory));
-    let mine = r#"{"name":"My Hit","action":"hit","about":"mine","palettes":[],"effects":[{"energy":[0,1],"weight":"heavy","names":["blast"]}]}"#;
+    assert_eq!(
+        resolve(Some(&bare), &none, &factory.actions, "hit").map(|r| r.source()),
+        Some(Source::Factory)
+    );
+    let mine =
+        r#"{"name":"My Hit","action":"hit","about":"mine","palettes":[],"effects":[{"energy":[0,1],"weight":"heavy","names":["blast"]}]}"#;
     let (user, errors) = crate::actions::read_user([("hit.json", mine)]);
     assert!(errors.is_empty(), "{errors:?}");
     let picked = resolve(Some(&bare), &user, &factory.actions, "hit");
     assert_eq!(picked.map(|r| r.source()), Some(Source::User));
     assert!(matches!(picked, Some(crate::actions::Resolved::Generic { action, .. }) if action.name == "My Hit"));
-    assert_eq!(resolve(Some(look), &user, &factory.actions, "hit").map(|r| r.source()), Some(Source::Look), "the look's own still wins");
-    assert_eq!(resolve(None, &none, &factory.actions, "stop-groove").map(|r| r.source()), Some(Source::Factory));
+    assert_eq!(
+        resolve(Some(look), &user, &factory.actions, "hit").map(|r| r.source()),
+        Some(Source::Look),
+        "the look's own still wins"
+    );
+    assert_eq!(
+        resolve(None, &none, &factory.actions, "stop-groove").map(|r| r.source()),
+        Some(Source::Factory)
+    );
 }
 
 /// Every factory look resolves all six actions to something.
@@ -250,7 +285,10 @@ fn every_factory_look_resolves_all_six_actions() {
     let none = crate::actions::Actions::new();
     for (id, look) in &factory.looks {
         for action in crate::actions::ACTIONS {
-            assert!(crate::actions::resolve(Some(look), &none, &factory.actions, action).is_some(), "{id}: {action}");
+            assert!(
+                crate::actions::resolve(Some(look), &none, &factory.actions, action).is_some(),
+                "{id}: {action}"
+            );
         }
     }
 }
@@ -279,17 +317,28 @@ fn the_recital_maps_onto_the_factory_library() {
         for section in song["sections"].as_array().into_iter().flatten() {
             let seconds = section["end_sec"].as_f64().unwrap_or(0.0) - section["start_sec"].as_f64().unwrap_or(0.0);
             let look = section["look"].as_str().unwrap_or_default();
-            assert!(library.looks.contains_key(look), "{}: {look} isn't a factory look", entry.path().display());
+            assert!(
+                library.looks.contains_key(look),
+                "{}: {look} isn't a factory look",
+                entry.path().display()
+            );
             all += seconds;
             if section["class"] != "song-specific" {
                 covered += seconds;
             } else {
-                assert!(section["signature"].as_str().is_some_and(|s| !s.is_empty()), "a song-specific section names its signature moment");
+                assert!(
+                    section["signature"].as_str().is_some_and(|s| !s.is_empty()),
+                    "a song-specific section names its signature moment"
+                );
             }
         }
     }
     assert_eq!(songs, 18, "every recital song is mapped");
-    assert!(covered / all >= 0.95, "the factory library covers {:.1}% of the recital", 100.0 * covered / all);
+    assert!(
+        covered / all >= 0.95,
+        "the factory library covers {:.1}% of the recital",
+        100.0 * covered / all
+    );
 }
 
 mod reference;

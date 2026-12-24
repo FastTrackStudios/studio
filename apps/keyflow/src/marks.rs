@@ -36,7 +36,9 @@ pub fn keep(chart: &Path, who: &str, mine: &Annotations) -> Result<Annotations, 
         let json = serde_json::to_vec(&both).map_err(|why| why.to_string())?;
         // Whole or not at all: written beside, then put in its place.
         let part = file.with_extension("json.part");
-        std::fs::write(&part, json).and_then(|()| std::fs::rename(&part, &file)).map_err(|why| why.to_string())?;
+        std::fs::write(&part, json)
+            .and_then(|()| std::fs::rename(&part, &file))
+            .map_err(|why| why.to_string())?;
     }
     Ok(both)
 }
@@ -48,8 +50,18 @@ mod tests {
     use super::*;
 
     fn drawn(on: &Annotations, id: u64) -> Annotations {
-        let kind = Kind::Ink { points: vec![Point { across: 0.5, down: 0.0 }] };
-        let mark = Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind };
+        let kind = Kind::Ink {
+            points: vec![Point { across: 0.5, down: 0.0 }],
+        };
+        let mark = Mark {
+            id,
+            on: Anchor {
+                section: "Verse".into(),
+                bar: 1,
+            },
+            colour: Colour::Red,
+            kind,
+        };
         on.apply(&AnnotationAction::Draw { mark }).expect("drawn").annotations
     }
 
@@ -59,14 +71,21 @@ mod tests {
         let chart = folder.path().join("Harbor Lights.kf");
         let none = Annotations::default();
         assert_eq!(keep(&chart, "Ann", &none), Ok(none.clone()));
-        assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 0, "reading writes nothing");
+        assert_eq!(
+            std::fs::read_dir(folder.path()).expect("listed").count(),
+            0,
+            "reading writes nothing"
+        );
         // Two windows, each with its own mark, neither having seen the other's.
         keep(&chart, "Ann", &drawn(&none, 1)).expect("kept");
         let both = keep(&chart, "Ann", &drawn(&none, 2)).expect("kept");
         assert_eq!(both.marks().iter().map(|mark| mark.id).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(keep(&chart, "Ann", &none), Ok(both), "read back");
         assert_eq!(keep(&chart, "Ben", &none), Ok(none), "nobody else's");
-        let names: Vec<_> = std::fs::read_dir(folder.path()).expect("listed").map(|entry| entry.expect("a file").file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(folder.path())
+            .expect("listed")
+            .map(|entry| entry.expect("a file").file_name())
+            .collect();
         assert_eq!(names, ["Harbor Lights.Ann.annotations.json"]);
     }
 

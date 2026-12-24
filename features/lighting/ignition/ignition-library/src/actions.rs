@@ -70,9 +70,15 @@ pub fn resolve<'a>(look: Option<&'a Look>, user: &'a Actions, factory: &'a Actio
 #[must_use]
 pub fn generic<'a>(user: &'a Actions, factory: &'a Actions, action: &str) -> Option<Resolved<'a>> {
     if let Some(mine) = user.get(action) {
-        return Some(Resolved::Generic { source: Source::User, action: mine });
+        return Some(Resolved::Generic {
+            source: Source::User,
+            action: mine,
+        });
     }
-    factory.get(action).map(|action| Resolved::Generic { source: Source::Factory, action })
+    factory.get(action).map(|action| Resolved::Generic {
+        source: Source::Factory,
+        action,
+    })
 }
 
 /// The band of `bands` at `energy`: the last whose range holds it (the
@@ -94,7 +100,11 @@ fn nearest<T>(bands: &[T], energy: f32, range: impl Fn(&T) -> [f32; 2]) -> Optio
         let [from, to] = range(b);
         if energy < from { from - energy } else { (energy - to).max(0.0) }
     };
-    bands.iter().rev().find(|b| away(b) == 0.0).or_else(|| bands.iter().min_by(|a, b| away(a).total_cmp(&away(b))))
+    bands
+        .iter()
+        .rev()
+        .find(|b| away(b) == 0.0)
+        .or_else(|| bands.iter().min_by(|a, b| away(a).total_cmp(&away(b))))
 }
 
 /// The user layer's generic actions from its files (`<action>.json`, text):

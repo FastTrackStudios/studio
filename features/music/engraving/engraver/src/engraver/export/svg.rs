@@ -263,7 +263,10 @@ impl SvgSerializer {
     #[must_use]
     pub fn pages(&mut self, scene: &SceneNode, configs: impl IntoIterator<Item = SvgExportConfig>) -> Vec<Vec<String>> {
         let reaches: Vec<Reach> = scene.children.iter().map(|child| Reach::of(child, scene.transform)).collect();
-        configs.into_iter().map(|config| self.on_page(config).page(scene, &reaches)).collect()
+        configs
+            .into_iter()
+            .map(|config| self.on_page(config).page(scene, &reaches))
+            .collect()
     }
 
     /// The pieces of the page this is writing, `reaches` being how far each
@@ -276,9 +279,18 @@ impl SvgSerializer {
         let view = self.config.view();
         // The root's own commands are a piece of their own, under its
         // transform as every child is.
-        let own = SceneNode { transform: scene.transform, commands: scene.commands.clone(), ..SceneNode::new() };
+        let own = SceneNode {
+            transform: scene.transform,
+            commands: scene.commands.clone(),
+            ..SceneNode::new()
+        };
         let mut pieces = Vec::new();
-        let on_page = scene.children.iter().zip(reaches).filter(|(_, reach)| reach.meets(view)).map(|(child, _)| (child, false));
+        let on_page = scene
+            .children
+            .iter()
+            .zip(reaches)
+            .filter(|(_, reach)| reach.meets(view))
+            .map(|(child, _)| (child, false));
         for (node, is_root) in std::iter::once((&own, true)).chain(on_page) {
             let before = self.written;
             if is_root || is_identity(&scene.transform) {
@@ -555,13 +567,18 @@ impl SvgSerializer {
                 // As its outline when asked: font outlines are y up.
                 if let Some(outline) = &self.outline {
                     let precision = self.config.precision;
-                    let d = self
-                        .glyph_paths
-                        .entry((*codepoint, (*size * 4.0).to_bits()))
-                        .or_insert_with(|| outline(*codepoint, *size * 4.0).map(|path| path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision)));
+                    let d = self.glyph_paths.entry((*codepoint, (*size * 4.0).to_bits())).or_insert_with(|| {
+                        outline(*codepoint, *size * 4.0)
+                            .map(|path| path_to_svg_d(&(Affine::scale_non_uniform(1.0, -1.0) * path), precision))
+                    });
                     if let Some(d) = d {
                         let (x, y) = (fixed(position.x, precision), fixed(position.y, precision));
-                        writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                        writeln!(
+                            self.output,
+                            r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#,
+                            color_to_svg(*color)
+                        )
+                        .unwrap();
                         return;
                     }
                 }
@@ -605,7 +622,12 @@ impl SvgSerializer {
                         TextAnchor::End => -*width,
                     };
                     let (x, y) = (fixed(position.x + shift, precision), fixed(position.y, precision));
-                    writeln!(self.output, r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#, color_to_svg(*color)).unwrap();
+                    writeln!(
+                        self.output,
+                        r#"<path d="{d}" transform="translate({x},{y})" fill="{}"/>"#,
+                        color_to_svg(*color)
+                    )
+                    .unwrap();
                     return;
                 }
                 let x = self.format_coord(position.x);
@@ -772,8 +794,13 @@ impl Reach {
             return Self::Nothing;
         }
         let transform = parent * node.transform;
-        let commands = node.commands.iter().map(|command| reach(command, transform).map_or(Self::Anywhere, Self::Within));
-        commands.chain(node.children.iter().map(|child| Self::of(child, transform))).fold(Self::Nothing, Self::and)
+        let commands = node
+            .commands
+            .iter()
+            .map(|command| reach(command, transform).map_or(Self::Anywhere, Self::Within));
+        commands
+            .chain(node.children.iter().map(|child| Self::of(child, transform)))
+            .fold(Self::Nothing, Self::and)
     }
 
     fn and(self, other: Self) -> Self {
@@ -1047,7 +1074,8 @@ mod tests {
         let mark = |name: &str, x: f64| {
             let mut node = SceneNode::group(SemanticId::measure(1)).with_transform(Affine::translate((x, 10.0)));
             node.metadata.insert("name".into(), name.into());
-            node.commands.push(PaintCommand::filled_rect(Rect::new(0.0, 0.0, 20.0, 5.0), Color::BLACK));
+            node.commands
+                .push(PaintCommand::filled_rect(Rect::new(0.0, 0.0, 20.0, 5.0), Color::BLACK));
             node
         };
         let mut scene = SceneNode::new();
@@ -1063,7 +1091,11 @@ mod tests {
         let (one, two) = (svg(0.0), svg(300.0));
         assert!(one.contains("one") && one.contains("across") && !one.contains("two"), "{one}");
         assert!(two.contains("two") && !two.contains("one") && !two.contains("across"), "{two}");
-        assert_eq!(one.matches("<g").count(), one.matches("</g>").count(), "what's left out leaves no half of a group");
+        assert_eq!(
+            one.matches("<g").count(),
+            one.matches("</g>").count(),
+            "what's left out leaves no half of a group"
+        );
     }
 
     #[test]
@@ -1075,7 +1107,11 @@ mod tests {
         assert!(pieces.iter().all(|piece| !piece.contains("data-")), "the drawing alone: {pieces:?}");
         assert_eq!(writer.on_page(on(300.0)).pieces(&two_pages()).len(), 1);
         let moved = two_pages().with_transform(Affine::translate((300.0, 0.0)));
-        assert_eq!(writer.on_page(on(300.0)).pieces(&moved).len(), 2, "placed by the scene's own transform");
+        assert_eq!(
+            writer.on_page(on(300.0)).pieces(&moved).len(),
+            2,
+            "placed by the scene's own transform"
+        );
         assert_eq!(writer.on_page(on(0.0)).pieces(&moved).len(), 0);
     }
 
@@ -1237,9 +1273,16 @@ mod tests {
 
     #[test]
     fn the_same_scene_writes_the_same_svg_its_metadata_in_key_order() {
-        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![]).with_metadata("page", "1").with_metadata("clef-type", "Bass").with_metadata("measure", "3");
+        let scene = SceneNode::leaf(SemanticId::new(ElementType::Clef, 1), vec![])
+            .with_metadata("page", "1")
+            .with_metadata("clef-type", "Bass")
+            .with_metadata("measure", "3");
         let svg = SvgSerializer::new(SvgExportConfig::default()).serialize(&scene);
-        let (clef, measure, page) = (svg.find("data-clef-type").unwrap(), svg.find("data-measure").unwrap(), svg.find("data-page").unwrap());
+        let (clef, measure, page) = (
+            svg.find("data-clef-type").unwrap(),
+            svg.find("data-measure").unwrap(),
+            svg.find("data-page").unwrap(),
+        );
         assert!(clef < measure && measure < page, "{svg}");
     }
 
@@ -1270,7 +1313,14 @@ mod tests {
             }
         }
         assert!(worst < 0.5);
-        for (x, want) in [(0.0, "0.00"), (-0.0, "-0.00"), (-0.001, "-0.00"), (1234567.891, "1234567.89"), (f64::NAN, "NaN"), (1e300, format!("{:.2}", 1e300).as_str())] {
+        for (x, want) in [
+            (0.0, "0.00"),
+            (-0.0, "-0.00"),
+            (-0.001, "-0.00"),
+            (1234567.891, "1234567.89"),
+            (f64::NAN, "NaN"),
+            (1e300, format!("{:.2}", 1e300).as_str()),
+        ] {
             let mut out = String::new();
             push_fixed(&mut out, x, 2);
             assert_eq!(out, want, "{x}");
@@ -1288,14 +1338,27 @@ mod tests {
             path.close_path();
             Some(path)
         };
-        let glyph = |at: f64| PaintCommand::Glyph { codepoint: 'x', position: kurbo::Point::new(at, 20.0), size: 2.0, color: Color::BLACK };
+        let glyph = |at: f64| PaintCommand::Glyph {
+            codepoint: 'x',
+            position: kurbo::Point::new(at, 20.0),
+            size: 2.0,
+            color: Color::BLACK,
+        };
         let scene = SceneNode::anonymous_leaf(vec![glyph(10.0), glyph(30.0)]);
-        let svg = SvgSerializer::new(SvgExportConfig::default()).with_glyph_outlines(move |_, size| square(size)).serialize(&scene);
+        let svg = SvgSerializer::new(SvgExportConfig::default())
+            .with_glyph_outlines(move |_, size| square(size))
+            .serialize(&scene);
         let paths: Vec<&str> = svg.lines().map(str::trim).filter(|line| line.starts_with("<path")).collect();
         assert_eq!(paths.len(), 2, "{svg}");
-        assert!(paths[0].contains(r#"transform="translate(10.00,20.00)""#) && paths[1].contains(r#"transform="translate(30.00,20.00)""#), "{svg}");
+        assert!(
+            paths[0].contains(r#"transform="translate(10.00,20.00)""#) && paths[1].contains(r#"transform="translate(30.00,20.00)""#),
+            "{svg}"
+        );
         let data = |line: &str| line.split("d=\"").nth(1).and_then(|rest| rest.split('"').next()).map(str::to_owned);
         assert_eq!(data(paths[0]), data(paths[1]), "the same outline");
-        assert!(data(paths[0]).is_some_and(|d| d.contains("L8.00,-8.00")), "y up, as outlines are: {svg}");
+        assert!(
+            data(paths[0]).is_some_and(|d| d.contains("L8.00,-8.00")),
+            "y up, as outlines are: {svg}"
+        );
     }
 }

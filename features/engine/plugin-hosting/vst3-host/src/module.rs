@@ -8,7 +8,9 @@ use std::{
 
 use vst3::{
     ComPtr,
-    Steinberg::{IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, PFactoryInfo, TUID, kResultOk},
+    Steinberg::{
+        IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, PFactoryInfo, TUID, kResultOk,
+    },
 };
 
 /// Bundles are looked for this deep under each folder (vendors nest them).
@@ -44,14 +46,19 @@ pub fn library_of(bundle: &Path) -> PathBuf {
     if bundle.is_file() {
         return bundle.to_path_buf();
     }
-    let stem = bundle.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = bundle
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let contents = bundle.join("Contents");
     if cfg!(target_os = "macos") {
         mac_library(bundle)
     } else if cfg!(target_os = "windows") {
         contents.join("x86_64-win").join(format!("{stem}.vst3"))
     } else {
-        contents.join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{stem}.so"))
+        contents
+            .join(format!("{}-linux", std::env::consts::ARCH))
+            .join(format!("{stem}.so"))
     }
 }
 
@@ -65,7 +72,12 @@ pub(crate) fn mac_library(bundle: &Path) -> PathBuf {
         .ok()
         .and_then(|info| info.as_dictionary()?.get("CFBundleExecutable")?.as_string().map(str::to_owned))
         .filter(|name| !name.is_empty() && !name.contains('/'));
-    let stem = || bundle.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = || {
+        bundle
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
     contents.join("MacOS").join(named.unwrap_or_else(stem))
 }
 
@@ -129,9 +141,12 @@ impl Module {
         // macOS's entry takes the bundle as CoreFoundation's, kept while
         // the module is (until after its exit).
         #[cfg(target_os = "macos")]
-        let cf_bundle = objc2_core_foundation::CFURL::from_directory_path(bundle).and_then(|url| objc2_core_foundation::CFBundle::new(None, Some(&url)));
+        let cf_bundle = objc2_core_foundation::CFURL::from_directory_path(bundle)
+            .and_then(|url| objc2_core_foundation::CFBundle::new(None, Some(&url)));
         #[cfg(target_os = "macos")]
-        let argument = cf_bundle.as_deref().map_or(std::ptr::null_mut(), |cf| std::ptr::from_ref(cf).cast_mut().cast::<c_void>());
+        let argument = cf_bundle
+            .as_deref()
+            .map_or(std::ptr::null_mut(), |cf| std::ptr::from_ref(cf).cast_mut().cast::<c_void>());
         #[cfg(not(target_os = "macos"))]
         let argument = std::ptr::null_mut();
         enter(&library, argument)?;
@@ -159,7 +174,11 @@ impl Module {
         // SAFETY: a zeroed `PFactoryInfo` is valid (plain arrays and ints).
         let mut info: PFactoryInfo = unsafe { std::mem::zeroed() };
         // SAFETY: a live factory writing into our struct.
-        if unsafe { self.factory().getFactoryInfo(&mut info) } == kResultOk { text(&info.vendor) } else { String::new() }
+        if unsafe { self.factory().getFactoryInfo(&mut info) } == kResultOk {
+            text(&info.vendor)
+        } else {
+            String::new()
+        }
     }
 
     /// Every class the factory makes, with its version 2 details where it
@@ -170,7 +189,9 @@ impl Module {
         let vendor = self.vendor();
         // SAFETY: a live factory.
         let count = unsafe { factory.countClasses() };
-        (0..count).filter_map(|index| class(factory, second.as_ref(), index, &vendor)).collect()
+        (0..count)
+            .filter_map(|index| class(factory, second.as_ref(), index, &vendor))
+            .collect()
     }
 }
 

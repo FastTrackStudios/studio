@@ -234,10 +234,7 @@ fn kick_velocity_distribution() {
     println!("Velocity range: {min_vel:.3} - {max_vel:.3}");
 
     // Check MIDI velocity spread
-    let midi_vels: Vec<u8> = velocities
-        .iter()
-        .map(|&v| crate::velocity::VelocityMapper::to_midi(v))
-        .collect();
+    let midi_vels: Vec<u8> = velocities.iter().map(|&v| crate::velocity::VelocityMapper::to_midi(v)).collect();
     let mut unique: Vec<u8> = midi_vels;
     unique.sort_unstable();
     unique.dedup();

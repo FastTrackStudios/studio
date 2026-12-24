@@ -189,7 +189,9 @@ pub fn place(song: &Song, seconds: f64) -> Place {
 /// The section `seconds` is in: from its start up to its end. Of two that
 /// overlap, the one that started later.
 pub fn current(song: &Song, seconds: f64) -> Option<usize> {
-    song.sections.iter().rposition(|section| section.start <= seconds && seconds < section.end)
+    song.sections
+        .iter()
+        .rposition(|section| section.start <= seconds && seconds < section.end)
 }
 
 /// What the line over the section bar says with the playhead at `seconds`.
@@ -256,10 +258,16 @@ pub fn seek_to_bar(song: &Song, section: usize, bar: usize) -> Option<f64> {
 pub fn short(name: &str) -> String {
     let name = name.trim();
     let (kind, number) = match name.rsplit_once(' ') {
-        Some((kind, number)) if number.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()) && number.len() <= 2 => (kind, Some(number)),
+        Some((kind, number)) if number.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()) && number.len() <= 2 => {
+            (kind, Some(number))
+        }
         _ => (name, None),
     };
-    let plain: String = kind.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let plain: String = kind
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase();
     let short = match plain.as_str() {
         "verse" | "vs" | "vers" => "VS",
         "chorus" | "ch" | "chor" => "CH",
@@ -324,7 +332,13 @@ fn bars(tempo: &TempoMap, start: f64, end: f64) -> Vec<f64> {
     let mut bar = tempo.bar_at(Seconds(start)).bar;
     while starts.len() < MOST_BARS {
         bar += 1;
-        let at = tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+        let at = tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0;
         if at >= end - SAME_TIME {
             break;
         }

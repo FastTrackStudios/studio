@@ -26,8 +26,8 @@ use std::process::ExitCode;
 
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
-use keyflow_pages::playback::Player;
 use keyflow_pages::handout::HandsOut;
+use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
 use keyflow_pages::supply::Supply;
 use keyflow_pages::window::KeyflowWindow;
@@ -52,7 +52,11 @@ pub fn main() -> ExitCode {
     {
         asked = std::env::split_paths(&charts).collect();
     }
-    let home = if asked.is_empty() { own_folder(dirs::document_dir(), dirs::home_dir()) } else { None };
+    let home = if asked.is_empty() {
+        own_folder(dirs::document_dir(), dirs::home_dir())
+    } else {
+        None
+    };
     asked.extend(home.clone());
     let (library, open) = library(&asked);
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
@@ -260,7 +264,12 @@ fn window() -> Element {
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
         let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
-        Supply { marks: Some(marks), folder, hand_out: Some(hand_out), ..Default::default() }
+        Supply {
+            marks: Some(marks),
+            folder,
+            hand_out: Some(hand_out),
+            ..Default::default()
+        }
     });
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }

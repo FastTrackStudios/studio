@@ -195,9 +195,7 @@ impl Share {
     pub fn sanitized(self) -> Self {
         let px = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
         match self {
-            Self::Ratio(r) if r.is_finite() => {
-                Self::Ratio(r.clamp(Self::MIN_RATIO, 1.0 - Self::MIN_RATIO))
-            }
+            Self::Ratio(r) if r.is_finite() => Self::Ratio(r.clamp(Self::MIN_RATIO, 1.0 - Self::MIN_RATIO)),
             Self::Ratio(_) => Self::Ratio(0.5),
             Self::First(v) => Self::First(px(v)),
             Self::Second(v) => Self::Second(px(v)),
@@ -250,10 +248,7 @@ impl Stack {
     /// The panel on show.
     #[must_use]
     pub fn active_tab(&self) -> Option<InstanceId> {
-        self.tabs
-            .get(self.active)
-            .or_else(|| self.tabs.last())
-            .copied()
+        self.tabs.get(self.active).or_else(|| self.tabs.last()).copied()
     }
 }
 
@@ -338,9 +333,7 @@ impl Node {
     fn stack_mut(&mut self, id: StackId) -> Option<&mut Stack> {
         match self {
             Self::Stack(s) => (s.id == id).then_some(s),
-            Self::Split { first, second, .. } => {
-                first.stack_mut(id).or_else(|| second.stack_mut(id))
-            }
+            Self::Split { first, second, .. } => first.stack_mut(id).or_else(|| second.stack_mut(id)),
         }
     }
 
@@ -392,9 +385,7 @@ impl Node {
                 true
             }
             Self::Stack(_) => false,
-            Self::Split { first, second, .. } => {
-                first.replace_stack(id, f) || second.replace_stack(id, f)
-            }
+            Self::Split { first, second, .. } => first.replace_stack(id, f) || second.replace_stack(id, f),
         }
     }
 
@@ -698,13 +689,9 @@ impl Dockspace {
     /// Every area's root, with which area it is.
     pub fn areas(&self) -> impl Iterator<Item = (AreaRef, &Node)> {
         let center = self.center.as_ref().map(|n| (AreaRef::Center, n));
-        let edges = Side::ALL.into_iter().filter_map(|s| {
-            self.edges
-                .get(s)
-                .root
-                .as_ref()
-                .map(|n| (AreaRef::Edge(s), n))
-        });
+        let edges = Side::ALL
+            .into_iter()
+            .filter_map(|s| self.edges.get(s).root.as_ref().map(|n| (AreaRef::Edge(s), n)));
         let floats = self.floats.iter().map(|f| (AreaRef::Float(f.id), &f.root));
         center.into_iter().chain(edges).chain(floats)
     }
@@ -712,19 +699,14 @@ impl Dockspace {
     /// The stack showing `id`, and its area.
     #[must_use]
     pub fn locate(&self, id: InstanceId) -> Option<(AreaRef, StackId)> {
-        self.areas().find_map(|(area, root)| {
-            root.stacks()
-                .into_iter()
-                .find(|s| s.tabs.contains(&id))
-                .map(|s| (area, s.id))
-        })
+        self.areas()
+            .find_map(|(area, root)| root.stacks().into_iter().find(|s| s.tabs.contains(&id)).map(|s| (area, s.id)))
     }
 
     /// The stack `id`.
     #[must_use]
     pub fn stack(&self, id: StackId) -> Option<&Stack> {
-        self.areas()
-            .find_map(|(_, root)| root.stacks().into_iter().find(|s| s.id == id))
+        self.areas().find_map(|(_, root)| root.stacks().into_iter().find(|s| s.id == id))
     }
 
     /// Adds `panel` at `place`; returns its id.
@@ -739,11 +721,7 @@ impl Dockspace {
     }
 
     /// Opens a new `kind` panel at `place`.
-    pub fn open(
-        &mut self,
-        kind: impl Into<PanelKind>,
-        place: Place,
-    ) -> Result<InstanceId, DockError> {
+    pub fn open(&mut self, kind: impl Into<PanelKind>, place: Place) -> Result<InstanceId, DockError> {
         self.add(Panel::new(kind), place)
     }
 
@@ -761,22 +739,19 @@ impl Dockspace {
         }
         self.take_out(id);
         if let Place::Stack(stack, _) = place
-            && self.stack(stack).is_none() {
-                // Its stack went with it; the move still lands somewhere.
-                self.put(id, Place::Center);
-                return Ok(());
-            }
+            && self.stack(stack).is_none()
+        {
+            // Its stack went with it; the move still lands somewhere.
+            self.put(id, Place::Center);
+            return Ok(());
+        }
         self.put(id, place);
         Ok(())
     }
 
     /// Closes `id`: out of its stack and forgotten.
     pub fn close(&mut self, id: InstanceId) -> Result<Panel, DockError> {
-        let at = self
-            .panels
-            .iter()
-            .position(|p| p.id == id)
-            .ok_or(DockError::NoPanel(id))?;
+        let at = self.panels.iter().position(|p| p.id == id).ok_or(DockError::NoPanel(id))?;
         self.take_out(id);
         Ok(self.panels.remove(at))
     }
@@ -803,10 +778,7 @@ impl Dockspace {
     }
 
     pub fn set_share(&mut self, id: SplitId, share: Share) -> Result<(), DockError> {
-        let slot = self
-            .roots_mut()
-            .find_map(|root| root.share_mut(id))
-            .ok_or(DockError::NoSplit(id))?;
+        let slot = self.roots_mut().find_map(|root| root.share_mut(id)).ok_or(DockError::NoSplit(id))?;
         *slot = share.sanitized();
         Ok(())
     }
@@ -820,9 +792,7 @@ impl Dockspace {
 
     /// Shows or hides the stack's tab strip.
     pub fn set_chrome(&mut self, stack: StackId, chrome: Chrome) -> Result<(), DockError> {
-        self.stack_mut(stack)
-            .ok_or(DockError::NoStack(stack))?
-            .chrome = chrome;
+        self.stack_mut(stack).ok_or(DockError::NoStack(stack))?.chrome = chrome;
         Ok(())
     }
 
@@ -834,8 +804,7 @@ impl Dockspace {
     /// True when panel `id` is on screen: not in a hidden edge dock.
     #[must_use]
     pub fn on_screen(&self, id: InstanceId) -> bool {
-        self.edge_of(id)
-            .is_none_or(|side| self.edges.get(side).shown != Shown::Hidden)
+        self.edge_of(id).is_none_or(|side| self.edges.get(side).shown != Shown::Hidden)
     }
 
     /// Maximises `id`, or ends it when it is already.
@@ -847,11 +816,7 @@ impl Dockspace {
 
     /// Moves the floating window.
     pub fn set_float_bounds(&mut self, id: FloatId, bounds: Rect) -> Result<(), DockError> {
-        let float = self
-            .floats
-            .iter_mut()
-            .find(|f| f.id == id)
-            .ok_or(DockError::NoFloat(id))?;
+        let float = self.floats.iter_mut().find(|f| f.id == id).ok_or(DockError::NoFloat(id))?;
         float.bounds = bounds;
         Ok(())
     }
@@ -859,20 +824,10 @@ impl Dockspace {
     /// Puts `id` beside `host` on `side`, `px` thick, linked to it: the
     /// track control panel against the arrangement, a toolbar against the
     /// arrangement. They share a [`LinkId`] (the host's, or a new one).
-    pub fn attach(
-        &mut self,
-        id: InstanceId,
-        host: InstanceId,
-        side: Side,
-        px: f32,
-    ) -> Result<(), DockError> {
+    pub fn attach(&mut self, id: InstanceId, host: InstanceId, side: Side, px: f32) -> Result<(), DockError> {
         let (_, stack) = self.locate(host).ok_or(DockError::NoPanel(host))?;
         let link = self.panel(host).and_then(|p| p.link).unwrap_or_default();
-        let share = if side.leads() {
-            Share::First(px)
-        } else {
-            Share::Second(px)
-        };
+        let share = if side.leads() { Share::First(px) } else { Share::Second(px) };
         self.move_panel(id, Place::Stack(stack, Zone::Split(side, share)))?;
         for panel in [host, id] {
             if let Some(p) = self.panel_mut(panel) {
@@ -914,11 +869,7 @@ impl Dockspace {
                 Some(f)
             })
             .collect();
-        let orphans: Vec<InstanceId> = known
-            .iter()
-            .copied()
-            .filter(|id| !seen.contains(id))
-            .collect();
+        let orphans: Vec<InstanceId> = known.iter().copied().filter(|id| !seen.contains(id)).collect();
         self.panels.retain(|p| !orphans.contains(&p.id));
         fixed.extend(orphans.into_iter().map(Repair::Orphan));
         for root in self.roots_mut() {
@@ -1000,26 +951,13 @@ impl Dockspace {
     }
 
     fn roots_mut(&mut self) -> impl Iterator<Item = &mut Node> {
-        let Self {
-            center,
-            edges,
-            floats,
-            ..
-        } = self;
+        let Self { center, edges, floats, .. } = self;
         let Edges {
-            left,
-            right,
-            top,
-            bottom,
-            ..
+            left, right, top, bottom, ..
         } = edges;
         center
             .iter_mut()
-            .chain(
-                [left, right, top, bottom]
-                    .into_iter()
-                    .filter_map(|e| e.root.as_mut()),
-            )
+            .chain([left, right, top, bottom].into_iter().filter_map(|e| e.root.as_mut()))
             .chain(floats.iter_mut().map(|f| &mut f.root))
     }
 }
@@ -1054,13 +992,7 @@ fn push_tab(root: &mut Option<Node>, id: InstanceId) {
 }
 
 fn sanitize_shares(node: &mut Node) {
-    if let Node::Split {
-        share,
-        first,
-        second,
-        ..
-    } = node
-    {
+    if let Node::Split { share, first, second, .. } = node {
         *share = share.sanitized();
         sanitize_shares(first);
         sanitize_shares(second);

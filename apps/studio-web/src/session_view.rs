@@ -7,7 +7,10 @@
 //! and transport the page's [`ShowPlayer`]: the same place the set plays
 //! that Chart and Lyrics follow.
 
-#![cfg_attr(not(feature = "session-pages"), allow(dead_code, reason = "what plays and keeps the views' edits: without the views, unused"))]
+#![cfg_attr(
+    not(feature = "session-pages"),
+    allow(dead_code, reason = "what plays and keeps the views' edits: without the views, unused")
+)]
 
 use std::rc::Rc;
 
@@ -71,7 +74,14 @@ mod views {
 
     impl SessionSource {
         pub fn new(project: ProjectState, song: SongOf, played: Played) -> SessionSource {
-            SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep }
+            SessionSource {
+                project,
+                timeline: Timeline::default(),
+                song,
+                player: played.player,
+                forward: played.forward,
+                keep: played.keep,
+            }
         }
 
         /// Whether the player is on this song.
@@ -106,11 +116,18 @@ mod views {
 
         fn playhead(&self, now_ms: f64) -> f64 {
             let position = self.player.position();
-            if position.song.as_ref() == Some(&self.song) { position.at(now_ms).max(0.0) } else { 0.0 }
+            if position.song.as_ref() == Some(&self.song) {
+                position.at(now_ms).max(0.0)
+            } else {
+                0.0
+            }
         }
 
         fn shown(&self) -> Shown {
-            Shown { playing: self.on_it() && self.player.position().playing, looping: false }
+            Shown {
+                playing: self.on_it() && self.player.position().playing,
+                looping: false,
+            }
         }
 
         fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
@@ -132,9 +149,14 @@ mod views {
                         TransportAction::Play if self.on_it() => self.act(ShowAction::Play),
                         TransportAction::Play => self.act(ShowAction::PlayFrom { song, seconds: 0.0 }),
                         TransportAction::Stop => self.act(ShowAction::Pause),
-                        TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => match self.on_it() {
+                        TransportAction::Seek { seconds }
+                        | TransportAction::SeekNow { seconds }
+                        | TransportAction::LocateOnBlock { seconds, .. } => match self.on_it() {
                             true => self.act(ShowAction::Seek { seconds: seconds.max(0.0) }),
-                            false => self.act(ShowAction::Cue { song, seconds: seconds.max(0.0) }),
+                            false => self.act(ShowAction::Cue {
+                                song,
+                                seconds: seconds.max(0.0),
+                            }),
                         },
                         // Tempo, loops, the click and the rate are the session's, not the set's.
                         _ => {}
@@ -185,7 +207,11 @@ mod views {
     fn ViewsOf(view: View, project: ProjectState, song: SongOf, played: Played) -> Element {
         let host = use_hook(|| {
             let source: Rc<RefCell<dyn Source>> = Rc::new(RefCell::new(SessionSource::new(project.clone(), song.clone(), played.clone())));
-            Host { windowed: true, presents: true, ..Host::new(source, view, crate::show::now_ms, next_frame) }
+            Host {
+                windowed: true,
+                presents: true,
+                ..Host::new(source, view, crate::show::now_ms, next_frame)
+            }
         });
         use_context_provider(|| host);
         rsx! {
@@ -200,16 +226,33 @@ mod views {
         #[test]
         fn the_views_transport_moves_the_set_and_edits_change_the_session() {
             let player: Rc<dyn ShowPlayer> = Rc::new(crate::show::ClockPlayer::default());
-            let song = SongOf { setlist: "s".into(), song: 1 };
+            let song = SongOf {
+                setlist: "s".into(),
+                song: 1,
+            };
             let told = Rc::new(RefCell::new(0));
             let counting = told.clone();
             let forward: Forward = Rc::new(move |_| *counting.borrow_mut() += 1);
             let kept = Rc::new(RefCell::new(0));
             let keeping = kept.clone();
             let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
-            let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep) });
-            source.execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0).unwrap();
-            assert_eq!((player.position().song, player.position().seconds), (Some(song.clone()), 12.0), "cued where the views asked");
+            let mut source = SessionSource::new(
+                ProjectState::default(),
+                song.clone(),
+                Played {
+                    player: player.clone(),
+                    forward: Some(forward),
+                    keep: Some(keep),
+                },
+            );
+            source
+                .execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0)
+                .unwrap();
+            assert_eq!(
+                (player.position().song, player.position().seconds),
+                (Some(song.clone()), 12.0),
+                "cued where the views asked"
+            );
             source.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
             assert!(source.shown().playing);
             source.execute(Edit::Transport(TransportAction::Stop), 0.0).unwrap();
@@ -218,7 +261,9 @@ mod views {
             let undo = source.execute(Edit::Project(ProjectAction::History(project::HistoryAction::Undo)), 0.0);
             assert!(undo.is_err() || *told.borrow() == 1, "an edit is the page's and the engine's");
             let track = track::Track::new(track::TrackId(1), "Keys");
-            source.execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0).unwrap();
+            source
+                .execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0)
+                .unwrap();
             assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
         }
     }

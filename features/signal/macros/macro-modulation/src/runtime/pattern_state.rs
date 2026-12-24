@@ -106,9 +106,6 @@ mod tests {
         }
         s.phase = 0.5;
         let after = s.tick(0.0, &config, 120.0);
-        assert!(
-            before <= 1.0 && after > 0.9,
-            "evaluator should rebuild: {after}"
-        );
+        assert!(before <= 1.0 && after > 0.9, "evaluator should rebuild: {after}");
     }
 }

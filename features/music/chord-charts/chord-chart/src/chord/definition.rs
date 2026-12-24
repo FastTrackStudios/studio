@@ -300,7 +300,9 @@ impl Chord {
 
         // Step 5: Parse alterations (b5, #5, b9, #9, #11, b13) if present
         let altered = tokens.get(consumed..consumed + 3).is_some_and(|word| {
-            word.iter().zip(['a', 'l', 't']).all(|(token, letter)| token.token_type == TokenType::Letter(letter))
+            word.iter()
+                .zip(['a', 'l', 't'])
+                .all(|(token, letter)| token.token_type == TokenType::Letter(letter))
         });
         let family = if altered { family.or(Some(ChordFamily::Dominant7)) } else { family };
         let alterations = if altered {
@@ -525,7 +527,9 @@ impl Chord {
             // On a scale degree `M` says only that the triad is major, not
             // the key's own quality: `6M7` is the dominant seventh on 6.
             TokenType::Letter('M')
-                if root.is_key_relative() && !root.is_roman() && !matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Letter('a'))) =>
+                if root.is_key_relative()
+                    && !root.is_roman()
+                    && !matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Letter('a'))) =>
             {
                 Ok((ChordQuality::Major, 1))
             }

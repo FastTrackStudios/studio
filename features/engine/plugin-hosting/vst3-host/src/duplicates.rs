@@ -19,7 +19,10 @@ use plugin_host::Descriptor;
 
 /// Whether `candidate` is to be kept over `kept`, both the same class.
 pub(crate) fn preferred(candidate: &Descriptor, kept: &Descriptor) -> bool {
-    let (Some(new), Some(old)) = (candidate.path.as_deref().map(PathBuf::from), kept.path.as_deref().map(PathBuf::from)) else {
+    let (Some(new), Some(old)) = (
+        candidate.path.as_deref().map(PathBuf::from),
+        kept.path.as_deref().map(PathBuf::from),
+    ) else {
         return kept.path.is_none() && candidate.path.is_some();
     };
     if new == old {
@@ -37,7 +40,9 @@ pub(crate) fn preferred(candidate: &Descriptor, kept: &Descriptor) -> bool {
 fn bundle_version(bundle: &Path) -> Option<Vec<u64>> {
     let info = plist::Value::from_file(bundle.join("Contents").join("Info.plist")).ok()?;
     let info = info.as_dictionary()?;
-    let text = ["CFBundleShortVersionString", "CFBundleVersion"].iter().find_map(|key| info.get(key)?.as_string())?;
+    let text = ["CFBundleShortVersionString", "CFBundleVersion"]
+        .iter()
+        .find_map(|key| info.get(key)?.as_string())?;
     version_numbers(text)
 }
 
@@ -60,7 +65,10 @@ fn compare_versions(new: Option<&[u64]>, old: Option<&[u64]>) -> Ordering {
     match (new, old) {
         (Some(new), Some(old)) => {
             let parts = new.len().max(old.len());
-            (0..parts).map(|n| new.get(n).copied().unwrap_or(0).cmp(&old.get(n).copied().unwrap_or(0))).find(|order| order.is_ne()).unwrap_or(Ordering::Equal)
+            (0..parts)
+                .map(|n| new.get(n).copied().unwrap_or(0).cmp(&old.get(n).copied().unwrap_or(0)))
+                .find(|order| order.is_ne())
+                .unwrap_or(Ordering::Equal)
         }
         (Some(_), None) => Ordering::Greater,
         (None, Some(_)) => Ordering::Less,
@@ -110,8 +118,14 @@ mod tests {
         let folder = folder("newer");
         let current = descriptor(&bundle(&folder, "FabFilter Pro-Q 4.vst3", Some("4.10")));
         let legacy = descriptor(&bundle(&folder.join("Legacy Fabfilter"), "FabFilter Pro-Q 4.vst3", Some("4.02")));
-        assert!(!preferred(&legacy, &current), "the legacy copy read after the current one doesn't replace it");
-        assert!(preferred(&current, &legacy), "the current one read after the legacy copy replaces it");
+        assert!(
+            !preferred(&legacy, &current),
+            "the legacy copy read after the current one doesn't replace it"
+        );
+        assert!(
+            preferred(&current, &legacy),
+            "the current one read after the legacy copy replaces it"
+        );
     }
 
     #[test]
@@ -119,11 +133,17 @@ mod tests {
         let folder = folder("ties");
         let top = descriptor(&bundle(&folder, "B.vst3", None));
         let deeper = descriptor(&bundle(&folder.join("Old"), "A.vst3", None));
-        assert!(preferred(&top, &deeper) && !preferred(&deeper, &top), "nearer the top of its folders");
+        assert!(
+            preferred(&top, &deeper) && !preferred(&deeper, &top),
+            "nearer the top of its folders"
+        );
         let same = folder.join("same");
         let a = descriptor(&bundle(&same, "A.vst3", Some("1.0")));
         let b = descriptor(&bundle(&same, "B.vst3", Some("1.0")));
-        assert!(preferred(&a, &b) && !preferred(&b, &a), "the same version and depth: the first by path");
+        assert!(
+            preferred(&a, &b) && !preferred(&b, &a),
+            "the same version and depth: the first by path"
+        );
         let known = descriptor(&bundle(&folder.join("x").join("y"), "C.vst3", Some("0.1")));
         assert!(preferred(&known, &top) && !preferred(&top, &known), "a version known beats none");
     }

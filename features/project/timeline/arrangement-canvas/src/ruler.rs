@@ -17,14 +17,20 @@ pub const GRID_BEAT_ROOM: f64 = 12.0;
 /// apart: 1, 2, 4 … 128.
 #[must_use]
 pub fn bars_between_numbers(bar_px: f64) -> usize {
-    (0..=7).map(|power| 1usize << power).find(|n| *n as f64 * bar_px >= BAR_ROOM).unwrap_or(128)
+    (0..=7)
+        .map(|power| 1usize << power)
+        .find(|n| *n as f64 * bar_px >= BAR_ROOM)
+        .unwrap_or(128)
 }
 
 /// Every how many bars a grid line is drawn, so they're [`GRID_BAR_ROOM`]
 /// apart.
 #[must_use]
 pub fn bars_between_lines(bar_px: f64) -> usize {
-    (0..=10).map(|power| 1usize << power).find(|n| *n as f64 * bar_px >= GRID_BAR_ROOM).unwrap_or(1024)
+    (0..=10)
+        .map(|power| 1usize << power)
+        .find(|n| *n as f64 * bar_px >= GRID_BAR_ROOM)
+        .unwrap_or(1024)
 }
 
 /// How many parts a beat is ticked in on the ruler: 4 or 2 where each has
@@ -47,12 +53,17 @@ pub struct Tick {
 /// second, for bars starting at `bars` with `beats` beats each (each bar's
 /// own, its meter's numerator; the last carried on past them).
 #[must_use]
-pub fn ticks(bars: &[f64], beats: &[ u32], (from, to): (f64, f64), zoom: f64) -> Vec<Tick> {
+pub fn ticks(bars: &[f64], beats: &[u32], (from, to): (f64, f64), zoom: f64) -> Vec<Tick> {
     let mut out = Vec::new();
-    let beats_of = |i: usize| beats.get(i).or( beats.last()).copied().unwrap_or(4).max(1);
-    let length = |i: usize| bars.get(i + 1).map_or_else(|| if i > 0 { bars[i] - bars[i - 1] } else { 2.0 }, |next| next - bars[i]);
+    let beats_of = |i: usize| beats.get(i).or(beats.last()).copied().unwrap_or(4).max(1);
+    let length = |i: usize| {
+        bars.get(i + 1)
+            .map_or_else(|| if i > 0 { bars[i] - bars[i - 1] } else { 2.0 }, |next| next - bars[i])
+    };
     let first = bars.partition_point(|at| *at < from).saturating_sub(1);
-    let Some(bar_px) = bars.get(first).map(|_| length(first) * zoom) else { return out };
+    let Some(bar_px) = bars.get(first).map(|_| length(first) * zoom) else {
+        return out;
+    };
     if bar_px < 2.0 {
         return out;
     }
@@ -68,7 +79,11 @@ pub fn ticks(bars: &[f64], beats: &[ u32], (from, to): (f64, f64), zoom: f64) ->
         let subs = subdivisions(beat_px);
         let label = (i % numbered == 0).then(|| (i + 1).to_string());
         if label.is_some() || i % lined == 0 {
-            out.push(Tick { at: *start, level: 0, label });
+            out.push(Tick {
+                at: *start,
+                level: 0,
+                label,
+            });
         }
         if beat_px < GRID_BEAT_ROOM / 2.0 {
             continue;
@@ -76,11 +91,19 @@ pub fn ticks(bars: &[f64], beats: &[ u32], (from, to): (f64, f64), zoom: f64) ->
         for beat in 0..beats {
             let at = start + bar * f64::from(beat) / f64::from(beats);
             if beat > 0 {
-                out.push(Tick { at, level: 1, label: (beat_px >= BEAT_ROOM).then(|| format!("{}.{}", i + 1, beat + 1)) });
+                out.push(Tick {
+                    at,
+                    level: 1,
+                    label: (beat_px >= BEAT_ROOM).then(|| format!("{}.{}", i + 1, beat + 1)),
+                });
             }
             if let Some(parts) = subs {
                 for part in 1..parts {
-                    out.push(Tick { at: at + bar / f64::from(beats) * f64::from(part) / f64::from(parts), level: 2, label: None });
+                    out.push(Tick {
+                        at: at + bar / f64::from(beats) * f64::from(part) / f64::from(parts),
+                        level: 2,
+                        label: None,
+                    });
                 }
             }
         }
@@ -255,9 +278,20 @@ mod tests {
     #[test]
     fn a_wide_bar_has_its_number_its_beats_numbered_and_their_quarters() {
         // 2 s bars at 100 px/s: 200 px a bar, 50 a beat.
-        let ticks = ticks(&[0.0, 2.0, 4.0], &[ 4], (0.0, 1.9), 100.0);
-        assert_eq!(ticks[0], Tick { at: 0.0, level: 0, label: Some("1".into()) });
-        assert!(ticks.contains(&Tick { at: 0.5, level: 1, label: Some("1.2".into()) }));
+        let ticks = ticks(&[0.0, 2.0, 4.0], &[4], (0.0, 1.9), 100.0);
+        assert_eq!(
+            ticks[0],
+            Tick {
+                at: 0.0,
+                level: 0,
+                label: Some("1".into())
+            }
+        );
+        assert!(ticks.contains(&Tick {
+            at: 0.5,
+            level: 1,
+            label: Some("1.2".into())
+        }));
         assert_eq!(ticks.iter().filter(|tick| tick.level == 2).count(), 4 * 3, "each beat in quarters");
     }
 
@@ -265,7 +299,7 @@ mod tests {
     fn far_out_only_every_few_bars_is_numbered_and_no_beats_show() {
         // 2 s bars at 4 px/s: 8 px a bar.
         let bars: Vec<f64> = (0..64).map(|n| f64::from(n) * 2.0).collect();
-        let ticks = ticks(&bars, &[ 4], (0.0, 128.0), 4.0);
+        let ticks = ticks(&bars, &[4], (0.0, 128.0), 4.0);
         assert!(ticks.iter().all(|tick| tick.level == 0), "bars only");
         let numbered: Vec<_> = ticks.iter().filter_map(|tick| tick.label.clone()).take(3).collect();
         assert_eq!(numbered, ["1", "9", "17"], "every 8th: 36 px apart");
@@ -277,7 +311,7 @@ mod tests {
             at,
             numerator: n.into(),
             denominator: d.into(),
-};
+        };
         let signs = [meter(0.01, "3", "4"), meter(2.0, "12", "8"), meter(100.0, "7", "8")];
         let laid = sign_labels(&signs, |at| at * 50.0, 800.0);
         assert_eq!(laid.len(), 1, "the one hidden left of 0 and the one far right are left out");

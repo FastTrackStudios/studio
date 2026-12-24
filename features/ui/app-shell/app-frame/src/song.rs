@@ -140,7 +140,11 @@ pub fn DragNumber(
     // The last press, to tell a double press: Blitz sends no `dblclick` for
     // a press it was told to prevent, and a browser's would come late.
     let mut last = use_signal(|| None::<Press>);
-    let held = |modifiers: Modifiers| value_drag::Held { ctrl: modifiers.ctrl() || modifiers.meta(), shift: modifiers.shift(), alt: modifiers.alt() };
+    let held = |modifiers: Modifiers| value_drag::Held {
+        ctrl: modifiers.ctrl() || modifiers.meta(),
+        shift: modifiers.shift(),
+        alt: modifiers.alt(),
+    };
     rsx! {
         div {
             "data-title-drag": "{mark}",
@@ -230,10 +234,12 @@ pub fn TypedFace(
     // (None as it's pressed); then a double press types it.
     #[props(default)] ondrag: Option<EventHandler<Option<i32>>>,
     /// Where it is in the value controls' mouse map, when it's dragged.
-    #[props(default)] place: Option<value_drag::Place>,
+    #[props(default)]
+    place: Option<value_drag::Place>,
     #[props(default = 3.0)] px: f64,
     /// What a double press asks when the mouse map says reset.
-    #[props(default)] onreset: Option<EventHandler<()>>,
+    #[props(default)]
+    onreset: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
     let mut typed = use_signal(|| None::<String>);

@@ -50,9 +50,17 @@ fn run(args: &[String]) -> Result<(), String> {
         Some(path) => vec![Library { path, lives: Vec::new() }],
         None => libraries(&home),
     };
-    let now = stamp(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs()));
+    let now = stamp(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs()),
+    );
     for library in &found {
-        let lives = if library.lives.is_empty() { String::new() } else { format!(" ({})", library.lives.join(", ")) };
+        let lives = if library.lives.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", library.lives.join(", "))
+        };
         println!("User Library: {}{lives}", library.path.display());
         let failed = |why: std::io::Error| format!("{}: {why}", library.path.display());
         if removing {
@@ -83,9 +91,17 @@ fn this_home() -> Result<Home, String> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     if cfg!(windows) {
         let home = var("USERPROFILE").ok_or("no %USERPROFILE%: run it as yourself")?;
-        Ok(Home { system: System::Windows, home, app_data: var("APPDATA") })
+        Ok(Home {
+            system: System::Windows,
+            home,
+            app_data: var("APPDATA"),
+        })
     } else {
         let home = var("HOME").ok_or("no $HOME: run it as yourself")?;
-        Ok(Home { system: System::Mac, home, app_data: None })
+        Ok(Home {
+            system: System::Mac,
+            home,
+            app_data: None,
+        })
     }
 }

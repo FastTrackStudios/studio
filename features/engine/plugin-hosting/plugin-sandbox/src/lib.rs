@@ -26,8 +26,8 @@ pub mod wake;
 pub mod wire;
 
 pub use crate::{
-    host::{SandboxHost, Setup},
     host::{MOST_PROCESSES, PROCESSES_SETTING, Wait, most_processes_from},
+    host::{SandboxHost, Setup},
     sandboxed::{Latencies, SandboxedProcessor, Watch},
 };
 

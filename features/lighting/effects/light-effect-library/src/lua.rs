@@ -118,7 +118,10 @@ impl Loaded {
             budget,
             recipe,
             frame,
-            inputs: Inputs { written, ..Inputs::default() },
+            inputs: Inputs {
+                written,
+                ..Inputs::default()
+            },
         };
         if loaded.recipe.is_some() {
             loaded.effect.recipe = Some(loaded.recipe_with(&BTreeMap::new(), limits)?);
@@ -179,7 +182,12 @@ impl Loaded {
     ) -> mlua::Result<()> {
         let ctx = self.ctx(lua, frame)?;
         let params = self.params_kept(lua, params)?;
-        let Inputs { fixtures: tables, attributes, places: kept_places, .. } = &mut self.inputs;
+        let Inputs {
+            fixtures: tables,
+            attributes,
+            places: kept_places,
+            ..
+        } = &mut self.inputs;
         let now = key(fixtures);
         if kept_places.0 != now || kept_places.1.len() != fixtures.len() {
             *kept_places = (now, places(fixtures));
@@ -556,7 +564,12 @@ mod tests {
     /// one with a function to call keeps it.
     #[test]
     fn only_a_file_with_a_function_keeps_its_machine() {
-        let kept = |text: &str| Loaded::compile("it", text, &BTreeMap::new(), Limits::default()).expect("loads").lua.is_some();
+        let kept = |text: &str| {
+            Loaded::compile("it", text, &BTreeMap::new(), Limits::default())
+                .expect("loads")
+                .lua
+                .is_some()
+        };
         assert!(!kept("return { matricks = { wings = 2 } }"));
         assert!(kept("return { frame = function(ctx, f, p) return { dimmer = 1 } end }"));
     }

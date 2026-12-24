@@ -69,9 +69,8 @@ pub use filter::{BiquadCoefficients, FilterProcessor, PreparedFilter};
 mod config;
 pub(crate) mod inline;
 pub use config::{
-    Ballistics, BandConfig, BandId, Character, CutSlope, DetectorSource, Dynamics, DynamicsMode, EqConfig, Filter,
-    LinearPhaseResolution, Listen, Output, Pan, PhaseMode, ProcessSpec, ProportionalQ, Steepness, Stream, Threshold,
-    Transient,
+    Ballistics, BandConfig, BandId, Character, CutSlope, DetectorSource, Dynamics, DynamicsMode, EqConfig, Filter, LinearPhaseResolution,
+    Listen, Output, Pan, PhaseMode, ProcessSpec, ProportionalQ, Steepness, Stream, Threshold, Transient,
 };
 pub use runtime::band::Placement;
 pub(crate) mod prepared;
@@ -79,9 +78,9 @@ pub use prepared::{EqProcessor, PreparedEq, StereoResponse};
 
 pub mod host;
 pub mod model;
+pub mod pultec_color;
 /// One stage of the FTS EQ played from the `eq` contract's values.
 pub mod stage;
-pub mod pultec_color;
 
 pub use math::zpk::Complex;
 

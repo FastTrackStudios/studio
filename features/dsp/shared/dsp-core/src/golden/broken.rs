@@ -27,7 +27,10 @@ pub fn stopped_by_a_broken_sample<Play: FnMut(&[f32]) -> Vec<f32>>(new: impl Fn(
         .filter(|broken| {
             let heard = loudness(&mut new(), Some(*broken), after);
             // Not a number, in either, is never within a decibel.
-            !clean.iter().zip(&heard).all(|(clean, heard)| (clean - heard).abs() <= 0.12 * clean.max(1.0e-4))
+            !clean
+                .iter()
+                .zip(&heard)
+                .all(|(clean, heard)| (clean - heard).abs() <= 0.12 * clean.max(1.0e-4))
         })
         .collect()
 }
@@ -74,7 +77,11 @@ mod tests {
 
     #[test]
     fn a_filter_is_stopped_unless_it_takes_only_what_is_playable() {
-        assert_eq!(stopped_by_a_broken_sample(|| filter(|sample| sample), 0.25).len(), 3, "not a number and the infinities");
+        assert_eq!(
+            stopped_by_a_broken_sample(|| filter(|sample| sample), 0.25).len(),
+            3,
+            "not a number and the infinities"
+        );
         assert!(stopped_by_a_broken_sample(|| filter(crate::playable), 0.25).is_empty());
     }
 }

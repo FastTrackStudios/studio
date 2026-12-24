@@ -117,7 +117,10 @@ pub struct Meter {
 
 impl Meter {
     /// 4/4.
-    pub const COMMON: Meter = Meter { numerator: 4, denominator: 4 };
+    pub const COMMON: Meter = Meter {
+        numerator: 4,
+        denominator: 4,
+    };
 
     /// Whether a bar can have it: 1 to [`MAX_METER_NUMERATOR`] beats, of a
     /// whole note down to a 64th (a power of two).
@@ -218,13 +221,21 @@ impl TransportState {
     /// rate (exact at 1).
     fn ran(&self, frames: u64) -> i64 {
         let frames = i64::try_from(frames).unwrap_or(i64::MAX);
-        if self.play_rate == 1.0 { frames } else { floor(frames as f64 * self.play_rate) }
+        if self.play_rate == 1.0 {
+            frames
+        } else {
+            floor(frames as f64 * self.play_rate)
+        }
     }
 
     /// The frames of the clock it takes to move `samples` of the timeline
     /// at the play rate: the first frame at or past them (exact at 1).
     fn frames_for(&self, samples: u64) -> u64 {
-        if self.play_rate == 1.0 { samples } else { u64::try_from(-floor(-(samples as f64 / self.play_rate))).unwrap_or(0) }
+        if self.play_rate == 1.0 {
+            samples
+        } else {
+            u64::try_from(-floor(-(samples as f64 / self.play_rate))).unwrap_or(0)
+        }
     }
 
     /// The loop playback goes round from `clock` on, if it does: playing,
@@ -253,7 +264,10 @@ impl TransportState {
                         ..self
                     }
                 } else {
-                    Self { locating: Some(locate), ..self }
+                    Self {
+                        locating: Some(locate),
+                        ..self
+                    }
                 }
             }
             _ => self,
@@ -406,12 +420,14 @@ impl TransportState {
                 ..moved
             }),
             TransportAction::CancelSeek => Ok(Self { locating: None, ..moved }),
-            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => Ok(Self {
-                anchor: self.timeline(seconds)?,
-                anchor_fraction: 0.0,
-                locating: None,
-                ..moved
-            }),
+            TransportAction::Seek { seconds } | TransportAction::SeekNow { seconds } | TransportAction::LocateOnBlock { seconds, .. } => {
+                Ok(Self {
+                    anchor: self.timeline(seconds)?,
+                    anchor_fraction: 0.0,
+                    locating: None,
+                    ..moved
+                })
+            }
             TransportAction::SetTempo { bpm } if !(MIN_BPM..=MAX_BPM).contains(&bpm) => Err(TransportError::TempoOutOfRange { bpm }),
             TransportAction::SetTempo { bpm } => Ok(Self { bpm, ..moved }),
             TransportAction::SetLoopRange { start, end } => {
@@ -439,7 +455,9 @@ impl TransportState {
                 ..moved
             }),
             // Not a number, or out of range (zero and backwards among them).
-            TransportAction::SetPlayRate { rate } if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) => Err(TransportError::PlayRateOutOfRange { rate }),
+            TransportAction::SetPlayRate { rate } if !(MIN_PLAY_RATE..=MAX_PLAY_RATE).contains(&rate) => {
+                Err(TransportError::PlayRateOutOfRange { rate })
+            }
             // From here on, at the new rate.
             TransportAction::SetPlayRate { rate } => Ok(Self { play_rate: rate, ..moved }),
         }
@@ -522,7 +540,9 @@ pub enum TransportError {
     PlayRateNotPlayed { rate: f64 },
     #[error("the engine is busy, try again")]
     Busy,
-    #[error("Live's address isn't known yet (not connected; its name is being looked up): connect to it by its IP address, or try again in a moment")]
+    #[error(
+        "Live's address isn't known yet (not connected; its name is being looked up): connect to it by its IP address, or try again in a moment"
+    )]
     RemoteUnknown,
     #[error("couldn't send to Live: the network refused the command (its address may have changed; it's looked up again)")]
     RemoteUnsent,
@@ -588,7 +608,11 @@ mod tests {
 
     #[test]
     fn seek_moves_the_playhead_to_the_nearest_sample_playing_or_not() {
-        assert_eq!(START.apply(Seek { seconds: 0.5 }, 0).unwrap().position_at(99), Samples(24_000), "stopped: there now");
+        assert_eq!(
+            START.apply(Seek { seconds: 0.5 }, 0).unwrap().position_at(99),
+            Samples(24_000),
+            "stopped: there now"
+        );
         let sought = playing().apply(Seek { seconds: 2.0 }, SECOND).unwrap();
         assert!(sought.playing);
         // Playing: the old place plays on while it's faded out, then the
@@ -603,8 +627,22 @@ mod tests {
 
     #[test]
     fn the_meter_is_set_to_any_a_bar_can_have_and_refused_otherwise() {
-        let six_eight = START.apply(SetMeter { numerator: 6, denominator: 8 }, 0).unwrap();
-        assert_eq!(six_eight.meter, Meter { numerator: 6, denominator: 8 });
+        let six_eight = START
+            .apply(
+                SetMeter {
+                    numerator: 6,
+                    denominator: 8,
+                },
+                0,
+            )
+            .unwrap();
+        assert_eq!(
+            six_eight.meter,
+            Meter {
+                numerator: 6,
+                denominator: 8
+            }
+        );
         assert_eq!(START.meter, Meter::COMMON, "4/4 until one is set");
         for (numerator, denominator) in [(0, 4), (65, 4), (3, 0), (3, 6), (3, 128)] {
             assert_eq!(
@@ -613,7 +651,26 @@ mod tests {
                 "{numerator}/{denominator}"
             );
         }
-        assert!(START.apply(SetMeter { numerator: 64, denominator: 1 }, 0).is_ok() && START.apply(SetMeter { numerator: 1, denominator: 64 }, 0).is_ok());
+        assert!(
+            START
+                .apply(
+                    SetMeter {
+                        numerator: 64,
+                        denominator: 1
+                    },
+                    0
+                )
+                .is_ok()
+                && START
+                    .apply(
+                        SetMeter {
+                            numerator: 1,
+                            denominator: 64
+                        },
+                        0
+                    )
+                    .is_ok()
+        );
     }
 
     #[test]
@@ -621,7 +678,10 @@ mod tests {
         let ranged = START.apply(SetLoopRange { start: 1.0, end: 2.0 }, 0).unwrap();
         let looping = ranged.apply(SetLooping { on: true }, 0).unwrap();
         assert_eq!(looping.active_loop(), None, "stopped");
-        let range = LoopRange { start: Samples(48_000), end: Samples(96_000) };
+        let range = LoopRange {
+            start: Samples(48_000),
+            end: Samples(96_000),
+        };
         assert_eq!(looping.apply(Play, 0).unwrap().active_loop(), Some(range));
         assert_eq!(ranged.apply(Play, 0).unwrap().active_loop(), None, "playing, not looping");
     }
@@ -631,26 +691,44 @@ mod tests {
         let sought = playing().apply(Seek { seconds: 2.0 }, SECOND).unwrap();
         let kept = sought.apply(CancelSeek, SECOND + 5).unwrap();
         assert_eq!(kept.locating, None);
-        assert_eq!(kept.position_at(SECOND + DECLICK_FRAMES + 10), Samples(48_000 + DECLICK_FRAMES as i64 + 10), "the old place plays on");
+        assert_eq!(
+            kept.position_at(SECOND + DECLICK_FRAMES + 10),
+            Samples(48_000 + DECLICK_FRAMES as i64 + 10),
+            "the old place plays on"
+        );
         assert_eq!(START.apply(CancelSeek, 0), Ok(START), "nothing to take back: nothing done");
     }
 
     #[test]
     fn seek_now_moves_at_once_while_playing() {
         let cut = playing().apply(SeekNow { seconds: 2.0 }, SECOND).unwrap();
-        assert_eq!((cut.locating, cut.position_at(SECOND), cut.position_at(SECOND + 10)), (None, Samples(96_000), Samples(96_010)));
+        assert_eq!(
+            (cut.locating, cut.position_at(SECOND), cut.position_at(SECOND + 10)),
+            (None, Samples(96_000), Samples(96_010))
+        );
     }
 
     #[test]
     fn stopping_mid_locate_stops_at_its_target_and_a_second_seek_takes_over() {
         let sought = playing().apply(Seek { seconds: 2.0 }, SECOND).unwrap();
         let stopped = sought.apply(Stop, SECOND + 5).unwrap();
-        assert_eq!((stopped.playing, stopped.position_at(SECOND + 999), stopped.locating), (false, Samples(96_000), None));
+        assert_eq!(
+            (stopped.playing, stopped.position_at(SECOND + 999), stopped.locating),
+            (false, Samples(96_000), None)
+        );
         let again = sought.apply(Seek { seconds: 3.0 }, SECOND + 5).unwrap();
         assert_eq!(again.position_at(SECOND + 5), Samples(48_005), "still the old place");
-        assert_eq!(again.position_at(SECOND + 5 + DECLICK_FRAMES), Samples(144_000 + DECLICK_FRAMES as i64), "the newer target");
+        assert_eq!(
+            again.position_at(SECOND + 5 + DECLICK_FRAMES),
+            Samples(144_000 + DECLICK_FRAMES as i64),
+            "the newer target"
+        );
         let landed = sought.apply(SetMetronome { on: false }, SECOND + 500).unwrap();
-        assert_eq!((landed.locating, landed.position_at(SECOND + 500)), (None, Samples(96_500)), "landed (at 96,128 on its 128th frame), re-anchored");
+        assert_eq!(
+            (landed.locating, landed.position_at(SECOND + 500)),
+            (None, Samples(96_500)),
+            "landed (at 96,128 on its 128th frame), re-anchored"
+        );
     }
 
     #[test]
@@ -833,11 +911,32 @@ mod tests {
         let going = playing.apply(LocateOnBlock { seconds: 1.0, from: 700 }, 500).unwrap();
         let locate = going.locating.unwrap();
         assert_eq!((locate.at, locate.to, locate.on_block), (700, Samples(48_000), true));
-        assert_eq!(playing.apply(LocateOnBlock { seconds: 1.0, from: 100 }, 500).unwrap().locating.unwrap().at, 500, "never before now");
-        assert_eq!(locate.for_block(512, 768), Locate { at: 768, ..locate }, "due inside: the next block's start");
-        assert_eq!(locate.for_block(768, 1024), Locate { at: 768, ..locate }, "due by the start: this block's");
+        assert_eq!(
+            playing
+                .apply(LocateOnBlock { seconds: 1.0, from: 100 }, 500)
+                .unwrap()
+                .locating
+                .unwrap()
+                .at,
+            500,
+            "never before now"
+        );
+        assert_eq!(
+            locate.for_block(512, 768),
+            Locate { at: 768, ..locate },
+            "due inside: the next block's start"
+        );
+        assert_eq!(
+            locate.for_block(768, 1024),
+            Locate { at: 768, ..locate },
+            "due by the start: this block's"
+        );
         assert_eq!(locate.for_block(256, 512), locate, "not yet due");
-        let plain = Locate { at: 600, to: Samples(0), on_block: false };
+        let plain = Locate {
+            at: 600,
+            to: Samples(0),
+            on_block: false,
+        };
         assert_eq!(plain.for_block(512, 768), plain, "a fading locate lands where it is due");
         let stopped = START.apply(LocateOnBlock { seconds: 2.0, from: 9_000 }, 0).unwrap();
         assert_eq!((stopped.anchor, stopped.locating), (Samples(96_000), None));

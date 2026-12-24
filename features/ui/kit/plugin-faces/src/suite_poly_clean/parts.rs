@@ -25,22 +25,12 @@ pub const LIP: f64 = 9.0;
 /// in `paint`, with its lighter edge `rim`: the lid, and under it the
 /// darker lip of the box's front side. Returns the lid (origin at the
 /// root's).
-pub fn pedal(
-    b: &mut Builder<'_>,
-    root: NodeId,
-    w: f64,
-    h: f64,
-    paint: [&str; 3],
-    rim: &str,
-) -> NodeId {
+pub fn pedal(b: &mut Builder<'_>, root: NodeId, w: f64, h: f64, paint: [&str; 3], rim: &str) -> NodeId {
     ui::fit_root(b, root, w, h);
     let mut side = draw::frame("Side", 0.0, LIP * 2.0, w, h - LIP * 2.0);
     side.fills = vec![draw::linear(
         180.0,
-        &[
-            (0.0, &blend(paint[2], "#000000", 0.45)),
-            (1.0, &blend(paint[2], "#000000", 0.7)),
-        ],
+        &[(0.0, &blend(paint[2], "#000000", 0.45)), (1.0, &blend(paint[2], "#000000", 0.7))],
     )];
     side.corner_radii = CornerRadii::uniform(10.0);
     side.effects = vec![draw::drop_shadow("#00000099", 0.0, 4.0, 10.0)];
@@ -50,12 +40,7 @@ pub fn pedal(
         draw::linear(180.0, &[(0.0, paint[0]), (0.55, paint[1]), (1.0, paint[2])]),
         draw::linear(
             100.0,
-            &[
-                (0.0, "#ffffff00"),
-                (0.3, "#ffffff10"),
-                (0.55, "#ffffff00"),
-                (1.0, "#0000000c"),
-            ],
+            &[(0.0, "#ffffff00"), (0.3, "#ffffff10"), (0.55, "#ffffff00"), (1.0, "#0000000c")],
         ),
     ];
     lid.corner_radii = CornerRadii::uniform(9.0);
@@ -65,25 +50,13 @@ pub fn pedal(
         draw::drop_shadow("#00000070", 0.0, 1.5, 1.5),
     ];
     let lid = b.add(root, lid);
-    let edge = draw::stroked(
-        draw::rounded(draw::frame("edge", 0.5, 0.5, w - 1.0, h - LIP - 1.0), 8.5),
-        rim,
-        1.0,
-    );
+    let edge = draw::stroked(draw::rounded(draw::frame("edge", 0.5, 0.5, w - 1.0, h - LIP - 1.0), 8.5), rim, 1.0);
     b.add(lid, edge);
     lid
 }
 
 /// The jack glyphs along a pedal's top: ▲ input, (`plug`) the power plug, ▼ output.
-pub fn jacks(
-    b: &mut Builder<'_>,
-    lid: NodeId,
-    cx: f64,
-    y: f64,
-    spread: f64,
-    ink: &str,
-    plug: bool,
-) {
+pub fn jacks(b: &mut Builder<'_>, lid: NodeId, cx: f64, y: f64, spread: f64, ink: &str, plug: bool) {
     let s = 3.2;
     let up = draw::polygon(&[
         (cx - spread - s, y + s * 0.8),
@@ -97,15 +70,7 @@ pub fn jacks(
     ]);
     b.add(
         lid,
-        draw::path(
-            "jacks",
-            0.0,
-            0.0,
-            2.0 * cx,
-            2.0 * y,
-            format!("{up} {down}"),
-            draw::solid(ink),
-        ),
+        draw::path("jacks", 0.0, 0.0, 2.0 * cx, 2.0 * y, format!("{up} {down}"), draw::solid(ink)),
     );
     if !plug {
         return;
@@ -148,9 +113,7 @@ pub fn covering(
     // speckle of lit and shaded tooth.
     let mut seed = 0x9e37_79b9_u64;
     let mut next = || {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         ((seed >> 11) as f64) / ((1_u64 << 53) as f64)
     };
     let (mut lit, mut dark) = (String::new(), String::new());
@@ -175,27 +138,11 @@ pub fn covering(
     };
     b.add(
         f,
-        draw::path(
-            "grain lit",
-            0.0,
-            0.0,
-            w,
-            h,
-            lit,
-            draw::solid(&ui::alpha("#ffffff", lit_a)),
-        ),
+        draw::path("grain lit", 0.0, 0.0, w, h, lit, draw::solid(&ui::alpha("#ffffff", lit_a))),
     );
     b.add(
         f,
-        draw::path(
-            "grain dark",
-            0.0,
-            0.0,
-            w,
-            h,
-            dark,
-            draw::solid(&ui::alpha("#000000", dark_a)),
-        ),
+        draw::path("grain dark", 0.0, 0.0, w, h, dark, draw::solid(&ui::alpha("#000000", dark_a))),
     );
     f
 }
@@ -214,9 +161,7 @@ impl Hand {
     #[must_use]
     pub fn lettering(self, weight: f64) -> draw::Lettering {
         match self {
-            Self::Geo => draw::Lettering::family(draw::family::SAIRA)
-                .weight(weight)
-                .width(118.0),
+            Self::Geo => draw::Lettering::family(draw::family::SAIRA).weight(weight).width(118.0),
             Self::Ui => draw::Lettering::family(draw::family::INTER).weight(weight),
         }
     }
@@ -238,18 +183,7 @@ pub fn set(
 ) -> NodeId {
     let w = s.chars().count() as f64 * size * (0.8 + track) + size * 2.0;
     let mut t = draw::lettered(
-        ui::text(
-            "word",
-            s,
-            cx - w / 2.0,
-            cy,
-            w,
-            size,
-            color,
-            TextAlign::Center,
-            weight,
-            false,
-        ),
+        ui::text("word", s, cx - w / 2.0, cy, w, size, color, TextAlign::Center, weight, false),
         &hand.lettering(weight),
     );
     if let NodeKind::Text(d) = &mut t.kind {
@@ -260,33 +194,13 @@ pub fn set(
 
 /// The pedals' wide geometric lower-case, centred on (`cx`, `cy`).
 #[allow(clippy::too_many_arguments)]
-pub fn word(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-    track: f64,
-) -> NodeId {
+pub fn word(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64, track: f64) -> NodeId {
     set(b, parent, Hand::Geo, s, cx, cy, size, color, weight, track)
 }
 
 /// Silkscreen and screen type (the UI sans), centred on (`cx`, `cy`).
 #[allow(clippy::too_many_arguments)]
-pub fn print(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    s: &str,
-    cx: f64,
-    cy: f64,
-    size: f64,
-    color: &str,
-    weight: f64,
-    track: f64,
-) -> NodeId {
+pub fn print(b: &mut Builder<'_>, parent: NodeId, s: &str, cx: f64, cy: f64, size: f64, color: &str, weight: f64, track: f64) -> NodeId {
     set(b, parent, Hand::Ui, s, cx, cy, size, color, weight, track)
 }
 
@@ -522,17 +436,7 @@ pub const SCREEN: Cap = Cap {
 /// A knob in `cap`'s look with its shaft at (`cx`, `cy`), a tight touch
 /// box, no printed legend (the unit letters its own); ticks in `ink`.
 #[allow(clippy::too_many_arguments)]
-pub fn knob(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    cap: &Cap,
-    addr: &str,
-    name: &str,
-    d: f64,
-    cx: f64,
-    cy: f64,
-    ink: &str,
-) -> NodeId {
+pub fn knob(b: &mut Builder<'_>, parent: NodeId, cap: &Cap, addr: &str, name: &str, d: f64, cx: f64, cy: f64, ink: &str) -> NodeId {
     let p = Place::new(name)
         .size(d)
         .variant(cap.variant)
@@ -570,15 +474,7 @@ pub fn switch(
 }
 
 /// The printed high-pass / low-pass glyph (a knee), `w` wide at (`cx`, `cy`).
-pub fn cut_glyph(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    cx: f64,
-    cy: f64,
-    w: f64,
-    high_pass: bool,
-    ink: &str,
-) {
+pub fn cut_glyph(b: &mut Builder<'_>, parent: NodeId, cx: f64, cy: f64, w: f64, high_pass: bool, ink: &str) {
     let h = w * 0.45;
     let pts = if high_pass {
         vec![
@@ -603,31 +499,16 @@ pub fn pct(ns: &str, id: &str, name: &str, default: f64) -> ParamInfo {
 }
 
 pub fn db(ns: &str, id: &str, name: &str, lo: f64, hi: f64, default: f64) -> ParamInfo {
-    ui::param(
-        &format!("{ns}/{id}"),
-        name,
-        Range::linear(lo, hi, Unit::Db),
-        default,
-    )
+    ui::param(&format!("{ns}/{id}"), name, Range::linear(lo, hi, Unit::Db), default)
 }
 
 /// An amp's 0–10 dial.
 pub fn dial10(ns: &str, id: &str, name: &str, default: f64) -> ParamInfo {
-    ui::param(
-        &format!("{ns}/{id}"),
-        name,
-        Range::linear(0.0, 10.0, Unit::None),
-        default,
-    )
+    ui::param(&format!("{ns}/{id}"), name, Range::linear(0.0, 10.0, Unit::None), default)
 }
 
 pub fn hz(ns: &str, id: &str, name: &str, lo: f64, hi: f64, default: f64) -> ParamInfo {
-    ui::param(
-        &format!("{ns}/{id}"),
-        name,
-        Range::log(lo, hi, Unit::Hz),
-        default,
-    )
+    ui::param(&format!("{ns}/{id}"), name, Range::log(lo, hi, Unit::Hz), default)
 }
 
 pub fn on(ns: &str, id: &str, name: &str, default: bool) -> ParamInfo {

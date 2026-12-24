@@ -28,7 +28,10 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}},
+        atomic::{
+            AtomicBool, AtomicU32, AtomicU64, AtomicUsize,
+            Ordering::{Acquire, Relaxed, Release},
+        },
     },
 };
 
@@ -178,7 +181,12 @@ impl Patch {
         for at in 0..self.order.len() {
             let i = self.order[at];
             {
-                let Lane { work: lane_work, fed, takes_input, .. } = &mut self.lanes[i];
+                let Lane {
+                    work: lane_work,
+                    fed,
+                    takes_input,
+                    ..
+                } = &mut self.lanes[i];
                 silence(lane_work, frames);
                 if *takes_input {
                     add(work, lane_work, 1.0, frames);
@@ -227,9 +235,8 @@ fn run_order(lanes: &mut [Lane]) -> Vec<usize> {
             if done[i] {
                 continue;
             }
-            let fed_by_waiting = (0..n).any(|j| {
-                !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|(to, _, _)| *to == i))
-            });
+            let fed_by_waiting =
+                (0..n).any(|j| !done[j] && j != i && (lanes[j].to == Some(i) || lanes[j].sends.iter().any(|(to, _, _)| *to == i)));
             if !fed_by_waiting {
                 done[i] = true;
                 order.push(i);
@@ -282,7 +289,9 @@ impl PatchesControl {
 
     /// Play patch `id` (`stack/patch`), with the fade. False: no such patch.
     pub fn play(&self, id: &str) -> bool {
-        let Some(at) = self.tables().iter().position(|built| built.id == id) else { return false };
+        let Some(at) = self.tables().iter().position(|built| built.id == id) else {
+            return false;
+        };
         self.wanted.store(at, Relaxed);
         true
     }
@@ -299,7 +308,10 @@ impl PatchesControl {
 
     /// The patch playing (or fading in).
     pub fn playing(&self) -> String {
-        self.tables().get(self.wanted.load(Relaxed)).map(|built| built.id.clone()).unwrap_or_default()
+        self.tables()
+            .get(self.wanted.load(Relaxed))
+            .map(|built| built.id.clone())
+            .unwrap_or_default()
     }
 
     /// Set `parameter` of block `block` of patch `patch` to `value` (plain,
@@ -400,7 +412,10 @@ impl PatchesControl {
         let format = format_of(self.making);
         let (patch, built) = build_patch(id, chain, self.making, &format, &self.make)?;
         let mut tables = self.tables();
-        let at = tables.iter().position(|built| built.id == id).ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
+        let at = tables
+            .iter()
+            .position(|built| built.id == id)
+            .ok_or_else(|| PatchesError::NoPatch { id: id.to_owned() })?;
         self.swaps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -467,7 +482,14 @@ fn build_patch(id: &str, chain: &Chain, making: Making, format: &Format, make: &
     let place = |name: &str| chain.lanes.iter().position(|layer| layer.name == name);
     let mut lanes = Vec::with_capacity(chain.lanes.len());
     for (at, layer) in chain.lanes.iter().enumerate() {
-        let stages = build_stages(id, layer, making, format, make, (&mut values, &mut bypass, &mut blocks, &mut collects))?;
+        let stages = build_stages(
+            id,
+            layer,
+            making,
+            format,
+            make,
+            (&mut values, &mut bypass, &mut blocks, &mut collects),
+        )?;
         lanes.push(Lane {
             stages,
             takes_input: !layer.input.is_empty(),
@@ -507,11 +529,22 @@ type Kept<'a> = (
 );
 
 /// Layer `layer`'s blocks of patch `id`, built, ready to run.
-fn build_stages(id: &str, layer: &signal::Layer, making: Making, format: &Format, make: &MakeBlock, kept: Kept<'_>) -> Result<Vec<Stage>, PatchesError> {
+fn build_stages(
+    id: &str,
+    layer: &signal::Layer,
+    making: Making,
+    format: &Format,
+    make: &MakeBlock,
+    kept: Kept<'_>,
+) -> Result<Vec<Stage>, PatchesError> {
     let (values, bypass, blocks, collects) = kept;
     let mut stages = Vec::new();
     for block in &layer.blocks {
-        let MadeBlock { processor, parameters, collect } = make(block, making).map_err(|why| PatchesError::Unbuilt {
+        let MadeBlock {
+            processor,
+            parameters,
+            collect,
+        } = make(block, making).map_err(|why| PatchesError::Unbuilt {
             patch: id.to_owned(),
             block: block.id.clone(),
             why,
@@ -756,11 +789,19 @@ impl Processor for PatchesProcessor {
         if !silent {
             self.take_swaps();
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let split = self.pending.map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
+        let split = self
+            .pending
+            .map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
         let peak = match split {
             Some((k, place)) if k < frames => {
-                let before = if k > 0 { self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out) } else { 0.0 };
+                let before = if k > 0 {
+                    self.render(&Block::new(block.start, k as u32, block.rate), 0, input, out)
+                } else {
+                    0.0
+                };
                 self.pending = None;
                 self.wanted.store(place, Relaxed);
                 let after = self.render(&Block::new(block.start + k as u64, (frames - k) as u32, block.rate), k, input, out);
@@ -768,7 +809,11 @@ impl Processor for PatchesProcessor {
             }
             _ => self.render(block, 0, input, out),
         };
-        let peak = if silent || self.out_level < 1.0 { self.fade_out(silent, frames, out) } else { peak };
+        let peak = if silent || self.out_level < 1.0 {
+            self.fade_out(silent, frames, out)
+        } else {
+            peak
+        };
         // The previous peak is not needed: only the larger one is kept.
         let _ = self.peak.fetch_max(peak.to_bits(), Relaxed);
     }
@@ -832,7 +877,11 @@ impl PatchesProcessor {
         if self.level != target || target == 0.0 {
             let step = 1.0 / self.fade as f32;
             for k in 0..frames {
-                self.level = if target > self.level { (self.level + step).min(1.0) } else { (self.level - step).max(0.0) };
+                self.level = if target > self.level {
+                    (self.level + step).min(1.0)
+                } else {
+                    (self.level - step).max(0.0)
+                };
                 for n in 0..2 {
                     self.playing_work.channel_mut(n)[k] *= self.level;
                     self.leaving_work.channel_mut(n)[k] *= self.level;
@@ -868,7 +917,9 @@ impl PatchesProcessor {
         if let Some(patch) = leaving_patch {
             patch.run(block, &mut self.leaving_work);
             ringing = true;
-            let loudest = (0..2).flat_map(|n| self.leaving_work.channel(n)[..frames].iter()).fold(0.0f32, |m, s| m.max(s.abs()));
+            let loudest = (0..2)
+                .flat_map(|n| self.leaving_work.channel(n)[..frames].iter())
+                .fold(0.0f32, |m, s| m.max(s.abs()));
             if !fading {
                 self.rung += block.frames;
             }
@@ -883,7 +934,10 @@ impl PatchesProcessor {
         for n in 0..out.channels() {
             let to = &mut out.channel_mut(n)[at..at + frames];
             let n = n.min(1);
-            #[expect(clippy::needless_range_loop, reason = "k is the frame, read from both works and written to the output")]
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "k is the frame, read from both works and written to the output"
+            )]
             for k in 0..frames {
                 let sample = self.playing_work.channel(n)[k] + if ringing { self.leaving_work.channel(n)[k] } else { 0.0 };
                 to[k] = sample;
