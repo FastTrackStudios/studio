@@ -28,6 +28,40 @@ pub(super) fn page_one(view: &mut ChartView, chart: &chord_chart::Chart, key: u6
     (pw, ph, buf)
 }
 
+/// Page `page` (from 0) of `chart` in a phone's column, `width` by `height`
+/// points a page, `scale` pixels a point.
+pub(super) fn phone_page(chart: &chord_chart::Chart, page: u32, (width, height): (f64, f64), scale: f64) -> Picture {
+    use crate::engraver::layout::chart::{ChartLayoutConfig, LayoutMode};
+    let fonts = crate::engraver::fonts::ChartFontBundle::shared().expect("fonts");
+    let style: &'static crate::engraver::style::MStyle = Box::leak(Box::new(crate::engraver::style::MStyle::new()));
+    let config = ChartLayoutConfig::phone_column(Some(height));
+    let layout = fonts
+        .create_layout_engine(style)
+        .layout_chart_with_config(chart, &LayoutMode::ContinuousScroll { width }, &config);
+    let (pw, ph) = ((width * scale).ceil() as u32, (height * scale).ceil() as u32);
+    let mut buf = Vec::new();
+    VelloCpuImageRenderer::new(pw, ph).render_to_vec(
+        |scene| {
+            let paper = kurbo::Rect::new(0.0, 0.0, f64::from(pw), f64::from(ph));
+            anyrender::PaintScene::fill(
+                scene,
+                peniko::Fill::NonZero,
+                kurbo::Affine::IDENTITY,
+                peniko::Color::WHITE,
+                None,
+                &paper,
+            );
+            let base = crate::engraver::renderer::scene_renderer::SceneRenderBuilder::new()
+                .spatium(config.spatium)
+                .build();
+            let place = kurbo::Affine::scale(scale) * kurbo::Affine::translate((0.0, -f64::from(page) * height));
+            fonts.configure_renderer(base).render_with_transform(scene, &layout.scene, place);
+        },
+        &mut buf,
+    );
+    (pw, ph, buf)
+}
+
 fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("golden dir");
     let file = std::fs::File::create(path).expect("create golden");

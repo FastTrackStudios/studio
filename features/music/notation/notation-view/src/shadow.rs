@@ -46,20 +46,12 @@ pub struct Shadow {
 #[must_use]
 pub fn under(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Option<Shadow> {
     let state = &input.state;
-    let bar = bar_near(geometry, state.cursor.bar as u32 + 1, at)?;
-    let (number, rect) = (bar.num("number") as u32, bar.rect);
+    let (Pos { bar: index, tick }, x, rect) = place(geometry, model, input, at)?;
     let space = rect.h / 4.0;
     let line = ((at.y - rect.y) / (space / 2.0)).round() as i32;
     if !(-REACH..=8 + REACH).contains(&line) {
         return None;
     }
-    let index = number.checked_sub(1)? as usize;
-    let length = model.score.bars.get(index)?.length;
-    let (tick, x) = snapped(
-        &places(geometry, &model.score, bar, length, grid(state.duration, bar)),
-        rect.x + rect.w,
-        at.x,
-    )?;
     Some(Shadow {
         at: Pos { bar: index, tick },
         line,
@@ -71,6 +63,18 @@ pub fn under(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Op
         accidental: state.accidental,
         rest: state.rest,
     })
+}
+
+/// The place in the music nearest `at`, however far above or below the
+/// staff, by the grid of the length chosen: with its x and its bar's staff.
+#[must_use]
+pub fn place(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Option<(Pos, f64, Rect)> {
+    let bar = bar_near(geometry, input.state.cursor.bar as u32 + 1, at)?;
+    let index = (bar.num("number") as u32).checked_sub(1)? as usize;
+    let length = model.score.bars.get(index)?.length;
+    let places = places(geometry, &model.score, bar, length, grid(input.state.duration, bar));
+    let (tick, x) = snapped(&places, bar.rect.x + bar.rect.w, at.x)?;
+    Some((Pos { bar: index, tick }, x, bar.rect))
 }
 
 /// The bar the pointer is at: over it, above or below it, the line of bar

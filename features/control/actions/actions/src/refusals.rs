@@ -214,6 +214,7 @@ contracts! {
     Dock: ;
     Windows: ;
     Arrangement: "read.get_project";
+    AudioEditor: ;
     MidiEditor: ;
     CompAnalysis: "read.get_project";
     ProjectHistory: "project_history_read.list_history";
@@ -623,6 +624,10 @@ reasons! {
     timeline::ArrangementError {
         NotFound: NoSuchSection;
         Refused: NoBars NoTool NoBarZero NotATime EmptySpan;
+    }
+    audio_editor::AudioEditorError {
+        Refused: NoGrid OutOfRange;
+        Unavailable: NotShown;
     }
     midi_editor::MidiEditorError {
         Refused: NoGrid NoSuchCamera;

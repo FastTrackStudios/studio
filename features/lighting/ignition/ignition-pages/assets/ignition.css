@@ -123,7 +123,7 @@
 .gn-fader-name { position: absolute; left: 12px; top: 0; bottom: 0; display: flex; align-items: center; font-weight: 600; color: var(--ink); pointer-events: none; }
 .gn-fader-reads { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
 .gn-fader-queued { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--warn); pointer-events: none; }
-.gn-fader-mark { position: absolute; bottom: 5px; font-size: 10px; color: var(--dim); pointer-events: none; }
+.gn-fader-mark { position: absolute; bottom: 4px; font-size: 11px; line-height: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.72); pointer-events: none; }
 .gn-fader-type { position: absolute; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; border: 2px solid var(--on); border-radius: 8px; background: var(--g0); color: var(--ink); font-size: 18px; text-align: center; }
 .gn-fader.up { height: auto; cursor: ns-resize; }
 .gn-fader.up > .gn-fader-fill { top: auto; right: 0; width: 100%; }
@@ -180,7 +180,9 @@
 .gn-energy .gn-fader-thumb { background: #fff; }
 .gn-steps { position: absolute; left: 36px; right: 0; top: 26px; bottom: 26px; pointer-events: none; }
 .gn-steps button { position: absolute; left: 0; right: 0; height: 44px; margin-bottom: -22px; pointer-events: auto; display: flex; align-items: center; justify-content: flex-end; padding-right: 9px; font-size: 13px; font-weight: 650; color: #cdd0d6; white-space: nowrap; }
+.gn-steps button span { padding: 2px 6px; margin-right: -6px; border-radius: 6px; background: rgba(11, 12, 14, 0.6); }
 .gn-steps button.on { color: #fff; }
+.gn-steps button.on span { background: #0b0c0e; }
 
 .gn-side { flex: 1 1 0px; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .gn-tempo { flex: none; height: 48px; display: flex; flex-direction: row; background: var(--g2); border-radius: 8px; overflow: hidden; }
@@ -631,3 +633,32 @@
 .gn-pages.is-tall .gn-palettes.k-fx { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .gn-pages.is-tall .gn-palettes.k-fx .gn-empty { grid-column: 1 / span 5; }
 .gn-pages.is-tall .gn-own { grid-template-columns: minmax(0, 1fr) repeat(5, 84px); }
+
+/* ---- colours picked: gels, the hue pad, the last few ---- */
+.gn-recents { flex: none; display: flex; flex-direction: row; gap: 5px; height: 46px; }
+.gn-recents .gn-gels-key { flex: none; height: 46px; background: var(--g3) !important; }
+.gn-recent { flex: 1 1 0px; min-width: 0; max-width: 72px; height: 46px; border-radius: 7px !important; padding: 0 !important; }
+.gn-wheel { width: 18px; height: 18px; border-radius: 9px; background: linear-gradient(to right, #ff3b3b, #ffd23b, #3bd86a, #3b8bff, #d23bff); }
+.gn-gels { flex: 1 1 0px; min-height: 0; display: flex; flex-direction: column; }
+.gn-gels .gn-edit-head { flex: none; }
+.gn-hues { position: relative; flex: none; height: 132px; margin: 0 8px 8px; border-radius: 10px; touch-action: none; background: linear-gradient(to right, #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%); }
+.gn-hues-white { position: absolute; inset: 0; border-radius: 10px; background: linear-gradient(to top, #ffffff 0%, rgba(255, 255, 255, 0) 100%); }
+.gn-hues-at { position: absolute; width: 38px; height: 38px; margin-left: -19px; margin-bottom: -19px; box-sizing: border-box; border: 3px solid #0b0c0e; border-radius: 19px; }
+.gn-gel-list { flex: 1 1 0px; min-height: 0; overflow-y: scroll; scrollbar-width: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 82px; gap: 6px; align-content: start; padding: 0 8px 8px; }
+.gn-gel-list .gn-empty { grid-column: 1 / span 4; }
+.gn-gel { min-width: 0; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; padding: 0 !important; border-radius: 8px !important; background: var(--g2) !important; }
+.gn-gel span { flex: none; height: 38px; }
+.gn-gel b { padding: 4px 6px 0; font-size: 13px; line-height: 15px; text-align: left; }
+.gn-gel i { padding: 0 6px; font-style: normal; font-size: 11px; line-height: 12px; text-align: left; color: var(--mid); }
+.gn-gel[aria-pressed="true"] { background: var(--on) !important; color: var(--on-ink) !important; }
+.gn-gel[aria-pressed="true"] i { color: var(--on-ink); }
+
+/* ---- positions where they are, the audience at the foot ---- */
+.gn-plan { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(3, 46px); gap: 5px; padding: 6px 6px 10px; border-radius: 8px 8px 40px 40px; background: var(--g0); border-bottom: 3px solid var(--g4); }
+.gn-spot { min-width: 0; display: flex; }
+.gn-spot .gn-palette { flex: 1 1 0px; border-radius: 23px !important; }
+.gn-paint .gn-palettes.k-word.under { height: 46px; }
+.gn-viewbar .gn-key.back { min-width: 48px; }
+.gn-foot-row.gn-end { justify-content: flex-end; }
+.gn-pages.is-tall .gn-gel-list { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.gn-pages.is-tall .gn-gel-list .gn-empty { grid-column: 1 / span 6; }
