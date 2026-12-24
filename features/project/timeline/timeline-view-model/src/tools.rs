@@ -466,7 +466,16 @@ impl Drag {
         let pressed = self.last;
         // Pressed and let go in one place, it's a click, whatever was held.
         let clicked_only = self.still.is_some_and(|from| (at.x - from.x).abs() <= CLICK_PX && (at.y - from.y).abs() <= CLICK_PX);
-        let mut edits = if clicked_only && !matches!(self.grab, Some(Grab::NextFadeShape { .. })) { Vec::new() } else { self.release_at(self.pointer(geometry, at), keys) };
+        let mut edits = match self.grab {
+            // A click on a take chooses it, where it was pressed (off the grid).
+            Some(grab @ Grab::Swipe { from, .. }) if clicked_only => {
+                let scene = self.scene.borrow();
+                drag::release(&scene.project, &scene.timeline, grab, PointerAt { seconds: from, ..self.pointer(geometry, at) }, keys, &scene.bindings)
+            }
+            Some(Grab::NextFadeShape { .. }) => self.release_at(self.pointer(geometry, at), keys),
+            _ if clicked_only => Vec::new(),
+            _ => self.release_at(self.pointer(geometry, at), keys),
+        };
         // The item under a click is selected (the add-to-selection keys add
         // it), empty lane selects nothing (REAPER's `MM_CTX_TRACK_CLK`
         // default). (Only after a press: a cancelled one is nothing.)

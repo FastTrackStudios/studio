@@ -95,6 +95,35 @@ fn a_press_let_go_on_the_spot_is_a_click_selecting_what_is_under_it() {
 }
 
 #[test]
+fn a_click_on_a_take_chooses_it_even_off_the_grid_and_a_hair_from_the_press() {
+    use comping::{CompingAction, Lane, LaneId};
+    use project::lanes::{LaneAction, Owner};
+    const TAKE: LaneId = LaneId(1);
+    let add = LaneAction { owner: Owner::Track(GUITAR), action: CompingAction::AddLane { lane: Lane::new(TAKE, "Take 1"), at: None } };
+    let item = Item { lane: Some(TAKE), ..Item::new(ItemId(20), GUITAR, "audio", 2.0, 4.0) };
+    let actions: Vec<ProjectAction> = vec![TrackAction::AddTrack { track: Track::new(GUITAR, "Guitar") }.into(), add.into(), ItemAction::AddItem { item }.into()];
+    let project = ProjectState::default().apply_all(&actions).expect("builds");
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let geometry = Geometry {
+        anchors: vec![
+            Anchor::new("lane:1", "lane", r(0.0, 0.0, 2000.0, 70.0)).with("track", Value::Num(1.0)),
+            Anchor::new("take-lane:1:1", "take-lane", r(0.0, 0.0, 2000.0, 70.0)).with("lane", Value::Num(1.0)).inside("lane:1"),
+        ],
+        ..geometry()
+    };
+    let from = 3.37;
+    let at = PointerAt { seconds: from, track: Some(GUITAR), across: 0.5 };
+    let swipe = Grab::Swipe { track: GUITAR, comp: drag::swipe_comp(&project, GUITAR), lane: TAKE, from };
+    let chosen = drag::release(&project, &Timeline::default(), swipe, at, Held::NONE, &Bindings::default());
+    assert!(!chosen.is_empty());
+
+    let mut tool = Drag::new(Rc::new(RefCell::new(Scene { project, pixels_per_second: PPS, ..Scene::default() })));
+    let none = tool::Held::default();
+    tool.input(&geometry, &press(Point { x: 337.0, y: 35.0 }, none));
+    assert_eq!(tool.input(&geometry, &Input::Release { at: Point { x: 338.0, y: 35.0 }, held: none }), commit(chosen));
+}
+
+#[test]
 fn a_click_on_a_shut_folders_span_selects_the_items_it_was_made_from() {
     // Guitar a shut folder holding Bass: its lane draws the bass's two
     // items, which touch, as one span (`Guitar 1`).
