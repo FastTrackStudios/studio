@@ -38,6 +38,9 @@ impl Engine {
         action: recording::RecorderAction,
         by: session::Author,
     ) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+        if !self.recorder.state().recording() && !matches!(action, recording::RecorderAction::StopRecording) {
+            self.home_before_recording();
+        }
         let _step = self.recording_step();
         self.recorder_step(action, by)
     }
@@ -323,11 +326,14 @@ impl Engine {
                 continue;
             }
             match self.put_in(&done, &state, None, session::Author::LOCAL, "Recovered recording") {
-                Ok(()) => tracing::warn!(
-                    recording.takes = done.takes.len(),
-                    recording.media = done.media.join(", "),
-                    "a recording cut short by the app ending is back in its song"
-                ),
+                Ok(()) => {
+                    tracing::warn!(
+                        recording.takes = done.takes.len(),
+                        recording.media = done.media.join(", "),
+                        "a recording cut short by the app ending is back in its song"
+                    );
+                    self.tell(format!("A recording cut short is back in this song: {}.", done.media.join(", ")));
+                }
                 Err(why) => tracing::error!(%why, "a recording cut short by the app ending couldn't be put back in its song"),
             }
         }
@@ -366,10 +372,21 @@ impl Engine {
         } else {
             return;
         };
+        let expected = recording.post_roll_done(self.playhead());
         match self.stop_if_recording() {
             None => return,
-            Some(Ok(_)) => tracing::info!(recording.stop = because, "recording stopped by itself"),
-            Some(Err(why)) => tracing::warn!(%why, recording.stop = because, "recording stopped by itself, not as it should"),
+            Some(Ok(_)) => {
+                tracing::info!(recording.stop = because, "recording stopped by itself");
+                if !expected {
+                    self.tell(format!(
+                        "Recording stopped: {because}. What was recorded until then is in its song."
+                    ));
+                }
+            }
+            Some(Err(why)) => {
+                tracing::warn!(%why, recording.stop = because, "recording stopped by itself, not as it should");
+                self.tell(format!("Recording stopped: {because}. {why}"));
+            }
         }
         if elsewhere {
             // Not looked for as it opened, this one still recording.

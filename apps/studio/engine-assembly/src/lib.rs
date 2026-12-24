@@ -55,6 +55,8 @@ pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
 pub use parts::hosting::EffectReport;
 pub(crate) use parts::hosting::Hosted;
+pub(crate) use parts::leaving::Windows;
+pub use parts::leaving::{Unkept, UntitledHome};
 pub use parts::lighting::LightingHold;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
@@ -383,6 +385,8 @@ pub struct Engine {
     /// The project file the open song was imported from, until it's saved
     /// in a folder of its own.
     imported_from: Mutex<Option<PathBuf>>,
+    /// What a song keeps as it's left, and where one with no folder goes.
+    leaving: parts::leaving::Leaving,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -1035,6 +1039,7 @@ fn start_shared(
         media_folder,
         media_finding: Mutex::default(),
         imported_from: Mutex::default(),
+        leaving: parts::leaving::Leaving::default(),
         media,
         loading: feed,
         streamed,

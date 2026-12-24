@@ -130,7 +130,7 @@ impl Inner {
         let version = version.clone();
         folder
             .store
-            .write("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
+            .write_until_done("a history step", move |store| store.put_step(revision.0 as i64, &version, &json));
     }
 
     /// The document as it was after `at`, or why it can't be gone back to.
@@ -196,13 +196,17 @@ impl HistoryStore for SessionHistory {
                 HistoryAction::MarkHistory { name } => {
                     if let (Some(folder), Some(mark)) = (&inner.folder, next.mark(name)) {
                         let (name, at, when) = (name.clone(), mark.at.0 as i64, mark.when.0);
-                        folder.store.write("a mark", move |store| store.put_mark(&name, at, when));
+                        folder
+                            .store
+                            .write_until_done("a mark", move |store| store.put_mark(&name, at, when));
                     }
                 }
                 HistoryAction::RemoveHistoryMark { name } => {
                     if let Some(folder) = &inner.folder {
                         let name = name.clone();
-                        folder.store.write("a mark taken out", move |store| store.delete_mark(&name));
+                        folder
+                            .store
+                            .write_until_done("a mark taken out", move |store| store.delete_mark(&name));
                     }
                 }
                 HistoryAction::RestoreHistory { to } => {

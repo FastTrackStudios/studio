@@ -66,6 +66,10 @@ impl Engine for FakeEngine {
         Ok(())
     }
 
+    fn is_open(&self, folder: &Path) -> bool {
+        self.room().open.as_ref().is_some_and(|(open, _)| Path::new(open) == folder)
+    }
+
     fn project(&self) -> ProjectState {
         self.room().open.as_ref().map(|(_, project)| project.clone()).unwrap_or_default()
     }
@@ -189,6 +193,19 @@ fn current(performer: &Performer<FakeEngine>) -> u64 {
 
 fn loaded(engine: &FakeEngine) -> String {
     engine.room().open.as_ref().unwrap().0.clone()
+}
+
+/// A song opened by hand while the set is open: going back to the set's
+/// song loads it. Taken for still loaded, the set's key change and its
+/// playback went into the song opened by hand.
+#[test]
+fn a_song_of_the_set_is_loaded_again_after_another_was_opened_by_hand() {
+    let (performer, engine) = sunday();
+    open(&performer);
+    let by_hand = session(9.0, Some(Key::major(7)));
+    engine.room().open = Some(("/Elsewhere".into(), by_hand));
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    assert_eq!(loaded(&engine), "/One");
 }
 
 #[test]

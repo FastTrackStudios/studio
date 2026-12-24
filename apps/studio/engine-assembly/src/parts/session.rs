@@ -31,8 +31,7 @@ impl Engine {
             Action::Sync(act) => self.session_service.sync(*act).map(|()| None).map_err(Refusal::Sync),
             // Answered with the connection after it (sharing: its invite).
             Action::Connection(act) => self
-                .session_service
-                .connect(act.clone())
+                .connect(act)
                 .map(|()| answer(serde_json::to_value(self.session_service.status())))
                 .map_err(Refusal::Connection),
             Action::Read(ReadAction::GetSession) => Ok(answer(serde_json::to_value(self.session_service.session()))),
@@ -132,7 +131,12 @@ impl Engine {
             Action::ProjectFile(file) => {
                 use project_file::{ProjectFileAction, ProjectFiles as _};
                 if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
-                    self.stop_before_leaving();
+                    self.leave_song().map_err(|unkept| {
+                        Refusal::ProjectFile(project_file::ProjectFileError::Disk {
+                            path: unkept.folder,
+                            why: unkept.why,
+                        })
+                    })?;
                 }
                 if let ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
@@ -160,8 +164,10 @@ impl Engine {
                         }
                     })
                     .map_err(Refusal::ProjectFile)?;
-                if let Some(folder) = self.session.folder() {
-                    self.media_in(&folder);
+                match (self.session.folder(), file) {
+                    (Some(folder), _) => self.media_in(&folder),
+                    (None, ProjectFileAction::NewSession(_)) => self.opened_untitled(None),
+                    (None, _) => {}
                 }
                 Ok(answer(serde_json::to_value(done)))
             }
@@ -201,7 +207,7 @@ impl Engine {
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
-        self.stop_before_leaving();
+        self.leave_song()?;
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
             .file_stem()
@@ -267,11 +273,23 @@ impl Engine {
             (opened.building_actions(), Vec::new(), BTreeMap::new())
         };
         let was = self.song_opens_in(path.parent().unwrap_or(Path::new("")));
+        // The song open is one that had no folder and was given one here: an
+        // import goes in a song of its own, not over that one.
+        if self.is_kept_here() {
+            {
+                let _step = self.recording_step();
+                self.session.blank();
+            }
+            self.opened_untitled(None);
+            // Not a song opened: an import has no on-open steps.
+            *self.songs_seen.lock().unwrap_or_else(PoisonError::into_inner) = self.session.opens();
+        }
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
-        self.project.execute_all(actions).inspect_err(|_| self.media_in(&was))?;
-        *self.imported_from.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.to_path_buf());
+        self.filled_by(|| self.project.execute_all(actions))
+            .inspect_err(|_| self.media_in(&was))?;
         self.find_opened_media(Some(moved));
+        self.opened_untitled(Some(path));
         Ok(Open::Imported(not_carried))
     }
 
@@ -279,7 +297,7 @@ impl Engine {
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         self.refuse_old(folder)?;
-        self.stop_before_leaving();
+        self.leave_song()?;
         let made = {
             let _step = self.recording_step();
             self.session.create(folder)
@@ -295,11 +313,7 @@ impl Engine {
     /// What was done in a plug-in's window still open, or not yet kept, is
     /// kept first.
     pub fn save(&self) -> Result<std::path::PathBuf, OpenError> {
-        let mut blocks = self.blocks_with_open_editors();
-        blocks.extend(self.writing.take_unkept());
-        blocks.sort_unstable();
-        blocks.dedup();
-        self.keep_plugin_states(&blocks);
+        self.keep_windows_changes(Windows::All);
         Ok(self.session.save()?)
     }
 
@@ -479,6 +493,9 @@ pub enum OpenError {
     /// `Backups/` first; that move failed (or one was there already).
     #[error("keeping the old song's {path} in Backups/: {why}")]
     KeepingOld { path: String, why: std::io::Error },
+    /// The song open is only in memory and has edits: left, they'd be gone.
+    #[error(transparent)]
+    Unkept(#[from] Unkept),
 }
 
 /// Every action there is, as the command line and MCP list them: its

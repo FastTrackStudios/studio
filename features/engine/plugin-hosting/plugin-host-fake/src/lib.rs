@@ -189,6 +189,17 @@ impl FakeHost {
         })
     }
 
+    /// A person chooses something in the instance's own window that holds
+    /// `parameter` at `value`, and the plug-in says only that its state
+    /// changed, as one choosing a preset does.
+    pub fn choose(&self, instance: InstanceId, parameter: ParameterId, value: Normalized) -> Result<(), PluginError> {
+        self.set_value(instance, parameter, value)?;
+        self.with_running(instance, |running| {
+            running.changes.push(ParameterChange::State);
+            Ok(())
+        })
+    }
+
     /// The sound of `instance`, at `rate`: what the assembly puts in the
     /// graph for it. Refused for an instance that's gone or has crashed.
     pub fn processor(&self, instance: InstanceId, rate: f32) -> Result<Box<dyn Processor>, PluginError> {
