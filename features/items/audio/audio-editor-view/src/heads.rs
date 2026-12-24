@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use editing::ClassLabel;
 use track::TrackId;
 
-use crate::controls::Number;
+use crate::controls::{Number, icon};
 
 /// How wide the heads are.
 pub const HEADS: f64 = 216.0;
@@ -21,6 +21,8 @@ pub struct Mic {
     pub ink: String,
     pub class: Option<ClassLabel>,
     pub trigger: bool,
+    /// Edited on its own, not with the kit.
+    pub alone: bool,
 }
 
 /// A drum's hits.
@@ -44,6 +46,7 @@ pub fn Mics(
     kit: bool,
     onclass: EventHandler<(TrackId, f64)>,
     ontrigger: EventHandler<(TrackId, bool)>,
+    onalone: EventHandler<(TrackId, bool)>,
 ) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
@@ -58,6 +61,7 @@ pub fn Mics(
                 div { style: "flex:none; width:4px; height:60%; max-height:40px; border-radius:2px; background:{mic.ink};" }
                 div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{chrome.text.css()};", "{mic.name}" }
                 if kit {
+                    Linked { name: "{mic.name}: edited with the kit", on: !mic.alone, onpress: move |()| onalone.call((mic.track, !mic.alone)) }
                     Chip {
                         name: "{mic.name}: drum",
                         word: mic.class.as_ref().map_or_else(|| "None".to_owned(), |class| class.0.clone()),
@@ -97,6 +101,31 @@ fn Chip(name: String, word: String, ink: String, #[props(default)] on: bool, onp
                 onpress.call(());
             },
             "{word}"
+        }
+    }
+}
+
+/// A mic's link to the kit: on, every cut goes through it too.
+#[component]
+fn Linked(name: String, on: bool, onpress: EventHandler<()>) -> Element {
+    let look = theme::current::use_look();
+    let ink = if on { look.chrome.text_dim.css() } else { look.chrome.accent.css() };
+    let path = if on { icon::LINKED } else { icon::APART };
+    rsx! {
+        div {
+            "data-chip": "{name}",
+            "data-on": "{on}",
+            role: "button",
+            "aria-label": "{name}",
+            title: "{name}",
+            style: "flex:none; width:{CHIP}px; height:{CHIP}px; display:flex; align-items:center; justify-content:center; cursor:pointer;",
+            onclick: move |event: MouseEvent| {
+                event.stop_propagation();
+                onpress.call(());
+            },
+            svg { width: "14", height: "14", view_box: "0 0 16 16", style: "width:14px; height:14px;",
+                path { d: path, fill: "none", stroke: "{ink}", stroke_width: "1.5", stroke_linecap: "round", stroke_linejoin: "round" }
+            }
         }
     }
 }

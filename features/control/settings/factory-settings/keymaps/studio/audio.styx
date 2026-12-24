@@ -24,4 +24,12 @@ bindings (
     {keys "<D-a>", action "audio_editor.pick_all_hits", context @Custom"audio", desc "Pick every hit"}
     {keys "<escape>", action "audio_editor.pick_none", context @Custom"audio", desc "Pick nothing"}
     {keys "h", action "audio_editor.find_hits", context @Custom"audio", desc "Find the hits of every drum"}
+    // The audio: every mic of the kit at once.
+    {keys "1", action "audio_editor.tool_pointer", context @Custom"audio", desc "Pointer: pick, and move hits and edges"}
+    {keys "2", action "audio_editor.tool_slice", context @Custom"audio", desc "Slice tool"}
+    {keys "3", action "audio_editor.tool_slip", context @Custom"audio", desc "Slip tool: slide the sound between its cuts"}
+    {keys "4", action "audio_editor.tool_trim", context @Custom"audio", desc "Trim tool: move a slice's edge"}
+    {keys "5", action "audio_editor.tool_fade", context @Custom"audio", desc "Fade tool: crossfade a seam"}
+    {keys "s", action "audio_editor.slice_here", context @Custom"audio", desc "Slice at the picked hits, else at the playhead"}
+    {keys "g", action "audio_editor.fill_gaps", context @Custom"audio", desc "Fill the gaps between slices"}
 )
