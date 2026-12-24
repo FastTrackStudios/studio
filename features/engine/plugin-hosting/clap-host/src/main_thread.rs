@@ -43,6 +43,7 @@ use plugin_host::{EditorToken, EditorWindows, Health, InstanceId, Lifecycle, Mai
 use crate::{
     handlers::{Audio, Host, Main, Notices, Shared},
     link::{self, Link, ParameterIn, ParameterOut},
+    reload_copy::Copied,
 };
 
 /// How often the main thread looks at what plug-ins asked for when no job
@@ -212,6 +213,9 @@ pub(crate) struct State {
     actions: Option<Arc<dyn clap_extensions::host::HostActions>>,
     /// Every plug-in made is told it renders offline (CLAP's `render`).
     offline: bool,
+    /// The copies rebuilt bundles were loaded from, removed with the host,
+    /// its instances gone: their libraries stay loaded until then.
+    copies: Vec<Copied>,
 }
 
 impl Drop for State {
@@ -238,6 +242,15 @@ impl State {
             editors,
             actions,
             offline,
+            copies: Vec::new(),
+        }
+    }
+
+    /// Keep `copied` while its library is loaded: one that never loaded is
+    /// removed now.
+    pub fn keep_copy(&mut self, copied: Copied) {
+        if self.entries.contains_key(copied.bundle()) {
+            self.copies.push(copied);
         }
     }
 
