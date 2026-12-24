@@ -185,6 +185,8 @@ pub struct Headless {
     ran: bool,
     /// The key being sent is one held ([`Headless::key_repeat`]).
     repeating: bool,
+    /// Presses are a finger's ([`Headless::by_finger`]).
+    finger: bool,
 }
 
 /// How far, in pixels, Blitz lets two presses be apart and still count as
@@ -230,6 +232,7 @@ impl Headless {
             now_ms,
             ran: false,
             repeating: false,
+            finger: false,
         };
         headless.settle(now_ms);
         headless
@@ -237,6 +240,20 @@ impl Headless {
 
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+
+    /// The presses after are a finger's on a touch screen, or (false) the mouse's.
+    pub fn by_finger(&mut self, finger: bool) {
+        self.finger = finger;
+    }
+
+    /// The window made `size` layout pixels, and laid out again.
+    pub fn resize(&mut self, size: (u32, u32), now_ms: f64) {
+        self.size = size;
+        let device = device_size(size, self.scale);
+        let viewport = Viewport::new(device.0, device.1, self.scale, ColorScheme::Dark);
+        self.document.inner_mut().set_viewport(viewport);
+        self.settle(now_ms);
     }
 
     /// Run what's due (handlers, spawned tasks, re-renders) and lay out
@@ -314,7 +331,11 @@ impl Headless {
 
     fn pointer_event_of(&self, at: At, button: MouseEventButton, buttons: MouseEventButtons) -> BlitzPointerEvent {
         BlitzPointerEvent {
-            id: BlitzPointerId::Mouse,
+            id: if self.finger {
+                BlitzPointerId::Finger(1)
+            } else {
+                BlitzPointerId::Mouse
+            },
             is_primary: true,
             coords: PointerCoords {
                 page_x: at.0,

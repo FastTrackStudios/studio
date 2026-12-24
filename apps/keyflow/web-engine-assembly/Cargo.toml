@@ -44,3 +44,4 @@ thiserror.workspace = true
 [dev-dependencies]
 # The chart as the window hears it.
 keyflow-pages.workspace = true
+midi-item.workspace = true

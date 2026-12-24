@@ -75,6 +75,18 @@ pub fn TypingLine(typing: Typing) -> Element {
             shown.set(text);
         }
     }));
+    // A field over it closed (a chart's name): this one is typed in again.
+    let mut field = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        if keyflow.naming.read().is_none()
+            && !*keyflow.transposing.read()
+            && let Some(field) = field.read().clone()
+        {
+            spawn(async move {
+                let _ = field.set_focus(true).await;
+            });
+        }
+    });
     let press = move |name: &str| {
         let _ = keyflow.keys().type_key(name, Held::default());
     };
@@ -122,9 +134,7 @@ pub fn TypingLine(typing: Typing) -> Element {
                 value: "{shown}",
                 // 16 px: smaller, Safari zooms the page to it.
                 style: "flex:1 1 0; min-width:0; height:44px; box-sizing:border-box; padding:0 12px; border-radius:9px; border:none; outline:none; background:rgba(255,255,255,0.09); color:inherit; font:600 17px system-ui, sans-serif;",
-                onmounted: move |event: MountedEvent| async move {
-                    let _ = event.set_focus(true).await;
-                },
+                onmounted: move |event: MountedEvent| field.set(Some(event.data())),
                 oninput: move |event: FormEvent| {
                     let now = event.value();
                     let had = shown.peek().clone();

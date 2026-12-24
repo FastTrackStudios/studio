@@ -19,18 +19,24 @@ const RATE: u32 = 48_000;
 /// A render quantum.
 const QUANTUM: u32 = 128;
 
-/// The piano pack, where the desktop looks (`KEYFLOW_PIANO`, else the content folder).
-fn piano_pack() -> Option<Vec<u8>> {
-    let path = std::env::var_os("KEYFLOW_PIANO").map(std::path::PathBuf::from).unwrap_or_else(|| {
-        std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-            .join(".local/share/FastTrackStudio/content/Salamander Grand.signalpack")
-    });
-    let bytes = std::fs::read(&path).ok();
+/// The piano pack, where the desktop looks (`KEYFLOW_PIANO`, else the content
+/// folder, Linux's or a Mac's).
+pub(crate) fn piano_pack() -> Option<Vec<u8>> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let content = |data: &str| home.join(data).join("FastTrackStudio/content/Salamander Grand.signalpack");
+    let places = match std::env::var_os("KEYFLOW_PIANO") {
+        Some(named) => vec![named.into()],
+        None => vec![content(".local/share"), content("Library/Application Support")],
+    };
+    let bytes = places.iter().find_map(|place| std::fs::read(place).ok());
     if bytes.is_none() {
-        eprintln!("skipped: no piano at {}", path.display());
+        eprintln!("skipped: no piano at {places:?}");
     }
     bytes
 }
+
+mod memory;
+mod pitches;
 
 /// What the window tells the worklet of `heard`.
 fn follow_of(heard: &Heard) -> Follow {
@@ -77,6 +83,12 @@ fn rms(heard: &[f32], from: f64, to: f64) -> f64 {
     );
     let left: Vec<f64> = heard[a..b].iter().step_by(2).map(|s| f64::from(*s)).collect();
     (left.iter().map(|s| s * s).sum::<f64>() / left.len().max(1) as f64).sqrt()
+}
+
+/// How loud the difference between two renders is, dBFS.
+fn decibels_apart(one: &[f32], other: &[f32]) -> f64 {
+    let squares: f64 = one.iter().zip(other).map(|(a, b)| f64::from(a - b).powi(2)).sum();
+    10.0 * (squares / one.len().max(1) as f64).log10()
 }
 
 #[test]
@@ -168,8 +180,7 @@ fn a_chart_with_no_recording_plays_the_piano_alone() {
     let mut engine = KeyflowEngine::new(RATE).expect("an engine");
     engine.install_piano(pack).expect("the pack loads");
     assert_eq!(engine.report().piano, 1);
-    // Every key's samples are held decoded, for no decoder is there to make them in a worklet.
-    assert!(engine.piano_bytes() > 1_000_000, "{} bytes of piano", engine.piano_bytes());
+    assert_eq!(engine.piano_bytes(), 0, "nothing decoded before a chart needs it");
     let chart = OpenChart::new("Out Loud", "Out Loud - Test\n#G 120bpm 4/4\n\nVS 4\nG\nEm7\nC // D //\nG\n");
     assert!(
         engine.follow(follow_of(&heard(&chart).expect("heard"))).is_empty(),
@@ -359,10 +370,9 @@ fn the_worklets_engine_sounds_as_the_desktops_chain_does_for_the_same_heard() {
         engine.play(0.0);
         let got = engine.render_interleaved(9 * u64::from(RATE), QUANTUM);
         assert_eq!(got.len(), wanted.len());
-        assert!(
-            got.iter().zip(&wanted).all(|(a, b)| a == b),
-            "mix {piano}: the same samples as the desktop chain's"
-        );
+        // The worklet holds the piano's samples as 16-bit PCM, the desktop as floats.
+        let apart = decibels_apart(&got, &wanted);
+        assert!(apart < -90.0, "mix {piano}: {apart:.1} dBFS from the desktop chain's");
         assert!(rms(&got, 0.0, 8.0) > 0.01, "and something to be the same as");
     }
 }
