@@ -32,6 +32,16 @@ bindings (
     {keys "<D-left>", action "chart_view.step_chart_bar by=-1", context @Custom"chart", desc "Previous bar"}
     {keys "<S-right>", action "chart_view.extend_chart_selection by=1", context @Custom"chart", desc "Extend the selection"}
     {keys "<S-left>", action "chart_view.extend_chart_selection by=-1", context @Custom"chart", desc "Extend the selection back"}
+    {keys "<C-S-right>", action "chart_view.extend_chart_selection_bar by=1", context @Custom"chart", desc "Extend the selection by a bar"}
+    {keys "<C-S-left>", action "chart_view.extend_chart_selection_bar by=-1", context @Custom"chart", desc "Extend the selection back by a bar"}
+    {keys "<C-S-home>", action "chart_view.extend_chart_to_first", context @Custom"chart", desc "Extend the selection to the start"}
+    {keys "<C-S-end>", action "chart_view.extend_chart_to_last", context @Custom"chart", desc "Extend the selection to the end"}
+    {keys "<C-a>", action "chart_view.select_whole_chart", context @Custom"chart", desc "Select the whole chart"}
+    {keys "<D-S-right>", action "chart_view.extend_chart_selection_bar by=1", context @Custom"chart", desc "Extend the selection by a bar"}
+    {keys "<D-S-left>", action "chart_view.extend_chart_selection_bar by=-1", context @Custom"chart", desc "Extend the selection back by a bar"}
+    {keys "<D-S-home>", action "chart_view.extend_chart_to_first", context @Custom"chart", desc "Extend the selection to the start"}
+    {keys "<D-S-end>", action "chart_view.extend_chart_to_last", context @Custom"chart", desc "Extend the selection to the end"}
+    {keys "<D-a>", action "chart_view.select_whole_chart", context @Custom"chart", desc "Select the whole chart"}
     {keys "<C-home>", action "chart_view.chart_to_first", context @Custom"chart", desc "First note"}
     {keys "<C-end>", action "chart_view.chart_to_last", context @Custom"chart", desc "Last note"}
     {keys "<D-home>", action "chart_view.chart_to_first", context @Custom"chart", desc "First note"}

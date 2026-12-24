@@ -294,6 +294,20 @@ mod window {
     }
 
     #[test]
+    fn the_status_line_gives_way_to_what_the_page_says_next() {
+        use notation_view::{PageState, gesture::Selected};
+        let still = PageState::default();
+        let on_a_bar = PageState { selected: Selected::Bar(1), ..PageState::default() };
+        let hovering = PageState { hovered: Selected::Bar(1), ..PageState::default() };
+        let mut entering = PageState::default();
+        entering.input.mode = keyflow_lang::edit::Mode::NoteName;
+        assert!(crate::state::speaks(&still, &on_a_bar));
+        assert!(crate::state::speaks(&still, &entering));
+        assert!(!crate::state::speaks(&still, &hovering), "the pointer passing over says nothing");
+        assert!(!crate::state::speaks(&on_a_bar, &still), "nor letting go of what was selected");
+    }
+
+    #[test]
     fn note_input_shows_the_note_under_the_pointer_and_a_click_enters_it() {
         const SHADOW: &str = "[data-overlay=notation-shadow]";
         let quiet = |window: &mut Headless, at: &mut f64| {
@@ -595,6 +609,24 @@ mod window {
         assert_eq!(buffer_of(window), before, "nothing typed in the text");
         let mode = window.in_runtime(|| state().page.peek().input.mode);
         assert_ne!(mode, notation_view::PageState::default().input.mode, "the page took it");
+    }
+
+    #[test]
+    fn a_palette_searched_puts_what_it_found_and_gives_the_page_the_keyboard() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        click(&mut window, "[data-palette-search]", &mut at);
+        for key in "marcato".chars() {
+            at += 50.0;
+            window.key(&key.to_string(), at);
+        }
+        at += 50.0;
+        window.key("Enter", at);
+        settled(&mut window, &mut at);
+        assert!(text_of(&mut window).contains("\\marcato"), "{}", text_of(&mut window));
+        n_is_the_pages(&mut window, &mut at);
     }
 
     #[test]

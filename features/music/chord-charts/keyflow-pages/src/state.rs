@@ -1316,6 +1316,19 @@ impl Keyflow {
         Some(caret)
     }
 
+    /// The page went from `before` to `now`: what the status line kept from
+    /// earlier gives way to what the page says of it. A refusal stays while
+    /// the selection it was about does, and what the player says while it plays.
+    pub(crate) fn page_moved(self, before: &PageState, now: &PageState) {
+        let (mut note, mut said) = (self.note, self.said);
+        if speaks(before, now) && *self.playhead.peek() < 0.0 && note.peek().is_some() {
+            note.set(None);
+        }
+        if before.selected != now.selected && said.peek().is_some() {
+            said.set(None);
+        }
+    }
+
     /// Whether the page saying `selected` is it answering the text's caret.
     /// Not: it was chosen on the page, and what the text asked for before is past.
     pub(crate) fn echoed(self, selected: notation_view::gesture::Selected) -> bool {
@@ -1589,4 +1602,13 @@ pub fn snippet_file(name: &str, n: u32) -> String {
         .collect();
     let slug = if slug.is_empty() { "snippet".to_owned() } else { slug.join("-") };
     if n <= 1 { format!("{slug}.snippet.kf") } else { format!("{slug}-{n}.snippet.kf") }
+}
+
+/// Whether the page has something of its own to say, going from `before` to
+/// `now`: something selected, or note input moved on. The pointer passing
+/// over the chart isn't, nor a chart just opened.
+pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
+    let moved = before.input != now.input || before.selected != now.selected;
+    let busy = now.selected != notation_view::gesture::Selected::Nothing || now.input.mode != keyflow_lang::edit::Mode::Normal;
+    moved && busy
 }
