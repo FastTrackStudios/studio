@@ -90,6 +90,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         cell(Action::Dot, Face::Glyph(Glyph::Dot)),
         cell(Action::Tie, Face::Glyph(Glyph::Tie)),
         cell(Action::Slur, Face::Glyph(Glyph::Slur)),
+        cell(Action::Beam, Face::Glyph(Glyph::Beam)),
         cell(Action::Rest, Face::Glyph(Glyph::Rest)),
         text(Action::SilentSpace, "s"),
         text(Action::Push(Push::Eighth), "'"),
@@ -215,6 +216,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Push(_)
         | Action::Tie
         | Action::Slur
+        | Action::Beam
         | Action::Tenuto
         | Action::Rest
         | Action::SilentSpace
@@ -314,6 +316,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::Tuplet(n) => notes.tuplet.is_some_and(|ratio| ratio.numerator == n),
         Action::Tie => notes.tied,
         Action::Slur => notes.slurred,
+        Action::Beam => notes.beamed,
         Action::Tenuto => notes.marked("tenuto"),
         Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
         Action::Accidental(by) => notes.accidental == Some(by),
