@@ -172,12 +172,12 @@ impl Score {
             read_only,
             replays,
             key,
-            // Bass is what the page draws when the chart says nothing.
-            middle: match chart.initial_clef {
-                Some(ChartClef::Treble | ChartClef::Percussion) => Pitch::new('B', 0, 4),
-                Some(ChartClef::Alto) => Pitch::new('C', 0, 4),
-                Some(ChartClef::Tenor) => Pitch::new('A', 0, 3),
-                Some(ChartClef::Bass) | None => Pitch::new('D', 0, 3),
+            // The clef the page draws.
+            middle: match chart.clef() {
+                ChartClef::Treble | ChartClef::Percussion => Pitch::new('B', 0, 4),
+                ChartClef::Alto => Pitch::new('C', 0, 4),
+                ChartClef::Tenor => Pitch::new('A', 0, 3),
+                ChartClef::Bass => Pitch::new('D', 0, 3),
             },
             numbers,
         }

@@ -489,11 +489,7 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
     let mut number = 1 - i64::try_from(counted).unwrap_or(0);
     let mut at = 0;
     let mut out = Vec::new();
-    // The page draws a chart that names no clef in the bass; one with a
-    // melody and no clef reads better in the treble its notes are in.
-    let plain = chart
-        .initial_clef
-        .unwrap_or_else(|| if sits_high(chart) { ChartClef::Treble } else { ChartClef::Bass });
+    let plain = chart.clef();
     for (section, written) in chart.sections.iter().enumerate() {
         for (index, measure) in written.measures().iter().enumerate() {
             let meter = if measure.time_signature.0 == 0 || !measure.time_signature.1.is_power_of_two() {
@@ -525,21 +521,6 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
         }
     }
     out
-}
-
-/// Whether the chart's melodies are mostly at middle C or above it.
-fn sits_high(chart: &Chart) -> bool {
-    let octaves = || {
-        chart
-            .sections
-            .iter()
-            .flat_map(ChartSection::measures)
-            .flat_map(|measure| &measure.melodies)
-            .flat_map(|melody| &melody.notes)
-            .filter_map(|note| note.octave)
-    };
-    let all = octaves().count();
-    all > 0 && octaves().filter(|octave| *octave >= 4).count() * 2 > all
 }
 
 fn silence(place: &Place, kind: Kind) -> Stroke {

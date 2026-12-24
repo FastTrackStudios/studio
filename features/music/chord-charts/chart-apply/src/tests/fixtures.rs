@@ -239,7 +239,7 @@ const MATRIX: &[Row] = &[
         "melody lanes",
         Some(Feature::Melody),
         Yes,
-        Partly("bass clef unless the header says `treble`"),
+        Yes,
         No,
         No,
         Yes,

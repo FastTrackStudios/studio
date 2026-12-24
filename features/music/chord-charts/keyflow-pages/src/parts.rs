@@ -596,18 +596,20 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
     }
 }
 
-/// The clef the chart's staves open with, chosen: bass is how a chart with
-/// none written is drawn, so choosing it takes the word off the header.
+/// The clef the chart's staves open with, chosen: the one it has by itself
+/// ([`clef_of_notes`](chord_chart::Chart::clef_of_notes)) takes the word off
+/// the header.
 #[component]
 fn ClefChoice(clef: String) -> Element {
     let keyflow: Keyflow = use_context();
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
-    let now = if clef.is_empty() { chart::CLEFS[0].to_owned() } else { clef };
+    let by_itself = use_memo(move || keyflow_lang::parse(keyflow.chart.read().text.as_str()).map_or(chart::CLEFS[0], |chart| chart.clef_of_notes().word()));
+    let now = if clef.is_empty() { by_itself().to_owned() } else { clef };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "Clef" }
             div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px;",
-                for (n, name) in chart::CLEFS.into_iter().enumerate() {
+                for name in chart::CLEFS {
                     button {
                         key: "{name}",
                         "data-clef": "{name}",
@@ -618,7 +620,7 @@ fn ClefChoice(clef: String) -> Element {
                             if now == name { ACCENT } else { "#1D1E22" },
                             if now == name { ON_ACCENT } else { INK },
                         ),
-                        onclick: move |_| keyflow.set_header_line(chart::HeaderField::Clef, if n == 0 { String::new() } else { name.to_owned() }),
+                        onclick: move |_| keyflow.set_header_line(chart::HeaderField::Clef, if name == by_itself() { String::new() } else { name.to_owned() }),
                         "{name}"
                     }
                 }
