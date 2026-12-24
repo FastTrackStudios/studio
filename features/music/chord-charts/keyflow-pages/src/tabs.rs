@@ -271,11 +271,13 @@ impl Keyflow {
             let closed = tabs.write().all.remove(at);
             if let Some(parked) = closed.parked {
                 self.list(&parked.chart);
+                self.left_untouched(&parked.chart.from);
             }
             return;
         }
         self.settle_down();
         self.list(&self.chart.peek().clone());
+        self.left_untouched(&self.chart.peek().from);
         let next = {
             let mut tabs = tabs.write();
             tabs.all.remove(at);

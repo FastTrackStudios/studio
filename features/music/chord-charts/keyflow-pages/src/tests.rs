@@ -1822,28 +1822,121 @@ mod import {
     }
 
     #[test]
-    fn the_tabs_plus_asks_a_new_charts_name() {
-        let (mut window, _) = window(None);
+    fn the_tabs_plus_opens_an_empty_chart_at_once() {
+        use notation_view::gesture::Selected;
+        let (mut window, keyflow) = window(None);
         let plus = window.middle("[data-tab-new]").expect("a + after the tabs");
         window.down(plus, 100.0);
         window.up(plus, 130.0);
         window.settle(200.0);
-        assert!(drawn(&window, "[data-name-input]"), "the new chart's name is asked");
+        assert!(!drawn(&window, "[data-name-chart]"), "nothing is asked");
+        let (chart, selected, listed) = window.in_runtime(|| {
+            (
+                keyflow.chart.peek().clone(),
+                keyflow.page.peek().selected,
+                keyflow.library.peek().len(),
+            )
+        });
+        let page = chart.page().expect("it reads");
+        assert_eq!((page.bars().count(), page.meter), (4, (4, 4)));
+        assert_eq!(crate::naming::title_in(&chart.text), None);
+        assert_eq!(selected, Selected::Beat { bar: 1, beat: 1 }, "ready for its first chord");
+        assert_eq!(listed, 1, "and not in the library until something is in it");
+        assert_eq!(chart.title, "Untitled");
     }
 
     #[test]
-    fn a_new_charts_buttons_are_in_view_on_a_phone_held_sideways() {
+    fn a_new_chart_is_listed_with_its_first_chord_and_one_left_empty_never_is() {
+        let (mut window, keyflow) = window(None);
+        let new = || keyflow.run(crate::actions::Action::NewChart);
+        let from = || keyflow.chart.peek().from.clone();
+        let listed = || keyflow.library.peek().iter().map(|entry| entry.from.clone()).collect::<Vec<_>>();
+        let chord = |symbol: &str| {
+            let action = chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: symbol.into(),
+            };
+            keyflow.change(|chart| chart.apply(&action).expect("written"));
+        };
+        window.in_runtime(|| {
+            new();
+            let first = from();
+            assert!(first.ends_with("untitled.kf"), "{first}");
+            new();
+            assert_eq!(
+                (from(), keyflow.open_tabs().len()),
+                (first.clone(), 1),
+                "an empty one is shown again"
+            );
+            chord("G");
+            assert_eq!(listed().last(), Some(&first), "listed once a chord is in it");
+            new();
+            let second = from();
+            assert!(second.ends_with("untitled-2.kf"), "a name taken gets a number: {second}");
+            assert_eq!(keyflow.open_tabs().len(), 2);
+            keyflow.close_shown();
+            assert_eq!(
+                (from(), listed().contains(&second)),
+                (first.clone(), false),
+                "closed empty, it's gone"
+            );
+            // Named later: the same chart, in the same tab, and undo goes back to before.
+            keyflow.set_header_line(chart::HeaderField::Title, "Lantern Road".into());
+            let now = keyflow.chart.peek().clone();
+            assert_eq!((now.title.as_str(), now.from.as_str()), ("Lantern Road", first.as_str()));
+            assert!(
+                now.text.starts_with("Lantern Road\n#C 120bpm 4/4\n") && now.text.contains('G'),
+                "{}",
+                now.text
+            );
+            assert_eq!(
+                keyflow.library.peek().last().map(|entry| entry.title.clone()),
+                Some("Lantern Road".into())
+            );
+            assert_eq!(keyflow.open_tabs().len(), 1);
+        });
+        window.settle(50.0);
+    }
+
+    #[test]
+    fn a_new_charts_title_is_a_placeholder_on_the_screen_and_not_in_what_is_printed() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        let mut at = 20.0;
+        while window.in_runtime(|| keyflow.page.peek().status.is_empty()) || !drawn(&window, "[data-opening=title]") {
+            std::thread::yield_now();
+            at += 10.0;
+            window.settle(at);
+            assert!(at < 60_000.0, "the page is drawn");
+        }
+        assert!(drawn(&window, "[data-untitled]"), "a quiet Untitled where the title goes");
+        assert!(drawn(&window, "[data-opening=tempo]") && drawn(&window, "[data-opening=meter]") && drawn(&window, "[data-opening=key]"));
+        let text = window.in_runtime(|| keyflow.chart.peek().text.clone());
+        assert!(!text.contains("Untitled"), "{text}");
+        let title = window.middle("[data-opening=title]").expect("its place");
+        window.down(title, at + 100.0);
+        window.up(title, at + 130.0);
+        window.settle(at + 200.0);
+        assert!(drawn(&window, "[data-name-input]"), "pressed, it's Chart setup");
+    }
+
+    #[test]
+    fn chart_setups_buttons_are_in_view_on_a_phone_held_sideways() {
         // As it is, and with a keyboard up.
         for size in [(844, 390), (844, 220)] {
             BLOCKED.with(|cell| *cell.borrow_mut() = None);
             let mut window = Headless::new(VirtualDom::new(Root), size, 0.0);
             window.settle(10.0);
             let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
-            window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+            window.in_runtime(|| {
+                keyflow.run(crate::actions::Action::NewChart);
+                keyflow.run(crate::actions::Action::ChartSetup);
+            });
             window.settle(20.0);
             window.settle(40.0);
             let height = size.1 as f32;
-            let make = window.find("[data-name-make]").expect("a button to make it");
+            let make = window.find("[data-name-make]").expect("a button to end it");
             let fields = window.find("[data-name-fields]").expect("its fields");
             assert!(make.1 >= 0.0 && make.1 + make.3 <= height, "{size:?}: {make:?}");
             assert!(
@@ -1854,14 +1947,17 @@ mod import {
             window.down(make, 100.0);
             window.up(make, 130.0);
             window.settle(200.0);
-            assert!(window.find("[data-name-input]").is_none(), "{size:?}: pressed, it's made");
+            assert!(window.find("[data-name-input]").is_none(), "{size:?}: pressed, it's gone");
         }
     }
 
     #[test]
-    fn a_new_chart_is_made_as_its_window_was_filled_in() {
+    fn chart_setup_writes_what_was_changed_in_it_on_the_open_chart() {
         let (mut window, keyflow) = window(None);
-        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        window.in_runtime(|| {
+            keyflow.run(crate::actions::Action::NewChart);
+            keyflow.set_up_at(notation_view::engraving::Opening::Key);
+        });
         window.settle(20.0);
         let mut at = 100.0;
         for choice in ["key-G", "minor", "meter-3-4"] {
@@ -1873,35 +1969,13 @@ mod import {
             window.settle(at + 60.0);
             at += 700.0;
         }
-        let make = window.middle("[data-name-make]").expect("a button to make it");
+        let make = window.middle("[data-name-make]").expect("Done");
         window.down(make, at);
         window.up(make, at + 30.0);
         window.settle(at + 100.0);
-        assert!(!drawn(&window, "[data-name-input]"), "it's made, and the window gone");
+        assert!(!drawn(&window, "[data-name-input]"), "it's done, and the window gone");
         let text = window.in_runtime(|| keyflow.chart.peek().text.clone());
-        assert!(
-            text.starts_with("Untitled\n") && text.contains("Gm ") && text.contains("3/4"),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn new_chart_asks_its_name_and_makes_it_only_then() {
-        let (mut window, keyflow) = window(None);
-        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
-        window.settle(20.0);
-        assert!(drawn(&window, "[data-name-input]"), "it is asked");
-        assert_eq!(window.in_runtime(|| keyflow.library.peek().len()), 1, "nothing made yet");
-        window.in_runtime(|| keyflow.new_chart("Lantern/Road")).expect("made");
-        let (title, from, listed) = window.in_runtime(|| {
-            (
-                keyflow.chart.peek().title.clone(),
-                keyflow.chart.peek().from.clone(),
-                keyflow.library.peek().len(),
-            )
-        });
-        assert_eq!((title.as_str(), listed), ("Lantern/Road", 2));
-        assert!(from.ends_with("/lantern-road.kf"), "{from}");
+        assert!(!text.contains("Untitled") && text.contains("Gm ") && text.contains("3/4"), "{text}");
     }
 
     #[test]
@@ -2061,9 +2135,54 @@ mod import {
         let mut window = Headless::new(VirtualDom::new(Empty), SIZE, 0.0);
         window.settle(10.0);
         let keyflow = KEYFLOW.with(std::cell::Cell::get).expect("the window said its state");
-        window.in_runtime(|| keyflow.new_chart("Lantern Road")).expect("made");
+        window.in_runtime(|| keyflow.new_chart()).expect("made");
         let from = window.in_runtime(|| keyflow.chart.peek().from.clone());
-        assert_eq!(from, "/charts/lantern-road.kf");
+        assert_eq!(from, "/charts/untitled.kf");
+    }
+
+    #[test]
+    fn a_window_asked_for_a_new_chart_opens_on_it_on_a_phone_too() {
+        thread_local!(static WIDTH: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+        #[component]
+        fn Asked() -> Element {
+            let entry = Entry {
+                title: "Steady".into(),
+                from: "/charts/steady.kf".into(),
+                text: super::CHART.into(),
+                song: None,
+                snippet: false,
+                unread: false,
+            };
+            let supply = Supply {
+                home_first: true,
+                new_first: true,
+                ..Supply::default()
+            };
+            let (width, height) = WIDTH.with(std::cell::Cell::get);
+            rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry], open: None, supply: Some(supply), size: Some((f64::from(width), f64::from(height))), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        for size in [(402, 874), (1440, 900)] {
+            WIDTH.with(|width| width.set(size));
+            let mut window = Headless::new(VirtualDom::new(Asked), size, 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+            let shown = window.in_runtime(|| (keyflow.space(), keyflow.chart.peek().from.clone()));
+            assert_eq!(
+                shown,
+                (crate::actions::SpaceId::Chart, "/charts/untitled.kf".to_owned()),
+                "{size:?}"
+            );
+            // Once: Home stays Home, and nothing entered, nothing is listed.
+            window.in_runtime(|| {
+                let mut keyflow = keyflow;
+                keyflow.go(crate::actions::SpaceId::Home);
+            });
+            window.settle(30.0);
+            window.settle(40.0);
+            let (space, listed) = window.in_runtime(|| (keyflow.space(), keyflow.library.peek().len()));
+            assert_eq!((space, listed), (crate::actions::SpaceId::Home, 1), "{size:?}");
+        }
     }
 
     #[test]

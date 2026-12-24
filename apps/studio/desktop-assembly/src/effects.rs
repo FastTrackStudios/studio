@@ -731,19 +731,51 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 .state
                 .as_deref()
                 .ok_or_else(|| failed("its state names no instrument".into()))?;
-            let spec = Path::new(spec);
-            let mut bank = sampler_bank::SamplerBank::new(making.rate.hz());
-            bank.load_instrument("slot", spec, spec.parent(), "", "")
-                .map_err(|why| failed(why.to_string()))?;
-            bank.preload_instrument("slot").map_err(|why| failed(why.to_string()))?;
+            let spec = Path::new(spec).to_owned();
             let (controller, processor) = sampler_engine::Sampler::new(making.max_frames);
-            controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            let controller = std::sync::Arc::new(controller);
+            let rate = making.rate.hz();
+            if spec.extension().is_some_and(|kind| kind == "signalpack") && making.rendering == effect_making::Rendering::Live {
+                if !spec.is_file() {
+                    return Err(failed(format!("there's no instrument at {}", spec.display())));
+                }
+                // A pack is large: decoded beside the engine, silent until
+                // it's in, so the song plays and the window answers meanwhile.
+                let into = std::sync::Arc::clone(&controller);
+                std::thread::Builder::new()
+                    .name("sampler-pack".into())
+                    .spawn(move || match instrument(&spec, rate).map(|bank| into.play(bank)) {
+                        Ok(Ok(())) => tracing::info!(sampler.instrument = %spec.display(), "sampler: the instrument is in"),
+                        Ok(Err(_)) => tracing::warn!(sampler.instrument = %spec.display(), "sampler: its bank wasn't taken"),
+                        Err(why) => tracing::warn!(sampler.instrument = %spec.display(), %why, "sampler: the instrument didn't load"),
+                    })
+                    .map_err(|why| failed(why.to_string()))?;
+            } else {
+                let bank = instrument(&spec, rate).map_err(failed)?;
+                controller.play(bank).map_err(|_| failed("its bank wasn't taken".into()))?;
+            }
             made!((controller, processor), collect)
         }
         other => Err(Unmade::NoSuchBuiltIn {
             id: format!("fts:{other}"),
         }),
     }
+}
+
+/// The instrument at `spec`, decoded, for every channel: a `.signalpack`, or
+/// a library's own description beside its samples.
+fn instrument(spec: &Path, rate: u32) -> Result<sampler_bank::SamplerBank, String> {
+    const SLOT: &str = "slot";
+    let mut bank = sampler_bank::SamplerBank::new(rate);
+    if spec.extension().is_some_and(|kind| kind == "signalpack") {
+        bank.open_pack(SLOT, spec).map_err(|why| why.to_string())?;
+        bank.set_default_instrument(SLOT);
+    } else {
+        bank.load_instrument(SLOT, spec, spec.parent(), "", "")
+            .map_err(|why| why.to_string())?;
+    }
+    bank.preload_instrument(SLOT).map_err(|why| why.to_string())?;
+    Ok(bank)
 }
 
 #[cfg(test)]

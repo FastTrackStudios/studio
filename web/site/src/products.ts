@@ -1,6 +1,10 @@
 export const apps = ["session", "signal", "ignition"] as const;
 export type App = (typeof apps)[number];
 export type Page = "studio" | App;
+/** The words of a query or a fragment the apps' web shell reads (apps/studio-web, `opening`). */
+export const words = [
+  "place", "setlist", "tab", "song", "realtime", "share", "org", "fixture", "follow", "device", "mode",
+];
 export const repository = "https://github.com/FastTrackStudios/studio";
 export const domain = "https://fasttrackstudio.app";
 export const home = (id: Page) =>
@@ -15,6 +19,8 @@ interface Product {
   screen: string;
   alt: string;
   phone: string;
+  /** On the app's own page: the app as it looks today (web/site/apps, tests/web/landing-shots.mjs). */
+  own?: { screen: string; alt: string; phone: string };
   features: [string, string, string][];
 }
 
@@ -62,21 +68,26 @@ export const products: Record<App, Product> = {
     screen: "signal-desktop-switches",
     alt: "Signal performance switches for clean, crunch, drive, and lead patches",
     phone: "signal-phone-signal",
+    own: {
+      screen: "signal-patch",
+      alt: "A clean patch in Signal, with its drive, amp, and time effects",
+      phone: "signal-switches-phone",
+    },
     features: [
       [
         "Shape your tone",
         "Connect pedals, amps, and effects in a signal chain. Save different sounds for the quiet verse and the big chorus.",
-        "a-pedalboard",
+        "signal-browser",
       ],
       [
         "Reach the right control",
         "Map several parameters to a macro so you can adjust a sound mid-song without opening each effect.",
-        "signal-desktop-macros",
+        "signal-macros-phone",
       ],
       [
         "Switch on cue",
         "Change patches by hand or tie them to a bar in Session. Run Signal on its own machine or inside Session.",
-        "signal-desktop-switches",
+        "signal-switches-phone",
       ],
     ],
   },
@@ -90,21 +101,26 @@ export const products: Record<App, Product> = {
     screen: "ignition-desktop-looks",
     alt: "Amber and blue beams in the Ignition 3D stage preview",
     phone: "ignition-phone-ignition",
+    own: {
+      screen: "ignition-busk",
+      alt: "Ignition's hit, fill, and build pads beside the 3D stage and the song's timeline",
+      phone: "ignition-busk-phone",
+    },
     features: [
       [
         "Build a look",
         "Set the color and focus of the lights. Preview the scene on a virtual stage before you get to the venue.",
-        "ignition-desktop-looks",
+        "ignition-busk",
       ],
       [
         "Program the changes",
         "Place a lighting change on a song section. When the band repeats that section in Session, the cue follows it.",
-        "ignition-desktop-fx",
+        "ignition-song",
       ],
       [
         "Take over live",
         "Use the phone console to hit an accent, build energy, or hold a look when the band extends the ending.",
-        "ignition-phone-ignition",
+        "ignition-busk-phone",
       ],
     ],
   },

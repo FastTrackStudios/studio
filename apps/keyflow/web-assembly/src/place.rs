@@ -13,6 +13,29 @@ pub fn named(path: &str) -> Option<&'static str> {
         .filter(|editor| *editor != path)
 }
 
+/// The fragment that asks for a new chart: the landing page's Open the editor.
+pub const NEW: &str = "#new";
+
+/// Whether the page was opened to start a new chart. Asked once: the word is
+/// taken off the address, so a reload is a reload.
+#[cfg(target_arch = "wasm32")]
+pub fn takes_new() -> bool {
+    let Some(window) = web_sys::window() else { return false };
+    let location = window.location();
+    if location.hash().unwrap_or_default() != NEW {
+        return false;
+    }
+    let address = format!(
+        "{}{}",
+        location.pathname().unwrap_or_default(),
+        location.search().unwrap_or_default()
+    );
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&address));
+    }
+    true
+}
+
 /// Shows [`EDITOR`] in the address bar for an app opened at another of its addresses.
 #[cfg(target_arch = "wasm32")]
 pub fn name_editor() {

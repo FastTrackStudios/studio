@@ -195,6 +195,16 @@ pub fn KeyflowWindow(
         }
     });
     crate::tabs::use_chart_after_reload(keyflow);
+    // Asked to open on a new chart: once it's known whether this is a phone,
+    // which has gone Home by then, and the chart of before a reload is back.
+    let mut new_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.new_first));
+    use_effect(move || {
+        let measured = keyflow.viewport.read().is_some();
+        if measured && *new_first.peek() {
+            new_first.set(false);
+            keyflow.run(Action::NewChart);
+        }
+    });
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
@@ -610,6 +620,14 @@ fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
 #[component]
 fn ChartCentre() -> Element {
     let keyflow: Keyflow = use_context();
+    // Selected before the page was here to be told (a new chart's first beat,
+    // from Home): told once it is.
+    let selected_first = use_hook(|| *keyflow.selecting.peek());
+    use_effect(move || {
+        if let Some(selected) = selected_first {
+            let _ = keyflow.keys().select(selected);
+        }
+    });
     let chart = keyflow.chart.read().clone();
     // The last page that read: a chart typed into a state that doesn't
     // read keeps its last engraving up while the text panel says why.
@@ -699,6 +717,8 @@ fn ChartCentre() -> Element {
                 onstrike: move |struck: notation_view::heard::Struck| keyflow.strike(&struck),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
+                onopening: (!only && !chart.snippet).then(|| EventHandler::new(move |part| keyflow.set_up_at(part))),
+                untitled: (!chart.snippet && crate::naming::title_in(&chart.text).is_none()).then(|| crate::naming::UNNAMED.to_owned()),
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
                 aim: keyflow.touch_aim(),
                 onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
