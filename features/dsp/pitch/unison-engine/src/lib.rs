@@ -17,7 +17,7 @@
 
 use audio::Audio;
 use dsp_core::playable;
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use pitch_dsp::unison::{UnisonConfig, UnisonEngine};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -162,6 +162,8 @@ pub struct Unison {
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -194,6 +196,7 @@ impl Unison {
             Box::new(engine(&values, rate, max_frames)),
             vec![0.0; frames],
             vec![0.0; frames],
+            Automated::new(unison::parameters()),
         )
     }
 }
@@ -311,10 +314,22 @@ impl Processor for UnisonProcessor {
         self.follow();
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold(index, value);
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.values.updated() {
+        if self.values.updated() | self.automated.moved() {
             self.taken = *self.values.read();
+            // One that moves the latency waits for the graph: not from an envelope.
+            let latency = latency_of(&self.taken, &self.latencies);
+            self.automated
+                .over(&mut self.taken.0, |next| latency_of(&Values(*next), &self.latencies) == latency);
             self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {

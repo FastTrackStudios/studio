@@ -510,8 +510,9 @@ impl EffectSlot {
         while let Ok(lanes) = self.arriving.pop() {
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);
-            // Its new envelopes say again whether it's bypassed, if they do.
+            // Its new envelopes say again what they hold, if they do.
             self.bypass_lane = None;
+            self.effect.release_automation();
         }
         let key = self.touched.load(Ordering::Relaxed);
         let automated = !self.playing.is_empty();
@@ -552,8 +553,9 @@ impl EffectSlot {
         while let Ok(lanes) = self.arriving.pop() {
             let replaced = core::mem::replace(&mut self.playing, lanes);
             self.returns.give(replaced);
-            // Its new envelopes say again whether it's bypassed, if they do.
+            // Its new envelopes say again what they hold, if they do.
             self.bypass_lane = None;
+            self.effect.release_automation();
         }
         if self.playing.is_empty() {
             return;

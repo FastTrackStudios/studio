@@ -1272,6 +1272,53 @@ fn two_tracks_stay_aligned_when_a_drum_triggers_sensitivity_changes_while_playin
     );
 }
 
+/// An envelope drawn on one of our effects is heard as that value set by
+/// hand, and taken off, the effect sounds as it's set again.
+#[test]
+fn an_envelope_on_our_own_effect_moves_it() {
+    for (effect, parameters, name, position) in [
+        ("fts:comp", comp::parameters(), "makeup", 0.1),
+        ("fts:gate", gate::parameters(), "threshold", 1.0),
+        ("fts:reverb", reverb::parameters(), "mix", 0.9),
+        ("fts:delay", delay::parameters(), "mix", 0.0),
+    ] {
+        let index = parameters
+            .iter()
+            .position(|parameter| parameter.id == parameters::ParameterId::name(name))
+            .expect("one of its parameters") as u32;
+        let engine = engine(None);
+        click_track(&engine, 1, 0.0);
+        add(&engine, 1, slot(10, effect));
+        let set = from_the_start(&engine, 24_000);
+        let envelope = automation::Envelope {
+            points: vec![curve::Point::new(0.0, position)],
+            ..automation::Envelope::new(
+                automation::EnvelopeId(1),
+                automation::Target::Parameter {
+                    slot: effect_chains::BlockId(10),
+                    index,
+                },
+            )
+        };
+        let execute = |action| engine.project.execute(ProjectAction::Automation(action)).unwrap();
+        execute(automation::AutomationAction::AddEnvelope { envelope });
+        let moved = from_the_start(&engine, 24_000);
+        let loudest = |heard: &[f32]| heard.iter().fold(0f32, |most, sample| most.max(sample.abs()));
+        let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0f32, |most, (a, b)| most.max((a - b).abs()));
+        assert!(loudest(&set) > 0.01, "{effect}: the click sounds");
+        assert!(apart(&moved, &set) > 0.01, "{effect}'s {name}: its envelope isn't heard");
+        execute(automation::AutomationAction::RemoveEnvelope {
+            id: automation::EnvelopeId(1),
+        });
+        // Past what was still ringing.
+        let _ = from_the_start(&engine, 96_000);
+        assert!(
+            apart(&from_the_start(&engine, 4_000), &set[..4_000]) < 0.01,
+            "{effect}: as it's set again"
+        );
+    }
+}
+
 /// REAPER's bypass envelope on an FX decides whether it's bypassed, over
 /// its bypass button (the Coco mix's Overheads: Saturn 2 switched off, its
 /// envelope playing it): a −6 dB gain switched off, its bypass envelope at

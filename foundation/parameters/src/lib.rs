@@ -32,10 +32,12 @@
 
 extern crate alloc;
 
+mod automated;
 mod catalogue;
 mod maths;
 pub mod names;
 
+pub use self::automated::Automated;
 pub use self::catalogue::{Catalogue, Resolution, Unresolved};
 
 use alloc::{
