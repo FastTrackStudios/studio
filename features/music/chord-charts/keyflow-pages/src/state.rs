@@ -1324,6 +1324,8 @@ impl Keyflow {
         self.open(&entry);
         let (mut bare, mut note) = (self.bare, self.note);
         bare.set(false);
+        // Its first beat selected: a letter is its first chord, N its notes.
+        self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
         note.set(Some(format!("New chart: {title}")));
         Ok(())
     }

@@ -451,6 +451,9 @@ impl Tool for ChartTool {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
+                let replaced = context.editing.typing.as_ref().is_some_and(|typing| typing.selected);
+                // The caret where the next key goes.
+                let typed = if replaced { typed } else { format!("{typed}▏") };
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
                 // A syllable is typed where it's sung, under the staff.
                 let caret = syllables::field_at(geometry, &context, caret).unwrap_or(caret);
@@ -463,7 +466,10 @@ impl Tool for ChartTool {
                         w: width,
                         h: 26.0,
                     },
-                    vec![("typed".into(), Value::Text(typed.into()))],
+                    vec![
+                        ("typed".into(), Value::Text(typed.into())),
+                        ("replaced".into(), Value::Flag(replaced)),
+                    ],
                 ));
             }
         }
