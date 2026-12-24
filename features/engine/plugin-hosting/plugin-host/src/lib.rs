@@ -323,8 +323,11 @@ pub enum Lifecycle {
 pub enum InstanceAction {
     /// Make it ready to process at `rate`, in blocks of at most `max_frames`.
     Activate { instance: InstanceId, rate: u32, max_frames: u32 },
+    /// Let go of what processing needs: it isn't ready until it's activated again.
     Deactivate { instance: InstanceId },
+    /// Start an active instance's sound.
     StartProcessing { instance: InstanceId },
+    /// Stop an instance's sound; it stays active.
     StopProcessing { instance: InstanceId },
 }
 

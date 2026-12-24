@@ -321,7 +321,7 @@ pub const SETS: &[Set] = &[
     Set { name: "lighting_rig", about: "The rig and the show by hand: fixtures, the patch, imported venues, fixture types, safety rules, DMX outputs, the cue list and the programmer (big schemas, so apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "song_notes", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
-    Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
+    Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "preview", "room", "account"] },
     Set { name: "window", about: "The window's own: workspace, docks, windows, the arrangement view, keys' commands (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"] },
     Set { name: "devices", about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture", ops: &["audio_output", "key_bindings", "control_surface", "plugin_host", "streaming", "video_item", "video_capture"] },
 ];
@@ -450,8 +450,9 @@ pub fn prompts() -> Vec<Prompt> {
 /// What a client is told when it connects.
 pub const INSTRUCTIONS: &str = "Studio, a DAW. Everything it can do is a named action (`contract.action`, e.g. `mixer.set_volume`). \
 Search them with `actions`, read one with `describe`, call any with `run`, and several as one undo step with `batch`. \
+`run` `preview.preview_actions` first to ask what some calls would change and destroy, or why they'd be refused, without doing them. \
 Tool sets (`tools`) offer actions as tools of their own: `core` now, and mix, edit, midi, comp, chart, lighting, setlist, listen, session, window, devices, all. \
-A refusal is structured: `class`, `detail` (the contract's own error), and `see` (what to read before trying again). \
+A refusal is structured: `class` (what kind of no), `retry` (whether trying again can work), `detail` (the contract's own error), and `see` (what to read before trying again). \
 Reads are resources too (studio://read.get_project). `script` runs Luau against the same actions, one undo step a run.";
 
 /// What an Ignition agent is told when it connects: what it can do, and

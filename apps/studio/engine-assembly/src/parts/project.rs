@@ -137,6 +137,12 @@ impl Engine {
             Action::EditRead(query) => self.read_edit(self.project.state(), query).map(Some),
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
+            // What some actions would do, tried on a copy (`parts::preview`).
+            Action::Preview(asked) => {
+                // Read first: the log isn't held while the actions are tried.
+                let revision = self.changes().revision();
+                Ok(answer(serde_json::to_value(self.preview(self.project.state(), Some(revision), asked))))
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -162,6 +168,7 @@ impl Engine {
     pub fn run_batch(&self, batch: actions::Batch) -> Result<u64, actions::BatchError> {
         use actions::{BatchError, Refusal};
         batch.check()?;
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         let now = self.changes().revision();
         if let Some(expected) = batch.if_revision
             && expected != now

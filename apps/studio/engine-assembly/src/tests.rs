@@ -64,6 +64,7 @@ mod preloaded;
 mod seek_preroll;
 mod prepare;
 mod presets;
+mod preview;
 mod project;
 mod readings;
 mod recording;

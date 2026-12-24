@@ -486,6 +486,7 @@ pub enum EditingAction {
     RemoveEditGroup {
         id: EditGroupId,
     },
+    /// Rename an edit group.
     RenameEditGroup {
         id: EditGroupId,
         name: String,
@@ -608,15 +609,18 @@ pub enum EditingAction {
         id: EditGroupId,
         placed: BTreeMap<EventId, Option<f64>>,
     },
+    /// Add a zone to an edit group.
     AddZone {
         id: EditGroupId,
         zone: Zone,
     },
+    /// Change one thing of a zone.
     EditZone {
         id: EditGroupId,
         zone: ZoneId,
         change: ZoneChange,
     },
+    /// Take a zone out of an edit group.
     RemoveZone {
         id: EditGroupId,
         zone: ZoneId,

@@ -602,6 +602,9 @@ fn offline(session: Option<PathBuf>) -> Result<Arc<dyn Surface>, String> {
         fn run(&self, request: actions::Request) -> Result<Option<Value>, actions::Refusal> {
             self.0.run_from_outside(request)
         }
+        fn edits_alone(&self) -> bool {
+            true
+        }
     }
     let engine = Arc::new(
         crate::start_engine(studio_engine::Config {

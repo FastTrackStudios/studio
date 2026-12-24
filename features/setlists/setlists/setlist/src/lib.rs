@@ -444,6 +444,7 @@ pub enum SetlistAction {
         #[serde(default)]
         details: Details,
     },
+    /// Rename a setlist.
     RenameSetlist { setlist: SetlistId, name: String },
     /// Every one of its details (old `STUDIO_SET_UPDATE`). A new event
     /// moves it there (the end of that show order, unless it recurs).
@@ -484,6 +485,7 @@ pub enum SetlistAction {
         #[serde(default)]
         arrangement: Option<String>,
     },
+    /// Write an entry's notes, in place of what they were.
     SetEntryNotes { setlist: SetlistId, entry: EntryId, notes: String },
     /// Old `SESSION_SONG_SET`'s `color`.
     SetEntryColour {
@@ -492,6 +494,7 @@ pub enum SetlistAction {
         #[serde(default)]
         colour: Option<u32>,
     },
+    /// How the set goes on from an entry to the next.
     SetEntryTransition { setlist: SetlistId, entry: EntryId, transition: Transition },
     /// Who's on a setlist: its whole lineup (seats, holders and hand-overs,
     /// song-only parts, monitors). Everyone must be one of the people.
@@ -545,7 +548,9 @@ pub enum SetlistAction {
     PutPerson { person: Person },
     /// Refused while they're in a lineup or a team.
     RemovePerson { person: PersonKey },
+    /// Make team `team.id`, or change every field of it.
     PutTeam { team: Team },
+    /// Take a team away; its people stay.
     RemoveTeam { team: TeamId },
 }
 

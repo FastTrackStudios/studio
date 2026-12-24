@@ -721,6 +721,7 @@ pub struct Listed {
 pub enum KeyAction {
     /// A new, empty profile.
     AddProfile { name: String },
+    /// Take a profile of bindings away.
     RemoveProfile { name: String },
     /// Use a profile's bindings, or none.
     UseProfile {

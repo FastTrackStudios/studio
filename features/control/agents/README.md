@@ -67,6 +67,8 @@ Each set adds one tool per action in it, named `contract_action` (for example `m
 | `studio_use_window` | which window later calls go to |
 | `studio_look` | a PNG of the window and its element and anchor tree |
 
+A batch holds 64 calls. For more, or with reads and listening between, open a step first (`project_history_begin_history_step`), make as many calls as it takes, and end it: all of it is one undo. Where nobody else can edit the song (`studio mcp --offline`) batches join the open step too, and one refused part way takes back only its own part; with the app open a batch in an open step is refused as a conflict. A step left open is closed when its client goes, or after its `timeout_s` with nothing joining it (an hour in all at most); it stays one step, called "… (unfinished)".
+
 Reads are also resources (`studio://read.get_project`).
 
 ## A refusal
@@ -82,6 +84,14 @@ The same over MCP (`structuredContent`, with `isError`) and over the engine's HT
 | `detail` | the contract's own error (`{"contract": "mixer", "error": "no_such_track", "id": 4}`); a batch's names its `step` |
 
 The classes are one table over every contract's errors: `features/control/actions/actions/src/refusals.rs`. A new error doesn't compile until it has a row.
+
+## Asking first
+
+`run {name: "preview.preview_actions", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
+
+## The names are an API
+
+[`docs/api/ACTIONS.md`](../../../docs/api/ACTIONS.md) lists every action, and `reference/api/actions.json` each one's arguments, as published. A change that would break a caller (a name or a field gone, a range narrower) fails `cargo test -p action-surface --lib api`, which says what to do: add the old name to `ALIASES`, or keep it in `DEPRECATED` until the next major version. What only adds passes, and asks for a minor version. The rule is in `features/control/actions/actions/src/api.rs`.
 
 ## Tests
 

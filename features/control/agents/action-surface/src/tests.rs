@@ -12,6 +12,7 @@ use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of, fault_of_ba
 #[derive(Default)]
 struct Fake {
     window: bool,
+    alone: bool,
     log: Mutex<Vec<String>>,
     changes: Mutex<Vec<String>>,
 }
@@ -29,6 +30,7 @@ impl Runner for Fake {
             }
             // The project as its edits left it (the history's own step marks aren't edits).
             Action::Read(actions::read::ReadAction::GetProject) => Ok(Some(json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }))),
+            Action::ProjectHistoryRead(_) => Ok(Some(json!({ "changes": { "revision": changes.len() } }))),
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
                 changes.push(name);
@@ -40,6 +42,9 @@ impl Runner for Fake {
 
     fn has_window(&self) -> bool {
         self.window
+    }
+    fn edits_alone(&self) -> bool {
+        self.alone
     }
 }
 
@@ -155,4 +160,61 @@ fn watch_changes_gives_each_step_from_now_on() {
     let Next::Event(step) = changes.next_within(std::time::Duration::from_millis(100)) else { panic!("a step") };
     assert_eq!(step["name"], "track.add_track");
     assert_eq!(changes.next_within(std::time::Duration::ZERO), Next::Quiet);
+}
+
+#[test]
+fn an_old_name_runs_the_new_action_and_says_what_to_call_it() {
+    const RENAMED: &[actions::Alias] = &[
+        actions::Alias { old: "transport.start", new: "transport.play", since: actions::API_VERSION, removed_in: 2 },
+        actions::Alias { old: "track.put_track", new: "track.add_track", since: actions::API_VERSION, removed_in: 2 },
+    ];
+    let surface = ActionSurface::with_aliases(Fake::default(), Author::LOCAL, RENAMED);
+    let deprecated = json!({ "use": "transport.play", "removed_in": 2 });
+    assert_eq!(surface.call("transport.start", json!({})).unwrap(), json!({ "ran": "transport.play", "deprecated": deprecated }));
+    // One that answers nothing answers the notice.
+    let added = surface.call("track.put_track", json!({ "track": { "id": 1, "name": "Kick" } })).unwrap();
+    assert_eq!(added, json!({ "deprecated": { "use": "track.add_track", "removed_in": 2 } }));
+    // Its arguments are the new one's, checked as they are.
+    assert_eq!(surface.call("transport.start", json!({ "loudly": true })).unwrap_err().class, Class::BadCall);
+    // Never listed, and the new name says nothing.
+    assert!(surface.ops().iter().all(|op| op.name != "transport.start"));
+    assert_eq!(surface.call("transport.play", json!({})).unwrap(), json!({ "ran": "transport.play" }));
+    assert_eq!(surface.call("transport.begin", json!({})).unwrap_err().class, Class::NotFound);
+}
+
+#[test]
+fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to_where_it_began() {
+    let surface = ActionSurface::new(Fake { alone: true, ..Fake::default() }, Author::LOCAL);
+    let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } })).unwrap();
+    let count = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    for id in 1..=3 {
+        surface.begin_group("Batch").unwrap();
+        add(id);
+        surface.end_group("Batch", true).unwrap();
+    }
+    // Each asks for the step by its name again, which changes nothing while it is open.
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (4, 0), "one step, still open");
+    surface.begin_group("Batch").unwrap();
+    add(4);
+    surface.end_group("Batch", false).unwrap();
+    assert_eq!((count("project_history.restore_history"), count("history.undo")), (1, 0), "its own part alone is taken back");
+    surface.call("project_history.end_history_step", json!({ "name": "Agent: a" })).unwrap();
+    // The step ended: the next group is a step of its own again.
+    surface.begin_group("Batch").unwrap();
+    surface.end_group("Batch", true).unwrap();
+    assert_eq!((count("project_history.begin_history_step"), count("project_history.end_history_step")), (6, 2));
+}
+
+/// Where others edit too, taking a group back would take their edits with
+/// it: it asks for a step of its own, which the history refuses while one
+/// is open.
+#[test]
+fn a_group_where_others_edit_never_joins_a_step() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a" })).unwrap();
+    surface.begin_group("Batch").unwrap();
+    surface.end_group("Batch", false).unwrap();
+    let ran = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
+    assert_eq!((ran("project_history.begin_history_step"), ran("project_history.restore_history")), (2, 0));
 }
