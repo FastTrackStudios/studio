@@ -551,7 +551,11 @@ impl Bar {
             return bar;
         }
         bar.written = true;
-        bar.cue = melody.cue;
+        let mut cues = measure.melodies.iter().filter(|m| m.voice == voice).map(|m| m.cue);
+        bar.cue = cues.next().unwrap_or(false);
+        if cues.any(|cue| cue != bar.cue) {
+            bar.locked = Some("a cue and a line of its own, one after the other".to_owned());
+        }
         let mut events = Vec::new();
         for note in notes {
             match event_of(note) {

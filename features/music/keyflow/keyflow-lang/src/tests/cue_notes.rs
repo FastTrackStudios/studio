@@ -30,3 +30,13 @@ fn entering_a_note_in_a_cue_line_keeps_it_one() {
     let text = Bar::from_measure(measure).to_melody();
     assert!(text.starts_with("m{ cue E:48"), "{text}");
 }
+
+#[test]
+fn a_cue_and_a_line_of_its_own_in_one_bar_are_never_written_as_one() {
+    let mut measure = parse_chart(CHART).unwrap().sections[0].measures()[0].clone();
+    assert!(Bar::from_measure(&measure).locked.is_none());
+    let mut own = measure.melodies[0].clone();
+    own.cue = false;
+    measure.melodies.push(own);
+    assert!(Bar::from_measure(&measure).locked.is_some_and(|why| why.contains("cue")));
+}
