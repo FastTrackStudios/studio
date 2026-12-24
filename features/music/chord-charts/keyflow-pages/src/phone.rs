@@ -558,7 +558,7 @@ fn SongInput(mark: &'static str, label: &'static str, value: String, hint: &'sta
                 inputmode: "text",
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:16px;",
+                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onblur: move |_| {
                     if let Some(text) = typed.peek().clone() {

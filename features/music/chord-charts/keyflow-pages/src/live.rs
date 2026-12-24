@@ -36,6 +36,9 @@ pub struct Live {
     /// What it's joined to, as the status line says it (`Session`, a
     /// second window), or none: alone.
     pub joined: Option<String>,
+    /// Whether this program had the document open already, so that it may be
+    /// ahead of what was read from the chart's file.
+    pub open_already: bool,
     /// What keeps it going (the pump, the carrier): dropped with the last
     /// clone, it stops.
     pub keep: Arc<dyn std::any::Any + Send + Sync>,
@@ -216,7 +219,7 @@ pub fn rebase(base: &str, mine: &str, theirs: &str) -> String {
 /// The one change that takes `from` to `to`: where it starts, where what
 /// it replaces ends (in `from`), and what it puts there. On character
 /// boundaries.
-fn splice<'a>(from: &str, to: &'a str) -> (usize, usize, &'a str) {
+pub(crate) fn splice<'a>(from: &str, to: &'a str) -> (usize, usize, &'a str) {
     let at = from
         .char_indices()
         .zip(to.chars())
