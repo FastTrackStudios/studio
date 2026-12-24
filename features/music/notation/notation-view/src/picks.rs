@@ -42,7 +42,7 @@ fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     if bar == 0 {
         return None;
     }
-    let pick = notes::drawn(score, modes::pos(bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
+    let pick = notes::drawn(score, modes::pos(score, bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
     is_note(score, pick).then_some(pick)
 }
 
@@ -354,6 +354,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
                 return Some(None);
             }
         },
+        A::MakeTuplet { notes } => Change::Tuplet(notes),
         A::ToggleDot => Change::Dot,
         A::DoubleDuration => Change::Double(true),
         A::HalveDuration => Change::Double(false),

@@ -25,6 +25,34 @@ pub const SLOWEST: f64 = 0.5;
 pub const FASTEST: f64 = 1.5;
 const STEP: f64 = 0.05;
 
+/// What of a chart with a melody is played, to play the rest yourself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Plays {
+    #[default]
+    All,
+    Chords,
+    Melody,
+}
+
+impl Plays {
+    /// What a press goes on to.
+    #[must_use]
+    pub fn next(self) -> Plays {
+        match self {
+            Plays::All => Plays::Chords,
+            Plays::Chords => Plays::Melody,
+            Plays::Melody => Plays::All,
+        }
+    }
+
+    /// `item` (voiced for the piano) with only this in it.
+    fn only(self, item: Item) -> Item {
+        let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| self != Plays::All) else { return item };
+        notes.notes.retain(|_, note| (note.channel >= chart_midi::MELODY_CHANNEL) == (self == Plays::Melody));
+        Item { data: notes.write_into(&item.data), ..item }
+    }
+}
+
 /// How one song is practised.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Practice {
@@ -34,11 +62,12 @@ pub struct Practice {
     pub looped: Option<(u32, u32)>,
     /// A click on every beat, not only the count-in's.
     pub click: bool,
+    pub plays: Plays,
 }
 
 impl Default for Practice {
     fn default() -> Practice {
-        Practice { speed: 1.0, looped: None, click: false }
+        Practice { speed: 1.0, looped: None, click: false, plays: Plays::All }
     }
 }
 
@@ -126,7 +155,7 @@ impl Heard {
     pub fn practised(self, practice: Practice, looped: Option<(f64, f64)>) -> Heard {
         let speed = practice.speed;
         let sooner = |span: (f64, f64)| (span.0 / speed, span.1 / speed);
-        let heard = Heard { click: practice.click, looped: looped.map(sooner), ..self };
+        let heard = Heard { click: practice.click, looped: looped.map(sooner), item: practice.plays.only(self.item), ..self };
         // As it is, note for note, at the song's own speed.
         if speed == 1.0 {
             return heard;
@@ -146,7 +175,8 @@ impl Heard {
 }
 
 /// How the song is practised: slower and faster with the speed between them
-/// (double-click: its own; Alt+double-click: typed), the loop, the click.
+/// (double-click: its own; Alt+double-click: typed), the loop, the click,
+/// and, with a melody, which of it and the chords is played.
 /// `tall`: a thumb's targets (a phone's row).
 #[component]
 pub fn PractisePill(#[props(default)] tall: bool) -> Element {
@@ -210,6 +240,14 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
             {button(Action::Speed(1), false, rsx! { path { d: "M4 8h8M8 4v8" } })}
             {button(Action::Loop, practice.looped.is_some(), rsx! { path { d: "M11 2l2.5 2.5L11 7M13.5 4.5H5A2.5 2.5 0 0 0 2.5 7v1M5 14l-2.5-2.5L5 9M2.5 11.5H11A2.5 2.5 0 0 0 13.5 9V8" } })}
             {button(Action::Click, practice.click, rsx! { path { d: "M5.5 2.5h5L13 13.5H3zM8 11l4-7" } })}
+            if (keyflow.has_melody)() {
+                {button(Action::Plays, practice.plays != Plays::All, match practice.plays {
+                    // Chords as a stack of notes, the tune as one; both, side by side.
+                    Plays::All => rsx! { path { d: "M2 5h4M2 8h4M2 11h4M10.5 11.5V3l3 2" } circle { cx: "9", cy: "11.5", r: "1.5" } },
+                    Plays::Chords => rsx! { path { d: "M5 4.5h6M5 8h6M5 11.5h6" } },
+                    Plays::Melody => rsx! { path { d: "M8.5 12V3l3.5 2.5" } circle { cx: "6.5", cy: "12", r: "2" } },
+                })}
+            }
         }
     }
 }
@@ -253,13 +291,30 @@ mod tests {
     }
 
     #[test]
+    fn the_chords_or_the_melody_alone() {
+        let text = "Tune\n120bpm 4/4 #C\n\nVS 1\n<< C ; m{ C:54 D:54 E:52 } >>\n";
+        let chart = crate::chart::OpenChart::new("Tune", text);
+        let heard = crate::playback::heard(&chart).expect("it plays");
+        let notes = |plays| {
+            let played = heard.clone().practised(Practice { plays, ..Practice::default() }, None);
+            let notes = midi_item::MidiItem::of(&played.item).expect("MIDI").notes;
+            let tune = notes.values().filter(|note| note.channel >= chart_midi::MELODY_CHANNEL).count();
+            (notes.len() - tune, tune)
+        };
+        assert_eq!(notes(Plays::All), (4, 3), "a bass and a triad, and the tune");
+        assert_eq!(notes(Plays::Chords), (4, 0));
+        assert_eq!(notes(Plays::Melody), (0, 3));
+        assert_eq!(Plays::All.next().next().next(), Plays::All);
+    }
+
+    #[test]
     fn a_song_practised_slower_comes_later_at_the_same_pitch() {
         let text = "Slow\n120bpm 4/4 #G\n\nVS 4\nG | C | D | G\n";
         let mut heard = crate::playback::heard(&crate::chart::OpenChart::new("Slow", text)).expect("heard");
         let reference = Item { position: 1.0, length: 8.0, rate: 1.0, ..heard.item.clone() };
         heard.references = vec![Reference { item: reference, file: "take.wav".into() }];
         assert_eq!(heard.clone().practised(Practice::default(), None), heard, "at its own speed, as it is");
-        let half = heard.clone().practised(Practice { speed: 0.5, looped: Some((1, 2)), click: true }, Some((2.0, 6.0)));
+        let half = heard.clone().practised(Practice { speed: 0.5, looped: Some((1, 2)), click: true, ..Practice::default() }, Some((2.0, 6.0)));
         assert_eq!(half.tempo.bpm, 60.0);
         assert_eq!((half.item.position, half.item.length), (heard.item.position * 2.0, heard.item.length * 2.0));
         let recorded = &half.references[0].item;

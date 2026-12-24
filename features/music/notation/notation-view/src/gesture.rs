@@ -156,6 +156,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("select notes in a box", "drag over the paper round them"),
     ("move notes", "drag one up or down, or ↑ / ↓ by a semitone, Alt+Shift+↑ / ↓ by a step, Ctrl+↑ / ↓ by an octave"),
     ("change selected notes", "1 to 7 their length, . a dot, + - = an accidental, J its spelling, T a tie"),
+    ("divide a note into a tuplet", "Ctrl+2 to 9 with it picked: that many in its time"),
     ("make notes rests", "Delete with notes picked"),
     // The note input modes.
     ("enter notes by name", "N, a duration (1 to 7), a letter"),

@@ -753,16 +753,13 @@ yet: its Session views as a chunk (as Studio's) would bring its first
 download near Studio's split one.
 
 **Deploying** (the owner's decisions, 2026-12-11: each app on a subdomain of
-its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; the exact
-path `/` of each is its landing page, the app is everywhere else). Each app is
+its own, `session.`, `signal.` and `ignition.fasttrackstudio.app`; the app is at
+`/` and everywhere else, with no landing page in front). Each app is
 built with no `base_path` (the stage `/stage/`, Signal's rig `/signal/`, the
-engine `/engine/`), so a site is the output folder served as it is, with the
-landing in front of it:
+engine `/engine/`), so a site is the output folder served as it is:
 
-1. **`/`** (and `/index.html`) answered with the landing page, under a reserved
-   prefix of its own, `/_site/` (until it ships, a placeholder with an "Open
-   app" link to `/home`, not a redirect). **Every other path** that isn't a
-   file is the app's `index.html` (`/home`, `/setlists/<id>`, `/auth/callback`,
+1. **Every path** that isn't a file is the app's `index.html`, not a redirect
+   (`/`, `/home`, `/setlists/<id>`, `/auth/callback`,
    a share link `/s/<org>/<token>`), except under `/assets/`, `/stage/`,
    `/engine/`, `/signal/` and `/_site/`, where a file that isn't there is a 404
    (a missing optional JSON must not come back as HTML). The headers Studio needs
@@ -796,20 +793,12 @@ id or name, `/setlists/<id>/<tab>` one of its tabs, `/s/<org>/<token>` a share
 link, and the query's words (`?tab=lyrics&song=2`) have the last word. Any other
 path opens Home. Wherever the app sends someone "home" (the sign-in's return
 when it began on the callback itself) it goes to `browser::home()`, `/home` on a
-domain of its own and `<base>/` for Studio's `/studio/`, never to `/`: the
-landing is not the app's, and the app never lands anyone on it by accident. The
+domain of its own and `<base>/` for Studio's `/studio/`. The
 stage's frame is an absolute path (`/stage/index.html`), so it loads from a deep link.
-
-**A landing in front.** The landing is its own folder in the site (`/_site/`),
-never the app's: it links to `/home` (and may link to a share link, or to a
-download). A landing that wants to know whether someone is signed in can read
-the `drive_token` cookie (host-only, `Path=/`, `SameSite=Strict`): it is sent on
-a top-level navigation to the same site, so a server rule (signed in: "Open app";
-signed out: "Sign in") needs no change to the app.
 
 `APPS_LIVE='https://{app}.fasttrackstudio.app' node tests/web/apps-check.mjs - <shots>`
 walks the deployed sites: the same pass as `just web-apps-check`, plus the
-landing and its link, the app on `/home` and deep links, the 404s, the headers,
+app on `/`, `/home` and deep links, the 404s, the headers,
 `config.json`, Drive's API, Sign in going to the issuer with the app's callback,
 and the issuer's answer coming back to the same app (that the issuer has the
 callback registered is read from its config: signed out, it checks
