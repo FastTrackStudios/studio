@@ -251,6 +251,14 @@ pub trait LivePatches: Send + Sync {
     /// # Errors
     /// It didn't build, or the audio side hasn't taken the last swap ([`signal::PatchesError::Busy`]).
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), signal::PatchesError>;
+    /// Everything sounding cut off, tails too, and `patches` built again
+    /// with nothing in them.
+    ///
+    /// # Errors
+    /// As [`replace_patch`](Self::replace_patch), the first; the rest are built all the same.
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), signal::PatchesError> {
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
+    }
 }
 
 /// A live rig's patches made: their control, and the processor for the graph.

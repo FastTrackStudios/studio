@@ -28,7 +28,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}},
     },
 };
 
@@ -267,6 +267,8 @@ pub struct PatchesControl {
     blocks: Arc<AtomicU64>,
     /// The instrument muted into the chain (the tuner's), tails ringing on.
     muted: Arc<AtomicBool>,
+    /// The panics asked for, and those whose patches are built again.
+    panics: Arc<Panics>,
     /// What the instrument plays (its first channel, before the mute), and
     /// the latest [`HEARD_FRAMES`] frames of it read out.
     heard: Mutex<(rtrb::Consumer<f32>, Vec<f32>)>,
@@ -374,6 +376,26 @@ impl PatchesControl {
     /// No such patch, a block that can't be built, or the audio thread
     /// hasn't taken the last swaps yet.
     pub fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
+        self.rebuild(id, chain)
+    }
+
+    /// Everything sounding cut off now, tails too: the output fades out at
+    /// once and stays silent while `patches` (the one playing, and any whose
+    /// tail is still in it) are built again with nothing in them, and is
+    /// heard again as soon as they are.
+    ///
+    /// # Errors
+    ///
+    /// As [`replace_patch`](Self::replace_patch), the first; the others are
+    /// built all the same, and the rig is heard again.
+    pub fn panic(&self, patches: &[(String, Chain)]) -> Result<(), PatchesError> {
+        self.panics.asked.fetch_add(1, Release);
+        let built = patches.iter().map(|(id, chain)| self.rebuild(id, chain)).fold(Ok(()), Result::and);
+        self.panics.built.fetch_add(1, Release);
+        built
+    }
+
+    fn rebuild(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.collect_returns();
         let format = format_of(self.making);
         let (patch, built) = build_patch(id, chain, self.making, &format, &self.make)?;
@@ -397,6 +419,14 @@ impl PatchesControl {
     fn tables(&self) -> MutexGuard<'_, Vec<Built>> {
         self.tables.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Panics, counted: the audio side is silent while it has answered fewer
+/// than were asked for, and answers those that are built.
+#[derive(Default)]
+struct Panics {
+    asked: AtomicU64,
+    built: AtomicU64,
 }
 
 /// What sets all of one block's values at once.
@@ -541,6 +571,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
     let peak = Arc::new(AtomicU32::new(0));
     let blocks = Arc::new(AtomicU64::new(0));
     let muted = Arc::new(AtomicBool::new(false));
+    let panics = Arc::new(Panics::default());
     // A second's room: a tuner reading a few times a second keeps up.
     let (taps, ring) = rtrb::RingBuffer::new(making.rate.hz() as usize);
     let (give, swaps) = rtrb::RingBuffer::new(16);
@@ -555,6 +586,7 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         peak: peak.clone(),
         blocks: blocks.clone(),
         muted: muted.clone(),
+        panics: panics.clone(),
         heard: Mutex::new((ring, Vec::with_capacity(2 * HEARD_FRAMES))),
     });
     let hz = f64::from(making.rate.hz());
@@ -576,6 +608,9 @@ pub fn build(patches: &Patches, making: Making, make: MakeBlock) -> Result<(Arc<
         leaving_work: AudioBuffer::new(2, making.max_frames),
         muted,
         level: 1.0,
+        panics,
+        answered: 0,
+        out_level: 1.0,
         taps,
         pending: None,
     };
@@ -608,6 +643,11 @@ pub struct PatchesProcessor {
     muted: Arc<AtomicBool>,
     /// The instrument's level into the chain now, fading to 0 or 1.
     level: f32,
+    panics: Arc<Panics>,
+    /// Panics answered: silent until the ones asked for are.
+    answered: u64,
+    /// The output's level, fading to 0 for a panic and back.
+    out_level: f32,
     /// The instrument's first channel, for the tuner (dropped when full).
     taps: rtrb::Producer<f32>,
     /// A switch a `patch` value asked for: at which frame, to which place.
@@ -628,6 +668,26 @@ impl PatchesProcessor {
         if let Err(rtrb::PushError::Full(patch)) = self.returns.push(patch) {
             std::mem::forget(patch);
         }
+    }
+
+    /// A panic asked for: once the output has faded out and the patches are
+    /// built again, they're swapped in and what rang is dropped. Whether the
+    /// output is still to be silent. Real-time safe.
+    fn answer_panic(&mut self) -> bool {
+        let asked = self.panics.asked.load(Acquire);
+        if asked == self.answered {
+            return false;
+        }
+        if self.out_level > 0.0 || self.panics.built.load(Acquire) < asked {
+            return true;
+        }
+        self.take_swaps();
+        self.leaving = None;
+        if let Some(retired) = self.retired.take() {
+            self.give_back(retired);
+        }
+        self.answered = asked;
+        false
     }
 
     /// Patches rebuilt on the control side, swapped in. Real-time safe.
@@ -692,7 +752,10 @@ impl Processor for PatchesProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
         self.blocks.fetch_add(1, Relaxed);
-        self.take_swaps();
+        let silent = self.answer_panic();
+        if !silent {
+            self.take_swaps();
+        }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
         let split = self.pending.map(|(at, place)| (at.saturating_sub(block.start).min(frames as u64) as usize, place));
         let peak = match split {
@@ -705,12 +768,36 @@ impl Processor for PatchesProcessor {
             }
             _ => self.render(block, 0, input, out),
         };
+        let peak = if silent || self.out_level < 1.0 { self.fade_out(silent, frames, out) } else { peak };
         // The previous peak is not needed: only the larger one is kept.
         let _ = self.peak.fetch_max(peak.to_bits(), Relaxed);
     }
 }
 
 impl PatchesProcessor {
+    /// The panic's silence over what was rendered: to nothing while
+    /// `silent`, and back. A patch that ran away (not a number) is nothing
+    /// at once. The loudest sample left. Real-time safe.
+    fn fade_out(&mut self, silent: bool, frames: usize, out: &mut AudioBuffer) -> f32 {
+        let step = 1.0 / self.fade as f32;
+        let from = self.out_level;
+        let level = |k: usize| {
+            let moved = (k + 1) as f32 * step;
+            if silent { (from - moved).max(0.0) } else { (from + moved).min(1.0) }
+        };
+        let mut peak = 0.0f32;
+        for channel in out.channels_mut() {
+            for (k, sample) in channel[..frames].iter_mut().enumerate() {
+                *sample = if sample.is_finite() { *sample * level(k) } else { 0.0 };
+                peak = peak.max(sample.abs());
+            }
+        }
+        if frames > 0 {
+            self.out_level = level(frames - 1);
+        }
+        peak
+    }
+
     /// `block` (a part of the engine's block, from frame `at` of `input`
     /// and `out`) through the playing patch and the one ringing: the
     /// switch's fade, the tuner's mute. Its loudest sample. Real-time safe.

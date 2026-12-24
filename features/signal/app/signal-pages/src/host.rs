@@ -270,6 +270,9 @@ pub trait SignalHost {
     fn pin_rig(&self, id: TabId, pinned: bool) {
         let _ = (id, pinned);
     }
+    /// Panic was pressed on the rig on screen: the rigs heard beside it are
+    /// cut off too, and the tempo is set on their delays again.
+    fn panic_others(&self) {}
     /// Tab `id`'s changes saved in the library.
     ///
     /// # Errors
