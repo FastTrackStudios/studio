@@ -2918,4 +2918,39 @@ mod bars_and_sections {
         let made = after(section, &[Action::RemoveSection]);
         assert_eq!(made[0].trim_end(), "VS 4\nG\nC\nEm\nD");
     }
+    #[test]
+    fn bars_selected_are_transposed_alone_and_none_selected_is_all_of_it() {
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::Transpose(1), Action::Transpose(-1)]);
+        assert_eq!(made[0], "VS 4\nG\nDb\nFm\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], body(TEXT));
+        let all = after(Selected::Nothing, &[Action::Transpose(2)]);
+        assert_eq!(all[0], "VS 4\nA\nD\nF#m\nE\n\nCH 2\nBm\nE\n");
+    }
+
+    #[test]
+    fn a_section_goes_to_the_key_pressed_and_the_sheet_closes() {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(Selected::Section(2)));
+        window.settle(20.0);
+        window.in_runtime(|| keyflow.run(Action::TransposeTo));
+        window.settle(40.0);
+        let mut at = 100.0;
+        let mut press = |window: &mut Headless, what: &str| {
+            let spot = window.middle(what).unwrap_or_else(|| panic!("{what} is drawn"));
+            window.down(spot, at);
+            window.up(spot, at + 30.0);
+            window.settle(at + 60.0);
+            at += 700.0;
+        };
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-refused]").is_some(), "the key it's in already is said");
+        press(&mut window, "[data-new-choice=flats]");
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-to]").is_none(), "done, it closes");
+        let text = window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned());
+        assert_eq!(text, "VS 4\nG\nC\nEm\nD\n\nCH 2 bGb\nAbm\nDb\n");
+    }
 }

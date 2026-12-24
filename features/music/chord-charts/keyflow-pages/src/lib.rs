@@ -54,6 +54,7 @@ pub mod tabs;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
+pub mod transposing;
 mod typing_line;
 pub mod window;
 
