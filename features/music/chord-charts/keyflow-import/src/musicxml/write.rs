@@ -136,7 +136,7 @@ pub(super) fn chart(part: &Part, sections: &[Section], heading: &Heading, care: 
         let mut line = Vec::new();
         line.extend(bar.key.map(key_token));
         if let Some((_, quarters)) = opening_tempo(part) {
-            line.push(format!("{}bpm", counted(quarters, now.meter)));
+            line.push(format!("{}bpm", counted(quarters)));
         }
         line.push(format!("{}/{}", now.meter.0, now.meter.1));
         line.extend(bar.clef.filter(|clef| *clef != "percussion").map(str::to_owned));
@@ -252,11 +252,9 @@ fn trimmed(number: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// Quarters a minute as a chart counts them: dotted quarters in 6/8.
-fn counted(quarters: f64, meter: (u8, u8)) -> String {
-    let compound = meter.1 == 8 && meter.0 >= 6 && meter.0.is_multiple_of(3);
-    let tempo = if compound { quarters / 1.5 } else { quarters };
-    trimmed((tempo * 100.0).round() / 100.0)
+/// Quarters a minute as a chart writes them: in quarters, whatever the meter.
+fn counted(quarters: f64) -> String {
+    trimmed((quarters * 100.0).round() / 100.0)
 }
 
 fn key_token((fifths, minor): (i8, bool)) -> String {
@@ -658,7 +656,15 @@ impl Writer<'_, '_> {
             let bar = &self.part.bars[at];
             let before = self.lines_before(bar, at, at == section.bars.start);
             let run = self.rest_run(at, section.bars.end);
-            let words = self.marks(bar, at);
+            let mut words = self.marks(bar, at);
+            // The last bar's final line and a repeat's own need no saying.
+            let closes = at + run.max(1) - 1;
+            if let Some(line) = self.part.bars[closes]
+                .line
+                .filter(|_| closes + 1 < self.part.bars.len() && self.signs.backward[closes].is_none())
+            {
+                words.insert(0, (0, line.to_owned()));
+            }
             let (text, alone) = if run > 1 {
                 (
                     format!(
@@ -717,7 +723,7 @@ impl Writer<'_, '_> {
                     .iter()
                     .rev()
                     .find(|(place, _)| *place == 0)
-                    .map(|(_, tempo)| format!("->{}bpm", counted(*tempo, meter))),
+                    .map(|(_, tempo)| format!("->{}bpm", counted(*tempo))),
             );
         }
         let unit = QUARTER * 4 / i64::from(meter.1);
@@ -783,7 +789,11 @@ impl Writer<'_, '_> {
         }
         (at + 1..until.min(end))
             .take_while(|place| {
-                rests(*place) && bare(&bars[*place]) && bars[*place].meter == bars[at].meter && bars[*place].key == bars[at].key
+                rests(*place)
+                    && bars[*place - 1].line.is_none()
+                    && bare(&bars[*place])
+                    && bars[*place].meter == bars[at].meter
+                    && bars[*place].key == bars[at].key
             })
             .count()
             + 1
@@ -810,7 +820,7 @@ impl Writer<'_, '_> {
             bar.tempos
                 .iter()
                 .filter(|(place, _)| *place > 0)
-                .map(|(place, tempo)| (*place, format!("->{}bpm", counted(*tempo, self.now.meter)))),
+                .map(|(place, tempo)| (*place, format!("->{}bpm", counted(*tempo)))),
         );
         out.sort_by_key(|(place, _)| *place);
         if let Some(starts) = bar.starts.filter(|_| at > 0) {

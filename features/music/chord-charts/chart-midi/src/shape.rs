@@ -30,6 +30,7 @@ pub enum Feature {
     Rest,
     LongRest,
     LayoutBreak,
+    Barline,
     Space,
     Cue,
     StaffText,
@@ -37,6 +38,7 @@ pub enum Feature {
     Hairpin,
     KeyChange,
     TempoChange,
+    Pace,
     Lyrics,
     Melody,
     Repeat,
@@ -59,6 +61,7 @@ impl Feature {
             Feature::Rest => "rests",
             Feature::LongRest => "multi-measure rests",
             Feature::LayoutBreak => "layout breaks",
+            Feature::Barline => "double, final and dashed barlines",
             Feature::Space => "spaces",
             Feature::Cue => "instrument cues",
             Feature::StaffText => "text cues",
@@ -66,6 +69,7 @@ impl Feature {
             Feature::Hairpin => "hairpins",
             Feature::KeyChange => "key changes",
             Feature::TempoChange => "tempo changes",
+            Feature::Pace => "gradual tempo changes",
             Feature::Lyrics => "lyrics",
             Feature::Melody => "melodies",
             Feature::Repeat => "repeats",
@@ -153,6 +157,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
             ),
         ));
     }
+    for pace in &m.pace {
+        facts.push((Feature::Pace, pace.written()));
+    }
     for melody in &m.melodies {
         facts.push((Feature::Melody, format!("{melody:?}")));
     }
@@ -171,6 +178,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
     }
     if let Some(starts) = m.starts {
         facts.push((Feature::LayoutBreak, format!("{starts:?}")));
+    }
+    if let Some(line) = keyflow_lang::text::barlines::written(m.end_barline) {
+        facts.push((Feature::Barline, line.into()));
     }
     if m.simile {
         facts.push((Feature::Simile, "%".into()));

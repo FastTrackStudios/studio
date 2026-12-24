@@ -8,6 +8,7 @@ use super::cues::TextCue;
 use super::dynamics::DynamicMarking;
 use super::melody::Melody;
 use super::notations::{BarlineStyle, Dynamic, FiguredBass, Hairpin, RepeatMark, StaffText, SuspensionFigure, Volta};
+use super::pace::Pace;
 use super::track::{Track, TrackType};
 use crate::chord::{Chord, ChordRhythm, PushPullAmount};
 use crate::key::Key;
@@ -445,6 +446,9 @@ pub struct Measure {
     /// Crescendo / decrescendo hairpins anchored to this measure.
     pub hairpins: Vec<Hairpin>,
 
+    /// How the tempo moves from here: `rit 1..+2`, `a tempo`.
+    pub pace: Vec<Pace>,
+
     /// Stacked-numeral figured-bass annotations anchored to a beat.
     pub figured_bass: Vec<FiguredBass>,
 
@@ -524,6 +528,7 @@ impl Measure {
             dynamics: Vec::new(),
             classical_dynamics: Vec::new(),
             hairpins: Vec::new(),
+            pace: Vec::new(),
             figured_bass: Vec::new(),
             suspensions: Vec::new(),
             staff_text: Vec::new(),

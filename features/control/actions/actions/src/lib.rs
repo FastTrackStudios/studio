@@ -1661,6 +1661,8 @@ actions! {
         NameSection "name_section" Changes,
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
+        TransposeChart "transpose_chart" Changes,
+        TransposeChartTo "transpose_chart_to" Changes,
         SetLyric "set_lyric" Changes,
         SetSyllables "set_syllables" Changes,
         SetBarMark "set_bar_mark" Changes,

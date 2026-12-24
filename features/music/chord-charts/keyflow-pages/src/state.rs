@@ -86,6 +86,8 @@ pub struct Keyflow {
     pub going_to: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// Whether the key to transpose to is being asked ([`crate::transposing`]).
+    pub transposing: Signal<bool>,
     /// Whether Home's Paste is open ([`crate::paste`]).
     pub pasting: Signal<bool>,
     /// Where the chart's right-click menu is open, the window's px
@@ -322,6 +324,7 @@ impl Keyflow {
             help: Signal::new(false),
             going_to: Signal::new(false),
             naming: Signal::new(None),
+            transposing: Signal::new(false),
             pasting: Signal::new(false),
             menu: Signal::new(None),
             viewport: Signal::new(None),
@@ -501,6 +504,10 @@ impl Keyflow {
                 Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
                 Action::Transpose(by) => self.transpose(by).err(),
+                Action::TransposeTo => {
+                    self.transposing.set(true);
+                    None
+                }
                 Action::SaveSnippet => match self.save_snippet() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -856,14 +863,35 @@ impl Keyflow {
         }
     }
 
-    /// The whole chart `by` semitones up: its keys, chords and written
-    /// notes. A song's recording stays as it is.
+    /// The bars or the section selected `by` semitones up, their chords and
+    /// notes; none selected, the whole chart, its keys too. A song's
+    /// recording stays as it is.
     fn transpose(self, by: i8) -> Result<(), String> {
+        self.apply_transposed(&chart::ChartAction::TransposeChart {
+            semitones: by,
+            bars: self.bars_to_transpose(),
+        })
+    }
+
+    /// The whole chart, or `bars` of it, in the key on `key`.
+    pub(crate) fn transpose_to(self, key: &str, way: chart::Way, bars: Option<chart::BarRange>) -> Result<(), String> {
+        self.apply_transposed(&chart::ChartAction::TransposeChartTo {
+            key: key.to_owned(),
+            way,
+            bars,
+        })
+    }
+
+    fn apply_transposed(self, action: &chart::ChartAction) -> Result<(), String> {
         self.flush_typed();
-        let text = chart_editing::transpose(&self.chart.peek().text, by).map_err(|why| why.to_string())?;
         let mut refused = None;
-        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        self.change(|chart| refused = chart.apply(action).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// The bars, or the section's bars, selected to transpose alone.
+    pub(crate) fn bars_to_transpose(self) -> Option<chart::BarRange> {
+        self.whole_bars().map(|(from, to)| chart::BarRange { from, to })
     }
 
     /// The bars kept written over the bars from the selected one; chords
@@ -994,13 +1022,13 @@ impl Keyflow {
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
         match &mut written {
-            BarMark::Hairpin { bars, beat, until, .. } => {
+            BarMark::Hairpin { bars, beat, until, .. } | BarMark::Gradual { bars, beat, until, .. } => {
                 *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
                 if let Some([(_, first), (_, last)]) = over {
                     (*beat, *until) = (first, last);
                 }
             }
-            BarMark::Dynamic { beat, .. } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
+            BarMark::Dynamic { beat, .. } | BarMark::ATempo { beat } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
             _ => {}
         }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
@@ -1038,7 +1066,10 @@ impl Keyflow {
                 | BarMark::Navigation { .. }
                 | BarMark::Feel { .. }
                 | BarMark::Break { .. }
-                | BarMark::Hairpin { .. } => {}
+                | BarMark::Barline { .. }
+                | BarMark::Hairpin { .. }
+                | BarMark::Gradual { .. }
+                | BarMark::ATempo { .. } => {}
             }
         }
         let mut refused = None;
@@ -1547,7 +1578,11 @@ impl Keyflow {
         // ⌘⇧↑, which selects to the top there and isn't a transpose. ⌘⇧V
         // pastes plain there.
         if *self.text_focused.peek()
-            && (is_carets(name) || matches!(Action::for_window_key(name, ctrl, alt, shift), Some(Action::PasteAsNewBars)))
+            && (is_carets(name)
+                || matches!(
+                    Action::for_window_key(name, ctrl, alt, shift),
+                    Some(Action::TransposeTo | Action::PasteAsNewBars)
+                ))
         {
             return false;
         }
