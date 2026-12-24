@@ -472,6 +472,7 @@ pub fn unreachable(lighting: &LightingItem, desk: &Desk) -> Vec<ClipId> {
 }
 
 mod convert;
+pub mod look_history;
 mod starting;
 pub use convert::{Converted, convert};
 pub use starting::{Needs, Starting, refreshed, starting_desk, starting_desk_needing};

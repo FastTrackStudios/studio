@@ -4,25 +4,65 @@
 use dioxus::prelude::VirtualDom;
 use headless_window::{Element, Headless, Tree};
 
-use crate::made_up::{Asked, MadeUp, MadeUpProps, State};
+use super::made_up::{Asked, MadeUp, MadeUpProps, State};
 
 const SCREEN: (u32, u32) = (402, 874);
 
 /// Every page, and the ones that open over it.
 const PAGES: &[&str] = &[
-    "", "queued", "auto", "lead", "show", "black", "home", "home,link=up", "link=lost", "tab=show,at=40,show", "tab=show,at=40,show,queued", "tab=looks", "tab=colours", "tab=groups", "tab=fx", "tab=rig", "tab=rig,fault",
+    "",
+    "queued",
+    "auto",
+    "lead",
+    "show",
+    "black",
+    "home",
+    "home,link=up",
+    "link=lost",
+    "tab=show,at=40,show",
+    "tab=show,at=40,show,queued",
+    "tab=looks",
+    "tab=colours",
+    "tab=groups",
+    "tab=fx",
+    "tab=rig",
+    "tab=rig,fault",
+    COLOUR,
+    GELS,
+    "tab=groups>[data-desk-pick=all]>[data-seg=family] [data-seg-option=Position]",
+    "tab=looks>[data-look-press=edit]>[data-look]",
+    "tab=colours>[data-colour-press=edit]>[data-colour-preset]",
 ];
+
+/// The programmer's colours, and the gels over them.
+const COLOUR: &str = "tab=groups>[data-seg=family] [data-seg-option=Colour]";
+const GELS: &str = "tab=groups>[data-seg=family] [data-seg-option=Colour]>[data-gels=open]";
 
 pub fn open(words: &str) -> (Headless, Asked) {
     open_at(words, SCREEN)
 }
 
+/// `words`: a state, then what's pressed in it, each after a `>`.
 fn open_at(words: &str, size: (u32, u32)) -> (Headless, Asked) {
-    let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state: State { size, words: words.to_owned() } });
+    let mut presses = words.split('>');
+    let words = presses.next().unwrap_or_default();
+    let vdom = VirtualDom::new_with_props(
+        MadeUp,
+        MadeUpProps {
+            state: State {
+                size,
+                words: words.to_owned(),
+            },
+        },
+    );
     let asked = Asked::default();
     vdom.provide_root_context(asked.clone());
     let mut window = Headless::new(vdom, size, 0.0);
     window.settle(100.0);
+    for (n, key) in presses.enumerate() {
+        let at = window.middle(key).unwrap_or_else(|| panic!("no {key} at {size:?}"));
+        press(&mut window, at, 200.0 + 1000.0 * n as f64);
+    }
     (window, asked)
 }
 
@@ -35,8 +75,14 @@ pub fn press(window: &mut Headless, at: (f32, f32), now: f64) {
 
 /// The middle of the bottom bar's button `word`.
 fn in_the_foot(tree: &Tree, word: &str) -> (f32, f32) {
-    let said = tree.elements.iter().filter(|element| element.text == word && element.shown.1 > 780.0);
-    let (x, y, w, h) = said.map(|element| element.shown).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or_else(|| panic!("no {word} at the bottom"));
+    let said = tree
+        .elements
+        .iter()
+        .filter(|element| element.text == word && element.shown.1 > 780.0);
+    let (x, y, w, h) = said
+        .map(|element| element.shown)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or_else(|| panic!("no {word} at the bottom"));
     (x + w / 2.0, y + h / 2.0)
 }
 
@@ -53,7 +99,11 @@ fn the_bars_are_pressed_over_a_scrolled_list() {
             }
             let at = in_the_foot(&window.tree(), "Busk");
             press(&mut window, at, 1000.0);
-            assert_eq!(*asked.borrow(), ["Open(Ignition)"], "{page}, {lines} lines down: Live at the bottom");
+            assert_eq!(
+                *asked.borrow(),
+                ["Open(Ignition)"],
+                "{page}, {lines} lines down: Live at the bottom"
+            );
             asked.borrow_mut().clear();
             let at = window.middle("[data-strip-press=output]").expect("the output on the strip");
             press(&mut window, at, 2000.0);
@@ -94,6 +144,55 @@ fn black_out_and_panic_are_never_a_tap_away() {
     assert!(window.middle("[data-safety]").is_none(), "it closes");
 }
 
+/// A gel no group has a button of is asked for, then lit as any colour is,
+/// and is one tap away from then on.
+#[test]
+fn a_gel_lights_the_picked_groups() {
+    let (mut window, asked) = open(GELS);
+    let at = window.middle("[data-gel=\"201\"]").expect("the near-whites are first");
+    press(&mut window, at, 5000.0);
+    let said = asked.borrow().join("\n");
+    assert!(
+        said.starts_with(r##"Gel { name: "L201 Full CT Blue", css: "#b4d4ff", columns: ["##) && said.contains("Select {"),
+        "{said}"
+    );
+    asked.borrow_mut().clear();
+    let at = window.middle("[data-gels=close]").expect("back");
+    press(&mut window, at, 6000.0);
+    let at = window
+        .middle("[data-recent=\"L201\u{a0}Full\u{a0}CT\u{a0}Blue\"]")
+        .expect("kept with the last colours");
+    press(&mut window, at, 7000.0);
+    let said = asked.borrow().join("\n");
+    assert!(said.contains("Select {") && !said.contains("Gel"), "it has a button now: {said}");
+}
+
+/// The pad says nothing while it's dragged, and one colour let go.
+#[test]
+fn the_hue_pad_lights_where_its_let_go() {
+    let (mut window, asked) = open(GELS);
+    let (x, y) = window.middle("[data-hue-pad]").expect("the pad");
+    window.down((x, y), 5000.0);
+    window.settle(5010.0);
+    window.move_to((x + 60.0, y - 30.0), true, 5020.0);
+    window.settle(5030.0);
+    assert!(asked.borrow().is_empty(), "dragging: {:?}", asked.borrow());
+    window.up((x + 60.0, y - 30.0), 5040.0);
+    window.settle(5060.0);
+    let gels = asked.borrow().iter().filter(|said| said.starts_with("Gel { name: \"Mix ")).count();
+    assert_eq!(gels, 1, "{:?}", asked.borrow());
+}
+
+#[test]
+fn a_look_edit_is_taken_back() {
+    let (mut window, asked) = open("tab=looks");
+    for (key, now) in [("[data-look-press=redo]", 1000.0), ("[data-look-press=undo]", 2000.0)] {
+        let at = window.middle(key).unwrap_or_else(|| panic!("no {key}"));
+        press(&mut window, at, now);
+    }
+    assert_eq!(*asked.borrow(), ["Undo"], "nothing to redo");
+}
+
 /// A phone upright and on its side (a small one too), an iPad both ways.
 const SIZES: [(u32, u32); 5] = [SCREEN, (844, 390), (667, 375), (834, 1194), (1194, 834)];
 
@@ -109,7 +208,12 @@ fn every_control_is_big_enough_for_a_thumb() {
     let mut small = Vec::new();
     for (size, page) in SIZES.iter().flat_map(|size| PAGES.iter().map(move |page| (*size, page))) {
         let (window, _) = open_at(page, size);
-        for element in window.tree().elements.iter().filter(|element| element.tag == "button" && shown_whole(element)) {
+        for element in window
+            .tree()
+            .elements
+            .iter()
+            .filter(|element| element.tag == "button" && shown_whole(element))
+        {
             let (_, _, w, h) = element.rect;
             // The narrow side may be a little under (a matrix of dots, five
             // keys in a row); the area may not.
@@ -131,7 +235,12 @@ fn nothing_runs_off_a_phone_on_its_side() {
         for page in PAGES {
             let (window, _) = open_at(page, size);
             // A row of chips scrolls; every other button is in sight, or scrolled down to.
-            for element in window.tree().elements.iter().filter(|element| element.tag == "button" && element.attr("data-desk-cluster").is_none()) {
+            for element in window
+                .tree()
+                .elements
+                .iter()
+                .filter(|element| element.tag == "button" && element.attr("data-desk-cluster").is_none())
+            {
                 let (x, _, w, _) = element.rect;
                 if x < -0.5 || x + w > size.0 as f32 + 0.5 {
                     out.push(format!("{size:?} {page:?}: {x}+{w} {:?} {:?}", element.attrs, element.text));

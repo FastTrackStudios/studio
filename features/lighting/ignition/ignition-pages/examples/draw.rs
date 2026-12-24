@@ -7,7 +7,7 @@
 //! `state` is words with commas ([`made_up::State`]); each `>` presses the
 //! element a selector names before the picture is taken.
 
-#[path = "../tests/made_up/mod.rs"]
+#[path = "../src/tests/made_up.rs"]
 mod made_up;
 
 use std::path::PathBuf;
@@ -17,8 +17,20 @@ use headless_window::{Headless, Picture, write_png};
 use made_up::{Asked, MadeUp, MadeUpProps, State};
 
 const PAGES: [&str; 14] = [
-    "live:", "live-auto:auto", "live-queued:queued", "live-blind:blind", "live-lead:lead", "live-black:black", "live-show:show", "live-fault:fault", "live-more:>[data-strip-press=master]", "live-build:>[data-console-sel=BUILD]",
-    "live-hits:>[data-console-sel=HIT]", "home:home", "looks:tab=looks", "groups:tab=groups",
+    "live:",
+    "live-auto:auto",
+    "live-queued:queued",
+    "live-blind:blind",
+    "live-lead:lead",
+    "live-black:black",
+    "live-show:show",
+    "live-fault:fault",
+    "live-more:>[data-strip-press=master]",
+    "live-build:>[data-console-sel=BUILD]",
+    "live-hits:>[data-console-sel=HIT]",
+    "home:home",
+    "looks:tab=looks",
+    "groups:tab=groups",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -27,18 +39,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("a folder to draw into".into());
     }
     let folder = PathBuf::from(words.remove(0));
-    let size = words.first().and_then(|word| word.split_once('x')).and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
+    let size = words
+        .first()
+        .and_then(|word| word.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
     if size.is_some() {
         words.remove(0);
     }
     let size = size.unwrap_or((402, 874));
     std::fs::create_dir_all(&folder)?;
-    let pages = if words.is_empty() { PAGES.iter().map(|page| (*page).to_owned()).collect() } else { words };
+    let pages = if words.is_empty() {
+        PAGES.iter().map(|page| (*page).to_owned()).collect()
+    } else {
+        words
+    };
     let mut sheet: Vec<Picture> = Vec::new();
     for page in pages {
         let (name, rest) = page.split_once(':').unwrap_or((page.as_str(), ""));
         let mut steps = rest.split('>');
-        let state = State { size, words: steps.next().unwrap_or_default().to_owned() };
+        let state = State {
+            size,
+            words: steps.next().unwrap_or_default().to_owned(),
+        };
         let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state });
         let asked = Asked::default();
         vdom.provide_root_context(asked.clone());
@@ -48,7 +70,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for selector in steps {
             let selector = &selector.replace('~', "\u{a0}");
             // `@x,y`: a press there (the bottom bar's buttons have no marker).
-            let spot = selector.strip_prefix('@').and_then(|at| at.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
+            let spot = selector
+                .strip_prefix('@')
+                .and_then(|at| at.split_once(','))
+                .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)));
             match spot.or_else(|| window.middle(selector)) {
                 Some(at) => {
                     window.down(at, 200.0);
@@ -74,7 +99,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// The pictures at half size in one row, to look over together.
 fn side_by_side(pictures: &[Picture]) -> Picture {
     const GAP: usize = 12;
-    let halves: Vec<(usize, usize)> = pictures.iter().map(|picture| (picture.width as usize / 2, picture.height as usize / 2)).collect();
+    let halves: Vec<(usize, usize)> = pictures
+        .iter()
+        .map(|picture| (picture.width as usize / 2, picture.height as usize / 2))
+        .collect();
     let width = halves.iter().map(|(w, _)| w + GAP).sum::<usize>();
     let height = halves.iter().map(|(_, h)| *h).max().unwrap_or(0);
     let mut out = vec![0x60_u8; width * height * 4];
@@ -91,5 +119,9 @@ fn side_by_side(pictures: &[Picture]) -> Picture {
         }
         left += half + GAP;
     }
-    Picture { width: width as u32, height: height as u32, rgba: out }
+    Picture {
+        width: width as u32,
+        height: height as u32,
+        rgba: out,
+    }
 }

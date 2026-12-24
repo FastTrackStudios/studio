@@ -281,7 +281,11 @@ pub fn use_host(screen: crate::screen::Screen, busk: Signal<launcher_model::busk
                                         ask(&screen, busk, None, LightAsk::Drives(drives));
                                     }
                                 }
-                                ignition_link::Heard::Ask { ask: asked, .. } => ask(&screen, busk, None, asked),
+                                ignition_link::Heard::Ask { ask: asked, .. } => {
+                                    ask(&screen, busk, None, asked);
+                                    // What it changed is on the phone soon, not at the next full second.
+                                    desk_sent = desk_sent.min(now - 900.0);
+                                }
                             }
                         }
                         if pressed {

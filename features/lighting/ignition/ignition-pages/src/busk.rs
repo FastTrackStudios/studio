@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use dioxus::prelude::*;
 use launcher_model::busk::{Busk, BuskPress, Change, Crossfade, Focus, Hold, Master, SongCues, TimeScale, View};
 use launcher_model::console::{
-    self as model, Action, BADGE_HOLD_MS, BARS, CRASH, Controls, DROPS, FADES, HOLD_MS, METERS, MasterFader, RESET_MS, SETTLES, Steps, badge, badge_held, beat_in_bar, go_words, hold_colour, hold_word,
-    masters_warning, meter_of, ring_beats, ring_of, stepped, tag_of,
+    self as model, Action, BADGE_HOLD_MS, BARS, CRASH, Controls, DROPS, FADES, HOLD_MS, METERS, MasterFader, RESET_MS, SETTLES, Steps,
+    badge, badge_held, beat_in_bar, go_words, hold_colour, hold_word, masters_warning, meter_of, ring_beats, ring_of, stepped, tag_of,
 };
 use launcher_model::desk::{ActionChoices, PhoneDesk};
 use launcher_model::gesture::{Gesture, Release};
@@ -56,18 +56,29 @@ fn slot(action: Action) -> usize {
 
 /// What's shown: in Live the room, else the room with what waits.
 fn shown_energy(busk: &Busk) -> f32 {
-    if busk.view == View::Live { busk.energy } else { busk.pending.energy.unwrap_or(busk.energy) }
+    if busk.view == View::Live {
+        busk.energy
+    } else {
+        busk.pending.energy.unwrap_or(busk.energy)
+    }
 }
 
 fn shown_focus(busk: &Busk) -> Focus {
-    Focus::nearest(if busk.view == View::Live { busk.focus } else { busk.pending.focus.unwrap_or(busk.focus) })
+    Focus::nearest(if busk.view == View::Live {
+        busk.focus
+    } else {
+        busk.pending.focus.unwrap_or(busk.focus)
+    })
 }
 
 /// The energy steps of the look playing, else the desk's levels.
 fn steps_of(desk: &PhoneDesk, busk: &Busk) -> Steps {
     Steps(match busk.look.as_deref().and_then(|name| desk.look_named(name)) {
         Some(look) if !look.steps.is_empty() => look.steps.iter().map(|step| (step.name.clone(), step.at)).collect(),
-        _ => launcher_model::looks::evenly(&desk.levels()).into_iter().map(|step| (step.name, step.at)).collect(),
+        _ => launcher_model::looks::evenly(&desk.levels())
+            .into_iter()
+            .map(|step| (step.name, step.at))
+            .collect(),
     })
 }
 
@@ -88,22 +99,48 @@ impl Offers {
             .map(|action| match action.kind() {
                 Some(FxKind::Swell) => {
                     let swells = desk.action_choices(FxKind::Swell, busk.look.as_deref(), busk.energy);
-                    if swells.choices.is_empty() { desk.action_choices(FxKind::Final, busk.look.as_deref(), busk.energy) } else { swells }
+                    if swells.choices.is_empty() {
+                        desk.action_choices(FxKind::Final, busk.look.as_deref(), busk.energy)
+                    } else {
+                        swells
+                    }
                 }
                 Some(kind) => desk.action_choices(kind, busk.look.as_deref(), busk.energy),
                 // Stop Groove freezes what plays: always the generic one's.
-                None => desk.generic_action("stop-groove").map(|(source, generic)| ActionChoices { choices: Vec::new(), source: Some(source), name: generic.name.clone() }).unwrap_or_default(),
+                None => desk
+                    .generic_action("stop-groove")
+                    .map(|(source, generic)| ActionChoices {
+                        choices: Vec::new(),
+                        source: Some(source),
+                        name: generic.name.clone(),
+                    })
+                    .unwrap_or_default(),
             })
             .collect();
         let next = Action::ALL
             .iter()
             .enumerate()
-            .map(|(n, action)| action.kind().and_then(|kind| model::next_of(busk, &choices[n].choices, pins.get(&n), if kind == FxKind::Swell { FxKind::Build } else { kind }, at)))
+            .map(|(n, action)| {
+                action.kind().and_then(|kind| {
+                    model::next_of(
+                        busk,
+                        &choices[n].choices,
+                        pins.get(&n),
+                        if kind == FxKind::Swell { FxKind::Build } else { kind },
+                        at,
+                    )
+                })
+            })
             .collect();
         let finals = desk.choices_at(FxKind::Final, busk.look.as_deref(), busk.energy);
         let finals = if finals.is_empty() { choices[0].choices.clone() } else { finals };
         let crash = launcher_model::live_fx::next_fx(busk, FxKind::Final, &finals, at);
-        Offers { next, crash, hits: desk.choices(FxKind::Hit, busk.look.as_deref()), choices }
+        Offers {
+            next,
+            crash,
+            hits: desk.choices(FxKind::Hit, busk.look.as_deref()),
+            choices,
+        }
     }
 
     /// The name `action`'s pad shows under it.
@@ -147,7 +184,15 @@ impl Here {
         let busk = self.busk.peek().clone();
         let offers = self.offers.peek().clone();
         let controls = self.ui.peek().controls.clone();
-        let out = model::fire(action, &busk, offers.next[slot(action)].clone(), &controls, offers.crash.clone(), &offers.choices[0].choices, now_ms());
+        let out = model::fire(
+            action,
+            &busk,
+            offers.next[slot(action)].clone(),
+            &controls,
+            offers.crash.clone(),
+            &offers.choices[0].choices,
+            now_ms(),
+        );
         let plays = !out.is_empty();
         self.all(out);
         plays
@@ -169,7 +214,14 @@ pub fn BuskPage(desk: ReadSignal<PhoneDesk>, on_light: Callback<LightAsk>, ui: S
     let send = use_send(on_light);
     let pins = use_memo(move || ui.read().pins.clone());
     let offers = use_memo(move || Offers::of(&desk.read(), &busk.read(), &pins.read(), now_ms()));
-    let here = Here { desk, busk, ui, offers, send, ask: on_light };
+    let here = Here {
+        desk,
+        busk,
+        ui,
+        offers,
+        send,
+        ask: on_light,
+    };
     let view = use_memo(move || busk.read().view);
     let auto = use_memo(move || busk.read().auto);
     let more = use_memo(move || ui.read().more);
@@ -233,7 +285,10 @@ fn Look(here: Here) -> Element {
     let desk = here.desk.read();
     let look = now.pending.look.clone().unwrap_or(now.look.clone());
     let preset = desk.presets.get(now.pending.preset.unwrap_or(now.preset)).cloned();
-    let colours: Vec<String> = preset.as_ref().map(|preset| preset.colours.iter().take(4).map(|(_, css)| css.clone()).collect()).unwrap_or_default();
+    let colours: Vec<String> = preset
+        .as_ref()
+        .map(|preset| preset.colours.iter().take(4).map(|(_, css)| css.clone()).collect())
+        .unwrap_or_default();
     let name = look.clone().unwrap_or_else(|| "No look".to_owned());
     rsx! {
         div { class: "gn-row look",
@@ -281,9 +336,13 @@ pub fn ViewBar(send: Callback<BuskPress>) -> Element {
     let busk = use_busk();
     let waiting = use_memo(move || busk.read().pending.count());
     let count = waiting();
+    let back = use_memo(move || !busk.read().history.is_empty());
     rsx! {
         div { class: "gn-viewbar", "data-waiting": "{count}",
             ViewKey { send }
+            if back() {
+                button { class: "gn-key back", title: "Back to the look before", "data-live-press": "back", onclick: move |_| send.call(BuskPress::Change { change: Change::Back, at: now_ms() }), Icon { name: I::Undo, size: 20 } }
+            }
             if count > 0 {
                 b { "{count} waiting" }
                 button { class: "gn-key", "data-live-press": "discard", onclick: move |_| send.call(BuskPress::ClearPending), "Discard" }
@@ -663,9 +722,26 @@ fn Pad(here: Here, action: Action, down: Signal<Vec<Down>>) -> Element {
     let mut down = down;
     let running = use_memo(move || action.running(&here.busk.read()));
     let under = use_memo(move || here.offers.read().under(action, &here.busk.read()));
-    let strength = use_memo(move || if action == Action::Build { here.busk.read().build.as_ref().map(|build| (build.strength * 100.0).round()) } else { None });
-    let kept = use_memo(move || (ui.read().latch.contains(&action), ui.read().locked.contains(&action), ui.read().panel == Some(action)));
-    let toward = use_memo(move || down.read().iter().find(|each| each.action == action).map(|each| each.gesture.toward_lock(each.y)));
+    let strength = use_memo(move || {
+        if action == Action::Build {
+            here.busk.read().build.as_ref().map(|build| (build.strength * 100.0).round())
+        } else {
+            None
+        }
+    });
+    let kept = use_memo(move || {
+        (
+            ui.read().latch.contains(&action),
+            ui.read().locked.contains(&action),
+            ui.read().panel == Some(action),
+        )
+    });
+    let toward = use_memo(move || {
+        down.read()
+            .iter()
+            .find(|each| each.action == action)
+            .map(|each| each.gesture.toward_lock(each.y))
+    });
     let moved = use_callback(move |(_, y): (f64, f64)| {
         if let Some(each) = down.write().iter_mut().find(|each| each.action == action) {
             each.gesture = each.gesture.moved(y);
@@ -687,7 +763,13 @@ fn Pad(here: Here, action: Action, down: Signal<Vec<Down>>) -> Element {
     });
     let (latched, locked, open) = kept();
     let sliding = toward();
-    let class = format!("gn-pad a-{}{}{}{}", action.class(), if running() { " running" } else { "" }, if latched { " latched" } else { "" }, if locked { " locked" } else { "" });
+    let class = format!(
+        "gn-pad a-{}{}{}{}",
+        action.class(),
+        if running() { " running" } else { "" },
+        if latched { " latched" } else { "" },
+        if locked { " locked" } else { "" }
+    );
     let state = match sliding {
         Some(t) if t >= 1.0 => "Let go to lock",
         Some(t) if t > 0.15 => "Slide to lock",

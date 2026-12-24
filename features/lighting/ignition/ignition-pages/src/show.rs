@@ -43,8 +43,12 @@ impl Standing {
         };
         Standing {
             on,
-            now: on.and_then(|n| cues.get(n)).map_or_else(|| "Standing by".to_owned(), |cue| cue.name.clone()),
-            next: cues.get(next).map(|cue| (next, cue.name.clone(), following.then_some((cue.at - at).max(0.0)))),
+            now: on
+                .and_then(|n| cues.get(n))
+                .map_or_else(|| "Standing by".to_owned(), |cue| cue.name.clone()),
+            next: cues
+                .get(next)
+                .map(|cue| (next, cue.name.clone(), following.then_some((cue.at - at).max(0.0)))),
             through,
         }
     }
@@ -52,7 +56,11 @@ impl Standing {
 
 /// The count to the next cue: whole seconds, then m:ss from a minute.
 fn count(seconds: f64) -> String {
-    if seconds >= 60.0 { clock(seconds) } else { format!("{}", seconds.ceil() as i64) }
+    if seconds >= 60.0 {
+        clock(seconds)
+    } else {
+        format!("{}", seconds.ceil() as i64)
+    }
 }
 
 /// The page.
@@ -201,7 +209,9 @@ fn lengths(cues: &[Cue]) -> Vec<f64> {
     let Some(first) = cues.first() else { return Vec::new() };
     let end = end_of(cues);
     let whole = end - first.at;
-    (0..cues.len()).map(|n| (cues.get(n + 1).map_or(end, |next| next.at) - cues[n].at).max(0.0) / whole).collect()
+    (0..cues.len())
+        .map(|n| (cues.get(n + 1).map_or(end, |next| next.at) - cues[n].at).max(0.0) / whole)
+        .collect()
 }
 
 /// `at`'s place along the show's cues, 0 to 1.
@@ -304,7 +314,18 @@ mod tests {
 
     fn show(playback: bool) -> Ignition {
         let cues = [("Intro", 0.0), ("Verse", 10.0), ("Chorus", 30.0)];
-        Ignition::new(Shows { names: vec!["Main".to_owned()], loaded: Some("Main".to_owned()), cues: cues.iter().map(|(name, at)| Cue { name: (*name).to_owned(), at: *at }).collect(), playback })
+        Ignition::new(Shows {
+            names: vec!["Main".to_owned()],
+            loaded: Some("Main".to_owned()),
+            cues: cues
+                .iter()
+                .map(|(name, at)| Cue {
+                    name: (*name).to_owned(),
+                    at: *at,
+                })
+                .collect(),
+            playback,
+        })
     }
 
     #[test]
@@ -337,7 +358,11 @@ mod tests {
     fn a_cue_list_stands_by_until_its_first_go() {
         let mut ig = show(false);
         let standing = Standing::of(&ig, 25.0);
-        assert_eq!((standing.on, standing.next.clone().map(|next| next.0)), (None, Some(0)), "the song's time doesn't move a cue list");
+        assert_eq!(
+            (standing.on, standing.next.clone().map(|next| next.0)),
+            (None, Some(0)),
+            "the song's time doesn't move a cue list"
+        );
         ig.press(IgnitionPress::Go);
         assert_eq!(Standing::of(&ig, 25.0).now, "Intro");
     }
