@@ -53,7 +53,7 @@ async function run(origin, bars, shot) {
     return false;
   };
   await page("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  await page("Page.navigate", { url: `${origin}/?fixture` });
+  await page("Page.navigate", { url: `${origin}/editor?fixture` });
   check(`${bars} bars: the page opens engraved`, await until(`document.querySelector("[data-editor-id]") && document.querySelector('[data-anchor][data-kind="bar"]')`, 60000));
   await wait(1500);
   // In the page: every keydown, input and click stamped with its time; the engraved page watched for changes and the frame after each.

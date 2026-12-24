@@ -14,6 +14,17 @@ fn every_made_up_chart_reads_and_has_its_document() {
     }
 }
 
+#[test]
+fn the_app_is_at_editor_and_a_sign_in_keeps_its_own_address() {
+    use super::place::named;
+    for old in ["/", "/index.html", "/home", "/home/", "/editor/"] {
+        assert_eq!(named(old), Some("/editor"), "{old}");
+    }
+    for stays in ["/editor", "/auth/callback", "/s/band/token"] {
+        assert_eq!(named(stays), None, "{stays}");
+    }
+}
+
 mod account {
     use drive_access::{DocPath, OrgId};
     use drive_access_fake::{FakeDrive, Network};

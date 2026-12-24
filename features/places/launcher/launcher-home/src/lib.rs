@@ -10,6 +10,7 @@
 //! (docs/one-app.md); the web reads Drive, and joins once these reads go
 //! through a contract of their own.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use launcher_model::{Launcher, Recents, RowKind, RunningOrder, SessionCard, SessionFacts, SignalList, SongSheet};
@@ -17,7 +18,10 @@ use project::ProjectState;
 use setlist::{SetlistId, SetlistStore};
 
 pub mod files;
+pub mod keeper;
 pub mod loader;
+#[cfg(test)]
+mod tests_keeper;
 
 use files::SongFiles;
 
@@ -514,6 +518,38 @@ pub fn running_order<S: SetlistStore + ?Sized>(
     Some(order)
 }
 
+/// What was read of `was`'s songs, by their places in `now`, the same set
+/// after a change: a song the change touched is left out, to be read again.
+/// And where song `song` is now (the first, when it's gone).
+pub fn carried<R>(was: &RunningOrder, now: &RunningOrder, reads: HashMap<usize, R>, song: usize) -> (HashMap<usize, R>, usize) {
+    let (before, after) = (was.songs(), now.songs());
+    let place = |n: usize| {
+        let entry = before.get(n)?.entry;
+        after.iter().position(|row| row.entry == entry)
+    };
+    // What a read is made from: its folder, and the key it's played in (one
+    // `now` doesn't say came from the read itself).
+    let same = |was: &launcher_model::Row, now: &launcher_model::Row| match (&was.what, &now.what) {
+        (
+            RowKind::Song { key, folder, .. },
+            RowKind::Song {
+                key: now_key,
+                folder: now_folder,
+                ..
+            },
+        ) => was.title == now.title && folder == now_folder && (now_key.is_none() || key == now_key),
+        _ => false,
+    };
+    let reads = reads
+        .into_iter()
+        .filter_map(|(n, read)| {
+            let to = place(n)?;
+            same(before[n], after[to]).then_some((to, read))
+        })
+        .collect();
+    (reads, place(song).unwrap_or(0))
+}
+
 /// Each song of `order` on this machine with its lighting (Ignition's
 /// Overview): the show its session names on its `light-show` line and
 /// whether that show's file is here, else whether its session holds
@@ -559,7 +595,6 @@ struct ChartFacts {
 /// The chart facts of the session in `folder`, read once per version of
 /// its file: a whole session reads in seconds, and Home asks on every open.
 fn chart_facts(files: &dyn SongFiles, folder: &Path, title: &str) -> Option<ChartFacts> {
-    use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
     type Version = (i64, u64);
     // layout:allow(static) each session's chart facts, read once per version of its file (Home asks on every open)

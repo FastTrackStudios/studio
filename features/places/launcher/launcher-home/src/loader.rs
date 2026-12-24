@@ -79,11 +79,17 @@ impl SongLoader {
     /// songs after it next, then those before. What was wanted for the
     /// setlist before is dropped.
     pub fn open(&self, order: &RunningOrder, first: usize) {
+        self.open_but(order, first, |_| false);
+    }
+
+    /// [`open`](Self::open), but the songs `had` already: the same set
+    /// after a change.
+    pub fn open_but(&self, order: &RunningOrder, first: usize, had: impl Fn(usize) -> bool) {
         let count = order.songs().len();
         let mut queue = self.queue();
         queue.opening += 1;
         queue.order = Some(Arc::new(order.clone()));
-        queue.wanted = priority(first, count).collect();
+        queue.wanted = priority(first, count).filter(|song| !had(*song)).collect();
         drop(queue);
         self.shared.wake.notify_one();
     }

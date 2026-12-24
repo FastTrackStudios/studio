@@ -210,6 +210,7 @@ pub fn KeyflowWindow(
     let only = keyflow.chart_only();
     // Edited by finger, its own bar is at the foot.
     let editing = keyflow.touch_pane().is_some();
+    use_keyboard_kept(keyflow, editing);
     let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone {
@@ -508,6 +509,7 @@ fn ControlBar() -> Element {
                     tempo: EventHandler::new(move |bpm: f64| keyflow.set_header(Some(bpm), None)),
                     meter: EventHandler::new(move |meter: (u16, u16)| keyflow.set_header(None, Some(meter))),
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
+                    typed: Some(EventHandler::new(move |()| keyflow.page_takes_keys())),
                 },
             }
             // With nothing to mix, an upright tablet has the room for its buttons.
@@ -554,6 +556,53 @@ fn People() -> Element {
             }
         }
     }
+}
+
+/// What stands over or beside the page, and how the window is arranged: when
+/// any of it changes, what had the keyboard may be gone.
+#[derive(Clone, Copy, PartialEq)]
+struct Around {
+    space: SpaceId,
+    arrangement: crate::arrangement::Arrangement,
+    sideways: bool,
+    only: bool,
+    editing: bool,
+    sheet: Option<crate::arrangement::Sheet>,
+    text: bool,
+    help: bool,
+    menu: bool,
+    /// A field of its own has the keyboard while it's open.
+    field: bool,
+}
+
+/// The keyboard given back to the page when what had it closes, or is laid
+/// out anew: nothing tells of an element that went with the focus in it.
+fn use_keyboard_kept(keyflow: Keyflow, editing: bool) {
+    let around = Around {
+        space: keyflow.space(),
+        arrangement: keyflow.arrangement(),
+        sideways: keyflow.sideways(),
+        only: keyflow.chart_only(),
+        editing,
+        sheet: (keyflow.sheet)(),
+        text: keyflow.shown_layout().right.showing() == Some(parts::TEXT),
+        help: (keyflow.help)(),
+        menu: (keyflow.menu)().is_some(),
+        field: (keyflow.naming)().is_some() || (keyflow.transposing)() || (keyflow.pasting)() || (keyflow.going_to)(),
+    };
+    let mut was = use_signal(|| around);
+    use_effect(use_reactive!(|around| {
+        let before = was.replace(around);
+        if before == around || around.field {
+            return;
+        }
+        let laid_out_anew = (before.arrangement, before.sideways) != (around.arrangement, around.sideways);
+        // The text keeps it while its panel is there.
+        if *keyflow.text_focused.peek() && around.text && !laid_out_anew {
+            return;
+        }
+        keyflow.page_takes_keys();
+    }));
 }
 
 /// The chart engraved and edited on the page; every edit goes through the

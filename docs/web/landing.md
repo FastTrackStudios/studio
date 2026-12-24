@@ -1,5 +1,26 @@
 # Landing pages for the four domains
 
+> **What is built (owner, 2026-12-24):** "have it always go to the landing page,
+> then at /editor or something is where the main app is". `/` on each app's domain
+> is that app's landing page, for everyone, with no jump into the app; only an old
+> `/` address with a query or fragment the app reads goes on to it, both kept, by a
+> line of script in the page (`web/site/src/forward.ts`: a fragment never reaches a
+> server). Session, Signal and Ignition are at `/home`, **Keyflow at `/editor`**
+> (`/home` opens it too, and the address bar then says `/editor`). The pages are
+> **`web/site`**: static, TypeScript and bun, `bun src/build.ts` writes a folder a
+> domain (`index.html`, `robots.txt`, `sitemap.xml`, `_site/`), each file with its
+> `.br` and `.gz`. The apex and `app.fasttrackstudio.app` are as they were.
+>
+> **Keyflow's** is the page its old site had: the triangle, and the chart that types
+> itself. It loads no engraver: `just keyflow-landing-frames` engraves its charts at
+> every letter with the app's own (`notation-view`'s example `landing_frames`) and the
+> page plays them back (`web/site/src/keyflow-client.ts`), still when less motion is
+> asked for. `tests/web/landing-check.mjs` (`just landing-check`) holds it, the
+> addresses, the sign-in and the service worker to this. The app's worker keeps the
+> page and the app apart, each by its address.
+>
+> The rest of this file is the design of 2026-12-11; where they differ, the above is so.
+
 Status: **design for approval, nothing built, nothing deployed.** Branch `web/landing`,
 off `apps/integration` (#1163). Comps to look at: `docs/web/landing-comps/`
 (open the four `.html` files in a browser; the **COMP** bar at the bottom-left
@@ -439,6 +460,7 @@ lamp colour.
 | FastTrackStudio | `#2DD4C4` teal | `#0B6E63` | the launcher's teal mark in the shared shell; the hub colour. **Proposal**, the app has no icon yet |
 | Session | `#2E9BFF` blue | `#0A56C0` | `apps/session/bundle/ios/icon.svg` |
 | Ignition | `#FF8A2B` amber | `#B24A08` | the icon and the Console (`#FF9A1F`) |
+| Keyflow | `#A78BFA` light purple | `#6D28D9` | its window's deep purple `#6D28D9`, lighter where it is ink on the dark |
 | Signal | `#2FD673` green | `#0E7C42` | `apps/signal/bundle/ios/icon.svg` |
 
 The apps themselves use the same accents and hues, dark first, as

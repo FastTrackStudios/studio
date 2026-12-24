@@ -14,6 +14,9 @@
 //! - `follow()`, the inbox holding a [`Follow`](keyflow_playback::Follow) as
 //!   JSON; 0 and the media still to come as a JSON array of ids in the
 //!   outbox, else 1 and why;
+//! - `decoded()`: how many of the piano's samples the last `piano()` or
+//!   `follow()` decoded; `decode_ahead()`, now and then between blocks: one
+//!   more, if nothing sounds, and 1 while there may be more to do;
 //! - `media_begin(channels, frames)`, the media's id in the inbox;
 //!   `media_write(channel, at, count)`, the inbox holding `count` `f32`s;
 //!   `media_end()`; 0 if each went well, else 1 and why in the outbox;
@@ -98,6 +101,16 @@ pub extern "C" fn follow() -> u32 {
     let json = INBOX.with_borrow(|inbox| String::from_utf8_lossy(inbox).into_owned());
     let followed = with(|engine| engine.follow_json(&json).map_err(|why| why.to_string())).unwrap_or_else(|| Err("not started".to_owned()));
     answer(followed.and_then(|missing| serde_json::to_vec(&missing).map_err(|why| why.to_string())))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn decoded() -> u32 {
+    with(|engine| engine.decoded() as u32).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn decode_ahead() -> u32 {
+    with(|engine| u32::from(engine.decode_ahead())).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
