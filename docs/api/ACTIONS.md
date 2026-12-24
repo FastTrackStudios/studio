@@ -536,7 +536,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `scope` | What an edit would act on (old `EDIT_SCOPE`). | reads | `scope` | 1.0 |
 | `written_notes` | The part as written (the song's drum MIDI): each note of a class, through the group's note map, or of a note number; its time, bar, beat and velocity, a page at a time (old `DRUMS_REFERENCE`). | reads | `group`, `page`?, `span`?, `written` | 1.0 |
 | `judge` | How the edit stands: how far every event plays from its line, and the places worth a listen, worst first. | reads | `group`, `kinds`?, `limit`?, `settings`?, `where`? | 1.0 |
-| `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `request` | 1.0 |
+| `preview` | What a request would come to, with nothing changed: every event's move, the timing before and after, the places to listen to after. | reads | `items`?, `limit`?, `moves`?, `request` | 1.0 |
 
 ## history
 
@@ -1399,6 +1399,59 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_page` | Frame a page, or stop paging. | changes | `page`? | 1.0 |
 | `arm_tool` | The arrangement's pointer is tool `tool` (`fts.zoom`, `fts.arrange`, a tool of yours, by id) until another is armed: what a held key arms (`z`, the zoom tool), and lets go of. | changes | `tool` | 1.0 |
 
+## audio_editor
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `zoom_in` | Closer, about the playhead or the middle. | changes |  | 1.0 |
+| `zoom_out` | Further out. | changes |  | 1.0 |
+| `lanes_taller` | Every mic's lane taller. | changes |  | 1.0 |
+| `lanes_shorter` | Every mic's lane shorter. | changes |  | 1.0 |
+| `waves_taller` | The waves drawn taller in their lanes. | changes |  | 1.0 |
+| `waves_shorter` | The waves drawn shorter in their lanes. | changes |  | 1.0 |
+| `fit_all` | All of it on show. | changes |  | 1.0 |
+| `fit_selection` | The picked slices on show. | changes |  | 1.0 |
+| `switch_sides` | The edit heard and shown, or the recording under it. | changes |  | 1.0 |
+| `find_hits` | The hits of every drum, found. | changes |  | 1.0 |
+| `next_hit` | The hit after picked, and gone to. | changes |  | 1.0 |
+| `previous_hit` | The hit before picked, and gone to. | changes |  | 1.0 |
+| `pick_all_hits` | Every hit picked. | changes |  | 1.0 |
+| `pick_none` | Nothing picked. | changes |  | 1.0 |
+| `delete_hits` | The picked hits' markers taken away; their sound stays. | destroys |  | 1.0 |
+| `lock_hits` | Kept by every search from now on; or, all of them kept already, not. | changes |  | 1.0 |
+| `nudge_earlier` | The picked hits' markers 1 ms earlier. | changes |  | 1.0 |
+| `nudge_later` | The picked hits' markers 1 ms later. | changes |  | 1.0 |
+| `nudge_far_earlier` | The picked hits' markers 10 ms earlier. | changes |  | 1.0 |
+| `nudge_far_later` | The picked hits' markers 10 ms later. | changes |  | 1.0 |
+| `tool_pointer` | The pointer in hand: picks, and moves hits, edges and fades. | changes |  | 1.0 |
+| `tool_slice` | The slicing tool in hand. | changes |  | 1.0 |
+| `tool_slip` | The slipping tool in hand. | changes |  | 1.0 |
+| `tool_trim` | The trimming tool in hand. | changes |  | 1.0 |
+| `tool_fade` | The fading tool in hand. | changes |  | 1.0 |
+| `slice_here` | Every mic cut at the picked hits, else at the playhead. | changes |  | 1.0 |
+| `fill_shown_gaps` | The gaps between the shown slices filled. | changes |  | 1.0 |
+| `quantise_bar` | The quantise bar, opened or put away. | changes |  | 1.0 |
+| `quantise` | What the quantise bar says, done. | changes |  | 1.0 |
+| `judge_list` | The list of places worth a listen, opened or put away. | changes |  | 1.0 |
+| `next_place` | The next of those places, heard. | changes |  | 1.0 |
+| `previous_place` | The one before, heard. | changes |  | 1.0 |
+| `accept_place` | The place heard kept as it is. | changes |  | 1.0 |
+| `put_back_place` | The place heard put back as recorded. | changes |  | 1.0 |
+| `other_line` | The hit heard sent to the other line it could belong on. | changes |  | 1.0 |
+
+## audio_editor_view
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_edit_tool` | The tool in hand. | changes | `tool` | 1.0 |
+| `open_folder` | A folder's tracks shown together; none: the selected item's. | changes | `folder`? | 1.0 |
+| `set_track_alone` | Edit a track on its own, or with its group again. | changes | `alone`, `track` | 1.0 |
+| `set_quantise` | What the quantise bar is set to; its preview follows. | changes | `quantise` | 1.0 |
+| `show_quantise` | The quantise bar open, its moves drawn, or put away. | changes | `on` | 1.0 |
+| `show_judge` | The list of places worth a listen open, or put away. | changes | `on` | 1.0 |
+| `set_audition_loop` | Whether a place heard plays round until stopped. | changes | `on` | 1.0 |
+| `set_view_follow` | Whether the view turns its page with the playhead. | changes | `on` | 1.0 |
+
 ## midi_editor
 
 | action | does | effect | takes | since |
@@ -1610,6 +1663,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | action | does | effect | takes | since |
 |---|---|---|---|---|
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
+| `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
+| `get_items` | The items sounding from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
 | `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |
