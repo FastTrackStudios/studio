@@ -556,6 +556,28 @@ impl SessionHistory {
         Ok(Some(doc))
     }
 
+    /// The project of the song in `folder` as it is now, only read: the copy
+    /// made ready or being edited where there's one, else its session read
+    /// from disk and let go again. `None` when it's the song open here.
+    ///
+    /// # Errors
+    ///
+    /// Its session can't be read.
+    #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
+    pub fn song_state(&self, folder: &Path) -> Result<Option<ProjectState>, SessionError> {
+        let key = Self::key(folder);
+        let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.folder().is_some_and(|open| Self::key(&open) == key) {
+            return Ok(None);
+        }
+        if let Some(ready) = self.prepared().get(&key).filter(|ready| ready.fresh()) {
+            return Ok(Some(ready.state()));
+        }
+        // As `song`: a stale copy's history file is never open twice.
+        self.prepared().remove(&key);
+        Ok(Some(self.read_ready(folder)?.state))
+    }
+
     /// The songs opened to be edited while another is open
     /// ([`song`](Self::song)), by folder.
     pub fn songs_edited(&self) -> Vec<PathBuf> {

@@ -109,7 +109,7 @@ The same data, through `session do` or the MCP server's `listen` set
 |---|---|
 | `listen.start_render` (a `render_mix`'s request) | the report as it starts; the render runs on |
 | `listen.read_render [id] [series] [file]` | the report now: `phase` (running with its file, finished, failed, cancelled), `progress` 0 to 1, `elapsed_s`, `rendered_s`, the meter, every file's `stats` once written. `series: true` adds each file's peaks and loudness over time; `file` limits that to one |
-| `listen.start_bounce` (`songs`: `open`, `setlist` with `setlist`, or `named` with `names`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
+| `listen.start_bounce` (`songs`: `"open"`, `"playing_set"`, `{"setlist": "Album"}` or `{"named": ["One", "Two"]}`; `mix`, `stems`, `buses`, `sample`, `sample_rate`, `tail_ms`, `tail_until_db`, `folder`) | the bounce's report as it starts; it runs on. `jobs.cancel_job` with its `job` stops it |
 | `listen.read_bounce [id]` | the report now: `phase`, `progress`, each song's files with `loudness` (integrated, true peak), `clips`, `silent` and `missing` buses |
 | `listen.cancel_render id` | whether it was running |
 | `listen.list_renders` | this run's renders, newest first, then those kept beside the song (each with `saved`) |
@@ -125,6 +125,6 @@ caller that wants the files and nothing else.
 ```sh
 session do listen.start_render --json '{"request": {"range": {"range": "each_region"}}}'
 session do listen.read_render
-session do listen.start_bounce --json '{"songs": "setlist", "stems": true}'
+session do listen.start_bounce --json '{"songs": "playing_set", "stems": true}'
 session do listen.read_bounce
 ```

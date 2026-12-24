@@ -188,7 +188,7 @@ fn SetupPage(tracks: Vec<TrackId>, in_a_set: bool, past: Vec<RenderReport>, on: 
             if !bouncing {
                 {choices("Bounds", &OVER, now.over, move |over| setup.write().over = over)}
             }
-            if bouncing || now.over == Over::WholeSong {
+            if bouncing {
                 {choices("Tail", &TAIL, now.tail, move |tail| setup.write().tail = tail)}
             }
             {choices("Format", &SAMPLES, now.sample, move |sample| setup.write().sample = sample)}

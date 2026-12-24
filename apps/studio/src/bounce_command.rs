@@ -82,8 +82,9 @@ fn parse(args: &[String], here: &std::path::Path) -> Result<Ask, String> {
     }
     ask.request.songs = match (set, names.is_empty()) {
         (Some(_), false) => return Err("a set, or songs by name: not both".to_owned()),
-        (Some(setlist), true) => BounceSongs::Setlist { setlist },
-        (None, false) => BounceSongs::Named { names },
+        (Some(Some(setlist)), true) => BounceSongs::Setlist(setlist),
+        (Some(None), true) => BounceSongs::PlayingSet,
+        (None, false) => BounceSongs::Named(names),
         (None, true) => BounceSongs::Open,
     };
     ask.request.check().map_err(|why| why.to_string())?;
@@ -204,22 +205,12 @@ mod tests {
     fn a_set_songs_by_name_or_the_open_song_are_asked_for() {
         assert_eq!(asked(&[]), Ok(BounceRequest::default()));
         let playing = asked(&["--set", "--stems"]).unwrap();
-        assert_eq!((playing.songs, playing.stems), (BounceSongs::Setlist { setlist: None }, true));
+        assert_eq!((playing.songs, playing.stems), (BounceSongs::PlayingSet, true));
         let album = asked(&["--set", "Album", "--float", "--to", "out"]).unwrap();
-        assert_eq!(
-            album.songs,
-            BounceSongs::Setlist {
-                setlist: Some("Album".into())
-            }
-        );
+        assert_eq!(album.songs, BounceSongs::Setlist("Album".into()));
         assert_eq!((album.sample, album.folder), (Sample::Float32, Some("/here/out".into())));
         let two = asked(&["One", "Two", "--buses", "Drums, Vox", "--no-mix", "--tail", "2.5"]).unwrap();
-        assert_eq!(
-            two.songs,
-            BounceSongs::Named {
-                names: vec!["One".into(), "Two".into()]
-            }
-        );
+        assert_eq!(two.songs, BounceSongs::Named(vec!["One".into(), "Two".into()]));
         assert_eq!(
             (two.mix, two.buses, two.tail_ms),
             (false, vec!["Drums".to_owned(), "Vox".to_owned()], 2_500)

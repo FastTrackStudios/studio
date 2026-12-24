@@ -9,7 +9,7 @@ use marker::Marks;
 use render::{BouncePhase, BounceRequest, Holds, ListenError, Mixdown, Sample};
 use track::{Track, TrackId};
 
-use crate::bounce::{Bounces, SongToBounce};
+use crate::bounce::{Bounces, Loaded, SongToBounce};
 
 fn bounces() -> Bounces {
     Bounces::new(Arc::new(jobs_fake::BoardJobs::new()))
@@ -28,9 +28,13 @@ fn song(title: &str) -> SongToBounce {
     );
     SongToBounce {
         title: title.into(),
-        mix: Ok(mix as Arc<dyn Mixdown>),
-        buses: vec![TrackId(1), TrackId(2), TrackId(3)],
-        missing: vec![],
+        load: Box::new(move || {
+            Ok(Loaded {
+                mix: mix as Arc<dyn Mixdown>,
+                buses: vec![TrackId(1), TrackId(2), TrackId(3)],
+                missing: vec![],
+            })
+        }),
     }
 }
 
@@ -91,8 +95,8 @@ fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let bounces = bounces();
     let gone = SongToBounce {
-        mix: Err("its session isn't here".into()),
-        ..song("Two")
+        title: "Two".into(),
+        load: Box::new(|| Err("its session isn't here".into())),
     };
     let request = BounceRequest {
         tail_until_db: None,

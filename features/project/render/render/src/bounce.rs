@@ -27,19 +27,18 @@ pub type BounceId = u64;
 
 /// The songs a bounce makes files of.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "songs", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum BounceSongs {
     /// The song that's open.
     #[default]
     Open,
-    /// Every song of a setlist that's on this machine, in its order: the
-    /// album. None: the setlist being played.
-    Setlist {
-        #[serde(default)]
-        setlist: Option<String>,
-    },
+    /// Every song of the setlist being played that's on this machine, in
+    /// its order: the album.
+    PlayingSet,
+    /// The same, of this setlist (its id or name).
+    Setlist(String),
     /// These, in this order: each a title, an entry's id or a session folder.
-    Named { names: Vec<String> },
+    Named(Vec<String>),
 }
 
 fn yes() -> bool {
@@ -63,7 +62,7 @@ fn quiet() -> Option<f64> {
 /// rate it plays at, until it has rung out (10 s at most).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BounceRequest {
-    #[serde(default, flatten)]
+    #[serde(default)]
     pub songs: BounceSongs,
     /// The whole mix, at the master.
     #[serde(default = "yes")]
@@ -121,7 +120,7 @@ impl BounceRequest {
         if !self.mix && !self.stems {
             return Err(RenderError::NothingToRender);
         }
-        if matches!(&self.songs, BounceSongs::Named { names } if names.is_empty()) {
+        if matches!(&self.songs, BounceSongs::Named(names) if names.is_empty()) {
             return Err(RenderError::NothingToRender);
         }
         if let Some(rate) = self.sample_rate
@@ -390,10 +389,11 @@ mod tests {
             (asked.format(44_100).sample_rate, asked.format(44_100).sample),
             (44_100, Sample::Int24)
         );
-        let album: BounceRequest = serde_json::from_str(r#"{"songs": "setlist", "stems": true, "tail_until_db": null}"#).unwrap();
+        let album: BounceRequest =
+            serde_json::from_str(r#"{"songs": {"setlist": "Album"}, "stems": true, "tail_until_db": null}"#).unwrap();
         assert_eq!(
             (album.songs, album.stems, album.tail_until_db),
-            (BounceSongs::Setlist { setlist: None }, true, None)
+            (BounceSongs::Setlist("Album".into()), true, None)
         );
     }
 
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(with(|_| ()), Ok(()));
         assert_eq!(with(|asked| asked.mix = false), Err(RenderError::NothingToRender));
         assert_eq!(
-            with(|asked| asked.songs = BounceSongs::Named { names: vec![] }),
+            with(|asked| asked.songs = BounceSongs::Named(vec![])),
             Err(RenderError::NothingToRender)
         );
         assert_eq!(

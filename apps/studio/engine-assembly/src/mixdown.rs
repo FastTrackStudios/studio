@@ -63,6 +63,91 @@ impl EngineMixdown {
     fn folder(&self) -> String {
         self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+
+    /// The song as it is now, kept: what's done to it, or which song is
+    /// open, doesn't change what this plays.
+    pub(crate) fn as_it_is(&self) -> SongAsItWas {
+        let state = self.project.state();
+        let (plugins, tuner) = if self.live {
+            let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            (mix.plugin_states(), Some(mix.tuner.clone()))
+        } else {
+            (Vec::new(), None)
+        };
+        SongAsItWas {
+            mix: Arc::clone(&self.mix),
+            slept: Arc::clone(&self.slept),
+            config: self.config,
+            media: self.folder(),
+            session: self.session.folder(),
+            state,
+            plugins,
+            tuner,
+        }
+    }
+
+    /// The song in `folder` as it is now, open or not ([`Self::as_it_is`]);
+    /// one that isn't is only read, its plug-ins as its project holds them.
+    ///
+    /// # Errors
+    ///
+    /// Its session can't be read, or it was opened and left meanwhile.
+    pub(crate) fn song_in(&self, folder: &Path) -> Result<SongAsItWas, String> {
+        for _ in 0..3 {
+            if let Some(state) = self.session.song_state(folder).map_err(|why| why.to_string())? {
+                return Ok(SongAsItWas {
+                    mix: Arc::clone(&self.mix),
+                    slept: Arc::default(),
+                    config: self.config,
+                    media: folder.display().to_string(),
+                    session: Some(folder.to_path_buf()),
+                    state,
+                    plugins: Vec::new(),
+                    tuner: None,
+                });
+            }
+            let open = self.session.folder();
+            let now = self.as_it_is();
+            // Another song opened meanwhile: this may be half of each.
+            if now.session == open && self.session.folder() == open {
+                return Ok(now);
+            }
+        }
+        Err("it was being opened: try again".into())
+    }
+}
+
+/// A song as it was at one moment: a [`Mixdown`] nothing changes.
+pub(crate) struct SongAsItWas {
+    /// The live engine's mix, for its plug-in host.
+    mix: Arc<Mutex<crate::Mix>>,
+    slept: Arc<std::sync::atomic::AtomicU64>,
+    config: Config,
+    /// Where relative media is found.
+    media: String,
+    /// Its session's folder, when it has one.
+    session: Option<PathBuf>,
+    pub(crate) state: ProjectState,
+    /// What its instances held, for the copies' own.
+    plugins: Vec<(crate::Effect, plugin_host::State)>,
+    tuner: Option<crate::TunerRef>,
+}
+
+impl SongAsItWas {
+    /// For a bounce: nothing soloed, and nothing that starts after the
+    /// song's end (scraps kept past `=END`, which its tail would play).
+    pub(crate) fn whole_mix(mut self) -> SongAsItWas {
+        let song = self.song();
+        let end = render::song_end(song.items_end, &song.marks);
+        let mut changes = vec![ProjectAction::Mixer(MixerAction::ClearSolo)];
+        let after = self.state.items.all().iter().filter(|item| item.position >= end);
+        changes.extend(after.map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id })));
+        // One the rules keep (locked, say): the solo cleared all the same.
+        if let Ok(state) = self.state.apply_all(&changes).or_else(|_| self.state.apply_all(&changes[..1])) {
+            self.state = state;
+        }
+        self
+    }
 }
 
 /// Plain from `track` to the master, the way its sound goes there: each
@@ -491,23 +576,18 @@ impl Mixing for Copy {
     }
 }
 
-impl EngineMixdown {
+impl SongAsItWas {
     /// A copy of the song playing from `from` to `upto`, hearing `hears`,
     /// with taps on `tapped`.
     fn copy(&self, hears: &Hears, (from, upto): (f64, f64), tapped: &[TrackId]) -> Result<Copy, String> {
-        let state = sounding(self.project.state(), from, upto);
-        // The live engine's plug-in host, and what its instances hold now:
+        let state = sounding(self.state.clone(), from, upto);
+        // The live engine's plug-in host, and what its instances held:
         // the copy makes instances of its own (the live ones play on,
         // untouched) and loads that state into them (old Studio's render
         // ran copies: `locate_pdc`/`pdc_tests`, old_pdc.rs).
-        let (hosting, built_ins, states, tuner) = {
+        let (hosting, built_ins) = {
             let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-            (
-                mix.hosting.clone(),
-                mix.built_ins.clone(),
-                if self.live { mix.plugin_states() } else { Vec::new() },
-                self.live.then(|| mix.tuner.clone()),
-            )
+            (mix.hosting.clone(), mix.built_ins.clone())
         };
         // Playing from `from` on its first block, the metronome off: a
         // render starts there, nothing faded in (a `Play` would fade in
@@ -532,7 +612,7 @@ impl EngineMixdown {
             hosting,
             built_ins,
             // Its takes have been heard; a song not open has its own.
-            tuner,
+            self.tuner.clone(),
         )
         .map_err(|why| why.to_string())?;
         // Already the copy: refused below, it lets go of what it made.
@@ -543,14 +623,30 @@ impl EngineMixdown {
         };
         // No video part: only the copy's sound is kept, and a render would
         // wait for every picture of the song.
-        copy.engine.media_in(Path::new(&self.folder()));
+        copy.engine.media_in(Path::new(&self.media));
         let mut actions = state.building_actions();
         let heard = hearing(&state, hears)?;
         actions.extend(silent_items(&state, &heard, tapped));
         actions.extend(heard);
         copy.engine.project.execute_all(actions).map_err(|why| why.to_string())?;
-        copy.engine.load_plugin_states(states);
+        copy.engine.load_plugin_states(self.plugins.clone());
         Ok(copy)
+    }
+}
+
+/// The song `state` holds, in `session` (or, without one, its media in `media`).
+fn song_of(state: &ProjectState, session: Option<PathBuf>, media: String) -> SongNow {
+    SongNow {
+        title: session
+            .as_deref()
+            .and_then(Path::file_name)
+            .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
+        folder: session.map_or(media, |folder| folder.display().to_string()),
+        items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
+        tracks: state.tracks.clone(),
+        marks: state.marks.clone(),
+        selection: None,
+        key: key_of(state),
     }
 }
 
@@ -560,20 +656,7 @@ impl Mixdown for EngineMixdown {
     }
 
     fn song(&self) -> SongNow {
-        let state = self.project.state();
-        let session: Option<PathBuf> = self.session.folder();
-        SongNow {
-            title: session
-                .as_deref()
-                .and_then(Path::file_name)
-                .map_or_else(|| "Mix".to_string(), |name| name.to_string_lossy().into_owned()),
-            folder: session.map_or_else(|| self.folder(), |folder| folder.display().to_string()),
-            items_end: state.items.all().iter().map(item::Item::end).fold(0.0, f64::max),
-            tracks: state.tracks.clone(),
-            marks: state.marks.clone(),
-            selection: None,
-            key: key_of(&state),
-        }
+        song_of(&self.project.state(), self.session.folder(), self.folder())
     }
 
     fn keeps_analysis(&self) -> bool {
@@ -588,6 +671,24 @@ impl Mixdown for EngineMixdown {
     /// own (nothing loaded into playback's).
     fn stems(&self, rate: u32) -> Result<render::Stems, String> {
         crate::song_analysis::stems(&self.project.state(), Path::new(&self.folder()), rate)
+    }
+
+    fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {
+        self.as_it_is().start(hears, from, upto)
+    }
+
+    fn start_tapped(&self, points: &[render::Point], from: f64, upto: f64, keep: usize) -> Result<Box<dyn render::TappedMixing>, String> {
+        self.as_it_is().start_tapped(points, from, upto, keep)
+    }
+}
+
+impl Mixdown for SongAsItWas {
+    fn rate(&self) -> u32 {
+        self.config.rate.hz()
+    }
+
+    fn song(&self) -> SongNow {
+        song_of(&self.state, self.session.clone(), self.media.clone())
     }
 
     fn start(&self, hears: &Hears, from: f64, upto: f64) -> Result<Box<dyn Mixing>, String> {

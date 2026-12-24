@@ -262,9 +262,10 @@ fn engine_reading(folder: &Path) -> project::ProjectState {
 
 /// The songs of a set bounced into one folder, in its order, while one of
 /// them is open and playing: each from its own document, numbered, the mix
-/// and its one bus; the one with no session here said, the others made.
+/// and its one bus; the one with no session here said, the others made. The
+/// set moves on meanwhile: what's open then is neither song's doing.
 #[test]
-fn a_set_is_bounced_in_its_order_while_a_song_plays() {
+fn a_set_is_bounced_in_its_order_while_it_plays_on() {
     let root = tempfile::tempdir().unwrap();
     let folders = Folders {
         songs: root.path().join("Songs"),
@@ -299,14 +300,13 @@ fn a_set_is_bounced_in_its_order_while_a_song_plays() {
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
     performer.perform(PerformAction::PlaySetlist).unwrap();
-    let transport = engine.transport.state();
-
     let into = root.path().join("Bounced");
     let asked = serde_json::json!({
-        "action": "listen.start_bounce", "songs": "setlist", "stems": true, "sample": "float32",
+        "action": "listen.start_bounce", "songs": "playing_set", "stems": true, "sample": "float32",
         "tail_ms": 100, "tail_until_db": null, "folder": into.to_str().unwrap(),
     });
     engine.run(request(asked)).expect("it starts");
+    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
     engine.bounces.wait();
     let report: render::BounceReport = serde_json::from_value(
         engine
@@ -334,5 +334,52 @@ fn a_set_is_bounced_in_its_order_while_a_song_plays() {
     // Song 2 holds twice song 1's level: each played its own.
     assert!((level(0) / level(2) - 2.0).abs() < 0.01);
     assert!(into.join("01 Song 2.wav").exists() && into.join("03 Song 1.wav").exists());
-    assert_eq!(engine.transport.state(), transport, "the transport is untouched");
+    assert!(engine.songs_edited().is_empty(), "a song only read isn't kept");
+}
+
+/// A solo left on and a scrap past `=END` are no part of a bounce, and stay
+/// as they are in the song.
+#[test]
+fn a_bounce_is_the_whole_mix_up_to_the_songs_end() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine();
+    make_song(&engine, root.path(), 1);
+    let song = engine.project.state();
+    let scrap = item::Item {
+        id: item::ItemId(2),
+        position: 0.55,
+        ..song.items.all()[0].clone()
+    };
+    engine
+        .project
+        .execute_all(vec![
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(2), "Empty"),
+            }),
+            project::ProjectAction::Mixer(mixer::MixerAction::SetSolo {
+                id: track::TrackId(2),
+                soloed: true,
+            }),
+            project::ProjectAction::Item(item::ItemAction::AddItem { item: scrap }),
+            project::ProjectAction::Marker(marker::MarkerAction::AddMarker {
+                marker: marker::Marker::new(marker::MarkId(1), 0.5, "=END"),
+            }),
+        ])
+        .unwrap();
+    let as_it_was = engine.project.state();
+    let asked = serde_json::json!({ "action": "listen.start_bounce", "sample": "float32", "tail_ms": 200, "tail_until_db": null });
+    engine.run(request(asked)).expect("it starts");
+    engine.bounces.wait();
+    let report = engine.bounces.read(None).unwrap();
+    assert_eq!(report.phase, render::BouncePhase::Finished, "{report:?}");
+    let samples: Vec<f32> = hound::WavReader::open(&report.songs[0].files[0].path)
+        .unwrap()
+        .into_samples::<f32>()
+        .map(Result::unwrap)
+        .collect();
+    let rate = RATE as usize;
+    assert_eq!(samples.len(), rate * 7 / 10 * 2);
+    assert!(samples[rate / 2].abs() > 0.01, "the solo's other tracks are heard");
+    assert!(samples[rate * 6 / 10 * 2..].iter().all(|sample| *sample == 0.0), "the scrap isn't");
+    assert_eq!(engine.project.state(), as_it_was, "the song is as it was");
 }

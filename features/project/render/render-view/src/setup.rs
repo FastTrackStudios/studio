@@ -127,7 +127,7 @@ impl Setup {
         Some(BounceRequest {
             songs: match self.songs {
                 Songs::This => BounceSongs::Open,
-                Songs::Set => BounceSongs::Setlist { setlist: None },
+                Songs::Set => BounceSongs::PlayingSet,
             },
             stems: self.heard != Heard::Master,
             sample: self.sample,
@@ -171,13 +171,8 @@ impl Setup {
         if self.heard == Heard::Stems && !pattern.contains("$track") {
             pattern.push_str(" $tracknumber $track");
         }
-        // Only the song's end rings out: a span or a region stops where it does.
-        let rings_out = self.tail && self.over == Over::WholeSong;
-        let bounced = BounceRequest::default();
         RenderRequest {
             source,
-            tail_ms: if rings_out { bounced.tail_ms } else { 0 },
-            tail_until_db: bounced.tail_until_db.filter(|_| rings_out),
             range,
             format: Format {
                 sample_rate: self.rate,

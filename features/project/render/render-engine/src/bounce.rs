@@ -34,8 +34,17 @@ const WRITERS: usize = 4;
 /// One song to bounce.
 pub struct SongToBounce {
     pub title: String,
-    /// What it's played through, or why it can't be.
-    pub mix: Result<Arc<dyn Mixdown>, String>,
+    /// Reads it, on the bounce's own thread when its turn comes: a set's
+    /// songs aren't all held at once. Or why it can't be played.
+    pub load: Load,
+}
+
+/// How a song is read when its turn comes.
+pub type Load = Box<dyn FnOnce() -> Result<Loaded, String> + Send>;
+
+/// A song as it will be bounced: nothing done to it since changes it.
+pub struct Loaded {
+    pub mix: Arc<dyn Mixdown>,
     /// Its stems, in order (none when none are asked for).
     pub buses: Vec<TrackId>,
     /// The buses asked for that it doesn't have.
@@ -97,7 +106,6 @@ impl Bounces {
                 .iter()
                 .map(|song| BouncedSong {
                     title: song.title.clone(),
-                    missing: song.missing.clone(),
                     ..BouncedSong::default()
                 })
                 .collect(),
@@ -109,21 +117,31 @@ impl Bounces {
             id,
             job,
             started: Instant::now(),
-            total_s: songs.iter().map(|song| length_s(song, &request)).sum(),
+            songs: songs.len(),
+            song: 0,
+            song_s: 0.0,
             done_s: 0.0,
         };
+        // Let go first: refused a thread, `run` is dropped here, and says so
+        // in the report.
+        drop(kept);
         let thread = std::thread::Builder::new()
             .name(format!("bounce-{id}"))
-            .spawn(move || run.songs(&songs, &request, &folder))
+            .spawn(move || run.songs(songs, &request, &folder))
             .map_err(|why| {
-                kept.reports.remove(&id);
-                self.jobs.finish(job);
+                self.kept().reports.remove(&id);
                 ListenError::Failed {
                     why: format!("no thread to bounce on: {why}"),
                 }
             })?;
-        kept.thread = Some(thread);
+        self.kept().thread = Some(thread);
         Ok(report)
+    }
+
+    /// Whether one is under way.
+    #[must_use]
+    pub fn running(&self) -> bool {
+        self.kept().reports.values().any(BounceReport::running)
     }
 
     /// The latest bounce's report, or bounce `id`'s.
@@ -151,14 +169,6 @@ impl Bounces {
     }
 }
 
-/// How long `song` is rendered at most, seconds (0: it can't be).
-fn length_s(song: &SongToBounce, request: &BounceRequest) -> f64 {
-    song.mix.as_ref().map_or(0.0, |mix| {
-        let (from, to) = span(&**mix);
-        (to - from).max(0.0) + f64::from(request.tail_ms) / 1000.0
-    })
-}
-
 /// Where the song starts and ends, seconds.
 fn span(mix: &dyn Mixdown) -> (f64, f64) {
     let song = mix.song();
@@ -171,8 +181,11 @@ struct Run {
     id: BounceId,
     job: JobId,
     started: Instant,
-    /// Seconds of song to render, and rendered (songs over count whole).
-    total_s: f64,
+    /// How many songs there are, and which this is.
+    songs: usize,
+    song: usize,
+    /// Seconds of this song to render at most, and rendered.
+    song_s: f64,
     done_s: f64,
 }
 
@@ -204,11 +217,12 @@ impl Run {
             return Err(ListenError::Cancelled);
         }
         self.done_s += seconds;
-        let progress = if self.total_s > 0.0 {
-            (self.done_s / self.total_s).min(1.0)
+        let of_song = if self.song_s > 0.0 {
+            (self.done_s / self.song_s).min(1.0)
         } else {
             0.0
         };
+        let progress = (self.song as f64 + of_song) / self.songs.max(1) as f64;
         let _ = self.bounces.jobs.progress(self.job, (progress * 1_000.0) as u64, 1_000);
         self.tell(|report| {
             report.progress = progress;
@@ -217,18 +231,19 @@ impl Run {
         Ok(())
     }
 
-    fn songs(mut self, songs: &[SongToBounce], request: &BounceRequest, folder: &Path) {
-        for (n, song) in songs.iter().enumerate() {
-            let over_s = self.done_s + length_s(song, request);
+    fn songs(mut self, songs: Vec<SongToBounce>, request: &BounceRequest, folder: &Path) {
+        for (n, song) in songs.into_iter().enumerate() {
+            (self.song, self.song_s, self.done_s) = (n, 0.0, 0.0);
             self.tell(|report| report.songs[n].phase = BouncePhase::Running);
-            let place = (songs.len() > 1).then_some(n + 1);
-            let made = match &song.mix {
-                Ok(mix) => self.song(&**mix, song, request, folder, place),
-                Err(why) => Err(ListenError::Failed { why: why.clone() }),
-            };
+            let name = render::song_name(&song.title, (self.songs > 1).then_some(n + 1));
+            // Stopped between songs, the next isn't read.
+            let made = self.advance(0.0).and_then(|()| {
+                let loaded = (song.load)().map_err(|why| ListenError::Failed { why })?;
+                self.tell(|report| report.songs[n].missing.clone_from(&loaded.missing));
+                self.song(&loaded, request, folder, &name)
+            });
             // One that fails doesn't keep the others from being made.
             let stop = made == Err(ListenError::Cancelled);
-            self.done_s = over_s;
             self.tell(|report| {
                 let told = &mut report.songs[n];
                 told.phase = match made {
@@ -255,12 +270,12 @@ impl Run {
     /// One song's files, and the buses nothing was heard of.
     fn song(
         &mut self,
-        mix: &dyn Mixdown,
-        song: &SongToBounce,
+        song: &Loaded,
         request: &BounceRequest,
         folder: &Path,
-        place: Option<usize>,
+        name: &str,
     ) -> Result<(Vec<BouncedFile>, Vec<String>), ListenError> {
+        let mix = &*song.mix;
         let now = mix.song();
         let buses: Vec<(TrackId, String)> = song
             .buses
@@ -273,7 +288,7 @@ impl Run {
         std::fs::create_dir_all(folder).map_err(|why| failed(folder, why))?;
         let parts = Parts::in_folder(folder)?;
         let passed = self.play(mix, &buses, request, &parts.0)?;
-        let name = free_name(folder, &render::song_name(&song.title, place));
+        let name = free_name(folder, name);
         let mut wanted: Vec<(PathBuf, PathBuf, Holds)> = Vec::new();
         let mut silent = Vec::new();
         if request.mix {
@@ -358,6 +373,8 @@ impl Run {
             quiet: request.tail_until_db.map(|db| 10_f32.powf(db as f32 / 20.0)),
             step: (u64::from(rate) * u64::from(TAIL_QUIET_MS) / 1000).max(1),
         };
+        // A mix that taps nothing plays the song once for each file.
+        self.song_s = (length.range + length.tail) as f64 / f64::from(rate);
         let upto = from + (length.range + length.tail) as f64 / f64::from(rate);
         let points: Vec<Point> = buses.iter().map(|(id, _)| Point::post_fader(*id)).collect();
         let stem = |n: usize| parts.join(format!("{n}.wav"));
@@ -377,6 +394,7 @@ impl Run {
             passed.peaks.remove(0);
             return Ok(passed);
         }
+        self.song_s *= (points.len() + 1) as f64;
         let mut alone = |run: &mut Run, hears: &Hears, path: PathBuf, length: Length| {
             let mut playing = mix.start(hears, from, upto).map_err(|why| ListenError::Failed { why })?;
             let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {

@@ -163,17 +163,6 @@ fn the_setup_makes_the_request_it_shows() {
 }
 
 #[test]
-fn a_whole_song_rings_out_and_a_region_stops_where_it_ends() {
-    let song = Setup::default().request(&[]);
-    assert_eq!((song.tail_ms, song.tail_until_db), (10_000, Some(-90.0)));
-    let region = Setup {
-        over: Over::EachRegion,
-        ..Setup::default()
-    };
-    assert_eq!((region.request(&[]).tail_ms, region.request(&[]).tail_until_db), (0, None));
-}
-
-#[test]
 fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
     assert_eq!(Setup::default().bounce(), None);
     let buses = Setup {
@@ -191,10 +180,7 @@ fn a_set_or_the_mix_with_its_buses_is_a_bounce() {
         ..Setup::default()
     };
     let asked = album.bounce().unwrap();
-    assert_eq!(
-        (asked.songs, asked.mix, asked.stems),
-        (BounceSongs::Setlist { setlist: None }, true, false)
-    );
+    assert_eq!((asked.songs, asked.mix, asked.stems), (BounceSongs::PlayingSet, true, false));
     assert_eq!(
         (asked.sample, asked.sample_rate),
         (Sample::Int24, None),

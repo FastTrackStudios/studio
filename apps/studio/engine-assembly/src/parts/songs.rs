@@ -53,7 +53,7 @@ fn needs_the_song_open(action: &Action, song: &Path) -> Refusal {
 }
 
 /// The same folder, as the disk names it.
-fn same(a: &Path, b: &Path) -> bool {
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b)
 }
 
@@ -154,7 +154,7 @@ impl Engine {
         if let Action::Listen(render::ListenAction::StartBounce(asked)) = &request.action {
             let mut asked = asked.clone();
             if asked.songs == render::BounceSongs::Open {
-                asked.songs = render::BounceSongs::Named { names: vec![song.into()] };
+                asked.songs = render::BounceSongs::Named(vec![song.into()]);
             }
             return self.run(actions::Request {
                 action: Action::Listen(render::ListenAction::StartBounce(asked)),

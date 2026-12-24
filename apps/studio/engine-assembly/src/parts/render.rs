@@ -56,6 +56,9 @@ impl Engine {
                 .map(|report| answer(serde_json::to_value(report)))
                 .map_err(Refusal::Listen),
             Action::Listen(render::ListenAction::StartBounce(asked)) => {
+                if self.bounces.running() {
+                    return Err(Refusal::Listen(render::ListenError::RenderRunning));
+                }
                 self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
                     .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
                 self.start_bounce(asked.clone()).map(|report| answer(serde_json::to_value(report)))
@@ -86,7 +89,16 @@ impl Engine {
             .setlist_store()
             .ok_or_else(|| Refusal::Action(ActionError::NotServed { name: asked.into() }))?;
         let id = match setlist {
-            Some(id) => setlist::SetlistId(id.to_string()),
+            // By its id, else by its name, cased any way.
+            Some(named) => {
+                let setlists = store.setlists();
+                let name = named.trim().to_lowercase();
+                let found = setlists
+                    .setlists()
+                    .find(|setlist| setlist.id.0 == named)
+                    .or_else(|| setlists.setlists().find(|setlist| setlist.name.trim().to_lowercase() == name));
+                found.map_or_else(|| setlist::SetlistId(named.to_string()), |setlist| setlist.id.clone())
+            }
             None => self
                 .performer()
                 .and_then(|p| {
