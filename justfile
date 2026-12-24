@@ -761,6 +761,14 @@ web-app-keyflow:
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
     just keyflow-engine-into target/dx/keyflow/release/web/public/engine ../assets
     cp apps/keyflow/web/* target/dx/keyflow/release/web/public/
+    just landing-into keyflow target/dx/keyflow/release/web/public
+
+# An app's landing page into its web bundle, as `landing/`: index.html and its files side
+# by side. The server gives them as `/` and `/_site/`, never as /landing (docs/web/landing.md).
+landing-into app public:
+    cd web/site && bun src/build.ts
+    rm -rf "{{public}}/landing" && mkdir "{{public}}/landing"
+    cp web/site/dist/{{app}}/*.* web/site/dist/{{app}}/_site/* "{{public}}/landing/"
 
 # The charts Keyflow's landing page types (web/site), engraved again by the app's
 # engraver: after the charts in the example, or the engraving, changed.

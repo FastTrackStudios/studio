@@ -98,6 +98,7 @@ pub mod rehearse;
 pub mod render_window;
 pub mod screen;
 pub mod scripting;
+mod set_editing;
 pub mod setlist_import;
 pub mod sets;
 pub mod settings;

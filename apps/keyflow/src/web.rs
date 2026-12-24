@@ -24,6 +24,7 @@ pub fn main() {
     keyflow_web_assembly::place::name_editor();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&format!("keyflow panicked: {info}").into());
+        keyflow_web_assembly::stopped::panicked();
     }));
     dioxus::launch(Page);
 }

@@ -27,3 +27,8 @@ jiff.workspace = true
 tracing.workspace = true
 web-time.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+# The store the keeper is run on, and its songs.
+setlist-fake.workspace = true
+song.workspace = true

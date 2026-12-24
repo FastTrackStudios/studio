@@ -39,6 +39,7 @@ const run = async ([name, width, height]) => {
     await wait(120); const seen = look ? await look() : null;
     await touch("touchEnd", []); await wait(350); await drawn(); return seen;
   };
+  const told = () => ev(`document.querySelector("[data-touch-told]")?.innerText.replace("\\n", " | ") ?? ""`);
   // The shell never moves: dragged and flung from `points`, only what is inside it scrolls. A drag
   // nothing can scroll is stopped before the browser has it (Safari slides the page by it), and
   // one on a list or the chart isn't.
@@ -102,8 +103,11 @@ const run = async ([name, width, height]) => {
     await step("chords", async () => {
       await key("pane-Chords"); await until(`document.querySelector('[data-touch-bar="Chords"]')`); const b = await bar(2); await tap(b.x + 4, b.cy); await wait(150);
       const was = await names("chord");
-      for (const k of ["root-2", "sign-♯", "quality-m7", "quality-9"]) { await key(k); await drawn(); }
-      await key("bass"); await key("root-3"); await drawn(); await wait(200); await shot("3-chords");
+      const tall = async () => (await rect("[data-touch-bar]")).h, stands = await tall();
+      for (const k of ["rest", "root-2", "sign-♯", "rest", "quality-m7", "rest", "quality-9", "rest"]) { await key(k); await drawn(); }
+      check("a chord written, the caret goes on by itself", /Next: bar 3/.test(await told()), await told());
+      await key("bass"); check("the keys say the bass is next", /Choose the bass/.test(await told()), await told()); await key("degree-3"); await drawn(); await wait(200); await shot("3-chords");
+      check("the other keys take the first ones' place", (await tall()) === stands, `${stands} ${await tall()}`);
       const wide = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
       check("chords: every key is 44 px", !wide.length, JSON.stringify(wide));
       const now = await names("chord"); check("the pad wrote #2m9/3", /#2m9\/3/.test(now), now.slice(0, 200));

@@ -569,7 +569,7 @@ pub fn PhoneColumn(children: Element) -> Element {
                             div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
                         }
                     }
-                    if keyflow.space() == SpaceId::Chart && sheet.is_none() {
+                    if keyflow.space() == SpaceId::Chart && sheet.is_none() && keyflow.touch_pane().is_none() {
                         crate::notes::PhoneSaveNote {}
                     }
                     if keyflow.touch_pane().is_none() {
