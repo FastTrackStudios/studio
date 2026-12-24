@@ -378,3 +378,27 @@ fn a_note_lengthened_past_the_last_bar_gets_a_bar_to_go_on_in() {
     assert_eq!(page.run(ChartViewAction::ChartDigit { digit: 6 }), 1);
     assert_eq!((page.model().score.bars.len(), page.bar(2)), (2, "C4:96 r:96 r:192".to_owned()));
 }
+
+/// A bar of chords is drawn as slashes, and with its own rests: each is its
+/// beat's, for the chord there, never the empty line's rest under them all.
+#[test]
+fn a_slash_or_a_rest_of_a_bar_of_chords_is_no_note() {
+    let anchor = |kind: &str, bar: f64, beat: f64| {
+        let rect = Rect { x: beat * 100.0, y: 115.0, w: 12.0, h: 10.0 };
+        let anchor = Anchor::new(format!("{kind}:{bar}.0.{beat}").as_str(), kind, rect).with("bar", Field::Num(bar)).with("tick", Field::Num(beat * 480.0)).with("voice", Field::Num(0.0));
+        if kind == "note" { anchor.with("nth", Field::Num(0.0)) } else { anchor }
+    };
+    let on = |text: &str, anchor: Anchor| {
+        let model = Model::read(text).expect("reads");
+        let middle = Point { x: anchor.rect.x + 6.0, y: anchor.rect.y + 5.0 };
+        let geometry = Geometry { view: "keyflow".into(), anchors: vec![anchor], ..Geometry::default() };
+        at(&geometry, &model.score, middle).map(|(pick, _)| pick.pos())
+    };
+    let chords = "Song\n4/4 #C\n\nvs 2\nBb\nG_2 r2\n";
+    for beat in 0..4 {
+        assert_eq!(on(chords, anchor("note", 1.0, f64::from(beat))), None, "beat {beat}");
+    }
+    assert_eq!(on(chords, anchor("rest", 2.0, 2.0)), None);
+    // An empty bar's rest is one to change.
+    assert_eq!(on("Song\n4/4 #C\n\nvs 1\nr1\n", anchor("rest", 1.0, 0.0)), Some(Pos { bar: 0, tick: 0 }));
+}
