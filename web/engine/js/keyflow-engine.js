@@ -53,7 +53,7 @@ export class KeyflowEngine {
     this.report = null;
     this.reports = 0;
     this.recordingsHeld = 0;
-    this.maxima = { piano: 0, recording: 0, click: 0 };
+    this.maxima = { piano: 0, recording: 0, click: 0, band: 0 };
     this.intent = { playing: false, ref: 0, from: 0, started: false };
     this.pending = new Map();
     this.ref = 0;
@@ -174,6 +174,7 @@ export class KeyflowEngine {
         this.maxima.piano = Math.max(this.maxima.piano, m.numbers[3]);
         this.maxima.recording = Math.max(this.maxima.recording, m.numbers[4]);
         this.maxima.click = Math.max(this.maxima.click, m.numbers[7]);
+        this.maxima.band = Math.max(this.maxima.band, m.numbers[8]);
         this.recordingsHeld = m.numbers[6];
         this.reports += 1;
         if (m.numbers[5] === 1 && this.piano === 'loading') this.pianoReady();
@@ -330,7 +331,7 @@ export class KeyflowEngine {
   /** What was heard since the engine opened (or since `reset` last), loudest sample of each: for a check. */
   levels(reset = false) {
     const heard = { ...this.maxima };
-    if (reset) this.maxima = { piano: 0, recording: 0, click: 0 };
+    if (reset) this.maxima = { piano: 0, recording: 0, click: 0, band: 0 };
     return { ...heard, reports: this.reports, state: this.context.state, pianoIs: this.piano, playing: this.report?.playing ?? false, seconds: this.report?.seconds ?? 0 };
   }
 

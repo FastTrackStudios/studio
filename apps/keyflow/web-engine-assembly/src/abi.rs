@@ -30,7 +30,7 @@ thread_local! {
     static ENGINE: RefCell<Option<KeyflowEngine>> = const { RefCell::new(None) };
     static INBOX: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static OUTBOX: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    static REPORT: RefCell<[f64; 8]> = const { RefCell::new([0.0; 8]) };
+    static REPORT: RefCell<[f64; 9]> = const { RefCell::new([0.0; 9]) };
 }
 
 fn with<R>(work: impl FnOnce(&mut KeyflowEngine) -> R) -> Option<R> {

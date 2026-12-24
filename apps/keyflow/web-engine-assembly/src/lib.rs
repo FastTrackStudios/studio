@@ -114,9 +114,10 @@ pub struct Report {
 
 impl Report {
     /// The numbers a worklet writes: `[seconds, playing, frames, piano
-    /// peak, recording peak, piano state, recordings, click peak]`.
+    /// peak, recording peak, piano state, recordings, click peak, bass and
+    /// drums peak]`.
     #[must_use]
-    pub fn numbers(&self) -> [f64; 8] {
+    pub fn numbers(&self) -> [f64; 9] {
         [
             self.seconds,
             f64::from(u8::from(self.playing)),
@@ -126,6 +127,7 @@ impl Report {
             f64::from(self.piano),
             self.recordings as f64,
             f64::from(self.peaks.click),
+            f64::from(self.peaks.band),
         ]
     }
 }

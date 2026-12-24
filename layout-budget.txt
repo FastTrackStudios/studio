@@ -392,6 +392,7 @@
   40 reverb-dsp
   11 reverb-engine
   15 reverb-view
+   3 rhythm-section-engine
   26 room
    2 room-conformance
    0 room-fake

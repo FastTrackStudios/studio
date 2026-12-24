@@ -17,7 +17,7 @@
 //   out  {type: 'followed', ref, ok, bytes}      the media still to come (JSON), or why
 //   out  {type: 'media', id, ok, why}
 //   out  {type: 'report', numbers, acked}        every `reportEvery` blocks:
-//        [seconds, playing, frames, piano peak, recording peak, piano state, recordings]
+//        [seconds, playing, frames, piano peak, recording peak, piano state, recordings, click peak, bass and drums peak]
 //        `acked` is the last play whose effect is in `numbers` (two blocks on).
 
 // The sampler's crates link wasm-bindgen's glue (studio-utils names web-sys
@@ -130,7 +130,7 @@ class KeyflowProcessor extends AudioWorkletProcessor {
     // Two blocks after a play or stop, the transport has taken it.
     if (this.playing.ref > this.acked && this.blocks >= this.playing.at + 2) this.acked = this.playing.ref;
     if (this.blocks % this.reportEvery === 0) {
-      const numbers = new Float64Array(this.wasm.memory.buffer, this.wasm.report(), 8).slice();
+      const numbers = new Float64Array(this.wasm.memory.buffer, this.wasm.report(), 9).slice();
       this.port.postMessage({ type: 'report', numbers, acked: this.acked });
     }
     return true;
