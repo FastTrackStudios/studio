@@ -24,6 +24,7 @@ pub mod arrangement;
 pub mod chart;
 pub mod chord_pad;
 mod clipboard;
+pub mod goto;
 pub mod handout;
 pub mod home;
 pub mod import;

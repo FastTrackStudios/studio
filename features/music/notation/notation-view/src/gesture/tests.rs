@@ -361,12 +361,12 @@ fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
         plain(),
     );
     assert_eq!(tabbed.editing.selected, Selected::Beat { bar: 2, beat: 1 });
-    // Nothing typed: Space only moves.
+    // Nothing typed where nothing is: Space only moves.
     assert_eq!(
         key(
             &page,
             &Editing {
-                selected: Selected::Beat { bar: 1, beat: 1 },
+                selected: Selected::Beat { bar: 1, beat: 3 },
                 typing: chord("")
             },
             " ",
@@ -554,7 +554,7 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 48);
+    assert_eq!(GESTURES.len(), 52);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();
