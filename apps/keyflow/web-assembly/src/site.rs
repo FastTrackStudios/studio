@@ -296,6 +296,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
         let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone());
         keeper.resume();
+        dioxus::core::spawn_forever(library::name_the_unnamed(account.clone(), keyflow));
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
     }));
     Ready {

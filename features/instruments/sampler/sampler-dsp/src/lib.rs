@@ -163,9 +163,28 @@ pub mod pack {
         let text = pack
             .embedded_spec()
             .ok_or_else(|| SamplerError::SpecParse("pack carries no embedded spec".into()))?;
-        match pack.embedded_spec_format() {
+        let mut spec = match pack.embedded_spec_format() {
             Some("toml") => LibrarySpec::from_toml(text),
             _ => LibrarySpec::from_styx(text),
+        }?;
+        in_tune(&mut spec);
+        Ok(spec)
+    }
+
+    /// A piano's middle C put back in tune. The Salamander Grand's packs
+    /// made until 2026-12-24 say the samples of C4 (on B3, C4 and C#4) are of
+    /// B3, so those three keys sounded a semitone sharp; the samples are
+    /// right, and the table that names their keys is mended here, whichever
+    /// way the pack came. No C is key 59 by any naming, so only such a pack
+    /// is changed.
+    pub(crate) fn in_tune(spec: &mut LibrarySpec) {
+        const SAID: u8 = 59;
+        let middle_c = spec
+            .zones
+            .iter_mut()
+            .filter(|zone| zone.root_key == SAID && zone.file.contains("/C4v"));
+        for zone in middle_c {
+            zone.root_key = 60;
         }
     }
 }

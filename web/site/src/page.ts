@@ -1,13 +1,16 @@
+import { forward } from "./forward";
 import {
   apps,
   domain,
   home,
   products,
   repository,
+  words,
   type App,
   type Page,
 } from "./products";
 
+const charts = "https://keyflow.fasttrackstudio.app/";
 const arrow = '<span aria-hidden="true">↗</span>';
 const mark =
   '<img width="36" height="36" src="/_site/studio.svg" alt="">FastTrackStudio';
@@ -16,8 +19,8 @@ const icon = (id: App) =>
 const shot = (src: string, alt: string, cls = "", lazy = false) =>
   `<img class="${cls}" alt="${alt}" src="/_site/${src}.webp" ${lazy ? 'loading="lazy"' : 'fetchpriority="high"'}>`;
 
-function screens(id: App) {
-  const app = products[id];
+function screens(id: App, own = false) {
+  const app = { ...products[id], ...(own && products[id].own) };
   return `<div class="devices">${shot(app.screen, app.alt, "desktop")}${shot(app.phone, app.name + " on a phone", "phone")}</div>`;
 }
 
@@ -31,21 +34,26 @@ function preview() {
     .join("")}</div></div>`;
 }
 
-function family() {
+function family(own = false) {
+  const keyflow = `<div class="thumb"><img src="/_site/score.svg" alt="A music chart with chord symbols above the staff" loading="lazy"></div>
+      <h3><img width="42" height="42" alt="" src="/_site/keyflow.svg">Keyflow${own ? ` ${arrow}` : ""}</h3>
+      <p>Sheet music and charting</p>`;
   return `<section id="apps" class="wrap section">
 <p class="eyebrow">The apps</p><h2>Tools for the studio and stage.</h2>
 <div class="family">${apps
     .map((id) => {
-      const app = products[id];
+      const app = { ...products[id], ...(own && products[id].own) };
       return `<a href="${home(id)}/" style="--accent:${app.color}"><div class="thumb">${shot(app.screen, app.alt, "", true)}</div><h3>${icon(id)}${app.name} ${arrow}</h3><p>${app.category}</p></a>`;
     })
     .join("")}
-    <article id="keyflow" style="--accent:#b586ff">
-      <div class="thumb"><img src="/_site/score.svg" alt="A music chart with chord symbols above the staff" loading="lazy"></div>
-      <h3><img width="42" height="42" alt="" src="/_site/keyflow.svg">Keyflow</h3>
-      <p>Sheet music and charting</p>
+    ${
+      own
+        ? `<a href="${charts}" style="--accent:#b586ff">${keyflow}</a>`
+        : `<article id="keyflow" style="--accent:#b586ff">
+      ${keyflow}
       <small>In development</small>
-    </article></div></section>`;
+    </article>`
+    }</div></section>`;
 }
 
 function features(id: App) {
@@ -75,9 +83,10 @@ function song() {
  <div aria-live="polite">${apps.map((id, i) => `<div class="track" style="--accent:${products[id].color}">${icon(id)}${products[id].name}<strong data-value>${sections[2][i]}</strong></div>`).join("")}</div></div></section>`;
 }
 
-export function page(id: Page, standalone = false) {
+/** The apex's page, or an app's: `/` of its own domain, the app itself at /home. */
+export function page(id: Page) {
   const app = id === "studio" ? null : products[id];
-  const base = standalone ? domain : "";
+  const base = app ? domain : "";
   const name = app?.name ?? "FastTrackStudio";
   const headline = app?.headline ?? ["In the studio.", "On stage."];
   const description =
@@ -86,26 +95,26 @@ export function page(id: Page, standalone = false) {
   const title = app
     ? name + " — " + app.category + " | FastTrackStudio"
     : "FastTrackStudio — Studio production and live performance software";
-  const url = standalone ? home(id) + "/" : domain + (app ? "/" + id : "/");
+  const url = home(id) + "/";
   const launch = `${home(id)}/home`;
   const open = `<a class="button" href="${launch}">Open ${app?.name ?? "Studio"} ${arrow}</a>`;
   return `<!doctype html><html lang="en" data-type="software" style="--accent:${app?.color ?? "#89c6ff"}">
- <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+ <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${app ? forward("/home", words) : ""}
  <meta name="description" content="${description}"><meta name="theme-color" content="#090a0c">
- <meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:type" content="website"><meta property="og:url" content="${url}"><meta property="og:image" content="${standalone ? home(id) : domain}/_site/${id}-share.jpg"><meta name="twitter:card" content="summary_large_image">
+ <meta property="og:title" content="${title}"><meta property="og:description" content="${description}"><meta property="og:type" content="website"><meta property="og:url" content="${url}"><meta property="og:image" content="${home(id)}/_site/${id}-share.jpg"><meta name="twitter:card" content="summary_large_image">
  <link rel="canonical" href="${url}"><link rel="icon" href="/_site/${app ? id + ".png" : "studio.svg"}"><link rel="stylesheet" href="/_site/site.css">
  <script src="/_site/site.js" defer></script></head>
  <body class="${id}"><a class="skip" href="#main">Skip to content</a>
  <header class="wrap"><a class="brand" href="${base}/">${mark}</a>
  <button class="menu" aria-expanded="false" aria-controls="links">Menu</button>
- <nav id="links" aria-label="Main">${apps.map((key) => `<a ${key === id ? 'aria-current="page"' : ""} href="${home(key)}/">${products[key].name}</a>`).join("")}<a href="#keyflow">Keyflow</a><a href="#downloads">Downloads</a></nav>
+ <nav id="links" aria-label="Main">${apps.map((key) => `<a ${key === id ? 'aria-current="page"' : ""} href="${home(key)}/">${products[key].name}</a>`).join("")}<a href="${app ? charts : "#keyflow"}">Keyflow</a><a href="#downloads">Downloads</a></nav>
  <a class="github" href="${repository}">GitHub ${arrow}</a></header>
  <main id="main"><section class="hero wrap" data-enter><div class="intro"><p class="tag">${app ? `${icon(id as App)}${name}` : "Music software"}</p>
  <h1>${headline[0]}<br><em>${headline[1]}</em></h1><p class="lead">${description}</p>
  <div class="actions">${open}<a href="${app ? "#features" : "#apps"}">${app ? "See features" : "Explore apps"} <span aria-hidden="true">↓</span></a></div></div>
- <div class="visual">${id === "studio" ? preview() : screens(id)}</div></section>
+ <div class="visual">${id === "studio" ? preview() : screens(id, true)}</div></section>
  ${app ? features(id as App) : mix() + song() + family()}
- ${app ? family() : ""}
+ ${app ? family(true) : ""}
  <section id="downloads" class="wrap section download"><div><p class="eyebrow">Downloads</p><h2>Get ${name}.</h2><p>Open the web app or check the Studio releases for available desktop builds.</p></div><div class="actions">${open}<a href="${repository}/releases">View releases ${arrow}</a></div></section>
- </main><footer class="wrap"><a class="brand" href="${base}/">${mark}</a><a href="https://codywright.info">Cody Wright ${arrow}</a><a href="${repository}">GitHub ${arrow}</a></footer></body></html>`;
+ </main><footer class="wrap"><a class="brand" href="${base}/">${mark}</a>${app ? "" : `<a href="https://codywright.info">Cody Wright ${arrow}</a>`}<a href="${repository}">GitHub ${arrow}</a></footer></body></html>`;
 }

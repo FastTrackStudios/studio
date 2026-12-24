@@ -36,7 +36,9 @@ pub fn header_of(text: &str) -> Header {
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with(';'))
         .collect();
-    let (name, had, rest) = title_parts(lines.first().copied().unwrap_or_default());
+    let title = lines.first().copied().filter(|line| is_title(line));
+    let titled = || lines.iter().find_map(|line| directive(line, "\\title")).unwrap_or_default();
+    let (name, had, rest) = title.map_or_else(|| (titled(), None, ""), title_parts);
     let subtitle = lines
         .iter()
         .find_map(|line| directive(line, "\\subtitle"))
@@ -62,7 +64,7 @@ pub fn header_of(text: &str) -> Header {
         .lines()
         .map(str::trim)
         .skip_while(|line| line.is_empty() || line.starts_with(';'))
-        .skip(1)
+        .skip(usize::from(title.is_some()))
         .take_while(|line| !line.is_empty())
         .find(|line| is_key_line(line))
         .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
@@ -87,6 +89,17 @@ pub(crate) fn is_clef(word: &str) -> bool {
 /// A tempo as a header line writes it (`97bpm`, `4.=72bpm`).
 pub(crate) fn is_tempo(word: &str) -> bool {
     word.ends_with("bpm") && chord_chart::time::Tempo::parse_text(word).is_some()
+}
+
+/// Whether a chart's first line, `line`, is its title: a chart nobody has
+/// named begins with what its header says instead.
+fn is_title(line: &str) -> bool {
+    let line = line.trim();
+    // A key alone (`A`) is a title.
+    let says_more = |word: &str| word.starts_with('#') || word.ends_with("bpm") || word.contains('/');
+    !((is_key_line(line) && line.split_whitespace().any(says_more))
+        || line.starts_with('\\')
+        || line.to_lowercase().starts_with("transcribed by"))
 }
 
 /// Whether `line` is the header's line of key, tempo, meter and clef
@@ -308,14 +321,25 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         .filter(|(start, line)| *start < first_section && !line.trim().is_empty() && !line.trim_start().starts_with(';'))
         .collect();
     let range = |(start, line): &(usize, &str)| (*start, start + line.len());
+    let named = head.first().is_some_and(|(_, line)| is_title(line));
+    // What the header's lines go under: its title, or in a chart nobody has
+    // named yet its first line.
     let title = head.first().copied();
     match field {
         HeaderField::Title => {
-            let title = title.ok_or(ChartRefusal::NoChart)?;
             let value = value.replace('"', "");
             if value.is_empty() {
                 return Err(ChartRefusal::NoName);
             }
+            if !named {
+                // Named by its directive alone: that is what is changed.
+                if let Some(titled) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
+                    return Ok(splice(text, vec![(range(titled), format!("\\title \"{value}\"\n"))]));
+                }
+                let at = title.map_or(first_section, |(start, _)| *start);
+                return Ok(splice(text, vec![((at, at), format!("{value}\n"))]));
+            }
+            let title = title.ok_or(ChartRefusal::NoChart)?;
             let (_, had, _) = title_parts(title.1);
             let (name, typed, rest) = title_parts(&value);
             let subtitled = head.iter().any(|(_, line)| directive(line, "\\subtitle").is_some());
@@ -325,18 +349,26 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 _ => value.clone(),
             };
             let mut edits = vec![(range(title), format!("{line}\n"))];
-            if let Some(named) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
-                edits.push((range(named), format!("\\title \"{name}\"\n")));
+            if let Some(titled) = head.iter().find(|(_, line)| directive(line, "\\title").is_some()) {
+                edits.push((range(titled), format!("\\title \"{name}\"\n")));
             }
             Ok(splice(text, edits))
         }
         HeaderField::Subtitle => {
             let title = title.ok_or(ChartRefusal::NoChart)?;
             let value = value.replace('"', "");
+            if !named {
+                return match value.is_empty() {
+                    true => Ok(text.to_owned()),
+                    false => Err(ChartRefusal::NotAMark {
+                        why: "a subtitle goes under a title: name the chart first".to_owned(),
+                    }),
+                };
+            }
             let (name, _, rest) = title_parts(title.1);
             // Said once: in `\subtitle`, not also in the line's `(…)`.
             let mut edits = vec![(range(title), format!("{name}{rest}\n"))];
-            let named = head.iter().find(|(_, line)| directive(line, "\\title").is_some());
+            let titled = head.iter().find(|(_, line)| directive(line, "\\title").is_some());
             let subtitled = head.iter().find(|(_, line)| directive(line, "\\subtitle").is_some());
             let new = format!("\\subtitle \"{value}\"\n");
             match (subtitled, value.is_empty()) {
@@ -345,7 +377,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 (None, true) => {}
                 // With the title as a directive too, as charts write it:
                 // under the title line and who wrote it down.
-                (None, false) => match named {
+                (None, false) => match titled {
                     Some(line) => {
                         let at = range(line).1;
                         edits.push(((at, at), new));
@@ -393,7 +425,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
             let title = title.ok_or(ChartRefusal::NoChart)?;
             // On the line that says the key and the meter; a chart with none
             // gets one, its meter said with it.
-            match head.iter().skip(1).find(|(_, line)| is_key_line(line)) {
+            match head.iter().skip(usize::from(named)).find(|(_, line)| is_key_line(line)) {
                 Some(line) => {
                     let mut words: Vec<&str> = line.1.split_whitespace().filter(|word| !is_clef(word)).collect();
                     if !value.is_empty() {

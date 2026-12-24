@@ -7,10 +7,14 @@
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 mod marks;
+#[cfg(all(feature = "phone", not(target_arch = "wasm32")))]
+mod phone;
 #[cfg(not(target_arch = "wasm32"))]
 mod remote;
 #[cfg(not(target_arch = "wasm32"))]
 mod saver;
+#[cfg(not(target_arch = "wasm32"))]
+mod sets;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
