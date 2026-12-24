@@ -175,7 +175,13 @@ fn every_key_has_one_name_and_does_what_it_says() {
     assert!(TuningKey::ALL.iter().all(|key| TuningKey::named(key.name()) == Some(*key)));
     let scene = scene();
     let scale = Scale::new(9, ScaleKind::Minor);
-    let does = |key| keys::press(&scene.borrow(), key, 1.5, scale, Snap::natural(scale));
+    let does = |key| {
+        let to_grid = ToGrid {
+            nearest: &|at: f64| at.round() + 0.1,
+            strength: 1.0,
+        };
+        keys::press(&scene.borrow(), key, 1.5, scale, Snap::natural(scale), to_grid)
+    };
     let Does::Show(picked, _) = does(TuningKey::NextNote) else {
         panic!()
     };
@@ -189,6 +195,7 @@ fn every_key_has_one_name_and_does_what_it_says() {
     assert_eq!(tuned(TuningKey::Down)[0].pitch(), 57.0);
     assert!((tuned(TuningKey::UpFine)[0].pitch() - 57.25).abs() < 1e-9);
     assert_eq!(tuned(TuningKey::Split).len(), 4);
+    assert!((tuned(TuningKey::Quantise)[0].plays().0 - 1.1).abs() < 1e-6);
     assert_eq!(does(TuningKey::Join), Does::Nothing, "one note alone");
     assert_eq!(does(TuningKey::Audition), Does::Audition(1.0, 2.0));
     let Does::Show(picked, _) = does(TuningKey::PreviousNote) else {

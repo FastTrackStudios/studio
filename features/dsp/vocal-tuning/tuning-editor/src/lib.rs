@@ -21,7 +21,7 @@ mod tests;
 mod view;
 
 pub use camera::{Camera, Extent, MAX_ZOOM, ROW};
-pub use keys::{Does, TuningKey, press};
+pub use keys::{Does, ToGrid, TuningKey, press};
 pub use pointer::{Act, HAND, HEAD, Hand, NOTES, Scene, SceneRef, geometry, profile, wheeled};
 pub use take::{Blob, Key, Picked, Sung, Take, applied, blobs, range};
 pub use view::{TuningTool, TuningView};

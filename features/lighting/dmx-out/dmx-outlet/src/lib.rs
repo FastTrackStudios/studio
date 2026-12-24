@@ -49,6 +49,8 @@
 //! the lights agree, the transport playing or stopped. Nothing of it is on
 //! the audio thread or the lighting tick.
 
+pub mod heads;
+
 use std::{
     sync::{
         Arc, PoisonError, RwLock,
@@ -327,7 +329,11 @@ impl DmxOutletProcessor {
 /// Where the outlet's DMX is sent, and whether the room is blind to it;
 /// set at any time. Cheap to clone.
 #[derive(Clone, Default)]
-pub struct Target(Arc<RwLock<Option<DmxOutRef>>>, Arc<RwLock<Blinding>>);
+pub struct Target(
+    Arc<RwLock<Option<DmxOutRef>>>,
+    Arc<RwLock<Blinding>>,
+    Arc<std::sync::Mutex<heads::Turning>>,
+);
 
 /// How long the wire takes back from a blind's parked frame to the live
 /// one, seconds.
@@ -395,6 +401,27 @@ impl Target {
         }
         Some(between(from, &live.unwrap_or_default(), share))
     }
+
+    /// [`wire`](Self::wire) for `live` of `source`, its moving heads kept
+    /// ([`heads`]): what goes out.
+    #[must_use]
+    pub fn kept(&self, source: &Source, live: Option<Lights>, at: f64) -> Option<Lights> {
+        let panic = source.panicked();
+        let parked = !panic && self.blinded().is_some();
+        let mut lights = self.wire(live, at, panic)?;
+        let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
+        if !held.heads.is_empty() {
+            self.2.lock().unwrap_or_else(PoisonError::into_inner).keep(
+                &held.heads,
+                &mut lights,
+                live.as_ref().filter(|_| !parked),
+                &held.bytes,
+                at,
+            );
+        }
+        Some(lights)
+    }
+
     /// Send to `out` from now on; `None` sends nowhere.
     pub fn set(&self, out: Option<DmxOutRef>) {
         *self.0.write().unwrap_or_else(PoisonError::into_inner) = out;
@@ -435,6 +462,8 @@ struct Held {
     /// The grand master: these channels (intensities) scaled by the level,
     /// under what's held.
     master: Option<(f32, Vec<(u16, u16)>)>,
+    /// The rig's moving heads.
+    heads: Vec<heads::Head>,
 }
 
 impl Lights {
@@ -555,6 +584,11 @@ impl Source {
         now.master = (level < 1.0).then_some((level.clamp(0.0, 1.0), channels));
     }
 
+    /// The rig's moving heads, from the next frame offered ([`heads`]).
+    pub fn set_heads(&self, heads: Vec<heads::Head>) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).heads = heads;
+    }
+
     /// Whether the safety rules' panic is on.
     #[must_use]
     pub fn panicked(&self) -> bool {
@@ -595,7 +629,7 @@ fn between(from: &Lights, to: &Lights, share: f64) -> Lights {
 /// the forwarding thread does each tick, for a test to call by hand.
 pub fn forward_once(source: &Source, target: &Target, at: f64) {
     let Some(out) = target.get() else { return };
-    if let Some(lights) = target.wire(source.lights(), at, source.panicked()) {
+    if let Some(lights) = target.kept(source, source.lights(), at) {
         out.send(lights.frame(at));
     }
 }

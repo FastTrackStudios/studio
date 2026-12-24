@@ -2307,6 +2307,17 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
         (210..=225).contains(&level),
         "song 2's par 1 glows at 0.85, not the 0.4 it was built with ({level})"
     );
+
+    // Its lights went with it (each song's are kept once): it comes in lit
+    // again, and again straight after, before they can be built again.
+    for _ in 0..2 {
+        for entry in [EntryId(1), EntryId(2)] {
+            performer.perform(PerformAction::GoToSong { entry }).unwrap();
+        }
+        render_for(&engine, 1.5);
+        let level = universe_one(&engine)[0];
+        assert!((210..=225).contains(&level), "song 2's par 1 glows the next time too ({level})");
+    }
 }
 
 /// A frame effect hears the song live (the show designer's finding): one
