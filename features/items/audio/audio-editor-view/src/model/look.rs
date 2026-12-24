@@ -9,7 +9,11 @@ const STEP: f64 = 1.5;
 /// The first and last second of the items picked by `keep`; none, no item.
 #[must_use]
 pub fn span<'a>(items: impl IntoIterator<Item = &'a Item>, keep: impl Fn(ItemId) -> bool) -> Option<(f64, f64)> {
-    items.into_iter().filter(|item| keep(item.id)).map(|item| (item.position, item.end())).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    items
+        .into_iter()
+        .filter(|item| keep(item.id))
+        .map(|item| (item.position, item.end()))
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
 /// Where it looks when it opens: every lane, over what's selected.
@@ -24,7 +28,11 @@ pub fn opening(selection: Option<(f64, f64)>, extent: &Extent) -> Camera {
 #[must_use]
 pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, selection: Option<(f64, f64)>) -> Option<Camera> {
     let at = camera.x_of(playhead);
-    let x = if (0.0..=extent.width).contains(&at) { at } else { extent.width / 2.0 };
+    let x = if (0.0..=extent.width).contains(&at) {
+        at
+    } else {
+        extent.width / 2.0
+    };
     let y = extent.height / 2.0;
     Some(match key {
         AudioKey::ZoomIn => camera.zoomed(STEP, x, extent),
@@ -33,7 +41,10 @@ pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, select
         AudioKey::LanesShorter => camera.lanes_zoomed(1.0 / STEP, y, extent),
         AudioKey::WavesTaller => camera.gained(STEP, extent),
         AudioKey::WavesShorter => camera.gained(1.0 / STEP, extent),
-        AudioKey::FitAll => Camera { gain: camera.gain, ..Camera::all(extent) },
+        AudioKey::FitAll => Camera {
+            gain: camera.gain,
+            ..Camera::all(extent)
+        },
         AudioKey::FitSelection => {
             let (from, to) = selection?;
             camera.spanning(from, to, extent)

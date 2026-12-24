@@ -73,7 +73,10 @@ pub const WHEEL: [((bool, bool, bool), Turn); 5] = [
 ];
 
 fn turn(held: tool::Held) -> Turn {
-    WHEEL.iter().find(|(keys, _)| *keys == (held.ctrl || held.meta, held.shift, held.alt)).map_or(Turn::ZoomTime, |(_, turn)| *turn)
+    WHEEL
+        .iter()
+        .find(|(keys, _)| *keys == (held.ctrl || held.meta, held.shift, held.alt))
+        .map_or(Turn::ZoomTime, |(_, turn)| *turn)
 }
 
 /// The camera after the wheel turns `lines` down and `across` at `(x, y)`
@@ -106,7 +109,11 @@ impl Scene {
     pub fn slice_at(&self, row: usize, at: f64) -> Option<Slice> {
         let slices = &self.rows.get(row)?.slices;
         // The later of two crossfading: it's drawn over.
-        slices[..slices.partition_point(|slice| slice.from <= at)].iter().rev().find(|slice| at < slice.to).copied()
+        slices[..slices.partition_point(|slice| slice.from <= at)]
+            .iter()
+            .rev()
+            .find(|slice| at < slice.to)
+            .copied()
     }
 
     /// The rows an edit started on `row` reaches: it alone, or every one
@@ -123,7 +130,11 @@ impl Scene {
     /// edited with it.
     #[must_use]
     pub fn picked(&self, row: usize, at: f64) -> Vec<ItemId> {
-        self.together(row).into_iter().filter_map(|row| self.slice_at(row, at)).map(|slice| slice.item).collect()
+        self.together(row)
+            .into_iter()
+            .filter_map(|row| self.slice_at(row, at))
+            .map(|slice| slice.item)
+            .collect()
     }
 }
 
@@ -156,15 +167,40 @@ impl Hand {
 
 #[must_use]
 pub fn profile() -> Profile {
-    let pick = |over: &str, on: Trigger| Pick { over: over.into(), held: None, on, tool: HAND.into() };
-    Profile { name: "audio editor".into(), picks: [HEAD, LANES].into_iter().flat_map(|over| [pick(over, Trigger::default()), pick(over, Trigger::Wheel)]).collect() }
+    let pick = |over: &str, on: Trigger| Pick {
+        over: over.into(),
+        held: None,
+        on,
+        tool: HAND.into(),
+    };
+    Profile {
+        name: "audio editor".into(),
+        picks: [HEAD, LANES]
+            .into_iter()
+            .flat_map(|over| [pick(over, Trigger::default()), pick(over, Trigger::Wheel)])
+            .collect(),
+    }
 }
 
 /// The two places a press lands in, in a box `width` by `height`.
 #[must_use]
 pub fn geometry(head: f64, (width, height): (f64, f64)) -> Geometry {
-    let at = |id: &str, y: f64, h: f64| Anchor::new(id, id, Rect { x: 0.0, y, w: width, h: h.max(0.0) });
-    Geometry { anchors: vec![at(HEAD, 0.0, head), at(LANES, head, height - head)], ..Geometry::default() }
+    let at = |id: &str, y: f64, h: f64| {
+        Anchor::new(
+            id,
+            id,
+            Rect {
+                x: 0.0,
+                y,
+                w: width,
+                h: h.max(0.0),
+            },
+        )
+    };
+    Geometry {
+        anchors: vec![at(HEAD, 0.0, head), at(LANES, head, height - head)],
+        ..Geometry::default()
+    }
 }
 
 impl Tool for Hand {
@@ -180,19 +216,34 @@ impl Tool for Hand {
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
-        let Some((camera, extent)) = scene.camera() else { return Out::Nothing };
+        let Some((camera, extent)) = scene.camera() else {
+            return Out::Nothing;
+        };
         let time = |x: f64| camera.time_at(x).max(0.0);
         match input {
-            Input::Press { at, button: Button::Middle, .. } => {
+            Input::Press {
+                at,
+                button: Button::Middle,
+                ..
+            } => {
                 self.holding = Some(Holding::Pan { from: *at, camera });
                 Out::Cursor("grabbing".into())
             }
-            Input::Press { at, button: Button::Left, .. } if at.y < scene.head => {
+            Input::Press {
+                at, button: Button::Left, ..
+            } if at.y < scene.head => {
                 self.holding = Some(Holding::Seek);
-                Out::Preview { actions: vec![Act::Line(time(at.x), None)], readout: None }
+                Out::Preview {
+                    actions: vec![Act::Line(time(at.x), None)],
+                    readout: None,
+                }
             }
-            Input::Press { at, button: Button::Left, .. } => {
-                let Some(row) = camera.lane_at(at.y - scene.head) else { return Out::Nothing };
+            Input::Press {
+                at, button: Button::Left, ..
+            } => {
+                let Some(row) = camera.lane_at(at.y - scene.head) else {
+                    return Out::Nothing;
+                };
                 let items = scene.picked(row, camera.time_at(at.x));
                 Out::Commit(vec![Act::Edit(Edit::Seek(time(at.x))), Act::Edit(Edit::Select(items))])
             }
@@ -200,16 +251,29 @@ impl Tool for Hand {
             Input::Move { at, .. } => match &self.holding {
                 Some(Holding::Pan { from, camera }) => {
                     let next = camera.scrolled(from.x - at.x, from.y - at.y, &extent);
-                    Out::Preview { actions: vec![Act::Look(next)], readout: None }
+                    Out::Preview {
+                        actions: vec![Act::Look(next)],
+                        readout: None,
+                    }
                 }
-                Some(Holding::Seek) => Out::Preview { actions: vec![Act::Line(time(at.x), None)], readout: None },
+                Some(Holding::Seek) => Out::Preview {
+                    actions: vec![Act::Line(time(at.x), None)],
+                    readout: None,
+                },
                 None => Out::Nothing,
             },
             Input::Release { at, .. } => match self.holding.take() {
                 Some(Holding::Seek) => Out::Commit(vec![Act::Edit(Edit::Seek(time(at.x)))]),
-                Some(Holding::Pan { .. }) | None => Out::Commit(Vec::new()),
+                Some(Holding::Pan { .. }) => Out::Commit(Vec::new()),
+                None => Out::Nothing,
             },
-            Input::Wheel { at, lines, across, held } => Out::Commit(vec![Act::Look(wheeled(camera, &extent, (at.x, at.y - scene.head), (*lines, *across), *held))]),
+            Input::Wheel { at, lines, across, held } => Out::Commit(vec![Act::Look(wheeled(
+                camera,
+                &extent,
+                (at.x, at.y - scene.head),
+                (*lines, *across),
+                *held,
+            ))]),
             Input::Cancel => {
                 self.holding = None;
                 Out::Cancel

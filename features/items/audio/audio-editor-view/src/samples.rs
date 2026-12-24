@@ -93,12 +93,19 @@ struct Reader {
 
 impl Reader {
     fn new(store: MediaStoreRef) -> Reader {
-        Reader { store, open: HashMap::new() }
+        Reader {
+            store,
+            open: HashMap::new(),
+        }
     }
 
     fn read(&mut self, (id, n): &Place) -> Option<Tile> {
         // A file that can't be read is drawn from its peaks: the item says it's offline.
-        let frames = self.open.entry(id.clone()).or_insert_with(|| self.store.read(id.clone()).ok()).as_mut()?;
+        let frames = self
+            .open
+            .entry(id.clone())
+            .or_insert_with(|| self.store.read(id.clone()).ok())
+            .as_mut()?;
         let from = n * TILE;
         let count = frames.frames().saturating_sub(from).min(TILE) as usize;
         let channels = frames.channels().max(1);
@@ -108,7 +115,10 @@ impl Reader {
         let mut samples = vec![0.0f32; count * channels];
         let read = frames.read(from, &mut samples);
         samples.truncate(read * channels);
-        Some(Tile { channels, samples: samples.into() })
+        Some(Tile {
+            channels,
+            samples: samples.into(),
+        })
     }
 }
 

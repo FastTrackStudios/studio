@@ -26,8 +26,6 @@ project.workspace = true
 track.workspace = true
 # Peaks, and samples below the finest of them.
 media.workspace = true
-tempo-map.workspace = true
-time.workspace = true
 theme.workspace = true
 # The pointer's tool runs on the tool host, as the MIDI editor's.
 tool.workspace = true
@@ -37,3 +35,7 @@ timeline-editing.workspace = true
 dioxus.workspace = true
 peniko.workspace = true
 web-time.workspace = true
+
+[dev-dependencies]
+# The pointer's tool, held to the tool contract's promises.
+tool-conformance.workspace = true

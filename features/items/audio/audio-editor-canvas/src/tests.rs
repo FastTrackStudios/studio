@@ -31,7 +31,11 @@ impl Trace for Clicks {
         self.asked.set(self.asked.get() + 1);
         for (n, out) in out.iter_mut().enumerate() {
             let at = from + n as f64 * step;
-            *out = if (at + step).floor() > at.floor() { (-0.5, 1.0) } else { (0.0, 0.0) };
+            *out = if (at + step).floor() > at.floor() {
+                (-0.5, 1.0)
+            } else {
+                (0.0, 0.0)
+            };
         }
         self.here
     }
@@ -43,7 +47,17 @@ fn clicks(here: Read) -> Rc<Clicks> {
 
 fn inks() -> Inks {
     let grey = Color::from_rgb8(90, 90, 90);
-    Inks { ground: grey, head: grey, lane: grey, rule: grey, bar: grey, text: Color::WHITE, text_dim: grey, accent: grey, playhead: Color::WHITE }
+    Inks {
+        ground: grey,
+        head: grey,
+        lane: grey,
+        rule: grey,
+        bar: grey,
+        text: Color::WHITE,
+        text_dim: grey,
+        accent: grey,
+        playhead: Color::WHITE,
+    }
 }
 
 fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
@@ -61,20 +75,41 @@ fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
         selected: false,
         stretched: None,
     };
-    let hit = |n: usize| Hit { at: n as f64 * 0.25, class: n % 2, standing: Standing::Found, selected: false };
-    let class = |name: &str, lane| Class { name: name.into(), ink: Color::WHITE, lanes: vec![lane] };
+    let hit = |n: usize| Hit {
+        at: n as f64 * 0.25,
+        class: n % 2,
+        standing: Standing::Found,
+        selected: false,
+    };
+    let class = |name: &str, lane| Class {
+        name: name.into(),
+        ink: Color::WHITE,
+        lanes: vec![lane],
+    };
     Sheet {
         inks: inks(),
         tempo: Rc::new(TempoMap::constant(120.0, TimeSignature::COMMON)),
         grid: None,
-        lanes: (0..lanes).map(|_| Lane { ink: Color::WHITE, pieces: (0..slices).map(piece).collect(), alone: false }).collect(),
+        lanes: (0..lanes)
+            .map(|_| Lane {
+                ink: Color::WHITE,
+                pieces: (0..slices).map(piece).collect(),
+                alone: false,
+            })
+            .collect(),
         classes: vec![class("Kick", 0), class("Snare", 1)],
         hits: (0..slices * 24).map(hit).collect(),
         moves: Rc::new([]),
     }
 }
 
-const CAMERA: Camera = Camera { from: 0.0, zoom: 100.0, top: 0.0, lane: 40.0, gain: 1.0 };
+const CAMERA: Camera = Camera {
+    from: 0.0,
+    zoom: 100.0,
+    top: 0.0,
+    lane: 40.0,
+    gain: 1.0,
+};
 
 fn painted(sheet: &Sheet, camera: &Camera, traces: &mut Traces) -> Painted {
     paint(sheet, camera, traces, (1200.0, 600.0), Affine::IDENTITY, &mut Recording::default())
@@ -99,7 +134,11 @@ fn slices_of_one_recording_share_what_was_read_and_a_scroll_reads_only_what_is_n
     // 1,536 columns across the screen (1/128 s each), once for sixteen lanes.
     assert!(first.read <= 1536 + 3 * CHUNK, "{first:?}");
     assert_eq!(painted(&song, &CAMERA, &mut traces).read, 0);
-    assert_eq!(painted(&song, &Camera { zoom: 120.0, ..CAMERA }, &mut traces).read, 0, "a zoom within a level");
+    assert_eq!(
+        painted(&song, &Camera { zoom: 120.0, ..CAMERA }, &mut traces).read,
+        0,
+        "a zoom within a level"
+    );
     let along = painted(&song, &Camera { from: 2.0, ..CAMERA }, &mut traces);
     assert!(along.read <= 2 * CHUNK, "{along:?}");
 }
@@ -137,7 +176,11 @@ fn a_frame_of_sixteen_mics_and_a_whole_song_is_quick() {
     let trace = clicks(Read::Whole);
     let song = sheet(&trace, 16, 45);
     let mut traces = Traces::new();
-    let whole = Camera { zoom: 4.0, lane: 35.0, ..CAMERA };
+    let whole = Camera {
+        zoom: 4.0,
+        lane: 35.0,
+        ..CAMERA
+    };
     painted(&song, &whole, &mut traces);
     let again = painted(&song, &whole, &mut traces);
     assert_eq!((again.read, again.pieces), (0, 16 * 45));
@@ -175,6 +218,9 @@ fn a_quiet_mic_is_drawn_as_tall_as_a_loud_one() {
         fit(&lane, &mut Traces::new()) * f64::from(loud.unwrap_or(1.0)) * gain
     };
     assert!((tall(Some(0.02), 1.0) - tall(Some(0.8), 1.0)).abs() < 1e-6);
-    assert!((tall(Some(0.02), 4.0) - tall(Some(0.8), 1.0)).abs() < 1e-6, "its gain is part of it");
+    assert!(
+        (tall(Some(0.02), 4.0) - tall(Some(0.8), 1.0)).abs() < 1e-6,
+        "its gain is part of it"
+    );
     assert!((tall(None, 1.0) - 1.0).abs() < 1e-9, "as it is until that's known");
 }

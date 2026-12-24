@@ -118,10 +118,13 @@ const KEEP_MOVING: std::time::Duration = std::time::Duration::from_millis(150);
 
 type Told = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
+/// A layer painted: its size, the pixels in one of its, onto this.
+type Painting = Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>;
+
 /// One layer: what it's painted from, as a number, and the painting.
 struct Layer {
     stamp: Box<dyn Fn() -> u64>,
-    paint: Box<dyn FnMut((f64, f64), f64, &mut anyrender::Scene)>,
+    paint: Painting,
     kept: Option<(u64, (u32, u32), anyrender::Scene)>,
     size: Rc<Cell<(f64, f64)>>,
     resized: Told,
@@ -129,7 +132,14 @@ struct Layer {
 }
 
 impl blitz_dom::Widget for Layer {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         let logical = (f64::from(width) / scale, f64::from(height) / scale);
         if self.size.replace(logical) != logical
             && let Some(told) = self.resized.borrow().clone()
@@ -164,7 +174,13 @@ fn hashed(parts: impl std::hash::Hash) -> u64 {
 /// The lanes `sheet` holds as `aim` looks at them. `media` counts up as
 /// peaks and samples arrive; `onsize` is told the size layout gave them.
 #[component]
-pub fn Lanes(sheet: Held<Option<Rc<Sheet>>>, aim: Aim, media: Arrived, #[props(default)] meter: Option<Meter>, #[props(default)] onsize: Option<EventHandler<(f64, f64)>>) -> Element {
+pub fn Lanes(
+    sheet: Held<Option<Rc<Sheet>>>,
+    aim: Aim,
+    media: Arrived,
+    #[props(default)] meter: Option<Meter>,
+    #[props(default)] onsize: Option<EventHandler<(f64, f64)>>,
+) -> Element {
     let (size, resized) = use_measured(onsize);
     let widget = use_hook(move || {
         let (held, looked) = (sheet.clone(), aim.clone());
@@ -175,7 +191,9 @@ pub fn Lanes(sheet: Held<Option<Rc<Sheet>>>, aim: Aim, media: Arrived, #[props(d
             resized,
             Box::new(move || hashed((held.version(), looked.version(), (media.0)()))),
             Box::new(move |size, scale, scene| {
-                let (Some(sheet), Some(camera)) = (sheet.with(Clone::clone), aim.with(|camera| *camera)) else { return };
+                let (Some(sheet), Some(camera)) = (sheet.with(Clone::clone), aim.with(|camera| *camera)) else {
+                    return;
+                };
                 let started = web_time::Instant::now();
                 paint(&sheet, &camera, &mut traces, size, Affine::scale(scale), &mut AnyRender(scene));
                 if let Some(meter) = &meter {
@@ -200,7 +218,16 @@ pub fn Over(live: Held<Live>, aim: Aim, classes: Held<usize>) -> Element {
             Box::new(move || hashed((moving.version(), looked.version(), rows.version()))),
             Box::new(move |size, scale, scene| {
                 let Some(camera) = aim.with(|camera| *camera) else { return };
-                live.with(|live| paint_over(live, &camera, head_height(classes.with(|n| *n)), size, Affine::scale(scale), &mut AnyRender(scene)));
+                live.with(|live| {
+                    paint_over(
+                        live,
+                        &camera,
+                        head_height(classes.with(|n| *n)),
+                        size,
+                        Affine::scale(scale),
+                        &mut AnyRender(scene),
+                    )
+                });
             }),
         )
     });
@@ -233,8 +260,19 @@ const STYLE: &str = "display:block; position:absolute; left:0; top:0; right:0; b
 /// A layer as the host takes it: `apart`, in a texture of its own.
 #[cfg(not(target_arch = "wasm32"))]
 fn made(apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Paint) -> CustomWidgetAttr {
-    let layer = Layer { stamp, paint, kept: None, size, resized, changed: None };
-    if apart { CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(layer)) } else { CustomWidgetAttr::new(layer) }
+    let layer = Layer {
+        stamp,
+        paint,
+        kept: None,
+        size,
+        resized,
+        changed: None,
+    };
+    if apart {
+        CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(layer))
+    } else {
+        CustomWidgetAttr::new(layer)
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -247,7 +285,14 @@ fn drawn(widget: CustomWidgetAttr) -> Element {
 /// In a browser, in a canvas of its own, painted on the CPU.
 #[cfg(target_arch = "wasm32")]
 fn made(_apart: bool, size: Rc<Cell<(f64, f64)>>, resized: Told, stamp: Stamp, paint: Paint) -> web_canvas::Hosted {
-    web_canvas::Hosted::new(Layer { stamp, paint, kept: None, size, resized, changed: None })
+    web_canvas::Hosted::new(Layer {
+        stamp,
+        paint,
+        kept: None,
+        size,
+        resized,
+        changed: None,
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

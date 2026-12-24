@@ -56,7 +56,12 @@ pub fn paint(sheet: &Sheet, camera: &Camera, traces: &mut Traces, size: (f64, f6
     canvas.push_clip(at, &lanes.to_path(0.1));
     let lanes_at = at * Affine::translate((0.0, head));
     let deep = lanes.height();
-    let on_screen: Vec<(usize, &Lane)> = sheet.lanes.iter().enumerate().filter(|(n, _)| camera.y_of(*n) < deep && camera.y_of(n + 1) > 0.0).collect();
+    let on_screen: Vec<(usize, &Lane)> = sheet
+        .lanes
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| camera.y_of(*n) < deep && camera.y_of(n + 1) > 0.0)
+        .collect();
     let mut grounds = BezPath::new();
     for (n, _) in &on_screen {
         let y = camera.y_of(*n);
@@ -90,7 +95,15 @@ struct Beat {
 fn beats(tempo: &TempoMap, camera: &Camera, width: f64, least: f64) -> Vec<Beat> {
     let (from, to) = camera.shown(width);
     let first = tempo.bar_at(Seconds(from.max(0.0)));
-    let start_of = |bar: i32| tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0;
+    let start_of = |bar: i32| {
+        tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0
+    };
     let bar_px = ((start_of(first.bar + 1) - start_of(first.bar)) * camera.zoom).max(1e-6);
     let mut every = 1i32;
     while f64::from(every) * bar_px < least && every < 1 << 20 {
@@ -107,7 +120,10 @@ fn beats(tempo: &TempoMap, camera: &Camera, width: f64, least: f64) -> Vec<Beat>
         let count = tempo.signature_at(Seconds(at)).numerator.max(1);
         if every == 1 && bar_px / f64::from(count) >= 14.0 {
             for beat in 2..=count as i32 {
-                out.push(Beat { at: tempo.seconds_at_bar(BarPosition { bar, beat, fraction: 0.0 }).0, bar: None });
+                out.push(Beat {
+                    at: tempo.seconds_at_bar(BarPosition { bar, beat, fraction: 0.0 }).0,
+                    bar: None,
+                });
             }
         }
         bar += every;
@@ -128,7 +144,10 @@ fn grid(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Affine,
     }
     if let Some(step) = sheet.grid.filter(|step| *step > 0.0) {
         let (from, to) = camera.shown(width);
-        let (first, last) = (sheet.tempo.beats_at(Seconds(from.max(0.0))).0, sheet.tempo.beats_at(Seconds(to.max(0.0))).0);
+        let (first, last) = (
+            sheet.tempo.beats_at(Seconds(from.max(0.0))).0,
+            sheet.tempo.beats_at(Seconds(to.max(0.0))).0,
+        );
         if (last - first) / step * 10.0 <= width {
             let mut n = (first / step).floor();
             while n * step <= last {
@@ -145,7 +164,11 @@ fn grid(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Affine,
 /// as a loud one's. All its recordings count, on screen or not, so a scroll
 /// or a cut never changes it.
 pub(crate) fn fit(lane: &Lane, traces: &mut Traces) -> f64 {
-    let loudest = lane.pieces.iter().filter_map(|piece| Some(f64::from(traces.loudness(piece.trace.as_deref()?)?) * piece.gain.abs())).fold(0.0, f64::max);
+    let loudest = lane
+        .pieces
+        .iter()
+        .filter_map(|piece| Some(f64::from(traces.loudness(piece.trace.as_deref()?)?) * piece.gain.abs()))
+        .fold(0.0, f64::max);
     // Under -70 dB there's nothing to see but noise.
     if loudest > 3e-4 { (0.85 / loudest).clamp(0.5, 100.0) } else { 1.0 }
 }
@@ -155,21 +178,43 @@ fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f
     let (from, to) = camera.shown(width);
     let tall = camera.lane - 1.0;
     let first = lane.pieces.partition_point(|piece| piece.to <= from).saturating_sub(1);
-    let shown: Vec<&Piece> = lane.pieces[first..].iter().take_while(|piece| piece.from < to).filter(|piece| piece.to > from).collect();
+    let shown: Vec<&Piece> = lane.pieces[first..]
+        .iter()
+        .take_while(|piece| piece.from < to)
+        .filter(|piece| piece.to > from)
+        .collect();
     let place = at * Affine::translate((0.0, y));
     let gain = camera.gain * fit(lane, traces);
-    let (mut ground, mut picked, mut quiet, mut edges, mut fades) = (BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new());
+    let (mut ground, mut picked, mut quiet, mut edges, mut fades) =
+        (BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new());
     let (mut wave, mut line, mut still) = (BezPath::new(), BezPath::new(), BezPath::new());
     for piece in &shown {
         let (x0, x1) = (camera.x_of(piece.from), camera.x_of(piece.to));
         let body = Rect::new(x0.max(-2.0), 0.0, x1.min(width + 2.0), tall);
-        add(if piece.muted { &mut quiet } else if piece.selected { &mut picked } else { &mut ground }, body);
+        add(
+            if piece.muted {
+                &mut quiet
+            } else if piece.selected {
+                &mut picked
+            } else {
+                &mut ground
+            },
+            body,
+        );
         // Its start and end, a pixel each, once they're worth telling apart.
         if x1 - x0 >= 4.0 {
             add(&mut edges, Rect::new(x0.round(), 0.0, x0.round() + 1.0, tall));
             add(&mut edges, Rect::new(x1.round() - 1.0, 0.0, x1.round(), tall));
         }
-        waveform(piece, camera, gain, traces, (width, tall), if piece.muted { &mut still } else { &mut wave }, &mut line);
+        waveform(
+            piece,
+            camera,
+            gain,
+            traces,
+            (width, tall),
+            if piece.muted { &mut still } else { &mut wave },
+            &mut line,
+        );
         fade_shapes(piece, camera, tall, &mut fades);
     }
     fill(canvas, place, lane.ink.multiply_alpha(0.08), &ground);
@@ -203,7 +248,15 @@ fn level(piece: &Piece, into: f64) -> f64 {
 
 /// `piece`'s waveform as heard, added to `body` (a shape as tall as the
 /// audio goes each pixel) or, where samples are pixels apart, to `line`.
-fn waveform(piece: &Piece, camera: &Camera, gain: f64, traces: &mut Traces, (width, tall): (f64, f64), body: &mut BezPath, line: &mut BezPath) {
+fn waveform(
+    piece: &Piece,
+    camera: &Camera,
+    gain: f64,
+    traces: &mut Traces,
+    (width, tall): (f64, f64),
+    body: &mut BezPath,
+    line: &mut BezPath,
+) {
     let Some(trace) = piece.trace.as_deref() else { return };
     let (mid, half) = (tall / 2.0, tall / 2.0 - 2.0);
     if half <= 1.0 || piece.rate <= 0.0 {
@@ -224,7 +277,11 @@ fn waveform(piece: &Piece, camera: &Camera, gain: f64, traces: &mut Traces, (wid
         let y = |value: f32| mid - (f64::from(value) * scale).clamp(-half, half);
         let x = camera.x_of(at);
         let path = if drawn_as_line { &mut *line } else { &mut *body };
-        let point = if drawn_as_line { Point::new(x, y(high)) } else { Point::new(x, y(high).min(y((low + high) / 2.0) - 0.5)) };
+        let point = if drawn_as_line {
+            Point::new(x, y(high))
+        } else {
+            Point::new(x, y(high).min(y((low + high) / 2.0) - 0.5))
+        };
         if begun {
             path.line_to(point);
         } else {
@@ -318,7 +375,15 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
                             dash += 9.0;
                         }
                     } else {
-                        add(&mut strong, Rect::new(x, y, x + if standing == Standing::Locked { 2.0 } else { 1.5 }, y + camera.lane - 1.0));
+                        add(
+                            &mut strong,
+                            Rect::new(
+                                x,
+                                y,
+                                x + if standing == Standing::Locked { 2.0 } else { 1.5 },
+                                y + camera.lane - 1.0,
+                            ),
+                        );
                     }
                 }
             }
@@ -386,7 +451,11 @@ pub(crate) fn seconds_step(least: f64) -> f64 {
         return LONG.into_iter().find(|step| *step >= least).unwrap_or(3600.0);
     }
     let decade = 10f64.powf(least.max(1e-6).log10().floor());
-    [1.0, 2.0, 5.0, 10.0].into_iter().map(|n| n * decade).find(|step| *step >= least * 0.999).unwrap_or(10.0 * decade)
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|n| n * decade)
+        .find(|step| *step >= least * 0.999)
+        .unwrap_or(10.0 * decade)
 }
 
 /// `at` as a clock, with as many decimals as `step` needs.

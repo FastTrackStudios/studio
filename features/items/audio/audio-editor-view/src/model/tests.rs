@@ -17,18 +17,43 @@ use super::{look, playing, shown};
 use crate::Edit;
 
 fn audio(id: u64, track: u64, position: f64, length: f64) -> Item {
-    Item { data: audio_item::AudioItem::new("kick.wav").to_data(), ..Item::new(ItemId(id), TrackId(track), audio_item::KIND, position, length) }
+    Item {
+        data: audio_item::AudioItem::new("kick.wav").to_data(),
+        ..Item::new(ItemId(id), TrackId(track), audio_item::KIND, position, length)
+    }
 }
 
 fn inside(id: u64, name: &str, folder: u64) -> Track {
-    Track { parent: Some(TrackId(folder)), ..Track::new(TrackId(id), name) }
+    Track {
+        parent: Some(TrackId(folder)),
+        ..Track::new(TrackId(id), name)
+    }
 }
 
 /// A kit (Kick in a folder of its own, two toms, a room), and a bass.
 fn song() -> ProjectState {
     ProjectState::from_parts(
-        [Track::new(TrackId(1), "Drums"), inside(2, "Kick", 1), inside(3, "In", 2), inside(4, "Trig", 2), inside(5, "T1", 1), inside(6, "T2", 1), inside(7, "Room L", 1), Track::new(TrackId(8), "Bass"), inside(9, "Snare", 1), inside(10, "Bottom", 9)],
-        [audio(30, 3, 0.0, 10.0), audio(40, 4, 0.0, 10.0), audio(50, 5, 0.0, 10.0), audio(60, 6, 0.0, 10.0), audio(70, 7, 0.0, 10.0), audio(80, 8, 0.0, 10.0), audio(100, 10, 0.0, 10.0)],
+        [
+            Track::new(TrackId(1), "Drums"),
+            inside(2, "Kick", 1),
+            inside(3, "In", 2),
+            inside(4, "Trig", 2),
+            inside(5, "T1", 1),
+            inside(6, "T2", 1),
+            inside(7, "Room L", 1),
+            Track::new(TrackId(8), "Bass"),
+            inside(9, "Snare", 1),
+            inside(10, "Bottom", 9),
+        ],
+        [
+            audio(30, 3, 0.0, 10.0),
+            audio(40, 4, 0.0, 10.0),
+            audio(50, 5, 0.0, 10.0),
+            audio(60, 6, 0.0, 10.0),
+            audio(70, 7, 0.0, 10.0),
+            audio(80, 8, 0.0, 10.0),
+            audio(100, 10, 0.0, 10.0),
+        ],
     )
 }
 
@@ -37,8 +62,22 @@ fn an_item_in_a_kit_opens_every_mic_of_it_each_with_its_drum() {
     let project = song();
     let open = shown(&project, &[ItemId(50)], &AudioView::default()).expect("the kit");
     assert_eq!((open.name.as_str(), open.folder), ("Drums", Some(TrackId(1))));
-    let mics: Vec<(&str, Option<&str>, bool)> = open.mics.iter().map(|mic| (mic.name.as_str(), mic.class.as_ref().map(|class| class.0.as_str()), mic.trigger)).collect();
-    assert_eq!(mics, [("Kick In", Some("Kick"), false), ("Kick Trig", Some("Kick"), true), ("T1", Some("Tom 1"), false), ("T2", Some("Tom 2"), false), ("Room L", None, false), ("Snare Bottom", Some("Snare"), false)]);
+    let mics: Vec<(&str, Option<&str>, bool)> = open
+        .mics
+        .iter()
+        .map(|mic| (mic.name.as_str(), mic.class.as_ref().map(|class| class.0.as_str()), mic.trigger))
+        .collect();
+    assert_eq!(
+        mics,
+        [
+            ("Kick In", Some("Kick"), false),
+            ("Kick Trig", Some("Kick"), true),
+            ("T1", Some("Tom 1"), false),
+            ("T2", Some("Tom 2"), false),
+            ("Room L", None, false),
+            ("Snare Bottom", Some("Snare"), false)
+        ]
+    );
 }
 
 #[test]
@@ -52,9 +91,16 @@ fn an_item_in_no_kit_opens_its_own_track_and_nothing_selected_opens_nothing() {
 #[test]
 fn a_folder_opened_shows_the_audio_in_it_until_something_outside_it_is_picked() {
     let project = song();
-    let view = AudioView { folder: Some(TrackId(2)), ..AudioView::default() };
+    let view = AudioView {
+        folder: Some(TrackId(2)),
+        ..AudioView::default()
+    };
     assert_eq!(shown(&project, &[], &view).expect("the kick").mics.len(), 2);
-    assert_eq!(shown(&project, &[ItemId(30)], &view).expect("the kick").mics.len(), 2, "a slice of it picked");
+    assert_eq!(
+        shown(&project, &[ItemId(30)], &view).expect("the kick").mics.len(),
+        2,
+        "a slice of it picked"
+    );
     assert_eq!(shown(&project, &[ItemId(80)], &view).expect("the bass").name, "Bass");
 }
 
@@ -62,23 +108,57 @@ fn a_folder_opened_shows_the_audio_in_it_until_something_outside_it_is_picked() 
 fn an_edit_group_opens_whole_with_the_drums_it_says() {
     let mut project = song();
     let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
-    group.tracks = vec![editing::GroupTrack::new(TrackId(5), [editing::ClassLabel::new("Snare")]), editing::GroupTrack::new(TrackId(8), [])];
+    group.tracks = vec![
+        editing::GroupTrack::new(TrackId(5), [editing::ClassLabel::new("Snare")]),
+        editing::GroupTrack::new(TrackId(8), []),
+    ];
     project.editing = editing::Editing::from_groups([group]);
     let open = shown(&project, &[ItemId(80)], &AudioView::default()).expect("the group");
     assert_eq!((open.name.as_str(), open.group), ("Kit", Some(editing::EditGroupId(1))));
-    assert_eq!(open.mics.iter().map(|mic| (mic.track.0, mic.class.as_ref().map(|class| class.0.as_str()))).collect::<Vec<_>>(), [(5, Some("Snare")), (8, None)]);
+    assert_eq!(
+        open.mics
+            .iter()
+            .map(|mic| (mic.track.0, mic.class.as_ref().map(|class| class.0.as_str())))
+            .collect::<Vec<_>>(),
+        [(5, Some("Snare")), (8, None)]
+    );
 }
 
 #[test]
 fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
     let (source, edit) = (LaneId(1), LaneId(2));
     let project = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
-    let lane = |action| project::ProjectAction::from(LaneAction { owner: Owner::Track(TrackId(1)), action });
-    let add = |id, name| lane(CompingAction::AddLane { lane: Lane::new(id, name), at: None });
-    let on = |id, lane| project::ProjectAction::Item(item::ItemAction::AddItem { item: Item { lane: Some(lane), ..id } });
-    let mut project = project.apply_all(&[add(source, "Take"), add(edit, "Edit"), on(audio(10, 1, 0.0, 10.0), source), on(audio(20, 1, 0.5, 4.0), edit), lane(CompingAction::PlayLane { lane: edit })]).expect("builds");
+    let lane = |action| {
+        project::ProjectAction::from(LaneAction {
+            owner: Owner::Track(TrackId(1)),
+            action,
+        })
+    };
+    let add = |id, name| {
+        lane(CompingAction::AddLane {
+            lane: Lane::new(id, name),
+            at: None,
+        })
+    };
+    let on = |id, lane| {
+        project::ProjectAction::Item(item::ItemAction::AddItem {
+            item: Item { lane: Some(lane), ..id },
+        })
+    };
+    let mut project = project
+        .apply_all(&[
+            add(source, "Take"),
+            add(edit, "Edit"),
+            on(audio(10, 1, 0.0, 10.0), source),
+            on(audio(20, 1, 0.5, 4.0), edit),
+            lane(CompingAction::PlayLane { lane: edit }),
+        ])
+        .expect("builds");
     let mut group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", edit_classes_dsp::presets::drums());
-    group.tracks = vec![editing::GroupTrack { lanes: Some(editing::EditLanes { source, edit }), ..editing::GroupTrack::new(TrackId(1), []) }];
+    group.tracks = vec![editing::GroupTrack {
+        lanes: Some(editing::EditLanes { source, edit }),
+        ..editing::GroupTrack::new(TrackId(1), [])
+    }];
     project.editing = editing::Editing::from_groups([group]);
     let ids = |side| playing(&project, TrackId(1), side).iter().map(|item| item.id.0).collect::<Vec<_>>();
     assert_eq!((ids(Side::Playing), ids(Side::Recorded)), (vec![20], vec![10]));
@@ -87,39 +167,116 @@ fn a_lane_draws_what_plays_and_the_recording_under_an_edit_when_asked() {
 // ── the pointer ─────────────────────────────────────────────────────────
 
 const HEAD: f64 = 50.0;
-const EXTENT: Extent = Extent { width: 1000.0, height: 400.0, start: 0.0, end: 100.0, lanes: 4 };
+const EXTENT: Extent = Extent {
+    width: 1000.0,
+    height: 400.0,
+    start: 0.0,
+    end: 100.0,
+    lanes: 4,
+};
 
 /// Four lanes 100 px tall, ten seconds across, two slices each meeting at
 /// 5 s; the last edited alone.
 fn hand() -> (Hand, Aim) {
     let aim: Aim = Held::default();
-    aim.set(Some(Camera { from: 0.0, zoom: 100.0, top: 0.0, lane: 100.0, gain: 1.0 }));
-    let slices = |n: u64| vec![Slice { item: ItemId(n), from: 0.0, to: 5.0 }, Slice { item: ItemId(n + 1), from: 5.0, to: 100.0 }];
-    let rows = (0..4).map(|n| Row { track: TrackId(n), alone: n == 3, slices: slices(n * 10) }).collect();
-    let scene = Scene { aim: aim.clone(), extent: Rc::new(Cell::new(Some(EXTENT))), head: HEAD, rows, selected: Vec::new() };
+    aim.set(Some(Camera {
+        from: 0.0,
+        zoom: 100.0,
+        top: 0.0,
+        lane: 100.0,
+        gain: 1.0,
+    }));
+    let slices = |n: u64| {
+        vec![
+            Slice {
+                item: ItemId(n),
+                from: 0.0,
+                to: 5.0,
+            },
+            Slice {
+                item: ItemId(n + 1),
+                from: 5.0,
+                to: 100.0,
+            },
+        ]
+    };
+    let rows = (0..4)
+        .map(|n| Row {
+            track: TrackId(n),
+            alone: n == 3,
+            slices: slices(n * 10),
+        })
+        .collect();
+    let scene = Scene {
+        aim: aim.clone(),
+        extent: Rc::new(Cell::new(Some(EXTENT))),
+        head: HEAD,
+        rows,
+        selected: Vec::new(),
+    };
     (Hand::new(Rc::new(RefCell::new(scene))), aim)
 }
 
 fn press(x: f64, y: f64, button: Button) -> Input {
-    Input::Press { at: Point { x, y }, mark: None, anchors: Vec::new(), held: tool::Held::default(), button, clicks: 1 }
+    Input::Press {
+        at: Point { x, y },
+        mark: None,
+        anchors: Vec::new(),
+        held: tool::Held::default(),
+        button,
+        clicks: 1,
+    }
 }
 
 #[test]
 fn a_click_picks_the_slice_on_every_mic_edited_together_and_puts_the_playhead_there() {
     let (mut hand, _) = hand();
     let place = geometry(HEAD, (1000.0, 450.0));
-    let picked = |ids: &[u64], at: f64| Out::Commit(vec![Act::Edit(Edit::Seek(at)), Act::Edit(Edit::Select(ids.iter().map(|id| ItemId(*id)).collect()))]);
-    assert_eq!(hand.input(&place, &press(600.0, HEAD + 10.0, Button::Left)), picked(&[1, 11, 21], 6.0));
-    assert_eq!(hand.input(&place, &press(100.0, HEAD + 310.0, Button::Left)), picked(&[30], 1.0), "the one edited alone");
+    let picked = |ids: &[u64], at: f64| {
+        Out::Commit(vec![
+            Act::Edit(Edit::Seek(at)),
+            Act::Edit(Edit::Select(ids.iter().map(|id| ItemId(*id)).collect())),
+        ])
+    };
+    assert_eq!(
+        hand.input(&place, &press(600.0, HEAD + 10.0, Button::Left)),
+        picked(&[1, 11, 21], 6.0)
+    );
+    assert_eq!(
+        hand.input(&place, &press(100.0, HEAD + 310.0, Button::Left)),
+        picked(&[30], 1.0),
+        "the one edited alone"
+    );
 }
 
 #[test]
 fn the_ruler_puts_the_playhead_where_its_let_go() {
     let (mut hand, _) = hand();
     let place = geometry(HEAD, (1000.0, 450.0));
-    assert_eq!(hand.input(&place, &press(200.0, 10.0, Button::Left)), Out::Preview { actions: vec![Act::Line(2.0, None)], readout: None });
-    let _ = hand.input(&place, &Input::Move { at: Point { x: 300.0, y: 10.0 }, held: tool::Held::default() });
-    assert_eq!(hand.input(&place, &Input::Release { at: Point { x: 400.0, y: 10.0 }, held: tool::Held::default() }), Out::Commit(vec![Act::Edit(Edit::Seek(4.0))]));
+    assert_eq!(
+        hand.input(&place, &press(200.0, 10.0, Button::Left)),
+        Out::Preview {
+            actions: vec![Act::Line(2.0, None)],
+            readout: None
+        }
+    );
+    let _ = hand.input(
+        &place,
+        &Input::Move {
+            at: Point { x: 300.0, y: 10.0 },
+            held: tool::Held::default(),
+        },
+    );
+    assert_eq!(
+        hand.input(
+            &place,
+            &Input::Release {
+                at: Point { x: 400.0, y: 10.0 },
+                held: tool::Held::default()
+            }
+        ),
+        Out::Commit(vec![Act::Edit(Edit::Seek(4.0))])
+    );
 }
 
 #[test]
@@ -127,23 +284,56 @@ fn the_middle_button_carries_the_lanes() {
     let (mut hand, _) = hand();
     let place = geometry(HEAD, (1000.0, 450.0));
     let _ = hand.input(&place, &press(500.0, 200.0, Button::Middle));
-    let Out::Preview { actions, .. } = hand.input(&place, &Input::Move { at: Point { x: 300.0, y: 200.0 }, held: tool::Held::default() }) else { panic!("it moves as it's dragged") };
+    let Out::Preview { actions, .. } = hand.input(
+        &place,
+        &Input::Move {
+            at: Point { x: 300.0, y: 200.0 },
+            held: tool::Held::default(),
+        },
+    ) else {
+        panic!("it moves as it's dragged")
+    };
     let [Act::Look(camera)] = &actions[..] else { panic!("{actions:?}") };
     assert!((camera.from - 2.0).abs() < 1e-9, "{camera:?}");
 }
 
 #[test]
 fn the_wheel_zooms_scrolls_and_stretches_by_the_keys_held() {
-    let camera = Camera { from: 10.0, zoom: 100.0, top: 0.0, lane: 200.0, gain: 1.0 };
-    let turn = |ctrl, shift, alt, lines| wheeled(camera, &EXTENT, (500.0, 100.0), (lines, 0.0), tool::Held { ctrl, shift, alt, meta: false });
+    let camera = Camera {
+        from: 10.0,
+        zoom: 100.0,
+        top: 0.0,
+        lane: 200.0,
+        gain: 1.0,
+    };
+    let turn = |ctrl, shift, alt, lines| {
+        wheeled(
+            camera,
+            &EXTENT,
+            (500.0, 100.0),
+            (lines, 0.0),
+            tool::Held {
+                ctrl,
+                shift,
+                alt,
+                meta: false,
+            },
+        )
+    };
     assert!(turn(false, false, false, 1.0).top > 0.0, "down the lanes");
     assert!(turn(false, true, false, 1.0).from > 10.0, "along");
     let zoomed = turn(true, false, false, -1.0);
-    assert!(zoomed.zoom > 100.0 && (zoomed.time_at(500.0) - 15.0).abs() < 1e-9, "in, about the pointer: {zoomed:?}");
+    assert!(
+        zoomed.zoom > 100.0 && (zoomed.time_at(500.0) - 15.0).abs() < 1e-9,
+        "in, about the pointer: {zoomed:?}"
+    );
     assert!(turn(false, false, true, -1.0).lane > 200.0);
     assert!(turn(true, true, false, -1.0).gain > 1.0);
     let short = Camera { lane: 50.0, ..camera };
-    assert!(wheeled(short, &EXTENT, (500.0, 100.0), (-1.0, 0.0), tool::Held::default()).zoom > 100.0, "nothing to scroll down to: it zooms");
+    assert!(
+        wheeled(short, &EXTENT, (500.0, 100.0), (-1.0, 0.0), tool::Held::default()).zoom > 100.0,
+        "nothing to scroll down to: it zooms"
+    );
 }
 
 // ── keys and fingers ────────────────────────────────────────────────────
@@ -154,9 +344,16 @@ fn it_opens_over_the_selection_and_a_key_shows_everything_again() {
     assert!(open.x_of(20.0) >= 0.0 && open.x_of(30.0) <= 1000.0 && open.zoom > 90.0, "{open:?}");
     let all = look::key(AudioKey::FitAll, open, &EXTENT, 0.0, None).expect("a look");
     assert!(all.x_of(0.0) >= 0.0 && all.x_of(100.0) <= 1000.0, "{all:?}");
-    assert_eq!(look::key(AudioKey::FitSelection, open, &EXTENT, 0.0, None), None, "nothing selected");
+    assert_eq!(
+        look::key(AudioKey::FitSelection, open, &EXTENT, 0.0, None),
+        None,
+        "nothing selected"
+    );
     let nearer = look::key(AudioKey::ZoomIn, open, &EXTENT, 25.0, None).expect("a look");
-    assert!((nearer.x_of(25.0) - open.x_of(25.0)).abs() < 1e-6, "the playhead stays where it was");
+    assert!(
+        (nearer.x_of(25.0) - open.x_of(25.0)).abs() < 1e-6,
+        "the playhead stays where it was"
+    );
 }
 
 #[test]
@@ -168,7 +365,48 @@ fn one_finger_pans_two_pinch_and_a_touch_is_a_tap() {
     fingers.press(1, (100.0, 100.0));
     assert_eq!(fingers.slide(1, (140.0, 100.0)), Touched::Pan(40.0, 0.0));
     fingers.press(2, (240.0, 100.0));
-    let Touched::Pinch { across, down, .. } = fingers.slide(2, (260.0, 100.0)) else { panic!("two fingers pinch") };
+    let Touched::Pinch { across, down, .. } = fingers.slide(2, (260.0, 100.0)) else {
+        panic!("two fingers pinch")
+    };
     assert!((across - 1.2).abs() < 1e-9 && (down - 1.0).abs() < 1e-9);
-    assert_eq!((fingers.lift(2), fingers.lift(1)), (Touched::Nothing, Touched::Nothing), "no tap after a pinch");
+    assert_eq!(
+        (fingers.lift(2), fingers.lift(1)),
+        (Touched::Nothing, Touched::Nothing),
+        "no tap after a pinch"
+    );
 }
+
+/// The playhead carried along the ruler, checked against the tool contract's
+/// promises.
+struct SeekRig(Hand);
+
+impl tool_conformance::Rig for SeekRig {
+    type Tool = Hand;
+    fn tool(&mut self) -> &mut Hand {
+        &mut self.0
+    }
+    fn geometry(&self) -> tool::Geometry {
+        geometry(34.0, (1000.0, 334.0))
+    }
+    fn start(&self) -> Vec<Input> {
+        vec![
+            press(100.0, 5.0, Button::Left),
+            Input::Move {
+                at: Point { x: 300.0, y: 5.0 },
+                held: tool::Held::NONE,
+            },
+        ]
+    }
+    fn finish(&self) -> Input {
+        Input::Release {
+            at: Point { x: 300.0, y: 5.0 },
+            held: tool::Held::NONE,
+        }
+    }
+}
+
+fn seek_rig() -> SeekRig {
+    SeekRig(hand().0)
+}
+
+tool_conformance::suite!(seek_rig);

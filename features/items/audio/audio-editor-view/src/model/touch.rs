@@ -15,7 +15,12 @@ pub enum Touched {
     /// The lanes moved with the finger, by so much.
     Pan(f64, f64),
     /// Spread by so much across and down about `at`, and moved by `by`.
-    Pinch { across: f64, down: f64, at: At, by: At },
+    Pinch {
+        across: f64,
+        down: f64,
+        at: At,
+        by: At,
+    },
 }
 
 /// The fingers down.
@@ -39,7 +44,9 @@ impl Fingers {
     }
 
     pub fn slide(&mut self, id: i32, at: At) -> Touched {
-        let Some(n) = self.down.iter().position(|(held, _)| *held == id) else { return Touched::Nothing };
+        let Some(n) = self.down.iter().position(|(held, _)| *held == id) else {
+            return Touched::Nothing;
+        };
         let was: Vec<At> = self.down.iter().map(|(_, at)| *at).collect();
         if let ([_], Some(started)) = (&was[..], self.started)
             && !self.moved
@@ -54,7 +61,12 @@ impl Fingers {
             ([from], [_]) => Touched::Pan(at.0 - from.0, at.1 - from.1),
             ([a, b, ..], [(_, c), (_, d), ..]) => {
                 let step = pinch_step(*a, *b, *c, *d);
-                Touched::Pinch { across: step.sx, down: step.sy, at: step.mid, by: (step.dx, step.dy) }
+                Touched::Pinch {
+                    across: step.sx,
+                    down: step.sy,
+                    at: step.mid,
+                    by: (step.dx, step.dy),
+                }
             }
             _ => Touched::Nothing,
         }

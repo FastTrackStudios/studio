@@ -325,7 +325,7 @@ pub struct Screen {
     /// What the MIDI editor costs, taken into each report.
     pub midi: midi_editor_canvas::Meter,
     /// What the audio editor's lanes cost, taken into each report.
-    pub audio: audio_editor_view::Meter,
+    pub audio: audio_editor_canvas::Meter,
     /// What this window's audio editor shows.
     pub audio_shown: Signal<audio_editor::AudioView>,
     /// The audio editor shown: its keys, and what it draws where.
@@ -583,7 +583,7 @@ impl Screen {
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
             midi: midi_editor_canvas::Meter::new(),
-            audio: audio_editor_view::Meter::default(),
+            audio: audio_editor_canvas::Meter::default(),
             audio_shown: Signal::new(audio_editor::AudioView::default()),
             audio_remote: audio_editor_view::AudioRemote::default(),
             midi_geometry: Rc::default(),

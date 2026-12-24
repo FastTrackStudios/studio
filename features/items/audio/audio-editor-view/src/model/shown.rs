@@ -58,17 +58,29 @@ fn name_of(project: &ProjectState, track: TrackId) -> &str {
 #[must_use]
 pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
     let preset = classes::presets::drums();
-    std::iter::once(track)
-        .chain(folders(project, track))
-        .find(|at| classes::is_group_folder(&preset, name_of(project, *at)) && project.tracks.all().iter().any(|track| track.parent == Some(*at)))
+    std::iter::once(track).chain(folders(project, track)).find(|at| {
+        classes::is_group_folder(&preset, name_of(project, *at)) && project.tracks.all().iter().any(|track| track.parent == Some(*at))
+    })
 }
 
 /// The tracks inside `folder` that hold audio, in the project's order.
 #[must_use]
 pub fn audio_in(project: &ProjectState, folder: TrackId) -> Vec<TrackId> {
-    let audio: std::collections::BTreeSet<TrackId> = project.items.all().iter().filter(|item| item.kind == audio_item::KIND).map(|item| item.track).collect();
+    let audio: std::collections::BTreeSet<TrackId> = project
+        .items
+        .all()
+        .iter()
+        .filter(|item| item.kind == audio_item::KIND)
+        .map(|item| item.track)
+        .collect();
     let inside = |track: TrackId| project.tracks.is_within(track, folder);
-    project.tracks.all().iter().map(|track| track.id).filter(|track| audio.contains(track) && inside(*track)).collect()
+    project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| track.id)
+        .filter(|track| audio.contains(track) && inside(*track))
+        .collect()
 }
 
 /// The drum `track` is on by its name and its folders'; none when it only
@@ -97,7 +109,11 @@ pub fn class_of(project: &ProjectState, preset: &Preset, track: TrackId) -> Opti
 /// nothing alone ("Top" in "Snare").
 fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
     let name = name_of(project, track);
-    let around = project.tracks.get(track).and_then(|track| track.parent).map_or("", |folder| name_of(project, folder));
+    let around = project
+        .tracks
+        .get(track)
+        .and_then(|track| track.parent)
+        .map_or("", |folder| name_of(project, folder));
     // "Bottom" has a tom in it: only the drum its folder says counts.
     let folder = classes::folder_lane(preset, around);
     let says = folder.is_none() || classes::folder_lane(preset, name) == folder;
@@ -111,24 +127,46 @@ fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, pres
     let name = called(project, preset, track);
     let held = group.and_then(|group| group.tracks.iter().find(|held| held.track == track));
     let (class, trigger) = match held {
-        Some(held) => (held.classes.iter().next().cloned(), held.key),
-        None => (class_of(project, preset, track), classes::is_key_name(preset, name_of(project, track))),
+        Some(held) => (held.classes.first().cloned(), held.key),
+        None => (
+            class_of(project, preset, track),
+            classes::is_key_name(preset, name_of(project, track)),
+        ),
     };
-    Mic { track, name, class, trigger, alone: view.alone.contains(&track) }
+    Mic {
+        track,
+        name,
+        class,
+        trigger,
+        alone: view.alone.contains(&track),
+    }
 }
 
 /// What `selected` opens: the selected audio item's edit group, else the
 /// kit it's in, else its own track; or the folder that was opened.
 #[must_use]
 pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> Option<Shown> {
-    let track = selected.iter().find_map(|id| project.items.get(*id).filter(|item| item.kind == audio_item::KIND)).map(|item| item.track);
+    let track = selected
+        .iter()
+        .find_map(|id| project.items.get(*id).filter(|item| item.kind == audio_item::KIND))
+        .map(|item| item.track);
     // The folder opened, until something outside it is picked.
-    let opened = view.folder.filter(|folder| project.tracks.get(*folder).is_some() && track.is_none_or(|track| project.tracks.is_within(track, *folder)));
+    let opened = view
+        .folder
+        .filter(|folder| project.tracks.get(*folder).is_some() && track.is_none_or(|track| project.tracks.is_within(track, *folder)));
     let folder = opened.or_else(|| track.and_then(|track| kit_of(project, track)));
     let mut tracks = folder.map(|folder| audio_in(project, folder)).unwrap_or_default();
-    let group = track.and_then(|track| project.editing.group_of(track)).or_else(|| tracks.iter().find_map(|track| project.editing.group_of(*track)));
+    let group = track
+        .and_then(|track| project.editing.group_of(track))
+        .or_else(|| tracks.iter().find_map(|track| project.editing.group_of(*track)));
     if let Some(group) = group.filter(|_| opened.is_none()) {
-        tracks = project.tracks.all().iter().map(|track| track.id).filter(|track| group.has(*track)).collect();
+        tracks = project
+            .tracks
+            .all()
+            .iter()
+            .map(|track| track.id)
+            .filter(|track| group.has(*track))
+            .collect();
     }
     if tracks.is_empty() {
         tracks.extend(track);
@@ -146,10 +184,23 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
         .into_iter()
         .map(|track| {
             let mic = mic(project, group, view, &preset, track);
-            if kit { mic } else { Mic { class: None, trigger: false, ..mic } }
+            if kit {
+                mic
+            } else {
+                Mic {
+                    class: None,
+                    trigger: false,
+                    ..mic
+                }
+            }
         })
         .collect();
-    Some(Shown { name, group: group.map(|group| group.id), folder, mics })
+    Some(Shown {
+        name,
+        group: group.map(|group| group.id),
+        folder,
+        mics,
+    })
 }
 
 /// What `track` plays, as ordinary items in time order: its chosen lane,
@@ -158,12 +209,19 @@ pub fn shown(project: &ProjectState, selected: &[ItemId], view: &AudioView) -> O
 pub fn playing(project: &ProjectState, track: TrackId, side: Side) -> Vec<Item> {
     let source = match side {
         Side::Playing => None,
-        Side::Recorded => project.editing.group_of(track).and_then(|group| group.tracks.iter().find(|held| held.track == track)).and_then(|held| held.lanes).map(|lanes| lanes.source),
+        Side::Recorded => project
+            .editing
+            .group_of(track)
+            .and_then(|group| group.tracks.iter().find(|held| held.track == track))
+            .and_then(|held| held.lanes)
+            .map(|lanes| lanes.source),
     };
     let audio = project.items.on(track).filter(|item| item.kind == audio_item::KIND);
     let mut out = match source {
         Some(lane) => audio.filter(|item| item.lane == Some(lane)).cloned().collect(),
-        None => audio_item::comp::pieces(audio, project.compings.get(Owner::Track(track)), |item| project.compings.get(Owner::Item(item))),
+        None => audio_item::comp::pieces(audio, project.compings.get(Owner::Track(track)), |item| {
+            project.compings.get(Owner::Item(item))
+        }),
     };
     out.sort_by(|a, b| a.position.total_cmp(&b.position));
     out

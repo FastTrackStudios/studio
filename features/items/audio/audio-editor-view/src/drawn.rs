@@ -56,26 +56,45 @@ pub fn mic_color(project: &ProjectState, look: &Look, shown: &Shown, mic: &Mic) 
     if shown.is_kit() {
         return look.hues.drums[rank(mic.class.as_ref().map_or(&mic.name, |class| &class.0))];
     }
-    look.track(project.mixer.look(mic.track).color.map(|rgb| theme::Color { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8, a: 255 }))
+    look.track(project.mixer.look(mic.track).color.map(|rgb| theme::Color {
+        r: (rgb >> 16) as u8,
+        g: (rgb >> 8) as u8,
+        b: rgb as u8,
+        a: 255,
+    }))
 }
 
 /// Which of the theme's drums a name says, from the kick up; the last, none
 /// of them.
 fn rank(name: &str) -> usize {
     let name = name.to_lowercase();
-    ["kick", "snare", "tom", "hat", "ride", "cymbal"].iter().position(|word| name.contains(word)).unwrap_or(6)
+    ["kick", "snare", "tom", "hat", "ride", "cymbal"]
+        .iter()
+        .position(|word| name.contains(word))
+        .unwrap_or(6)
 }
 
 fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Piece {
     let audio = AudioItem::from_data(&item.data);
     let warp = Warp::of(item);
-    let recording = audio.as_ref().zip(sounds).map(|(audio, sounds)| Rc::new(Recording::new(audio.source.clone(), audio.channels, sounds.peaks.clone(), sounds.samples.clone())));
+    let recording = audio.as_ref().zip(sounds).map(|(audio, sounds)| {
+        Rc::new(Recording::new(
+            audio.source.clone(),
+            audio.channels,
+            sounds.peaks.clone(),
+            sounds.samples.clone(),
+        ))
+    });
     let speed = (warp.at(item.length) - warp.at(0.0)).abs() / item.length.max(1e-9);
     let stretched = (!item.stretch_markers.is_empty() || (item.rate - 1.0).abs() > 1e-6).then_some(speed);
     let (trace, heard_from, rate): (Option<Rc<dyn Trace>>, f64, f64) = if warp.is_straight() {
         (recording.map(|recording| recording as Rc<dyn Trace>), warp.offset, warp.rate)
     } else {
-        (recording.map(|recording| Rc::new(Warped { recording, warp }) as Rc<dyn Trace>), 0.0, 1.0)
+        (
+            recording.map(|recording| Rc::new(Warped { recording, warp }) as Rc<dyn Trace>),
+            0.0,
+            1.0,
+        )
     };
     Piece {
         item: item.id.0,
@@ -103,7 +122,15 @@ pub struct Marks {
 
 /// The lanes as drawn: each mic with what plays on it.
 #[must_use]
-pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<Vec<Item>>], selected: &[item::ItemId], sounds: Option<&Sounds>, marks: Marks) -> Sheet {
+pub fn sheet(
+    project: &ProjectState,
+    look: &Look,
+    shown: &Shown,
+    playing: &[Rc<Vec<Item>>],
+    selected: &[item::ItemId],
+    sounds: Option<&Sounds>,
+    marks: Marks,
+) -> Sheet {
     let lanes = shown
         .mics
         .iter()
@@ -120,10 +147,24 @@ pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<V
         .map(|class| Class {
             name: class.0.clone(),
             ink: ink_of(look, class),
-            lanes: shown.mics.iter().enumerate().filter(|(_, mic)| mic.class.as_ref() == Some(class)).map(|(n, _)| n).collect(),
+            lanes: shown
+                .mics
+                .iter()
+                .enumerate()
+                .filter(|(_, mic)| mic.class.as_ref() == Some(class))
+                .map(|(n, _)| n)
+                .collect(),
         })
         .collect();
-    Sheet { inks: inks(look), tempo: Rc::new(project.tempo.clone()), grid: None, lanes, classes, hits: marks.hits, moves: marks.moves }
+    Sheet {
+        inks: inks(look),
+        tempo: Rc::new(project.tempo.clone()),
+        grid: None,
+        lanes,
+        classes,
+        hits: marks.hits,
+        moves: marks.moves,
+    }
 }
 
 fn ink_of(look: &Look, class: &ClassLabel) -> Color {

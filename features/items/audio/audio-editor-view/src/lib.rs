@@ -24,7 +24,6 @@ use audio_editor::AudioEditorAction;
 use editing::{EditRequest, EditingAction};
 use item::{ItemAction, ItemId};
 
-pub use audio_editor_canvas::{EditorReport, Meter};
 pub use remote::AudioRemote;
 pub use view::{AudioEditor, Stores};
 

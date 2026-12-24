@@ -1,6 +1,12 @@
 use super::*;
 
-const EXTENT: Extent = Extent { width: 1000.0, height: 400.0, start: 0.0, end: 100.0, lanes: 16 };
+const EXTENT: Extent = Extent {
+    width: 1000.0,
+    height: 400.0,
+    start: 0.0,
+    end: 100.0,
+    lanes: 16,
+};
 
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-6, "{a} isn't {b}");
@@ -17,7 +23,13 @@ fn everything_fits_across_and_the_lanes_never_get_too_thin_to_work_on() {
 
 #[test]
 fn a_zoom_keeps_what_is_under_the_pointer() {
-    let camera = Camera { from: 20.0, zoom: 100.0, top: 0.0, lane: 40.0, gain: 1.0 };
+    let camera = Camera {
+        from: 20.0,
+        zoom: 100.0,
+        top: 0.0,
+        lane: 40.0,
+        gain: 1.0,
+    };
     let near = camera.zoomed(4.0, 300.0, &EXTENT);
     close(near.zoom, 400.0);
     close(near.time_at(300.0), camera.time_at(300.0));
@@ -39,7 +51,13 @@ fn it_stops_at_the_ends_and_at_a_sample() {
 
 #[test]
 fn showing_moves_only_when_it_has_to() {
-    let camera = Camera { from: 10.0, zoom: 100.0, top: 0.0, lane: 40.0, gain: 1.0 };
+    let camera = Camera {
+        from: 10.0,
+        zoom: 100.0,
+        top: 0.0,
+        lane: 40.0,
+        gain: 1.0,
+    };
     assert_eq!(camera.showing(15.0, &EXTENT), camera);
     close(camera.showing(50.0, &EXTENT).x_of(50.0), 250.0);
     close(camera.centred(50.0, &EXTENT).x_of(50.0), 500.0);
@@ -47,7 +65,13 @@ fn showing_moves_only_when_it_has_to() {
 
 #[test]
 fn a_lane_is_found_where_it_is_drawn() {
-    let camera = Camera { from: 0.0, zoom: 1.0, top: 30.0, lane: 40.0, gain: 1.0 };
+    let camera = Camera {
+        from: 0.0,
+        zoom: 1.0,
+        top: 30.0,
+        lane: 40.0,
+        gain: 1.0,
+    };
     assert_eq!(camera.lane_at(camera.y_of(3) + 1.0), Some(3));
     assert_eq!(camera.lane_at(-31.0), None);
 }
@@ -65,25 +89,59 @@ fn every_action_changes_its_own_part_of_the_view() {
         AudioEditorAction::ShowJudge { on: true },
         AudioEditorAction::SetAuditionLoop { on: true },
         AudioEditorAction::SetFollow { on: true },
-        AudioEditorAction::SetQuantise { quantise: Quantise { grid: 12, ..Quantise::default() } },
+        AudioEditorAction::SetQuantise {
+            quantise: Quantise {
+                grid: 12,
+                ..Quantise::default()
+            },
+        },
     ]
     .iter()
     .try_fold(view.clone(), |view, action| view.apply(action))
     .expect("all taken");
-    assert_eq!((after.tool, after.side, after.folder), (EditTool::Slice, Side::Recorded, Some(kick)));
+    assert_eq!(
+        (after.tool, after.side, after.folder),
+        (EditTool::Slice, Side::Recorded, Some(kick))
+    );
     assert!(after.alone.contains(&kick) && after.quantising && after.judging && after.looping && after.following);
     assert_eq!(after.quantise.grid, 12);
-    let back = after.apply(&AudioEditorAction::SetTrackAlone { track: kick, alone: false }).expect("taken");
+    let back = after
+        .apply(&AudioEditorAction::SetTrackAlone { track: kick, alone: false })
+        .expect("taken");
     assert!(back.alone.is_empty());
 }
 
 #[test]
 fn quantise_settings_that_make_no_sense_are_refused() {
     let set = |quantise| AudioView::default().apply(&AudioEditorAction::SetQuantise { quantise });
-    assert_eq!(set(Quantise { grid: 0, ..Quantise::default() }), Err(AudioEditorError::NoGrid));
-    assert_eq!(set(Quantise { swing: 90.0, ..Quantise::default() }), Err(AudioEditorError::OutOfRange));
-    assert_eq!(set(Quantise { strength: f64::NAN, ..Quantise::default() }), Err(AudioEditorError::OutOfRange));
-    assert_eq!(set(Quantise { leave_ms: -1.0, ..Quantise::default() }), Err(AudioEditorError::OutOfRange));
+    assert_eq!(
+        set(Quantise {
+            grid: 0,
+            ..Quantise::default()
+        }),
+        Err(AudioEditorError::NoGrid)
+    );
+    assert_eq!(
+        set(Quantise {
+            swing: 90.0,
+            ..Quantise::default()
+        }),
+        Err(AudioEditorError::OutOfRange)
+    );
+    assert_eq!(
+        set(Quantise {
+            strength: f64::NAN,
+            ..Quantise::default()
+        }),
+        Err(AudioEditorError::OutOfRange)
+    );
+    assert_eq!(
+        set(Quantise {
+            leave_ms: -1.0,
+            ..Quantise::default()
+        }),
+        Err(AudioEditorError::OutOfRange)
+    );
 }
 
 #[test]

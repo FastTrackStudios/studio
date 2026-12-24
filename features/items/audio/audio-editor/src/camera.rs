@@ -55,7 +55,14 @@ impl Camera {
     #[must_use]
     pub fn all(extent: &Extent) -> Camera {
         let lane = extent.height / f64::from(extent.lanes.max(1));
-        Camera { from: 0.0, zoom: 1.0, top: 0.0, lane: lane.clamp(LANE.0 * 2.0, LANE.1), gain: 1.0 }.spanning(extent.start, extent.end, extent)
+        Camera {
+            from: 0.0,
+            zoom: 1.0,
+            top: 0.0,
+            lane: lane.clamp(LANE.0 * 2.0, LANE.1),
+            gain: 1.0,
+        }
+        .spanning(extent.start, extent.end, extent)
     }
 
     #[must_use]
@@ -95,9 +102,19 @@ impl Camera {
         let shown = extent.width / zoom;
         // A twentieth of the view past either end, so an end can be worked on.
         let (first, last) = (extent.start - shown * 0.05, extent.end - shown * 0.95);
-        let from = if last <= first { (first + last) / 2.0 } else { self.from.clamp(first, last) };
+        let from = if last <= first {
+            (first + last) / 2.0
+        } else {
+            self.from.clamp(first, last)
+        };
         let most = (lane * f64::from(extent.lanes) - extent.height).max(0.0);
-        Camera { from, zoom, top: self.top.clamp(0.0, most), lane, gain: self.gain.clamp(GAIN.0, GAIN.1) }
+        Camera {
+            from,
+            zoom,
+            top: self.top.clamp(0.0, most),
+            lane,
+            gain: self.gain.clamp(GAIN.0, GAIN.1),
+        }
     }
 
     /// Zoomed `factor` across, the second at `x` staying there.
@@ -105,25 +122,44 @@ impl Camera {
     pub fn zoomed(self, factor: f64, x: f64, extent: &Extent) -> Camera {
         let at = self.time_at(x);
         let zoom = (self.zoom * factor).clamp(extent.least_zoom().min(MAX_ZOOM), MAX_ZOOM);
-        Camera { from: at - x / zoom, zoom, ..self }.held(extent)
+        Camera {
+            from: at - x / zoom,
+            zoom,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Lanes `factor` taller, what's at `y` staying there.
     #[must_use]
     pub fn lanes_zoomed(self, factor: f64, y: f64, extent: &Extent) -> Camera {
         let lane = (self.lane * factor).clamp(extent.least_lane(), LANE.1);
-        Camera { top: (self.top + y) / self.lane * lane - y, lane, ..self }.held(extent)
+        Camera {
+            top: (self.top + y) / self.lane * lane - y,
+            lane,
+            ..self
+        }
+        .held(extent)
     }
 
     #[must_use]
     pub fn gained(self, factor: f64, extent: &Extent) -> Camera {
-        Camera { gain: self.gain * factor, ..self }.held(extent)
+        Camera {
+            gain: self.gain * factor,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Moved by pixels: right and down positive.
     #[must_use]
     pub fn scrolled(self, across: f64, down: f64, extent: &Extent) -> Camera {
-        Camera { from: self.from + across / self.zoom, top: self.top + down, ..self }.held(extent)
+        Camera {
+            from: self.from + across / self.zoom,
+            top: self.top + down,
+            ..self
+        }
+        .held(extent)
     }
 
     /// `from` to `to` across the view, with a little room either side.
@@ -131,13 +167,22 @@ impl Camera {
     pub fn spanning(self, from: f64, to: f64, extent: &Extent) -> Camera {
         let zoom = (extent.width / ((to - from).max(1e-6) * 1.04)).clamp(extent.least_zoom().min(MAX_ZOOM), MAX_ZOOM);
         let middle = (from + to) / 2.0;
-        Camera { from: middle - extent.width / zoom / 2.0, zoom, ..self }.held(extent)
+        Camera {
+            from: middle - extent.width / zoom / 2.0,
+            zoom,
+            ..self
+        }
+        .held(extent)
     }
 
     /// `at` in the middle, the zoom as it is.
     #[must_use]
     pub fn centred(self, at: f64, extent: &Extent) -> Camera {
-        Camera { from: at - extent.width / self.zoom / 2.0, ..self }.held(extent)
+        Camera {
+            from: at - extent.width / self.zoom / 2.0,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Moved only if `at` isn't comfortably in view, and then to put it a
@@ -148,7 +193,10 @@ impl Camera {
         if x >= extent.width * 0.05 && x <= extent.width * 0.9 {
             return self;
         }
-        Camera { from: at - extent.width / self.zoom / 4.0, ..self }.held(extent)
+        Camera {
+            from: at - extent.width / self.zoom / 4.0,
+            ..self
+        }
+        .held(extent)
     }
-
 }

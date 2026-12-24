@@ -5,10 +5,21 @@ use theme::Look;
 
 /// A button of the toolbar: an icon's path, or a word.
 #[component]
-pub fn Press(name: String, #[props(default)] icon: Option<&'static str>, #[props(default)] word: Option<String>, #[props(default)] on: bool, #[props(default)] off: bool, onpress: EventHandler<()>) -> Element {
+pub fn Press(
+    name: String,
+    #[props(default)] icon: Option<&'static str>,
+    #[props(default)] word: Option<String>,
+    #[props(default)] on: bool,
+    #[props(default)] off: bool,
+    onpress: EventHandler<()>,
+) -> Element {
     let look: std::sync::Arc<Look> = theme::current::use_look();
     let chrome = &look.chrome;
-    let (ground, ink) = if on { (chrome.accent.css(), chrome.text_bright.css()) } else { ("transparent".to_owned(), chrome.text.css()) };
+    let (ground, ink) = if on {
+        (chrome.accent.css(), chrome.text_bright.css())
+    } else {
+        ("transparent".to_owned(), chrome.text.css())
+    };
     let faded = if off { "0.35" } else { "1" };
     let wide = if word.is_some() { "0 10px" } else { "0 7px" };
     rsx! {

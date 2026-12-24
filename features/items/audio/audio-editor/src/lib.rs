@@ -24,8 +24,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-pub use keys::AudioKey;
 pub use camera::{Camera, Extent, GAIN, LANE, MAX_ZOOM};
+pub use keys::AudioKey;
 
 /// What the pointer does to the audio.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -102,13 +102,29 @@ pub struct Quantise {
 
 impl Default for Quantise {
     fn default() -> Quantise {
-        Quantise { grid: 16, swing: 0.0, strength: 100.0, leave_ms: 3.0, groove: None, method: Method::Slice }
+        Quantise {
+            grid: 16,
+            swing: 0.0,
+            strength: 100.0,
+            leave_ms: 3.0,
+            groove: None,
+            method: Method::Slice,
+        }
     }
 }
 
 /// The grids the bar offers: straight and triplet, from a quarter to a
 /// thirty-second.
-pub const GRIDS: [(u32, &str); 8] = [(4, "1/4"), (6, "1/4T"), (8, "1/8"), (12, "1/8T"), (16, "1/16"), (24, "1/16T"), (32, "1/32"), (48, "1/32T")];
+pub const GRIDS: [(u32, &str); 8] = [
+    (4, "1/4"),
+    (6, "1/4T"),
+    (8, "1/8"),
+    (12, "1/8T"),
+    (16, "1/16"),
+    (24, "1/16T"),
+    (32, "1/32"),
+    (48, "1/32T"),
+];
 
 impl Quantise {
     fn fault(&self) -> Option<AudioEditorError> {
@@ -148,21 +164,38 @@ pub struct AudioView {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AudioEditorAction {
-    SetEditTool { tool: EditTool },
+    SetEditTool {
+        tool: EditTool,
+    },
     /// The edit or the recording on show.
-    ShowSide { side: Side },
+    ShowSide {
+        side: Side,
+    },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
         #[serde(default)]
         folder: Option<TrackId>,
     },
     /// Edit a track on its own, or with its group again.
-    SetTrackAlone { track: TrackId, alone: bool },
-    SetQuantise { quantise: Quantise },
-    ShowQuantise { on: bool },
-    ShowJudge { on: bool },
-    SetAuditionLoop { on: bool },
-    SetFollow { on: bool },
+    SetTrackAlone {
+        track: TrackId,
+        alone: bool,
+    },
+    SetQuantise {
+        quantise: Quantise,
+    },
+    ShowQuantise {
+        on: bool,
+    },
+    ShowJudge {
+        on: bool,
+    },
+    SetAuditionLoop {
+        on: bool,
+    },
+    SetFollow {
+        on: bool,
+    },
 }
 
 /// Why an audio editor action was refused.

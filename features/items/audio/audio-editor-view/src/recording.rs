@@ -42,7 +42,13 @@ fn wider(a: Reach, b: Reach) -> Reach {
 impl Recording {
     #[must_use]
     pub fn new(id: MediaId, channels: ChannelMode, store: PeakStoreRef, samples: Option<Rc<RefCell<Samples>>>) -> Recording {
-        Recording { id, channels, store, peaks: RefCell::new(None), samples }
+        Recording {
+            id,
+            channels,
+            store,
+            peaks: RefCell::new(None),
+            samples,
+        }
     }
 
     fn peaks(&self) -> Option<Arc<MediaPeaks>> {
@@ -86,7 +92,9 @@ impl Recording {
     }
 
     fn peaked(&self, peaks: &MediaPeaks, from: f64, until: f64) -> Reach {
-        let Some(level) = peaks.level_for(until - from) else { return NOWHERE };
+        let Some(level) = peaks.level_for(until - from) else {
+            return NOWHERE;
+        };
         let window = f64::from(level.samples_per_peak);
         let first = (from / window).floor().max(0.0) as usize;
         let last = ((until / window).ceil().max(0.0) as usize).max(first + 1).min(level.count());
@@ -106,7 +114,11 @@ impl Recording {
         let peaks = self.peaks()?;
         let level = peaks.level_for(f64::from(peaks.rate) / 4.0)?;
         let mut highs: Vec<f32> = (0..level.count())
-            .map(|peak| self.heard(usize::from(level.channels)).map(|channel| level.pair(channel, peak)).fold(0.0, |most: f32, (high, low)| most.max(high.abs()).max(low.abs())))
+            .map(|peak| {
+                self.heard(usize::from(level.channels))
+                    .map(|channel| level.pair(channel, peak))
+                    .fold(0.0, |most: f32, (high, low)| most.max(high.abs()).max(low.abs()))
+            })
             .collect();
         highs.sort_by(f32::total_cmp);
         highs.get((highs.len() * 49 / 50).min(highs.len().saturating_sub(1))).copied()
@@ -116,7 +128,12 @@ impl Recording {
     fn fill(&self, out: &mut [Reach], covers: impl Fn(usize) -> (f64, f64)) -> Read {
         let Some(peaks) = self.peaks() else { return Read::Nothing };
         let rate = f64::from(peaks.rate);
-        let finest = peaks.levels.iter().map(|level| level.samples_per_peak).min().map_or(f64::INFINITY, f64::from);
+        let finest = peaks
+            .levels
+            .iter()
+            .map(|level| level.samples_per_peak)
+            .min()
+            .map_or(f64::INFINITY, f64::from);
         let mut read = Read::Whole;
         for (column, out) in out.iter_mut().enumerate() {
             let (from, until) = covers(column);
@@ -132,7 +149,9 @@ impl Recording {
                 None
             };
             // Nothing sampled there (past its end, a file that can't be read): its peaks.
-            let reach = fine.filter(|reach| reach.0 <= reach.1).unwrap_or_else(|| self.peaked(&peaks, from, until));
+            let reach = fine
+                .filter(|reach| reach.0 <= reach.1)
+                .unwrap_or_else(|| self.peaked(&peaks, from, until));
             *out = if reach.0 > reach.1 { (0.0, 0.0) } else { reach };
         }
         if read == Read::Rough {
@@ -159,7 +178,10 @@ impl Trace for Recording {
     }
 
     fn sample(&self) -> f64 {
-        self.peaks.borrow().as_ref().map_or(1.0 / RATE, |peaks| 1.0 / f64::from(peaks.rate.max(1)))
+        self.peaks
+            .borrow()
+            .as_ref()
+            .map_or(1.0 / RATE, |peaks| 1.0 / f64::from(peaks.rate.max(1)))
     }
 
     fn columns(&self, from: f64, step: f64, out: &mut [Reach]) -> Read {
@@ -180,8 +202,19 @@ pub struct Warped {
 
 impl Trace for Warped {
     fn key(&self) -> u64 {
-        let markers: Vec<[u64; 3]> = self.warp.markers.iter().map(|marker| [marker.position, marker.source, marker.slope].map(f64::to_bits)).collect();
-        key_of((self.recording.key(), self.warp.offset.to_bits(), self.warp.rate.to_bits(), markers, self.warp.reversed.map(f64::to_bits)))
+        let markers: Vec<[u64; 3]> = self
+            .warp
+            .markers
+            .iter()
+            .map(|marker| [marker.position, marker.source, marker.slope].map(f64::to_bits))
+            .collect();
+        key_of((
+            self.recording.key(),
+            self.warp.offset.to_bits(),
+            self.warp.rate.to_bits(),
+            markers,
+            self.warp.reversed.map(f64::to_bits),
+        ))
     }
 
     fn sample(&self) -> f64 {

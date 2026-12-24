@@ -12,6 +12,7 @@ pub(crate) struct Served {
     pub key: Box<dyn Fn(AudioKey)>,
     pub geometry: Box<dyn Fn() -> Geometry>,
     pub feed: Box<dyn Fn(&Raw)>,
+    pub sized: Box<dyn Fn((f64, f64))>,
 }
 
 /// The editor shown, if there is one.
@@ -45,6 +46,12 @@ impl AudioRemote {
     /// The pointer or the wheel, in its lanes' box.
     pub fn feed(&self, raw: &Raw) -> bool {
         self.served().map(|served| (served.feed)(raw)).is_some()
+    }
+
+    /// How big its lanes' box is, from a host that paints nothing and so
+    /// never finds out.
+    pub fn sized(&self, size: (f64, f64)) -> bool {
+        self.served().map(|served| (served.sized)(size)).is_some()
     }
 
     pub(crate) fn serve(&self, served: Rc<Served>) {

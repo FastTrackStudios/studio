@@ -1,7 +1,7 @@
 //! Which second of its media an item plays at each second of its own: its
 //! offset, rate, stretch markers and reverse, as a pure function of the
-//! item. The player warps by frames (`audio-item-player`'s `Warp`, held to
-//! this one by its tests); a waveform is drawn as played through this.
+//! item. A waveform is drawn as played through this; the player
+//! warps by frames, with its own (`audio-item-player`'s `Warp`).
 
 use alloc::vec::Vec;
 

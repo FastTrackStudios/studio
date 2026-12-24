@@ -183,6 +183,7 @@ video-view.workspace = true
 # The MIDI editor, and the actions it sends.
 midi-editor-view.workspace = true
 # The audio editor: an item's track, or a whole kit's mics.
+audio-editor-canvas.workspace = true
 audio-editor-view.workspace = true
 audio-editor.workspace = true
 # What the MIDI editor shows, and the notes selected in it: the window's own and our presence.

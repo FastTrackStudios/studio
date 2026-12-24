@@ -53,7 +53,7 @@ pub struct Perf {
     /// What the MIDI editor's canvas did in that time, when one is on screen.
     pub midi: Option<midi_editor_canvas::EditorReport>,
     /// What the audio editor's lanes cost, meanwhile.
-    pub audio: Option<audio_editor_view::EditorReport>,
+    pub audio: Option<audio_editor_canvas::EditorReport>,
 }
 
 /// One frame's cost, split where the window's shell times it (the FTS Blitz
