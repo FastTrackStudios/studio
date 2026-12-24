@@ -11,8 +11,9 @@
 
 use std::ops::Range;
 
-use chart::{BarMark, ChartRefusal, Navigation, Swell};
+use chart::{BarMark, ChartRefusal, Swell};
 use chord_chart::chart::RepeatMark;
+use chord_chart::chart::road_signs::{RoadSign, Until};
 use chord_chart::chart::notations::{BarlineStyle, HairpinKind};
 use chord_chart::time::Tempo;
 use chord_chart::{Chart, Measure};
@@ -57,9 +58,10 @@ pub(crate) fn remove(text: &str, from: u32, to: u32) -> Result<String, ChartRefu
     }
     text = in_force_again(&text, from, &Force::at(&chart, last + 1))?;
     if let Some(rests) = rests {
-        text = joined(&text, rests.start..rests.end.saturating_sub(taken as usize), from)?;
+        let now = |at: usize| at - (at.min(last + 1) - at.min(first));
+        text = joined(&text, now(rests.start)..now(rests.end), from)?;
     }
-    kept(&chart, &read(&text)?, from, |bar| if bar < first { Some(bar) } else { (bar > last).then(|| bar - taken as usize) })?;
+    kept(&chart, &*read(&text)?, from, |bar| if bar < first { Some(bar) } else { (bar > last).then(|| bar - taken as usize) })?;
     Ok(text)
 }
 
@@ -101,7 +103,7 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     let next = u32::try_from(place + 1).unwrap_or(u32::MAX);
     let (mut text, rests) = rests_apart(text, [(next.saturating_sub(1), next), (next, next.saturating_sub(1))])?;
     if before.get(place).is_some_and(|measure| measure.simile) {
-        text = set_bar_mark(&text, &read(&text)?, next, &BarMark::RepeatBar, false)?;
+        text = set_bar_mark(&text, &*read(&text)?, next, &BarMark::RepeatBar, false)?;
     }
     text = apart(&text, next - 1)?;
     let of_section = bars_of(&chart, section);
@@ -117,7 +119,7 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     edits.push(put_in(&text, &drawn_bars(&now), anchor, after, &cells)?);
     text = splice(&text, edits);
 
-    let count = drawn_bars(&read(&text)?).len();
+    let count = drawn_bars(&*read(&text)?).len();
     if count != before.len() + added {
         return Err(cannot(bar, "what is put in there isn't whole bars"));
     }
@@ -125,11 +127,11 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     if let Some(rests) = rests {
         text = joined(&text, rests.start..rests.end + added, bar)?;
     }
-    kept(&chart, &read(&text)?, bar, |bar| Some(if bar < place { bar } else { bar + added }))?;
+    kept(&chart, &*read(&text)?, bar, |bar| Some(if bar < place { bar } else { bar + added }))?;
     Ok(text)
 }
 
-fn read(text: &str) -> Result<Chart, ChartRefusal> {
+fn read(text: &str) -> Result<std::sync::Arc<Chart>, ChartRefusal> {
     read_chart(text).map_err(ChartRefusal::does_not_read)
 }
 
@@ -266,8 +268,11 @@ fn played_elsewhere(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusa
 /// Refused when one of `bars` plays an earlier section's bar again: its
 /// section has no bars of its own to change.
 fn its_own(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusal> {
-    match replays(chart).get(bars.clone()).and_then(|plays| plays.iter().position(Option::is_some)) {
-        Some(at) => Err(cannot(number(bars.start + at), "its section plays an earlier one again: write its bars out first")),
+    let (plays, measures) = (replays(chart), drawn_bars(chart));
+    let mut own = bars;
+    // A line's `x2` is its own line's.
+    match own.find(|at| plays.get(*at).is_some_and(Option::is_some) && measures[*at].plays_back.is_none()) {
+        Some(at) => Err(cannot(number(at), "its section plays an earlier one again: write its bars out first")),
         None => Ok(()),
     }
 }
@@ -307,7 +312,7 @@ fn rests_apart(text: &str, edges: [(u32, u32); 2]) -> Result<(String, Option<Ran
 
 /// The rests side by side among drawn bars `among` one long rest again.
 fn joined(text: &str, among: Range<usize>, bar: u32) -> Result<String, ChartRefusal> {
-    let hidden = counted_in(&read(text)?);
+    let hidden = counted_in(&*read(text)?);
     long_rests::joined(text, among.start + hidden..among.end + hidden).map_err(|why| cannot(bar, why))
 }
 
@@ -450,14 +455,14 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
     let mut text = splice(&text, edits);
 
     if let Some(times) = left.repeat_end.filter(|_| bars.start > own.start && !ends_before) {
-        text = set_bar_mark(&text, &read(&text)?, first - 1, &BarMark::RepeatEnd { times }, true)?;
+        text = set_bar_mark(&text, &*read(&text)?, first - 1, &BarMark::RepeatEnd { times }, true)?;
     }
     if bars.end < own.end {
         if left.repeat_start {
-            text = set_bar_mark(&text, &read(&text)?, first, &BarMark::RepeatStart, true)?;
+            text = set_bar_mark(&text, &*read(&text)?, first, &BarMark::RepeatStart, true)?;
         }
         if let Some(ending) = left.ending {
-            let (start, _) = span(&text, &read(&text)?, first)?;
+            let (start, _) = span(&text, &*read(&text)?, first)?;
             text.insert_str(start, &format!("{ending} "));
         }
     }
@@ -485,7 +490,7 @@ fn line_without(text: &str, cells: &[Cell], taken: &impl Fn(&Cell) -> bool) -> V
         // What's written over the line is its first bar's.
         edits.push(((top_of(text, first.start), line), String::new()));
     }
-    let mut at = 0;
+    let mut at: usize = 0;
     for run in cells.chunk_by(|a, b| taken(a) == taken(b)) {
         let (before, after) = (at.checked_sub(1).map(|n| &cells[n]), cells.get(at + run.len()));
         at += run.len();
@@ -637,7 +642,7 @@ fn spans_moved(text: &str, section: Range<usize>, place: Range<usize>, by: i64) 
 /// `mark`. (Not checked against its section's end: the bars that make it
 /// fit are still to be put in.)
 fn hairpin_written(text: &str, bar: u32, mark: &BarMark) -> Result<String, ChartRefusal> {
-    let (start, _) = span(text, &read(text)?, bar)?;
+    let (start, _) = span(text, &*read(text)?, bar)?;
     let BarMark::Hairpin { swell, bars, beat, until } = mark else { return Ok(text.to_owned()) };
     let sign = match swell {
         Swell::Crescendo => "<",
@@ -739,21 +744,21 @@ impl Force {
 fn in_force_again(text: &str, bar: u32, was: &Option<Force>) -> Result<String, ChartRefusal> {
     let mut text = text.to_owned();
     let Some(was) = was else { return Ok(text) };
-    let now = |text: &str| Ok::<_, ChartRefusal>(Force::at(&read(text)?, bar as usize - 1));
+    let now = |text: &str| Ok::<_, ChartRefusal>(Force::at(&*read(text)?, bar as usize - 1));
     if now(&text)?.is_some_and(|now| now.meter != was.meter) {
         let mark = BarMark::Meter { numerator: was.meter.0, denominator: was.meter.1, once: false };
-        text = set_bar_mark(&text, &read(&text)?, bar, &mark, true)?;
+        text = set_bar_mark(&text, &*read(&text)?, bar, &mark, true)?;
     }
     if let (Some(key), Some(now)) = (&was.key, now(&text)?)
         && now.key.as_ref() != Some(key)
     {
-        text = set_key(&text, &read(&text)?, bar, key)?;
+        text = set_key(&text, &*read(&text)?, bar, key)?;
     }
     if let (Some(tempo), Some(now)) = (was.tempo, now(&text)?)
         && now.tempo != Some(tempo)
     {
         let beats = if Tempo::counts_dotted_quarters(was.meter) { tempo / 1.5 } else { tempo };
-        text = set_bar_mark(&text, &read(&text)?, bar, &BarMark::Tempo { bpm: beats.round() as u32 }, true)?;
+        text = set_bar_mark(&text, &*read(&text)?, bar, &BarMark::Tempo { bpm: beats.round() as u32 }, true)?;
     }
     Ok(text)
 }
@@ -807,16 +812,16 @@ fn kept(before: &Chart, after: &Chart, edge: u32, now_at: impl Fn(usize) -> Opti
 
 /// Refused when a jump lost the sign it goes to.
 fn signs_kept(had: &[&Measure], have: &[&Measure], edge: u32) -> Result<(), ChartRefusal> {
-    use Navigation as N;
-    let on = |bars: &[&Measure], signs: &[N]| bars.iter().flat_map(|bar| &bar.text_cues).filter_map(|cue| N::from_words(&cue.text)).any(|sign| signs.contains(&sign));
-    for (sign, jumps) in [
-        (N::Segno, &[N::DalSegno, N::DalSegnoAlCoda, N::DalSegnoAlFine][..]),
-        (N::Coda, &[N::ToCoda, N::DalSegnoAlCoda, N::DaCapoAlCoda]),
-        (N::Fine, &[N::DalSegnoAlFine, N::DaCapoAlFine]),
-    ] {
-        if on(had, &[sign]) && !on(have, &[sign]) && on(have, jumps) {
-            return Err(cannot(edge, format!("a jump in the chart goes to its {}: take the jump out first", sign.words())));
-        }
+    use RoadSign::{Coda, DaCapo, DalSegno, Fine, Segno, ToCoda};
+    let on = |bars: &[&Measure], is: &dyn Fn(RoadSign) -> bool| bars.iter().any(|bar| bar.road_signs().any(is));
+    let lost = |sign: RoadSign, jump: &dyn Fn(RoadSign) -> bool| on(had, &|had| had == sign) && !on(have, &|have| have == sign) && on(have, jump);
+    let gone = [
+        ("Segno", lost(Segno, &|jump| matches!(jump, DalSegno(_)))),
+        ("Coda", lost(Coda, &|jump| matches!(jump, ToCoda | DalSegno(Until::Coda) | DaCapo(Until::Coda)))),
+        ("Fine", lost(Fine, &|jump| matches!(jump, DalSegno(Until::Fine) | DaCapo(Until::Fine)))),
+    ];
+    if let Some((sign, _)) = gone.iter().find(|(_, lost)| *lost) {
+        return Err(cannot(edge, format!("a jump in the chart goes to its {sign}: take the jump out first")));
     }
     Ok(())
 }

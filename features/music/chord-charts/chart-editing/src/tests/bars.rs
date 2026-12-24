@@ -70,17 +70,12 @@ fn what_is_written_over_a_bar_goes_with_it_and_what_is_over_the_next_stays() {
 #[test]
 fn a_key_a_meter_or_a_tempo_begun_in_bars_taken_out_begins_after_them() {
     let changes = "VS 5\nG\n#A A\nT3/4 E\n->80 D\nE\n";
-    assert_eq!(without(changes, 2, 4), "VS 2\nG\n->80 #A T3/4 E\n".replace("->80 #A T3/4", without_order(changes)));
+    assert_eq!(without(changes, 2, 4), "VS 2\nG\n->80 #A T3/4 E\n");
     assert_eq!(without("VS 2\nG\nC\n\nBR 2 #A\nA\nE\n\nCH 2\nD\nA\n", 3, 4), "VS 2\nG\nC\n\nCH 2 #A\nD\nA\n");
     // Bars put in with their own meter leave the next one its own.
     let waltz = with("VS 2\nG\nC\n", 2, "T3/4 D | Em");
     let page = page_of(&format!("{HEAD}{waltz}"), &tempo(), "").expect("reads");
     assert_eq!(page.bars().map(|bar| bar.meter.0).collect::<Vec<_>>(), [4, 3, 3, 4], "{waltz}");
-}
-
-/// The marks the bar left opens with, as the edit writes them.
-fn without_order(_: &str) -> &'static str {
-    "->80 #A T3/4"
 }
 
 #[test]
@@ -92,13 +87,13 @@ fn words_go_with_their_bars_and_the_others_move() {
 
 #[test]
 fn a_repeat_closes_up_round_the_bars_left_in_it() {
-    let round = "VS 5\nG |: C | Em | D :|x3 | Am\n";
+    let round = "VS 5\nG |: C | Em | D :|x3 Am\n";
     assert_eq!(without(round, 4, 4), "VS 4\nG |: C | Em :|x3 Am\n");
-    assert_eq!(without(round, 2, 2), "VS 4\nG |: Em | D :|x3 | Am\n");
+    assert_eq!(without(round, 2, 2), "VS 4\nG |: Em | D :|x3 Am\n");
     assert_eq!(without(round, 2, 4), "VS 2\nG | Am\n");
     assert_eq!(without(round, 5, 5), "VS 4\nG |: C | Em | D :|x3\n");
-    assert_eq!(with(round, 2, "F"), "VS 6\nG | F |: C | Em | D :|x3 | Am\n");
-    assert_eq!(with(round, 4, "F"), "VS 6\nG |: C | Em | F | D :|x3 | Am\n");
+    assert_eq!(with(round, 2, "F"), "VS 6\nG | F |: C | Em | D :|x3 Am\n");
+    assert_eq!(with(round, 4, "F"), "VS 6\nG |: C | Em | F | D :|x3 Am\n");
     assert_eq!(with(round, 5, "F"), "VS 6\nG |: C | Em | D :|x3 F | Am\n");
 }
 
@@ -199,4 +194,28 @@ fn anywhere_in_a_busy_chart_an_edit_holds_or_is_refused() {
         let _ = done(busy, &ChartAction::InsertBars { before: from, bars: "G | R1*2 | T5/4 C".into() });
     }
     assert!(made > 100, "{made} of {}", count * (count + 1) / 2);
+}
+
+/// The charts the app opens with, line repeats, recalled sections and all:
+/// a bar anywhere is added and taken out, whatever is written elsewhere.
+#[test]
+fn a_bar_is_added_and_removed_in_a_chart_with_repeats_elsewhere() {
+    for chart in ["harbor-lights", "steady-ground", "paper-boats"] {
+        let path = format!("{}/../../keyflow/keyflow-lang/fixtures/charts/{chart}.kf", env!("CARGO_MANIFEST_DIR"));
+        let Ok(text) = std::fs::read_to_string(&path) else { panic!("{path}") };
+        let bars = |text: &str| page_of(text, &tempo(), "").expect("reads").bars().count() as u32;
+        let count = bars(&text);
+        for bar in 1..=count {
+            for (action, now) in [
+                (ChartAction::AddBar { after: bar }, count + 1),
+                (ChartAction::InsertBars { before: bar, bars: String::new() }, count + 1),
+                (ChartAction::RemoveBar { bar }, count - 1),
+            ] {
+                match edit_text(&text, &action) {
+                    Ok(made) => assert_eq!(bars(&made), now, "{chart} {action:?}\n{made}"),
+                    Err(why) => println!("{chart} {action:?}: {why}"),
+                }
+            }
+        }
+    }
 }

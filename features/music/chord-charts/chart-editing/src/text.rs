@@ -602,13 +602,12 @@ pub(crate) fn is_key_token(word: &str) -> bool {
 }
 
 pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
+    let (section, index) = place_of(chart, bar)?;
     let token = key_token(key);
     if bar == 1 {
         // The chart's first bar: its key is the chart's, on the header's
         // key line (`#C 120bpm 4/4`), and no key change on its section.
-        let (start, end) = header(text, chart, place.section)?;
+        let (start, end) = header(text, chart, section)?;
         let mut at = 0;
         for line in text[..start].split_inclusive('\n') {
             let words: Vec<&str> = line.trim_end_matches('\n').split(' ').collect();
@@ -628,17 +627,35 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
             at += line.len();
         }
     }
-    let (start, end) = header(text, chart, place.section)?;
-    if place.index == 0 && start != end {
+    let (start, end) = header(text, chart, section)?;
+    if index == 0 && start != end {
         // A section's first bar: the key goes on its header, last.
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
         return Ok(splice(text, vec![((start, end), format!("{} {token}\n", kept.join(" ")))]));
     }
-    let (start, end) = place.line;
-    let line = &text[start..end];
-    let bare = line.split_once(' ').filter(|(first, _)| is_key_token(first)).map_or(line, |(_, rest)| rest);
-    Ok(splice(text, vec![((start, end), format!("{token} {bare}"))]))
+    let (start, end) = crate::marks::span(text, chart, bar)?;
+    let mut own = text[start..end].to_owned();
+    // The key it had out, wherever among its marks.
+    for ((from, to), _) in crate::marks::leading(&text[start..end]).into_iter().filter(|(_, word)| is_key_token(word)).rev() {
+        let gap = own[to..].len() - own[to..].trim_start().len();
+        own.replace_range(from..to + gap, "");
+    }
+    Ok(splice(text, vec![((start, end), format!("{token} {own}"))]))
+}
+
+/// Drawn bar `bar`'s section (its index in `chart.sections`) and its place
+/// in it.
+fn place_of(chart: &Chart, bar: u32) -> Result<(usize, usize), ChartRefusal> {
+    let mut left = bar.checked_sub(1).ok_or(ChartRefusal::NoSuchBar { bar })? as usize;
+    for section in sections(chart) {
+        let bars = chart.sections[section].measures().len();
+        if left < bars {
+            return Ok((section, left));
+        }
+        left -= bars;
+    }
+    Err(ChartRefusal::NoSuchBar { bar })
 }
 
 /// Typed words without what opens them: the verse they are of (`2. Then I
