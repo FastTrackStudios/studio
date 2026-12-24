@@ -11,8 +11,8 @@
 //!   leader as far from it as it was played.
 //!
 //! A flam between two drums (under [`FLAM_IN_STEPS`] of a sixteenth) sent a
-//! whole sixteenth apart is one gesture too: the one on its written note
-//! leads, else the one nearer its line.
+//! whole sixteenth apart is one gesture too, when neither is on a written
+//! note: the one nearer its line leads.
 //!
 //! Either way it is a doubt: a person's to hear.
 
@@ -29,7 +29,7 @@ const ROOM: f64 = 0.014;
 /// Played this much of a sixteenth apart, two strokes are two lines'.
 const APART_IN_STEPS: f64 = 0.55;
 /// Played nearer than this much of a sixteenth, two drums' strokes are a
-/// flam: not two lines', unless the part writes both.
+/// flam: not two lines', unless the part writes one.
 const FLAM_IN_STEPS: f64 = 0.45;
 /// Two strokes this close are one moment and move as one, s.
 pub(super) const MOMENT: f64 = 0.015;
@@ -107,7 +107,8 @@ impl Settling<'_> {
             && self.hits[a].class != self.hits[b].class
             && played < FLAM_IN_STEPS * sixteenth
             && lands > 0.9 * sixteenth
-            && !(written(a) && written(b));
+            && !written(a)
+            && !written(b);
         if !spread && (one_moment && (lands - played).abs() < 0.001 || !one_moment && lands >= ROOM.min(played)) {
             return false;
         }
@@ -129,10 +130,9 @@ impl Settling<'_> {
         let (lead, rider) = if spread {
             let off = |i: usize| {
                 let from = self.hits[i].time - (self.lean_at)(self.hits[i].time);
-                (!written(i), target[i].as_ref().map_or(f64::INFINITY, |fit| (fit.line - from).abs()))
+                target[i].as_ref().map_or(f64::INFINITY, |fit| (fit.line - from).abs())
             };
-            let ((note_a, off_a), (note_b, off_b)) = (off(a), off(b));
-            if note_a.cmp(&note_b).then(off_a.total_cmp(&off_b)).is_le() { (a, b) } else { (b, a) }
+            if off(a) <= off(b) { (a, b) } else { (b, a) }
         } else {
             self.leads(lead_a, lead_b, fate, target)
         };

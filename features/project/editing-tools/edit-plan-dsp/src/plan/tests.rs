@@ -617,9 +617,13 @@ fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
         let tom = at(3, 2.5) - early + 0.030;
         hits.extend([hit("kick", "Kick", tom - 0.035), hit("tom", "Tom 1", tom)]);
         hits.sort_by(|a, b| a.time.total_cmp(&b.time));
-        let plan = plan(&request(hits.clone(), Vec::new()));
-        let gap = lands(&plan, &hits, "tom") - lands(&plan, &hits, "kick");
+        let played = plan(&request(hits.clone(), Vec::new()));
+        let gap = lands(&played, &hits, "tom") - lands(&played, &hits, "kick");
         assert!((gap - 0.035).abs() < 0.001, "{early}: {:.1} ms apart after", gap * 1000.0);
-        assert!((lands(&plan, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom leads");
+        assert!((lands(&played, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom leads");
+        // The part has the kick: it goes there, and the tom keeps its line.
+        let part = plan(&request(hits.clone(), vec![note("Kick", at(3, 2.25))]));
+        assert!((lands(&part, &hits, "kick") - at(3, 2.25)).abs() < 0.001, "{early}: the kick as written");
+        assert!((lands(&part, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom on its line");
     }
 }
