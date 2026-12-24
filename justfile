@@ -746,6 +746,7 @@ web-app-keyflow:
     rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
     just keyflow-engine-into target/dx/keyflow/release/web/public/engine ../assets
+    cp apps/keyflow/web/service-worker.js target/dx/keyflow/release/web/public/
 
 # Keyflow's sound into `out`: the worklet's module and scripts (web/engine, built
 # for wasm), and the piano, the Salamander Grand `.signalpack`, with its CC-BY

@@ -233,6 +233,16 @@ pub trait PeakStore {
     /// never on the audio thread; its progress is a job.
     fn build(&self, id: MediaId) -> Result<Built, MediaError>;
 
+    /// [`build`](Self::build), and leave the peaks beside the file even
+    /// outside the project's folder, where a store never writes by itself:
+    /// for whoever was asked to write there (a song folder made ready to
+    /// share). `Cache` when this store's own are beside it already (not
+    /// REAPER's alone), `File` with the path they're written at now, and no
+    /// path when they couldn't be; held already is no answer, for the file
+    /// may still have none. The caller answers for where that is: links are
+    /// followed.
+    fn build_beside(&self, id: MediaId) -> Result<Built, MediaError>;
+
     /// Where relative ids are found from now on: the project's folder.
     fn set_folder(&self, folder: String);
 

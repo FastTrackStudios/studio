@@ -18,6 +18,7 @@
 //! `actions`, `state`, `text`: `keyflow_pages::remote`).
 
 use crate::remote;
+use crate::saver::Saver;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -76,8 +77,8 @@ type Launch = (Vec<Entry>, Option<Entry>, String);
 /// arguments). A plain static, not a thread-local: dx's hot-patches link
 /// this binary's code as a shared object, where a thread-local can't be
 /// reached (`R_X86_64_TPOFF32`).
-// layout:allow(static) the file last saved and its revision: saves are written one at a time, never an older over a newer
-static SAVED: std::sync::Mutex<(String, u64)> = std::sync::Mutex::new((String::new(), 0));
+// layout:allow(static) the files saved, for every chart open: written one at a time, never an older over a newer
+static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
 
@@ -203,21 +204,15 @@ fn window() -> Element {
             tracing::warn!(keyflow.path = %chart.from, "keyflow: an empty chart isn't saved");
             return;
         }
+        let ticket = SAVER.ticket();
         std::thread::spawn(move || {
-            // One write at a time, and never an older revision over a newer.
-            let mut last = SAVED.lock().expect("a save that panicked holds no lock");
-            if last.0 == chart.from && last.1 > chart.revision {
-                return;
-            }
-            let written = match &chart.song {
+            let text = || match &chart.song {
                 Some(song) => session_text::to_text(song),
                 None => chart.text.clone(),
             };
-            match std::fs::write(&chart.from, written) {
-                Ok(()) => {
-                    *last = (chart.from.clone(), chart.revision);
-                    tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, "keyflow: saved");
-                }
+            match SAVER.write(ticket, Path::new(&chart.from), text) {
+                Ok(true) => tracing::info!(keyflow.path = %chart.from, keyflow.revision = chart.revision, "keyflow: saved"),
+                Ok(false) => {}
                 Err(why) => tracing::warn!(keyflow.path = %chart.from, %why, "keyflow: the chart wasn't saved"),
             }
         });
@@ -254,7 +249,7 @@ fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Optio
             text: entry.text.clone(),
         })],
     };
-    match keyflow_desktop_assembly::live::live(path, &folder, seed, person) {
+    match keyflow_desktop_assembly::live::live_here(path, &folder, seed, person) {
         Ok(live) => Some(live),
         Err(why) => {
             tracing::warn!(keyflow.path = %entry.from, %why, "keyflow: the chart has no shared document");

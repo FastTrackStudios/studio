@@ -57,6 +57,8 @@ pub enum Act {
     OpenInput { guid: String },
     /// A strip's sends, opened ([`crate::sends::menu`]).
     OpenSends { guid: String },
+    /// A strip's groups, opened ([`crate::groups::menu`]).
+    OpenGroups { guid: String },
     /// A value typed over a strip's control: the host opens a field there,
     /// and what's typed is [`crate::entry::typed`]'s.
     Type { guid: String, entry: Entry },
@@ -173,6 +175,7 @@ pub fn press(strip: &Strip, control: Control, at_y: f32, held: value_drag::Held,
         Press::Fold => (None, Out::Commit(vec![Act::Fold { guid: strip.guid.clone() }])),
         Press::Open(hit::Menu::Input) => (None, Out::Commit(vec![Act::OpenInput { guid: strip.guid.clone() }])),
         Press::Open(hit::Menu::Sends) if strip.is_track() => (None, Out::Commit(vec![Act::OpenSends { guid: strip.guid.clone() }])),
+        Press::Open(hit::Menu::Group) if strip.is_track() => (None, Out::Commit(vec![Act::OpenGroups { guid: strip.guid.clone() }])),
         // Its readout, its name, its notes: typed over.
         Press::Type(entry) => (None, Out::Commit(vec![Act::Type { guid: strip.guid.clone(), entry }])),
         // The other lists: their hosts land with #856.

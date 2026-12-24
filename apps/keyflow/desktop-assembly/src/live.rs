@@ -6,8 +6,9 @@
 //! song's folder: a song Session has open is joined, a chart alone opened
 //! twice is one document in both windows.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -132,7 +133,54 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
         clock: Arc::new(now_ms),
         saves,
         joined,
+        open_already: false,
         keep: Arc::new(Kept { stop, _lock: lock }),
+    })
+}
+
+/// The documents this program has open, by host folder and chart: how to
+/// have each again, while something still holds it.
+type Open = BTreeMap<(PathBuf, PathBuf), Box<dyn Fn() -> Option<Live> + Send>>;
+
+/// The chart at `path` live, as [`live`]: the document this program has it
+/// open in already, when it does. A window made again (its code replaced
+/// while it runs) opens its chart before the old one lets go of it, and
+/// would otherwise join itself as a guest, which saves nothing.
+///
+/// # Errors
+/// As [`live`].
+pub fn live_here(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction>, person: &Person) -> Result<Live, String> {
+    // layout:allow(static) what the process hosts, as the folder's lock is the process's
+    static OPEN: Mutex<Open> = Mutex::new(BTreeMap::new());
+    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let chart = (folder.to_path_buf(), path.to_path_buf());
+    if let Some(live) = open.get(&chart).and_then(|again| again()) {
+        return Ok(live);
+    }
+    open.retain(|_, again| again().is_some());
+    let made = live(path, folder, seed, person)?;
+    open.insert(chart, again(&made));
+    Ok(made)
+}
+
+/// How to have `live` again: none once its last holder has let go. Holds
+/// nothing of it that would keep it open.
+fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
+    let (project, host) = (Arc::downgrade(&live.project), Arc::downgrade(&live.host));
+    let (changes, keep) = (Arc::downgrade(&live.changes), Arc::downgrade(&live.keep));
+    let (me, clock, saves, joined) = (live.me, live.clock.clone(), live.saves, live.joined.clone());
+    Box::new(move || {
+        Some(Live {
+            keep: keep.upgrade()?,
+            project: project.upgrade()?,
+            host: host.upgrade()?,
+            changes: changes.upgrade()?,
+            me,
+            clock: clock.clone(),
+            saves,
+            joined: joined.clone(),
+            open_already: true,
+        })
     })
 }
 

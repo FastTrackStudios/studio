@@ -586,6 +586,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "hound",
  "parameters",
  "plugin-instance",
@@ -4708,8 +4709,10 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
+ "blitz-dom",
  "chord-chart",
  "dioxus",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -9205,7 +9208,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=a7efb4364179e27631848a13566aa7d2c304568f#a7efb4364179e27631848a13566aa7d2c304568f"
+source = "git+https://github.com/FastTrackStudios/frame?rev=b9aa53096ffa73a68e1412648a71b6e5a1b3468d#b9aa53096ffa73a68e1412648a71b6e5a1b3468d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -11912,6 +11915,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-drive-access"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-conformance",
+ "drive-access-fake",
+ "futures-util",
+ "js-sys",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "key-bindings"
 version = "26.12.3"
 dependencies = [
@@ -11978,6 +11998,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "tempfile",
  "tracing",
  "web-sys",
 ]
@@ -12031,6 +12052,7 @@ dependencies = [
  "drive-walk",
  "pollster",
  "project",
+ "serde",
  "session-chart",
  "session-text",
  "tempo-map",
@@ -12093,6 +12115,7 @@ dependencies = [
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "item",
@@ -12109,6 +12132,7 @@ dependencies = [
  "song-base",
  "song-chart",
  "tempo-map",
+ "theme",
  "tracing",
  "track",
  "web-time",
@@ -12138,6 +12162,7 @@ dependencies = [
  "drive-access-fake",
  "item",
  "js-sys",
+ "kept-drive-access",
  "keyflow-drive",
  "keyflow-import",
  "keyflow-pages",
@@ -14394,6 +14419,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "group",
  "input-select",
  "kurbo 0.13.1",
  "level-scale",
@@ -14752,6 +14778,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "nam",
  "parameters",
  "plugin-instance",
@@ -17998,6 +18025,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comping",
  "curve",
  "effect-chains",
  "item",
@@ -18013,6 +18041,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 
@@ -21359,10 +21388,12 @@ dependencies = [
  "effect-chains",
  "effect-face",
  "effect-panel",
+ "effect-schemas",
  "eq",
  "eq-view",
  "face",
  "face-form",
+ "face-library",
  "gate",
  "headless-window",
  "limiter",
@@ -22618,6 +22649,7 @@ dependencies = [
  "delay-engine",
  "drum-trigger",
  "drum-trigger-engine",
+ "dsp-core",
  "effect-making",
  "engine-part",
  "eq",
@@ -25908,6 +25940,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "pitch-dsp",
  "processor",
