@@ -262,3 +262,19 @@ fn a_clef_goes_on_the_header_line_and_comes_off_it() {
     assert_eq!(edit_text(CHART, &clef("soprano")), Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".into() }));
     assert_eq!(crate::header_of("Song\n\nVS 1\nbass\n").clef, "", "a cue's word isn't the clef");
 }
+
+/// Chords typed under a title and nothing more: bars, words, a key and a
+/// section's name go on them as on any other.
+#[test]
+fn bars_under_no_section_are_edited_like_any_others() {
+    let bare = "Song\n#C 120bpm 4/4\n\nC\nF\nG\n\nAm\nF\n";
+    assert_eq!(edited(bare, ChartAction::NameSection { section: 1, name: "Verse".into() }), bare.replacen("C\nF\nG", "VS\nC\nF\nG", 1));
+    assert_eq!(edited(bare, ChartAction::SetKey { bar: 1, key: "D".into() }), bare.replace("#C", "#D"));
+    let read = |text: &str| keyflow_lang::text::chart::parse_chart(text).expect("reads").sections.iter().map(|s| s.measures().len()).sum::<usize>();
+    let added = edited(bare, ChartAction::AddBar { after: 3 });
+    assert_eq!(read(&added), read(bare) + 1, "{added}");
+    assert_eq!(edited(&added, ChartAction::RemoveBar { bar: 4 }), bare);
+    // A section before them would take them in: refused, with why.
+    let before = edit_text(bare, &ChartAction::AddSection { after: 0, name: "Intro".into(), bars: 2 });
+    assert!(before.is_err(), "{before:?}");
+}
