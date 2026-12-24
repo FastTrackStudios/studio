@@ -180,7 +180,7 @@ impl Keyflow {
 pub fn HandOutChoice() -> Element {
     let keyflow: Keyflow = use_context();
     let out = keyflow.supply.read().as_ref().is_some_and(|supply| supply.hand_out.is_some());
-    let mut offers = vec![(Action::CopyChart, "Make a copy")];
+    let mut offers = vec![(Action::ChartSetup, "Chart setup"), (Action::CopyChart, "Make a copy")];
     if out {
         offers.extend([
             (Action::Print, "Print or save as PDF"),

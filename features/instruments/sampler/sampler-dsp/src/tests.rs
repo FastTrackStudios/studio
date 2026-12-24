@@ -6,6 +6,7 @@ mod mm2_parse;
 mod orchestral_parse;
 mod pack_builder_specs;
 mod pack_dump;
+mod piano_tuning;
 mod probe_mics;
 mod retag_verify;
 mod stylus_parse;

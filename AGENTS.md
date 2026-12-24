@@ -30,7 +30,7 @@ This repo is the FastTrackStudio apps, written in Rust on the FastTrackStudios s
 | Target | Command |
 |---|---|
 | macOS app (signs and notarizes on the build host; `NOTARIZE=0` signs only) | `APP=<studio\|ignition\|session\|signal> scripts/bundle/macos.sh` |
-| iPhone app | `APP=<studio\|ignition\|session\|signal> scripts/bundle/ios.sh sim\|device`; TestFlight upload: `APP=<ignition\|session\|signal> scripts/bundle/testflight.sh` |
+| iPhone app | `APP=<studio\|ignition\|session\|signal\|keyflow> scripts/bundle/ios.sh sim\|device`; TestFlight upload: `APP=<ignition\|session\|signal\|keyflow> scripts/bundle/testflight.sh` |
 | Linux (Studio) | `just bundle-linux` |
 | Web, one app | `just web-app-session`, `just web-app-ignition`, `just web-app-signal` (or `just web-apps`; `just web-apps-check` walks them in headless Chrome); Studio: `just bundle-web` |
 | Run in a window | `just studio`; the engine alone: `just engine` |

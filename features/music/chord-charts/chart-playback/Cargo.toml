@@ -1,0 +1,28 @@
+[package]
+name = "chart-playback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "A project as it's heard with its chart played on a piano: one more track, worked out in memory and never saved"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The song, and what a track in it is made of.
+project.workspace = true
+track.workspace = true
+item.workspace = true
+mixer.workspace = true
+effect-chains.workspace = true
+signal.workspace = true
+# The chart in it, voiced for a piano.
+chart-editing.workspace = true
+chart-midi.workspace = true
+midi-item.workspace = true
+midi-conventions.workspace = true
+
+[dev-dependencies]
+keyflow-lang.workspace = true
+song-chart.workspace = true
