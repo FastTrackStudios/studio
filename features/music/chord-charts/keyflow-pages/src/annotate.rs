@@ -150,9 +150,11 @@ impl Keyflow {
 }
 
 /// The tools while marks are made: what they're made with, the colours,
-/// undo, clear and done. Over the foot of the chart, a thumb's size.
+/// undo, clear and done, a thumb's size. Over the foot of the chart, or
+/// `stacked` with what else is there.
 #[component]
-pub fn PenTools() -> Element {
+pub fn PenTools(#[props(default)] stacked: bool) -> Element {
+    let place = if stacked { "" } else { "position:absolute; left:0; right:0; bottom:12px; z-index:4;" };
     let keyflow: Keyflow = use_context();
     let Some(pen) = keyflow.annotating() else { return rsx! {} };
     // Every mark gone is a press twice.
@@ -179,7 +181,7 @@ pub fn PenTools() -> Element {
     rsx! {
         div {
             "data-pen-tools": "",
-            style: "position:absolute; left:0; right:0; bottom:12px; z-index:4; display:flex; justify-content:center; padding:0 6px; pointer-events:none;",
+            style: "{place} display:flex; justify-content:center; padding:0 6px; pointer-events:none;",
             div { style: "pointer-events:auto; display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:2px; padding:4px; border:1px solid {RIM}; border-radius:25px; background:{PILL}; box-shadow:0 6px 24px rgba(0,0,0,0.45);",
                 {button("pen", "Pen", pen.nib == Nib::Pen, "M3 15l1-4L12.5 2.5l3 3L7 14z", nib(Nib::Pen))}
                 {button("highlighter", "Highlighter", pen.nib == Nib::Highlighter, "M6 9l6-6 3 3-6 6zM6 9l-1.5 4L9 12M3 16h12", nib(Nib::Highlighter))}

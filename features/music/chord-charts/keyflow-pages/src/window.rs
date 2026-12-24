@@ -571,7 +571,10 @@ fn ChartCentre() -> Element {
                     }
                 },
             }
-            crate::annotate::PenTools {}
+            // A phone's chart alone has them over its transport, with what is said there.
+            if !only {
+                crate::annotate::PenTools {}
+            }
         }
     }
 }

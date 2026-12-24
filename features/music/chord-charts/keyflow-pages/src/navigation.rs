@@ -262,6 +262,8 @@ pub const PREVIOUS: Icon = Icon(&["M19 20 9 12l10-8z", "M5 19V5"]);
 pub const NEXT: Icon = Icon(&["m5 4 10 8-10 8z", "M19 5v14"]);
 /// The top bar's Undo.
 pub const UNDO: Icon = Icon(&["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"]);
+/// Bars playing round and round.
+pub const ROUND: Icon = Icon(&["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"]);
 /// The transport row's pen: the person's own marks.
 pub const PEN: Icon = Icon(&["M4 20l1.2-5L16.5 3.7a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L9 18.8z", "M14.5 5.7l3.8 3.8"]);
 /// The top bar's Redo.

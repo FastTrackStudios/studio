@@ -238,7 +238,7 @@ pub fn InkLayer(marks: Vec<Placed>, size: (f64, f64), pen: Option<Pen>, onmark: 
                 // Two fingers still scroll and zoom; one draws, until a pen has.
                 style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:crosshair; touch-action:{touch};",
                 onpointerdown: {
-                    let mut rub = rub.clone();
+                    let rub = rub.clone();
                     move |event: PointerEvent| {
                         event.stop_propagation();
                         if event.pointer_type() == "pen" && !stylus() {
@@ -262,7 +262,7 @@ pub fn InkLayer(marks: Vec<Placed>, size: (f64, f64), pen: Option<Pen>, onmark: 
                     }
                 },
                 onpointermove: {
-                    let mut rub = rub.clone();
+                    let rub = rub.clone();
                     move |event: PointerEvent| {
                         if !held() || !event.is_primary() {
                             return;

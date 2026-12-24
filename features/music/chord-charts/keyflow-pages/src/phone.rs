@@ -182,27 +182,25 @@ fn Transport() -> Element {
     let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
-    // Practising: its speed, loop and click, over the foot of the chart.
-    let mut practising = use_signal(|| false);
+    let mut practising = keyflow.practising;
     let practice = keyflow.practice();
     let slower = (practice.speed != 1.0).then(|| format!(" · {:.0}%", practice.speed * 100.0)).unwrap_or_default();
-    let round_again = if practice.looped.is_some() { " · loop" } else { "" };
     rsx! {
         div {
             "data-phone": "transport-row",
             style: "position:relative; flex:none; box-sizing:border-box; display:flex; align-items:center; padding:0 8px 0 16px; border-top:1px solid var(--as-border);                     height:{TRANSPORT_ROW}px; height:calc(env(safe-area-inset-bottom, 0px) + {TRANSPORT_ROW}px); padding-bottom:env(safe-area-inset-bottom, 0px);",
-            if practising() {
-                div { "data-phone": "practise", style: "position:absolute; left:0; right:0; bottom:100%; z-index:3; display:flex; justify-content:center; padding:8px; pointer-events:none;",
-                    div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
-                }
-            }
             div {
                 "data-phone": "practising",
                 role: "button",
                 "aria-label": "Practise: speed, loop and click",
                 style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| practising.toggle(),
-                div { style: "font-weight:700;", "Bar {bar}{slower}{round_again}" }
+                div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
+                    "Bar {bar}{slower}"
+                    if practice.looped.is_some() {
+                        IconView { icon: navigation::ROUND, size: 13.0 }
+                    }
+                }
                 div { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "flex:none; display:flex; align-items:center; gap:16px;",
@@ -491,6 +489,14 @@ pub fn PhoneColumn(children: Element) -> Element {
             // Over a chart alone they lie on its foot, and take none of its room.
             div { style: if only { "position:relative; flex:none; height:0; z-index:2;" } else { "flex:none;" },
                 div { style: if only { "position:absolute; left:0; right:0; bottom:0;" } else { "" },
+                    // Practising: its speed, loop and click, over whatever is said at the chart's foot.
+                    if only && keyflow.annotating().is_some() {
+                        div { style: "padding:8px 0;", crate::annotate::PenTools { stacked: true } }
+                    } else if only && (keyflow.practising)() {
+                        div { "data-phone": "practise", style: "display:flex; justify-content:center; padding:8px; pointer-events:none;",
+                            div { style: "pointer-events:auto; background:var(--as-bg); border-radius:22px;", crate::practise::PractisePill { tall: true } }
+                        }
+                    }
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() {
                         crate::notes::PhoneSaveNote {}
                     }

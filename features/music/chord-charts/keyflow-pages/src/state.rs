@@ -106,6 +106,8 @@ pub struct Keyflow {
     pub pen: Signal<Option<notation_view::ink::Pen>>,
     /// The pen as it was last put away.
     pub last_pen: Signal<notation_view::ink::Pen>,
+    /// Whether a phone shows the practise controls over its chart.
+    pub practising: Signal<bool>,
     /// How each chart is practised, by where it came from; none: as it is.
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
@@ -282,6 +284,7 @@ impl Keyflow {
             marking: Signal::default(),
             pen: Signal::default(),
             last_pen: Signal::default(),
+            practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
             section_bars: Signal::new(8),
