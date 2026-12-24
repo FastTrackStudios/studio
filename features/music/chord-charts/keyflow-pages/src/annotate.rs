@@ -123,9 +123,13 @@ struct Went {
     new: BTreeSet<Anchor>,
 }
 
-/// `bar` as it's written, wherever it is.
+/// `bar` as it's written, wherever it is and whenever it plays.
 fn written(bar: &PageBar) -> PageBar {
-    PageBar { number: 0, ..bar.clone() }
+    PageBar {
+        number: 0,
+        plays: Vec::new(),
+        ..bar.clone()
+    }
 }
 
 impl Went {
@@ -455,7 +459,9 @@ mod tests {
     use super::*;
 
     fn draw(id: u64) -> AnnotationAction {
-        let points = vec![Point { across: 0.0, down: 0.0 }];
+        // Which it is, whatever its id becomes.
+        let across = id as f32 / 10.0;
+        let points = vec![Point { across, down: 0.0 }];
         AnnotationAction::Draw {
             mark: Mark {
                 id,
@@ -506,12 +512,9 @@ mod tests {
     fn after(marking: &mut Marking, was: &ChartPage, now: &ChartPage) -> Vec<(String, u32)> {
         let went = Went::between(was, now);
         marking.rehold(|on| went.to(on));
-        marking
-            .marks
-            .marks()
-            .iter()
-            .map(|mark| (mark.on.section.clone(), mark.on.bar))
-            .collect()
+        let mut marks: Vec<&Mark> = marking.marks.marks().iter().collect();
+        marks.sort_by(|a, b| a.kind.points()[0].across.total_cmp(&b.kind.points()[0].across));
+        marks.iter().map(|mark| (mark.on.section.clone(), mark.on.bar)).collect()
     }
 
     #[test]

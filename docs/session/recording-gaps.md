@@ -40,7 +40,7 @@ arm, input and monitor on the mixer's strips.
 | 5c | Save | works, seen | Ctrl/Cmd+S; on a Mac, File ▸ Save → `project_file.save_session`, which writes `Untitled.session`. The menu bar is the Mac's only: on Linux the key is the one way, and nothing on screen names it. |
 | 5d | Reopen | works, seen | The session was in Home's recent list after a restart, and opened from there as it was left. |
 
-## MIDI inputs: off until Settings, and picked by place in a list
+## MIDI inputs: off until Settings, and kept by their port
 
 - **A new hardware port starts off**, as REAPER has them
   (`midi-device/src/lib.rs`, `InputSettings`), and only an enabled input gets
@@ -48,15 +48,19 @@ arm, input and monitor on the mixer's strips.
   virtual keyboard was on. Choosing a port in a track's input menu sends
   `mixer.set_input` alone, so the track shows the keyboard's name and hears
   nothing until it's turned on in Settings ▸ MIDI.
-- **A track's input names a port by its place in the list** (#1633).
-  `Input::Midi { device: Some(n) }` is the n-th hardware input the computer
-  lists (`engine-assembly/src/parts/midi.rs`, `input_slot`), so a track set to
-  one keyboard can hear another after a replug or on another machine, and a
-  port that isn't there routes to nothing with no word.
+- **A track keeps its device, not a place in the list** (#1633). The number
+  in `Input::Midi { device: Some(n) }` and `MidiOutput` is REAPER's, the n-th
+  the computer lists. The mixer keeps the port itself beside it
+  (`mixer::MidiPort`: its id and name), in the document and in the session's
+  text. The engine finds it by id, then by name, wherever it's listed now
+  (`mixer::ListedPorts`), and routes the tracks again when a port comes or
+  goes. One that isn't there is never another device: the track hears nothing
+  and says `Missing: Keystation 61`. A session from before, or a REAPER
+  project, has the number alone and takes the device at that number.
 
 What to do: choosing a keyboard in a track's input menu turns that port on
 (the engine enabling any input a track names is the robust place: it holds
-for a session reopened, too), and #1633 keeps the port's id beside the number.
+for a session reopened, too).
 
 ## The gaps, in the order the journey meets them
 
@@ -67,8 +71,7 @@ for a session reopened, too), and #1633 keeps the port's id beside the number.
    installed plug-ins.
 3. **A keyboard chosen on a track stays silent until Settings ▸ MIDI turns its
    port on**, and the track doesn't say so.
-4. **A track's MIDI input is a place in a list** (#1633).
-5. **Off a Mac there is no menu bar**, so Save, Undo and Redo are keys that
+4. **Off a Mac there is no menu bar**, so Save, Undo and Redo are keys that
    nothing on screen names.
 
 ## Testing it deterministically

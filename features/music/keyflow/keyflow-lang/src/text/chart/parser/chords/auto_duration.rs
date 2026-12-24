@@ -90,6 +90,7 @@ impl<'a> ChartParser<'a> {
 
         // Split by | to get segments
         let segments: Vec<&str> = line.split('|').collect();
+        let only_repeats = !line.replace("|:", "").replace(":|", "").contains('|');
         let mut result = String::new();
 
         // The meter in force: one written in the line is its bar's (`!T3/4`),
@@ -275,7 +276,13 @@ impl<'a> ChartParser<'a> {
             // the measure evenly. A single chord in the last segment takes a full measure.
             let should_apply_auto_duration = chords_needing_duration > 0;
 
-            let suffix = share_suffix(duration_per_chord, beats_per_measure, beat_unit);
+            // On a line with repeat signs and no barline, a chord alone is the
+            // bar it is without them: a length would make it a hold.
+            let suffix = if chord_count == 1 && only_repeats {
+                String::new()
+            } else {
+                share_suffix(duration_per_chord, beats_per_measure, beat_unit)
+            };
             // Each chord's own, where the bar doesn't divide evenly.
             let uneven = if chords_needing_duration == chord_count {
                 uneven_shares(chord_count, beats_per_measure, beat_unit)

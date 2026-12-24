@@ -1119,6 +1119,15 @@ cmaj7 dm7 #G gmaj7 am7
         assert_eq!(measures.len(), 4);
     }
 
+    /// Bars are counted, not beats: a bar of three before it moves no key.
+    #[test]
+    fn a_key_change_after_a_change_of_meter_is_in_its_own_bar() {
+        let bars = "C | F | G | C\nC | F | T3/4 G\n#A T4/4 A\nD | T2/4 #E E";
+        let chart = parse_chart(&format!("Song\n\n120bpm 4/4 #C\n\nvs\n{bars}\n")).expect("it reads");
+        let at: Vec<i32> = chart.key_changes.iter().map(|key| key.position.total_duration.measure).collect();
+        assert_eq!(at, [7, 9]);
+    }
+
     /// A key change on the *second* line of a multi-line section must be
     /// anchored relative to the section start, not the line start — earlier
     /// lines' measures count toward the key change position.

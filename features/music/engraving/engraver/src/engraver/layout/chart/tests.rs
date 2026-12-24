@@ -2907,6 +2907,25 @@ fn six_bars_are_still_two_lines_with_the_allowance_on() {
 /// Gould's ending rules: an ending that closes with a repeat sign gets the
 /// right hook, the last one is left open, and a bracket broken over a system
 /// break carries on in the next system without its hook or label.
+/// The second ending is reached from the bar before the first one, so its
+/// chord is named though the first ending closes on the same chord; so is
+/// the chord a repeat goes back to.
+#[test]
+fn an_ending_and_a_repeats_start_name_their_chord() {
+    let named = |body: &str| {
+        let text = format!("Test - Artist\n120bpm 4/4 #C\n\n{body}\n");
+        let chart = keyflow_lang::parse(&text).expect("chart");
+        let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+        count_elements_by_type(&engine.layout_chart(&chart, &LayoutMode::default()).scene, ElementType::ChordSymbol)
+    };
+    assert_eq!(
+        named("VS 4\n|: C | [1] G :| [2] G | G |"),
+        3,
+        "C, and G over each ending, not over the bar after"
+    );
+    assert_eq!(named("VS 4\nC |: C | F | C :|"), 4, "C again where the repeat starts");
+}
+
 #[test]
 fn endings_close_on_a_repeat_and_carry_over_a_system_break() {
     use chord_chart::chart::notations::{RepeatMark, Volta};
