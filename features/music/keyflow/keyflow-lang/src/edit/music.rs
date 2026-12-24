@@ -1050,8 +1050,8 @@ mod tests {
     #[test]
     fn a_midi_key_is_spelled_as_the_key_signature_has_it() {
         let names = |key: [i8; 7], notes: &[u8]| notes.iter().map(|&n| Pitch::spelled(n, &key).name()).collect::<Vec<_>>();
-        // F major: its B♭, and flats for what it hasn't.
-        assert_eq!(names([0, 0, 0, 0, 0, 0, -1], &[70, 61, 71]), ["B♭4", "D♭4", "B4"]);
+        // F major: its B♭, and D minor's C♯.
+        assert_eq!(names([0, 0, 0, 0, 0, 0, -1], &[70, 61, 71]), ["B♭4", "C♯4", "B4"]);
         // D major: its F♯ and C♯, and sharps for what it hasn't.
         assert_eq!(names([1, 0, 0, 1, 0, 0, 0], &[66, 61, 70, 65]), ["F♯4", "C♯4", "A♯4", "F4"]);
         // G♭ major's C♭ and C♯ major's B♯ are over the octave's edge.

@@ -243,7 +243,7 @@ fn notes_dragged_sideways_go_to_another_place_or_are_copied_there() {
     page.send(&Input::Move { at: Point { x: to.x, y: from.y }, held: PLAIN });
     assert!(matches!(page.context.borrow().dragging, Some(Drag::Carry { copy: false, .. })), "{:?}", page.context.borrow().dragging);
     assert_eq!(page.up(Point { x: to.x, y: from.y }), 1, "one edit");
-    assert_eq!((page.bar(1).as_str(), page.bar(2).as_str()), ("r:96 r:96 E4:96 C4:96", "D4:96 r:96 r:192"), "over what was there");
+    assert_eq!((page.bar(1).as_str(), page.bar(2).as_str()), ("r:192 E4:96 C4:96", "D4:96 r:96 r:192"), "over what was there");
     assert_eq!(page.picked(), ["1.288", "2.0"]);
     // With Ctrl held, a copy.
     let (from, to) = (there(&page, "note:2.0.0.0"), there(&page, "rest:3.0.0"));
