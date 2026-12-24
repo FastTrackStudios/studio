@@ -76,7 +76,7 @@ pub const STRIKE: &str = "text-decoration: line-through;";
 pub const NOTHING: &str = "";
 pub const DANGER_INK: &str = "#1a0505";
 /// A dock toggle's margin, and a view tab's.
-pub const PIN_MARGIN: &str = "6px 2px";
+pub const PIN_MARGIN: &str = "5px 2px";
 pub const TAB_MARGIN: &str = "0 2px";
 
 /// `a` when `cond`, else `b` — for a value inside an rsx style string,

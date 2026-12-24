@@ -20,6 +20,7 @@ use crate::looks::LooksPage;
 use crate::parts::{Room, Say};
 use crate::show::ShowPage;
 use crate::rig::RigPage;
+use crate::safety::Safety;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
 
 /// How the page is laid out: a phone's one column, a phone on its
@@ -169,6 +170,7 @@ pub fn Pages(
     let send = use_send(light);
     let say = use_context_provider(Say::new);
     let mut ui = use_signal(Ui::default);
+    let mut safety = use_signal(|| false);
     let empty = use_signal(PhoneDesk::default);
     let here: ReadSignal<PhoneDesk> = desk.unwrap_or_else(|| empty.into());
     let ig = use_ignition(&shows, start, manual);
@@ -191,6 +193,7 @@ pub fn Pages(
         let mut home = shell.home;
         match press {
             ShellPress::Page(to) => {
+                safety.set(false);
                 home.set(false);
                 ui.write().more = false;
                 if to != page {
@@ -224,7 +227,11 @@ pub fn Pages(
                 }
             }
             ShellPress::Tap => send.call(BuskPress::Tap(now_ms())),
-            ShellPress::Black => send.call(BuskPress::Hold(Hold::BlackOut)),
+            ShellPress::Black => {
+                safety.set(false);
+                send.call(BuskPress::Hold(Hold::BlackOut));
+            }
+            ShellPress::Safety => safety.toggle(),
             ShellPress::Play => ask_launcher(launcher, Press::PlaySong),
             ShellPress::Song(by) => ask_launcher(launcher, Press::Step(by)),
             ShellPress::Section(by) => ask_launcher(launcher, Press::Section(by)),
@@ -238,6 +245,7 @@ pub fn Pages(
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();
     let view = busk.read().view;
+    let black = busk.read().hold == Some(Hold::BlackOut);
     let mode = ig.read().mode();
     let body = if home {
         rsx! { HomePage { venue: venue.clone(), on_light: light, on_settings } }
@@ -269,7 +277,7 @@ pub fn Pages(
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
                 // Kept while Home or an action's controls cover it: a stage takes seconds to start.
                 if layout == Layout::Phone && stage() {
-                    div { class: if !staged { "gn-stage out" } else if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
+                    div { class: if !staged { "gn-stage out" } else if page == Page::Busk { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
                     if viewed {
@@ -278,7 +286,12 @@ pub fn Pages(
                     {body}
                 }
                 {song}
-                if view != View::Live {
+                if safety() {
+                    Safety { show: shows.loaded.is_some(), desk: here, send, press: desk_press, on_show: move |()| press.call(IgnitionPress::Resume), on_close: move |()| safety.set(false) }
+                }
+                if black {
+                    div { class: "gn-ring v-black" }
+                } else if view != View::Live {
                     div { class: "gn-ring v-{view.name().to_lowercase()}" }
                 }
             }

@@ -165,6 +165,7 @@ struct Stretch<'b> {
     rings: bool,
     slur_starts: bool,
     slur_stops: bool,
+    beam: (bool, bool),
     marks: Vec<&'static str>,
     sung: Vec<&'b Sung>,
 }
@@ -714,7 +715,12 @@ impl Writer<'_, '_> {
                 let note = &notes[written.of];
                 !note.stemless && !note.hidden && matches!(note.head, Head::Pitches(_) | Head::Slash)
             };
-            for (written, beams) in pieces.iter().zip(beams(&pieces, bar.meter, stands)) {
+            let by_hand = pieces.iter().map(|written| {
+                let (begins, stops) = notes[written.of].beam;
+                (begins && written.first, stops && written.last)
+            });
+            let by_hand = chord_chart::chart::melody::beams(by_hand);
+            for (written, beams) in pieces.iter().zip(beams(&pieces, bar.meter, &by_hand, stands)) {
                 let note = &notes[written.of];
                 while let Some((at, mark)) = marks.next_if(|(at, _)| *at < written.start + written.length) {
                     self.mark(&mark, at - written.start, bar);
@@ -1141,6 +1147,7 @@ fn stretch<'b>(start: Ticks, end: Ticks, head: Head) -> Stretch<'b> {
         rings: false,
         slur_starts: false,
         slur_stops: false,
+        beam: (false, false),
         marks: Vec::new(),
         sung: Vec::new(),
     }
@@ -1154,6 +1161,7 @@ fn tone_stretch<'b>(tone: &Tone) -> Stretch<'b> {
         rings: tone.rings,
         slur_starts: tone.slur_starts,
         slur_stops: tone.slur_stops,
+        beam: tone.beam,
         marks,
         ..stretch(tone.start, tone.end, tone.head.clone())
     }

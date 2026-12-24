@@ -721,7 +721,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 32] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -744,6 +744,13 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 32] = [
     ("Alt+Shift+2 – 9, 0", "Add the interval below"),
     ("Ctrl+Alt+1 – 4", "Voice"),
     ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
+    // A browser closes its window on Ctrl+Shift+W: not offered there.
+    if cfg!(target_arch = "wasm32") {
+        ("Ctrl+Shift+Q", "Paste at half the length")
+    } else {
+        ("Ctrl+Shift+Q / W", "Paste at half / double the length")
+    },
+    ("Ctrl+Shift+X", "Swap with what was copied"),
     ("← / →", "Back / on"),
     ("Ctrl+← / Ctrl+→", "Bar back / on"),
     ("Shift+← / Shift+→", "Extend the selection"),

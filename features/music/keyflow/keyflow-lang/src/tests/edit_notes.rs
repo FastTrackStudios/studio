@@ -312,6 +312,19 @@ fn a_slur_goes_on_and_off_and_never_keeps_one_end() {
 }
 
 #[test]
+fn a_beam_by_hand_goes_on_and_off_and_moves_with_its_notes() {
+    let eighths = "<< C ; m{ C:48 D:48 E:48 F:48 G:42 } >>";
+    let four = [pick(0, 0), pick(0, 48), pick(0, 96), pick(0, 144)];
+    let joined = after(&[eighths], &four, Change::Beam);
+    assert_eq!(joined, ["C:48[ D:48 E:48 F:48] G:42"]);
+    let written = format!("<< C ; m{{ {} }} >>", joined[0]);
+    assert_eq!(after(&[&written], &four, Change::Beam), ["C:48 D:48 E:48 F:48 G:42"], "off again");
+    assert_eq!(after(&[&written], &[pick(0, 48)], Change::Beam), ["C:48 D:48[] E:48 F:48 G:42"], "one by itself, in place of the four");
+    assert_eq!(after(&[&written], &four, Change::Steps(1)), ["D:48[ E:48 F:48 G:48] G:42"]);
+    assert!(done(&chart("C", &[LINE]), &[pick(0, 0)], Change::Beam).is_err(), "a quarter has no beam");
+}
+
+#[test]
 fn a_note_is_divided_into_a_tuplet_of_any_size() {
     assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Tuplet(3)), ["C:44 D:48t r8t r8t E:44 F:44"]);
     assert_eq!(after(&[LINE], &[pick(0, 0)], Change::Tuplet(5)), ["C:416t5 r16t5 r16t5 r16t5 r16t5 D:44 E:44 F:44"]);

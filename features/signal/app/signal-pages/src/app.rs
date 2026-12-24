@@ -90,6 +90,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             });
         }
     });
+    use_context_provider({
+        let host = host.clone();
+        || signal_live_view::AlsoPanic(Callback::new(move |()| host.0.panic_others()))
+    });
     let answers = use_context_provider(|| crate::window::Answers(Signal::new(Vec::new())));
     let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
     let mut choosing = use_signal(|| false);
@@ -353,10 +357,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     let screen = screen.map(|page| {
         let around = Around {
             tempo: tempo(),
-            way_out: Some(("Rigs", EventHandler::new({
-                let has_home = host.0.opens_rigs();
-                move |()| if has_home { on_home.set(true) } else { choosing.set(true) }
-            }))),
+            // The strip's Home, where the host has one.
+            way_out: (!host.0.opens_rigs()).then(|| ("Rigs", EventHandler::new(move |()| choosing.set(true)))),
             narrow,
             setlist: (order.read().is_some() || !home.read().setlists.is_empty()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
                 rigs: host.0.rigs(),
