@@ -3,7 +3,7 @@
 
 use super::common;
 
-use audio_editor::{AudioEditorAction, Side};
+use audio_editor::{AudioEditorAction, EditTool};
 use audio_item::AudioItem;
 use common::{Room, Window, engine};
 use dioxus::prelude::ReadableExt as _;
@@ -132,8 +132,8 @@ fn what_it_shows_is_the_windows_own() {
     let cody = room.join(1, "Cody");
     room.pump();
     let mut window = Window::open_on(cody, None, "MIDI");
-    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })));
-    assert_eq!(window.does(|screen| screen.audio_shown.peek().side), Side::Recorded);
+    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetEditTool { tool: EditTool::Slip })));
+    assert_eq!(window.does(|screen| screen.audio_shown.peek().tool), EditTool::Slip);
 }
 
 #[test]
@@ -309,4 +309,48 @@ fn a_quantise_is_seen_before_its_made_and_is_one_step_to_undo() {
     until(&mut window, "what's left to move", |window| window.html().contains(r#"data-quantise-comes="0.0 0.0""#));
     common::run(&cody, project::HistoryAction::Undo).expect("one step");
     assert_eq!(plays(), [1.02, 1.47, 2.0]);
+}
+
+#[test]
+fn whats_left_to_hear_is_stepped_through_accepted_and_put_back() {
+    use editing::{EditGroupId, Origin};
+    let mut room = room();
+    // Two eighths far from their lines (30 and 45 ms) and one on it.
+    let (cody, mut window) = with_hits(&mut room, &[1.03, 1.5, 2.045]);
+    let eighths = audio_editor::Quantise { grid: Some(8), ..audio_editor::Quantise::default() };
+    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetQuantise { quantise: eighths })));
+    let playing = |window: &mut Window| window.does(|screen| (screen.transport.peek().playing, screen.audio_shown.peek().judging));
+    assert_eq!(playing(&mut window), (false, false));
+    let picked = |window: &mut Window| -> Vec<f64> {
+        let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+        drawn.of_kind("audio-hit").filter(|hit| hit.flag("selected")).map(|hit| (hit.num("at") * 1000.0).round() / 1000.0).collect()
+    };
+
+    assert!(key(&mut window, "n"), "the list, and the worst of it heard");
+    until(&mut window, "the two of them", |window| window.html().contains(r#"data-judge="2""#));
+    until(&mut window, "it plays", |window| window.html().contains(r#"data-place="0" data-on="true""#) || window.html().contains(r#"data-on="true" data-place="0""#));
+    assert_eq!(picked(&mut window), [2.045], "the furthest off first");
+
+    // Accepted, its hit is locked, and the next is heard.
+    assert!(key(&mut window, "a"));
+    until(&mut window, "one left", |window| window.html().contains(r#"data-judge="1""#));
+    assert_eq!(picked(&mut window), [1.03]);
+    let origins = || cody.borrow().project().editing.group(EditGroupId(1)).expect("the kit").events.iter().map(|event| event.origin).collect::<Vec<_>>();
+    assert_eq!(origins(), [Origin::Auto, Origin::Auto, Origin::Approved]);
+
+    // Put back, that stretch is held as recorded.
+    assert!(key(&mut window, "x"));
+    let zones = || cody.borrow().project().editing.group(EditGroupId(1)).expect("the kit").zones.len();
+    until(&mut window, "held", |_| zones() == 1);
+    until(&mut window, "nothing left", |window| window.html().contains(r#"data-judge="0""#));
+
+    // The recording and the edit, heard in turn.
+    let sides = |window: &mut Window| window.html().matches(r#"data-press="Recorded" data-on="true""#).count();
+    assert_eq!(sides(&mut window), 0);
+    assert!(key(&mut window, "b"));
+    window.settle();
+    assert_eq!(sides(&mut window), 1, "the lane it was cut from plays");
+    assert!(key(&mut window, "b"));
+    window.settle();
+    assert_eq!(sides(&mut window), 0);
 }

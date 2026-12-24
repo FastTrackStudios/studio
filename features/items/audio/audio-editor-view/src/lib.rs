@@ -16,6 +16,7 @@ mod bar;
 mod controls;
 mod drawn;
 mod heads;
+mod judge;
 pub mod model;
 mod recording;
 mod remote;
@@ -25,8 +26,9 @@ mod view;
 use std::rc::Rc;
 
 use audio_editor::AudioEditorAction;
-use editing::{EditQuery, EditRequest, EditingAction, Previewed};
+use editing::{EditQuery, EditRequest, EditingAction, Judged, Previewed};
 use item::{ItemAction, ItemId};
+use project::lanes::LaneAction;
 
 pub use remote::AudioRemote;
 pub use view::{AudioEditor, Stores};
@@ -47,6 +49,7 @@ pub enum Ask {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reads {
     pub preview: Option<(u64, Option<Rc<Previewed>>)>,
+    pub judged: Option<(u64, Option<Rc<Judged>>)>,
 }
 
 /// What the editor asks of its window.
@@ -63,5 +66,11 @@ pub enum Edit {
     /// [`Reads`] with its number.
     Read { number: u64, query: Box<EditQuery> },
     Select(Vec<ItemId>),
+    /// Which lane each track plays, one undo step.
+    Lanes(Vec<LaneAction>),
+    /// Heard from `from`, playing; round to it again from `to` when `looped`.
+    Audition { from: f64, to: f64, looped: bool },
+    /// Played on past the end of the loop again.
+    Unloop,
     Seek(f64),
 }
