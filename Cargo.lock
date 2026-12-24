@@ -18025,6 +18025,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comping",
  "curve",
  "effect-chains",
  "item",
@@ -18040,6 +18041,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 

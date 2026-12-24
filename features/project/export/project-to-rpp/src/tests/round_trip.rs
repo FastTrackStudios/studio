@@ -815,3 +815,126 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a Key
+/// track sending only into a 4-channel Bus's channels 3 and 4; on Bus,
+/// Pro-C 3 (VST3) on its own pins, its sidechain on, so keyed by channels
+/// 3 and 4, then Pro-Q 4 (CLAP) whose first input pin reads channels 1
+/// and 3. The chain is written: the track's `NCHAN`, each plug-in on the
+/// pins REAPER gave it (the VST3's in its header, the CLAP's moved ones
+/// in its `<IN_PINS>`), the key with them, and it reads back as it was.
+#[test]
+fn a_keyed_chain_on_a_wide_track_is_written_on_its_pins() {
+    use effect_chains::Owner;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-keyed-chain.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let bus = first.tracks.all()[1].id;
+    let chain = first.effects.chain(Owner::Track(bus)).expect("Bus's chain");
+    assert_eq!((chain.inputs, chain.outputs), (4, 4), "Bus carries four channels");
+    let blocks: Vec<_> = chain.lanes.iter().flat_map(|lane| &lane.blocks).collect();
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert_eq!(blocks[0].key.as_deref(), Some("sidechain:3-4"), "Pro-C is keyed by channels 3 and 4");
+    assert!(blocks.iter().all(|block| block.pins.is_some()), "each on its pins: {blocks:#?}");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. })), "every effect is written: {said:?}");
+    let text = &written.text;
+    assert!(text.contains("    NCHAN 4\n"), "{text}");
+    assert!(text.contains("        <IN_PINS\n          PIN 0 0 2\n          PIN 4\n"), "the CLAP's moved pins:\n{text}");
+
+    let second = read(text);
+    assert_eq!(second.effects, first.effects, "the same chain, pins and key:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ on
+/// a tone track, a band's gain moved, and ReaEQ's own bypass enveloped
+/// (on, bypassed from 1 s to 2 s, on). REAPER saves it as `16:bypass`,
+/// past ReaEQ's parameters; it's written `0:bypass` (REAPER finds it by
+/// its name) and reads back as it was.
+#[test]
+fn an_effects_own_bypass_envelope_is_written_with_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-bypass-envelope.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    assert_eq!(first.automation.envelopes().len(), 1, "the bypass envelope");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })), "every effect and envelope is written: {said:?}");
+    let text = &written.text;
+    assert!(text.contains("<PARMENV 0:bypass 0 1 0.5\n"), "{text}");
+
+    let second = read(text);
+    assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
+    assert_eq!(second.effects, first.effects, "the same chain:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`), items in
+/// beats by default (`TIMELOCKMODE 1`), two tracks with their settings
+/// moved: A coloured, in beats (position only), dual pan, armed on the
+/// pair 3/4, monitoring auto, recording nothing (monitoring only), MIDI to
+/// device 2 channel 5, its item at 1.5× and 2 semitones up, its pitch
+/// kept, in time; B coloured, on mono input 2, monitoring off, its item at
+/// 0.75×, its pitch not kept, in beats; the master in REAPER's balance
+/// pan mode. Every one is written and reads back as it was.
+#[test]
+fn a_tracks_and_an_items_settings_are_written() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-track-and-item-settings.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let [a, b] = [0, 1].map(|n| first.tracks.all()[n].id);
+    let strip = first.mixer.strip(a);
+    assert!(strip.armed && strip.monitoring == mixer::Monitoring::Auto && strip.record == mixer::Record::MonitorOnly, "{strip:?}");
+    assert_eq!(strip.input, Some(mixer::Input::Stereo { channel: 2 }));
+    assert_eq!(first.mixer.strip(b).input, Some(mixer::Input::Audio { channel: 1 }));
+    assert!(first.items.all().iter().any(|item| item.rate == 1.5 && item.pitch == 2.0 && item.preserve_pitch), "{:?}", first.items.all());
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::TrackSettings | What::ItemSettings | What::MasterStrip)), "every setting is written: {said:?}");
+    let text = &written.text;
+    for line in ["  TIMELOCKMODE 1\n", "    PEAKCOL 22685896\n", "    BEAT 2\n", "    PANMODE 6\n", "    VOLPAN 1 0 -1 -0.5 0.8\n", "    REC 1 1026 2 2 0 0 0 0\n", "    MIDIOUT 69 -1\n", "      BEAT 0\n", "      PLAYRATE 1.5 1 2 -1 0 0.0025\n", "      BEAT 1\n", "      PLAYRATE 0.75 0 0 -1 0 0.0025\n", "    REC 0 1 0 0 0 0 0 0\n"] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+
+    let second = read(text);
+    assert_eq!(second.mixer, first.mixer, "the same strips, the master's too:\n{text}");
+    assert_eq!(second.timebases, first.timebases, "the same timebases:\n{text}");
+    assert_eq!(second.items, first.items, "the same items:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a track
+/// in fixed lanes, the tone on lanes A, B and C at three levels, and a
+/// comp lane C1 playing: its areas take 0–1 s from A, 1–2 s from B and
+/// 2–3 s from C with 10 ms crossfades, and REAPER cut its items from them.
+/// The lanes, the one playing, the comp and each item's lane are written
+/// and read back as they were.
+#[test]
+fn a_tracks_fixed_lanes_and_its_comp_are_written() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let track = first.tracks.all()[0].id;
+    let comping = first.compings.get(project::lanes::Owner::Track(track)).expect("its lanes");
+    let names: Vec<&str> = comping.lanes().iter().map(|lane| lane.name.as_str()).collect();
+    assert_eq!(names, ["C1", "A", "B", "C"]);
+    assert_eq!(comping.comps().len(), 1, "{:?}", comping.comps());
+    assert_eq!(comping.comps()[0].areas.len(), 3);
+    assert!(first.items.all().iter().all(|item| item.lane.is_some()), "every item in a lane");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Lanes | What::ItemSettings)), "the lanes are written: {said:?}");
+    let text = &written.text;
+    for line in ["    FREEMODE 2\n", "    LANESOLO 1 0 0 0 0 0 0 0\n", "    LANENAME \"C1\" \"A\" \"B\" \"C\"\n", "    ITEMLANES 4\n", "    LINKEDLANE 1 2 2 0 -1 0.01 0.01\n", "      YPOS 0.75 0.25 2\n"] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+
+    let second = read(text);
+    assert_eq!(second.compings, first.compings, "the same lanes and comp:\n{text}");
+    // Their places in beats follow the project's timebase, written apart.
+    let placed = |state: &ProjectState| -> Vec<item::Item> { state.items.all().iter().map(|item| item::Item { beats: None, ..item.clone() }).collect() };
+    assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

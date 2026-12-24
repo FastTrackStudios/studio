@@ -9,11 +9,19 @@
 //! - the tempo and meter (`TEMPO`) and every change of them, stepped, ramped
 //!   or curved (`TEMPOENVEX`);
 //! - markers and regions (`MARKER`), their numbers, names, colours and lanes;
-//! - every track in order, in its folder (`ISBUS`), its name, its strip
-//!   (`VOLPAN`, `MUTESOLO`, `IPHASE`) and whether it sends to its parent
-//!   (`MAINSEND`);
+//! - the master's level, pan, mute and pan mode (`MASTER_VOLUME`,
+//!   `MASTER_PANMODE`, `MASTERMUTESOLO`), the items' timebase
+//!   (`TIMELOCKMODE`);
+//! - every track in order, in its folder (`ISBUS`), its name, colour
+//!   (`PEAKCOL`) and timebase (`BEAT`), its strip (`VOLPAN` with its pan
+//!   law and dual pan, `PANMODE`, `MUTESOLO`, `IPHASE`), its arm, input,
+//!   monitoring and record mode (`REC`), its MIDI output (`MIDIOUT`) and
+//!   whether it sends to its parent (`MAINSEND`);
 //! - every audio item on it: position, length, its source's file and
-//!   offset, gain, fades, mute, snap offset, loop and colour;
+//!   offset, gain, fades, mute, snap offset, loop, colour, timebase
+//!   (`BEAT`), rate and pitch (`PLAYRATE`);
+//! - its fixed lanes, the lane playing, its comps' areas, and each item's
+//!   lane ([`lanes`]);
 //! - its receives (`AUXRECV`) and hardware outputs (`HWOUT`), each with
 //!   its envelopes ([`sends`]);
 //! - its own envelopes (volume, pan, width, mute, trim, and any kept by
@@ -36,6 +44,7 @@ use std::fmt::Write as _;
 
 mod effects;
 mod envelopes;
+mod lanes;
 mod sends;
 
 use audio_item::{AudioItem, ChannelMode};
@@ -95,12 +104,14 @@ pub enum What {
     /// can't hold (an odd run of channels, a hardware output in mono or
     /// with MIDI).
     Sends { count: usize },
-    /// The master's strip and its outputs (`MASTER_VOLUME`, `MASTERHWOUT`).
+    /// The master's strip past its level, pan, mute and pan mode (its
+    /// solo, phase, width…).
     MasterStrip,
-    /// A track's record arm, input, monitoring, MIDI output, width, pan
-    /// mode or law, parent channel offset, timebase or colour.
+    /// A track's trim or width (its strip's, not its envelopes'), its
+    /// timebase stretched at tempo changes, or its automation mode.
     TrackSettings,
-    /// A track's fixed lanes and comps.
+    /// A track's fixed lanes and comps REAPER's lines can't hold
+    /// ([`lanes`]).
     Lanes,
     /// Groups and VCAs (`GROUP_FLAGS`).
     Groups { count: usize },
@@ -108,8 +119,8 @@ pub enum What {
     Kind { kind: String },
     /// An item's takes beyond the one playing.
     Takes { count: usize },
-    /// An item's rate, pitch, reversal, channel mode, timebase, group,
-    /// lane, stretch markers or fade curve.
+    /// An item's reversal, channel mode, timebase stretched at tempo
+    /// changes, group, lane, stretch markers or fade curve.
     ItemSettings,
     /// A track's order isn't one REAPER can hold: a folder's tracks must
     /// come right after it.
@@ -141,6 +152,18 @@ pub fn write(project: &ProjectState) -> Written {
     // written file and of the file it came from differ (a project REAPER
     // saved, rendered by REAPER both ways: exact with them).
     let _ = writeln!(text, "  PANLAW {}\n  PANMODE {}\n  PANLAWFLAGS 3", project.mixer.pan_law, project.mixer.pan_mode.to_reaper());
+    // The master's level, pan and mute, and its pan mode with its law's
+    // flags (as the project's: REAPER reads the one with the other).
+    let master = &project.mixer.master;
+    let _ = writeln!(text, "  MASTER_VOLUME {} {} -1 -1 1", master.gain, master.pan);
+    if let Some(mode) = master.pan_mode {
+        let _ = writeln!(text, "  MASTER_PANMODE {}\n  MASTER_PANLAWFLAGS 3", mode.to_reaper());
+    }
+    if master.muted {
+        text.push_str("  MASTERMUTESOLO 1\n");
+    }
+    // The items' timebase where neither they nor their track say.
+    let _ = writeln!(text, "  TIMELOCKMODE {}", project.timebases.project.to_reaper().0);
     tempo(project, &mut text);
     marks(project, &mut text);
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
@@ -203,6 +226,27 @@ fn quoted(text: &str) -> String {
         format!("'{text}'")
     } else {
         format!("`{}`", text.replace('`', "'"))
+    }
+}
+
+/// A timebase as REAPER's `BEAT` holds one (0 time, 1 beats, 2 beats
+/// position only), if it can: auto-stretch is a setting of its own the
+/// import doesn't read.
+fn beat(timebase: timebase::Timebase) -> Option<i32> {
+    let (mode, stretch) = timebase.to_reaper();
+    (!stretch).then_some(mode)
+}
+
+/// A track's input as REAPER's `I_RECINPUT` (`REC`'s second field): none
+/// below 0, a mono input by its number, a pair `| 1024`, MIDI `| 4096`
+/// with its device in bits 5–10 (63 every one) and channel in bits 0–4 (0
+/// every one).
+fn record_input(input: Option<mixer::Input>) -> i64 {
+    match input {
+        None => -1,
+        Some(mixer::Input::Audio { channel }) => i64::from(channel & 1023),
+        Some(mixer::Input::Stereo { channel }) => i64::from(1024 | (channel & 1023)),
+        Some(mixer::Input::Midi { device, channel }) => i64::from(4096 | u32::from(device.unwrap_or(63)) << 5 | u32::from(channel.unwrap_or(0))),
     }
 }
 
@@ -324,15 +368,23 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     if sends > 0 {
         notes.add(&place, What::Sends { count: sends });
     }
-    if project.mixer.master != Strip::default() {
+    let master = &project.mixer.master;
+    let written = Strip {
+        gain: master.gain,
+        pan: master.pan,
+        muted: master.muted,
+        pan_mode: master.pan_mode,
+        ..Strip::default()
+    };
+    if *master != written {
         notes.add(&Place::Master, What::MasterStrip);
     }
-    if !project
-        .compings
-        .all()
-        .iter()
-        .all(|owned| matches!(owned.owner, project::lanes::Owner::Item(_)))
-    {
+    // An item's takes are listed with it; a track's lanes are written
+    // when REAPER's lines can hold them ([`lanes`]).
+    if project.compings.all().iter().any(|owned| match owned.owner {
+        project::lanes::Owner::Item(_) => false,
+        project::lanes::Owner::Track(track) => lanes::unwritten(project, track),
+    }) {
         notes.add(&place, What::Lanes);
     }
     let groups = project.groups.all().count();
@@ -369,12 +421,25 @@ fn write_track(
     };
     let strip = project.mixer.strip(track.id);
     let _ = writeln!(text, "  <TRACK\n    NAME {}", quoted(&track.name));
+    let look = project.mixer.look(track.id);
+    if let Some(color) = look.color {
+        let _ = writeln!(text, "    PEAKCOL {}", native(color));
+    }
+    let timebase = project.timebases.track(track.id);
+    if let Some(mode) = timebase.and_then(beat) {
+        let _ = writeln!(text, "    BEAT {mode}");
+    }
+    if let Some(mode) = strip.pan_mode {
+        let _ = writeln!(text, "    PANMODE {}", mode.to_reaper());
+    }
     let _ = writeln!(
         text,
-        "    VOLPAN {} {} {} -1 1",
+        "    VOLPAN {} {} {} {} {}",
         strip.gain,
         strip.pan,
-        strip.pan_law.unwrap_or(-1.0)
+        strip.pan_law.unwrap_or(-1.0),
+        strip.dual.left,
+        strip.dual.right
     );
     let _ = writeln!(
         text,
@@ -387,20 +452,33 @@ fn write_track(
         text.push_str("    IPHASE 1\n");
     }
     let _ = writeln!(text, "    ISBUS {folder}");
+    if let Some(channels) = effects::channels(project, track.id) {
+        let _ = writeln!(text, "    NCHAN {channels}");
+    }
+    // `REC`: armed, input, monitoring (0 off, 1 on, 2 auto), record mode
+    // (0 its input, 2 monitoring only), then REAPER's own defaults.
+    let monitoring = match strip.monitoring {
+        mixer::Monitoring::Off => 0,
+        mixer::Monitoring::On => 1,
+        mixer::Monitoring::Auto => 2,
+    };
+    let record = match strip.record {
+        mixer::Record::Input => 0,
+        mixer::Record::MonitorOnly => 2,
+    };
+    let _ = writeln!(text, "    REC {} {} {monitoring} {record} 0 0 0 0", u8::from(strip.armed), record_input(strip.input));
+    // `MIDIOUT`: the device × 32 + its channel (0 each message's own); -1 none.
+    let midi_output = strip.midi_output.map_or(-1, |out| i32::from(out.device) * 32 + i32::from(out.channel.unwrap_or(0)));
+    let _ = writeln!(text, "    MIDIOUT {midi_output} -1");
+    text.push_str(&lanes::header(project, track.id));
     let parent_send = !project.routing.parent_send_off().contains(&track.id);
     let _ = writeln!(text, "    MAINSEND {} {}", u8::from(parent_send), strip.parent_offset);
-    let plain = Strip {
-        gain: strip.gain,
-        pan: strip.pan,
-        muted: strip.muted,
-        soloed: strip.soloed,
-        inverted: strip.inverted,
-        solo_safe: strip.solo_safe,
-        pan_law: strip.pan_law,
-        parent_offset: strip.parent_offset,
-        ..Strip::default()
+    let written = Strip {
+        trim: Strip::default().trim,
+        width: Strip::default().width,
+        ..strip
     };
-    if strip != plain || project.timebases.track(track.id).is_some() || project.mixer.look(track.id).color.is_some() {
+    if strip != written || timebase.is_some_and(|timebase| beat(timebase).is_none()) {
         notes.add(place, What::TrackSettings);
     }
     match envelopes::automode(project.automation.mode_of(automation::ModeOwner::Track(track.id))) {
@@ -423,6 +501,7 @@ fn write_track(
     if let Some(Ok(chain)) = effects::input_chain(project, track.id, instances) {
         text.push_str(&chain);
     }
+    text.push_str(&lanes::areas(project, track.id));
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
         write_item(item, project, n, text, notes, instances);
     }
@@ -456,6 +535,13 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     if item.loop_source {
         text.push_str("      LOOP 1\n");
     }
+    if let Some(mode) = item.timebase.and_then(beat) {
+        let _ = writeln!(text, "      BEAT {mode}");
+    }
+    let lane = item.lane.map(|lane| lanes::item_place(project, item.track, lane));
+    if let Some(Some(place)) = &lane {
+        text.push_str(place);
+    }
     if let Some(color) = item.color {
         let _ = writeln!(text, "      COLOR {} R", native(color));
     }
@@ -475,6 +561,9 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     if item.offset != 0.0 {
         let _ = writeln!(text, "      SOFFS {}", item.offset);
     }
+    // `PLAYRATE`: the rate, whether its pitch is kept, the pitch in
+    // semitones, then REAPER's defaults (the project's pitch shifter).
+    let _ = writeln!(text, "      PLAYRATE {} {} {} -1 0 0.0025", item.rate, u8::from(item.preserve_pitch), item.pitch);
     let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
     // Its envelopes, its playing take's in REAPER, timed from its start.
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
@@ -490,13 +579,11 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     if !item.takes.is_empty() || comping.is_some() {
         notes.add(&place, What::Takes { count: item.takes.len() });
     }
-    let unusual = item.rate != 1.0
-        || item.pitch != 0.0
-        || item.reversed
+    let unusual = item.reversed
         || audio.channels != ChannelMode::Normal
-        || item.timebase.is_some()
+        || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
         || item.group.is_some()
-        || item.lane.is_some()
+        || lane.is_some_and(|place| place.is_none())
         || !item.stretch_markers.is_empty()
         || item.fade_in.curve != 0.0
         || item.fade_out.curve != 0.0;
@@ -522,10 +609,10 @@ impl std::fmt::Display for What {
             What::Effects { count } => write!(f, "{count} effects"),
             What::Envelopes { count } => write!(f, "{count} envelopes"),
             What::Sends { count } => write!(f, "{count} sends and hardware outputs"),
-            What::MasterStrip => write!(f, "the master's level, pan and outputs"),
+            What::MasterStrip => write!(f, "the master's solo, phase, width or input"),
             What::TrackSettings => write!(
                 f,
-                "its arm, input, monitoring, MIDI output, width, pan mode or law, timebase or colour"
+                "its trim or width, its timebase stretched at tempo changes, or its automation mode"
             ),
             What::Lanes => write!(f, "fixed lanes and comps"),
             What::Groups { count } => write!(f, "{count} groups"),
@@ -533,7 +620,7 @@ impl std::fmt::Display for What {
             What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
             What::ItemSettings => write!(
                 f,
-                "its rate, pitch, reversal, channel mode, timebase, group, lane, stretch markers or fade curve"
+                "its reversal, channel mode, timebase stretched at tempo changes, group, lane, stretch markers or fade curve"
             ),
             What::FolderOrder => write!(f, "a folder whose tracks don't follow it"),
         }
