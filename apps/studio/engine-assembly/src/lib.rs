@@ -364,6 +364,8 @@ pub struct Engine {
     readings: Mutex<(u64, engine_readings::Health)>,
     /// What renders and listens play the song through.
     mixdown: Arc<mixdown::EngineMixdown>,
+    /// The bounces made (`parts::bounce`).
+    bounces: render_engine::bounce::Bounces,
     /// Renders and listens of songs that aren't open, by folder: each over
     /// that song's document, made when first asked (`parts::songs`).
     song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
@@ -997,6 +999,7 @@ fn start_shared(
         live_taps,
         history,
         files,
+        bounces: render_engine::bounce::Bounces::new(jobs.clone()),
         jobs,
         readings: Mutex::new((0, engine_readings::Health::default())),
         mixdown,

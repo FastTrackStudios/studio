@@ -2,6 +2,7 @@
 //! methods, its arm of [`Engine::run`], and its own types (the crate's
 //! README says what goes where).
 
+pub(crate) mod bounce;
 pub(crate) mod devices;
 pub(crate) mod footswitch;
 pub(crate) mod gain_staging;

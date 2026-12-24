@@ -50,6 +50,16 @@ impl Engine {
                 Ok(Some(answer))
             }
             Action::Listen(render::ListenAction::AnalyzeSetlist { setlist }) => self.analyze_setlist(setlist.as_deref()).map(Some),
+            Action::Listen(render::ListenAction::ReadBounce { id }) => self
+                .bounces
+                .read(*id)
+                .map(|report| answer(serde_json::to_value(report)))
+                .map_err(Refusal::Listen),
+            Action::Listen(render::ListenAction::StartBounce(asked)) => {
+                self.wait_for_plugins(crate::parts::hosting::PLUGINS_WAIT)
+                    .map_err(|why| Refusal::Listen(render::ListenError::NotYet { why: why.to_string() }))?;
+                self.start_bounce(asked.clone()).map(|report| answer(serde_json::to_value(report)))
+            }
             // Renders and listens: worked out offline on a copy of the
             // song, once every plug-in it uses is found.
             Action::Listen(listen) => {
@@ -68,19 +78,13 @@ impl Engine {
         listen_with(&self.listening, action)
     }
 
-    /// `listen.analyze_setlist`: every song of `setlist` here (none: the
-    /// one being played) analysed and kept beside it, on a thread of its
-    /// own, as a job counting songs. A song whose kept analysis is current
-    /// is passed over at once.
-    pub(crate) fn analyze_setlist(&self, setlist: Option<&str>) -> Result<serde_json::Value, actions::Refusal> {
+    /// `setlist` and where each of its songs is (none: the one being
+    /// played), for action `asked`.
+    pub(crate) fn resolved_setlist(&self, setlist: Option<&str>, asked: &str) -> Result<setlist::Resolved, actions::Refusal> {
         use actions::{ActionError, Refusal};
-        use jobs::Jobs as _;
-        let not_served = || {
-            Refusal::Action(ActionError::NotServed {
-                name: "listen.analyze_setlist".into(),
-            })
-        };
-        let store = self.setlist_store().ok_or_else(not_served)?;
+        let store = self
+            .setlist_store()
+            .ok_or_else(|| Refusal::Action(ActionError::NotServed { name: asked.into() }))?;
         let id = match setlist {
             Some(id) => setlist::SetlistId(id.to_string()),
             None => self
@@ -96,7 +100,18 @@ impl Engine {
                     })
                 })?,
         };
-        let resolved = store.resolve(id.clone()).map_err(Refusal::Setlist)?;
+        store.resolve(id).map_err(Refusal::Setlist)
+    }
+
+    /// `listen.analyze_setlist`: every song of `setlist` here (none: the
+    /// one being played) analysed and kept beside it, on a thread of its
+    /// own, as a job counting songs. A song whose kept analysis is current
+    /// is passed over at once.
+    pub(crate) fn analyze_setlist(&self, setlist: Option<&str>) -> Result<serde_json::Value, actions::Refusal> {
+        use actions::{ActionError, Refusal};
+        use jobs::Jobs as _;
+        let resolved = self.resolved_setlist(setlist, "listen.analyze_setlist")?;
+        let id = resolved.setlist.id.clone();
         let folders: Vec<std::path::PathBuf> = resolved
             .availability
             .iter()
@@ -364,9 +379,9 @@ pub(crate) fn listen_with(
         A::ListRenders => value(serde_json::to_value(listening.list_renders())),
         A::OpenRender { path } => value(serde_json::to_value(listening.open_render(path)?)),
         A::ExportRenderPage { id, path } => serde_json::Value::String(listening.export_render_page(id, path)?),
-        A::AnalyzeSetlist { .. } => {
+        A::AnalyzeSetlist { .. } | A::StartBounce(_) | A::ReadBounce { .. } => {
             return Err(render::ListenError::NotYet {
-                why: "a setlist is analysed by the engine's run, not the listening service".into(),
+                why: "several songs are analysed or bounced by the engine's run, not the listening service".into(),
             });
         }
     })

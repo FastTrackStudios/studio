@@ -144,6 +144,20 @@ impl Engine {
         if matches!(request.action, Action::EffectLibrary(_)) {
             return self.run(request);
         }
+        // A bounce finds its songs itself: this one, unless it names others.
+        if let Action::Listen(render::ListenAction::StartBounce(asked)) = &request.action {
+            let mut asked = asked.clone();
+            if asked.songs == render::BounceSongs::Open {
+                asked.songs = render::BounceSongs::Named { names: vec![song.into()] };
+            }
+            return self.run(actions::Request {
+                action: Action::Listen(render::ListenAction::StartBounce(asked)),
+                ..request
+            });
+        }
+        if matches!(request.action, Action::Listen(render::ListenAction::ReadBounce { .. })) {
+            return self.run(request);
+        }
         let target = self.find_song(song)?;
         if target.open {
             return self.run_from_outside(request);
@@ -197,15 +211,7 @@ impl Engine {
             match songs.get(folder).filter(|(held, _)| held.document() == doc.document()) {
                 Some((_, listening)) => listening.clone(),
                 None => {
-                    let mixdown = mixdown::EngineMixdown {
-                        mix: Arc::clone(&self.mix),
-                        slept: Arc::default(),
-                        project: Arc::new(Traced(doc.clone())),
-                        session: doc.clone(),
-                        media_folder: Arc::new(Mutex::new(folder.display().to_string())),
-                        config: self.config,
-                        live: false,
-                    };
+                    let mixdown = self.song_mixdown(doc, folder);
                     let listening: render::ListeningRef = Arc::new(Traced(
                         render_engine::RenderEngine::new(Arc::new(mixdown)).with_jobs(self.jobs.clone()),
                     ));
@@ -217,6 +223,21 @@ impl Engine {
         crate::parts::render::listen_with(&listening, listen)
             .map(Some)
             .map_err(Refusal::Listen)
+    }
+
+    /// What the song in `folder`, not open, is rendered through: its
+    /// document `doc` alone, its media from its folder, its plug-ins from
+    /// what its project holds.
+    pub(crate) fn song_mixdown(&self, doc: &session_history::SessionHistory, folder: &Path) -> mixdown::EngineMixdown {
+        mixdown::EngineMixdown {
+            mix: Arc::clone(&self.mix),
+            slept: Arc::default(),
+            project: Arc::new(Traced(doc.clone())),
+            session: doc.clone(),
+            media_folder: Arc::new(Mutex::new(folder.display().to_string())),
+            config: self.config,
+            live: false,
+        }
     }
 
     /// The songs opened by a target while another is open: their folders.

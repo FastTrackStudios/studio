@@ -741,5 +741,8 @@ pub use self::mixdown::*;
 mod report;
 pub use self::report::*;
 
+mod bounce;
+pub use self::bounce::*;
+
 #[cfg(test)]
 mod tests;

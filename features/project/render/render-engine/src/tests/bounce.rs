@@ -1,0 +1,126 @@
+//! A bounce: a song's mix and stems together, a set in one go, what is
+//! already there kept, one that fails not keeping the others from being made.
+
+use super::support::{RATE, Tones, tone};
+
+use std::{path::Path, sync::Arc};
+
+use marker::Marks;
+use render::{BouncePhase, BounceRequest, Holds, ListenError, Mixdown, Sample};
+use track::{Track, TrackId};
+
+use crate::bounce::{Bounces, SongToBounce};
+
+fn bounces() -> Bounces {
+    Bounces::new(Arc::new(jobs_fake::BoardJobs::new()))
+}
+
+/// Three buses, the last silent, in a song of 2 s.
+fn song(title: &str) -> SongToBounce {
+    let mix = Tones::new(
+        vec![
+            (Track::new(TrackId(1), "Drums"), tone(220.0, 0.5, 0.0, 2.0, 2.0)),
+            (Track::new(TrackId(2), "Keys"), tone(330.0, 0.3, 0.5, 1.5, 2.0)),
+            (Track::new(TrackId(3), "Brass"), vec![0.0; 4 * RATE as usize]),
+        ],
+        Marks::default(),
+        ".",
+    );
+    SongToBounce {
+        title: title.into(),
+        mix: Ok(mix as Arc<dyn Mixdown>),
+        buses: vec![TrackId(1), TrackId(2), TrackId(3)],
+        missing: vec![],
+    }
+}
+
+fn asked() -> BounceRequest {
+    BounceRequest {
+        stems: true,
+        sample: Sample::Float32,
+        ..BounceRequest::default()
+    }
+}
+
+fn samples(path: &str) -> Vec<f32> {
+    hound::WavReader::open(path).unwrap().into_samples::<f32>().map(Result::unwrap).collect()
+}
+
+fn names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_songs_stems_are_as_long_as_its_mix_and_add_up_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let bounces = bounces();
+    bounces.start(vec![song("One")], asked(), dir.path().to_path_buf()).unwrap();
+    bounces.wait();
+    let report = bounces.read(None).unwrap();
+    assert_eq!(report.phase, BouncePhase::Finished);
+    let made = &report.songs[0];
+    assert_eq!(made.silent, ["Brass"]);
+    assert_eq!(
+        made.files.iter().map(|file| file.holds.clone()).collect::<Vec<_>>(),
+        [
+            Holds::Mix,
+            Holds::Stem { bus: "Drums".into() },
+            Holds::Stem { bus: "Keys".into() }
+        ]
+    );
+    // The song's 2 s, and the first quiet tenth of a second after it.
+    assert!(made.files.iter().all(|file| file.frames == u64::from(RATE) * 21 / 10));
+    let [mix, drums, keys] = [0, 1, 2].map(|n| samples(&made.files[n].path));
+    assert!(mix.iter().zip(drums.iter().zip(&keys)).all(|(mix, (a, b))| (mix - (a + b)).abs() < 1e-6));
+    // Measured as written.
+    assert!(made.files[0].loudness.integrated_lufs > -40.0 && made.files[0].loudness.true_peak_dbtp < 0.0);
+    assert_eq!(names(dir.path()), ["One - Stems", "One.wav"], "no parts are left");
+}
+
+#[test]
+fn a_set_is_numbered_in_order_and_a_song_that_cant_be_played_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let bounces = bounces();
+    let gone = SongToBounce {
+        mix: Err("its session isn't here".into()),
+        ..song("Two")
+    };
+    let request = BounceRequest {
+        tail_until_db: None,
+        tail_ms: 500,
+        sample_rate: Some(44_100),
+        ..BounceRequest::default()
+    };
+    bounces.start(vec![song("One"), gone, song("Three")], request, dir.path().to_path_buf()).unwrap();
+    bounces.wait();
+    let report = bounces.read(None).unwrap();
+    assert_eq!(names(dir.path()), ["01 One.wav", "03 Three.wav"]);
+    assert_eq!(report.phase, BouncePhase::Failed { why: "not made: Two".into() });
+    let file = hound::WavReader::open(dir.path().join("03 Three.wav")).unwrap();
+    assert_eq!((file.spec().bits_per_sample, file.spec().sample_rate), (24, 44_100));
+    assert_eq!(file.duration(), 44_100 * 5 / 2, "2 s and its half-second tail, to the sample");
+}
+
+#[test]
+fn bounced_again_the_files_from_before_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let bounces = bounces();
+    for _ in 0..2 {
+        bounces.start(vec![song("One")], asked(), dir.path().to_path_buf()).unwrap();
+        bounces.wait();
+    }
+    assert_eq!(names(dir.path()), ["One (2) - Stems", "One (2).wav", "One - Stems", "One.wav"]);
+}
+
+#[test]
+fn nothing_to_bounce_is_refused_and_no_bounce_has_no_report() {
+    let bounces = bounces();
+    assert_eq!(bounces.read(None), Err(ListenError::NoSuchRender { id: 1 }));
+    let refused = bounces.start(vec![], asked(), ".".into());
+    assert_eq!(refused, Err(ListenError::Render(render::RenderError::NothingToRender)));
+}

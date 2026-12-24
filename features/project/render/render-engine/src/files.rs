@@ -21,7 +21,7 @@ use crate::{Work, measure};
 const BLOCK: u64 = 8_192;
 
 /// Interleaved stereo at `from`'s rate as `to`'s, `frames` long there.
-fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
+pub(crate) fn resample(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f32>, ListenError> {
     use rubato::{FftFixedIn, Resampler};
     if from == to {
         let mut same = samples.to_vec();

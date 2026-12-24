@@ -1,0 +1,522 @@
+//! Bounces ([`render::BounceRequest`]): each song's mix and stems made in
+//! one pass of its mix ([`Mixdown::start_tapped`]), its master and each bus
+//! tapped in time with it, so every file of a song starts together and is
+//! exactly as long. A mix that can't tap a bus has each file played alone,
+//! as long as the first.
+//!
+//! What a pass plays goes to a folder of parts beside the files (32-bit
+//! float, at the mix's rate), so a long song's stems aren't all held in
+//! memory; then each part is brought to the format's rate, measured and
+//! written under its name. A song stopped or failed part way leaves no file.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    thread::JoinHandle,
+    time::Instant,
+};
+
+use jobs::{JobId, Jobs as _, JobsRef};
+use render::{
+    BounceId, BouncePhase, BounceReport, BounceRequest, BouncedFile, BouncedSong, Hears, Holds, ListenError, Mixdown, Point, TAIL_QUIET_MS,
+};
+use track::TrackId;
+
+use crate::{files, measure};
+
+/// A bus never heard over this (−120 dBFS) is silent: no file.
+const SILENT: f32 = 1e-6;
+
+/// How many of a song's files are measured and written at once.
+const WRITERS: usize = 4;
+
+/// One song to bounce.
+pub struct SongToBounce {
+    pub title: String,
+    /// What it's played through, or why it can't be.
+    pub mix: Result<Arc<dyn Mixdown>, String>,
+    /// Its stems, in order (none when none are asked for).
+    pub buses: Vec<TrackId>,
+    /// The buses asked for that it doesn't have.
+    pub missing: Vec<String>,
+}
+
+#[derive(Default)]
+struct Kept {
+    reports: BTreeMap<BounceId, BounceReport>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// The bounces an engine makes, one at a time, on a thread of its own.
+#[derive(Clone)]
+pub struct Bounces {
+    kept: Arc<Mutex<Kept>>,
+    jobs: JobsRef,
+}
+
+impl Bounces {
+    #[must_use]
+    pub fn new(jobs: JobsRef) -> Bounces {
+        Bounces {
+            kept: Arc::default(),
+            jobs,
+        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Bounce `songs`, in order, into `folder`: the report as it starts.
+    ///
+    /// # Errors
+    ///
+    /// One is running; there is no song; no thread to run it on.
+    pub fn start(&self, songs: Vec<SongToBounce>, request: BounceRequest, folder: PathBuf) -> Result<BounceReport, ListenError> {
+        request.check().map_err(ListenError::Render)?;
+        if songs.is_empty() {
+            return Err(ListenError::Render(render::RenderError::NothingToRender));
+        }
+        let mut kept = self.kept();
+        if kept.reports.values().any(BounceReport::running) {
+            return Err(ListenError::RenderRunning);
+        }
+        let id = kept.reports.keys().next_back().map_or(1, |last| last + 1);
+        let label = match songs.as_slice() {
+            [one] => format!("Bouncing {}", one.title),
+            _ => format!("Bouncing {} songs", songs.len()),
+        };
+        let job = self.jobs.start(label, 1_000, true);
+        let report = BounceReport {
+            id,
+            job: Some(job.0),
+            folder: folder.display().to_string(),
+            phase: BouncePhase::Running,
+            songs: songs
+                .iter()
+                .map(|song| BouncedSong {
+                    title: song.title.clone(),
+                    missing: song.missing.clone(),
+                    ..BouncedSong::default()
+                })
+                .collect(),
+            ..BounceReport::default()
+        };
+        kept.reports.insert(id, report.clone());
+        let run = Run {
+            bounces: self.clone(),
+            id,
+            job,
+            started: Instant::now(),
+            total_s: songs.iter().map(|song| length_s(song, &request)).sum(),
+            done_s: 0.0,
+        };
+        let thread = std::thread::Builder::new()
+            .name(format!("bounce-{id}"))
+            .spawn(move || run.songs(&songs, &request, &folder))
+            .map_err(|why| {
+                kept.reports.remove(&id);
+                self.jobs.finish(job);
+                ListenError::Failed {
+                    why: format!("no thread to bounce on: {why}"),
+                }
+            })?;
+        kept.thread = Some(thread);
+        Ok(report)
+    }
+
+    /// The latest bounce's report, or bounce `id`'s.
+    ///
+    /// # Errors
+    ///
+    /// None has been made (with that number).
+    pub fn read(&self, id: Option<BounceId>) -> Result<BounceReport, ListenError> {
+        let kept = self.kept();
+        let found = match id {
+            Some(id) => kept.reports.get(&id),
+            None => kept.reports.values().next_back(),
+        };
+        found.cloned().ok_or(ListenError::NoSuchRender { id: id.unwrap_or(1) })
+    }
+
+    /// Wait for the bounce under way to stop, for whatever must have its
+    /// files before going on (a test, the command line).
+    pub fn wait(&self) {
+        let thread = self.kept().thread.take();
+        if let Some(thread) = thread {
+            // One that panicked has said so in its report (`Run`'s drop).
+            let _ = thread.join();
+        }
+    }
+}
+
+/// How long `song` is rendered at most, seconds (0: it can't be).
+fn length_s(song: &SongToBounce, request: &BounceRequest) -> f64 {
+    song.mix.as_ref().map_or(0.0, |mix| {
+        let (from, to) = span(&**mix);
+        (to - from).max(0.0) + f64::from(request.tail_ms) / 1000.0
+    })
+}
+
+/// Where the song starts and ends, seconds.
+fn span(mix: &dyn Mixdown) -> (f64, f64) {
+    let song = mix.song();
+    (render::song_start(&song.marks), render::song_end(song.items_end, &song.marks))
+}
+
+/// One bounce under way: what tells its report and its job.
+struct Run {
+    bounces: Bounces,
+    id: BounceId,
+    job: JobId,
+    started: Instant,
+    /// Seconds of song to render, and rendered (songs over count whole).
+    total_s: f64,
+    done_s: f64,
+}
+
+impl Drop for Run {
+    /// However it ended (a panic too), it is over: nothing waits on it.
+    fn drop(&mut self) {
+        self.tell(|report| {
+            if report.running() {
+                let why = "the bounce stopped unexpectedly".to_string();
+                report.phase = BouncePhase::Failed { why };
+            }
+        });
+        self.bounces.jobs.finish(self.job);
+    }
+}
+
+impl Run {
+    fn tell(&self, change: impl FnOnce(&mut BounceReport)) {
+        let mut kept = self.bounces.kept();
+        if let Some(report) = kept.reports.get_mut(&self.id) {
+            report.elapsed_s = self.started.elapsed().as_secs_f64();
+            change(report);
+        }
+    }
+
+    /// `seconds` more rendered; refused when it was asked to stop.
+    fn advance(&mut self, seconds: f64) -> Result<(), ListenError> {
+        if self.bounces.jobs.is_cancelled(self.job) {
+            return Err(ListenError::Cancelled);
+        }
+        self.done_s += seconds;
+        let progress = if self.total_s > 0.0 { (self.done_s / self.total_s).min(1.0) } else { 0.0 };
+        let _ = self.bounces.jobs.progress(self.job, (progress * 1_000.0) as u64, 1_000);
+        self.tell(|report| {
+            report.progress = progress;
+            report.rendered_s += seconds;
+        });
+        Ok(())
+    }
+
+    fn songs(mut self, songs: &[SongToBounce], request: &BounceRequest, folder: &Path) {
+        for (n, song) in songs.iter().enumerate() {
+            let over_s = self.done_s + length_s(song, request);
+            self.tell(|report| report.songs[n].phase = BouncePhase::Running);
+            let place = (songs.len() > 1).then_some(n + 1);
+            let made = match &song.mix {
+                Ok(mix) => self.song(&**mix, song, request, folder, place),
+                Err(why) => Err(ListenError::Failed { why: why.clone() }),
+            };
+            // One that fails doesn't keep the others from being made.
+            let stop = made == Err(ListenError::Cancelled);
+            self.done_s = over_s;
+            self.tell(|report| {
+                let told = &mut report.songs[n];
+                told.phase = match made {
+                    Ok((files, silent)) => {
+                        (told.files, told.silent) = (files, silent);
+                        BouncePhase::Finished
+                    }
+                    Err(ListenError::Cancelled) => BouncePhase::Cancelled,
+                    Err(why) => BouncePhase::Failed { why: why.to_string() },
+                };
+            });
+            if stop {
+                break;
+            }
+        }
+        self.tell(|report| {
+            report.phase = report.outcome();
+            if report.phase == BouncePhase::Finished {
+                report.progress = 1.0;
+            }
+        });
+    }
+
+    /// One song's files, and the buses nothing was heard of.
+    fn song(
+        &mut self,
+        mix: &dyn Mixdown,
+        song: &SongToBounce,
+        request: &BounceRequest,
+        folder: &Path,
+        place: Option<usize>,
+    ) -> Result<(Vec<BouncedFile>, Vec<String>), ListenError> {
+        let now = mix.song();
+        let buses: Vec<(TrackId, String)> = song
+            .buses
+            .iter()
+            .filter_map(|id| now.tracks.get(*id).map(|track| (*id, track.name.clone())))
+            .collect();
+        if !request.mix && buses.is_empty() {
+            return Err(ListenError::Render(render::RenderError::NoTracks));
+        }
+        std::fs::create_dir_all(folder).map_err(|why| failed(folder, why))?;
+        let parts = Parts::in_folder(folder)?;
+        let passed = self.play(mix, &buses, request, &parts.0)?;
+        let name = free_name(folder, &render::song_name(&song.title, place));
+        let mut wanted: Vec<(PathBuf, PathBuf, Holds)> = Vec::new();
+        let mut silent = Vec::new();
+        if request.mix {
+            wanted.push((parts.0.join("mix.wav"), folder.join(format!("{name}.wav")), Holds::Mix));
+        }
+        let mut taken: Vec<String> = Vec::new();
+        for (n, (_, bus)) in buses.iter().enumerate() {
+            if passed.peaks[n] < SILENT {
+                silent.push(bus.clone());
+                continue;
+            }
+            // Two buses of one name (on a disk that ignores case, too).
+            let safe = render::safe_name(bus);
+            let mut file = safe.clone();
+            let mut again = 2;
+            while taken.contains(&file.to_lowercase()) {
+                file = format!("{safe} {again}");
+                again += 1;
+            }
+            taken.push(file.to_lowercase());
+            let path = folder.join(format!("{name}{STEMS}")).join(format!("{file}.wav"));
+            wanted.push((parts.0.join(format!("{n}.wav")), path, Holds::Stem { bus: bus.clone() }));
+        }
+        let format = request.format(mix.rate());
+        let mut written = Vec::with_capacity(wanted.len());
+        for some in wanted.chunks(WRITERS) {
+            // Stopping still leaves nothing of the song behind.
+            let done: Vec<Result<BouncedFile, ListenError>> = if self.bounces.jobs.is_cancelled(self.job) {
+                vec![Err(ListenError::Cancelled)]
+            } else {
+                std::thread::scope(|scope| {
+                    let each: Vec<_> = some
+                        .iter()
+                        .map(|(part, path, holds)| scope.spawn(|| finish(part, path, holds.clone(), mix.rate(), format)))
+                        .collect();
+                    each.into_iter()
+                        .map(|thread| {
+                            thread.join().unwrap_or_else(|_| {
+                                Err(ListenError::Failed {
+                                    why: "a file's writer stopped unexpectedly".into(),
+                                })
+                            })
+                        })
+                        .collect()
+                })
+            };
+            let mut refused = None;
+            for one in done {
+                match one {
+                    Ok(file) => written.push(file),
+                    Err(why) => refused = Some(why),
+                }
+            }
+            if let Some(why) = refused {
+                for file in &written {
+                    let _ = std::fs::remove_file(&file.path);
+                }
+                let _ = std::fs::remove_dir(folder.join(format!("{name}{STEMS}")));
+                return Err(why);
+            }
+        }
+        Ok((written, silent))
+    }
+
+    /// The song played through once: its master into `mix.wav` and each bus
+    /// into its number, in `parts`. Where the mix can't tap them, once each.
+    fn play(&mut self, mix: &dyn Mixdown, buses: &[(TrackId, String)], request: &BounceRequest, parts: &Path) -> Result<Passed, ListenError> {
+        let rate = mix.rate();
+        let (from, to) = span(mix);
+        if to <= from {
+            return Err(ListenError::Render(render::RenderError::EmptyRange { from, to }));
+        }
+        let length = Length {
+            range: ((to - from) * f64::from(rate) + 0.5) as u64,
+            tail: u64::from(request.tail_ms) * u64::from(rate) / 1000,
+            quiet: request.tail_until_db.map(|db| 10_f32.powf(db as f32 / 20.0)),
+            step: (u64::from(rate) * u64::from(TAIL_QUIET_MS) / 1000).max(1),
+        };
+        let upto = from + (length.range + length.tail) as f64 / f64::from(rate);
+        let points: Vec<Point> = buses.iter().map(|(id, _)| Point::post_fader(*id)).collect();
+        let stem = |n: usize| parts.join(format!("{n}.wav"));
+        let master = parts.join("mix.wav");
+        if !points.is_empty()
+            && let Ok(mut playing) = mix.start_tapped(&points, from, upto, files::TAPPED_CHUNK)
+        {
+            let paths: Vec<PathBuf> = std::iter::once(master).chain((0..points.len()).map(stem)).collect();
+            let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {
+                let mut played = Vec::with_capacity(frames as usize * 2);
+                playing.render(frames, &mut played)?;
+                let mut all = vec![played];
+                all.extend(playing.tapped(frames as usize));
+                Ok(all)
+            };
+            let mut passed = self.pass(&mut heard, &paths, length, rate)?;
+            passed.peaks.remove(0);
+            return Ok(passed);
+        }
+        let mut alone = |run: &mut Run, hears: &Hears, path: PathBuf, length: Length| {
+            let mut playing = mix.start(hears, from, upto).map_err(|why| ListenError::Failed { why })?;
+            let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {
+                let mut played = Vec::with_capacity(frames as usize * 2);
+                playing.render(frames, &mut played)?;
+                Ok(vec![played])
+            };
+            run.pass(&mut heard, &[path], length, rate)
+        };
+        // The master's tail says how long they all are.
+        let mut passed = alone(self, &Hears::Master, master, length)?;
+        passed.peaks.clear();
+        let as_long = Length {
+            range: passed.frames,
+            tail: 0,
+            ..length
+        };
+        for (n, point) in points.into_iter().enumerate() {
+            let one = alone(self, &Hears::Point { point }, stem(n), as_long)?;
+            passed.peaks.extend(one.peaks);
+        }
+        Ok(passed)
+    }
+
+    /// One pass: what `heard` gives for each stretch, into `paths` in the
+    /// same order, over the range and its tail.
+    fn pass(
+        &mut self,
+        heard: &mut dyn FnMut(u64) -> Result<Vec<Vec<f32>>, String>,
+        paths: &[PathBuf],
+        length: Length,
+        rate: u32,
+    ) -> Result<Passed, ListenError> {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writers = Vec::with_capacity(paths.len());
+        for path in paths {
+            writers.push(hound::WavWriter::create(path, spec).map_err(|why| failed(path, why))?);
+        }
+        let mut peaks = vec![0.0_f32; paths.len()];
+        let mut frames = 0;
+        let whole = length.range + length.tail;
+        while frames < whole {
+            let in_tail = frames >= length.range;
+            let left = if in_tail { whole - frames } else { length.range - frames };
+            let most = if in_tail && length.quiet.is_some() {
+                length.step
+            } else {
+                files::TAPPED_CHUNK as u64
+            };
+            let now = left.min(most);
+            let all = heard(now).map_err(|why| ListenError::Failed { why })?;
+            let mut loudest = 0.0_f32;
+            for (((writer, samples), path), peak) in writers.iter_mut().zip(all).zip(paths).zip(&mut peaks) {
+                // A tap that heard less (it came in late) is silence before.
+                let missing = (now as usize * 2).saturating_sub(samples.len());
+                for sample in std::iter::repeat_n(0.0, missing).chain(samples) {
+                    loudest = loudest.max(sample.abs());
+                    *peak = peak.max(sample.abs());
+                    writer.write_sample(sample).map_err(|why| failed(path, why))?;
+                }
+            }
+            frames += now;
+            self.advance(now as f64 / f64::from(rate))?;
+            if in_tail && length.quiet.is_some_and(|quiet| loudest < quiet) {
+                break;
+            }
+        }
+        for (writer, path) in writers.into_iter().zip(paths) {
+            writer.finalize().map_err(|why| failed(path, why))?;
+        }
+        Ok(Passed { frames, peaks })
+    }
+}
+
+/// How long a pass is, in frames at the mix's rate.
+#[derive(Clone, Copy)]
+struct Length {
+    range: u64,
+    /// Past the range, at most.
+    tail: u64,
+    /// The tail ends once everything stays under this for a `step`.
+    quiet: Option<f32>,
+    step: u64,
+}
+
+/// What a pass came to: its length, and each bus's highest sample.
+struct Passed {
+    frames: u64,
+    peaks: Vec<f32>,
+}
+
+/// What a song's stems' folder is called, after the song's name.
+const STEMS: &str = " - Stems";
+
+/// `name`, or the first of `name (2)`, `name (3)`… that neither a mix nor a
+/// stems' folder has in `folder`: a bounce never writes over another.
+fn free_name(folder: &Path, name: &str) -> String {
+    let taken = |name: &str| folder.join(format!("{name}.wav")).exists() || folder.join(format!("{name}{STEMS}")).exists();
+    std::iter::once(name.to_owned())
+        .chain((2..).map(|n| format!("{name} ({n})")))
+        .find(|name| !taken(name))
+        .expect("some number is free")
+}
+
+/// The parts' folder, gone when the song is done.
+struct Parts(PathBuf);
+
+impl Parts {
+    fn in_folder(folder: &Path) -> Result<Parts, ListenError> {
+        let path = (1..)
+            .map(|n| folder.join(format!(".bouncing-{}-{n}", std::process::id())))
+            .find(|path| !path.exists())
+            .expect("some number is free");
+        std::fs::create_dir(&path).map_err(|why| failed(&path, why))?;
+        Ok(Parts(path))
+    }
+}
+
+impl Drop for Parts {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A part brought to `format`'s rate, measured, and written as `path`.
+fn finish(part: &Path, path: &Path, holds: Holds, from: u32, format: render::Format) -> Result<BouncedFile, ListenError> {
+    let played = files::read_float(part)?;
+    let frames = ((played.len() / 2) as f64 * f64::from(format.sample_rate) / f64::from(from) + 0.5) as usize;
+    let samples = files::resample(&played, from, format.sample_rate, frames)?;
+    drop(played);
+    let loudness = measure::loudness(&samples, format.sample_rate);
+    let clips = samples.iter().filter(|sample| sample.abs() > 1.0).count() as u64;
+    files::write(path, &samples, format)?;
+    Ok(BouncedFile {
+        path: path.display().to_string(),
+        holds,
+        frames: frames as u64,
+        sample_rate: format.sample_rate,
+        loudness,
+        clips,
+    })
+}
+
+fn failed(path: &Path, why: impl std::fmt::Display) -> ListenError {
+    ListenError::Failed {
+        why: format!("{}: {why}", path.display()),
+    }
+}
