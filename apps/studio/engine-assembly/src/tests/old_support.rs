@@ -275,6 +275,10 @@ impl PluginHost for InProcess {
         Ok(InProcess::descriptor(&self.plugs[self.plug(&id)?]))
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         let plug = self.plug(&id)?;
         let instance = InstanceId(u64::from(self.next.fetch_add(1, Ordering::Relaxed)));

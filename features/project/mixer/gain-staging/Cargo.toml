@@ -1,0 +1,18 @@
+[package]
+name = "gain-staging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Tracks brought to a loudness by their trims or faders: the rule for each move from what was measured, and the action that asks for it"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+mixer.workspace = true
+render.workspace = true
+track.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true

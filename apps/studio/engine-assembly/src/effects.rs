@@ -94,7 +94,7 @@ pub fn key_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>)
     }
     by_its_processor(block, built_ins)
         && hosting
-            .and_then(|hosting| hosting.host.describe(id).ok())
+            .and_then(|hosting| hosting.host.find(id))
             .is_some_and(|described| described.ports.key_input().is_some())
 }
 
@@ -107,7 +107,7 @@ pub fn live_in(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>
     id.format == Format::Clap
         && by_its_processor(block, built_ins)
         && hosting
-            .and_then(|hosting| hosting.host.describe(id).ok())
+            .and_then(|hosting| hosting.host.find(id))
             .is_some_and(|described| described.ports.midi_in)
 }
 
@@ -150,7 +150,7 @@ pub fn takes(block: &Block, built_ins: &BuiltInsRef, hosting: Option<&Hosting>) 
             }
         }
     }
-    let Some(described) = hosting.and_then(|hosting| hosting.host.describe(id).ok()) else { return Takes::Audio };
+    let Some(described) = hosting.and_then(|hosting| hosting.host.find(id)) else { return Takes::Audio };
     let sound_in = described.ports.audio_in.iter().any(|port| port.main);
     match (sound_in, described.ports.midi_in) {
         (true, true) => Takes::AudioAndMidi,

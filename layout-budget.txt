@@ -30,10 +30,10 @@
   16 audio-controls
   32 audio-device
    3 audio-device-conformance
-   8 audio-files
    8 audio-editor
    6 audio-editor-canvas
    5 audio-editor-view
+   8 audio-files
   81 audio-item
    7 audio-item-document
   10 audio-item-player
@@ -168,6 +168,7 @@
   46 fts-audio-ui
   65 fts-theme
    4 fx-bay
+  39 gain-staging
   56 gate
   11 gate-engine
    9 gdtf
@@ -199,11 +200,11 @@
    2 jobs-conformance
    2 jobs-fake
    8 jsfx-host
+   2 kept-drive-access
   86 key-bindings
   21 key-profiles
    4 key-sequence
   34 keyboard-focus
-   2 kept-drive-access
   14 keyflow-annotate
    0 keyflow-app
    1 keyflow-desktop-assembly
@@ -377,6 +378,7 @@
   12 realtime-thread
    7 recorder
  102 recording
+  22 reference-compare
   12 reference-lane
  106 render
  104 render-ahead

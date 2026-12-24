@@ -10,6 +10,7 @@ description = "What the mixer draws, as rows built from the project and the time
 kind = "library"
 
 [dependencies]
+gain-staging.workspace = true
 project.workspace = true
 track.workspace = true
 mixer.workspace = true
