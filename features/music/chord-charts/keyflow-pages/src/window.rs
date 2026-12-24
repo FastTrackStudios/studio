@@ -588,6 +588,7 @@ fn ChartCentre() -> Element {
                 annotations: keyflow.marking.read().marks.clone(),
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
+                onstrike: move |struck: notation_view::heard::Struck| keyflow.strike(&struck),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 extending: (keyflow.touch)().extends,
                 onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),

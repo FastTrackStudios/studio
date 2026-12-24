@@ -70,6 +70,9 @@ pub struct Context {
     pub pointer: Option<Point>,
     /// What a drag is doing, until its release.
     pub dragging: Option<Drag>,
+    /// The last input entered what was already there: nothing to write, and
+    /// heard all the same.
+    pub entered_again: bool,
     /// The words the page draws, and which is selected.
     pub words: std::sync::Arc<[crate::engraving::Word]>,
     pub word: Option<syllables::Spot>,
@@ -292,6 +295,7 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// typing something, then Normal mode's. The edit it makes, if any, and
 /// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
+    context.entered_again = false;
     // A word selected, or a syllable's field.
     if let Some(done) = syllables::run(context, action) {
         return done;
@@ -337,7 +341,13 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         .filter(|_| !typing)
         .and_then(|model| modes::run(model, &entering, action))
     {
+        let from = context.input.state.cursor;
         let edit = context.take(step);
+        // Entered by its name over the same: the place moved on, no more.
+        context.entered_again = edit.is_none()
+            && matches!(action, ChartViewAction::ChartLetter { .. })
+            && matches!(context.input.mode(), Mode::NoteName)
+            && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
         }
@@ -441,6 +451,9 @@ impl Tool for ChartTool {
             let typing = context.editing.typing.is_some() || context.input.mode().is_input();
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
+                let replaced = context.editing.typing.as_ref().is_some_and(|typing| typing.selected);
+                // The caret where the next key goes.
+                let typed = if replaced { typed } else { format!("{typed}▏") };
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
                 // A syllable is typed where it's sung, under the staff.
                 let caret = syllables::field_at(geometry, &context, caret).unwrap_or(caret);
@@ -453,7 +466,10 @@ impl Tool for ChartTool {
                         w: width,
                         h: 26.0,
                     },
-                    vec![("typed".into(), Value::Text(typed.into()))],
+                    vec![
+                        ("typed".into(), Value::Text(typed.into())),
+                        ("replaced".into(), Value::Flag(replaced)),
+                    ],
                 ));
             }
         }

@@ -128,6 +128,18 @@ const run = async ([name, width, height]) => {
       await ev(`document.querySelector('[data-menu-row="notes.voice-2"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="notes.voice-2"]'); await drawn(); await wait(200);
       check("a row does it and closes", !(await rect("[data-chart-menu]")) && /voice 2/.test(await ev("document.body.innerText")));
     });
+    await step("typing", async () => {
+      await key("more"); await wait(200); await on('[data-menu-row="chord.type"]'); await wait(400);
+      const field = "[data-touch-typing] input"; check("a chord typed has a field with the keyboard's focus", await ev(`document.activeElement === document.querySelector("${field}") && document.activeElement !== null`));
+      await ev(`Object.defineProperty(visualViewport, "height", { configurable: true, get: () => ${Math.round(height * 0.6)} }); visualViewport.dispatchEvent(new Event("resize"))`); await wait(700); await shot("15-typing");
+      const line = await rect("[data-touch-typing]"), b = await bar(3); check("the field is over the keyboard, the bar over the field", line && line.y + line.h <= Math.round(height * 0.6) && line.y + line.h > height * 0.6 - 30 && b.y > 0 && b.y + b.h < line.y, JSON.stringify([line, b]));
+      const were = await names("chord"); await ev(`document.querySelector("${field}").select()`); await page("Input.insertText", { text: "4m7" }); await wait(200); await key("typing-write"); await drawn(); await wait(300);
+      const now = await names("chord"); check("what's typed is written", now !== were && /4m7/.test(now), now.slice(0, 200)); check("and the keys are back", !!(await rect("[data-touch-bar]")) && !(await rect("[data-touch-typing]")));
+      await key("more"); await wait(200); await on('[data-menu-row="chart.words"]'); await wait(400); await page("Input.insertText", { text: "Hold" }); await wait(100); await page("Input.insertText", { text: " " }); await wait(400);
+      check("a syllable is written by a space, and the next one's field is empty", (await ev(`document.querySelector("${field}")?.value`)) === "", String(await ev(`document.querySelector("${field}")?.value`)));
+      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
+      await ev(`delete visualViewport.height; visualViewport.dispatchEvent(new Event("resize"))`); await wait(700); check("the keyboard gone, the window is whole", (await rect("[data-keyflow-window]")).h === height, String((await rect("[data-keyflow-window]")).h));
+    });
     await step("pinch", async () => {
       const w0 = (await bar(3)).w, cy = height * 0.35;
       await touch("touchStart", [[width / 2 - 40, cy], [width / 2 + 40, cy]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 - 40 - i * 6, cy], [width / 2 + 40 + i * 6, cy]]); await wait(20); }

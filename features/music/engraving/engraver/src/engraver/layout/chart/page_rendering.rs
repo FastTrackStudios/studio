@@ -227,6 +227,61 @@ pub fn add_snippet_background(root: &mut SceneNode, page_x: f64, page_y: f64, pa
     )]));
 }
 
+/// What a swung chart says beside its tempo.
+const SWING: &str = "Swing";
+
+const FOOT_GRAY: Color = Color::from_rgb8(160, 160, 160);
+
+/// A line of small text on the page's edge, over or under the music.
+fn edge_text(text: &str, at: kurbo::Point, anchor: TextAnchor, font_size: f64, color: Color) -> PaintCommand {
+    PaintCommand::Text {
+        text: text.to_string(),
+        font_family: "sans-serif".to_string(),
+        font_size,
+        position: at,
+        color,
+        anchor,
+        weight: FontWeight::Normal,
+        style: FontStyle::Normal,
+    }
+}
+
+/// The title and the page's number, in the top margin of every page after
+/// the first: over the music, which stays where it is.
+pub fn add_running_head(
+    root: &mut SceneNode,
+    page_x: f64,
+    page_y: f64,
+    page_width: f64,
+    margins: &PageMargins,
+    title: &str,
+    page_number: u32,
+) {
+    let y = page_y + (margins.top * 0.6).min(22.0);
+    let right = kurbo::Point::new(page_x + page_width - margins.right, y);
+    let middle = kurbo::Point::new(page_x + page_width / 2.0, y);
+    let ink = Color::from_rgb8(90, 90, 90);
+    root.add_child(SceneNode::anonymous_leaf(vec![
+        edge_text(title, middle, TextAnchor::Middle, 9.0, ink),
+        edge_text(&page_number.to_string(), right, TextAnchor::End, 9.0, ink),
+    ]));
+}
+
+/// The chart's own footer, where the app's stands; blank for none.
+pub fn add_own_footer(root: &mut SceneNode, page_x: f64, page_y: f64, page_width: f64, page_height: f64, words: &str) {
+    if words.is_empty() {
+        return;
+    }
+    let at = kurbo::Point::new(page_x + page_width / 2.0, page_y + page_height - 15.0);
+    root.add_child(SceneNode::anonymous_leaf(vec![edge_text(
+        words,
+        at,
+        TextAnchor::Middle,
+        8.0,
+        FOOT_GRAY,
+    )]));
+}
+
 /// Add page footer: "Created with Keyflow – FastTrackStudio" and the version.
 pub fn add_page_footer(root: &mut SceneNode, page_x: f64, page_y: f64, page_width: f64, page_height: f64) {
     let footer_text = "Created with Keyflow – FastTrackStudio";
@@ -325,6 +380,8 @@ pub struct TitleHeaderParams<'a> {
     pub tempo: Option<&'a crate::time::Tempo>,
     /// The opening meter: it says which note the tempo is printed in.
     pub time_signature: (u8, u8),
+    /// It says "Swing" beside the tempo.
+    pub swings: bool,
     pub count_in: Option<&'a CountInHeaderConfig>,
     /// The header of a screen's column, where every row taken is a line of
     /// music off the screen: the title smaller, the part's name and version
@@ -358,6 +415,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         metadata,
         tempo,
         time_signature,
+        swings,
         count_in,
         compact,
     } = params;
@@ -553,6 +611,20 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         let (paints, width) = mark.paints(kurbo::Point::new(left_x, tempo_y), tempo_font_size);
         commands.extend(paints);
         tempo_end_x = left_x + width;
+    }
+    if swings {
+        let at = if tempo.is_some() { tempo_end_x + 8.0 } else { left_x };
+        commands.push(PaintCommand::Text {
+            text: SWING.to_string(),
+            font_family: "FreeSans".to_string(),
+            font_size: tempo_font_size,
+            position: kurbo::Point::new(at, tempo_y),
+            color: Color::BLACK,
+            anchor: TextAnchor::Start,
+            weight: FontWeight::Bold,
+            style: FontStyle::Normal,
+        });
+        tempo_end_x = tempo_end_x.max(at + super::lyric_lane::upright().horizontal_advance(SWING, tempo_font_size) * 1.08);
     }
 
     // Add commands accumulated so far
@@ -830,6 +902,7 @@ mod tests {
             metadata: &metadata,
             tempo: Some(&tempo),
             time_signature: (6, 8),
+            swings: false,
             count_in: Some(&count_in),
             compact: false,
         });
@@ -866,6 +939,7 @@ mod tests {
             metadata: &metadata,
             tempo: None,
             time_signature: (4, 4),
+            swings: false,
             count_in: None,
             compact: false,
         });
@@ -940,6 +1014,7 @@ mod tests {
                 metadata: &metadata,
                 tempo: Some(&tempo),
                 time_signature: (4, 4),
+                swings: false,
                 count_in,
                 compact: false,
             });
