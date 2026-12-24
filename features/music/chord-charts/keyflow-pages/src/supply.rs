@@ -42,6 +42,8 @@ pub struct Supply {
     /// What the MIDI keyboards play ([`crate::keyboard_in`]); none: notes
     /// are entered with the computer's keys and the mouse alone.
     pub keyboard: Option<crate::keyboard_in::MidiKeys>,
+    /// The setlists ([`crate::setlists`]); none: the window has no page of them.
+    pub sets: Option<crate::setlists::Setlists>,
 }
 
 /// A person's own choices, kept on their device (the app's).

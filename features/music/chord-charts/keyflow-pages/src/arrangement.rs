@@ -142,7 +142,7 @@ pub fn sheet_after(open: Option<Sheet>, action: Action) -> Option<Sheet> {
             let wanted = Sheet::of(action);
             if open == wanted { None } else { wanted }
         }
-        Action::CloseSheet | Action::Space(SpaceId::Home | SpaceId::Chart) => None,
+        Action::CloseSheet | Action::Space(_) => None,
         _ => open,
     }
 }

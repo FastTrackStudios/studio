@@ -279,8 +279,8 @@ fn Lead() -> Element {
     };
     rsx! {
         div { style: "display:flex; align-items:center; gap:2px; min-width:0;",
-            if let Some(back) = navigation::back(space) {
-                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: "Back to Home" }
+            if let Some(back) = navigation::back(space, keyflow.in_set().is_some()) {
+                TopButton { mark: "back", action: back, icon: icons::ARROW_LEFT, label: format!("Back to {}", back.label()) }
             }
             span { "data-phone": "title", style: "min-width:0; padding:0 6px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{title}" }
         }
@@ -499,6 +499,8 @@ pub fn PhoneColumn(children: Element) -> Element {
     let mut area = use_signal(|| 0.0_f64);
     let sheet = (keyflow.sheet)().filter(|_| keyflow.space() == SpaceId::Chart);
     let only = keyflow.chart_only();
+    // Told when it starts and stops, not at every tick of the playhead.
+    let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     // The room changed under the Text sheet (a keyboard came up): the
     // caret's line is brought into view, in a browser, where the editor's
     // text is the page's own to scroll.
@@ -576,6 +578,10 @@ pub fn PhoneColumn(children: Element) -> Element {
                         Said {}
                     }
                 }
+            }
+            // The way through its set, while it isn't playing.
+            if only && !playing() && keyflow.in_set().is_some() {
+                div { style: "flex:none; padding:0 8px; background:var(--as-bg); border-top:1px solid var(--as-border);", crate::setlists::SetStrip { touch: true } }
             }
             if only {
                 Transport {}

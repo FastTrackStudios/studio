@@ -400,10 +400,10 @@ impl Keyflow {
     /// The space on show.
     #[must_use]
     pub fn space(&self) -> SpaceId {
-        if self.spaces.read().current().id == SpaceId::Home.id() {
-            SpaceId::Home
-        } else {
-            SpaceId::Chart
+        match self.spaces.read().current().id {
+            id if id == SpaceId::Home.id() => SpaceId::Home,
+            id if id == SpaceId::Setlists.id() => SpaceId::Setlists,
+            _ => SpaceId::Chart,
         }
     }
 
@@ -441,6 +441,7 @@ impl Keyflow {
             }
             Does::Slots(slots) => self.show_panel(action, slots),
             Does::Own => match action {
+                Action::Space(SpaceId::Setlists) if self.setlists().is_none() => Some("No setlists here".to_owned()),
                 Action::Space(space) => {
                     self.go(space);
                     let open = *self.sheet.peek();
@@ -615,6 +616,8 @@ impl Keyflow {
                     self.step_tab(-1);
                     None
                 }
+                Action::NextSong => self.step_song(1),
+                Action::PreviousSong => self.step_song(-1),
                 // With the pen out they're the marks' steps.
                 Action::Undo | Action::Redo if self.pen.peek().is_some() => {
                     self.step_marks(action == Action::Undo);
@@ -1452,7 +1455,8 @@ impl Keyflow {
             let library = self.library.peek();
             std::iter::once(open)
                 .chain(library.iter().map(|entry| entry.from.clone()))
-                .filter(|from| !from.is_empty())
+                // Never inside a song's Session project.
+                .filter(|from| !from.is_empty() && !from.ends_with(".session"))
                 .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
                 .or_else(|| self.supply.peek().as_ref().and_then(|supply| supply.folder.clone()))
                 .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
@@ -1675,7 +1679,10 @@ impl Keyflow {
         if matches!(*opening.peek(), Opening::Reading { .. }) {
             return;
         }
-        let reader = self.supply.peek().as_ref().and_then(|supply| supply.read.clone());
+        let reader = self.supply.peek().as_ref().and_then(|supply| {
+            let sets = || supply.sets.as_ref().and_then(|sets| sets.read.clone());
+            supply.read.clone().or_else(sets)
+        });
         let Some(reader) = reader else {
             opening.set(Opening::Failed {
                 title,

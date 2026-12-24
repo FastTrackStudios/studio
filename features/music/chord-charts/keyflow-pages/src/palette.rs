@@ -313,6 +313,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::CloseTab
         | Action::NextTab
         | Action::PreviousTab
+        | Action::NextSong
+        | Action::PreviousSong
         | Action::Transpose(_)
         | Action::Pickup(..)
         | Action::TransposeTo

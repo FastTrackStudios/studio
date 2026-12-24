@@ -6,6 +6,7 @@
 
 use dioxus::prelude::*;
 
+use crate::actions::{Action, SpaceId};
 use crate::state::{Entry, Keyflow};
 use crate::theory::Key;
 
@@ -155,6 +156,7 @@ pub fn PhoneHome() -> Element {
     let query = use_signal(String::new);
     let (snippets, charts, all) = listed(&keyflow.library.read(), &query.read());
     let empty = nothing(all, &query.read(), "No charts yet: New chart makes one");
+    let has_sets = keyflow.supply.read().as_ref().is_some_and(|supply| supply.sets.is_some());
     let first = charts.first().cloned();
     rsx! {
         div {
@@ -165,6 +167,16 @@ pub fn PhoneHome() -> Element {
             style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:6px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
             div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
+            if has_sets {
+                button {
+                    "data-phone-setlists": "",
+                    style: "margin-top:12px; width:100%; min-height:52px; display:flex; align-items:center; gap:12px; padding:0 16px; box-sizing:border-box; border-radius:16px; background:var(--as-surface); border:1px solid var(--as-border); color:var(--as-text); font-size:16px; font-weight:600; text-align:left; cursor:pointer;",
+                    onclick: move |_| keyflow.run(Action::Space(SpaceId::Setlists)),
+                    span { style: "flex:none; display:flex; color:var(--as-muted);", launcher_view::Icon { name: launcher_view::I::Setlist, size: 20 } }
+                    span { style: "flex:1 1 0;", "Setlists" }
+                    span { style: "flex:none; display:flex; color:var(--as-muted);", launcher_view::Icon { name: launcher_view::I::ChevRight, size: 18 } }
+                }
+            }
             div { style: "margin-top:12px;", Search { query, all, first } }
             Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } crate::paste::PasteButton { touch: true } }
             if !snippets.is_empty() {

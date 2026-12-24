@@ -274,6 +274,22 @@ fn window() -> Element {
         let person = keyflow_desktop_assembly::live::Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
     });
+    // The setlists every Studio app reads, on Studio's own pages.
+    let refused = use_callback(move |why: String| {
+        let said = state.peek().as_ref().map(|keyflow| keyflow.said);
+        if let Some(mut said) = said {
+            said.set(Some(why));
+        }
+    });
+    let folders = use_hook(|| {
+        crate::sets::folders(
+            &|name| std::env::var(name).ok(),
+            dirs::data_dir(),
+            dirs::config_dir(),
+            dirs::home_dir(),
+        )
+    });
+    let sets = crate::sets::use_setlists(folders, refused);
     // The person's own marks, in a file beside each chart: read and written off the window's thread.
     let supply = use_hook(move || {
         let who = keyflow_desktop_assembly::live::Person::here().name;
@@ -292,6 +308,7 @@ fn window() -> Element {
             folder,
             hand_out: Some(hand_out),
             keyboard: Some(keyflow_desktop_assembly::keyboards()),
+            sets,
             ..Default::default()
         }
     });

@@ -48,6 +48,14 @@ tempfile = "3"
 dirs = "7"
 # The chart heard: the piano on the sound card.
 keyflow-desktop-assembly.workspace = true
+# The setlists every Studio app reads, on Studio's own pages: where the
+# folders are, and the thread that keeps a change.
+launcher-home.workspace = true
+launcher-model.workspace = true
+launcher-view.workspace = true
+setlist.workspace = true
+studio-config.workspace = true
+futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
 annotations.workspace = true
 serde_json.workspace = true
