@@ -444,12 +444,12 @@ pub fn EffectPanel(
         Some((key, spec.label.clone(), spec.accepts.clone()))
     });
     let sources = try_use_context::<FileSources>();
-    let bar = "display:flex; align-items:center; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
+    let bar = "display:flex; align-items:flex-start; gap:6px; padding:4px 8px; background:#121419; border-bottom:1px solid #2c313b; font-size:11px; color:#d9dde5; font-family:Fira Sans, DejaVu Sans, sans-serif;";
     let chip = |on: bool| {
         if on {
-            "padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
+            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #38bdf8; background:#38bdf830; color:#d9dde5;"
         } else {
-            "padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
+            "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;"
         }
     };
     rsx! {
@@ -521,35 +521,42 @@ pub fn EffectPanel(
                 move |_| on_heard.call(playing.unfocus())
             },
             div { style: "{bar}",
-                for choice in choices {
-                    {
-                        let on = choice.id.as_deref().map_or(own_pro, |id| id == package.face.id());
-                        let to = choice.id.clone();
-                        let switch_to = switch_to.clone();
-                        let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
-                        rsx! {
-                            button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
+                // As many rows as the views need, so what's beside them (the
+                // way to the whole window) is always in reach.
+                div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px;",
+                    for choice in choices {
+                        {
+                            let on = choice.id.as_deref().map_or(own_pro, |id| id == package.face.id());
+                            let to = choice.id.clone();
+                            let switch_to = switch_to.clone();
+                            let title = if choice.fits { String::new() } else { format!("Switches the algorithm to {}", choice.algorithm.clone().unwrap_or_default()) };
+                            rsx! {
+                                button { "data-view": "{choice.id.clone().unwrap_or_else(|| \"pro\".into())}", title: "{title}", style: "{chip(on)}", onclick: move |_| switch_to(to.clone()), "{choice.name}" }
+                            }
                         }
                     }
-                }
-                if let Some(id) = missing {
-                    span { "data-missing-view": "{id}", title: "This block was saved with the view {id}, which isn't installed here. Its choice is kept until another is picked.", style: "color:#8b93a3;", "{id} isn't installed" }
-                }
-                div { style: "flex:1;" }
-                if !marked.is_empty() {
-                    span { "data-pro-settings": "{marked.len()}", title: "Set in Pro and kept: {marked.join(\", \")}", style: "padding:2px 8px; border-radius:4px; border:1px solid #f7b955; color:#f7b955;",
-                        "Pro settings active · {marked.len()}"
+                    if let Some(id) = missing {
+                        span { "data-missing-view": "{id}", title: "This block was saved with the view {id}, which isn't installed here. Its choice is kept until another is picked.", style: "color:#8b93a3;", "{id} isn't installed" }
                     }
-                    button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
+                    if !marked.is_empty() {
+                        span { "data-pro-settings": "{marked.len()}", title: "Set in Pro and kept: {marked.join(\", \")}", style: "padding:2px 8px; border-radius:4px; border:1px solid #f7b955; color:#f7b955;",
+                            "Pro settings active · {marked.len()}"
+                        }
+                        button { "data-clear-pro-settings": "", style: "{chip(false)}", onclick: clear, "Clear" }
+                    }
                 }
-                if let Some((address, text)) = entry.read().clone() {
-                    // A form: Enter submits it, as a text field's own; leaving
-                    // the field lets the entry go.
-                    ValueEntry { address, text, entry }
-                } else if let Some((address, label, text)) = readout {
-                    button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
-                        onclick: move |_| entry.set(Some((address.clone(), String::new()))),
-                        "{label}: {text}"
+                // Kept free while nothing is touched: a readout that comes up
+                // under a hand must not push the views, and the panel, about.
+                div { style: "flex:0 1 190px; min-width:0; display:flex; justify-content:flex-end; overflow:hidden;",
+                    if let Some((address, text)) = entry.read().clone() {
+                        // A form: Enter submits it, as a text field's own; leaving
+                        // the field lets the entry go.
+                        ValueEntry { address, text, entry }
+                    } else if let Some((address, label, text)) = readout {
+                        button { "data-readout": "{address}", title: "Type a value", style: "{chip(false)} min-width:150px; text-align:right;",
+                            onclick: move |_| entry.set(Some((address.clone(), String::new()))),
+                            "{label}: {text}"
+                        }
                     }
                 }
                 button { "data-panel-expand": "{expanded}", title: if expanded() { "Back to its place" } else { "Over the whole window" }, style: "{chip(expanded())}",

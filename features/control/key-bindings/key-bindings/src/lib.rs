@@ -77,7 +77,8 @@ impl Chord {
     /// it: named keys in lower case (`space`, `enter`, `left`, `plus`); a
     /// letter typed with Shift alone is the capital (`D`), with Ctrl, Alt or
     /// the meta key it's the letter with Shift held (`<C-S-z>`); a symbol is
-    /// itself, its Shift already in it.
+    /// itself, its Shift already in it. A digit with Alt held keeps its
+    /// Shift (`<A-S-3>`).
     pub fn from_key(key: &str, held: Modifiers) -> Option<Chord> {
         let Modifiers { ctrl, alt, shift, meta } = held;
         let named = match key {
@@ -123,7 +124,10 @@ impl Chord {
                 Chord { key: one.to_lowercase().to_string(), modifiers: held(shift) }
             });
         }
-        Some(Chord { key: one.to_string(), modifiers: held(false) })
+        // A digit with Alt is read by its place on the keyboard (Option+3
+        // types `£` on a Mac), so Shift isn't in it: `<A-S-3>`.
+        let placed = alt && one.is_ascii_digit();
+        Some(Chord { key: one.to_string(), modifiers: held(shift && placed) })
     }
 }
 

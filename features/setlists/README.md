@@ -15,7 +15,12 @@ someone saves the song.)
 
 | Crate | Kind | What it is |
 |---|---|---|
-| `people/people` | contract | People (a name in a file), the seat vocabulary (Vocals, Guitar, Acoustic, Sax, FOH, Lights…; each seat's family is the team it's shown in: Vocals, Band, Tech), teams (rosters) |
+| `people/people` | contract | People (a name in a file), the seat vocabulary (Vocals, Guitar, Acoustic, Sax, FOH, Lights…; each seat's family is the team it's shown in: Vocals, Band, Tech), teams (rosters, and what each person may do in one), every people action, the `PeopleStore` service |
+| `people/people-text` | library | A person's and a team's file as text: one format, read and written by both stores below |
+| `people/people-files` | impl | `FolderPeople`: the people and teams in the setlists' folder |
+| `people/people-fake` | fake | A people store in memory |
+| `people/people-conformance` | conformance | What every people store promises |
+| `people/people-account` | library | Where people meet the account: which person I am, a person's id in a session, an organisation's members proposed for a team |
 | `events/event-report` | library | An event's views as data and printable text: show order, tech sheet, teams, one person's schedule |
 | `songs/song` | contract | A song (id, title, artist, writers, CCLI, session folder and arrangements by relative path, key, tempo, length, tags, energy, colour, notes, its master rhythm chart and its part charts) and the library: put, remove |
 | `sending/part-charts` | library | Which charts a musician gets for a set and in what key: the master rhythm chart, and their seats' part charts, transposed for their instrument |
@@ -204,9 +209,38 @@ players (
   choir), Band (every instrument, direction) and Tech (the crew).
 
 **People** are `People/<key>.person` (key, name, the seats they can do,
-contact, colour, notes) and **teams** are rosters, `Teams/<id>.team`, both
-in the setlists' folder. A lineup names people by key; a person still in
-a lineup, a crew or a team can't be removed.
+contact, colour, the account they sign in with, notes) and **teams** are
+rosters, `Teams/<id>.team`, both in the setlists' folder. A lineup names
+people by key; a person still in a lineup, a crew or a team can't be
+removed.
+
+```text
+// A team: Studio reads and writes it. People are named by their key.
+version 2
+id tech
+name "Tech crew"
+org the-band
+people ({person tess-vale, access owner} {person kim-ode, access planner} ollie-sand)
+```
+
+- **Access** is what someone may do in a team: `owner`, `planner`,
+  `member` (said by naming them alone, so a roster from before access reads
+  and is written as it was) or `guest`. It's in the team's file, so it
+  works with no account. A team that has an owner never loses its last
+  one, whichever action or store the change comes through. What each
+  access allows isn't enforced anywhere yet (#1021).
+- **With no account** a person is their key: `people-account`'s `person_id`
+  is the same on every machine with the file, and signed out I'm whoever
+  has the configured name. **Signed in** I'm whoever's file has my account;
+  someone who only has my name is asked about, never assumed. Two people
+  with one account (two machines' files that disagree) is a problem both
+  stores report, and nobody is me until it's off one of them. A team may be
+  an organisation (`org`): its members are proposed for the team, their
+  access from their role (owner, admin → planner, member).
+- **Two stores, the same files.** `SetlistStore` (`put_person`,
+  `put_team`…) and `PeopleStore` (`PeopleAction`: one change at a time)
+  read and write one format in one folder, by the same rules. The people's
+  store can't see lineups, so it's handed what can: `Setlists::where_is`.
 
 **Reports** (`event-report`, served as `read.get_event_report {event,
 report}`; answers `{report, text}`): `show_order` (times, sets, who plays

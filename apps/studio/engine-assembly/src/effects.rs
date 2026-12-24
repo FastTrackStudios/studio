@@ -380,6 +380,12 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     if making.channels > 2 {
         let _ = host.set_main_channels(instance, making.channels);
     }
+    // A render's copy shares the live engine's host: its instances told
+    // they render offline, as REAPER tells a plug-in when it renders. One
+    // that can't be renders as it plays live.
+    if making.rendering == effect_making::Rendering::Offline {
+        let _ = host.set_offline(instance, true);
+    }
     if let Some(state) = state {
         // A state the plug-in refuses leaves it at its defaults.
         let _ = host.load_state(instance, state);

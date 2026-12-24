@@ -10,6 +10,7 @@ use item::ItemAction;
 use key_bindings::Command;
 use marker::{MarkId, Marker, MarkerAction};
 use mixer::MixerAction;
+use mixer_view_model::gang;
 use project::{
     HistoryAction, ProjectAction, ProjectState,
     lanes::{LaneAction, Owner},
@@ -147,6 +148,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         Command::DeleteSelectedItems => together(presence.items.iter().map(|id| ItemAction::RemoveItem { id: *id }.into()).collect()),
         Command::SplitAtCursor => crate::drag::split_selected(now.project, now.timeline).into_iter().map(Asked::Edit).collect(),
         Command::SwapCompArea { back } => together(swap_comp_areas(now.project, &presence.tracks, cursor, back)),
+        Command::FlattenComp => together(flatten_comps(now.project, &presence.tracks)),
         Command::MuteSelectedItems => {
             let items: Vec<&item::Item> = presence.items.iter().filter_map(|id| now.project.items.get(*id)).collect();
             let muted = !items.iter().all(|item| item.muted);
@@ -154,11 +156,11 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         }
         Command::SoloSelectedTracks => {
             let soloed = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).soloed);
-            together(presence.tracks.iter().map(|id| MixerAction::SetSolo { id: *id, soloed }.into()).collect())
+            together(presence.tracks.iter().map(|id| gang::action(now.project, MixerAction::SetSolo { id: *id, soloed }, false)).collect())
         }
         Command::MuteSelectedTracks => {
             let muted = !presence.tracks.iter().all(|track| now.project.mixer.strip(*track).muted);
-            together(presence.tracks.iter().map(|id| MixerAction::SetMute { id: (*id).into(), muted }.into()).collect())
+            together(presence.tracks.iter().map(|id| gang::action(now.project, MixerAction::SetMute { id: (*id).into(), muted }, false)).collect())
         }
         Command::ZoomIn => edit(gesture::zoom_by(&now.timeline.view, 1.25)),
         Command::ZoomOut => edit(gesture::zoom_by(&now.timeline.view, 0.8)),
@@ -265,6 +267,51 @@ fn swap_comp_areas(project: &ProjectState, tracks: &[TrackId], at: f64, back: bo
             apart.extend(group);
             out.push(LaneAction { owner, action }.into());
         }
+    }
+    out
+}
+
+/// Ids none of `taken` is, each once: past the highest while there are
+/// any, then the gaps.
+fn fresh_ids(taken: impl IntoIterator<Item = u64>) -> impl FnMut() -> u64 {
+    let mut taken: std::collections::BTreeSet<u64> = taken.into_iter().collect();
+    move || {
+        let past = taken.last().map_or(Some(1), |last| last.checked_add(1));
+        let id = past.or_else(|| (1..=u64::MAX).find(|id| !taken.contains(id))).unwrap_or_default();
+        taken.insert(id);
+        id
+    }
+}
+
+/// The comp playing on each of `tracks` made into plain items on a lane of
+/// its own, that lane chosen: what's heard doesn't change
+/// ([`audio_item::comp::flatten`], the rule the comp plays by), and it is
+/// items to edit from then on. The comp and its takes are left, to go back
+/// to. Its audio only, which is all a comp plays: a track's other items
+/// sound whichever lane they're on. The lane is the first of `C1`, `C2`… the
+/// track hasn't, as REAPER names a comp's, so a recording takes it for no
+/// take. A track with no comp playing, or with no audio under it, is left as
+/// it is.
+fn flatten_comps(project: &ProjectState, tracks: &[TrackId]) -> Vec<ProjectAction> {
+    let mut item_id = fresh_ids(project.items.all().iter().map(|item| item.id.0));
+    let mut out = Vec::new();
+    for track in tracks {
+        let owner = Owner::Track(*track);
+        let comping = project.comping(owner);
+        if comping.active_comp().is_none() {
+            continue;
+        }
+        let lane = comping::LaneId(fresh_ids(comping.lanes().iter().map(|lane| lane.id.0))());
+        let audio = project.items.on(*track).filter(|item| item.kind == audio_item::KIND);
+        let items = audio_item::comp::flatten(audio, &comping, |item| project.compings.get(Owner::Item(item)), lane, || item::ItemId(item_id()));
+        if items.is_empty() {
+            continue;
+        }
+        let named = |name: &String| comping.lanes().iter().any(|lane| lane.name.trim().eq_ignore_ascii_case(name));
+        let name = (1u32..).map(|n| format!("C{n}")).find(|name| !named(name)).unwrap_or_default();
+        out.push(LaneAction { owner, action: CompingAction::AddLane { lane: comping::Lane::new(lane, name), at: None } }.into());
+        out.extend(items.into_iter().map(|item| ItemAction::AddItem { item }.into()));
+        out.push(LaneAction { owner, action: CompingAction::PlayLane { lane } }.into());
     }
     out
 }
@@ -510,6 +557,71 @@ mod tests {
         assert_eq!(asked(Command::SwapCompArea { back: false }, &renamed, &both), edit(Edit::Together(vec![on(DRUMS, swap(false)), on(BASS, swap(false))])));
     }
 
+    /// What plays of a track's items: where, from what, with which fades.
+    fn heard(project: &ProjectState, track: TrackId) -> Vec<(f64, f64, f64, item::Fade, item::Fade, item::KindData)> {
+        let comping = project.compings.get(Owner::Track(track));
+        let pieces = audio_item::comp::pieces(project.items.on(track), comping, |item| project.compings.get(Owner::Item(item)));
+        let mut heard: Vec<_> = pieces.into_iter().map(|piece| (piece.position, piece.length, piece.offset, piece.fade_in, piece.fade_out, piece.data)).collect();
+        heard.sort_by(|a, b| a.0.total_cmp(&b.0));
+        heard
+    }
+
+    /// Two takes comped with a crossfade: flattened, the same is heard, from
+    /// plain items on a lane of their own, and the comp is there to go back to.
+    #[test]
+    fn a_comp_flattened_is_plain_items_that_sound_the_same_and_the_comp_stays() {
+        use comping::{Area, Choice, CompId, Lane, LaneId};
+        let on = |action| ProjectAction::from(LaneAction { owner: Owner::Track(KEYS), action });
+        let take = |id: u64, lane: u64, name: &str| {
+            let mut item = item::Item::new(ItemId(id), KEYS, "audio", 1.0, 8.0);
+            item.lane = Some(LaneId(lane));
+            item.data.insert("source".into(), item::KindValue::Text(name.into()));
+            ProjectAction::from(ItemAction::AddItem { item })
+        };
+        let areas = [Area { fade_out: 0.2, ..Area::new(1.0, 4.0, LaneId(1)) }, Area { fade_in: 0.2, ..Area::new(4.0, 6.0, LaneId(2)) }];
+        let mut build = vec![
+            on(CompingAction::AddLane { lane: Lane::new(LaneId(1), "1"), at: None }),
+            on(CompingAction::AddLane { lane: Lane::new(LaneId(2), "2"), at: None }),
+            on(CompingAction::AddLane { lane: Lane::new(LaneId(3), "C1"), at: None }),
+            take(101, 1, "a.wav"),
+            take(102, 2, "b.wav"),
+            on(CompingAction::CreateComp { id: CompId(1), name: "Comp".into() }),
+        ];
+        build.extend(areas.map(|area| on(CompingAction::AddCompArea { comp: CompId(1), area })));
+        let comped = project().apply_all(&build).expect("builds");
+        let tracks = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS, KEYS], how: Pick::Only }]);
+        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else { panic!("one step; Drums has no comp") };
+        let after = comped.apply_all(flat).expect("applies");
+        let lanes = after.comping(Owner::Track(KEYS));
+        assert_eq!(lanes.active(), Some(Choice::Lane(LaneId(4))));
+        assert_eq!(lanes.lane(LaneId(4)).map(|lane| lane.name.as_str()), Some("C2"), "C1 is taken");
+        assert_eq!(heard(&after, KEYS), heard(&comped, KEYS), "the same, to the crossfade");
+        let plain: Vec<_> = after.items.on(KEYS).filter(|item| item.lane == Some(LaneId(4))).map(|item| (item.position, item.end())).collect();
+        assert_eq!(plain, [(1.0, 4.1), (3.9, 6.0)], "each half the crossfade past the join");
+        assert_eq!(lanes.comp(CompId(1)), comped.comping(Owner::Track(KEYS)).comp(CompId(1)));
+        // A lane plays now, no comp: nothing to flatten.
+        assert!(asked(Command::FlattenComp, &after, &tracks).is_empty());
+
+        // Takes that snap past where a piece ends, a MIDI item on a lane (it
+        // sounds whatever the comp says: not to be doubled), and the highest
+        // ids taken.
+        let mut awkward: Vec<ProjectAction> = [101, 102].map(|id| ItemAction::SetSnapOffset { id: ItemId(id), seconds: 5.0 }.into()).into();
+        let mut notes = item::Item::new(ItemId(u64::MAX), KEYS, "midi", 1.0, 8.0);
+        notes.lane = Some(LaneId(1));
+        awkward.push(ItemAction::AddItem { item: notes }.into());
+        awkward.push(on(CompingAction::AddLane { lane: Lane::new(LaneId(u64::MAX), "3"), at: None }));
+        let comped = comped.apply_all(&awkward).expect("builds");
+        let [Asked::Edit(Edit::Together(flat))] = &asked(Command::FlattenComp, &comped, &tracks)[..] else { panic!("one step") };
+        let after = comped.apply_all(flat).expect("every piece is an item that can be kept");
+        let kinds = |project: &ProjectState, kind: &str| project.items.on(KEYS).filter(|item| item.kind == kind).count();
+        assert_eq!((kinds(&after, "midi"), kinds(&after, "audio")), (1, kinds(&comped, "audio") + 2));
+        // MIDI alone on the lanes: the comp plays none of it.
+        let midi_only = comped.apply_all(&[101, 102].map(|id| ItemAction::RemoveItem { id: ItemId(id) }.into())).expect("removes");
+        let audio = midi_only.items.on(KEYS).filter(|item| item.kind == "audio" && item.lane.is_some()).count();
+        assert_eq!(audio, 0);
+        assert!(asked(Command::FlattenComp, &midi_only, &tracks).is_empty());
+    }
+
     #[test]
     fn solo_and_mute_toggle_the_selected_tracks_together() {
         let project = project();
@@ -520,6 +632,16 @@ mod tests {
         let muted = muted.apply(&MixerAction::SetMute { id: BASS.into(), muted: true }.into()).expect("mutes");
         let Some(Asked::Edit(Edit::Together(unmuted))) = asked(Command::MuteSelectedTracks, &muted, &two).pop() else { panic!("one step") };
         assert_eq!(unmuted[0], MixerAction::SetMute { id: DRUMS.into(), muted: false }.into(), "all muted: unmute");
+        // Drums leading Bass in a group: Drums alone selected, both solo.
+        use group::{GroupAction, GroupId, Role};
+        let id = GroupId(1);
+        let make = GroupAction::CreateGroup { id, name: "Low".into(), linked: None };
+        let join = |track, role| ProjectAction::from(GroupAction::AddMember { id, track, role });
+        let grouped = project.apply_all(&[make.into(), join(DRUMS, Role::Lead), join(BASS, Role::Follow)]).expect("groups");
+        let one = timeline(&[TimelineAction::SelectTracks { tracks: vec![DRUMS], how: Pick::Only }]);
+        let Some(Asked::Edit(Edit::Project(solo))) = asked(Command::SoloSelectedTracks, &grouped, &one).pop() else { panic!("one edit") };
+        let soloed = grouped.apply(&solo).expect("solos");
+        assert_eq!([DRUMS, BASS, KEYS].map(|track| soloed.mixer.strip(track).soloed), [true, true, false]);
     }
 
     #[test]

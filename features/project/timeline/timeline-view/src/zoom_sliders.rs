@@ -47,7 +47,7 @@ pub fn slider_to_zoom(at: f64) -> f64 {
 pub fn slider_dragged(does: value_drag::Does, pressed: (f64, f64), x: f64) -> f64 {
     match does {
         value_drag::Does::AdjustFine => value_drag::moved(pressed.1, x - pressed.0, 1.0 / TRACK_W, does, (0.0, 1.0)),
-        value_drag::Does::Adjust | value_drag::Does::Reset | value_drag::Does::TypeValue => (x / TRACK_W).clamp(0.0, 1.0),
+        value_drag::Does::Adjust | value_drag::Does::AdjustAlone | value_drag::Does::Reset | value_drag::Does::TypeValue => (x / TRACK_W).clamp(0.0, 1.0),
     }
 }
 

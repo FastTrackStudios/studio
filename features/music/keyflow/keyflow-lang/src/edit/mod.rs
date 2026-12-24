@@ -32,5 +32,5 @@ pub mod music;
 pub mod select;
 
 pub use chords::{ChordBar, ChordEvent, Slot};
-pub use input::{InputState, Mode, Op, Outcome, Pos, Score, Target, bars, replays, sections};
+pub use input::{InputState, Mode, Op, Outcome, Pos, Put, Score, Target, bars, replays, sections};
 pub use music::{Bar, Duration, Event, EventKind, Pitch, TICKS_PER_WHOLE, Value};

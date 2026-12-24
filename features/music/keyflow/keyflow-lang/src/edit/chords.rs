@@ -120,13 +120,27 @@ fn commands(chord: &ChordInstance) -> (String, String) {
     (before.join(" "), after.join(" "))
 }
 
+/// `measure`'s chords as its text has them: a section's first chord, when
+/// it's pushed, is read with a silence before it that isn't written.
+#[must_use]
+pub fn written(measure: &Measure) -> &[ChordInstance] {
+    match measure.chords.as_slice() {
+        [silence, first, ..] if silence.original_token == "s" && matches!(first.push_pull, Some((true, _))) => &measure.chords[1..],
+        chords => chords,
+    }
+}
+
 /// How far before the beat it is written on `c` sounds: an eighth for one
-/// apostrophe, a sixteenth for two, a thirty-second for three. None for a
-/// chord not pushed, or pushed by a tuplet's value.
-fn push_ticks(c: &chord_chart::chart::types::ChordInstance) -> u32 {
+/// apostrophe, a sixteenth for two, a thirty-second for three; below 0, how
+/// far after it, for a pulled chord. None for a chord on its beat, or moved
+/// by a tuplet's value.
+fn push_ticks(c: &ChordInstance) -> i64 {
     use chord_chart::chord::PushPullBase;
     match &c.push_pull {
-        Some((true, amount)) if matches!(amount.base, PushPullBase::Standard) => TICKS_PER_WHOLE >> (2 + u32::from(amount.level.min(3))),
+        Some((push, amount)) if matches!(amount.base, PushPullBase::Standard) => {
+            let ticks = i64::from(TICKS_PER_WHOLE >> (2 + u32::from(amount.level.min(3))));
+            if *push { ticks } else { -ticks }
+        }
         _ => 0,
     }
 }
@@ -167,6 +181,7 @@ impl ChordBar {
     pub fn from_measure(measure: &Measure) -> Self {
         let time = measure.time_signature;
         let length = bar_ticks(time);
+        let chords = written(measure);
         let mut bar = Self {
             length,
             events: Vec::new(),
@@ -191,20 +206,20 @@ impl ChordBar {
                 == length
             // A pushed chord's rhythm reads its length from where it is
             // written; where it sounds is its place.
-            && !measure.chords.iter().any(|c| c.push_pull.is_some());
+            && !chords.iter().any(|c| c.push_pull.is_some());
         if !rhythm_fills {
             // A chord sounds until the next one: each lasts from where it
             // starts to where the next starts (the last, to the barline).
             // Each chord where it is written: a pushed one (`'G`) sounds an
             // eighth or a sixteenth before that, and its mark pushes it
             // again when the bar is read back; one pushed onto the downbeat
-            // sounds in the bar before, and is this bar's first.
-            let starts: Vec<u32> = measure
-                .chords
+            // sounds in the bar before, and is this bar's first. A pulled one
+            // (`G'`) sounds that much after.
+            let starts: Vec<u32> = chords
                 .iter()
                 .map(|c| {
-                    let sounds = ticks_of(&c.position.total_duration, time);
-                    (sounds + push_ticks(c)) % length.max(1)
+                    let sounds = i64::from(ticks_of(&c.position.total_duration, time));
+                    u32::try_from((sounds + push_ticks(c)).rem_euclid(i64::from(length.max(1)))).unwrap_or(0)
                 })
                 .collect();
             if starts.windows(2).any(|w| w[1] <= w[0]) {
@@ -232,7 +247,7 @@ impl ChordBar {
                     RhythmElement::Chord(_) | RhythmElement::Space(_) => None,
                 })
                 .collect();
-            for (i, c) in measure.chords.iter().enumerate() {
+            for (i, c) in chords.iter().enumerate() {
                 let end = starts.get(i + 1).copied().unwrap_or(length);
                 let stops = rests.iter().copied().find(|r| *r > starts[i] && *r < end).unwrap_or(end);
                 slots.push((Slot::Chord(token(&c.original_token)), stops - starts[i]));
@@ -243,7 +258,7 @@ impl ChordBar {
                     how.push((Spelling::Value, String::new(), String::new(), false));
                 }
             }
-            if measure.chords.is_empty() {
+            if chords.is_empty() {
                 slots.push((if opens_on_rest { Slot::Rest } else { Slot::Hold }, length));
                 how.push((Spelling::Value, String::new(), String::new(), false));
             }
@@ -284,6 +299,13 @@ impl ChordBar {
                 _ => Value::ALL.into_iter().map(Duration::triplet).find(|d| d.ticks() == len),
             };
             let Some(duration) = one else {
+                // A chord too: struck once and held on over the rest of it
+                // (a 7/8 or 5/4 bar of one chord).
+                if matches!(slot, Slot::Chord(_)) && parts.iter().map(|d| d.ticks()).sum::<u32>() == len {
+                    let held = std::iter::once(slot.clone()).chain(std::iter::repeat(Slot::Hold));
+                    bar.events.extend(held.zip(parts).map(|(slot, duration)| ChordEvent { slot, duration }));
+                    continue;
+                }
                 // A rest, or a chord held on, of no one value (a 5/4 bar's
                 // `r1`): one after another, as many as it takes.
                 if matches!(slot, Slot::Rest | Slot::Hold) {
@@ -477,7 +499,11 @@ impl ChordBar {
             // A silence: a rest, or a space not drawn.
             let silence = if slot == Slot::Space { "s" } else { "r" };
             let written = match (&slot, spelt) {
-                (Slot::Chord(t), Spelling::Value) => format!("{t}_{length}"),
+                // A pull after the length: `G'_4` is pulled by a quarter.
+                (Slot::Chord(t), Spelling::Value) => {
+                    let (chord, pull) = t.split_at(t.len() - pull_of(t));
+                    format!("{chord}_{length}{pull}")
+                }
                 (Slot::Chord(t), _) => format!("{t}{length}"),
                 (_, Spelling::Bare) => silence.to_owned(),
                 (_, Spelling::Slashes { .. }) => format!("{silence}{}", Duration::split(ticks).first().map_or(String::new(), |d| format!("{}{}", d.value.lilypond(), ".".repeat(usize::from(d.dots))))),
@@ -554,6 +580,8 @@ pub fn degree(tonic: super::music::Pitch, p: super::music::Pitch) -> String {
 /// A chord token without its written length: `F#m_4` → `F#m`.
 fn token(original: &str) -> String {
     let bare = original.split('_').next().unwrap_or(original);
+    // A pull is written after the length (`G_4'`), and is the chord's own.
+    let pull = if bare.len() < original.len() { "'".repeat(pull_of(original)) } else { String::new() };
     // A degree and a seventh written together (`37`) are read split
     // (`3:7`): written back as they're written.
     let marks = bare.len() - bare.trim_start_matches(['>', '.', '\'', '!', '^']).len();
@@ -561,8 +589,8 @@ fn token(original: &str) -> String {
     let degree = rest.len() - rest.trim_start_matches(['b', '#']).trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let accidentals = rest.len() - rest.trim_start_matches(['b', '#']).len();
     match rest[degree..].strip_prefix(':') {
-        Some(after) if degree > accidentals && after.starts_with(|c: char| c.is_ascii_digit()) => format!("{front}{}{after}", &rest[..degree]),
-        _ => bare.to_owned(),
+        Some(after) if degree > accidentals && after.starts_with(|c: char| c.is_ascii_digit()) => format!("{front}{}{after}{pull}", &rest[..degree]),
+        _ => format!("{bare}{pull}"),
     }
 }
 
@@ -639,6 +667,7 @@ pub const QUALITIES: &[&str] = &["", "m", "7", "m7", "maj7", "sus4", "sus2", "6"
 /// token with no root.
 #[must_use]
 pub fn step_quality(token: &str, up: bool) -> Option<String> {
+    let (token, pull) = token.split_at(token.len() - pull_of(token));
     let (marks, root, quality, bass) = parts(token)?;
     let n = QUALITIES.len();
     let next = match QUALITIES.iter().position(|q| *q == quality) {
@@ -647,17 +676,18 @@ pub fn step_quality(token: &str, up: bool) -> Option<String> {
         None if up => 0,
         None => n - 1,
     };
-    Some(format!("{marks}{root}{}{bass}", QUALITIES[next]))
+    Some(format!("{marks}{root}{}{bass}{pull}", QUALITIES[next]))
 }
 
 /// The symbol typed for a chord, its marks kept from `old` when it writes
-/// none of its own (a pushed `'G` retyped as `Gsus4` stays pushed).
+/// none of its own (a pushed `'G` retyped as `Gsus4` stays pushed, a pulled
+/// `G'` pulled).
 #[must_use]
 pub fn retyped(old: &str, typed: &str) -> String {
     let typed = typed.trim();
     let typed_marks = parts(typed).map_or("", |p| p.0);
     match parts(old) {
-        Some((marks, ..)) if typed_marks.is_empty() => format!("{marks}{typed}"),
+        Some((marks, ..)) if typed_marks.is_empty() && pull_of(typed) == 0 => format!("{marks}{typed}{}", "'".repeat(pull_of(old))),
         _ => typed.to_owned(),
     }
 }
@@ -667,8 +697,9 @@ pub fn retyped(old: &str, typed: &str) -> String {
 /// for a token with no root.
 #[must_use]
 pub fn with_quality(token: &str, quality: &str) -> Option<String> {
+    let (token, pull) = token.split_at(token.len() - pull_of(token));
     let (marks, root, _, bass) = parts(token)?;
-    Some(format!("{marks}{root}{quality}{bass}"))
+    Some(format!("{marks}{root}{quality}{bass}{pull}"))
 }
 
 /// The marks a chord symbol is written with before its root: an accent,
@@ -704,6 +735,36 @@ pub fn with_mark(token: &str, mark: &str) -> Option<String> {
         if staccato { "." } else { "" },
         "'".repeat(push),
     ))
+}
+
+/// How many `'` `token` is pushed by: one an eighth early, two a sixteenth.
+/// A push by a tuplet's value (`'tC`) counts as one.
+#[must_use]
+pub fn push_of(token: &str) -> usize {
+    parts(token).map_or_else(|| usize::from(token.starts_with('\'')), |(marks, ..)| marks.matches('\'').count())
+}
+
+/// How many `'` `token` is pulled by, written after it: one an eighth late,
+/// two a sixteenth.
+#[must_use]
+pub fn pull_of(token: &str) -> usize {
+    token.len() - token.trim_end_matches('\'').len()
+}
+
+/// `token` pulled by `quotes` `'`, in the place of the push or pull it has.
+#[must_use]
+pub fn with_pull(token: &str, quotes: usize) -> String {
+    format!("{}{}", with_push(token, 0), "'".repeat(quotes))
+}
+
+/// `token` pushed by `quotes` `'` (none: on its beat), in the place of the
+/// push or pull it has, its other marks kept: `>G` is `>'G`.
+#[must_use]
+pub fn with_push(token: &str, quotes: usize) -> String {
+    let token = token.trim_end_matches('\'');
+    let marks = parts(token).map_or_else(|| token.len() - token.trim_start_matches('\'').len(), |(marks, ..)| marks.len());
+    let (marks, chord) = token.split_at(marks);
+    format!("{}{}{chord}", marks.replace('\'', ""), "'".repeat(quotes))
 }
 
 /// How `measure`'s chords were read, beat by beat, in the words a
@@ -791,6 +852,19 @@ mod tests {
     }
 
     #[test]
+    fn a_chord_filling_a_bar_of_seven_or_five_is_held_and_can_be_edited() {
+        for (meter, length, split) in [("7/8", 336, "G // D /////"), ("5/4", 480, "G // D ///")] {
+            let chart = parse_chart(&format!("T - A\n#G {meter}\n\nVS 1\nG\n")).unwrap();
+            let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[0]);
+            assert_eq!((bar.locked.clone(), bar.folded()), (None, vec![(Slot::Chord("G".into()), length)]), "{meter}");
+            assert_eq!(bar.to_text().as_deref(), Ok("G"), "{meter}: as it was written");
+            let from = bar.beat * 2;
+            bar.overwrite(from, length - from, &Slot::Chord("D".into()));
+            assert_eq!(bar.to_text().as_deref(), Ok(split), "{meter}");
+        }
+    }
+
+    #[test]
     fn a_rest_in_a_bar_its_meter_outgrew_fills_it() {
         let chart = parse_chart("T - A\n#E 4/4\n\nVS 2\nC\nT5/4 r1\n").unwrap();
         let mut bar = ChordBar::from_measure(&chart.sections[0].measures()[1]);
@@ -815,6 +889,12 @@ mod tests {
         assert_eq!(with_mark("!'G", ".").as_deref(), Some("!.'G"));
         assert_eq!(with_mark("G", "~"), None);
         assert_eq!(with_mark("/", ">"), None);
+        assert_eq!((push_of("G"), push_of(">'G"), push_of("''G/B"), push_of("'tC")), (0, 1, 2, 1));
+        assert_eq!(with_push(">'G", 2), ">''G");
+        assert_eq!(with_push("''b7", 0), "b7");
+        assert_eq!((with_quality("G'", "7"), retyped("G''", "Am")), (Some("G7'".into()), "Am''".into()));
+        assert_eq!((pull_of("G"), pull_of("'G"), pull_of(">G/B''")), (0, 0, 2));
+        assert_eq!((with_pull(">'G", 1), with_pull("G'", 2), with_push("G''", 1), with_push("G'", 0)), (">G'".into(), "G''".into(), "'G".into(), "G".into()));
     }
 
     #[test]

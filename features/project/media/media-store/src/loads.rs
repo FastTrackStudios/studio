@@ -152,11 +152,13 @@ impl Loads {
         {
             let mut state = lock(&self.state);
             state.pending.remove(key);
-            self.count.store(state.pending.len(), std::sync::atomic::Ordering::Release);
             if let Some(why) = failed {
                 state.failed.insert(key.clone(), why);
             }
+            // Ended before it's no longer pending: whoever reads that none
+            // is pending, then how many ended, has it in one of the two.
             self.ended_count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            self.count.store(state.pending.len(), std::sync::atomic::Ordering::Release);
         }
         self.ended.notify_all();
         let wakes = lock(&self.wakes).clone();

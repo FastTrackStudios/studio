@@ -497,6 +497,10 @@ impl PluginHost for ClapHost {
         self.main.call(move |state| state.set_main_channels(instance, channels))
     }
 
+    fn set_offline(&self, instance: InstanceId, offline: bool) -> Result<(), PluginError> {
+        self.main.call(move |state| state.set_offline(instance, offline))
+    }
+
     fn load_state(&self, instance: InstanceId, state: State) -> Result<(), PluginError> {
         self.main.call(move |host| host.load_state(instance, &state.0))
     }

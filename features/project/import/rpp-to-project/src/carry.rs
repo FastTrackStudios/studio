@@ -286,11 +286,11 @@ fn channels(field: i32) -> Option<Channels> {
 /// Every track's receives as sends from their sources (`AUXRECV`, read as
 /// `project_loader.rs:1280-1300` did), then every hardware output
 /// (`HWOUT`). A receive whose source isn't a track is noted. Also, for each
-/// track, the send each of its receives became (by the receive's place), so
-/// a receive's envelopes land on its send.
-pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<Vec<Option<SendId>>>) {
+/// track, the sends its receives and hardware outputs became, so their
+/// envelopes land on them.
+pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<TrackSends>) {
     let mut sends = Vec::new();
-    let mut receives: Vec<Vec<Option<SendId>>> = Vec::new();
+    let mut made_of: Vec<TrackSends> = Vec::new();
     let mut next = 0;
     let mut id = || {
         next += 1;
@@ -344,8 +344,10 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<
         if unroutable > 0 {
             notes.add(&place, What::Receives { count: unroutable });
         }
-        receives.push(made);
+        let mut outputs = Vec::new();
         for output in &track.hardware_outputs {
+            let send = id();
+            outputs.push(send);
             sends.push(Send {
                 gain: output.volume,
                 pan: output.pan,
@@ -354,7 +356,7 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<
                 tap: Tap::from_reaper(output.send_mode),
                 audio: channels(output.send_source_channel),
                 ..Send::new(
-                    id(),
+                    send,
                     track_id(n),
                     Destination::Hardware {
                         outputs: channels(output.output_index).unwrap_or_default(),
@@ -362,8 +364,18 @@ pub(crate) fn sends(file: &ReaperProject, notes: &mut Notes) -> (Vec<Send>, Vec<
                 )
             });
         }
+        made_of.push(TrackSends { receives: made, outputs });
     }
-    (sends, receives)
+    (sends, made_of)
+}
+
+/// The sends one track's lines became: each of its receives (`AUXRECV`,
+/// by place; none for one that isn't carried) and each of its hardware
+/// outputs (`HWOUT`, by place).
+#[derive(Default)]
+pub(crate) struct TrackSends {
+    pub(crate) receives: Vec<Option<SendId>>,
+    pub(crate) outputs: Vec<SendId>,
 }
 
 /// The tracks whose parent send is off (`MAINSEND 0`).
@@ -485,6 +497,7 @@ pub(crate) fn chain(
     nodes: &[FxChainNode],
     inputs: Inputs,
     numbers: &mut Numbers,
+    items: &mut Vec<automation::AutomationItem>,
     place: &Place,
     notes: &mut Notes,
 ) -> (effect_chains::OwnedChain, Vec<Envelope>) {
@@ -555,10 +568,17 @@ pub(crate) fn chain(
             state,
             ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
         });
-        for from in &plugin.param_envelopes {
-            if !from.automation_items.is_empty() {
-                notes.add(place, What::AutomationItems { count: from.automation_items.len() });
+        for modulation in &plugin.modulations {
+            if let Some(kind) = modulation.kind() {
+                let parameter = modulation.param.name.as_deref().map_or_else(|| modulation.param.index.to_string(), |name| name.trim_start_matches('_').replace('_', " "));
+                notes.add(place, What::ParameterModulation { effect: plugin.name.clone(), parameter, kind });
             }
+        }
+        for from in &plugin.param_envelopes {
+            // Its automation items, on it: a pool's points run 0 to 1 along
+            // the envelope's range, as ours do.
+            let envelope = numbers.envelope();
+            carry_items(&from.automation_items, envelope, items);
             // A parameter's points are in its own units (an Audio Unit's
             // cutoff in hertz), over the range its header gives: ours run
             // 0 to 1 over it, and the range is kept to write them back.
@@ -581,7 +601,7 @@ pub(crate) fn chain(
                 visible: from.visible,
                 armed: from.armed,
                 ..Envelope::new(
-                    numbers.envelope(),
+                    envelope,
                     Target::Parameter {
                         slot: id,
                         index: if is_bypass(&from.param) {
@@ -715,8 +735,8 @@ pub(crate) fn mode(number: i32) -> Mode {
 /// a REAPER 7 render of a pan envelope at 0.4 is the knob at -0.4).
 fn carried_value(name: &str, value: f64) -> f64 {
     match name {
-        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
-        "PANENV" | "PANENV2" | "AUXPANENV" | "MASTERPANENV" | "MASTERPANENV2" => -value,
+        "MUTEENV" | "MUTEENV2" | "AUXMUTEENV" | "HWMUTEENV" => 1.0 - value.clamp(0.0, 1.0),
+        "PANENV" | "PANENV2" | "AUXPANENV" | "HWPANENV" | "MASTERPANENV" | "MASTERPANENV2" => -value,
         _ => value,
     }
 }
@@ -729,7 +749,7 @@ fn carried_value(name: &str, value: f64) -> f64 {
 pub(crate) fn envelopes(
     owner: Option<TrackId>,
     from: &[rpp::Envelope],
-    receives: &[Option<SendId>],
+    sends: &TrackSends,
     numbers: &mut Numbers,
     place: &Place,
     notes: &mut Notes,
@@ -738,12 +758,16 @@ pub(crate) fn envelopes(
     let mut envelopes = Vec::new();
     for envelope in from {
         let name = envelope.envelope_type.as_str();
-        // A send's envelope, on the send its receive became.
-        let send = envelope.receive.and_then(|receive| receives.get(receive).copied().flatten());
+        // A send's envelope, on the send its receive (or hardware output)
+        // became.
+        let send = envelope
+            .receive
+            .and_then(|receive| sends.receives.get(receive).copied().flatten())
+            .or_else(|| envelope.hardware_output.and_then(|output| sends.outputs.get(output).copied()));
         let target: parameters::Address = match (owner, name, send) {
-            (Some(_), "AUXVOLENV", Some(send)) => Target::SendVolume(send).address(),
-            (Some(_), "AUXPANENV", Some(send)) => Target::SendPan(send).address(),
-            (Some(_), "AUXMUTEENV", Some(send)) => Target::SendMute(send).address(),
+            (Some(_), "AUXVOLENV" | "HWVOLENV", Some(send)) => Target::SendVolume(send).address(),
+            (Some(_), "AUXPANENV" | "HWPANENV", Some(send)) => Target::SendPan(send).address(),
+            (Some(_), "AUXMUTEENV" | "HWMUTEENV", Some(send)) => Target::SendMute(send).address(),
             // REAPER writes a strip's trim volume envelope as `VOLENV3`.
             (Some(track), "VOLENV3" | "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Track(track.0), parameters::strip::TRIM_VOLUME),
             (None, "VOLENV3" | "TRIMVOLENV", _) => parameters::Address::new(parameters::Holder::Master, parameters::strip::TRIM_VOLUME),

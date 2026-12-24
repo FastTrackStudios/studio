@@ -16,8 +16,14 @@ shared session's state (`docs/apps.md`, "One shared session").
 
 ## Today (2026-12-15)
 
-Not walkable: there is no Keyflow app, and keyflow.fasttrackstudio.app's
-editor has no way to follow anything. What exists for following Session
+**Since this was written** (2026-12-22): `apps/keyflow` is built, for the
+desktop, a phone and the web. It opens charts, edits them together with a
+Session on the same computer and plays them itself, but it doesn't follow
+Session's playback, so this journey still can't be walked.
+
+As it was then: not walkable. There was no Keyflow app, and
+keyflow.fasttrackstudio.app's
+editor had no way to follow anything. What exists for following Session
 is Ignition's and Signal's: `--follow-session <host>[:port]` with the
 session's pass (`--session-pass`, `STUDIO_SHOW_PASS`), over the show link
 on port 47711 (`show-link`, `show-follow`): a host name and a pass typed
@@ -25,7 +31,7 @@ on a command line. Session's own Chart tab already follows its playhead
 with the song's progress bar ([j2-02](shots/j2-02-chart-tab.jpg)), but
 only inside Session.
 
-**Today: blocked at step 1** (no app). Done never reached.
+**Then: blocked at step 1** (no app). Done never reached.
 
 ## The shortest path (designed)
 
@@ -89,8 +95,8 @@ Hint, once: the first time following pauses because they scrolled, "Tap
 
 `apps/keyflow/tests/integration.rs`, `onboarding::band_member_follows_the_chart`,
 `#[ignore = "integration: Session playing headless and Keyflow headless on fresh data folders, joined over a deterministic link"]`.
-**TODO:** `apps/keyflow` doesn't exist yet; the skeleton sits where its test
-program will be and is not built until the crate's `Cargo.toml` is.
+It is built with `apps/keyflow` and ignored; every step in it is still a
+`todo` naming the gap in its way.
 
 - **Arrange:** one `Executor` and its `ManualClock` for both apps; Session
   headless on the made-up library (`library_bundle::give_made_up`) with its
@@ -111,7 +117,7 @@ program will be and is not built until the crate's `Cargo.toml` is.
 
 | # | gap | owner |
 |---|---|---|
-| 1 | `apps/keyflow` exists and opens on its main UI (shared with rehearsal charts #1) | Keyflow thread |
+| 1 | ~~`apps/keyflow` exists and opens on its main UI~~ built (shared with rehearsal charts #1) | Keyflow thread |
 | 2 | Keyflow follows the shared session's transport: the `follower` crate's source and chase, no audio | Keyflow thread |
 | 3 | Session advertises its running session on the LAN and accepts a follower by a Follow press (the pass handed over, not typed) | Session thread |
 | 4 | the part picker on Follow, remembered per set; the part's key and the device's transpose | Keyflow thread |
@@ -122,4 +128,4 @@ program will be and is not built until the crate's `Cargo.toml` is.
 | 9 | annotations on a chart, the device's then the account's | Keyflow thread |
 | 10 | two apps on one `ManualClock` in one test, joined by `deterministic::Link` (a carrier over `Link`) | Session thread (`apps/studio` harness) |
 
-**Top 5:** 1, 2, 3, 4, 5.
+**Top 5:** 2, 3, 4, 5, 6.

@@ -22,6 +22,7 @@ use amp_sim::{PARAMETER_COUNT, number};
 use amp_sim_dsp::{Convolver, NamProcessor};
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
+use dsp_core::playable;
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_instance::{PluginEvents, PluginInstance as _};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -154,6 +155,9 @@ pub struct AmpSim {
     collector: Collector<Option<Box<Models>>>,
     /// The right side, when the output has only one.
     spare: Vec<f32>,
+    /// The block as its models hear it, left and right: nothing in it that
+    /// would stay in them for good (`playable`).
+    heard: [Vec<f32>; 2],
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -168,7 +172,7 @@ impl AmpSim {
     )]
     pub fn new(rate: SampleRate, max_frames: u32) -> (AmpSimController, AmpSimProcessor) {
         let (collector, returns) = rt::give_back(IN_FLIGHT);
-        AmpSim::pair((Values::default(), amp_sim::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize])
+        AmpSim::pair((Values::default(), amp_sim::parameters()), (rate, max_frames), returns, collector, vec![0.0; max_frames as usize], core::array::from_fn(|_| vec![0.0; max_frames as usize]))
     }
 }
 
@@ -281,7 +285,7 @@ impl Processor for AmpSimProcessor {
             sync(models, self.values.read());
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
-        let frames = (block.frames as usize).min(out.frames()).min(input.frames());
+        let frames = (block.frames as usize).min(out.frames()).min(input.frames()).min(self.spare.len());
         let last = input.channels().saturating_sub(1);
         let (in_left, in_right) = (&input.channel(0)[..frames], &input.channel(1.min(last))[..frames]);
         let mut channels = out.channels_mut();
@@ -292,7 +296,15 @@ impl Processor for AmpSimProcessor {
             None => &mut self.spare[..frames],
         };
         match self.playing.as_deref_mut() {
-            Some(models) => models.process((in_left, in_right), (left, right)),
+            Some(models) => {
+                let [heard_left, heard_right] = &mut self.heard;
+                for (heard, sound) in [(&mut heard_left[..frames], in_left), (&mut heard_right[..frames], in_right)] {
+                    for (into, from) in heard.iter_mut().zip(sound) {
+                        *into = playable(*from);
+                    }
+                }
+                models.process((&heard_left[..frames], &heard_right[..frames]), (left, right));
+            }
             None => {
                 left.copy_from_slice(in_left);
                 right.copy_from_slice(in_right);

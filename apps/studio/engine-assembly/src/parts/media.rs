@@ -127,11 +127,20 @@ impl Engine {
     /// after. Holds the mix only weakly.
     pub(crate) fn follow_media_as_it_loads(&self) {
         // Weakly: the store holds the wake below, which holds the feed.
-        let pending_of = Arc::downgrade(&self.media);
-        self.loading.wait_on_media(Arc::new(move || pending_of.upgrade().map_or(0, |media| media.loads_pending())));
+        let (pending_of, counted) = (Arc::downgrade(&self.media), self.media_followed.clone());
+        self.loading.wait_on_media(Arc::new(move || {
+            let Some(media) = pending_of.upgrade() else { return 0 };
+            // A load that ended and wasn't followed yet is still on its way:
+            // following it is what counts it in the load. Asked in this
+            // order: a load that isn't pending any more has been counted as ended.
+            let pending = media.loads_pending();
+            let ended = media.loads_ended().saturating_sub(counted.load(std::sync::atomic::Ordering::Acquire));
+            pending + usize::try_from(ended).unwrap_or(usize::MAX)
+        }));
         // Weakly, the mix and the project: the store holds this wake, and
         // the project's followers hold the mix, whose players hold the store.
         let (mix, project, loading) = (Arc::downgrade(&self.mix), Arc::downgrade(&self.project), self.loading.clone());
+        let (media, followed) = (Arc::downgrade(&self.media), self.media_followed.clone());
         let again = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let busy = Arc::new(Mutex::new(()));
         self.media.on_loaded(Arc::new(move || {
@@ -141,7 +150,9 @@ impl Engine {
             while again.load(std::sync::atomic::Ordering::Acquire) {
                 let Ok(_following) = busy.try_lock() else { return };
                 while again.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                    let (Some(mix), Some(project)) = (mix.upgrade(), project.upgrade()) else { return };
+                    let (Some(mix), Some(project), Some(media)) = (mix.upgrade(), project.upgrade(), media.upgrade()) else { return };
+                    // Taken before the follow: a load ending during it is followed next time.
+                    let ended = media.loads_ended();
                     // The state read under the mix's lock: an edit's own follow
                     // then comes before it or after it, never an older state
                     // followed over a newer one.
@@ -149,6 +160,7 @@ impl Engine {
                     let state = project.state();
                     mix.follow(&state);
                     drop(mix);
+                    followed.fetch_max(ended, std::sync::atomic::Ordering::AcqRel);
                     loading.media_arrived();
                 }
             }
@@ -175,7 +187,7 @@ impl Engine {
         let state = self.project.state();
         mix.follow(&state);
         drop(mix);
-        self.media_followed.store(ended, std::sync::atomic::Ordering::Release);
+        self.media_followed.fetch_max(ended, std::sync::atomic::Ordering::AcqRel);
         self.loading.media_arrived();
     }
 }

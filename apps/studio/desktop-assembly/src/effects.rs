@@ -536,19 +536,37 @@ fn built_in(name: &str, block: &signal::Block, making: Making) -> Result<Made, U
                 Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
             })
         }
-        "comp" => made!(comp_engine::Comp::new(making.rate, making.max_frames), latency, |controller: &comp_engine::CompController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
-        "de-esser" => made!(deesser_engine::Deesser::new(making.rate), latency, |controller: &deesser_engine::DeesserController| {
-            let meters = controller.meters();
-            Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
-        }, |_| None),
+        "comp" => made!(
+            comp_engine::Comp::new(making.rate, making.max_frames),
+            latency,
+            |controller: &comp_engine::CompController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |controller: &comp_engine::CompController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
+        ),
+        "de-esser" => made!(
+            deesser_engine::Deesser::new(making.rate),
+            latency,
+            |controller: &deesser_engine::DeesserController| {
+                let meters = controller.meters();
+                Some(Box::new(move || meters.readings()) as effect_making::CompressorMeters)
+            },
+            |_| None
+        ),
         "gate" => made!(gate_engine::Gate::new(making.rate), latency),
         "limiter" => made!(limiter_engine::Limiter::new(making.rate, making.max_frames)),
         "saturation" => made!(
             saturation_engine::Saturation::insert(making.rate, making.max_frames, &block.id),
-            latency
+            latency,
+            |_| None,
+            |controller: &saturation_engine::SaturationController| {
+                let reader = controller.reader();
+                Some(Arc::new(move || reader.read().feeds()) as effect_making::EffectFeeds)
+            }
         ),
         "modulation" => made!(modulation_engine::Modulation::new(making.rate, making.max_frames), collect),
         "pitch" => made!(pitch_engine::Pitch::new(making.rate, making.max_frames), latency_collect),

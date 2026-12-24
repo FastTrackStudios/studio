@@ -431,6 +431,23 @@ impl Engine {
         }
     }
 
+    /// Let every hosted instance of this engine's go: it renders no more.
+    /// Its host outlives it (a render's copy shares the live engine's), so
+    /// nothing else would: each render left its plug-ins loaded, one more
+    /// set of them every time.
+    pub(crate) fn release_plugins(&self) {
+        let (host, instances) = {
+            let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(host) = mix.hosting.as_ref().map(|hosting| Arc::clone(&hosting.host)) else { return };
+            let instances: Vec<InstanceId> = mix.effects.values_mut().filter_map(|node| node.instance.take()).collect();
+            (host, instances)
+        };
+        for instance in instances {
+            // A host that lost it has nothing to free.
+            let _ = host.release(instance);
+        }
+    }
+
     /// How many blocks this engine's effects have slept through, all told
     /// (`effect_slot`'s sleep).
     pub fn effects_slept(&self) -> u64 {

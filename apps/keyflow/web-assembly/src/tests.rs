@@ -16,7 +16,7 @@ fn every_made_up_chart_reads_and_has_its_document() {
 
 mod account {
     use drive_access::{DocPath, OrgId};
-    use drive_access_fake::FakeDrive;
+    use drive_access_fake::{FakeDrive, Network};
     use keyflow_drive::Account;
     use project::Project as _;
     use keyflow_pages::state::Entry;
@@ -28,7 +28,10 @@ mod account {
     use keyflow_pages::state::Keyflow;
     use keyflow_pages::supply::{Banner, Saving};
 
+    use kept_drive_access::memory::Memory;
+
     use super::super::library::{Keeper, Unsaved};
+    use super::super::unwritten::Unwritten;
 
     const CHART: &str = "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n";
 
@@ -48,6 +51,10 @@ mod account {
         let account = Account::new(drive.clone(), org());
         let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
         (drive, account, super::super::library::entries(&listed))
+    }
+
+    fn unwritten(device: &Memory) -> Unwritten<Memory> {
+        Unwritten::new(device.clone(), &org(), Some("someone"))
     }
 
     fn banner() -> Banner {
@@ -85,14 +92,18 @@ mod account {
         let (_drive, account, mut library) = account();
         let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
         let place = supply.place.expect("it says where a new chart goes");
-        let first = (place.0)(&library).expect("placed");
+        let first = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!((first.title.as_str(), first.from.as_str()), ("Untitled", "Studio/Songs/Untitled/Untitled.session"));
         let song = first.song.as_ref().expect("a song, never `.kf` text alone");
         assert!(session_text::to_text(song).contains("chart-sections"), "the chart is the typed document");
         assert!(first.text.starts_with("Untitled\n"));
         library.push(first);
-        let second = (place.0)(&library).expect("placed");
+        let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
+        // Named: filed under its name, or the nearest a folder can have.
+        let named = (place.0)(&library, "North/South").expect("placed");
+        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
+        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
     }
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/chord-charts/keyflow-import/fixtures/");
@@ -217,7 +228,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
             let (anchor, harbor) = (edited(&read(&account, &unsaved, &entries[0]), "Am"), edited(&read(&account, &unsaved, &entries[1]), "Dm"));
             unsaved.changed(ANCHOR, anchor.clone());
             unsaved.changed(HARBOR, harbor.clone());
@@ -228,12 +239,64 @@ mod account {
         });
     }
 
+    /// An edit of Harbor Lights made with no network, by a page then closed.
+    fn left_unwritten(drive: &FakeDrive, account: &Account<FakeDrive>, entries: &[Entry], device: &Memory) -> OpenChart {
+        let chart = edited(&read(account, &Unsaved::default(), &entries[1]), "Am");
+        drive.network(Network::Down);
+        let (account, library, device, left) = (account.clone(), entries.to_vec(), device.clone(), chart.clone());
+        in_a_window(library, move |keyflow| {
+            let unsaved = Unsaved::default();
+            let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device));
+            unsaved.changed(HARBOR, left);
+            pollster::block_on(keeper.flush());
+            assert!(matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")), "{:?}", keyflow.saving.peek());
+        });
+        chart
+    }
+
+    #[test]
+    fn a_change_a_closed_page_couldnt_write_is_written_by_the_next() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        let chart = left_unwritten(&drive, &account, &entries, &device);
+        // The next page: another account object, holding nothing; theirs has a track meanwhile.
+        drive.network(Network::Up);
+        drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&with_a_track(&stored(&drive, HARBOR))));
+        let next = Account::new(drive.clone(), org());
+        let resumed = pollster::block_on(unwritten(&device).resume(&next));
+        assert_eq!(resumed.iter().map(|chart| (chart.from.as_str(), chart.text.as_str())).collect::<Vec<_>>(), [(HARBOR, chart.text.as_str())]);
+        let written = device.clone();
+        in_a_window(entries, move |keyflow| {
+            let unsaved = Unsaved::default();
+            for chart in resumed {
+                unsaved.changed(&chart.from.clone(), chart);
+            }
+            let keeper = Keeper::new(next, keyflow, unsaved, unwritten(&written));
+            pollster::block_on(keeper.flush());
+        });
+        let kept = stored(&drive, HARBOR);
+        let both = with_a_track(chart.song.as_ref().unwrap());
+        assert_eq!((text_of(&kept), kept.tracks.len()), (chart.text, both.tracks.len()), "both changes");
+        let after = Account::new(drive, org());
+        assert!(pollster::block_on(unwritten(&device).resume(&after)).is_empty(), "nothing is left to write");
+    }
+
+    #[test]
+    fn what_one_person_left_unwritten_is_not_anothers() {
+        let (drive, account, entries) = account();
+        let device = Memory::default();
+        left_unwritten(&drive, &account, &entries, &device);
+        let another = Unwritten::new(device.clone(), &org(), Some("another"));
+        assert!(pollster::block_on(another.resume(&account)).is_empty());
+        assert_eq!(pollster::block_on(unwritten(&device).resume(&account)).len(), 1);
+    }
+
     #[test]
     fn a_merge_into_a_song_left_behind_leaves_the_open_chart_alone() {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
             let anchor = read(&account, &unsaved, &entries[0]);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&with_a_track(&stored(&drive, HARBOR))));
@@ -253,7 +316,7 @@ mod account {
         let (drive, account, entries) = account();
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
-            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+            let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let theirs = edited(&entry_at(&drive, HARBOR), "F");
             drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(theirs.song.as_ref().unwrap()));

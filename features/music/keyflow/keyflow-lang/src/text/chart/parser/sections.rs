@@ -654,9 +654,8 @@ impl<'a> ChartParser<'a> {
                                     }
                                 } else if actual_measures > count {
                                     return Err(format!(
-                                        "Section {:?} has {} parsed measures but header specifies {}. \
-                                         Add explicit durations or split the content so the parsed measure count matches the section header.",
-                                        section_type, actual_measures, count
+                                        "{} is {actual_measures} bars as written, but its heading says {count}: change the heading, or make its chords fill {count}",
+                                        section_type.full_name()
                                     ));
                                 }
                             }

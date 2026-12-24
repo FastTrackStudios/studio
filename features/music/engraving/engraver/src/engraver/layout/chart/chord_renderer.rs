@@ -1339,9 +1339,10 @@ pub fn render_chord_symbols(
 
         nodes.push(chord_node);
 
-        // Add apostrophe marker for pushed/pulled chords when push_alters_rhythm=false
-        if !ctx.push_alters_rhythm
-            && let Some((is_push, _amount)) = &chord.push_pull
+        // Add apostrophe marker for pushed/pulled chords when push_alters_rhythm=false,
+        // and for a pull the bar's written note values leave no place for.
+        if let Some((is_push, _amount)) = &chord.push_pull
+            && (!ctx.push_alters_rhythm || (!is_push && !has_precomputed_position))
         {
             let marker_node = create_push_marker(*is_push, layout_data.bounds, ctx.chord_y, ctx.spatium, id_counter);
             id_counter += 1;

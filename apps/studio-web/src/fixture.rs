@@ -104,7 +104,7 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     let change = |action| store.execute(action).map_err(|why| why.to_string());
     change(setlist::SetlistAction::SetDetails { setlist: id.clone(), details })?;
     for (key, name, seat) in [("ava", "Ava Reed", "keys"), ("noah", "Noah Park", "vocals"), ("mia", "Mia Lane", "guitar")] {
-        let person = people::Person { key: people::PersonKey(key.into()), name: name.into(), seats: vec![people::SeatId(seat.into())], contact: String::new(), colour: None, notes: String::new() };
+        let person = people::Person { key: people::PersonKey(key.into()), name: name.into(), seats: vec![people::SeatId(seat.into())], contact: String::new(), colour: None, notes: String::new(), account: None };
         change(setlist::SetlistAction::PutPerson { person })?;
     }
     let lineup = setlist::Lineup {

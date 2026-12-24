@@ -115,6 +115,21 @@ pub struct ModOffsets {
     pub band_level_db: [f64; MAX_BANDS],
 }
 
+/// Where the modulation stands: what a panel draws moving.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModReadings {
+    /// Each source's value, -1 to 1.
+    pub sources: [f64; MAX_MOD_SOURCES],
+    /// How far an LFO is through its cycle, 0 to 1 (0 for the others).
+    pub phases: [f64; MAX_MOD_SOURCES],
+    /// What an envelope or a follower listens to, linear (0 for the others).
+    pub inputs: [f64; MAX_MOD_SOURCES],
+    /// What each slot adds to its target, as a share of the target's reach.
+    pub slots: [f64; MAX_MOD_SLOTS],
+    /// Each pad's two axes, moved by what modulates them, -1 to 1.
+    pub axes: [f64; 2 * saturation::multiband::PADS],
+}
+
 /// Additional controls shared by the editor and the prepared modulation bank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SourceOptions {
@@ -372,6 +387,8 @@ pub struct ModulationEngine {
     slots_cfg: [ModSlotConfig; MAX_MOD_SLOTS],
     states: [SourceState; MAX_MOD_SOURCES],
     values: [f64; MAX_MOD_SOURCES],
+    /// What each envelope or follower last listened to.
+    heard: [f64; MAX_MOD_SOURCES],
     previous: ModOffsets,
     key: f64,
     controllers: [f64; 128],
@@ -389,6 +406,7 @@ impl ModulationEngine {
             slots_cfg: [ModSlotConfig::default(); MAX_MOD_SLOTS],
             states: core::array::from_fn(|i| SourceState::new((i + 1) as u64)),
             values: [0.0; MAX_MOD_SOURCES],
+            heard: [0.0; MAX_MOD_SOURCES],
             previous: ModOffsets::default(),
             key: 0.,
             controllers: [0.; 128],
@@ -485,6 +503,7 @@ impl ModulationEngine {
             *st = SourceState::new((i + 1) as u64);
         }
         self.values = [0.0; MAX_MOD_SOURCES];
+        self.heard = [0.0; MAX_MOD_SOURCES];
         self.previous = ModOffsets::default();
         self.key = 0.;
         self.controllers.fill(0.);
@@ -495,6 +514,44 @@ impl ModulationEngine {
     #[must_use]
     pub const fn source_values(&self) -> [f64; MAX_MOD_SOURCES] {
         self.values
+    }
+
+    /// A slot's source now: one of the eight, then the pads' axes.
+    fn source_value(&self, source: usize) -> f64 {
+        if source < MAX_MOD_SOURCES {
+            self.values[source]
+        } else {
+            self.axis(source - MAX_MOD_SOURCES)
+        }
+    }
+
+    fn axis(&self, axis: usize) -> f64 {
+        self.pads
+            .get(axis)
+            .map_or(0., |base| (base + self.previous.axes[axis]).clamp(-1., 1.))
+    }
+
+    /// Where everything stands, for a panel. Real-time safe.
+    #[must_use]
+    pub fn readings(&self) -> ModReadings {
+        let kind = |i: usize| self.sources_cfg[i].kind;
+        ModReadings {
+            sources: self.values,
+            phases: core::array::from_fn(|i| if kind(i) == ModSourceKind::Xlfo { self.states[i].phase } else { 0. }),
+            inputs: core::array::from_fn(|i| match kind(i) {
+                ModSourceKind::EnvelopeGenerator if self.sources_cfg[i].mode == 0 => 0.,
+                ModSourceKind::EnvelopeGenerator | ModSourceKind::EnvelopeFollower => self.heard[i],
+                ModSourceKind::Xlfo | ModSourceKind::Midi => 0.,
+            }),
+            slots: core::array::from_fn(|i| {
+                let slot = &self.slots_cfg[i];
+                if slot.target == ModTarget::None {
+                    return 0.;
+                }
+                self.source_value(slot.source) * (slot.depth + self.previous.depth[i]).clamp(-1., 1.)
+            }),
+            axes: core::array::from_fn(|i| self.axis(i)),
+        }
     }
 
     /// Advance all modulation sources by `frames` samples (typically 1..16) and
@@ -633,6 +690,7 @@ impl ModulationEngine {
                 ModSourceKind::EnvelopeGenerator => {
                     if cfg.mode != 0 {
                         let sig = detector(cfg.mode, global_peak, self.key, band_peaks);
+                        self.heard[i] = sig;
                         let threshold = libm::pow(10., cfg.options.threshold_db.clamp(-96., 0.) / 20.);
                         if st.audio_trig_armed && sig > threshold {
                             st.audio_trig_armed = false;
@@ -651,6 +709,7 @@ impl ModulationEngine {
                 }
                 ModSourceKind::EnvelopeFollower => {
                     let sig = detector(cfg.mode, global_peak, self.key, band_peaks);
+                    self.heard[i] = sig;
                     let att_ms = 0.5 * libm::pow(500.0, cfg.attack.clamp(0.0, 1.0));
                     let rel_ms = 5.0 * libm::pow(300.0, cfg.release.clamp(0.0, 1.0));
                     let c = if sig > st.ef_env {
@@ -697,14 +756,7 @@ impl ModulationEngine {
             if slot.target == ModTarget::None || depth.abs() < 1e-6 {
                 continue;
             }
-            let src_val = if slot.source < MAX_MOD_SOURCES {
-                self.values[slot.source]
-            } else {
-                let axis = slot.source - MAX_MOD_SOURCES;
-                self.pads
-                    .get(axis)
-                    .map_or(0., |base| (base + self.previous.axes[axis]).clamp(-1., 1.))
-            };
+            let src_val = self.source_value(slot.source);
             let delta = src_val * depth;
             match slot.target {
                 ModTarget::None => {}

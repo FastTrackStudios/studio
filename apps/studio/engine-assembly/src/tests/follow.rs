@@ -934,10 +934,47 @@ fn which(sample: f32) -> Option<(u32, f64)> {
 /// song 2's items, no silence.
 #[test]
 fn a_switch_lands_whole_on_one_block() {
-    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = null_output();
+    make_ramp_songs(&engine, root.path());
+    a_switch_lands_whole(&engine, root.path());
+}
+
+/// The same with an engine that never opened the songs, as an app starts on
+/// a set: their files (short, so loaded whole) aren't in memory before the
+/// setlist makes them ready. Song 2 used to come in silent.
+#[test]
+fn a_switch_to_a_song_never_opened_before_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    make_ramp_songs(&offline(), root.path());
+    a_switch_lands_whole(&null_output(), root.path());
+}
+
+/// The same with the library reached through a link.
+#[cfg(unix)]
+#[test]
+fn a_switch_in_a_library_behind_a_link_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    let (real, link) = (root.path().join("real"), root.path().join("link"));
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let engine = null_output();
+    make_ramp_songs(&engine, &link);
+    a_switch_lands_whole(&engine, &link);
+}
+
+fn null_output() -> Engine {
+    studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output")
+}
+
+fn library(root: &std::path::Path) -> setlist_files::Folders {
+    setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") }
+}
+
+/// Songs 1 and 2 of the library at `root`, a ramp each ([`ramp_wav`]),
+/// saved through `engine`.
+fn make_ramp_songs(engine: &Engine, root: &std::path::Path) {
+    let folders = library(root);
     for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -952,7 +989,12 @@ fn a_switch_lands_whole_on_one_block() {
         engine.save().unwrap();
         std::fs::remove_file(description).unwrap();
     }
-    engine.open_setlists(folders);
+}
+
+/// [`a_switch_lands_whole_on_one_block`] on `engine`, with the songs at `root`.
+fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    engine.open_setlists(library(root));
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
     store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
@@ -962,18 +1004,18 @@ fn a_switch_lands_whole_on_one_block() {
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
     until("made ready", || engine.setlist_ready().unwrap().done);
-    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    run(engine, "transport.set_metronome", json!({"on": false})).unwrap();
     let point = render::Point::post_fader(track::TrackId(1));
     engine.live_taps.open(&point, 4.0).unwrap();
-    run(&engine, "transport.play", json!({})).unwrap();
+    run(engine, "transport.play", json!({})).unwrap();
     let at = |engine: &Engine| {
         let state = engine.transport.state();
         state.rate.seconds(state.position_at(engine.transport.now())).0
     };
-    until_long("a second of song 1", || at(&engine) > 1.0);
+    until_long("a second of song 1", || at(engine) > 1.0);
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
-    until_long("song 2 landed", || at(&engine) < 0.9);
-    until_long("half a second of song 2", || at(&engine) > 0.5);
+    until_long("song 2 landed", || at(engine) < 0.9);
+    until_long("half a second of song 2", || at(engine) > 0.5);
     let heard = engine.live_taps.heard(&point, 1.5).expect("the tap");
     let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
     let read: Vec<Option<(u32, f64)>> = left.iter().map(|s| which(*s)).collect();

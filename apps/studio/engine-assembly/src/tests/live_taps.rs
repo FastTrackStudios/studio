@@ -211,3 +211,47 @@ fn the_live_meter_agrees_with_measure_mix() {
     // offset); the fader puts it at -6.02 dBFS a side.
     assert!((f64::from(live.integrated) + 6.0).abs() < 0.1, "{}", live.integrated);
 }
+
+/// The two meters of a reverb's or a delay's panel are the taps either side
+/// of it, over the last 0.15 s. While the song plays into it both read; once
+/// the song stops, what goes in is silence at once and what comes out rings
+/// on: a panel reading nothing in and a tail out is right.
+#[test]
+fn either_side_of_a_reverb_and_a_delay_reads_what_goes_in_and_what_rings_on() {
+    for effect in ["reverb", "delay"] {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = sine_track(dir.path());
+        let block = signal::Block::new("10", signal::BlockKind::Signal(effect.into()));
+        engine
+            .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction {
+                owner: effect_chains::Owner::Track(TrackId(1)),
+                action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Main", vec![block]) },
+            })))
+            .expect("the chain");
+        let points = [json!({"track": 1, "at": "pre_fx"}), json!({"track": 1, "at": {"fx_out": {"place": 1}}})];
+        for point in &points {
+            run(&engine, "listen.open_live_tap", json!({"point": point, "keep_s": 1.0})).unwrap();
+        }
+        let levels = || {
+            points.each_ref().map(|point| {
+                let read = run(&engine, "listen.read_live_taps", json!({"point": point, "seconds": 0.15})).unwrap().unwrap();
+                read[0]["figures"]["rms_dbfs"].as_f64().unwrap_or(-120.0).max(-120.0)
+            })
+        };
+        // Four seconds of a full-scale sine: -3 dB RMS.
+        for tenth in 1..=39 {
+            engine.render_wav(u64::from(RATE) / 10).unwrap();
+            if tenth >= 5 {
+                let [into, out] = levels();
+                assert!((into + 3.01).abs() < 0.1, "{effect}, {tenth} tenths in: {into} dB goes in");
+                assert!(out > -20.0, "{effect}, {tenth} tenths in: {out} dB comes out");
+            }
+        }
+        // 0.3 s after its end: the window has no song left in it.
+        engine.render_wav(u64::from(RATE) * 4 / 10).unwrap();
+        let [into, out] = levels();
+        println!("{effect}: {into} dB in, {out} dB out after the end");
+        assert_eq!(into, -120.0, "{effect}: nothing goes in");
+        assert!(out > -60.0, "{effect}: {out} dB still rings");
+    }
+}

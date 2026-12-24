@@ -208,8 +208,10 @@ pub fn ChainEditor(
     // (one layer, no modules: `project_graph::effects`' plain chain).
     let tapped = view.layers.len() == 1 && view.layers[0].groups.iter().all(|group| group.module.is_none());
     rsx! {
-        div { "data-chain": "{view.name}", class: "chain", style: "display:flex; gap:12px; align-items:flex-start; color:#ddd; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
-            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0; flex:1 1 auto;",
+        div { "data-chain": "{view.name}", class: "chain", style: "display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start; color:#ddd; font-family:Fira Sans, DejaVu Sans, sans-serif; font-size:11px;",
+            // The lanes take what the browser and an open panel leave; with
+            // less than this left, the panel goes under them.
+            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0; flex:1 1 480px;",
                 ChainHeader { view: view.clone(), focus, execute }
                 LiveLine { tapped }
                 for layer in view.layers.clone() {
@@ -226,7 +228,7 @@ pub fn ChainEditor(
                 Browser { catalog: catalog.clone(), on_pick: pick }
             }
             if panel && let Some((layer, block)) = selected {
-                div { "data-selected": "{block.id}", "data-signal-selected": "{block.name}", style: "flex:0 0 auto; border-left:1px solid #333; padding-left:12px;",
+                div { "data-selected": "{block.id}", "data-signal-selected": "{block.name}", style: "flex:0 1 auto; min-width:0; max-width:100%; box-sizing:border-box; border-left:1px solid #333; padding-left:12px;",
                     // Keyed by processor: another processor's face is mounted
                     // afresh, not diffed into the last one's.
                     BlockFace { key: "{block.processor}:{block.index}:{tapped}", tapped, whose, layer, block: block.clone(), registry: registry.clone(), form: FormFactor::Panel, focus, execute }
@@ -305,7 +307,7 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
         div { "data-layer": "{name}", "data-form": "{layer.form.id()}",
             style: "border:1px solid {border}; border-radius:6px; padding:6px; display:flex; flex-direction:column; gap:6px;",
             onclick: move |_| focus.with_mut(|focus| focus.layer = Some(select_name.clone())),
-            div { style: "display:flex; gap:6px; align-items:center;",
+            div { style: "display:flex; flex-wrap:wrap; gap:6px; align-items:center;",
                 span { style: "font-weight:600;", "{name}" }
                 button { "data-lane-form": "{name}", onclick: move |_| send(edit::set_layer_form(whose, &form_name, Some(next_form))), "{layer.form.id()}" }
                 button { "data-lane-mute": "{name}", onclick: move |_| send(SignalEdit::Effects(effect_chains::EffectsAction { owner: whose, action: signal::ChainAction::MuteLayer { layer: mute_name.clone(), mute: !mute } })),
@@ -320,10 +322,9 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
             // Blocks in order, left to right, then on down: a rack of wide
             // units wraps rather than scrolling out of sight.
             div { style: "display:flex; flex-wrap:wrap; gap:8px; align-items:center;",
-                if tapped { TapMeter { place: 0 } }
                 for group in layer.groups.clone() {
                     div { "data-module": group.module.as_ref().map_or(String::new(), |module| module.id.clone()),
-                        style: if group.module.is_some() { "display:flex; gap:8px; padding:4px; border:1px dashed #555; border-radius:6px;" } else { "display:flex; gap:8px;" },
+                        style: if group.module.is_some() { "display:flex; flex-wrap:wrap; gap:8px; padding:4px; border:1px dashed #555; border-radius:6px;" } else { "display:flex; flex-wrap:wrap; gap:8px;" },
                         if let Some(module) = group.module.clone() {
                             div { style: "display:flex; flex-direction:column; gap:4px; color:#aaa;",
                                 span { "{module.name}" }
@@ -335,8 +336,13 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
                             // processor (a replace, a preset loaded) is mounted
                             // afresh. Diffed in place, Blitz kept a removed text
                             // node in its parent's layout and panicked laying out.
-                            Block { key: "{block.id}:{block.processor}:{block.name}", tapped, whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
-                            if tapped { TapMeter { key: "m{block.index}", place: block.index + 1 } }
+                            // What's heard out of it (and into the first) stays
+                            // beside it where the lane goes on below.
+                            div { key: "{block.id}:{block.processor}:{block.name}", style: "display:flex; gap:8px; align-items:flex-start;",
+                                if tapped && block.index == 0 { TapMeter { place: 0 } }
+                                Block { tapped, whose, layer: name.clone(), block: block.clone(), registry: registry.clone(), focus, execute }
+                                if tapped { TapMeter { place: block.index + 1 } }
+                            }
                         }
                     }
                 }
@@ -357,21 +363,30 @@ fn Lane(whose: ChainOwner, layer: LayerView, registry: Registry, focus: Signal<F
 
 /// The level the engine's tap heard at `place` (0: into the first block,
 /// n: out of block n), as a vertical bar from -60 dBFS: a leaf of its own.
+/// Its box is the same whatever it says, so a level moving moves nothing.
 #[component]
 fn TapMeter(place: u32) -> Element {
     let level = try_use_context::<LiveTaps>().and_then(|live| live.0.read().levels.get(place as usize).copied());
+    // Wide enough for the longest it says.
+    let column = "width:28px; display:flex; flex-direction:column; align-items:center; gap:2px; flex:0 0 auto;";
+    let label = "height:11px; line-height:11px; font-size:9px; white-space:nowrap; color:#888;";
     let Some(db) = level else {
-        return rsx! { div { "data-tap-meter": "{place}", "data-db": "", style: "width:6px; height:72px; background:#1a1a1e; border-radius:3px; flex:0 0 auto;" } };
+        return rsx! {
+            div { "data-tap-meter": "{place}", "data-db": "", style: "{column}",
+                div { style: "width:6px; height:72px; background:#1a1a1e; border-radius:3px;" }
+                span { style: "{label}" }
+            }
+        };
     };
     let fill = ((db + 60.0) / 60.0).clamp(0.0, 1.0) * 72.0;
     let colour = if db > -6.0 { "#f7768e" } else if db > -18.0 { "#e0af68" } else { "#9ece6a" };
     let shown = if db <= -120.0 { "silent".to_owned() } else { format!("{db:.0}") };
     rsx! {
-        div { "data-tap-meter": "{place}", "data-db": "{db:.1}", title: "{shown} dBFS", style: "display:flex; flex-direction:column; align-items:center; gap:2px; flex:0 0 auto;",
+        div { "data-tap-meter": "{place}", "data-db": "{db:.1}", title: "{shown} dBFS", style: "{column}",
             div { style: "width:6px; height:72px; background:#1a1a1e; border-radius:3px; position:relative; overflow:hidden;",
                 div { style: "position:absolute; left:0; bottom:0; width:6px; height:{fill:.0}px; background:{colour};" }
             }
-            span { style: "font-size:9px; color:#888;", "{shown}" }
+            span { style: "{label}", "{shown}" }
         }
     }
 }
@@ -383,29 +398,35 @@ fn LiveLine(tapped: bool) -> Element {
     let Some(live) = try_use_context::<LiveTaps>() else { return rsx! {} };
     let live = live.0.read().clone();
     let note = live.note.clone().or_else(|| (!tapped).then(|| "A chain with more layers or modules plays as one node: the engine can't tap between its blocks yet.".to_owned()));
-    let bands = live.spectrum.len().max(1) as f64;
     let (width, height) = (240.0, 40.0);
+    let bars = spectrum_bars(&live.spectrum, width, height);
     rsx! {
-        div { "data-live": "{live.status}", style: "display:flex; gap:12px; align-items:center; color:#aaa;",
+        div { "data-live": "{live.status}", style: "display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; color:#aaa;",
             span { "{live.status}" }
             if let Some(note) = note { span { "data-live-note": "", style: "color:#e0af68;", "{note}" } }
             if !live.spectrum.is_empty() {
-                svg { "data-spectrum": "", width: "{width}", height: "{height}", view_box: "0 0 {width} {height}",
+                svg { "data-spectrum": "", width: "{width}", height: "{height}", view_box: "0 0 {width} {height}", style: "flex:0 0 auto;",
                     rect { x: "0", y: "0", width: "{width}", height: "{height}", fill: "#101013" }
-                    for (n, db) in live.spectrum.iter().enumerate() {
-                        rect {
-                            key: "{n}",
-                            x: "{n as f64 / bands * width + 1.0}",
-                            y: "{height - (f64::from(*db) + 90.0).clamp(0.0, 90.0) / 90.0 * height}",
-                            width: "{(width / bands - 2.0).max(1.0)}",
-                            height: "{(f64::from(*db) + 90.0).clamp(0.0, 90.0) / 90.0 * height}",
-                            fill: "#7aa2f7",
-                        }
-                    }
+                    path { d: "{bars}", fill: "#7aa2f7" }
                 }
             }
         }
     }
+}
+
+/// The spectrum's bars as one path, from -90 dB up: a band with nothing in it
+/// has none (a `rect` without a height is refused, with a warning each time
+/// it's drawn).
+fn spectrum_bars(spectrum: &[f32], width: f64, height: f64) -> String {
+    let each = width / spectrum.len().max(1) as f64;
+    let wide = (each - 2.0).max(1.0);
+    spectrum
+        .iter()
+        .enumerate()
+        .map(|(n, db)| (n as f64 * each + 1.0, (f64::from(*db) + 90.0).clamp(0.0, 90.0) / 90.0 * height))
+        .filter(|(_, tall)| *tall > 0.0)
+        .map(|(x, tall)| format!("M{x} {height}v{}h{wide}v{tall}z", -tall))
+        .collect()
 }
 
 /// A lane's level: a leaf of its own, so a meter moving re-renders nothing else.
@@ -513,13 +534,11 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let mut feeds = meters.read().as_ref().map(panel_feeds).unwrap_or_default();
         // The chain's taps either side of the block: its levels in and out,
         // for any effect (the compressor's own readings say them already).
-        if feeds.is_empty()
-            && let Some(read) = own_feeds
-        {
+        if let Some(read) = own_feeds {
             // Before its feeds: a panel drawn while its effect is still being
             // made has none, and is drawn again on the next beat.
             let _ = read.beat.read();
-            feeds = read.of.call(block.id.clone()).unwrap_or_default();
+            feeds.extend(read.of.call(block.id.clone()).unwrap_or_default());
         }
         if !feeds.iter().any(|(name, _)| name == "input")
             && let Some(live) = taps
@@ -534,7 +553,7 @@ fn BlockFace(tapped: bool, whose: ChainOwner, layer: String, block: BlockView, r
         let (layer, id) = (layer.clone(), block.id.clone());
         let on_change = move |changes: Vec<effect_panel::Change>| send_panel_changes(execute, whose, &layer, &id, changes);
         return rsx! {
-            div { style: "width:900px; height:620px;",
+            div { style: "width:900px; max-width:100%; height:620px;",
                 effect_panel::window::EffectPanel { effect, held, face: block.view.clone(), feeds, files: effect_face::Files { asset: block.asset.clone(), state: block.state.clone() }, on_change }
             }
         };

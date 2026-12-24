@@ -1,0 +1,15 @@
+[package]
+name = "people-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The people store's promises, as tests every PeopleStore runs"
+
+# A library only tests use: each implementation of `PeopleStore` takes it
+# as a dev-dependency and runs `suite!`.
+[package.metadata.style]
+kind = "conformance"
+
+[dependencies]
+people.workspace = true

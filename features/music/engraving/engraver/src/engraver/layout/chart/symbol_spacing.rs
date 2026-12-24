@@ -121,11 +121,12 @@ pub fn chord_onset_beat(measure: &Measure, chord_idx: usize, time_signature: (u8
                     // anticipation to the bar before, which shortened it here,
                     // but in this bar it still fills its written beats: add the
                     // push back, or the next chord (the 5 on beat 3) lands half
-                    // a beat early.
+                    // a beat early. So does a pulled one.
                     if elem_idx == 0
-                        && let Some((true, amount)) = c.push_pull
+                        && let Some((_, amount)) = c.push_pull
                     {
-                        beats += amount.to_beats();
+                        // Quarter notes, in this meter's beats.
+                        beats += amount.to_beats() * f64::from(ts.denominator) / 4.0;
                     }
                     seen_chords += 1;
                 }
@@ -201,7 +202,7 @@ pub fn printed_symbols(
         let pushed_onset = push_onsets.iter().find(|(c_idx, _)| *c_idx == chord_idx).map(|&(_, tick)| tick);
         let onset = if is_pushed && is_first_real {
             0
-        } else if let Some(tick) = pushed_onset.filter(|_| is_pushed) {
+        } else if let Some(tick) = pushed_onset.filter(|_| chord.push_pull.is_some()) {
             tick
         } else {
             chord_onset_tick(measure, chord_idx, time_signature)

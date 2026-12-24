@@ -631,7 +631,8 @@ impl Highlighter {
                     // Determine if push or pull based on context
                     // Push: apostrophe before chord
                     // Pull: apostrophe after chord
-                    let kind = if i > 0 && matches!(tokens[i - len].token_type, TokenType::Letter(_) | TokenType::Number(_)) {
+                    let before = i.checked_sub(len).map(|at| &tokens[at].token_type);
+                    let kind = if matches!(before, Some(TokenType::Letter(_) | TokenType::Number(_))) {
                         HighlightKind::Pull
                     } else {
                         HighlightKind::Push
@@ -1160,6 +1161,25 @@ mod tests {
 
     fn has(line: &str, text: &str, kind: HighlightKind) -> bool {
         read(line).iter().any(|(t, k)| t == text && *k == kind)
+    }
+
+    #[test]
+    fn a_line_can_begin_with_a_sixteenths_push() {
+        assert!(has("''C G", "''", HighlightKind::Push), "{:?}", read("''C G"));
+        assert!(has("C'' G", "''", HighlightKind::Pull), "{:?}", read("C'' G"));
+    }
+
+    /// Every line of up to four of these reads: what is half typed too.
+    #[test]
+    fn no_short_line_panics() {
+        let marks = ["'", "C", "b", "4", "_", ".", ">", "|", "~", "%", "-", "/", "\"", " "];
+        let mut lines = vec![String::new()];
+        for _ in 0..4 {
+            lines = lines.iter().flat_map(|line| marks.map(|mark| format!("{line}{mark}"))).collect();
+            for line in &lines {
+                let _ = Highlighter::highlight_line(line);
+            }
+        }
     }
 
     #[test]
