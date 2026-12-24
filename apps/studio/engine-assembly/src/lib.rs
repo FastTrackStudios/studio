@@ -1115,8 +1115,12 @@ impl Engine {
             self.venue_steps.lock().unwrap_or_else(PoisonError::into_inner).project(&action);
         }
         // A song switched to by whatever ran (a setlist's perform, a file
-        // opened): its on-open steps, once.
-        self.song_opened_if_new();
+        // opened): its on-open steps, once. Not while a load goes on: the
+        // thread opening the song does them at its end, and this may be a
+        // window's (a read of the desk's state did them in its frame).
+        if !self.loading.loading() {
+            self.song_opened_if_new();
+        }
         ran
     }
 
