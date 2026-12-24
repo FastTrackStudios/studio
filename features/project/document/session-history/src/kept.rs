@@ -27,7 +27,6 @@ use std::{
 };
 
 use history::{By, History, HistoryAction, HistoryAnswer, HistoryError, HistoryQuery, HistoryStore, Mark, NewStep, RestoreTo, Revision, Step};
-use item::{ItemAction, KindValue};
 use project::{ProjectAction, ProjectState};
 use project_file::{
     BackupReport, EXTENSION as FILE_EXTENSION, FileDone, IntegrityCheck, MAIN_VERSION, ProjectFile, ProjectFileAction, ProjectFileAnswer,
@@ -307,21 +306,20 @@ impl SessionHistory {
         };
         copy_tree(&folder, &target, &skip).map_err(disk(&target))?;
         // Media from outside the folder, copied in and pointed at.
-        let mut repoint = Vec::new();
-        for item in state.items.all() {
-            let Some(KindValue::Text(source)) = item.data.get("source") else { continue };
+        // Each file once, however many items, takes and guides name it.
+        let mut copied: BTreeMap<&str, String> = BTreeMap::new();
+        for source in audio_item::sources(state.items.all()) {
             let source_path = Path::new(source);
-            if !source_path.is_absolute() || !source_path.is_file() || source_path.starts_with(&folder) {
+            if copied.contains_key(source) || !source_path.is_absolute() || !source_path.is_file() || source_path.starts_with(&folder) {
                 continue;
             }
             let media = target.join("media");
             fs::create_dir_all(&media).map_err(disk(&media))?;
-            let file = format!("{}-{}", item.id.0, source_path.file_name().unwrap_or_default().to_string_lossy());
+            let file = format!("{}-{}", copied.len() + 1, source_path.file_name().unwrap_or_default().to_string_lossy());
             fs::copy(source_path, media.join(&file)).map_err(disk(source_path))?;
-            let mut data = item.data.clone();
-            data.insert("source".into(), KindValue::Text(format!("media/{file}")));
-            repoint.push(ProjectAction::Item(ItemAction::SetItemData { id: item.id, data }));
+            copied.insert(source, format!("media/{file}"));
         }
+        let repoint: Vec<ProjectAction> = audio_item::sources_changed(state.items.all(), |source| copied.get(source).cloned()).into_iter().map(ProjectAction::Item).collect();
         let state = state.apply_all(&repoint).map_err(|why| ProjectFileError::Disk {
             path: target.display().to_string(),
             why: why.to_string(),

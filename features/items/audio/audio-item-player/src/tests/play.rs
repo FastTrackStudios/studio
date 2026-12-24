@@ -775,3 +775,25 @@ fn mics_of_one_kit_stretched_keep_their_phases_by_one_guide() {
     assert!(apart(true) < 1e-4, "guided: {}", apart(true));
     assert!(apart(false) > 1e-3, "each by itself they drift: {}", apart(false));
 }
+
+#[test]
+fn a_looped_item_that_never_loops_keeps_its_guide() {
+    // REAPER loops every item it imports: a slice stretched inside its file
+    // is phased by its guide all the same; one that does start its file
+    // again isn't.
+    let media = noise(96_000);
+    let mut item = kept(9_600.0, 1.0, 0.0);
+    item.loop_source = true;
+    item.data = AudioItem { guide: Some(audio_item::Guide { source: "over".into(), later: 0.0 }), ..AudioItem::new("kick") }.to_data();
+    let made = |item: &Item| clip(item, RATE, |_| Some(media.clone())).expect("it plays");
+    item.stretch_markers = vec![item::StretchMarker::new(0.0, 0.1), item::StretchMarker::new(0.1, 0.22), item::StretchMarker::new(0.2, 0.3)];
+    let inside = made(&item);
+    assert!(inside.guide.is_some() && !inside.looped);
+    // The whole of the file, stretched back to its own length.
+    item.length = 2.0;
+    item.stretch_markers = vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(1.0, 1.1), item::StretchMarker::new(2.0, 2.0)];
+    assert!(made(&item).guide.is_some());
+    item.length = 3.0;
+    let over = made(&item);
+    assert!(over.guide.is_none() && over.looped);
+}

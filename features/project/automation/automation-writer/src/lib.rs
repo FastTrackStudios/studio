@@ -89,6 +89,11 @@ impl AutomationWriter {
         }
     }
 
+    /// Whether anything is touched or being written.
+    pub fn is_open(&self) -> bool {
+        !self.lock().open.is_empty()
+    }
+
     /// Each open pass's mode in force now (a person changed its track's while
     /// it was written, at `at`): one whose mode is another ends there.
     pub fn modes_now(&self, mode_of: impl Fn(&Address) -> Mode, at: f64) {

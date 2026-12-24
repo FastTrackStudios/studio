@@ -1013,13 +1013,7 @@ impl Mix {
             // the setlist names it, as its media was loaded from: through a
             // link, another path is another file to the store.
             for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
-                let relative = match item.data.get(audio_item::SOURCE) {
-                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(folder.join(source).to_string_lossy().into_owned()),
-                    _ => None,
-                };
-                if let Some(full) = relative {
-                    item.data.insert(audio_item::SOURCE.to_string(), item::KindValue::Text(full));
-                }
+                audio_item::change_sources(&mut item.data, |source| std::path::Path::new(source).is_relative().then(|| folder.join(source).to_string_lossy().into_owned()));
             }
             let items: Vec<&item::Item> = sounding.iter().collect();
             player.follow(&items, &tune);

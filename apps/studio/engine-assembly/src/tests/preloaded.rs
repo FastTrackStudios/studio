@@ -372,3 +372,47 @@ fn every_play_stop_and_seek_tells_the_song_and_what_sounds() {
     assert_ne!(play["song.document"], first, "another song, another document");
     assert_eq!((play["mix.players"].as_str(), play["mix.player_tracks"].as_str(), play["mix.songs_ready"].as_str()), ("1", "1", "2"), "{play:#?}");
 }
+
+/// A song made ready plays its stretched items by its own guide, not by the
+/// file of the same name in the song open.
+#[test]
+fn a_song_made_ready_is_phased_by_its_own_guide() {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
+    let engine = playing();
+    let audio = audio_item::AudioItem { guide: Some(audio_item::Guide { source: "Media/over.wav".into(), later: 0.0 }), ..audio_item::AudioItem::new("Media/ramp.wav") };
+    let mut item = audio.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0);
+    (item.rate, item.preserve_pitch) = (0.8, true);
+    let project = project::ProjectState::default()
+        .apply_all(&[
+            project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(1), "Kick") }),
+            project::ProjectAction::Item(item::ItemAction::AddItem { item }),
+        ])
+        .unwrap();
+    let songs: Vec<PathBuf> = [97.0_f32, 211.0]
+        .iter()
+        .zip(1..)
+        .map(|(hz, n)| {
+            let media = folders.songs.join(format!("Song {n}/Media"));
+            let tone = |hz: f32| move |k: u32| 0.3 * (std::f32::consts::TAU * hz * k as f32 / RATE as f32).sin();
+            tone_wav(&media.join("ramp.wav"), tone(130.0));
+            tone_wav(&media.join("over.wav"), tone(*hz));
+            make_song(&engine, &folders.songs, n, None, Some(project.clone()))
+        })
+        .collect();
+    let performer = open_setlist(&engine, folders, 2);
+    render(&engine, u64::from(RATE));
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    let heard = render(&engine, u64::from(RATE));
+    assert!(heard.iter().any(|sample| sample.abs() > 0.05), "it plays");
+    assert_eq!(worst(&heard, &alone(&songs[1], u64::from(RATE))), None, "(sample, heard, song 2 alone)");
+}
+
+/// Ten seconds of `at`, mono.
+fn tone_wav(path: &Path, at: impl Fn(u32) -> f32) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    (0..RATE * 10).for_each(|k| writer.write_sample(at(k)).unwrap());
+    writer.finalize().unwrap();
+}

@@ -50,6 +50,9 @@ pub(crate) struct Writing {
     collecting: Mutex<Vec<(session::Author, std::time::Instant)>>,
     /// The passes waiting for theirs, and since when.
     passes: Mutex<Vec<Pass>>,
+    /// The project's version the modes were last read at while something
+    /// is written ([`Engine::follow_modes`]).
+    modes_seen: Mutex<Option<sync::Version>>,
 }
 
 /// A finished pass left for the window whose hand rode it: written by the
@@ -83,6 +86,7 @@ impl Default for Writing {
             hands: Mutex::default(),
             collecting: Mutex::default(),
             passes: Mutex::default(),
+            modes_seen: Mutex::default(),
         }
     }
 }
@@ -309,8 +313,7 @@ impl Engine {
     pub fn writing_tick(&self) {
         self.hear_transport();
         let at = self.playhead();
-        let state = self.project.state();
-        self.writing.writer.modes_now(|address| state.mode_for(address), at);
+        self.follow_modes(at);
         let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let changed = if shown.is_empty() { Vec::new() } else { self.editors_changes(&shown) };
         if !changed.is_empty() {
@@ -386,6 +389,26 @@ impl Engine {
         self.writing.writer.transport(moved, at);
         // A refused write is the project's own refusal, already reported there.
         let _ = self.deliver_writing();
+    }
+
+    /// A pass being written whose track's mode a person changed ends there.
+    /// Looked at only while something is written and the project changed:
+    /// this is asked every few milliseconds, and the project read whole is
+    /// a copy of it.
+    fn follow_modes(&self, at: f64) {
+        use sync::SharedDocument as _;
+        let mut seen = self.writing.modes_seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.writing.writer.is_open() {
+            *seen = None;
+            return;
+        }
+        let version = self.session.version();
+        if seen.as_ref() == Some(&version) {
+            return;
+        }
+        let state = self.project.state();
+        self.writing.writer.modes_now(|address| state.mode_for(address), at);
+        *seen = Some(version);
     }
 
     /// The writer follows the project: its envelopes (armed, as they are
@@ -514,8 +537,7 @@ impl Engine {
             let action = if which == 0 { mixer::MixerAction::SetVolume { id: strip, gain: value } } else { mixer::MixerAction::SetPan { id: strip, pan: value } };
             return Ok(self.project.execute(project::ProjectAction::Mixer(action))?);
         }
-        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        // The project is read before the mix is held.
         let effect = match effect {
             // The hand says the fader's value; the engine trims by the
             // difference from the strip's own, which it plays already.
@@ -533,6 +555,8 @@ impl Engine {
             }
             other => other,
         };
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
         let hold = holds.entry(fader).or_default();
         hold.return_frames = (self.writing.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
         let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };

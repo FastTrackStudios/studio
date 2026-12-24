@@ -771,3 +771,27 @@ fn several_vca_leads_mute_envelopes_mute_wherever_one_does() {
         assert_eq!(value > 0.5, muted, "at {at}");
     }
 }
+
+/// A person taking a track out of latch while it's written ends the pass
+/// there: found by the tick, which reads the project only when it changed.
+#[test]
+fn a_mode_changed_while_a_ride_is_written_ends_it() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let engine = steady(dir.path(), 256, Envelope::new(EnvelopeId(9), Target::Width(TrackId(1))), Mode::Latch);
+    let run = |action: WritingAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::AutomationWriting(action) }).expect("writes");
+    left_of(&engine, 4_800);
+    let touch: automation_writing::Touch = serde_json::from_value(run(WritingAction::BeginTouch { address: volume.clone(), at: None }).expect("a touch")).expect("a touch");
+    run(WritingAction::TouchValue { touch, value: 0.25, at: None });
+    left_of(&engine, 4_800);
+    run(WritingAction::EndTouch { touch, at: None });
+    engine.writing_tick();
+    left_of(&engine, 4_800);
+    engine.writing_tick();
+    let written = |engine: &Engine| engine.project.state().automation.on(&volume).is_some();
+    assert!(!written(&engine), "latched: written on");
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Read }));
+    engine.writing_tick();
+    assert!(written(&engine), "the pass ended and is in the song");
+}

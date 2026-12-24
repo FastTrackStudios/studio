@@ -199,6 +199,47 @@ fn a_backup_is_a_session_of_plain_files_that_opens_as_the_song() {
     assert!(matches!(again, Err(project_file::ProjectFileError::AlreadyThere { .. })), "never written over");
 }
 
+/// A kit cut in pieces, its files outside the song: each is copied once,
+/// and the pieces, their takes and their guides play the copies.
+#[test]
+fn a_backup_copies_each_outside_file_once_and_plays_the_copies() {
+    use audio_item::AudioItem;
+    use item::{ItemAction, ItemId};
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("Recordings");
+    std::fs::create_dir_all(&outside).unwrap();
+    let file = |name: &str| {
+        let path = outside.join(name);
+        std::fs::write(&path, name).unwrap();
+        path.display().to_string()
+    };
+    let (kick, over, other) = (file("Kick.wav"), file("Over.wav"), file("Kick take 2.wav"));
+    let session = in_folder(&dir.path().join("Song"));
+    add(&session, 1, "Kick");
+    let pieces = (1..=50).map(|n| {
+        let audio = AudioItem { guide: Some(audio_item::Guide { source: over.as_str().into(), later: 0.0 }), ..AudioItem::new(kick.as_str()) };
+        let mut item = audio.item(ItemId(n), TrackId(1), n as f64, 1.0);
+        if n == 1 {
+            let take = serde_json::json!({ "lane": 1, "data": AudioItem::new(other.as_str()).to_data() });
+            item.takes = vec![serde_json::from_value(take).unwrap()];
+        }
+        ProjectAction::Item(ItemAction::AddItem { item })
+    });
+    session.execute_all(&pieces.collect::<Vec<_>>()).unwrap();
+    let to = dir.path().join("Copies");
+    let Ok(FileDone::Backup(report)) = session.run(ProjectFileAction::BackupSession { to: Some(to.display().to_string()) }, When(1_764_597_907)) else {
+        panic!("a backup")
+    };
+    assert_eq!(std::fs::read_dir(Path::new(&report.path).join("media")).unwrap().count(), 3, "each file once");
+    let copy = SessionHistory::new(fresh_peer());
+    copy.open(Path::new(&report.path)).unwrap();
+    let state = copy.state();
+    let named: std::collections::BTreeSet<&str> = audio_item::sources(state.items.all()).collect();
+    let mut held: Vec<String> = named.iter().map(|source| std::fs::read_to_string(Path::new(&report.path).join(source)).unwrap()).collect();
+    held.sort();
+    assert_eq!(held, ["Kick take 2.wav", "Kick.wav", "Over.wav"], "all in the backup: {named:?}");
+}
+
 /// Where the other process finds the folder.
 const FOLDER: &str = "KEPT_TEST_FOLDER";
 
