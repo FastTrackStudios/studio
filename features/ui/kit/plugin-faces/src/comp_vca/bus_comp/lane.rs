@@ -23,10 +23,7 @@ pub fn faces() -> Vec<Face> {
     Shape::ALL
         .into_iter()
         .map(|shape| {
-            let scene = canvas(
-                &format!("Bus Compressor ({})", shape.suffix()),
-                |b, root| build(b, root, shape),
-            );
+            let scene = canvas(&format!("Bus Compressor ({})", shape.suffix()), |b, root| build(b, root, shape));
             let mut params = vec![
                 ui::db("buscomp/threshold", "Threshold", -30.0, 0.0, -12.0).featured(),
                 ui::choice("buscomp/ratio", "Ratio", &["2:1", "4:1", "10:1"], 1).featured(),
@@ -36,12 +33,7 @@ pub fn faces() -> Vec<Face> {
                     &["0.1 ms", "0.3 ms", "1 ms", "3 ms", "10 ms", "30 ms"],
                     3,
                 ),
-                ui::choice(
-                    "buscomp/release",
-                    "Release",
-                    &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"],
-                    4,
-                ),
+                ui::choice("buscomp/release", "Release", &["0.1 s", "0.3 s", "0.6 s", "1.2 s", "Auto"], 4),
                 ui::db("buscomp/makeup", "Make-up", 0.0, 18.0, 4.0).featured(),
                 ui::toggle("buscomp/in", "Compressor In", true).featured(),
             ];
@@ -49,12 +41,7 @@ pub fn faces() -> Vec<Face> {
                 params.extend([
                     ui::toggle("buscomp/ext_sc", "External Side-Chain", false),
                     ui::toggle("buscomp/autofade", "Auto Fade", false),
-                    ui::param(
-                        "buscomp/fade_rate",
-                        "Fade Rate",
-                        ui::printed(RATE_VALUES, Unit::Seconds),
-                        10.0,
-                    ),
+                    ui::param("buscomp/fade_rate", "Fade Rate", ui::printed(RATE_VALUES, Unit::Seconds), 10.0),
                 ]);
             }
             let streams = vec![ui::gr_stream("buscomp/gr", "Gain Reduction")];
@@ -83,10 +70,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
     ui::fit_root(b, root, w, h);
     let panel = ui::panel(b, root, "panel.painted", "api", w, h, "none");
     if let Some(n) = b.scene.node_mut(panel) {
-        n.fills = vec![draw::linear(
-            178.0,
-            &[(0.0, "#dde1e5"), (0.5, "#cdd1d6"), (1.0, "#b4b9bf")],
-        )];
+        n.fills = vec![draw::linear(178.0, &[(0.0, "#dde1e5"), (0.5, "#cdd1d6"), (1.0, "#b4b9bf")])];
         n.corner_radii = frame::document::proto::CornerRadii::uniform(8.0);
     }
     let tall = shape == Shape::Tall;
@@ -112,11 +96,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
     };
 
     // ── Gain reduction: the tall black housing ───────────────────────
-    let (mx, my, mw) = if tall {
-        (250.0, 92.0, 176.0)
-    } else {
-        (92.0, h / 2.0, 150.0)
-    };
+    let (mx, my, mw) = if tall { (250.0, 92.0, 176.0) } else { (92.0, h / 2.0, 150.0) };
     let meter = Place::new("Compression")
         .size(mw)
         .legend("Compression")
@@ -137,27 +117,21 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
     knob(
         b,
         panel,
-        Place::new("Attack - mS")
-            .options(ATTACKS)
-            .bind(bind("buscomp/attack")),
+        Place::new("Attack - mS").options(ATTACKS).bind(bind("buscomp/attack")),
         "Attack - mS",
         (xs[1], row),
     );
     knob(
         b,
         panel,
-        Place::new("Ratio")
-            .options(RATIOS)
-            .bind(bind("buscomp/ratio")),
+        Place::new("Ratio").options(RATIOS).bind(bind("buscomp/ratio")),
         "Ratio",
         (xs[2], row),
     );
     knob(
         b,
         panel,
-        Place::new("Release - S")
-            .options(RELEASES)
-            .bind(bind("buscomp/release")),
+        Place::new("Release - S").options(RELEASES).bind(bind("buscomp/release")),
         "Release - S",
         (xs[3], row),
     );
@@ -177,61 +151,27 @@ fn build(b: &mut Builder<'_>, root: NodeId, shape: Shape) {
         let ky = 100.0;
         key(b, panel, ("buscomp/in", &["Compressor"]), (420.0, ky), None);
         divider(b, panel, 475.0, (24.0, 160.0));
-        key(
-            b,
-            panel,
-            ("buscomp/ext_sc", &["External", "Side - Chain"]),
-            (530.0, ky),
-            None,
-        );
+        key(b, panel, ("buscomp/ext_sc", &["External", "Side - Chain"]), (530.0, ky), None);
         divider(b, panel, 585.0, (24.0, 160.0));
-        key(
-            b,
-            panel,
-            ("buscomp/autofade", &["Auto Fade"]),
-            (676.0, ky),
-            None,
-        );
+        key(b, panel, ("buscomp/autofade", &["Auto Fade"]), (676.0, ky), None);
         knob(
             b,
             panel,
-            Place::new("Rate")
-                .scale(RATES)
-                .bind(bind("buscomp/fade_rate")),
+            Place::new("Rate").scale(RATES).bind(bind("buscomp/fade_rate")),
             "Rate - S",
             (676.0, row),
         );
         // The line tying AUTO FADE to its RATE.
-        ui::rule(
-            b,
-            panel,
-            676.0 - 0.5,
-            ky + 36.0,
-            1.0,
-            row.header - ky - 46.0,
-            INK,
-        );
+        ui::rule(b, panel, 676.0 - 0.5, ky + 36.0, 1.0, row.header - ky - 46.0, INK);
     } else {
-        key(
-            b,
-            panel,
-            ("buscomp/in", &["Compressor"]),
-            (704.0, row.y),
-            Some(row.header),
-        );
+        key(b, panel, ("buscomp/in", &["Compressor"]), (704.0, row.y), Some(row.header));
         ui::silk(b, panel, "Stereo Bus Comp", 704.0, 146.0, 7.5, INK, 700.0);
     }
 }
 
 /// A blue-capped skirted knob (a rotary switch where `p` has options),
 /// its header above it.
-fn knob(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    p: Place,
-    header: &str,
-    (cx, row): (f64, Row),
-) -> NodeId {
+fn knob(b: &mut Builder<'_>, panel: NodeId, p: Place, header: &str, (cx, row): (f64, Row)) -> NodeId {
     ui::silk(b, panel, header, cx, row.header, row.size, INK, 800.0);
     let p = p
         .size(row.d)
@@ -246,18 +186,10 @@ fn knob(
 
 /// A square backlit key in its raised grey bezel, its header on the line
 /// `top` (the knobs' headers' line) or, with none, just over the bezel.
-fn key(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (addr, header): (&str, &[&str]),
-    (cx, cy): (f64, f64),
-    top: Option<f64>,
-) {
+fn key(b: &mut Builder<'_>, panel: NodeId, (addr, header): (&str, &[&str]), (cx, cy): (f64, f64), top: Option<f64>) {
     let s = 44.0;
     let n = header.len() as f64;
-    let first = top.map_or(cy - s * 0.66 - 14.0 - 12.0 * (n - 1.0), |t| {
-        t - 6.0 * (n - 1.0)
-    });
+    let first = top.map_or(cy - s * 0.66 - 14.0 - 12.0 * (n - 1.0), |t| t - 6.0 * (n - 1.0));
     for (i, l) in header.iter().enumerate() {
         ui::silk(b, panel, l, cx, first + i as f64 * 12.0, 10.0, INK, 800.0);
     }
@@ -267,10 +199,7 @@ fn key(
         cy - s * 0.66,
         s * 1.32,
         s * 1.32,
-        draw::linear(
-            180.0,
-            &[(0.0, "#e6e8ea"), (0.5, "#c3c6ca"), (1.0, "#9ea2a7")],
-        ),
+        draw::linear(180.0, &[(0.0, "#e6e8ea"), (0.5, "#c3c6ca"), (1.0, "#9ea2a7")]),
     );
     b.add(
         panel,
@@ -282,11 +211,7 @@ fn key(
             ],
         ),
     );
-    let p = Place::new("In")
-        .size(s)
-        .variant("white")
-        .legend("In")
-        .bind(bind(addr));
+    let p = Place::new("In").size(s).variant("white").legend("In").bind(bind(addr));
     ui::put(b, panel, "button.square", &p, cx, cy);
 }
 
@@ -305,17 +230,7 @@ fn name_stack(b: &mut Builder<'_>, panel: NodeId, (x, y): (f64, f64)) {
         tracking: -0.01,
     };
     for (i, l) in ["Stereo", "Bus", "Comp"].iter().enumerate() {
-        logo::mark(
-            b,
-            panel,
-            l,
-            x,
-            y + i as f64 * 21.0,
-            100.0,
-            stack,
-            INK,
-            TextAlign::Left,
-        );
+        logo::mark(b, panel, l, x, y + i as f64 * 21.0, 100.0, stack, INK, TextAlign::Left);
     }
 }
 
@@ -328,29 +243,9 @@ fn badge(b: &mut Builder<'_>, panel: NodeId, (bx, y): (f64, f64)) {
         italic: true,
         tracking: -0.02,
     };
-    logo::mark(
-        b,
-        panel,
-        "Bus",
-        bx - 40.0,
-        y,
-        80.0,
-        big,
-        INK,
-        TextAlign::Center,
-    );
+    logo::mark(b, panel, "Bus", bx - 40.0, y, 80.0, big, INK, TextAlign::Center);
     ui::rule(b, panel, bx - 38.0, y + 15.0, 76.0, 1.2, INK);
     ui::silk(b, panel, "Stereo", bx, y + 22.0, 6.5, INK, 600.0);
-    b.add(
-        panel,
-        draw::rect(
-            "badge tag",
-            bx - 38.0,
-            y + 27.0,
-            76.0,
-            10.0,
-            draw::solid(INK),
-        ),
-    );
+    b.add(panel, draw::rect("badge tag", bx - 38.0, y + 27.0, 76.0, 10.0, draw::solid(INK)));
     ui::silk(b, panel, "Compressor", bx, y + 32.0, 6.3, "#dde1e5", 700.0);
 }

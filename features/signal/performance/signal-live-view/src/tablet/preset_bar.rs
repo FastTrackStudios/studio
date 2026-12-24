@@ -76,13 +76,20 @@ pub fn FxPresetBar() -> Element {
     // The block's name, short: an amp's is its unit, not its capture (the
     // chip says that), and none runs under the dock's switches.
     let tag_words = short(label.split(" · ").next().unwrap_or(&label), 18);
-    let chip = format!("height: {HIT}px; min-width: 0; flex-shrink: 1; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;");
-    let arrow = format!("width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; cursor: pointer;");
+    let chip = format!(
+        "height: {HIT}px; min-width: 0; flex-shrink: 1; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;"
+    );
+    let arrow = format!(
+        "width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; cursor: pointer;"
+    );
 
     // A capture block: the captures in its folder.
     if kind_of(&b) == "nam" {
         let (all, at) = captures_beside(&*rig.live.files, &b);
-        let shown = at.map_or_else(|| b.state.as_deref().map(|p| capture_name(Path::new(p))).unwrap_or_default(), |i| capture_name(&all[i]));
+        let shown = at.map_or_else(
+            || b.state.as_deref().map(|p| capture_name(Path::new(p))).unwrap_or_default(),
+            |i| capture_name(&all[i]),
+        );
         let id = b.id.clone();
         let go = move |by: i32| {
             let (rig, all, block) = (rig.clone(), all.clone(), id.clone());
@@ -108,14 +115,28 @@ pub fn FxPresetBar() -> Element {
     let kind = kind_of(&b);
     let mine = rig.live.files.presets(&kind);
     let applied = rig.applied.read().get(&b.id).cloned();
-    let playing = applied.as_ref().map(|(name, _)| name.clone()).filter(|name| mine.contains(name)).unwrap_or_default();
+    let playing = applied
+        .as_ref()
+        .map(|(name, _)| name.clone())
+        .filter(|name| mine.contains(name))
+        .unwrap_or_default();
     let edited = applied.as_ref().is_some_and(|(_, p)| p.params != b.params || p.bypass != b.bypass) && !playing.is_empty();
     let at = mine.iter().position(|n| *n == playing);
     let mut items = vec![Item::head(if playing.is_empty() { label.clone() } else { playing.clone() })];
     if !playing.is_empty() {
         items.push(Item::run("update", format!("Save to {playing}")).unless((!edited).then(|| "Nothing changed".to_string())));
     }
-    items.push(Item::name("new", "New preset…", if playing.is_empty() { format!("{label} 1") } else { format!("{playing} 2") }, "Save", mine.clone()));
+    items.push(Item::name(
+        "new",
+        "New preset…",
+        if playing.is_empty() {
+            format!("{label} 1")
+        } else {
+            format!("{playing} 2")
+        },
+        "Save",
+        mine.clone(),
+    ));
     if !playing.is_empty() {
         items.push(Item::name("rename", "Rename…", playing.clone(), "Rename", mine.clone()));
         items.push(Item::Sep);
@@ -139,7 +160,11 @@ pub fn FxPresetBar() -> Element {
             None => rig.say(format!("No {kind} presets yet: ⋯ New preset…")),
         }
     };
-    let shown = if playing.is_empty() { "No preset".to_string() } else { playing.clone() };
+    let shown = if playing.is_empty() {
+        "No preset".to_string()
+    } else {
+        playing.clone()
+    };
     rsx! {
         div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
             super::block_menu::BlockButton { block: b.clone(), words: tag_words.clone() }
@@ -166,7 +191,6 @@ pub(crate) fn Chevron(left: bool) -> Element {
         }
     }
 }
-
 
 /// `s` cut to `max` characters with "…" (Blitz has no `text-overflow`).
 fn short(s: &str, max: usize) -> String {

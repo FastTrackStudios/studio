@@ -55,7 +55,10 @@ pub struct LightingItemPlayerProcessor {
     inline: Option<Tick<ItemLights>>,
 }
 
-const PORTS: &[Port] = &[Port::input::<Timeline>(show_player::TIMELINE), Port::output::<Dmx>(show_player::DMX)];
+const PORTS: &[Port] = &[
+    Port::input::<Timeline>(show_player::TIMELINE),
+    Port::output::<Dmx>(show_player::DMX),
+];
 
 /// The engine rate and DMX rate a player assumes until it's handed items.
 const START: (u32, u32) = (48_000, show_player::DEFAULT_RATE_HZ);
@@ -100,7 +103,10 @@ impl LightingItemPlayerController {
     ///
     /// # Errors
     /// `lights` itself, when the tick hasn't taken the builds before it.
-    #[expect(clippy::result_large_err, reason = "it hands back what it was given, when the tick has not taken the earlier")]
+    #[expect(
+        clippy::result_large_err,
+        reason = "it hands back what it was given, when the tick has not taken the earlier"
+    )]
     pub fn publish(&mut self, lights: ItemLights) -> Result<(), ItemLights> {
         self.control.publish(lights)
     }
@@ -109,7 +115,10 @@ impl LightingItemPlayerController {
     ///
     /// # Errors
     /// `overlay` itself, when the tick hasn't drained previous overlays.
-    #[expect(clippy::result_large_err, reason = "it hands back what it was given, when the tick has not taken the earlier")]
+    #[expect(
+        clippy::result_large_err,
+        reason = "it hands back what it was given, when the tick has not taken the earlier"
+    )]
     pub fn publish_overlay(&mut self, overlay: DeskOverlay) -> Result<(), DeskOverlay> {
         self.control.publish_hand(overlay)
     }
@@ -308,8 +317,7 @@ impl Shared {
         }
         let timeline: Vec<Item> = self.items.values().flatten().cloned().collect();
         self.has_presses = timeline.iter().any(|item| {
-            item.kind == lighting_item::KIND
-                && lighting_item::LightingItem::from_data(&item.data).is_some_and(|l| desk_items::presses(&l))
+            item.kind == lighting_item::KIND && lighting_item::LightingItem::from_data(&item.data).is_some_and(|l| desk_items::presses(&l))
         });
         self.press_starts = if self.has_presses {
             Arc::new(desk_items::press_starts(&timeline, tempo))
@@ -421,7 +429,9 @@ impl LightingSource {
         players
             .iter()
             .map(|player| player.controller.lock().unwrap_or_else(PoisonError::into_inner).safety())
-            .fold(<(SafetyTotals, SafetyTotals)>::default(), |(now, ever), (n, e)| (add(now, n), add(ever, e)))
+            .fold(<(SafetyTotals, SafetyTotals)>::default(), |(now, ever), (n, e)| {
+                (add(now, n), add(ever, e))
+            })
     }
 
     /// The show's desk and palettes from now on (the assembly sets them
@@ -474,7 +484,9 @@ impl LightingSource {
         let mut shared = self.lock();
         shared.players.retain(|player| player.strong_count() > 0);
         let Some(tempo) = shared.tempo.clone() else { return };
-        let Some(leader) = shared.items.keys().next().copied() else { return };
+        let Some(leader) = shared.items.keys().next().copied() else {
+            return;
+        };
         let stale = shared.held_stale && !(shared.live.manual && !shared.live.over_show);
         if shared.last_timeline.is_none() || shared.offered.is_some() || shared.stage_changed || stale {
             shared.whole = true;
@@ -503,8 +515,15 @@ impl LightingSource {
         drop(shared);
         let Some(player) = leader_core else { return };
         let lighting = self.get();
-        let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item, &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
-        if player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish_overlay(overlay).is_err() {
+        let overlay =
+            prepare_overlay(&lighting.stage, &lighting.lists, desk_item, &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
+        if player
+            .controller
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .publish_overlay(overlay)
+            .is_err()
+        {
             self.lock().whole = true;
             self.rebuild();
         }
@@ -567,7 +586,9 @@ impl LightingSource {
         let mut items_changed = false;
         if let Some(track) = *own {
             let was = shared.items.get(&track);
-            items_changed = was.map_or(!items.is_empty(), |was| was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b));
+            items_changed = was.map_or(!items.is_empty(), |was| {
+                was.len() != items.len() || was.iter().zip(items).any(|(a, b)| a != *b)
+            });
             changed |= items_changed;
             if items.is_empty() {
                 shared.items.remove(&track);
@@ -603,13 +624,31 @@ impl LightingSource {
     /// that song comes in.
     #[must_use]
     pub fn cook(&self, song: Cook<'_>, rate: SampleRate, hz: u32) -> Cooked {
-        let Cook { stage, show, timeline, tempo, safety, desk, palettes } = song;
+        let Cook {
+            stage,
+            show,
+            timeline,
+            tempo,
+            safety,
+            desk,
+            palettes,
+        } = song;
         let (hand, live) = {
             let shared = self.lock();
             (shared.hand, shared.live.clone())
         };
         let (desk, palettes) = (desk.clone(), palettes.clone());
-        let made_from = MadeFrom { timeline, tempo: tempo.clone(), hand, safety: safety.clone(), desk, palettes, live, rate, hz };
+        let made_from = MadeFrom {
+            timeline,
+            tempo: tempo.clone(),
+            hand,
+            safety: safety.clone(),
+            desk,
+            palettes,
+            live,
+            rate,
+            hz,
+        };
         let lists = lists(show);
         let stage = Arc::new(stage);
         let starts = desk_items::press_starts(&made_from.timeline, tempo);
@@ -632,7 +671,8 @@ impl LightingSource {
             },
             0,
         );
-        let overlay = prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
+        let overlay =
+            prepare_overlay(&stage, &lists, desk_item, tempo, lights.start()).showing(show_as(&made_from.live), playback::RESYNC_SECONDS);
         let lights = lights.with_overlay(overlay).with_safety(safety);
         let played = lights.played();
         Cooked { made_from, lights, played }
@@ -713,7 +753,10 @@ impl LightingSource {
         drop(shared);
         // Made ahead from the same: taken as it is (and the desk's items,
         // which only a build needs, not worked out).
-        if offered.as_ref().is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref()) {
+        if offered
+            .as_ref()
+            .is_some_and(|cooked| Some(&cooked.made_from) != leader_made_from.as_ref())
+        {
             offered = None;
         }
         let holds = desk_items::holds(&live, &starts, &tempo);
@@ -722,7 +765,10 @@ impl LightingSource {
             (Vec::new(), None)
         } else {
             let resolved = if has_presses {
-                timeline.iter().map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo)).collect()
+                timeline
+                    .iter()
+                    .map(|item| desk_items::resolve_item(item, &desk, &palettes, &holds, &tempo))
+                    .collect()
             } else {
                 timeline
             };
@@ -734,11 +780,19 @@ impl LightingSource {
             let track = *player.track.lock().unwrap_or_else(PoisonError::into_inner);
             if kept_held && track.is_some() && track == leader {
                 let show_start = self.lock().show_start;
-                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
-                let _ = player.controller.lock().unwrap_or_else(PoisonError::into_inner).publish_overlay(overlay);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
+                    .showing(how, playback::RESYNC_SECONDS);
+                let _ = player
+                    .controller
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .publish_overlay(overlay);
                 continue;
             }
-            let lights = if track.is_some() && track == leader && let Some(cooked) = offered.take() {
+            let lights = if track.is_some()
+                && track == leader
+                && let Some(cooked) = offered.take()
+            {
                 let mut shared = self.lock();
                 shared.taken += 1;
                 shared.played = cooked.played;
@@ -777,7 +831,8 @@ impl LightingSource {
                     shared.live_cut_timeline = cuts_now;
                 }
                 player.memory.store(built.working_memory(), std::sync::atomic::Ordering::Relaxed);
-                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start).showing(how, playback::RESYNC_SECONDS);
+                let overlay = prepare_overlay(&lighting.stage, &lighting.lists, desk_item.clone(), &tempo, show_start)
+                    .showing(how, playback::RESYNC_SECONDS);
                 built
                     .with_overlay(overlay)
                     // The safety stage, last before the wire: the project's own
@@ -836,7 +891,11 @@ impl KindPlayer for LightingItems {
     }
 
     fn player(&self) -> (Box<dyn Processor>, Box<dyn ItemPlayer>) {
-        let (controller, processor) = if self.source.offline { LightingItemPlayer::offline() } else { LightingItemPlayer::new() };
+        let (controller, processor) = if self.source.offline {
+            LightingItemPlayer::offline()
+        } else {
+            LightingItemPlayer::new()
+        };
         let follower = Follower::new(controller, self.rate, self.hz, self.source.clone());
         (Box::new(processor), Box::new(follower))
     }

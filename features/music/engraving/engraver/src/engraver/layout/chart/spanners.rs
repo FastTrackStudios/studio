@@ -141,8 +141,20 @@ fn line_ties(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counter
     let sp = line.spatium;
     let config = SlurTieConfig::default();
     let mut draw = |tie: OpenTie, from: f64, to: f64| {
-        let layout = layout_tie(&endpoint(from, tie.y), &endpoint(to, tie.y), side(tie.below), *id_counter, sp, &config);
-        nodes.push(curve(layout, ElementType::Tie, if tie.on_slash { "chord_tie" } else { "melody_tie" }, id_counter));
+        let layout = layout_tie(
+            &endpoint(from, tie.y),
+            &endpoint(to, tie.y),
+            side(tie.below),
+            *id_counter,
+            sp,
+            &config,
+        );
+        nodes.push(curve(
+            layout,
+            ElementType::Tie,
+            if tie.on_slash { "chord_tie" } else { "melody_tie" },
+            id_counter,
+        ));
     };
     let arrives = |bar: &LaidBar| bar.arcs.first_head.map(|x| bar.x + x - 0.1 * sp);
     for tie in std::mem::take(&mut carried.ties) {
@@ -249,7 +261,11 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
     let (mut x1, ends) = match bars.get(last_bar) {
         Some(bar) => {
             let end_beat = f64::from(hairpin.end_beat.max(1));
-            let x = if end_beat >= beats(bar) { bar.x + bar.width } else { bar.x_at_beat(end_beat) };
+            let x = if end_beat >= beats(bar) {
+                bar.x + bar.width
+            } else {
+                bar.x_at_beat(end_beat)
+            };
             (x - pad, true)
         }
         None => bars.last().map(|bar| (bar.x + bar.width - pad, false))?,
@@ -270,7 +286,11 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
     // How far along it this line starts and stops, in bars.
     let whole = (usize::from(hairpin.end_measure_offset) as f64 + 1.0).max(1.0);
     let t0 = if begins { 0.0 } else { bars_in as f64 / whole };
-    let t1 = if ends { 1.0 } else { ((bars_in + bars.len()) as f64 / whole).min(1.0) };
+    let t1 = if ends {
+        1.0
+    } else {
+        ((bars_in + bars.len()) as f64 / whole).min(1.0)
+    };
     let open_at = |t: f64| match hairpin.kind {
         HairpinKind::Crescendo => opening * t,
         HairpinKind::Decrescendo => opening * (1.0 - t),
@@ -282,7 +302,10 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
     };
     let (a, b) = (open_at(t0) / 2.0, open_at(t1) / 2.0);
     let stroke_line = |from: f64, to: f64| PaintCommand::line(Point::new(x0, y + from), Point::new(x1, y + to), Color::BLACK, stroke);
-    let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, id), vec![stroke_line(-a, -b), stroke_line(a, b)]);
+    let mut node = SceneNode::leaf(
+        SemanticId::new(ElementType::Articulation, id),
+        vec![stroke_line(-a, -b), stroke_line(a, b)],
+    );
     node.set_element_type("hairpin");
     Some(node)
 }

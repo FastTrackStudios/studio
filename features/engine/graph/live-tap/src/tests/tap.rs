@@ -3,8 +3,8 @@
 //! block, the ring overwrites and counts the blocks no one read; silence
 //! isn't heard; nothing is allocated in a block.
 
-use audio::Audio;
 use crate::live_tap;
+use audio::Audio;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 

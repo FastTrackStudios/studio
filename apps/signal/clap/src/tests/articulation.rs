@@ -149,8 +149,19 @@ fn a_uacc_patch_gets_the_uacc_code_on_cc32() {
     // A typed staccato: its code at its start, the sustain's back before
     // the next note (nothing was sent before it: the patch's long one).
     doc.notes.remove(2);
-    let typed = resolve(&doc, &[Typed { note: 1, name: "staccato".into() }], &uacc_spec());
+    let typed = resolve(
+        &doc,
+        &[Typed {
+            note: 1,
+            name: "staccato".into(),
+        }],
+        &uacc_spec(),
+    );
     assert_eq!(cc32(&typed), [(1.0, 40), (2.0, 1)]);
-    assert_eq!(annotate(&typed, &uacc_spec(), 48_000).short_count, 1, "the typed note plays as a short");
+    assert_eq!(
+        annotate(&typed, &uacc_spec(), 48_000).short_count,
+        1,
+        "the typed note plays as a short"
+    );
     assert_eq!(annotate(&doc, &uacc_spec(), 48_000).short_count, 0);
 }

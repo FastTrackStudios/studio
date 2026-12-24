@@ -353,7 +353,9 @@ impl Written {
 
     /// The transposition named `name`, any case.
     pub fn named(name: &str) -> Option<Written> {
-        Written::ALL.into_iter().find(|written| written.name().eq_ignore_ascii_case(name.trim()))
+        Written::ALL
+            .into_iter()
+            .find(|written| written.name().eq_ignore_ascii_case(name.trim()))
     }
 }
 
@@ -517,11 +519,11 @@ impl Song {
         if let Some(part) = self.parts.iter().find(|part| !is_id(&part.seat)) {
             return Err(SongError::NotASeat { seat: part.seat.clone() });
         }
-        let repeated = self
-            .parts
-            .iter()
-            .enumerate()
-            .find(|(at, part)| self.parts[..*at].iter().any(|other| other.seat == part.seat && other.chart == part.chart));
+        let repeated = self.parts.iter().enumerate().find(|(at, part)| {
+            self.parts[..*at]
+                .iter()
+                .any(|other| other.seat == part.seat && other.chart == part.chart)
+        });
         match repeated {
             Some((_, part)) => Err(SongError::RepeatedPart {
                 seat: part.seat.clone(),
@@ -557,7 +559,10 @@ pub struct Library {
 /// What a person does to the library.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum LibraryAction {
     /// Put `song` in the library, or change every field of the one with
     /// its id (old `STUDIO_LIBRARY_SONG_PUT`). A new song goes in `folder`
@@ -654,7 +659,11 @@ impl Library {
     pub fn by_title(&self, title: &str) -> Option<&Placed> {
         let title = title.trim();
         (!title.is_empty())
-            .then(|| self.songs.values().find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title)))
+            .then(|| {
+                self.songs
+                    .values()
+                    .find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title))
+            })
             .flatten()
     }
 
@@ -685,7 +694,9 @@ impl Library {
     /// ignoring case.
     pub fn titled(&self, title: &str) -> Option<&Placed> {
         let title = title.trim();
-        self.songs.values().find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title))
+        self.songs
+            .values()
+            .find(|placed| placed.song.title.trim().eq_ignore_ascii_case(title))
     }
 
     /// Songs whose title or artist has `query` in it, ignoring ASCII case
@@ -718,7 +729,13 @@ impl Library {
                         song: other.song.id.clone(),
                     });
                 }
-                next.songs.insert(song.id.clone(), Placed { folder, song: song.clone() });
+                next.songs.insert(
+                    song.id.clone(),
+                    Placed {
+                        folder,
+                        song: song.clone(),
+                    },
+                );
             }
             LibraryAction::RemoveSong { id } => {
                 next.songs.remove(id).ok_or_else(|| SongError::NoSuchSong { id: id.clone() })?;

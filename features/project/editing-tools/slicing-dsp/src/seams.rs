@@ -53,7 +53,8 @@ impl Edge {
     pub fn sides<'a>(&self, items: &'a [Item]) -> (Option<&'a Item>, Option<&'a Item>) {
         (
             self.ends.and_then(|at| items.iter().find(|item| (item.end() - at).abs() < SAME)),
-            self.starts.and_then(|at| items.iter().find(|item| (item.position - at).abs() < SAME)),
+            self.starts
+                .and_then(|at| items.iter().find(|item| (item.position - at).abs() < SAME)),
         )
     }
 }
@@ -69,7 +70,11 @@ pub struct Bounds {
 impl Bounds {
     #[must_use]
     pub fn of(item: &Item) -> Bounds {
-        Bounds { start: item.position, end: item.end(), fades: (item.fade_in.seconds, item.fade_out.seconds) }
+        Bounds {
+            start: item.position,
+            end: item.end(),
+            fades: (item.fade_in.seconds, item.fade_out.seconds),
+        }
     }
 
     /// `item` made so. The fades are let go of first: each step is refused
@@ -81,12 +86,24 @@ impl Bounds {
         let moved = (self.start - was.start).abs() > 1e-9 || (self.end - was.end).abs() > 1e-9;
         if moved {
             if was.fades != (0.0, 0.0) {
-                out.push(ItemAction::SetFades { id: item.id, fade_in: 0.0, fade_out: 0.0 });
+                out.push(ItemAction::SetFades {
+                    id: item.id,
+                    fade_in: 0.0,
+                    fade_out: 0.0,
+                });
             }
-            out.push(ItemAction::TrimItem { id: item.id, start: self.start, end: self.end });
+            out.push(ItemAction::TrimItem {
+                id: item.id,
+                start: self.start,
+                end: self.end,
+            });
         }
         if fades != was.fades || (moved && fades != (0.0, 0.0)) {
-            out.push(ItemAction::SetFades { id: item.id, fade_in: fades.0, fade_out: fades.1 });
+            out.push(ItemAction::SetFades {
+                id: item.id,
+                fade_in: fades.0,
+                fade_out: fades.1,
+            });
         }
     }
 }
@@ -94,7 +111,11 @@ impl Bounds {
 /// How far before `item`'s start its recording goes, s of the song.
 #[must_use]
 pub fn before(item: &Item) -> f64 {
-    if item.loop_source { f64::INFINITY } else { item.offset / item.rate.max(1e-6) }
+    if item.loop_source {
+        f64::INFINITY
+    } else {
+        item.offset / item.rate.max(1e-6)
+    }
 }
 
 /// The gaps between two slices from `from` to `to`, in time order, each once
@@ -134,7 +155,9 @@ pub fn filled(mics: &Mics, hits: &[f64], gaps: &[(f64, f64)], leads: usize, new_
 
 /// `items`, one mic's, after those of `actions` that are about them.
 fn done(items: &mut Vec<Item>, actions: &[ItemAction]) {
-    let Some(track) = items.first().map(|item| item.track) else { return };
+    let Some(track) = items.first().map(|item| item.track) else {
+        return;
+    };
     let named: BTreeSet<ItemId> = actions.iter().filter_map(ItemAction::moves_or_reshapes).collect();
     let (held, mut rest): (Vec<Item>, Vec<Item>) = std::mem::take(items).into_iter().partition(|item| named.contains(&item.id));
     let mut held = Items::from_items(held);
@@ -152,28 +175,58 @@ fn done(items: &mut Vec<Item>, actions: &[ItemAction]) {
 
 fn fill(mics: &Mics, hits: &[f64], (end, start): (f64, f64), leads: usize, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
     let gap = start - end;
-    let edge = Edge { ends: Some(end), starts: Some(start) };
-    let sides: Vec<(&Item, &Item)> = mics.iter().map(|items| edge.sides(items)).filter_map(|(left, right)| left.zip(right)).collect();
+    let edge = Edge {
+        ends: Some(end),
+        starts: Some(start),
+    };
+    let sides: Vec<(&Item, &Item)> = mics
+        .iter()
+        .map(|items| edge.sides(items))
+        .filter_map(|(left, right)| left.zip(right))
+        .collect();
     let mut out = Vec::new();
     if gap <= REACH && sides.iter().all(|(_, right)| before(right) >= gap) {
         for (left, right) in sides {
             let (a, b) = (Bounds::of(left), Bounds::of(right));
-            Bounds { end: end + SEAM, fades: (a.fades.0, SEAM), ..a }.put(left, &mut out);
-            Bounds { start: end, fades: (SEAM, b.fades.1), ..b }.put(right, &mut out);
+            Bounds {
+                end: end + SEAM,
+                fades: (a.fades.0, SEAM),
+                ..a
+            }
+            .put(left, &mut out);
+            Bounds {
+                start: end,
+                fades: (SEAM, b.fades.1),
+                ..b
+            }
+            .put(right, &mut out);
         }
         return out;
     }
     // The same stretch of every mic, or they'd drift apart; and only what
     // rings after the last hit, or it would move.
     let hit = hits.iter().copied().filter(|hit| *hit < end - SAME).fold(end - RING, f64::max);
-    let from = sides.iter().map(|(left, _)| left.position + left.fade_in.seconds).fold(hit, f64::max) + ATTACK;
+    let from = sides
+        .iter()
+        .map(|(left, _)| left.position + left.fade_in.seconds)
+        .fold(hit, f64::max)
+        + ATTACK;
     let tail = end - from;
     let rate = tail / (tail + gap);
     if tail <= LEAST || rate < SLOWEST {
         for (left, right) in sides {
             let (a, b) = (Bounds::of(left), Bounds::of(right));
-            Bounds { end: start + SEAM, fades: (a.fades.0, SEAM), ..a }.put(left, &mut out);
-            Bounds { fades: (SEAM, b.fades.1), ..b }.put(right, &mut out);
+            Bounds {
+                end: start + SEAM,
+                fades: (a.fades.0, SEAM),
+                ..a
+            }
+            .put(left, &mut out);
+            Bounds {
+                fades: (SEAM, b.fades.1),
+                ..b
+            }
+            .put(right, &mut out);
         }
         return out;
     }
@@ -191,9 +244,18 @@ fn fill(mics: &Mics, hits: &[f64], (end, start): (f64, f64), leads: usize, new_i
         (drawn.fade_in, drawn.fade_out) = fitted(SEAM, SEAM, drawn.length);
         keep_in_phase(&mut drawn, left, mics.get(leads).copied().unwrap_or_default());
         let was = Bounds::of(left);
-        Bounds { end: cut + SEAM, fades: (was.fades.0, SEAM), ..was }.put(left, &mut out);
+        Bounds {
+            end: cut + SEAM,
+            fades: (was.fades.0, SEAM),
+            ..was
+        }
+        .put(left, &mut out);
         out.push(ItemAction::AddItem { item: drawn });
-        Bounds { fades: (SEAM, next.fades.1), ..next }.put(right, &mut out);
+        Bounds {
+            fades: (SEAM, next.fades.1),
+            ..next
+        }
+        .put(right, &mut out);
     }
     out
 }

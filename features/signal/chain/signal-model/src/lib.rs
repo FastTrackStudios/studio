@@ -105,28 +105,20 @@ pub mod versioning;
 // ─── Re-exported from macromod ──────────────────────────────────
 
 pub(crate) use macro_modulation::easing;
-pub(crate) use macro_modulation::{
-    BlockParameter, ParameterValue,
-};
+pub(crate) use macro_modulation::{BlockParameter, ParameterValue};
 
 /// Backward-compatible `modulation` module path.
-pub mod modulation {
-    
-    
-}
+pub mod modulation {}
 
 // ─── Re-exports from ids ────────────────────────────────────────
 
-pub use ids::{
-    IdFactory, ModulePresetId, ModuleSnapshotId, PresetId, RuntimeIdFactory, SEED_UUID_NS,
-    SnapshotId, seed_id,
-};
+pub use ids::{IdFactory, ModulePresetId, ModuleSnapshotId, PresetId, RuntimeIdFactory, SEED_UUID_NS, SnapshotId, seed_id};
 
 // ─── Re-exports from model ──────────────────────────────────────
 
 pub use model::{
-    Block, BlockParameterOverride, EngineType, Module, ModuleBlock, ModuleBlockSource,
-    ModulePreset, ModuleSnapshot, Preset, PresetLike, Snapshot, SnapshotLike,
+    Block, BlockParameterOverride, EngineType, Module, ModuleBlock, ModuleBlockSource, ModulePreset, ModuleSnapshot, Preset, PresetLike,
+    Snapshot, SnapshotLike,
 };
 
 // ─── Re-exports from domain modules ────────────────────────────

@@ -42,7 +42,9 @@ impl ChartPage {
     /// Whether `syllables` can be written into `verse`.
     pub(crate) fn check_syllables(&self, verse: u32, syllables: &[Syllable]) -> Result<(), ChartRefusal> {
         if !(1..=VERSES).contains(&verse) {
-            return Err(ChartRefusal::NotAMark { why: String::from("a verse is 1 to 9") });
+            return Err(ChartRefusal::NotAMark {
+                why: String::from("a verse is 1 to 9"),
+            });
         }
         if syllables.is_empty() {
             return Err(ChartRefusal::NothingToWrite);
@@ -50,10 +52,15 @@ impl ChartPage {
         for Syllable { bar: number, at, word, .. } in syllables {
             let bar = self.bar(*number).ok_or(ChartRefusal::NoSuchBar { bar: *number })?;
             if *at >= bar.beats() * bar.beat_ticks() {
-                return Err(ChartRefusal::NoSuchBeat { bar: *number, beat: at / bar.beat_ticks().max(1) + 1 });
+                return Err(ChartRefusal::NoSuchBeat {
+                    bar: *number,
+                    beat: at / bar.beat_ticks().max(1) + 1,
+                });
             }
             if word.contains(['@', ';', '\n', '\r']) {
-                return Err(ChartRefusal::NotAMark { why: String::from("a syllable has no @, no ; and no line break") });
+                return Err(ChartRefusal::NotAMark {
+                    why: String::from("a syllable has no @, no ; and no line break"),
+                });
             }
         }
         Ok(())

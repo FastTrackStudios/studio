@@ -33,7 +33,11 @@ fn line(card: &RigCard) -> String {
         return String::new();
     }
     let patches = card.stacks.iter().map(|(_, patches)| patches).sum();
-    format!("{} · {}", counted(card.stacks.len(), "stack", "stacks"), counted(patches, "patch", "patches"))
+    format!(
+        "{} · {}",
+        counted(card.stacks.len(), "stack", "stacks"),
+        counted(patches, "patch", "patches")
+    )
 }
 
 /// The rigs under Recent (none while something is searched for, or while
@@ -128,7 +132,14 @@ pub(crate) fn Home(host: HostRef, open: ReadSignal<OpenRigs>, onopen: Callback<S
         }
     });
     let mut keyboard = use_signal(|| None::<On>);
-    let tiles = Tiles { menu, renaming, keyboard, open: onopen, act, rename };
+    let tiles = Tiles {
+        menu,
+        renaming,
+        keyboard,
+        open: onopen,
+        act,
+        rename,
+    };
     let (recent, all) = listed(&cards.read(), &query.read());
     let first = all.first().map(|card| card.name.clone());
     use_answers(use_callback({
@@ -146,7 +157,11 @@ pub(crate) fn Home(host: HostRef, open: ReadSignal<OpenRigs>, onopen: Callback<S
             _ => {}
         }
     }));
-    let empty = if cards.read().is_empty() { "No rigs yet".to_owned() } else { format!("No rig is called “{}”", query.read().trim()) };
+    let empty = if cards.read().is_empty() {
+        "No rigs yet".to_owned()
+    } else {
+        format!("No rig is called “{}”", query.read().trim())
+    };
     let none = all.is_empty();
     let searching = !query.read().trim().is_empty();
     rsx! {
@@ -255,7 +270,14 @@ fn Row(name: &'static str, cards: Vec<RigCard>, open: ReadSignal<OpenRigs>, tile
 /// One rig: open when pressed; its menu from the dots or a right click.
 #[component]
 fn Tile(row: &'static str, card: RigCard, open: ReadSignal<OpenRigs>, tiles: Tiles) -> Element {
-    let Tiles { mut menu, mut renaming, mut keyboard, open: onopen, act, rename } = tiles;
+    let Tiles {
+        mut menu,
+        mut renaming,
+        mut keyboard,
+        open: onopen,
+        act,
+        rename,
+    } = tiles;
     let name = card.name.clone();
     // A rig is in two rows: its menu is one tile's.
     let id = format!("{row}/{name}");
@@ -399,7 +421,11 @@ mod tests {
     use super::*;
 
     fn card(name: &str, opened: Option<u64>) -> RigCard {
-        RigCard { name: name.into(), stacks: vec![("Main".into(), 3), ("Leads".into(), 1)], opened }
+        RigCard {
+            name: name.into(),
+            stacks: vec![("Main".into(), 3), ("Leads".into(), 1)],
+            opened,
+        }
     }
 
     #[test]
@@ -412,8 +438,21 @@ mod tests {
     #[test]
     fn a_tile_counts_its_stacks_and_patches() {
         assert_eq!(line(&card("One", None)), "2 stacks · 4 patches");
-        assert_eq!(line(&RigCard { stacks: vec![("Main".into(), 1)], ..card("One", None) }), "1 stack · 1 patch");
-        assert_eq!(line(&RigCard { stacks: vec![], ..card("One", None) }), "", "one that doesn't read says nothing");
+        assert_eq!(
+            line(&RigCard {
+                stacks: vec![("Main".into(), 1)],
+                ..card("One", None)
+            }),
+            "1 stack · 1 patch"
+        );
+        assert_eq!(
+            line(&RigCard {
+                stacks: vec![],
+                ..card("One", None)
+            }),
+            "",
+            "one that doesn't read says nothing"
+        );
     }
 
     #[test]
@@ -422,8 +461,17 @@ mod tests {
         let (recent, all) = listed(&few, "");
         assert!(recent.is_empty());
         assert_eq!(all.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), ["A", "B"]);
-        let many = [card("E", Some(9)), card("D", Some(5)), card("A", None), card("B", None), card("C", None)];
-        assert_eq!(listed(&many, "").0.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), ["E", "D"]);
+        let many = [
+            card("E", Some(9)),
+            card("D", Some(5)),
+            card("A", None),
+            card("B", None),
+            card("C", None),
+        ];
+        assert_eq!(
+            listed(&many, "").0.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(),
+            ["E", "D"]
+        );
         assert!(listed(&many, "a").0.is_empty(), "a search has one list");
     }
 }

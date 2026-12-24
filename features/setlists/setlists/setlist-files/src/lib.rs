@@ -36,7 +36,10 @@ mod store;
 pub mod text;
 
 pub use files::{Disk, Files, MemoryFiles};
-pub use store::{EVENT, FolderStore, Folders, Loaded, OLD_KEPT, ORG, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM, TEAMS_FOLDER};
+pub use store::{
+    EVENT, FolderStore, Folders, Loaded, OLD_KEPT, ORG, PEOPLE_FOLDER, PERSON, SERIES, SERIES_KEPT, SETLIST, SONG, SetlistFile, TEAM,
+    TEAMS_FOLDER,
+};
 
 #[cfg(test)]
 mod tests;

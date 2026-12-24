@@ -86,12 +86,20 @@ pub async fn enter(api: &str, space: &str) -> Result<Sandbox, String> {
     if !status.on || status.space != space {
         return Err("The demo is switched off right now.".to_owned());
     }
-    Ok(Sandbox { space: space.to_owned(), api: api.to_owned(), epoch: status.epoch, clock, first: status })
+    Ok(Sandbox {
+        space: space.to_owned(),
+        api: api.to_owned(),
+        epoch: status.epoch,
+        clock,
+        first: status,
+    })
 }
 
 /// Milliseconds since the epoch on this computer.
 pub fn wall_ms() -> f64 {
-    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1_000.0)
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1_000.0)
 }
 
 /// The node's clock less this one, from a status taken between `asked` and
@@ -113,7 +121,11 @@ pub fn countdown(remaining_ms: f64) -> String {
 
 /// What the banner says.
 pub fn banner_text(status: &Status, remaining_ms: f64, here: u32) -> String {
-    let when = if remaining_ms <= 0.0 { "resetting…".to_owned() } else { format!("resets in {}", countdown(remaining_ms)) };
+    let when = if remaining_ms <= 0.0 {
+        "resetting…".to_owned()
+    } else {
+        format!("resets in {}", countdown(remaining_ms))
+    };
     let people = match here {
         0 | 1 => String::new(),
         n => format!(" · {n} here"),
@@ -148,12 +160,18 @@ pub struct Wire {
 /// `position` (stamped on this page's clock) as the node's clock has it:
 /// `base` is the node's clock less this page's ([`Shared::base`]).
 pub fn to_node_clock(position: &ShowPosition, base: f64) -> ShowPosition {
-    ShowPosition { stamp: position.stamp + base, ..position.clone() }
+    ShowPosition {
+        stamp: position.stamp + base,
+        ..position.clone()
+    }
 }
 
 /// A position stamped on the node's clock, as this page's clock has it.
 pub fn from_node_clock(position: &ShowPosition, base: f64) -> ShowPosition {
-    ShowPosition { stamp: position.stamp - base, ..position.clone() }
+    ShowPosition {
+        stamp: position.stamp - base,
+        ..position.clone()
+    }
 }
 
 /// Whether two positions are the same place at `now` (this page's clock), near enough
@@ -169,7 +187,10 @@ pub fn converge(player: &dyn ShowPlayer, remote: &ShowPosition, now: f64) {
         return;
     }
     let Some(song) = remote.song.clone() else { return };
-    let _ = player.act(&ShowAction::Cue { song, seconds: remote.at(now).max(0.0) });
+    let _ = player.act(&ShowAction::Cue {
+        song,
+        seconds: remote.at(now).max(0.0),
+    });
     if remote.guide != here.guide {
         let _ = player.act(&ShowAction::Guide { on: remote.guide });
     }
@@ -195,7 +216,14 @@ impl Shared {
     /// `inner`'s transport shared through `drive`'s sandbox tree of `sandbox`.
     pub fn join(inner: Rc<dyn ShowPlayer>, drive: &AnyDrive, sandbox: &Sandbox) -> Rc<Shared> {
         let me = format!("{:x}{:x}", wall_ms().to_bits(), now_ms().to_bits());
-        let shared = Rc::new(Shared { inner, crowd: RefCell::new(None), clock: sandbox.clock.clone(), me, newest: Cell::new(0.0), last: RefCell::new(None) });
+        let shared = Rc::new(Shared {
+            inner,
+            crowd: RefCell::new(None),
+            clock: sandbox.clock.clone(),
+            me,
+            newest: Cell::new(0.0),
+            last: RefCell::new(None),
+        });
         let weak = Rc::downgrade(&shared);
         let crowd = drive.crowd(&drive_access::OrgId(sandbox.space.clone()), move |heard| {
             if let Some(shared) = weak.upgrade() {
@@ -213,7 +241,9 @@ impl Shared {
 
     /// What someone said: their transport, when it's newer than what's been taken.
     pub fn heard(&self, heard: &Heard) {
-        let Some(wire) = heard.json.as_deref().and_then(|json| serde_json::from_str::<Wire>(json).ok()) else { return };
+        let Some(wire) = heard.json.as_deref().and_then(|json| serde_json::from_str::<Wire>(json).ok()) else {
+            return;
+        };
         if wire.from == self.me || wire.sent <= self.newest.get() {
             return;
         }
@@ -233,7 +263,11 @@ impl Shared {
         let base = self.base();
         let sent = now + base;
         self.newest.set(sent);
-        let wire = Wire { from: self.me.clone(), sent, position: to_node_clock(&position, base) };
+        let wire = Wire {
+            from: self.me.clone(),
+            sent,
+            position: to_node_clock(&position, base),
+        };
         if let (Some(crowd), Ok(json)) = (&*self.crowd.borrow(), serde_json::to_string(&wire)) {
             crowd.say(json);
         }
@@ -271,7 +305,13 @@ const POLL_NEAR_MS: u32 = 500;
 /// reloads the page.
 #[component]
 pub fn Banner(sandbox: Sandbox, playing: bool, song: Option<usize>) -> Element {
-    let mut text = use_signal(|| banner_text(&sandbox.first, remaining_ms(sandbox.first.resets_at, sandbox.first.now), sandbox.first.here));
+    let mut text = use_signal(|| {
+        banner_text(
+            &sandbox.first,
+            remaining_ms(sandbox.first.resets_at, sandbox.first.now),
+            sandbox.first.here,
+        )
+    });
     let mut status = use_signal({
         let first = sandbox.first.clone();
         move || first
@@ -286,7 +326,9 @@ pub fn Banner(sandbox: Sandbox, playing: bool, song: Option<usize>) -> Element {
                     let node_now = wall_ms() + sandbox.clock.get();
                     let near = remaining_ms(status.peek().resets_at, node_now) < 3_000.0;
                     browser::sleep(if near { POLL_NEAR_MS } else { POLL_MS }).await;
-                    let Some(now) = fetch_status(&sandbox.api, &sandbox.clock).await else { continue };
+                    let Some(now) = fetch_status(&sandbox.api, &sandbox.clock).await else {
+                        continue;
+                    };
                     if !now.on || now.epoch != sandbox.epoch {
                         RESETTING.store(true, std::sync::atomic::Ordering::Relaxed);
                         browser::reload();
@@ -339,7 +381,10 @@ mod tests {
     use crate::show::ClockPlayer;
 
     fn song(n: usize) -> SongOf {
-        SongOf { setlist: "recital".into(), song: n }
+        SongOf {
+            setlist: "recital".into(),
+            song: n,
+        }
     }
 
     #[test]
@@ -360,15 +405,31 @@ mod tests {
 
     #[test]
     fn the_banner_says_what_it_is_and_when_it_resets() {
-        let status = Status { on: true, here: 3, ..Status::default() };
-        assert_eq!(banner_text(&status, 192_000.0, 3), "Demo — live, shared with everyone here · 3 here · resets in 3:12");
-        assert_eq!(banner_text(&status, 192_000.0, 1), "Demo — live, shared with everyone here · resets in 3:12");
+        let status = Status {
+            on: true,
+            here: 3,
+            ..Status::default()
+        };
+        assert_eq!(
+            banner_text(&status, 192_000.0, 3),
+            "Demo — live, shared with everyone here · 3 here · resets in 3:12"
+        );
+        assert_eq!(
+            banner_text(&status, 192_000.0, 1),
+            "Demo — live, shared with everyone here · resets in 3:12"
+        );
         assert!(banner_text(&status, 0.0, 1).ends_with("resetting…"));
     }
 
     #[test]
     fn a_position_crosses_clocks_and_back() {
-        let here = ShowPosition { song: Some(song(2)), seconds: 10.0, stamp: 1_000.0, playing: true, ..ShowPosition::default() };
+        let here = ShowPosition {
+            song: Some(song(2)),
+            seconds: 10.0,
+            stamp: 1_000.0,
+            playing: true,
+            ..ShowPosition::default()
+        };
         let wire = to_node_clock(&here, 50_000.0);
         assert_eq!(wire.stamp, 51_000.0);
         // Another page whose clock is 20 s ahead of the first one's: its base is 30_000.
@@ -381,7 +442,13 @@ mod tests {
     fn following_moves_a_page_to_where_the_others_are_and_leaves_one_that_is_there() {
         let player = ClockPlayer::default();
         let now = now_ms();
-        let remote = ShowPosition { song: Some(song(3)), seconds: 40.0, stamp: now, playing: true, ..ShowPosition::default() };
+        let remote = ShowPosition {
+            song: Some(song(3)),
+            seconds: 40.0,
+            stamp: now,
+            playing: true,
+            ..ShowPosition::default()
+        };
         converge(&player, &remote, now);
         let here = player.position();
         assert_eq!((here.song.clone(), here.playing), (Some(song(3)), true));
@@ -391,7 +458,11 @@ mod tests {
         converge(&player, &remote, now);
         assert_eq!(player.position().stamp, before);
         // Paused elsewhere: here pauses at the same place.
-        let paused = ShowPosition { playing: false, seconds: 42.0, ..remote };
+        let paused = ShowPosition {
+            playing: false,
+            seconds: 42.0,
+            ..remote
+        };
         converge(&player, &paused, now);
         let here = player.position();
         assert_eq!((here.playing, here.seconds.round()), (false, 42.0));
@@ -400,20 +471,58 @@ mod tests {
     #[test]
     fn what_a_page_presses_is_said_once_and_what_it_hears_is_not_said_back() {
         let player = Rc::new(ClockPlayer::default());
-        let shared = Shared { inner: player.clone(), crowd: RefCell::new(None), clock: Rc::new(Cell::new(0.0)), me: "a".into(), newest: Cell::new(0.0), last: RefCell::new(None) };
-        shared.act(&ShowAction::PlayFrom { song: song(1), seconds: 5.0 }).unwrap();
+        let shared = Shared {
+            inner: player.clone(),
+            crowd: RefCell::new(None),
+            clock: Rc::new(Cell::new(0.0)),
+            me: "a".into(),
+            newest: Cell::new(0.0),
+            last: RefCell::new(None),
+        };
+        shared
+            .act(&ShowAction::PlayFrom {
+                song: song(1),
+                seconds: 5.0,
+            })
+            .unwrap();
         assert!(shared.last.borrow().is_some(), "a press is remembered as said");
         let said_at = shared.newest.get();
         shared.act(&ShowAction::Guide { on: false }).unwrap();
         assert_eq!(shared.newest.get(), said_at, "nothing changed, nothing said");
         // Another page's older say is ignored; its own page's say is too.
-        let older = Wire { from: "b".into(), sent: said_at - 1.0, position: ShowPosition { song: Some(song(9)), ..ShowPosition::default() } };
-        shared.heard(&Heard { peer: 2, json: Some(serde_json::to_string(&older).unwrap()) });
+        let older = Wire {
+            from: "b".into(),
+            sent: said_at - 1.0,
+            position: ShowPosition {
+                song: Some(song(9)),
+                ..ShowPosition::default()
+            },
+        };
+        shared.heard(&Heard {
+            peer: 2,
+            json: Some(serde_json::to_string(&older).unwrap()),
+        });
         assert_eq!(player.position().song, Some(song(1)));
         // A newer one from another page is followed.
-        let newer = Wire { from: "b".into(), sent: said_at + 1_000.0, position: ShowPosition { song: Some(song(9)), seconds: 3.0, stamp: said_at + 1_000.0 - shared.base(), playing: false, ..ShowPosition::default() } };
-        let newer = Wire { position: to_node_clock(&newer.position, shared.base()), ..newer };
-        shared.heard(&Heard { peer: 2, json: Some(serde_json::to_string(&newer).unwrap()) });
+        let newer = Wire {
+            from: "b".into(),
+            sent: said_at + 1_000.0,
+            position: ShowPosition {
+                song: Some(song(9)),
+                seconds: 3.0,
+                stamp: said_at + 1_000.0 - shared.base(),
+                playing: false,
+                ..ShowPosition::default()
+            },
+        };
+        let newer = Wire {
+            position: to_node_clock(&newer.position, shared.base()),
+            ..newer
+        };
+        shared.heard(&Heard {
+            peer: 2,
+            json: Some(serde_json::to_string(&newer).unwrap()),
+        });
         assert_eq!(player.position().song, Some(song(9)));
     }
 }

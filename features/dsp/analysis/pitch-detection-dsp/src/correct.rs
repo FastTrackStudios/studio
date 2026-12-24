@@ -71,21 +71,16 @@ impl Scale {
     /// target, keep it — stops chatter between two targets at the
     /// boundary. `bypass_mask` (absolute pitch classes, bit 0 = C)
     /// marks classes to leave UNCORRECTED (blue notes): returns None.
-    pub fn snap_hysteresis(
-        &self,
-        midi: f64,
-        prev_target: Option<f64>,
-        hysteresis_cents: f64,
-        bypass_mask: u16,
-    ) -> Option<f64> {
+    pub fn snap_hysteresis(&self, midi: f64, prev_target: Option<f64>, hysteresis_cents: f64, bypass_mask: u16) -> Option<f64> {
         let nearest_pc = ((midi.round() as i32 % 12) + 12) % 12;
         if bypass_mask & (1 << nearest_pc) != 0 {
             return None;
         }
         if let Some(prev) = prev_target
-            && (midi - prev).abs() <= 0.5 + hysteresis_cents / 100.0 {
-                return Some(prev);
-            }
+            && (midi - prev).abs() <= 0.5 + hysteresis_cents / 100.0
+        {
+            return Some(prev);
+        }
         Some(self.snap(midi))
     }
 

@@ -27,7 +27,9 @@ pub(crate) fn set_syllables(text: &str, chart: &Chart, verse: u32, syllables: &[
         .collect();
     let mut sections: Vec<(usize, Vec<(usize, &Syllable)>)> = Vec::new();
     for syllable in syllables {
-        let (section, index) = *bars.get(syllable.bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar: syllable.bar })?;
+        let (section, index) = *bars
+            .get(syllable.bar.wrapping_sub(1) as usize)
+            .ok_or(ChartRefusal::NoSuchBar { bar: syllable.bar })?;
         match sections.iter_mut().find(|(s, _)| *s == section) {
             Some((_, theirs)) => theirs.push((index, syllable)),
             None => sections.push((section, vec![(index, syllable)])),
@@ -42,7 +44,13 @@ pub(crate) fn set_syllables(text: &str, chart: &Chart, verse: u32, syllables: &[
 
 /// What writes `syllables` (each with its bar's index) into section `s`'s
 /// lane of `verse`; None when there is nothing to change.
-fn section_edit(text: &str, chart: &Chart, s: usize, verse: usize, syllables: &[(usize, &Syllable)]) -> Result<Option<((usize, usize), String)>, ChartRefusal> {
+fn section_edit(
+    text: &str,
+    chart: &Chart,
+    s: usize,
+    verse: usize,
+    syllables: &[(usize, &Syllable)],
+) -> Result<Option<((usize, usize), String)>, ChartRefusal> {
     let bar = syllables.first().map_or(0, |(_, syllable)| syllable.bar);
     let block = block(text, chart, s)?;
     let verses = lanes(text, block);
@@ -57,11 +65,18 @@ fn section_edit(text: &str, chart: &Chart, s: usize, verse: usize, syllables: &[
         let (head, words, after) = parts(&text[from..to]);
         let mut lane = Lane::read(&words);
         if !lane.words.is_empty() && !words.split_whitespace().any(|word| stamp(word).is_some()) {
-            return Err(ChartRefusal::CannotEdit { bar, why: "its section's words aren't placed on beats".to_owned() });
+            return Err(ChartRefusal::CannotEdit {
+                bar,
+                why: "its section's words aren't placed on beats".to_owned(),
+            });
         }
         write(&mut lane);
         let written = lane.to_text();
-        let head = if lane.words.is_empty() { String::new() } else { format!("{head}\n") };
+        let head = if lane.words.is_empty() {
+            String::new()
+        } else {
+            format!("{head}\n")
+        };
         return Ok(Some(((from, to), format!("{head}{written}{after}"))));
     }
     let mut lane = Lane::default();
@@ -70,14 +85,21 @@ fn section_edit(text: &str, chart: &Chart, s: usize, verse: usize, syllables: &[
         return Ok(None);
     }
     if verse > verses.len() + 1 {
-        return Err(ChartRefusal::CannotEdit { bar, why: format!("its section has no verse {} yet", verse - 1) });
+        return Err(ChartRefusal::CannotEdit {
+            bar,
+            why: format!("its section has no verse {} yet", verse - 1),
+        });
     }
     // Under the verse before, else after the section's last bar (a section
     // that is only its header plays another's bars: after that).
     let (at, name) = match verses.last() {
         Some(&(from, to)) => (from + text[from..to].len() - parts(&text[from..to]).2.len(), verse.to_string()),
         None => {
-            let own = chart.sections[s].measures().iter().filter_map(|measure| measure.source_span).map(|span| line_of(text, span.start));
+            let own = chart.sections[s]
+                .measures()
+                .iter()
+                .filter_map(|measure| measure.source_span)
+                .map(|span| line_of(text, span.start));
             let last = own.filter(|(from, to)| *from >= block.0 && *to <= block.1).map(|(_, to)| to).max();
             (last.unwrap_or(header(text, chart, s)?.1), "lrc".to_owned())
         }
@@ -156,7 +178,12 @@ impl Lane {
                     place = at;
                     written = Some(word.to_owned());
                 } else {
-                    lane.words.push(Word { place, stamp: written.take(), word: word.to_owned(), end: None });
+                    lane.words.push(Word {
+                        place,
+                        stamp: written.take(),
+                        word: word.to_owned(),
+                        end: None,
+                    });
                 }
             }
             let sung = lane.words.len() > had;
@@ -203,7 +230,10 @@ impl Lane {
         let stamp = there.first().and_then(|i| self.words[*i].stamp.clone());
         // After the last word sung before it.
         let at = there.first().copied().unwrap_or_else(|| {
-            self.words.iter().rposition(|word| word.place.0 < place.0 || (word.place.0 == place.0 && word.place.1 < place.1)).map_or(0, |i| i + 1)
+            self.words
+                .iter()
+                .rposition(|word| word.place.0 < place.0 || (word.place.0 == place.0 && word.place.1 < place.1))
+                .map_or(0, |i| i + 1)
         });
         let was_there = !there.is_empty();
         let mut end: Option<String> = None;
@@ -218,7 +248,13 @@ impl Lane {
             if let (Some(end), Some(before)) = (end, at.checked_sub(1).map(|i| &mut self.words[i])) {
                 let had = before.end.take();
                 // The whole line went: the one before ends as it did.
-                before.end = Some(had.map_or(end.clone(), |had| if end.is_empty() { had } else { format!("{had}\n{}", end.trim_start()) }));
+                before.end = Some(had.map_or(end.clone(), |had| {
+                    if end.is_empty() {
+                        had
+                    } else {
+                        format!("{had}\n{}", end.trim_start())
+                    }
+                }));
             }
             return;
         }

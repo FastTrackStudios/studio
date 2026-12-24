@@ -10,6 +10,8 @@ architect::rt::count_allocations!();
 // would be a test program of its own).
 #[path = "integration/host.rs"]
 mod host;
+#[path = "integration/layout.rs"]
+mod layout;
 #[path = "integration/no_alloc.rs"]
 mod no_alloc;
 #[path = "integration/restart.rs"]
@@ -18,5 +20,3 @@ mod restart;
 mod sidechain;
 #[path = "integration/timeline.rs"]
 mod timeline;
-#[path = "integration/layout.rs"]
-mod layout;

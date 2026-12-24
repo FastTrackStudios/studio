@@ -34,10 +34,7 @@ pub const HIT_PX: u32 = 44;
 fn forced() -> bool {
     // layout:allow(static) an environment switch, read once and never changed; ported as it was
     static FORCED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FORCED.get_or_init(|| {
-        cfg!(target_os = "ios")
-            || std::env::var("SIGNAL_TOUCH").is_ok_and(|v| !v.is_empty() && v != "0")
-    })
+    *FORCED.get_or_init(|| cfg!(target_os = "ios") || std::env::var("SIGNAL_TOUCH").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
 /// The device the rig is being used with, shared from the root.
@@ -149,12 +146,9 @@ pub fn TouchMenuButton(
     let place = if inline {
         // Its hit area overhangs the row (negative margins), so a small
         // label row keeps its height.
-        "position: relative; flex-shrink: 0; width: 32px; height: 32px; margin: -10px -6px -10px 0;"
-            .to_string()
+        "position: relative; flex-shrink: 0; width: 32px; height: 32px; margin: -10px -6px -10px 0;".to_string()
     } else {
-        format!(
-            "position: absolute; bottom: 2px; right: 2px; z-index: 3; width: {HIT_PX}px; height: {HIT_PX}px;"
-        )
+        format!("position: absolute; bottom: 2px; right: 2px; z-index: 3; width: {HIT_PX}px; height: {HIT_PX}px;")
     };
     rsx! {
         button {

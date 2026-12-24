@@ -1,7 +1,7 @@
 //! The fake decoder keeps the contract's promises.
 
-use video::FrameRate;
 use crate::FakeDecoder;
+use video::FrameRate;
 use video_item::VideoInfo;
 
 video_decoder_conformance::suite!(|| {

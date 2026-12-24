@@ -107,7 +107,8 @@ mod base64_tests {
 fn note_quarters(note: &chord_chart::chart::melody::MelodyNote) -> f32 {
     let base = 4.0 / (note.duration.max(1) as f32);
     let base = if note.dotted { base * 1.5 } else { base };
-    note.tuplet.map_or(base, |ratio| base * f32::from(ratio.denominator) / f32::from(ratio.numerator))
+    note.tuplet
+        .map_or(base, |ratio| base * f32::from(ratio.denominator) / f32::from(ratio.numerator))
 }
 
 /// Extract the chart's `voice` melody tracks into per-voice MIDI note lists with

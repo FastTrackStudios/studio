@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
-use futures_util::StreamExt;
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
 use fts_audio_ui::ParamHandle;
+use futures_util::StreamExt;
 use parameters::{Normalized, ParameterId};
 
 use crate::ui::faces::SpaceFace;
@@ -40,7 +40,14 @@ pub static DESIGN: face::hardware::Design = face::hardware::Design {
     finish: "#3b2f5c",
     ink: "#efe9ff",
     accent: "#b79cff",
-    knobs: &[reverb::id::DECAY, reverb::id::SIZE, reverb::id::PREDELAY, reverb::id::DAMPING, reverb::id::TONE, reverb::id::MIX],
+    knobs: &[
+        reverb::id::DECAY,
+        reverb::id::SIZE,
+        reverb::id::PREDELAY,
+        reverb::id::DAMPING,
+        reverb::id::TONE,
+        reverb::id::MIX,
+    ],
     switches: &[reverb::id::PROFILE],
     display: None,
 };
@@ -93,9 +100,17 @@ fn Space(face: FaceProps) -> Element {
             // A face that's gone has no one to tell: dropping the move is right.
             let _ = sender.unbounded_send((id.clone(), along.plain(Normalized::new(f64::from(position)))));
         };
-        let handle = ParamHandle::new(move || position, || {}, moved, || {}, move || shown.clone(), move || label.clone(), |_| None)
-            .with_default(parameter.default_position().get() as f32)
-            .with_step_count(parameter.step_count().map(|steps| steps as usize));
+        let handle = ParamHandle::new(
+            move || position,
+            || {},
+            moved,
+            || {},
+            move || shown.clone(),
+            move || label.clone(),
+            |_| None,
+        )
+        .with_default(parameter.default_position().get() as f32)
+        .with_step_count(parameter.step_count().map(|steps| steps as usize));
         handles.insert(name.clone(), handle);
     }
     rsx! { SpaceFace { profile_id: profile.id.to_string(), handles, frame: 0 } }

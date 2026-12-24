@@ -47,8 +47,8 @@ use std::sync::Arc;
 use ::theme::look::Look;
 use ::theme::pages::Values;
 use chart::{ChartAction, ChartPage, ChartViewAction};
-use keyflow_lang::edit::Mode;
 use dioxus::prelude::*;
+use keyflow_lang::edit::Mode;
 use tool::{Anchor, Geometry, Point, Profile, Rect};
 use tool_host::host::{Host, Raw};
 
@@ -67,9 +67,18 @@ pub const POINTING: &[(&str, &str)] = &[
     ("bar {bar} of the chart", "[data-kind=bar][data-bar={bar}]"),
     ("the number of bar {bar}", "[data-kind=measure-number][data-bar={bar}]"),
     ("beat {beat} of bar {bar}", "[data-kind=beat][data-bar={bar}][data-beat={beat}]"),
-    ("the chord on beat {beat} of bar {bar}", "[data-kind=chord][data-bar={bar}][data-beat={beat}]"),
-    ("the note on beat {beat} of bar {bar}", "[data-kind=note][data-bar={bar}][data-beat={beat}]"),
-    ("the rest on beat {beat} of bar {bar}", "[data-kind=rest][data-bar={bar}][data-beat={beat}]"),
+    (
+        "the chord on beat {beat} of bar {bar}",
+        "[data-kind=chord][data-bar={bar}][data-beat={beat}]",
+    ),
+    (
+        "the note on beat {beat} of bar {bar}",
+        "[data-kind=note][data-bar={bar}][data-beat={beat}]",
+    ),
+    (
+        "the rest on beat {beat} of bar {bar}",
+        "[data-kind=rest][data-bar={bar}][data-beat={beat}]",
+    ),
     ("the heading of section {section}", "[data-kind=section][data-section={section}]"),
     ("the {name} heading", "[data-kind=section][data-name={name}]"),
     ("the bar playing", "[data-overlay=notation-playing]"),
@@ -84,8 +93,21 @@ const STATUS_H: f64 = 24.0;
 /// The tool profile: a press on anything the chart publishes takes up the
 /// chart's tool, whatever keys are held. A theme's profile goes over it.
 pub fn profile() -> Profile {
-    let picks = PRESSABLE.iter().copied().chain(["page"]).map(|over| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: tools::ID.into() }).collect();
-    Profile { name: "keyflow".into(), picks }
+    let picks = PRESSABLE
+        .iter()
+        .copied()
+        .chain(["page"])
+        .map(|over| tool::Pick {
+            over: over.into(),
+            held: None,
+            on: tool::Trigger::default(),
+            tool: tools::ID.into(),
+        })
+        .collect();
+    Profile {
+        name: "keyflow".into(),
+        picks,
+    }
 }
 
 /// The chart's keys as a window's keymap decides them (Session's `chart`
@@ -166,7 +188,12 @@ impl WindowKeys {
     }
 
     fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, editing: bool) {
-        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), type_key: Some(type_key.clone()), editing };
+        *self.0.borrow_mut() = Served {
+            run: Some(run.clone()),
+            select: Some(select.clone()),
+            type_key: Some(type_key.clone()),
+            editing,
+        };
     }
 
     /// The chart that served `run` gone: nothing shown runs them.
@@ -212,7 +239,10 @@ impl Tools {
     fn new() -> Tools {
         let context: Shared = Rc::new(RefCell::new(Context::default()));
         let host = Host::new(vec![Box::new(ChartTool::new(context.clone()))], profile());
-        Tools { host: Rc::new(RefCell::new(host)), context }
+        Tools {
+            host: Rc::new(RefCell::new(host)),
+            context,
+        }
     }
 
     /// The chart's tool armed: it has the keys while no gesture holds them.
@@ -388,11 +418,17 @@ pub fn EngravedPage(
     };
     let column = !stand && !snippet && !bleed && matches!(room, engraving::Room::Reflow { .. } | engraving::Room::Paged { .. });
     let fit = match (stand, pane()) {
-        (true, Some((width, height))) => Some(Fit::Stand { width, height, margin: engraving::VIEW_MARGIN }),
+        (true, Some((width, height))) => Some(Fit::Stand {
+            width,
+            height,
+            margin: engraving::VIEW_MARGIN,
+        }),
         // A stand waits to be measured (a page engraved for no room is thrown away).
         (true, None) => None,
         (false, _) if snippet => Some(Fit::Room(engraving::Room::Snippet {
-            width: width.map_or(engraving::A4_WIDTH, |width| ((f64::from(width) - 2.0 * engraving::VIEW_MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)),
+            width: width.map_or(engraving::A4_WIDTH, |width| {
+                ((f64::from(width) - 2.0 * engraving::VIEW_MARGIN) / engraving::SCALE).max(engraving::READING_WIDTH)
+            }),
         })),
         // The printed page, never reflowed: a phone shows the page's own
         // four bars a line, the page shrunk to the screen's width.
@@ -430,7 +466,11 @@ pub fn EngravedPage(
     }
     let problem = match ready.read().as_deref().filter(|drawn| *drawn.song == *song) {
         _ if text.trim().is_empty() => Some(empty.clone().unwrap_or_else(|| "No chart for this song.".to_owned())),
-        Some(pictures::Drawn { engraved: Ok(engraved), pictures, .. }) => {
+        Some(pictures::Drawn {
+            engraved: Ok(engraved),
+            pictures,
+            ..
+        }) => {
             let mut last = last.borrow_mut();
             if last.as_ref().is_none_or(|shown| !Arc::ptr_eq(&shown.engraved, engraved)) {
                 *last = Some(Shown::of(&song, engraved, pictures, &page));
@@ -451,7 +491,9 @@ pub fn EngravedPage(
         let asked = asking.borrow().asked;
         asked > 0 && ready.read().as_ref().map(|drawn| drawn.asked) != Some(asked)
     };
-    let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
+    let geometry = shown
+        .as_ref()
+        .map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
     let size = geometry.size;
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
@@ -496,7 +538,9 @@ pub fn EngravedPage(
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing || tools.context.borrow().word.is_some();
     let sidebar = match pane() {
-        Some((w, _)) if stand && editing && shown.is_some() => Some(w - size.0 - 2.0 * engraving::VIEW_MARGIN).filter(|w| *w >= SIDEBAR_LEAST),
+        Some((w, _)) if stand && editing && shown.is_some() => {
+            Some(w - size.0 - 2.0 * engraving::VIEW_MARGIN).filter(|w| *w >= SIDEBAR_LEAST)
+        }
         _ => None,
     };
     let switching = (tools.clone(), geometry.clone());
@@ -577,7 +621,11 @@ pub fn EngravedPage(
                 selected => selected,
             };
             // Over the chord symbols, for a bar (its box is the staff's).
-            let lift = if matches!(first, gesture::Selected::Bar(_)) { NAME_OVER_BAR } else { 0.0 };
+            let lift = if matches!(first, gesture::Selected::Bar(_)) {
+                NAME_OVER_BAR
+            } else {
+                0.0
+            };
             gesture::rect_of(&geometry, first).map(|rect| (Rect { y: rect.y - lift, ..rect }, someone.clone()))
         })
         .collect();
@@ -586,7 +634,9 @@ pub fn EngravedPage(
     let rings: Vec<(Rect, String)> = std::iter::once((selected, None))
         .chain(others.iter().map(|someone| (someone.selected, Some(someone.colour.clone()))))
         .filter_map(|(selection, colour)| match selection {
-            gesture::Selected::Section(_) => gesture::rect_of(&geometry, selection).map(|rect| (rect, colour.unwrap_or_else(|| "rgb(0, 120, 215)".to_owned()))),
+            gesture::Selected::Section(_) => {
+                gesture::rect_of(&geometry, selection).map(|rect| (rect, colour.unwrap_or_else(|| "rgb(0, 120, 215)".to_owned())))
+            }
             _ => None,
         })
         .collect();
@@ -601,7 +651,12 @@ pub fn EngravedPage(
             _ => 0.0,
         };
         let noted = !whole_pages && (context.has_notes() || up != 0.0);
-        let picked = context.model.as_ref().filter(|_| noted).map(|model| picks::drawn(&geometry, &model.score, &context.input.state.picks).iter().map(|anchor| anchor.id.to_string()).collect::<Vec<_>>());
+        let picked = context.model.as_ref().filter(|_| noted).map(|model| {
+            picks::drawn(&geometry, &model.score, &context.input.state.picks)
+                .iter()
+                .map(|anchor| anchor.id.to_string())
+                .collect::<Vec<_>>()
+        });
         (picked, up)
     };
     #[cfg(target_arch = "wasm32")]
@@ -612,7 +667,14 @@ pub fn EngravedPage(
             // Notes selected are drawn themselves, not their beat; a drag
             // draws only them, where it has them.
             let noted = picked.is_some();
-            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages || noted { gesture::Selected::Nothing } else { selected }, None)];
+            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(
+                if whole_pages || noted {
+                    gesture::Selected::Nothing
+                } else {
+                    selected
+                },
+                None,
+            )];
             if dragged == 0.0 {
                 wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             }
@@ -638,7 +700,14 @@ pub fn EngravedPage(
     let marked: Vec<Option<Picture>> = Vec::new();
     // Ours is drawn as itself: the tool's box for it isn't.
     // Pages being read show no selection.
-    let marks = if whole_pages || marked.iter().any(Option::is_some) { marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK).collect() } else { marks };
+    let marks = if whole_pages || marked.iter().any(Option::is_some) {
+        marks
+            .into_iter()
+            .filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK)
+            .collect()
+    } else {
+        marks
+    };
     // Everyone else's pointer, placed on the bar it's over here.
     let pointers: Vec<((f64, f64), Someone)> = others
         .iter()
@@ -656,9 +725,19 @@ pub fn EngravedPage(
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
-    let singing = shown.as_ref().map(|shown| playing::sung(&page, &shown.engraved.words, playhead)).unwrap_or_default();
-    let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
-    let turned_to = if whole_pages { playing::page_shown(&page, &geometry, &tops, playhead) } else { None };
+    let singing = shown
+        .as_ref()
+        .map(|shown| playing::sung(&page, &shown.engraved.words, playhead))
+        .unwrap_or_default();
+    let tops: Rc<[f64]> = shown
+        .as_ref()
+        .map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect())
+        .unwrap_or_default();
+    let turned_to = if whole_pages {
+        playing::page_shown(&page, &geometry, &tops, playhead)
+    } else {
+        None
+    };
     let follow = now.map(|now| match turned_to {
         Some(top) => (top as i64, 0),
         None => (now.bar_rect.y as i64, now.bar_rect.h as i64),
@@ -670,7 +749,9 @@ pub fn EngravedPage(
     let turns = use_signal(|| 0_u32);
     let still = held_down.clone();
     use_effect(use_reactive!(|follow| {
-        let (Some((y, tall)), Some(data)) = (follow.filter(|_| !still.get()), scroller.peek().clone()) else { return };
+        let (Some((y, tall)), Some(data)) = (follow.filter(|_| !still.get()), scroller.peek().clone()) else {
+            return;
+        };
         spawn(async move {
             if whole_pages {
                 turn_to(data, y as f64, turns).await;
@@ -679,7 +760,9 @@ pub fn EngravedPage(
             // A view that can't say how tall it is, or can't scroll, stays where it is.
             let Ok(view) = data.get_client_rect().await else { return };
             let to = brought_in((y as f64, (y + tall) as f64), view.size.height);
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, to), ScrollBehavior::Instant).await;
+            let _ = data
+                .scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, to), ScrollBehavior::Instant)
+                .await;
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
@@ -703,14 +786,23 @@ pub fn EngravedPage(
     let still = held_down.clone();
     use_effect(use_reactive!(|(editing_at, view_height)| {
         let _ = view_height;
-        let (Some((top, bottom)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else { return };
+        let (Some((top, bottom)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else {
+            return;
+        };
         spawn(async move {
-            let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
+            let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else {
+                return;
+            };
             let span = (top as f64, bottom as f64);
             if in_view(span, offset.y, view.size.height) {
                 return;
             }
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, brought_in(span, view.size.height)), ScrollBehavior::Instant).await;
+            let _ = data
+                .scroll(
+                    dioxus::html::geometry::PixelsVector2D::new(0.0, brought_in(span, view.size.height)),
+                    ScrollBehavior::Instant,
+                )
+                .await;
         });
     }));
     let (holding, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down);
@@ -1076,7 +1168,11 @@ const TURNS_WITHIN: f64 = 0.2;
 fn turned(tops: &[f64], at: f64, forward: bool) -> Option<f64> {
     // A browser's offsets are rounded, and stop within the page's margin.
     const NEAR: f64 = 12.0;
-    if forward { tops.iter().copied().find(|top| *top > at + NEAR) } else { tops.iter().rev().copied().find(|top| *top < at - NEAR) }
+    if forward {
+        tops.iter().copied().find(|top| *top > at + NEAR)
+    } else {
+        tops.iter().rev().copied().find(|top| *top < at - NEAR)
+    }
 }
 
 /// The narrowest the input sidebar is drawn, pixels: narrower, the page's
@@ -1085,8 +1181,12 @@ const SIDEBAR_LEAST: f64 = 140.0;
 
 /// The input modes, in the sidebar's order: what scripts find each button
 /// by, and what it says.
-const MODES: [(Mode, &str, &str); 4] =
-    [(Mode::Normal, "normal", "Normal · Esc"), (Mode::NoteName, "note-name", "Note name · N"), (Mode::Duration, "duration", "Duration · Shift+N"), (Mode::Syntax, "syntax", "Syntax · Ctrl+T")];
+const MODES: [(Mode, &str, &str); 4] = [
+    (Mode::Normal, "normal", "Normal · Esc"),
+    (Mode::NoteName, "note-name", "Note name · N"),
+    (Mode::Duration, "duration", "Duration · Shift+N"),
+    (Mode::Syntax, "syntax", "Syntax · Ctrl+T"),
+];
 
 /// The key that takes the chart from mode `now` to `wanted`: each input
 /// mode's own key, which toggles it (so back to Normal is the key of the
@@ -1111,7 +1211,13 @@ fn mode_key(now: Mode, wanted: Mode) -> Option<(&'static str, tool::Held)> {
 #[component]
 fn InputSidebar(width: f64, mode: Mode, status: String, press: EventHandler<Mode>) -> Element {
     let look = ::theme::current::use_look();
-    let (ground, rule, ink, faint, accent) = (look.chrome.surface_sunken.css(), look.chrome.border.css(), look.chrome.text_bright.css(), look.chrome.text_faint.css(), look.chrome.accent.css());
+    let (ground, rule, ink, faint, accent) = (
+        look.chrome.surface_sunken.css(),
+        look.chrome.border.css(),
+        look.chrome.text_bright.css(),
+        look.chrome.text_faint.css(),
+        look.chrome.accent.css(),
+    );
     rsx! {
         div {
             "data-input-sidebar": "{mode.name()}",
@@ -1173,7 +1279,13 @@ impl Asking {
         {
             return;
         }
-        let ask = Ask { song: Arc::from(song), text: Arc::from(text), revision, fit, look: look.clone() };
+        let ask = Ask {
+            song: Arc::from(song),
+            text: Arc::from(text),
+            revision,
+            fit,
+            look: look.clone(),
+        };
         self.asked += 1;
         self.last = Some(ask.clone());
         drawer.ask(self.asked, ask);
@@ -1201,7 +1313,13 @@ impl Shown {
             anchors[on].push(Found::of(anchor, page));
         }
         let anchors = anchors.into_iter().map(Rc::from).collect();
-        Shown { song: song.to_owned(), engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
+        Shown {
+            song: song.to_owned(),
+            engraved: engraved.clone(),
+            pictures: pictures.clone(),
+            geometry: Rc::new(engraved.geometry.clone()),
+            anchors,
+        }
     }
 }
 
@@ -1247,10 +1365,26 @@ impl PartialEq for Found {
 
 impl Found {
     fn of(anchor: Anchor, page: &ChartPage) -> Found {
-        let name = if anchor.kind == "section" { page.sections.get((anchor.num("section") as usize).wrapping_sub(1)).map_or(String::new(), |s| s.name.clone()) } else { String::new() };
-        let (bar, beat) = (named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }), named_number(&anchor, "beat"));
+        let name = if anchor.kind == "section" {
+            page.sections
+                .get((anchor.num("section") as usize).wrapping_sub(1))
+                .map_or(String::new(), |s| s.name.clone())
+        } else {
+            String::new()
+        };
+        let (bar, beat) = (
+            named_number(&anchor, if anchor.kind == "bar" { "number" } else { "bar" }),
+            named_number(&anchor, "beat"),
+        );
         let spoken = spoken(&anchor, (&bar, &beat), &name);
-        Found { section: named_number(&anchor, "section"), bar, beat, name, spoken, anchor }
+        Found {
+            section: named_number(&anchor, "section"),
+            bar,
+            beat,
+            name,
+            spoken,
+            anchor,
+        }
     }
 }
 
@@ -1279,7 +1413,11 @@ fn spoken(anchor: &Anchor, (bar, beat): (&str, &str), section: &str) -> String {
         "section" if !section.is_empty() => format!("Section {section}"),
         "section" => format!("Section {}", named_number(anchor, "section")),
         "measure-number" => format!("Bar number {bar}"),
-        _ => [format!("{kind} {written}").trim_end().to_owned(), at].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "),
+        _ => [format!("{kind} {written}").trim_end().to_owned(), at]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", "),
     }
 }
 
@@ -1287,7 +1425,11 @@ fn spoken(anchor: &Anchor, (bar, beat): (&str, &str), section: &str) -> String {
 /// is a new widget); in a browser its place, the page kept and only its
 /// changed pieces drawn again.
 fn sheet_key(n: usize, picture: &Picture) -> String {
-    if cfg!(target_arch = "wasm32") { n.to_string() } else { format!("{n}-{}", Arc::as_ptr(picture) as usize) }
+    if cfg!(target_arch = "wasm32") {
+        n.to_string()
+    } else {
+        format!("{n}-{}", Arc::as_ptr(picture) as usize)
+    }
 }
 
 /// One page's picture, placed: a widget the renderer asks for the page
@@ -1343,7 +1485,14 @@ struct Page(Picture);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl blitz_dom::Widget for Page {
-    fn paint(&mut self, _ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, _width: u32, _height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        _ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        _width: u32,
+        _height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         // Recorded in CSS pixels against the page's box; a widget's scene is
         // in the device's (its layer's texture is the box's physical
@@ -1435,7 +1584,9 @@ fn Lasso(lasso: Signal<Option<Rect>>) -> Element {
 fn ShadowNote(shadow: Signal<Option<shadow::Shadow>>) -> Element {
     let look = ::theme::current::use_look();
     let shadow = shadow.read();
-    let Some((note, ink)) = shadow.as_ref().and_then(|note| Some((note, note.ink()?))) else { return rsx! {} };
+    let Some((note, ink)) = shadow.as_ref().and_then(|note| Some((note, note.ink()?))) else {
+        return rsx! {};
+    };
     let (bar, tick) = modes::place(note.at);
     let Rect { x, y, w, h } = ink.rect;
     let colour = look.chrome.accent.css();
@@ -1474,9 +1625,17 @@ const OUR_SELECTION: peniko::Color = peniko::Color::from_rgb8(0, 120, 215);
 /// the selecter's hue) and of the elements `entered`, ours, every selected
 /// element drawn again in its colour.
 #[cfg(not(target_arch = "wasm32"))]
-fn highlighted(look: &Look, engraved: &Engraved, geometry: &Geometry, wanted: &[(gesture::Selected, Option<u16>)], entered: &[String]) -> Vec<Option<Picture>> {
+fn highlighted(
+    look: &Look,
+    engraved: &Engraved,
+    geometry: &Geometry,
+    wanted: &[(gesture::Selected, Option<u16>)],
+    entered: &[String],
+) -> Vec<Option<Picture>> {
     let mut commands = Vec::new();
-    let selections = wanted.iter().map(|(selected, hue)| (gesture::elements_of(geometry, *selected), *hue));
+    let selections = wanted
+        .iter()
+        .map(|(selected, hue)| (gesture::elements_of(geometry, *selected), *hue));
     for (ids, hue) in selections.chain([(entered.to_vec(), None)]) {
         if ids.is_empty() {
             continue;
@@ -1490,8 +1649,15 @@ fn highlighted(look: &Look, engraved: &Engraved, geometry: &Geometry, wanted: &[
     if commands.is_empty() {
         return Vec::new();
     }
-    let scene = anyrender::Scene { commands, ..anyrender::Scene::default() };
-    engraved.pages.iter().map(|sheet| Some(pictures::overlay(look, sheet, &scene))).collect()
+    let scene = anyrender::Scene {
+        commands,
+        ..anyrender::Scene::default()
+    };
+    engraved
+        .pages
+        .iter()
+        .map(|sheet| Some(pictures::overlay(look, sheet, &scene)))
+        .collect()
 }
 
 /// Someone's colour as ink on paper: their hue, deep enough to read on white.
@@ -1554,7 +1720,12 @@ fn Cursor(rect: Rect) -> Element {
 #[component]
 fn Sung(rect: Rect) -> Element {
     let look = ::theme::current::use_look();
-    let rect = Rect { x: rect.x - 2.0, y: rect.y - 1.0, w: rect.w + 4.0, h: rect.h + 2.0 };
+    let rect = Rect {
+        x: rect.x - 2.0,
+        y: rect.y - 1.0,
+        w: rect.w + 4.0,
+        h: rect.h + 2.0,
+    };
     lit(&look, "notation.word", rect, "word", BEAT_ALPHA)
 }
 
@@ -1636,7 +1807,12 @@ fn button_of(event: &MouseEvent) -> tool::Button {
 
 /// The keys held, as the tool interface has them.
 fn held_of(modifiers: &Modifiers) -> tool::Held {
-    tool::Held { shift: modifiers.shift(), ctrl: modifiers.ctrl(), alt: modifiers.alt(), meta: modifiers.meta() }
+    tool::Held {
+        shift: modifiers.shift(),
+        ctrl: modifiers.ctrl(),
+        alt: modifiers.alt(),
+        meta: modifiers.meta(),
+    }
 }
 
 /// An anchor's number field as a data attribute: `3`, `2.5`, or nothing.
@@ -1651,7 +1827,10 @@ fn named_number(anchor: &Anchor, name: &str) -> String {
 
 /// A page of the look over `rect` (the pointer passing through).
 fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> Element {
-    let Some(drawn) = look.pages.draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| {}) else {
+    let Some(drawn) = look
+        .pages
+        .draw(role, (rect.w, rect.h), values, key, look.chrome.text, &mut |_, _| {})
+    else {
         return rsx! {};
     };
     rsx! {
@@ -1667,7 +1846,14 @@ fn overlay(look: &Look, role: &str, rect: Rect, values: &Values, key: &str) -> E
 /// The status line (`notation.status`): where the selection is, what is
 /// being typed, or why an edit was refused.
 fn status_line(look: &Look, text: &str) -> Element {
-    let drawn = look.pages.draw("notation.status", (1600.0, STATUS_H), &Values::new().text("status.text", text), "status", look.chrome.text, &mut |_, _| {});
+    let drawn = look.pages.draw(
+        "notation.status",
+        (1600.0, STATUS_H),
+        &Values::new().text("status.text", text),
+        "status",
+        look.chrome.text,
+        &mut |_, _| {},
+    );
     rsx! {
         div {
             "data-notation-status": "{text}",

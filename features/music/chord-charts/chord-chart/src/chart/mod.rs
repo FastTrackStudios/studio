@@ -49,7 +49,7 @@ pub use settings::{ChartSetting, ChartSettings, ChartSettingsCheckpoint, RepeatC
 pub use source_link::SourceLink;
 pub use templates::TemplateManager;
 pub use track::{Track, TrackType};
-pub use types::{ChartSection, ChordInstance, Measure as TypesMeasure, LayoutBreak, RestRun};
+pub use types::{ChartSection, ChordInstance, LayoutBreak, Measure as TypesMeasure, RestRun};
 
 // Lyric and chord-syllable alignment re-exports
 pub use self::lyrics::{ChordAttachment, LyricLine, LyricSegment, LyricSourceFormat, LyricSyllable, LyricSyncLevel};

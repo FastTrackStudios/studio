@@ -31,12 +31,28 @@ pub trait Page {
 
 /// The ops the page serves: name, effect, what it does.
 pub const OPS: &[(&str, &str, &str)] = &[
-    ("read.get_transport", "reads", "Where the set is playing in this tab: the song (setlist, its number from 0, title), seconds into it, playing, rate."),
+    (
+        "read.get_transport",
+        "reads",
+        "Where the set is playing in this tab: the song (setlist, its number from 0, title), seconds into it, playing, rate.",
+    ),
     ("read.get_followed_song", "reads", "The setlist and song this tab shows playing."),
-    ("transport.play", "changes", "Play from where the set is; nothing open: the open set's first song from its start."),
+    (
+        "transport.play",
+        "changes",
+        "Play from where the set is; nothing open: the open set's first song from its start.",
+    ),
     ("transport.stop", "changes", "Stop where it is."),
-    ("transport.seek", "changes", "Go to `seconds` in the song open (playing on if it was); none open: the set's first song, there, stopped."),
-    ("lighting.setlist", "reads", "The open set's songs, each with its light show (`sidecar` with its name and whether its file is here, `in_the_session`, or `dark`), as the tab read them."),
+    (
+        "transport.seek",
+        "changes",
+        "Go to `seconds` in the song open (playing on if it was); none open: the set's first song, there, stopped.",
+    ),
+    (
+        "lighting.setlist",
+        "reads",
+        "The open set's songs, each with its light show (`sidecar` with its name and whether its file is here, `in_the_session`, or `dark`), as the tab read them.",
+    ),
 ];
 
 /// What the page shows, for the relay's list.
@@ -52,7 +68,11 @@ pub fn open_of(page: &dyn Page) -> Value {
 
 fn title_of(order: Option<&RunningOrder>, at: &ShowPosition) -> Option<String> {
     let song = at.song.as_ref()?;
-    order.filter(|order| order.id.0 == song.setlist)?.songs().get(song.song).map(|row| row.title.clone())
+    order
+        .filter(|order| order.id.0 == song.setlist)?
+        .songs()
+        .get(song.song)
+        .map(|row| row.title.clone())
 }
 
 /// The reply to `request` (`ops`, `op`, `windows`; anything else isn't
@@ -73,15 +93,31 @@ pub fn answer(page: &dyn Page, access: Access, request: &Value) -> Result<Value,
     };
     let name = op["name"].as_str().unwrap_or_default();
     let Some((name, effect, _)) = OPS.iter().find(|(served, ..)| *served == name) else {
-        return Err(fault("not_served", format!("a web tab doesn't serve {name}: it serves {}", OPS.iter().map(|(name, ..)| *name).collect::<Vec<_>>().join(", "))));
+        return Err(fault(
+            "not_served",
+            format!(
+                "a web tab doesn't serve {name}: it serves {}",
+                OPS.iter().map(|(name, ..)| *name).collect::<Vec<_>>().join(", ")
+            ),
+        ));
     };
     if let Some(refused) = gate(access, effect, name) {
         return Err(refused);
     }
     let args = &op["args"];
     let player = page.player();
-    let acted = |action: ShowAction| player.act(&action).map(|()| Value::Null).map_err(|why| json!({ "class": "refused", "message": why.to_string(), "detail": why }));
-    let first = || page.order().filter(|order| !order.songs().is_empty()).map(|order| SongOf { setlist: order.id.0.clone(), song: 0 });
+    let acted = |action: ShowAction| {
+        player
+            .act(&action)
+            .map(|()| Value::Null)
+            .map_err(|why| json!({ "class": "refused", "message": why.to_string(), "detail": why }))
+    };
+    let first = || {
+        page.order().filter(|order| !order.songs().is_empty()).map(|order| SongOf {
+            setlist: order.id.0.clone(),
+            song: 0,
+        })
+    };
     match *name {
         "read.get_transport" => {
             let at = player.position();
@@ -107,7 +143,9 @@ pub fn answer(page: &dyn Page, access: Access, request: &Value) -> Result<Value,
             false => Ok(Value::Null),
         },
         "transport.seek" => {
-            let seconds = args["seconds"].as_f64().ok_or_else(|| fault("bad_call", "transport.seek takes {seconds}"))?;
+            let seconds = args["seconds"]
+                .as_f64()
+                .ok_or_else(|| fault("bad_call", "transport.seek takes {seconds}"))?;
             match (player.position().song, first()) {
                 (Some(_), _) => acted(ShowAction::Seek { seconds }),
                 (None, Some(song)) => acted(ShowAction::Cue { song, seconds }),
@@ -198,7 +236,11 @@ mod browser {
         if let Some(id) = storage.as_ref().and_then(|storage| storage.get_item(ID_KEY).ok().flatten()) {
             return id;
         }
-        let id = format!("web-{:08x}{:08x}", (js_sys::Math::random() * f64::from(u32::MAX)) as u32, (js_sys::Math::random() * f64::from(u32::MAX)) as u32);
+        let id = format!(
+            "web-{:08x}{:08x}",
+            (js_sys::Math::random() * f64::from(u32::MAX)) as u32,
+            (js_sys::Math::random() * f64::from(u32::MAX)) as u32
+        );
         if let Some(storage) = storage {
             let _ = storage.set_item(ID_KEY, &id);
         }
@@ -206,7 +248,9 @@ mod browser {
     }
 
     fn browser_name() -> String {
-        let agent = web_sys::window().and_then(|window| window.navigator().user_agent().ok()).unwrap_or_default();
+        let agent = web_sys::window()
+            .and_then(|window| window.navigator().user_agent().ok())
+            .unwrap_or_default();
         ["Edg/", "Firefox/", "Chrome/", "Safari/"]
             .iter()
             .find(|mark| agent.contains(*mark))
@@ -240,7 +284,17 @@ mod browser {
             online: false,
             seen: 0,
         };
-        let state = Rc::new(RefCell::new(State { url, token, device, page, socket: None, shown: Value::Null, wait_ms: 1000, _closures: Vec::new(), _closed: Vec::new() }));
+        let state = Rc::new(RefCell::new(State {
+            url,
+            token,
+            device,
+            page,
+            socket: None,
+            shown: Value::Null,
+            wait_ms: 1000,
+            _closures: Vec::new(),
+            _closed: Vec::new(),
+        }));
         dial(&state);
         // What the page shows, sent when it changes.
         let watching = state.clone();
@@ -263,7 +317,12 @@ mod browser {
     fn send_open(state: &Rc<RefCell<State>>) {
         let mut state = state.borrow_mut();
         let now = open_of(&*state.page);
-        if now != state.shown && state.socket.as_ref().is_some_and(|socket| socket.ready_state() == web_sys::WebSocket::OPEN) {
+        if now != state.shown
+            && state
+                .socket
+                .as_ref()
+                .is_some_and(|socket| socket.ready_state() == web_sys::WebSocket::OPEN)
+        {
             send(&state, &json!({ "open": now }));
             state.shown = now;
         }
@@ -289,7 +348,9 @@ mod browser {
             let state = state.clone();
             Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
                 let Some(text) = event.data().as_string() else { return };
-                let Ok(request) = serde_json::from_str::<Value>(&text) else { return };
+                let Ok(request) = serde_json::from_str::<Value>(&text) else {
+                    return;
+                };
                 if request.get("registered").is_some() {
                     state.borrow_mut().wait_ms = 1000;
                     web_sys::console::info_1(&format!("device link: registered as {}", request["registered"]["id"]).into());
@@ -356,7 +417,10 @@ mod tests {
             Some(self.order.clone())
         }
         fn lights(&self, order: &RunningOrder) -> Vec<(EntryId, SongLights)> {
-            vec![(order.rows[0].entry, SongLights::Show { name: "Recital".into() }), (order.rows[1].entry, SongLights::Dark)]
+            vec![
+                (order.rows[0].entry, SongLights::Show { name: "Recital".into() }),
+                (order.rows[1].entry, SongLights::Dark),
+            ]
         }
         fn now(&self) -> f64 {
             crate::show::now_ms()
@@ -366,7 +430,14 @@ mod tests {
     fn tab() -> Tab {
         let row = |n: usize, title: &str| Row {
             entry: EntryId(n as u64),
-            what: RowKind::Song { number: n, artist: None, key: None, tempo: None, length: Some(200.0), folder: None },
+            what: RowKind::Song {
+                number: n,
+                artist: None,
+                key: None,
+                tempo: None,
+                length: Some(200.0),
+                folder: None,
+            },
             title: title.into(),
             notes: String::new(),
             segue: false,
@@ -385,7 +456,10 @@ mod tests {
             lights: Vec::new(),
             rigs: Vec::new(),
         };
-        Tab { player: ClockPlayer::default(), order }
+        Tab {
+            player: ClockPlayer::default(),
+            order,
+        }
     }
 
     fn op(name: &str, args: Value) -> Value {
@@ -409,7 +483,10 @@ mod tests {
     #[test]
     fn the_sets_songs_come_with_their_lights() {
         let lit = answer(&tab(), Access::Read, &op("lighting.setlist", json!({}))).unwrap();
-        assert_eq!(lit["songs"][0]["show"], json!({ "kind": "sidecar", "name": "Recital", "here": true }));
+        assert_eq!(
+            lit["songs"][0]["show"],
+            json!({ "kind": "sidecar", "name": "Recital", "here": true })
+        );
         assert_eq!(lit["songs"][1]["show"]["kind"], "dark");
         assert_eq!(lit["lit"], 1);
     }
@@ -422,6 +499,9 @@ mod tests {
         assert!(!tab.player.position().playing);
         let listed = answer(&tab, Access::Read, &json!({ "ops": {} })).unwrap();
         assert!(listed.as_array().unwrap().iter().all(|op| op["effect"] == "reads"));
-        assert_eq!(answer(&tab, Access::Control, &op("mixer.set_volume", json!({}))).unwrap_err()["class"], "not_served");
+        assert_eq!(
+            answer(&tab, Access::Control, &op("mixer.set_volume", json!({}))).unwrap_err()["class"],
+            "not_served"
+        );
     }
 }

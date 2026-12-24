@@ -3,17 +3,22 @@
 //! and with bands and with their feedback up.
 
 use crate::{Saturation, SaturationController};
-use parameters::ParameterId;
 use audio::Audio;
 use dsp_core::golden::{FRAMES, stopped_by_a_broken_sample};
+use parameters::ParameterId;
 use processor::{Format, Rig};
 use saturation::profiles::PROFILES;
 use time::{Block, SampleRate};
 
 fn set(controller: &SaturationController, name: &str, value: f64) {
     let all = saturation::parameters();
-    let parameter = all.iter().find(|p| p.id == ParameterId::name(name)).unwrap_or_else(|| panic!("no parameter {name}"));
-    controller.set(&parameter.id, parameter.normalize(value)).expect("a saturation parameter");
+    let parameter = all
+        .iter()
+        .find(|p| p.id == ParameterId::name(name))
+        .unwrap_or_else(|| panic!("no parameter {name}"));
+    controller
+        .set(&parameter.id, parameter.normalize(value))
+        .expect("a saturation parameter");
 }
 
 /// The saturator's inputs a broken sample goes to: its sound, and its key.
@@ -29,7 +34,14 @@ fn saturator(settings: &[(&str, f64)], input: usize) -> impl FnMut(&[f32]) -> Ve
     for (name, value) in settings {
         set(&controller, name, *value);
     }
-    let mut rig = Rig::new(&saturation, &Format { max_frames: frames, channels: 2, events: 8 });
+    let mut rig = Rig::new(
+        &saturation,
+        &Format {
+            max_frames: frames,
+            channels: 2,
+            events: 8,
+        },
+    );
     let mut block = Block::new(0, frames, rate);
     move |sound| {
         rig.clear_inputs(frames);
@@ -37,13 +49,21 @@ fn saturator(settings: &[(&str, f64)], input: usize) -> impl FnMut(&[f32]) -> Ve
             for channel in rig.input::<Audio>(port).expect("an audio input").channels_mut() {
                 channel.copy_from_slice(sound);
                 if port != input {
-                    channel.iter_mut().filter(|sample| dsp_core::playable(**sample) != **sample).for_each(|sample| *sample = 0.0);
+                    channel
+                        .iter_mut()
+                        .filter(|sample| dsp_core::playable(**sample) != **sample)
+                        .for_each(|sample| *sample = 0.0);
                 }
             }
         }
         rig.run(&mut saturation, &block);
         block = block.next();
-        rig.output::<Audio>(0).expect("a sound out").iter_channels().flatten().copied().collect()
+        rig.output::<Audio>(0)
+            .expect("a sound out")
+            .iter_channels()
+            .flatten()
+            .copied()
+            .collect()
     }
 }
 
@@ -77,6 +97,11 @@ fn it_plays_on_with_bands_and_their_feedback_up() {
 #[test]
 fn it_plays_on_after_a_broken_sample_in_the_key_that_moves_it() {
     // An envelope follower (2) on the key (8) turns the output (3) up.
-    let follows_the_key = [("mod_kind_1", 2.0), ("mod_mode_1", 8.0), ("mod_target_1", 3.0), ("mod_depth_1", 1.0)];
+    let follows_the_key = [
+        ("mod_kind_1", 2.0),
+        ("mod_mode_1", 8.0),
+        ("mod_target_1", 3.0),
+        ("mod_depth_1", 1.0),
+    ];
     assert_plays_on(&[&THREE_BANDS[..], &follows_the_key].concat());
 }

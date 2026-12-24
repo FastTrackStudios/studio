@@ -17,12 +17,19 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
-use signal::{AssetRef, Block as BlockSpec, Chain as Preset, Layer};
 use crate::graph::{self, BuildOptions};
 use crate::host::MemoryHost;
 use crate::{BlockFactory, BuiltinFactory};
+use signal::{AssetRef, Block as BlockSpec, Chain as Preset, Layer};
 
 const SR: f32 = 48_000.0;
 const FRAMES: usize = 24_000;
@@ -96,7 +103,6 @@ fn hash(samples: &[f32]) -> u64 {
 
 /// Whether this is where the old engine's hashes were taken.
 const HASHES_HOLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
-
 
 fn nam(input: (&str, f32), output: (&str, f32)) -> BlockSpec {
     BlockSpec::signal("amp", "nam")

@@ -17,9 +17,9 @@ use carrier::{CarrierRef, PeerId};
 use carrier_fake::FakeNetwork;
 use dioxus::prelude::*;
 use headless_window::{Headless, find_in};
+use ignition_link::{DESK, DeskHost, DeskLink, Heard};
 use ignition_pages::pages::Pages;
 use ignition_pages::shell::{IgnitionFrame, Output};
-use ignition_link::{DESK, DeskHost, DeskLink, Heard};
 use launcher_model::busk::{Busk, BuskPress};
 use launcher_model::desk::PhoneDesk;
 use launcher_model::ignition::Shows;
@@ -87,10 +87,20 @@ impl Rig {
     fn new() -> Rig {
         let network = FakeNetwork::new();
         let host = DeskHost::new(Arc::new(network.join(DESK)) as CarrierRef);
-        let phone = Phone { link: Rc::new(RefCell::new(DeskLink::new(Arc::new(network.join(PeerId(42))) as CarrierRef))), shown: Rc::default() };
+        let phone = Phone {
+            link: Rc::new(RefCell::new(DeskLink::new(Arc::new(network.join(PeerId(42))) as CarrierRef))),
+            shown: Rc::default(),
+        };
         let vdom = VirtualDom::new_with_props(LinkedPage, LinkedPageProps { phone: phone.clone() });
         let window = Headless::new(vdom, (402, 874), 0.0);
-        let mut rig = Rig { window, host, lights: Busk::default(), phone, now: 0.0, _network: network };
+        let mut rig = Rig {
+            window,
+            host,
+            lights: Busk::default(),
+            phone,
+            now: 0.0,
+            _network: network,
+        };
         rig.pump();
         rig
     }
@@ -166,7 +176,11 @@ fn the_strip_and_home_say_the_link() {
     let mut rig = Rig::new();
     let tree = rig.window.tree();
     let output = find_in(&tree, "[data-strip-press=output]", rig.window.size()).expect("the output");
-    assert_eq!(output.attr("data-output"), Some("live"), "the lights machine sends, whatever this phone does");
+    assert_eq!(
+        output.attr("data-output"),
+        Some("live"),
+        "the lights machine sends, whatever this phone does"
+    );
     rig.press("[data-strip-press=home]");
     let tree = rig.window.tree();
     let row = find_in(&tree, "[data-ignition-link]", rig.window.size()).expect("the lights machine on Home");

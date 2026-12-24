@@ -14,7 +14,9 @@
 //! ```
 
 use carrier::{CarrierError, Connection, ConnectionAction, Invite};
-use session::{Author, DeviceId, DeviceKind, PersonId, PersonKind, Pointer, Presence, Role, Session, SessionAction, SessionError, SessionHost};
+use session::{
+    Author, DeviceId, DeviceKind, PersonId, PersonKind, Pointer, Presence, Role, Session, SessionAction, SessionError, SessionHost,
+};
 use sync::{SyncAction, SyncError};
 
 /// One kind of host under test.
@@ -63,20 +65,35 @@ fn alongside<H: SessionHost>(host: &H, script: &[(Author, SessionAction)]) {
 pub fn session_actions_do_what_the_rule_says<R: Rig>(mut rig: R) {
     let host = rig.host();
     let (cody, carter, guest) = (author(1), author(2), author(3));
-    alongside(&host, &[
-        (cody, join("Cody", Role::Leader)),
-        (carter, join("Carter", Role::Member)),
-        (guest, join("Guest", Role::Guest)),
-        (carter, join("Carter again", Role::Member)),
-        (carter, SessionAction::Rename { name: "Carter W".into() }),
-        (guest, SessionAction::SetTogether { together: true }),
-        (carter, SessionAction::SetTogether { together: true }),
-        (cody, SessionAction::SetTogether { together: true }),
-        (carter, SessionAction::SetRole { person: PersonId(3), role: Role::Member }),
-        (cody, SessionAction::SetRole { person: PersonId(2), role: Role::Leader }),
-        (author(9), SessionAction::Leave),
-        (guest, SessionAction::Leave),
-    ]);
+    alongside(
+        &host,
+        &[
+            (cody, join("Cody", Role::Leader)),
+            (carter, join("Carter", Role::Member)),
+            (guest, join("Guest", Role::Guest)),
+            (carter, join("Carter again", Role::Member)),
+            (carter, SessionAction::Rename { name: "Carter W".into() }),
+            (guest, SessionAction::SetTogether { together: true }),
+            (carter, SessionAction::SetTogether { together: true }),
+            (cody, SessionAction::SetTogether { together: true }),
+            (
+                carter,
+                SessionAction::SetRole {
+                    person: PersonId(3),
+                    role: Role::Member,
+                },
+            ),
+            (
+                cody,
+                SessionAction::SetRole {
+                    person: PersonId(2),
+                    role: Role::Leader,
+                },
+            ),
+            (author(9), SessionAction::Leave),
+            (guest, SessionAction::Leave),
+        ],
+    );
     let session = host.session();
     assert_eq!(session.leader(), Some(PersonId(2)), "the lead handed over");
     assert!(session.person(PersonId(3)).is_none(), "the guest left");
@@ -87,9 +104,18 @@ pub fn a_refused_action_changes_nothing<R: Rig>(mut rig: R) {
     let host = rig.host();
     host.act(author(1), join("Cody", Role::Leader)).expect("joins");
     let before = host.session();
-    assert_eq!(host.act(author(2), join("Carter", Role::Leader)), Err(SessionError::LeaderAlreadyHere { leader: PersonId(1) }));
-    assert_eq!(host.act(author(1), SessionAction::Rename { name: " ".into() }), Err(SessionError::NoName));
-    assert_eq!(host.act(author(1), SessionAction::Follow { whom: Some(PersonId(1)) }), Err(SessionError::FollowingThemselves));
+    assert_eq!(
+        host.act(author(2), join("Carter", Role::Leader)),
+        Err(SessionError::LeaderAlreadyHere { leader: PersonId(1) })
+    );
+    assert_eq!(
+        host.act(author(1), SessionAction::Rename { name: " ".into() }),
+        Err(SessionError::NoName)
+    );
+    assert_eq!(
+        host.act(author(1), SessionAction::Follow { whom: Some(PersonId(1)) }),
+        Err(SessionError::FollowingThemselves)
+    );
     assert_eq!(host.session(), before);
 }
 
@@ -108,7 +134,14 @@ pub fn presence_goes_in_and_out_with_its_device<R: Rig>(mut rig: R) {
         }),
         ..Presence::default()
     };
-    host.act(cody, SessionAction::SetPresence { presence: presence.clone(), at_ms: 40.0 }).expect("their presence");
+    host.act(
+        cody,
+        SessionAction::SetPresence {
+            presence: presence.clone(),
+            at_ms: 40.0,
+        },
+    )
+    .expect("their presence");
     assert_eq!(host.session().device(cody).map(|device| device.presence.clone()), Some(presence));
     host.act(cody, SessionAction::Leave).expect("leaves");
     assert_eq!(host.session(), Session::default(), "nothing of them stays");
@@ -118,17 +151,20 @@ pub fn presence_goes_in_and_out_with_its_device<R: Rig>(mut rig: R) {
 pub fn following_keeps_its_rules<R: Rig>(mut rig: R) {
     let host = rig.host();
     let (a, b, c) = (author(1), author(2), author(3));
-    alongside(&host, &[
-        (a, join("A", Role::Member)),
-        (b, join("B", Role::Member)),
-        (c, join("C", Role::Member)),
-        (a, SessionAction::Follow { whom: Some(PersonId(2)) }),
-        (b, SessionAction::Follow { whom: Some(PersonId(3)) }),
-        (c, SessionAction::Follow { whom: Some(PersonId(1)) }),
-        (c, SessionAction::Follow { whom: Some(PersonId(9)) }),
-        (a, SessionAction::Follow { whom: None }),
-        (c, SessionAction::Follow { whom: Some(PersonId(1)) }),
-    ]);
+    alongside(
+        &host,
+        &[
+            (a, join("A", Role::Member)),
+            (b, join("B", Role::Member)),
+            (c, join("C", Role::Member)),
+            (a, SessionAction::Follow { whom: Some(PersonId(2)) }),
+            (b, SessionAction::Follow { whom: Some(PersonId(3)) }),
+            (c, SessionAction::Follow { whom: Some(PersonId(1)) }),
+            (c, SessionAction::Follow { whom: Some(PersonId(9)) }),
+            (a, SessionAction::Follow { whom: None }),
+            (c, SessionAction::Follow { whom: Some(PersonId(1)) }),
+        ],
+    );
     assert_eq!(host.session().follows(PersonId(3)), Some(PersonId(1)));
 }
 
@@ -151,7 +187,9 @@ pub fn the_connection_keeps_its_rule_and_stays_on_this_machine<R: Rig>(mut rig: 
     assert_eq!(host.status().connection, Connection::Alone);
     assert_eq!(host.connect(ConnectionAction::Disconnect), Err(CarrierError::NotConnected));
     for elsewhere in ["192.168.1.20:4100", "example.com:4100", "127.0.0.2:4100"] {
-        let tried = host.connect(ConnectionAction::Connect { invite: Invite(elsewhere.into()) });
+        let tried = host.connect(ConnectionAction::Connect {
+            invite: Invite(elsewhere.into()),
+        });
         assert_eq!(tried, Err(CarrierError::NotLoopback), "{elsewhere}");
     }
     assert_eq!(host.status().last_error, Some(CarrierError::NotLoopback));

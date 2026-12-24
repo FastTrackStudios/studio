@@ -78,8 +78,7 @@ mod tests {
     fn the_division_picker_parses_every_label_it_can_print() {
         let p = division_param("Div", MusicalTime::default());
         for (i, t) in MusicalTime::ALL.iter().enumerate() {
-            let shown = p
-                .normalized_value_to_string(p.preview_normalized(i32::try_from(i).unwrap()), false);
+            let shown = p.normalized_value_to_string(p.preview_normalized(i32::try_from(i).unwrap()), false);
             assert_eq!(shown, t.label());
 
             let parsed = p
@@ -96,10 +95,7 @@ mod tests {
     #[test]
     fn the_picker_defaults_to_the_note_it_was_given() {
         let p = division_param("Div", MusicalTime::new(NoteValue::Eighth, Flavour::Dotted));
-        assert_eq!(
-            p.normalized_value_to_string(p.default_normalized_value(), false),
-            "1/8D"
-        );
+        assert_eq!(p.normalized_value_to_string(p.default_normalized_value(), false), "1/8D");
     }
 
     #[test]

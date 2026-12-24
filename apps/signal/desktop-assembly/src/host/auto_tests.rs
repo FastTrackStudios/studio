@@ -10,11 +10,20 @@ use tempo_map::{TempoMap, TimeSignature};
 use super::{spans_of, spot_at};
 
 fn section(name: &str, start: f64, end: f64) -> Section {
-    Section { name: name.into(), colour: None, start, end }
+    Section {
+        name: name.into(),
+        colour: None,
+        start,
+        end,
+    }
 }
 
 fn cue(section: &str, patch: &str) -> Cue {
-    Cue { section: section.into(), patch: patch.into(), alternate: None }
+    Cue {
+        section: section.into(),
+        patch: patch.into(),
+        alternate: None,
+    }
 }
 
 /// The show played from `from` seconds to `to`, a tick every 50 ms: the
@@ -40,7 +49,14 @@ fn counted_in() -> SongBase {
     SongBase {
         start: 0.0,
         end: 40.0,
-        sections: vec![section("Intro", 4.0, 12.0), section("Verse", 12.0, 20.0), section("Tag", 20.0, 22.0), section("Chorus", 22.0, 30.0), section("Tag", 30.0, 32.0), section("Outro", 32.0, 40.0)],
+        sections: vec![
+            section("Intro", 4.0, 12.0),
+            section("Verse", 12.0, 20.0),
+            section("Tag", 20.0, 22.0),
+            section("Chorus", 22.0, 30.0),
+            section("Tag", 30.0, 32.0),
+            section("Outro", 32.0, 40.0),
+        ],
         tempo: TempoMap::constant(120.0, TimeSignature::default()),
         reference: Vec::new(),
     }
@@ -48,11 +64,28 @@ fn counted_in() -> SongBase {
 
 #[test]
 fn a_set_that_skips_the_count_in_fires_each_section_on_its_own_bar() {
-    let cues = [cue("Intro", "Crunch 8th"), cue("Verse", "Crunch 8th"), cue("Tag", "Rhythm"), cue("Chorus", "Big Lead"), cue("Tag (2)", "Crunch 8th"), cue("Outro", "Big Lead")];
+    let cues = [
+        cue("Intro", "Crunch 8th"),
+        cue("Verse", "Crunch 8th"),
+        cue("Tag", "Rhythm"),
+        cue("Chorus", "Big Lead"),
+        cue("Tag (2)", "Crunch 8th"),
+        cue("Outro", "Big Lead"),
+    ];
     // The set starts the song at bar 3 (its count-in skipped): 4 s in.
     let fired = played(&counted_in(), &cues, 4.0, 40.0);
     let at: Vec<(f64, &str)> = fired.iter().map(|(at, patch)| (*at, patch.as_str())).collect();
-    assert_eq!(at, [(4.0, "Crunch 8th"), (12.0, "Crunch 8th"), (20.0, "Rhythm"), (22.0, "Big Lead"), (30.0, "Crunch 8th"), (32.0, "Big Lead")]);
+    assert_eq!(
+        at,
+        [
+            (4.0, "Crunch 8th"),
+            (12.0, "Crunch 8th"),
+            (20.0, "Rhythm"),
+            (22.0, "Big Lead"),
+            (30.0, "Crunch 8th"),
+            (32.0, "Big Lead")
+        ]
+    );
     // Started anywhere in the count-in, the Intro's patch is ready at once.
     assert_eq!(played(&counted_in(), &cues, 1.0, 5.0)[0], (1.0, "Crunch 8th".to_owned()));
 }
@@ -60,8 +93,15 @@ fn a_set_that_skips_the_count_in_fires_each_section_on_its_own_bar() {
 #[test]
 fn bars_are_the_songs_own() {
     let spans = spans_of(&counted_in());
-    let bars: Vec<(String, u32, i32, u32)> = spans.iter().map(|span| (span.name.clone(), span.nth, span.bar, span.bars)).collect();
-    assert_eq!(bars[0], ("Intro".to_owned(), 1, 3, 4), "the Intro is the song's bar 3, count-in or none");
+    let bars: Vec<(String, u32, i32, u32)> = spans
+        .iter()
+        .map(|span| (span.name.clone(), span.nth, span.bar, span.bars))
+        .collect();
+    assert_eq!(
+        bars[0],
+        ("Intro".to_owned(), 1, 3, 4),
+        "the Intro is the song's bar 3, count-in or none"
+    );
     assert_eq!(bars[4], ("Tag".to_owned(), 2, 16, 1));
 }
 
@@ -76,21 +116,42 @@ fn drive_to_la_fires_its_sections_from_wherever_the_set_starts_it() {
     let text = std::fs::read_to_string(&file).expect("Drive To LA's session");
     let base = song_base_project::base_of(&session_text::from_text(&text).expect("it parses"));
     let cues: Vec<Cue> = [
-        ("Intro", "Crunch 8th"), ("Verse 1", "Crunch 8th"), ("PreChorus", "Crunch 8th"), ("DownChorus", "Crunch 8th"), ("Chorus", "Crunch 8th"),
-        ("Interlude", "Big Lead"), ("Break", "Crunch 8th"), ("Verse 2", "Crunch 8th"), ("PreChorus 2", "Crunch 8th"), ("Chorus 2", "Crunch 8th"),
-        ("Tag", "Crunch 8th"), ("Interlude (2)", "Big Lead"), ("Bridge", "Rhythm"), ("KEYS ONLY", "Rhythm"), ("Chorus 3", "Crunch 8th"),
-        ("Tag (2)", "Crunch 8th"), ("Outro", "Big Lead"),
+        ("Intro", "Crunch 8th"),
+        ("Verse 1", "Crunch 8th"),
+        ("PreChorus", "Crunch 8th"),
+        ("DownChorus", "Crunch 8th"),
+        ("Chorus", "Crunch 8th"),
+        ("Interlude", "Big Lead"),
+        ("Break", "Crunch 8th"),
+        ("Verse 2", "Crunch 8th"),
+        ("PreChorus 2", "Crunch 8th"),
+        ("Chorus 2", "Crunch 8th"),
+        ("Tag", "Crunch 8th"),
+        ("Interlude (2)", "Big Lead"),
+        ("Bridge", "Rhythm"),
+        ("KEYS ONLY", "Rhythm"),
+        ("Chorus 3", "Crunch 8th"),
+        ("Tag (2)", "Crunch 8th"),
+        ("Outro", "Big Lead"),
     ]
     .iter()
     .map(|(section, patch)| cue(section, patch))
     .collect();
     for start in [0.0, 3.0] {
         let fired = played(&base, &cues, start, base.end);
-        let starts: Vec<f64> = base.sections.iter().filter(|each| each.name != "END").map(|each| each.start.max(start)).collect();
+        let starts: Vec<f64> = base
+            .sections
+            .iter()
+            .filter(|each| each.name != "END")
+            .map(|each| each.start.max(start))
+            .collect();
         let at: Vec<f64> = fired.iter().map(|(at, _)| *at).collect();
         assert_eq!(at.len(), starts.len(), "one change a section, from {start}: {fired:?}");
         for (fired, section) in at.iter().zip(&starts) {
-            assert!((fired - section).abs() <= 0.051, "fired at {fired}, the section starts at {section}");
+            assert!(
+                (fired - section).abs() <= 0.051,
+                "fired at {fired}, the section starts at {section}"
+            );
         }
         eprintln!("from {start} s: {fired:?}");
     }
@@ -139,7 +200,9 @@ fn a_dotted_eighth_follows_the_songs_tempo_and_its_changes() {
     assert!((faster - 0.75 * 60.0 / (107.0 * 1.05) * 1e3).abs() < 1e-6, "{faster}");
     // The real Heart Isn't Ready, when a copy is named.
     if let Some(songs) = std::env::var_os("RECITAL_SONGS") {
-        let file = std::path::Path::new(&songs).join("Heart Isn't Ready").join("Heart Isn't Ready.session");
+        let file = std::path::Path::new(&songs)
+            .join("Heart Isn't Ready")
+            .join("Heart Isn't Ready.session");
         let text = std::fs::read_to_string(&file).expect("the session");
         let base = song_base_project::base_of(&session_text::from_text(&text).expect("it parses"));
         let bpm = super::followed_bpm(&base, 60.0, 1.0);
@@ -154,7 +217,16 @@ fn a_dotted_eighth_follows_the_songs_tempo_and_its_changes() {
 fn the_recital_songs_tempos() {
     let Some(songs) = std::env::var_os("RECITAL_SONGS") else { return };
     for entry in std::fs::read_dir(&songs).expect("the songs").flatten() {
-        let Some(file) = std::fs::read_dir(entry.path()).ok().into_iter().flatten().flatten().map(|each| each.path()).find(|path| path.extension().is_some_and(|x| x == "session")) else { continue };
+        let Some(file) = std::fs::read_dir(entry.path())
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|each| each.path())
+            .find(|path| path.extension().is_some_and(|x| x == "session"))
+        else {
+            continue;
+        };
         let base = song_base_project::base_of(&session_text::from_text(&std::fs::read_to_string(&file).expect("reads")).expect("parses"));
         let start = base.sections.first().map_or(0.0, |each| each.start);
         let mut changes: Vec<String> = Vec::new();
@@ -162,7 +234,11 @@ fn the_recital_songs_tempos() {
         for section in &base.sections {
             let bpm = (base.tempo.tempo_at(time::Seconds(section.start)) * 10.0).round() / 10.0;
             if (bpm - last).abs() > 0.05 {
-                changes.push(format!("{bpm} at {} (bar {})", section.name, base.tempo.bar_at(time::Seconds(section.start)).bar));
+                changes.push(format!(
+                    "{bpm} at {} (bar {})",
+                    section.name,
+                    base.tempo.bar_at(time::Seconds(section.start)).bar
+                ));
                 last = bpm;
             }
         }

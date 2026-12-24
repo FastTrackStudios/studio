@@ -59,11 +59,7 @@ pub enum CurveTarget {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     /// `rate` is cycles across the whole selection.
-    Oscillator {
-        wave: Wave,
-        amplitude: f64,
-        rate: f64,
-    },
+    Oscillator { wave: Wave, amplitude: f64, rate: f64 },
     /// Spans the selection once, 0→1 (`up`) or 1→0.
     Curve {
         shape: Shape,
@@ -123,12 +119,7 @@ impl Stack {
         let x = x.clamp(0.0, 1.0);
         let mut total = 0.0;
         for (i, row) in self.rows.iter().enumerate() {
-            let Row::Oscillator {
-                wave,
-                amplitude,
-                rate,
-            } = *row
-            else {
+            let Row::Oscillator { wave, amplitude, rate } = *row else {
                 continue;
             };
             let amp = amplitude * envelope(&self.rows[i + 1..], x, CurveTarget::Amplitude);
@@ -144,9 +135,7 @@ impl Stack {
     /// Sample the stack across `count` points.
     pub fn render(&self, count: usize) -> Vec<f64> {
         let n = count.max(2);
-        (0..n)
-            .map(|i| self.value(i as f64 / (n - 1) as f64))
-            .collect()
+        (0..n).map(|i| self.value(i as f64 / (n - 1) as f64)).collect()
     }
 }
 

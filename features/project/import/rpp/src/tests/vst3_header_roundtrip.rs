@@ -158,9 +158,9 @@ fn real_project_vst_headers_survive_roundtrip() {
 /// on the Coco mix's MIX BUS lost one so, and with it its whole state.
 #[test]
 fn a_state_line_starting_with_two_slashes_is_kept() {
-    use base64::Engine as _;
     use crate::plugin_state::SavedState;
     use crate::types::fx_chain::FxChainNode;
+    use base64::Engine as _;
     let mut component = vec![0x11u8; 100];
     // The header is 60 bytes, the component's own 8 more: byte 96, the
     // second line's first, is the component's 28th.
@@ -185,7 +185,11 @@ fn a_state_line_starting_with_two_slashes_is_kept() {
     chunk.extend_from_slice(&component);
     chunk.extend_from_slice(&[0; 8]);
     let encoded = base64::engine::general_purpose::STANDARD.encode(&chunk);
-    let lines: Vec<&str> = encoded.as_bytes().chunks(128).map(|line| std::str::from_utf8(line).expect("base64")).collect();
+    let lines: Vec<&str> = encoded
+        .as_bytes()
+        .chunks(128)
+        .map(|line| std::str::from_utf8(line).expect("base64"))
+        .collect();
     assert!(lines[1].starts_with("//"), "{}", lines[1]);
     let text = format!(
         "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Bus\"\n    <FXCHAIN\n      BYPASS 0 0 0\n      \
@@ -195,7 +199,15 @@ fn a_state_line_starting_with_two_slashes_is_kept() {
     );
     let project = crate::parse_project_text(&text).expect("project parses");
     let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
-    let Some(FxChainNode::Plugin(plugin)) = chain.nodes.first() else { panic!("a plug-in: {:?}", chain.nodes) };
-    let Some(SavedState::Vst3 { component: read, controller }) = plugin.saved_state() else { panic!("its state: {:?}", plugin.state_data) };
+    let Some(FxChainNode::Plugin(plugin)) = chain.nodes.first() else {
+        panic!("a plug-in: {:?}", chain.nodes)
+    };
+    let Some(SavedState::Vst3 {
+        component: read,
+        controller,
+    }) = plugin.saved_state()
+    else {
+        panic!("its state: {:?}", plugin.state_data)
+    };
     assert_eq!((read, controller), (component, Vec::new()));
 }

@@ -190,7 +190,6 @@ impl Alteration {
                 consumed -= 1; // Back up
                 break;
             }
-
         }
 
         Ok((alterations, consumed))

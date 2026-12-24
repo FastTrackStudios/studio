@@ -82,7 +82,13 @@ pub fn Judging(
     let long = count as f64 * ROW;
     // Only the rows on screen.
     let first = (down().min(long - room).max(0.0) / ROW) as usize;
-    let rows: Vec<(usize, Listed)> = places.iter().cloned().enumerate().skip(first).take((room / ROW).ceil() as usize + 1).collect();
+    let rows: Vec<(usize, Listed)> = places
+        .iter()
+        .cloned()
+        .enumerate()
+        .skip(first)
+        .take((room / ROW).ceil() as usize + 1)
+        .collect();
     let said = match count {
         0 if working => "Listening\u{2026}".to_owned(),
         0 => "Nothing to hear".to_owned(),
@@ -127,7 +133,11 @@ pub fn Judging(
 fn Place(row: usize, place: Listed, on: bool, onpick: EventHandler<usize>) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
-    let (ground, ink) = if on { (chrome.accent.css(), chrome.text_bright.css()) } else { ("transparent".to_owned(), chrome.text.css()) };
+    let (ground, ink) = if on {
+        (chrome.accent.css(), chrome.text_bright.css())
+    } else {
+        ("transparent".to_owned(), chrome.text.css())
+    };
     let top = row as f64 * ROW;
     let dot = place.ink.clone().unwrap_or_else(|| chrome.border_strong.css());
     rsx! {

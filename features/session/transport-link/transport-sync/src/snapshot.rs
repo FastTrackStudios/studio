@@ -124,17 +124,12 @@ impl SnapshotCell {
         let (hi, lo) = split(snap.project_id);
         self.project_hi.store(hi, Ordering::Relaxed);
         self.project_lo.store(lo, Ordering::Relaxed);
-        self.host_micros
-            .store(snap.host_micros.to_bits(), Ordering::Relaxed);
-        self.playhead
-            .store(snap.playhead_seconds.to_bits(), Ordering::Relaxed);
-        self.playrate
-            .store(snap.playrate.to_bits(), Ordering::Relaxed);
-        self.sample_rate
-            .store(snap.sample_rate.to_bits(), Ordering::Relaxed);
+        self.host_micros.store(snap.host_micros.to_bits(), Ordering::Relaxed);
+        self.playhead.store(snap.playhead_seconds.to_bits(), Ordering::Relaxed);
+        self.playrate.store(snap.playrate.to_bits(), Ordering::Relaxed);
+        self.sample_rate.store(snap.sample_rate.to_bits(), Ordering::Relaxed);
         self.buffer_len.store(snap.buffer_len, Ordering::Relaxed);
-        self.is_playing
-            .store(u32::from(snap.is_playing), Ordering::Relaxed);
+        self.is_playing.store(u32::from(snap.is_playing), Ordering::Relaxed);
         self.seq.store(start.wrapping_add(1), Ordering::Release);
     }
 
@@ -153,10 +148,7 @@ impl SnapshotCell {
             }
             let snap = AudioSnapshot {
                 sequence: self.sequence.load(Ordering::Relaxed),
-                project_id: combine(
-                    self.project_hi.load(Ordering::Relaxed),
-                    self.project_lo.load(Ordering::Relaxed),
-                ),
+                project_id: combine(self.project_hi.load(Ordering::Relaxed), self.project_lo.load(Ordering::Relaxed)),
                 host_micros: f64::from_bits(self.host_micros.load(Ordering::Relaxed)),
                 playhead_seconds: f64::from_bits(self.playhead.load(Ordering::Relaxed)),
                 playrate: f64::from_bits(self.playrate.load(Ordering::Relaxed)),

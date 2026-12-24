@@ -224,7 +224,9 @@ impl OpenChart {
             self.type_text(text);
             return Ok(());
         };
-        let Some(retimed) = crate::retime::retime(song, &self.text, tempo, meter)? else { return Ok(()) };
+        let Some(retimed) = crate::retime::retime(song, &self.text, tempo, meter)? else {
+            return Ok(());
+        };
         self.actions.extend(retimed.actions);
         self.text = session_chart::open(&retimed.song)
             .map(|document| session_chart::text_of(&retimed.song, &document))
@@ -244,7 +246,9 @@ impl OpenChart {
     /// typed chart's text, a chart alone its text.
     pub fn follow(&mut self, state: &project::ProjectState) {
         let text = if self.song.is_some() {
-            session_chart::open(state).map(|document| session_chart::text_of(state, &document)).unwrap_or_default()
+            session_chart::open(state)
+                .map(|document| session_chart::text_of(state, &document))
+                .unwrap_or_default()
         } else {
             state.chart.text.clone().unwrap_or_default()
         };
@@ -289,7 +293,9 @@ impl OpenChart {
     /// the song refuses.
     fn resized_by_text(song: &project::ProjectState, text: &str) -> Option<(project::ProjectState, Vec<project::ProjectAction>)> {
         use session_chart::structure::SongEdit;
-        let Some(had) = session_chart::open(song) else { return Some((song.clone(), Vec::new())) };
+        let Some(had) = session_chart::open(song) else {
+            return Some((song.clone(), Vec::new()));
+        };
         let mut next = had.largest_id();
         let Ok(read) = chart_document_text::reread(text, &had, &mut || {
             next += 1;
@@ -318,7 +324,15 @@ impl OpenChart {
             }
             let bars = i32::try_from(new).ok()? - i32::try_from(old).ok()?;
             let at = u32::try_from(if bars > 0 { old } else { new }).ok()?;
-            let done = session_chart::structure::edit(&resized, &SongEdit::Resize { region: was.region, at, bars }).ok()?;
+            let done = session_chart::structure::edit(
+                &resized,
+                &SongEdit::Resize {
+                    region: was.region,
+                    at,
+                    bars,
+                },
+            )
+            .ok()?;
             resized = resized.apply_all(&done.actions).ok()?;
             actions.extend(done.actions);
         }
@@ -403,7 +417,10 @@ pub(crate) fn short_note(whys: impl IntoIterator<Item = String>) -> Vec<String> 
             None => counted.push((why, 1)),
         }
     }
-    counted.into_iter().map(|(why, count)| if count == 1 { why } else { format!("{why} ({count} items)") }).collect()
+    counted
+        .into_iter()
+        .map(|(why, count)| if count == 1 { why } else { format!("{why} ({count} items)") })
+        .collect()
 }
 
 /// `text` with its header line (`bDm 160bpm 4/4`, under the title) saying
@@ -412,14 +429,20 @@ pub(crate) fn short_note(whys: impl IntoIterator<Item = String>) -> Vec<String> 
 #[must_use]
 pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) -> Option<String> {
     let is_tempo = |word: &str| word.ends_with("bpm") && chord_chart::time::Tempo::parse_text(word).is_some();
-    let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u16>().is_ok() && b.parse::<u16>().is_ok());
+    let is_meter = |word: &str| {
+        word.split_once('/')
+            .is_some_and(|(a, b)| a.parse::<u16>().is_ok() && b.parse::<u16>().is_ok())
+    };
     let is_key = |word: &str| {
         let mut chars = word.chars();
         matches!(chars.next(), Some('#' | 'b')) && chars.next().is_some_and(|c| c.is_ascii_uppercase())
     };
     let head = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        !words.is_empty() && words.iter().all(|w| is_tempo(w) || is_meter(w) || is_key(w) || chart::CLEFS.contains(w))
+        !words.is_empty()
+            && words
+                .iter()
+                .all(|w| is_tempo(w) || is_meter(w) || is_key(w) || chart::CLEFS.contains(w))
     };
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let title = lines.iter().position(|line| !line.trim().is_empty())?;

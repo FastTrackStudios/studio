@@ -11,9 +11,7 @@ use clap_sys::stream::clap_ostream;
 use clap_sys::string_sizes::CLAP_NAME_SIZE;
 
 use crate::stream::{VecOstream, c_string, from_buf, str_arg, write_all};
-use crate::sys::{
-    self, fts_host_actions, fts_plugin_host_events, fts_plugin_signal, fts_signal_mod_source_info,
-};
+use crate::sys::{self, fts_host_actions, fts_plugin_host_events, fts_plugin_signal, fts_signal_mod_source_info};
 use crate::{ExtError, ModSourceInfo};
 
 /// Where a subscription's events go: the plugin's `host-events/1`.
@@ -42,8 +40,7 @@ impl EventSink {
             return None;
         }
         let get = unsafe { (*plugin).get_extension }?;
-        let ext = unsafe { get(plugin, sys::FTS_EXT_HOST_EVENTS.as_ptr()) }
-            .cast::<fts_plugin_host_events>();
+        let ext = unsafe { get(plugin, sys::FTS_EXT_HOST_EVENTS.as_ptr()) }.cast::<fts_plugin_host_events>();
         (!ext.is_null()).then_some(Self { plugin, ext })
     }
 
@@ -170,23 +167,14 @@ impl<L: HostActionsLookup> HostActionsVtable<L> {
         Self::reply(out, h.list())
     }
 
-    unsafe extern "C" fn describe(
-        host: *const clap_host,
-        id: *const c_char,
-        out: *const clap_ostream,
-    ) -> bool {
+    unsafe extern "C" fn describe(host: *const clap_host, id: *const c_char, out: *const clap_ostream) -> bool {
         let (Some(h), Some(id)) = (unsafe { L::lookup(host) }, unsafe { str_arg(id) }) else {
             return false;
         };
         Self::reply(out, h.describe(id))
     }
 
-    unsafe extern "C" fn run(
-        host: *const clap_host,
-        id: *const c_char,
-        args: *const c_char,
-        out: *const clap_ostream,
-    ) -> bool {
+    unsafe extern "C" fn run(host: *const clap_host, id: *const c_char, args: *const c_char, out: *const clap_ostream) -> bool {
         let (Some(h), Some(id)) = (unsafe { L::lookup(host) }, unsafe { str_arg(id) }) else {
             return false;
         };
@@ -217,9 +205,7 @@ impl<L: HostActionsLookup> HostActionsVtable<L> {
         blake3: *const c_char,
         out: *const clap_ostream,
     ) -> bool {
-        let (Some(h), Some(reference)) =
-            (unsafe { L::lookup(host) }, unsafe { str_arg(reference) })
-        else {
+        let (Some(h), Some(reference)) = (unsafe { L::lookup(host) }, unsafe { str_arg(reference) }) else {
             return false;
         };
         match h.load_file(reference, unsafe { str_arg(blake3) }) {
@@ -260,13 +246,8 @@ impl SignalPluginClient {
         }
         let get = unsafe { (*plugin).get_extension }?;
         let ext = unsafe { get(plugin, sys::FTS_EXT_SIGNAL.as_ptr()) }.cast::<fts_plugin_signal>();
-        let revisions = unsafe { get(plugin, sys::FTS_EXT_SIGNAL_REVISIONS.as_ptr()) }
-            .cast::<sys::fts_plugin_signal_revisions>();
-        (!ext.is_null()).then_some(Self {
-            plugin,
-            ext,
-            revisions,
-        })
+        let revisions = unsafe { get(plugin, sys::FTS_EXT_SIGNAL_REVISIONS.as_ptr()) }.cast::<sys::fts_plugin_signal_revisions>();
+        (!ext.is_null()).then_some(Self { plugin, ext, revisions })
     }
 
     /// The chain's `values_revision`, read from any thread without the
@@ -345,8 +326,7 @@ impl SignalPluginClient {
     /// [main-thread]
     #[must_use]
     pub fn mod_sources(&self) -> Vec<ModSourceInfo> {
-        let (Some(count), Some(info)) = (self.ext().mod_source_count, self.ext().mod_source_info)
-        else {
+        let (Some(count), Some(info)) = (self.ext().mod_source_count, self.ext().mod_source_info) else {
             return Vec::new();
         };
         let n = unsafe { count(self.plugin) };

@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use project::Project as _;
 use setlist::SetlistStore as _;
 use studio::harness::{Harness, Mode, Options};
-use project::Project as _;
 use transport::Transport as _;
 
 /// The phone's screen, points (an iPhone 16 Pro).
@@ -39,7 +39,13 @@ impl Run {
             if done(self) {
                 return;
             }
-            assert!(Instant::now() < until, "{}: {what} never came (playhead {:.3} s, bar on {:?})", self.step, self.playhead(), self.bar_now());
+            assert!(
+                Instant::now() < until,
+                "{}: {what} never came (playhead {:.3} s, bar on {:?})",
+                self.step,
+                self.playhead(),
+                self.bar_now()
+            );
         }
     }
 
@@ -48,7 +54,10 @@ impl Run {
     }
 
     fn tap(&mut self, selector: &str) {
-        let at = self.harness.people[0].window.middle(selector).unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
+        let at = self.harness.people[0]
+            .window
+            .middle(selector)
+            .unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
         self.harness.point_at("Phone", at).expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
@@ -65,7 +74,10 @@ impl Run {
     /// The section the bar says the playhead is in.
     fn bar_now(&self) -> Option<usize> {
         let tree = self.harness.people[0].window.tree();
-        tree.elements.iter().find_map(|element| element.attr("data-progress-now").map(str::to_owned)).and_then(|now| now.parse().ok())
+        tree.elements
+            .iter()
+            .find_map(|element| element.attr("data-progress-now").map(str::to_owned))
+            .and_then(|now| now.parse().ok())
     }
 
     /// The lights as they leave the engine, once they've held still for a
@@ -79,7 +91,12 @@ impl Run {
         let until = Instant::now() + Duration::from_secs(20);
         while still < 20 || since.elapsed() < Duration::from_millis(1500) {
             self.frame();
-            let now = self.harness.engine.lights().map(|lights| lights.levels.iter().flatten().copied().collect::<Vec<u8>>()).unwrap_or_default();
+            let now = self
+                .harness
+                .engine
+                .lights()
+                .map(|lights| lights.levels.iter().flatten().copied().collect::<Vec<u8>>())
+                .unwrap_or_default();
             if now == last {
                 still += 1;
             } else {
@@ -96,7 +113,9 @@ impl Run {
     fn seek_to_section(&mut self, index: usize, start: f64) -> Vec<u8> {
         self.step = format!("section {index} at {start:.2} s");
         self.tap(&format!("[data-progress-section=\"{index}\"]"));
-        self.until("the playhead there and the bar on it", Duration::from_secs(10), |run| (run.playhead() - start).abs() < 0.05 && run.bar_now() == Some(index));
+        self.until("the playhead there and the bar on it", Duration::from_secs(10), |run| {
+            (run.playhead() - start).abs() < 0.05 && run.bar_now() == Some(index)
+        });
         self.settled_lights()
     }
 }
@@ -126,7 +145,12 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
     copy_tree(&recital, &library);
     let folders = library_bundle::Folders::in_root(&library);
     let store = studio_assembly::setlist_store(folders.songs.clone(), folders.setlists.clone());
-    let set = store.setlists().setlists().next().map(|set| set.id.clone()).expect("the recital's set");
+    let set = store
+        .setlists()
+        .setlists()
+        .next()
+        .map(|set| set.id.clone())
+        .expect("the recital's set");
     let follow = root.path().join("home-at");
     std::fs::write(&follow, format!("setlist={}", set.0)).expect("the place to start");
     // SAFETY of the call: the in-process launches take turns
@@ -138,7 +162,11 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
         studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
         _ => None,
     };
-    let platform = studio_config::Platform { config_dir: None, data_dir: Some(library.clone()), home_dir: None };
+    let platform = studio_config::Platform {
+        config_dir: None,
+        data_dir: Some(library.clone()),
+        home_dir: None,
+    };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
     let places = Rc::new(studio::launcher::Places::of(&config, Some(&library), &|_| None));
     let first = std::fs::read_dir(&folders.songs)
@@ -159,14 +187,29 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
     let mut harness = Harness::open(&first, options).expect("the engine opens a song");
     harness.engine.open_library(&config);
     harness.join("Phone").expect("the phone's window");
-    harness.setlist(&folders.songs.display().to_string(), &folders.setlists.display().to_string(), &set.0).expect("the recital opened");
-    let mut run = Run { harness, step: "Open Ignition".to_owned() };
+    harness
+        .setlist(
+            &folders.songs.display().to_string(),
+            &folders.setlists.display().to_string(),
+            &set.0,
+        )
+        .expect("the recital opened");
+    let mut run = Run {
+        harness,
+        step: "Open Ignition".to_owned(),
+    };
 
-    run.until("the bar over the transport", Duration::from_secs(30), |run| run.has("[data-home-progress=app] [data-progress-song]") && run.has("[data-home-transport]"));
+    run.until("the bar over the transport", Duration::from_secs(30), |run| {
+        run.has("[data-home-progress=app] [data-progress-song]") && run.has("[data-home-transport]")
+    });
 
     // The song the engine has, by the same model the bar draws.
     let song = progress_view_model::song(&run.harness.engine.project.state());
-    assert!(song.sections.len() >= 2, "the recital's first song has sections: {:?}", song.sections.iter().map(|section| &section.name).collect::<Vec<_>>());
+    assert!(
+        song.sections.len() >= 2,
+        "the recital's first song has sections: {:?}",
+        song.sections.iter().map(|section| &section.name).collect::<Vec<_>>()
+    );
     let start_of = |index: usize| song.sections[index].start;
 
     let first_lights = run.seek_to_section(0, start_of(0));
@@ -185,11 +228,18 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
     run.seek_to_section(0, start_of(0));
     let last = song.sections.len() - 1;
     run.seek_to_section(last, start_of(last));
-    assert_eq!(run.seek_to_section(index, start_of(index)), lights, "section {index} lights the same however it's reached");
+    assert_eq!(
+        run.seek_to_section(index, start_of(index)),
+        lights,
+        "section {index} lights the same however it's reached"
+    );
 
     // A drag along the bar, let go three quarters across: there.
     run.step = "a drag along the bar".to_owned();
-    let (left, top, width, height) = run.harness.people[0].window.find("[data-home-progress=app] [data-progress-song]").expect("the song bar");
+    let (left, top, width, height) = run.harness.people[0]
+        .window
+        .find("[data-home-progress=app] [data-progress-song]")
+        .expect("the song bar");
     let y = top + height / 2.0;
     run.harness.point_at("Phone", (left + width * 0.2, y)).expect("the phone's window");
     run.harness.press("Phone").expect("pressed");
@@ -200,5 +250,7 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
     }
     run.harness.release("Phone").expect("let go");
     let wanted = progress_view_model::seek_to_fraction(&song, 0.75).expect("the song has a length");
-    run.until("the playhead where the drag let go", Duration::from_secs(10), |run| (run.playhead() - wanted).abs() < song.length() * 0.02);
+    run.until("the playhead where the drag let go", Duration::from_secs(10), |run| {
+        (run.playhead() - wanted).abs() < song.length() * 0.02
+    });
 }

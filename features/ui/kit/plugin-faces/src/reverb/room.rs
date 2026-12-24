@@ -46,11 +46,7 @@ const LIVE: &[(&str, &str)] = &[
 fn room_art(b: &mut Builder<'_>, plate: NodeId, w: f64, h: f64, rest: &[(&str, f64)]) {
     let line = ui::alpha(INK, 0.55);
     let faint = ui::alpha(INK, 0.16);
-    for (name, addr) in [
-        ("size", "room/size"),
-        ("decay", "room/decay"),
-        ("diffusion", "room/diffusion"),
-    ] {
+    for (name, addr) in [("size", "room/size"), ("decay", "room/decay"), ("diffusion", "room/diffusion")] {
         motion::add(
             b,
             plate,
@@ -60,9 +56,7 @@ fn room_art(b: &mut Builder<'_>, plate: NodeId, w: f64, h: f64, rest: &[(&str, f
                 .dynamics(Dynamics::spring(90.0, 19.0)),
         );
     }
-    let part = |name: &str, part: &str| {
-        animate::shape_node(name, "reverb.room", part, (w, h), &[], LIVE, rest)
-    };
+    let part = |name: &str, part: &str| animate::shape_node(name, "reverb.room", part, (w, h), &[], LIVE, rest);
     let fill = |mut n: Node, paint| {
         n.fills = vec![paint];
         n
@@ -116,33 +110,16 @@ fn room_art(b: &mut Builder<'_>, plate: NodeId, w: f64, h: f64, rest: &[(&str, f
     let ear = (fx0 + (fx1 - fx0) * 0.6, fy1 - 16.0);
     b.add(
         plate,
-        ui::glowing(
-            draw::circle("listener", ear.0, ear.1, 4.0, draw::solid(RAY)),
-            RAY,
-            0.8,
-            5.0,
-        ),
+        ui::glowing(draw::circle("listener", ear.0, ear.1, 4.0, draw::solid(RAY)), RAY, 0.8, 5.0),
     );
-    b.add(
-        plate,
-        stroke(part("direct", "direct"), 0.8, &ui::alpha(INK, 0.35)),
-    );
+    b.add(plate, stroke(part("direct", "direct"), 0.8, &ui::alpha(INK, 0.35)));
     // The reflections: first order bright, second order (DECAY) dim. Harder
     // WALLS reflect brighter; the paths light up with the output.
     let rays = b.add(
         plate,
-        ui::glowing(
-            stroke(part("rays", "rays"), 1.1, &ui::alpha(RAY, 0.8)),
-            RAY,
-            0.8,
-            4.0,
-        ),
+        ui::glowing(stroke(part("rays", "rays"), 1.1, &ui::alpha(RAY, 0.8)), RAY, 0.8, 4.0),
     );
-    motion::add(
-        b,
-        rays,
-        Motion::new(Target::Opacity).input("0.55 + 0.45*norm(room/walls)"),
-    );
+    motion::add(b, rays, Motion::new(Target::Opacity).input("0.55 + 0.45*norm(room/walls)"));
     motion::add(
         b,
         rays,
@@ -153,18 +130,10 @@ fn room_art(b: &mut Builder<'_>, plate: NodeId, w: f64, h: f64, rest: &[(&str, f
                 release: Num::Value(0.45),
             }),
     );
+    b.add(plate, stroke(part("echoes", "echoes"), 0.8, &ui::alpha(RAY, 0.3)));
     b.add(
         plate,
-        stroke(part("echoes", "echoes"), 0.8, &ui::alpha(RAY, 0.3)),
-    );
-    b.add(
-        plate,
-        ui::glowing(
-            fill(part("bounces", "bounces"), draw::solid(RAY)),
-            RAY,
-            0.8,
-            4.0,
-        ),
+        ui::glowing(fill(part("bounces", "bounces"), draw::solid(RAY)), RAY, 0.8, 4.0),
     );
 
     // The tap diagram: the same reflections over time.
@@ -174,20 +143,13 @@ fn room_art(b: &mut Builder<'_>, plate: NodeId, w: f64, h: f64, rest: &[(&str, f
     for ms in [0.0, 20.0, 40.0, 60.0, 80.0] {
         let x = x0 + (x1 - x0) * ms / 80.0;
         ui::line(b, plate, "tick", &[(x, base), (x, base + 3.5)], 1.0, &line);
-        let l = if ms >= 80.0 {
-            "80 ms".to_string()
-        } else {
-            format!("{ms:.0}")
-        };
+        let l = if ms >= 80.0 { "80 ms".to_string() } else { format!("{ms:.0}") };
         ui::plain(b, plate, &l, x, base + 11.0, 6.5, DIM, 600.0);
     }
     let mut taps = stroke(part("taps", "taps"), 2.2, RAY);
     taps.stroke.cap = StrokeCap::None;
     b.add(plate, ui::glowing(taps, RAY, 0.7, 3.0));
-    b.add(
-        plate,
-        fill(part("tap heads", "tap_heads"), draw::solid(RAY)),
-    );
+    b.add(plate, fill(part("tap heads", "tap_heads"), draw::solid(RAY)));
 }
 
 pub fn face() -> Face {
@@ -206,16 +168,7 @@ pub fn face() -> Face {
 
         ui::plain(b, panel, "Room", 80.0, 32.0, 17.0, INK, 800.0);
         ui::silk_left(b, panel, "Ambience processor", 118.0, 28.0, 7.5, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "Early reflections · short decay",
-            118.0,
-            40.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        ui::silk_left(b, panel, "Early reflections · short decay", 118.0, 40.0, 6.0, DIM, 700.0);
 
         // ── The plate: the room and its reflections ───────────────────
         let (px, py, pw, ph) = (50.0, 54.0, 560.0, 140.0);
@@ -274,15 +227,7 @@ pub fn face() -> Face {
         ];
         let pitch = (pw - 40.0) / (row.len() - 1) as f64;
         for (i, (addr, legend)) in row.iter().enumerate() {
-            ui::dial(
-                b,
-                panel,
-                addr,
-                legend,
-                px + 20.0 + pitch * i as f64,
-                238.0,
-                &small,
-            );
+            ui::dial(b, panel, addr, legend, px + 20.0 + pitch * i as f64, 238.0, &small);
         }
     });
 

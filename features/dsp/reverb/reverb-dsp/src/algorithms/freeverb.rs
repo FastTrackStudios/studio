@@ -185,9 +185,9 @@ impl ReverbAlgorithm for FreeVerb {
         let ([comb, ..], [eq, ..]) = (&self.combs_l, &self.decay_eq);
         let loss = comb.natural_loss_db(hz, self.sample_rate) - eq.db_at(hz, self.sample_rate);
         let combs = self.combs_l.iter().chain(&self.combs_r);
-        Some(loop_eq::parallel_t60(
-            combs.map(|c| (loop_eq::loop_t60(num::count_to_f64(c.buffer.len()) / self.sample_rate, loss), 1.0)),
-        ))
+        Some(loop_eq::parallel_t60(combs.map(|c| {
+            (loop_eq::loop_t60(num::count_to_f64(c.buffer.len()) / self.sample_rate, loss), 1.0)
+        })))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {

@@ -971,7 +971,10 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back() {
     let until = Instant::now() + Duration::from_secs(60);
     let section = loop {
         let project = read_project(&mut mcp);
-        let first = project["marks"]["regions"].as_array().and_then(|regions| regions.iter().find_map(|region| region["name"].as_str())).map(str::to_owned);
+        let first = project["marks"]["regions"]
+            .as_array()
+            .and_then(|regions| regions.iter().find_map(|region| region["name"].as_str()))
+            .map(str::to_owned);
         match first {
             Some(section) => break section,
             None if Instant::now() < until => std::thread::sleep(Duration::from_millis(200)),
@@ -980,12 +983,26 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back() {
     };
 
     let empty = mcp.must("song_notes_read", json!({ "song": CHARTED }));
-    assert_eq!((empty["anchored"].as_array().map(Vec::len), empty["song"]["text"].as_str()), (Some(0), Some("")), "Fire has no notes yet: {empty}");
+    assert_eq!(
+        (empty["anchored"].as_array().map(Vec::len), empty["song"]["text"].as_str()),
+        (Some(0), Some("")),
+        "Fire has no notes yet: {empty}"
+    );
 
-    let on_section = mcp.must("song_notes_write", json!({ "text": "drums too loud in the monitors", "at": { "section": section } }));
-    assert_eq!((on_section["text"].as_str(), on_section["at"]["section"].as_str()), (Some("drums too loud in the monitors"), Some(section.as_str())), "{on_section}");
+    let on_section = mcp.must(
+        "song_notes_write",
+        json!({ "text": "drums too loud in the monitors", "at": { "section": section } }),
+    );
+    assert_eq!(
+        (on_section["text"].as_str(), on_section["at"]["section"].as_str()),
+        (Some("drums too loud in the monitors"), Some(section.as_str())),
+        "{on_section}"
+    );
     let bar = on_section["at"]["bar"].as_u64().expect("the section's bar");
-    let on_bar = mcp.must("song_notes_write", json!({ "text": "cut on the 1", "at": { "bar": bar + 1, "beat": 1 } }));
+    let on_bar = mcp.must(
+        "song_notes_write",
+        json!({ "text": "cut on the 1", "at": { "bar": bar + 1, "beat": 1 } }),
+    );
     assert_eq!(on_bar["at"]["bar"].as_u64(), Some(bar + 1), "{on_bar}");
     mcp.must("song_notes_write", json!({ "text": "Bring the capo.", "song": CHARTED }));
     let own = mcp.must("song_notes_write", json!({ "text": "Break after the bridge.", "song": CHARTED }));
@@ -993,25 +1010,45 @@ fn an_agent_saves_notes_for_a_song_and_reads_them_back() {
 
     // Read back in time order; one ticked off, one changed, one taken away.
     let notes = mcp.must("song_notes_read", json!({ "song": CHARTED }));
-    let texts: Vec<&str> = notes["anchored"].as_array().expect("anchored").iter().filter_map(|note| note["text"].as_str()).collect();
+    let texts: Vec<&str> = notes["anchored"]
+        .as_array()
+        .expect("anchored")
+        .iter()
+        .filter_map(|note| note["text"].as_str())
+        .collect();
     assert_eq!(texts, ["drums too loud in the monitors", "cut on the 1"], "{notes}");
     assert_eq!(notes["song"]["text"], "Bring the capo.\nBreak after the bridge.");
     mcp.must("song_notes_write", json!({ "id": on_section["id"], "done": true }));
     mcp.must("song_notes_write", json!({ "id": on_bar["id"], "text": "cut on the 1, hard" }));
     mcp.must("song_notes_write", json!({ "id": on_bar["id"], "remove": true }));
-    assert!(mcp.call("song_notes_write", json!({ "id": on_bar["id"], "text": "gone" })).expect_err("refused").contains("no anchored note"));
+    assert!(
+        mcp.call("song_notes_write", json!({ "id": on_bar["id"], "text": "gone" }))
+            .expect_err("refused")
+            .contains("no anchored note")
+    );
     let notes = mcp.must("song_notes_read", json!({ "song": CHARTED }));
-    assert_eq!((notes["anchored"].as_array().map(Vec::len), notes["anchored"][0]["done"].clone()), (Some(1), json!(true)), "{notes}");
+    assert_eq!(
+        (notes["anchored"].as_array().map(Vec::len), notes["anchored"][0]["done"].clone()),
+        (Some(1), json!(true)),
+        "{notes}"
+    );
     // Another song's notes are its own.
     let other = mcp.must("song_notes_read", json!({ "song": MULTITRACK }));
     assert_eq!(other["song"]["text"], "", "{other}");
 
     // The song's own are in its song file at once; the anchored one is saved with the session.
-    let song_file = std::fs::read_to_string(copy.library.join("Songs").join(CHARTED).join(format!("{CHARTED}.song"))).expect("the song file");
-    assert!(song_file.contains("Bring the capo.") && song_file.contains("Break after the bridge."), "{song_file}");
+    let song_file =
+        std::fs::read_to_string(copy.library.join("Songs").join(CHARTED).join(format!("{CHARTED}.song"))).expect("the song file");
+    assert!(
+        song_file.contains("Bring the capo.") && song_file.contains("Break after the bridge."),
+        "{song_file}"
+    );
     assert_eq!(mcp.must("project_file_save_session", json!({}))["done"], "saved");
     mcp.end();
-    assert!(copy.session_text(CHARTED).contains("drums too loud in the monitors"), "the session holds the anchored note");
+    assert!(
+        copy.session_text(CHARTED).contains("drums too loud in the monitors"),
+        "the session holds the anchored note"
+    );
 
     let mut again = copy.start();
     open(&mut again, 2);

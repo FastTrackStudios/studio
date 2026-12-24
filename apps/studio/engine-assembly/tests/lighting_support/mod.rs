@@ -69,10 +69,9 @@ pub fn import_out_of_the_black() -> Imported {
     )
     .read_to_string(&mut song)
     .expect("decompress recital song");
-    let plan: AudioPlan = serde_json::from_str(
-        &std::fs::read_to_string(data.join("songs/jt-recital/out-of-the-black.audio.json")).expect("audio plan"),
-    )
-    .expect("parse audio plan");
+    let plan: AudioPlan =
+        serde_json::from_str(&std::fs::read_to_string(data.join("songs/jt-recital/out-of-the-black.audio.json")).expect("audio plan"))
+            .expect("parse audio plan");
     let set = std::fs::read_to_string(data.join("library/jt-recital.json")).expect("set library");
     let mut fixtures = light_fixture::Library::load_dir(data.join("fixtures"));
     fixtures.load_aliases(data.join("gdtf/aliases.json"));
@@ -107,10 +106,7 @@ pub fn load_show(engine: &Engine, imported: &Imported, effects_dir: &std::path::
 /// Run an engine action as the local operator and unwrap.
 pub fn run_action(engine: &Engine, action: Action) -> Option<serde_json::Value> {
     engine
-        .run(Request {
-            by: Author::LOCAL,
-            action,
-        })
+        .run(Request { by: Author::LOCAL, action })
         .unwrap_or_else(|why| panic!("action failed: {why}"))
 }
 
@@ -188,17 +184,13 @@ pub fn phone_desk(engine: &Engine) -> PhoneDesk {
                         },
                         tags: entry.tags.clone(),
                         level: match &entry.content {
-                            playback::Content::Palette { palette }
-                                if palette.kind == palette::PaletteKind::Intensity =>
+                            playback::Content::Palette { palette } if palette.kind == palette::PaletteKind::Intensity => match palettes
+                                .get(palette::PaletteKind::Intensity, &palette.name)
+                                .map(|found| found.swatch(palettes))
                             {
-                                match palettes
-                                    .get(palette::PaletteKind::Intensity, &palette.name)
-                                    .map(|found| found.swatch(palettes))
-                                {
-                                    Some(palette::Swatch::Level(level)) => Some(level),
-                                    _ => None,
-                                }
-                            }
+                                Some(palette::Swatch::Level(level)) => Some(level),
+                                _ => None,
+                            },
                             _ => None,
                         },
                     }
@@ -247,9 +239,7 @@ pub fn run_desk_press(engine: &Engine, press: DeskPress) {
             entry: EntryId(entry),
             down,
         },
-        DeskPress::Release { column } => PlaybackAction::ReleaseColumn {
-            column: ColumnId(column),
-        },
+        DeskPress::Release { column } => PlaybackAction::ReleaseColumn { column: ColumnId(column) },
         DeskPress::Lock { column, on } => PlaybackAction::LockColumn {
             column: ColumnId(column),
             on,
@@ -344,10 +334,24 @@ fn run_fx(engine: &Engine, runs: Vec<FxRun>) {
                 }
             }
             FxRun::AddFlashed { column, effect } => {
-                run_action(engine, Action::Playback(PlaybackAction::FlashEffect { column: playback::ColumnId(column), effect, down: true }));
+                run_action(
+                    engine,
+                    Action::Playback(PlaybackAction::FlashEffect {
+                        column: playback::ColumnId(column),
+                        effect,
+                        down: true,
+                    }),
+                );
             }
             FxRun::FlashEffectOff { column, effect } => {
-                run_action(engine, Action::Playback(PlaybackAction::FlashEffect { column: playback::ColumnId(column), effect, down: false }));
+                run_action(
+                    engine,
+                    Action::Playback(PlaybackAction::FlashEffect {
+                        column: playback::ColumnId(column),
+                        effect,
+                        down: false,
+                    }),
+                );
             }
         }
     }
@@ -365,13 +369,7 @@ pub fn apply_drives(engine: &Engine, desk: &PhoneDesk, drives: Vec<Drive>) {
     for one in drives {
         match one {
             Drive::Hold { hold, fade } => {
-                let look_id = engine
-                    .project
-                    .state()
-                    .show
-                    .desk
-                    .look_named(hold.name())
-                    .map(|l| l.id);
+                let look_id = engine.project.state().show.desk.look_named(hold.name()).map(|l| l.id);
                 match look_id {
                     Some(look) => {
                         run_action(
@@ -576,13 +574,7 @@ pub fn release(busk: &mut Busk, op: BuskOp, at_ms: f64) -> Vec<Drive> {
 /// returning a human-readable diff of the first differing channels if any.
 #[must_use]
 pub fn diff_lights(a: &dmx_outlet::Lights, b: &dmx_outlet::Lights) -> Option<String> {
-    let mut universes: Vec<u16> = a
-        .numbers
-        .iter()
-        .chain(b.numbers.iter())
-        .copied()
-        .filter(|u| *u != 0)
-        .collect();
+    let mut universes: Vec<u16> = a.numbers.iter().chain(b.numbers.iter()).copied().filter(|u| *u != 0).collect();
     universes.sort_unstable();
     universes.dedup();
     let mut diffs = Vec::new();
@@ -601,11 +593,7 @@ pub fn diff_lights(a: &dmx_outlet::Lights, b: &dmx_outlet::Lights) -> Option<Str
             break;
         }
     }
-    if diffs.is_empty() {
-        None
-    } else {
-        Some(diffs.join(", "))
-    }
+    if diffs.is_empty() { None } else { Some(diffs.join(", ")) }
 }
 
 /// Sum of all DMX bytes across all universes (useful for verifying lit vs dark).

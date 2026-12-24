@@ -26,7 +26,9 @@ use crate::patches::{self, Gesture, Part};
 use crate::timeline::{Frame, song_seconds};
 
 /// The patches' colours, in the order they're offered.
-pub const COLOURS: [u32; 8] = [0x2F_D6_73, 0x38_BD_F8, 0xFA_C0_53, 0xF4_72_B6, 0xA7_8B_FA, 0xFB_92_3C, 0x2D_D4_BF, 0xE8_79_F9];
+pub const COLOURS: [u32; 8] = [
+    0x2F_D6_73, 0x38_BD_F8, 0xFA_C0_53, 0xF4_72_B6, 0xA7_8B_FA, 0xFB_92_3C, 0x2D_D4_BF, 0xE8_79_F9,
+];
 
 /// Signal's tokens as the arrangement's colours.
 const DRESS: &str = "--sa-ground:#050a06; --sa-ink:#edf1ee; --sa-line:#1d251f; --sa-button:#0e1610; --sa-accent:#2fd673; --sa-on-accent:#051309; --sa-dim:#99a19a;";
@@ -95,12 +97,21 @@ pub fn SignalArrangement(
     let parts = use_memo(use_reactive!(|song| patches::parts(&song.0.base.sections)));
     let arrangement = use_memo(use_reactive!(|song, cues, patches| {
         let offered = patches::offered(&patches, &cues);
-        let colour = |patch: &str| offered.iter().position(|each| each.eq_ignore_ascii_case(patch)).map(|at| COLOURS[at % COLOURS.len()]);
+        let colour = |patch: &str| {
+            offered
+                .iter()
+                .position(|each| each.eq_ignore_ascii_case(patch))
+                .map(|at| COLOURS[at % COLOURS.len()])
+        };
         let lane = patches::lane(&cues, &patches::parts(&song.0.base.sections), &colour);
         let peaks = |source: &str| song.0.peaks.get(source).cloned();
         Rc::new(Arrangement::of(&song.0.base, song.0.markers.clone(), &peaks, vec![lane]))
     }));
-    let start_of = move |cues: &[Cue], on: Option<usize>| on.and_then(|cue| cues.get(cue)).and_then(|cue| patches::part_of(&parts.peek(), cue)).map(|part| parts.peek()[part].start);
+    let start_of = move |cues: &[Cue], on: Option<usize>| {
+        on.and_then(|cue| cues.get(cue))
+            .and_then(|cue| patches::part_of(&parts.peek(), cue))
+            .map(|part| parts.peek()[part].start)
+    };
     // Where the song rests: the playing cue's section, else the entry's top.
     let mut placed = use_signal(|| start_of(&cues, on).unwrap_or(start));
     let mut own = use_signal(|| None::<Clock>);
@@ -154,7 +165,11 @@ pub fn SignalArrangement(
             match ask {
                 Ask::Seek(to) => {
                     // Enter's "from the top" is the entry's.
-                    let to = if to == 0.0 { song_seconds(Frame::Entry, start, 0.0) } else { to.max(0.0) };
+                    let to = if to == 0.0 {
+                        song_seconds(Frame::Entry, start, 0.0)
+                    } else {
+                        to.max(0.0)
+                    };
                     placed.set(to);
                     if own.peek().is_some() {
                         own.set(Some(Clock { at: to, since: now }));
@@ -180,7 +195,11 @@ pub fn SignalArrangement(
     let on_lane = {
         let mut ask = ask.clone();
         move |press: Press| match press.lane {
-            Some(PATCH_LANE) => menu.set(patches::part_at(&parts.peek(), press.seconds).map(|part| Menu { part, x: press.x, y: press.y })),
+            Some(PATCH_LANE) => menu.set(patches::part_at(&parts.peek(), press.seconds).map(|part| Menu {
+                part,
+                x: press.x,
+                y: press.y,
+            })),
             _ => {
                 menu.set(None);
                 ask(Ask::Seek(press.seconds));
@@ -223,12 +242,22 @@ pub fn SignalArrangement(
 /// change (the patches to pick, Move to the section before or after,
 /// Delete), or the patches to add one with.
 #[component]
-fn PatchMenu(parts: Vec<Part>, cues: Vec<Cue>, offered: Vec<String>, open: Menu, on_gesture: EventHandler<Gesture>, on_close: EventHandler<()>) -> Element {
+fn PatchMenu(
+    parts: Vec<Part>,
+    cues: Vec<Cue>,
+    offered: Vec<String>,
+    open: Menu,
+    on_gesture: EventHandler<Gesture>,
+    on_close: EventHandler<()>,
+) -> Element {
     let part = open.part;
     let name = parts[part].name.clone();
     let here = patches::cue_on(&cues, &parts, part);
     let playing = here.map(|cue| cues[cue].patch.clone());
-    let free = |step: isize| part.checked_add_signed(step).filter(|each| *each < parts.len() && patches::cue_on(&cues, &parts, *each).is_none());
+    let free = |step: isize| {
+        part.checked_add_signed(step)
+            .filter(|each| *each < parts.len() && patches::cue_on(&cues, &parts, *each).is_none())
+    };
     let (before, after) = (free(-1), free(1));
     let (left, top) = ((open.x - 20.0).max(0.0), open.y + BAR + 4.0);
     rsx! {
@@ -283,7 +312,9 @@ fn PatchMenu(parts: Vec<Part>, cues: Vec<Cue>, offered: Vec<String>, open: Menu,
 /// A chip's look, on (the patch playing here) or not.
 fn chip(on: bool) -> String {
     let (ground, ink, line) = if on { (LIVE, ON_LIVE, LIVE) } else { (FILL, INK_2, RULE_STRONG) };
-    format!("flex:none; height:30px; padding:0 11px; border-radius:6px; border:1px solid {line}; background:{ground}; color:{ink}; font:700 13px {FONT}; cursor:pointer;")
+    format!(
+        "flex:none; height:30px; padding:0 11px; border-radius:6px; border:1px solid {line}; background:{ground}; color:{ink}; font:700 13px {FONT}; cursor:pointer;"
+    )
 }
 
 #[cfg(test)]

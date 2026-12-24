@@ -22,11 +22,19 @@ const TICK: u32 = TICKS_PER_WHOLE / 384;
 
 /// The note `tick` 96ths of a quarter into bar `bar`.
 fn pick(bar: usize, tick: u32) -> Pick {
-    Pick { bar, tick: tick * TICK, voice: 0, head: None }
+    Pick {
+        bar,
+        tick: tick * TICK,
+        voice: 0,
+        head: None,
+    }
 }
 
 fn head(bar: usize, tick: u32, head: u8) -> Pick {
-    Pick { head: Some(head), ..pick(bar, tick) }
+    Pick {
+        head: Some(head),
+        ..pick(bar, tick)
+    }
 }
 
 fn shown(bar: &Bar) -> String {
@@ -59,7 +67,10 @@ const CHORDS: &str = "<< C ; m{ <C:4 E:4 G:4>4 r4 <D:4 F:4>2 } >>";
 fn one_note_moves_and_the_others_stay() {
     assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Steps(2)), ["C:44 F:44 E:44 F:44"]);
     assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Octave(false)), ["C:44 D:34 E:44 F:44"]);
-    assert_eq!(after(&[LINE], &[pick(0, 0), pick(0, 288)], Change::Semitone(true)), ["C#:44 D:44 E:44 F#:44"]);
+    assert_eq!(
+        after(&[LINE], &[pick(0, 0), pick(0, 288)], Change::Semitone(true)),
+        ["C#:44 D:44 E:44 F#:44"]
+    );
 }
 
 #[test]
@@ -90,14 +101,23 @@ fn notes_of_a_chord_moved_onto_each_other_are_one() {
 #[test]
 fn a_chord_keeps_its_notes_marks_and_slur_when_its_length_changes() {
     let bar = "<< C ; m{ <C:4 E:4 G:4>4->( D:44) r2 } >>";
-    assert_eq!(after(&[bar], &[head(0, 0, 1)], Change::Length(Value::Eighth)), ["<C:4 E:4 G:4>8->( r8 D:44) r2"]);
-    assert_eq!(after(&[CHORDS], &[pick(0, 0)], Change::Length(Value::Half)), ["<C:4 E:4 G:4>2 <D:4 F:4>2"]);
+    assert_eq!(
+        after(&[bar], &[head(0, 0, 1)], Change::Length(Value::Eighth)),
+        ["<C:4 E:4 G:4>8->( r8 D:44) r2"]
+    );
+    assert_eq!(
+        after(&[CHORDS], &[pick(0, 0)], Change::Length(Value::Half)),
+        ["<C:4 E:4 G:4>2 <D:4 F:4>2"]
+    );
 }
 
 #[test]
 fn lengths_chosen_for_several_go_first_to_last() {
     let all = [pick(0, 0), pick(0, 96), pick(0, 192), pick(0, 288)];
-    assert_eq!(after(&[LINE], &all, Change::Length(Value::Eighth)), ["C:48 r8 D:48 r8 E:48 r8 F:48 r8"]);
+    assert_eq!(
+        after(&[LINE], &all, Change::Length(Value::Eighth)),
+        ["C:48 r8 D:48 r8 E:48 r8 F:48 r8"]
+    );
     let (text, picks) = done(&chart("C", &[LINE]), &all, Change::Length(Value::Half)).unwrap();
     assert_eq!(shown(&score(&text).bars[0]), "C:42 E:42");
     assert_eq!(picks, [pick(0, 0), pick(0, 192)]);
@@ -106,12 +126,18 @@ fn lengths_chosen_for_several_go_first_to_last() {
 #[test]
 fn a_note_made_longer_than_its_bar_is_tied_over_the_barline() {
     let two = [LINE, LINE];
-    assert_eq!(after(&two, &[pick(0, 288)], Change::Length(Value::Half)), ["C:44 D:44 E:44 F:44~", "F:44 D:44 E:44 F:44"]);
+    assert_eq!(
+        after(&two, &[pick(0, 288)], Change::Length(Value::Half)),
+        ["C:44 D:44 E:44 F:44~", "F:44 D:44 E:44 F:44"]
+    );
     // Its two values move as one note.
     let (text, _) = done(&chart("C", &two), &[pick(0, 288)], Change::Length(Value::Half)).unwrap();
     let (text, _) = done(&text, &[pick(1, 0)], Change::Steps(1)).unwrap();
     let score = score(&text);
-    assert_eq!([shown(&score.bars[0]), shown(&score.bars[1])], ["C:44 D:44 E:44 G:44~", "G:44 D:44 E:44 F:44"]);
+    assert_eq!(
+        [shown(&score.bars[0]), shown(&score.bars[1])],
+        ["C:44 D:44 E:44 G:44~", "G:44 D:44 E:44 F:44"]
+    );
 }
 
 #[test]
@@ -204,7 +230,10 @@ fn selections_are_ranges_bars_and_single_things() {
     picks.extend([pick(1, 0), pick(9, 0), pick(0, 5)]);
     settle(&read, &mut picks);
     assert_eq!(picks, [pick(0, 96), pick(1, 0)]);
-    assert_eq!(describe(&read, &[head(1, 0, 1)]).unwrap(), "Note E4 of a chord · quarter · voice 1 · bar 2, beat 1");
+    assert_eq!(
+        describe(&read, &[head(1, 0, 1)]).unwrap(),
+        "Note E4 of a chord · quarter · voice 1 · bar 2, beat 1"
+    );
     assert_eq!(describe(&read, &in_bars(&read, 0, 1)).unwrap(), "6 notes and 1 rest · bars 1–2");
     assert_eq!(head(1, 0, 1).pos(), Pos { bar: 1, tick: 0 });
 }
@@ -216,7 +245,11 @@ fn what_the_selection_has_in_common_is_told() {
     let of = |picks: &[Pick]| common(&score, picks);
     assert_eq!(of(&[]), None);
     let first = of(&[pick(0, 0)]).unwrap();
-    assert_eq!((first.value, first.dotted, first.accidental), (Some(Value::Quarter), true, None), "the key's own sharp is no accidental");
+    assert_eq!(
+        (first.value, first.dotted, first.accidental),
+        (Some(Value::Quarter), true, None),
+        "the key's own sharp is no accidental"
+    );
     let two = of(&[pick(0, 0), pick(0, 144)]).unwrap();
     assert_eq!((two.value, two.dotted), (None, false), "a quarter and an eighth");
     assert_eq!(of(&[pick(0, 144)]).unwrap().accidental, Some(0), "F natural in D");
@@ -271,7 +304,11 @@ fn notes_are_pasted_where_they_are_put_and_selected_there() {
 #[test]
 fn a_phrase_keeps_its_ties_marks_and_accidentals_over_a_barline() {
     let from = "<< C ; m{ C#:44->~ C#:42 F:44-. } >>";
-    let (bars, _) = pasted(&[from, EMPTY, EMPTY], &[pick(0, 0), pick(0, 96), pick(0, 288)], Pos { bar: 1, tick: 192 * TICK });
+    let (bars, _) = pasted(
+        &[from, EMPTY, EMPTY],
+        &[pick(0, 0), pick(0, 96), pick(0, 288)],
+        Pos { bar: 1, tick: 192 * TICK },
+    );
     assert_eq!(bars[1], "r2 C#:44~-> C#:44~");
     assert_eq!(bars[2], "C#:44 F:44-. r2");
 }
@@ -305,9 +342,20 @@ fn a_slur_goes_on_and_off_and_never_keeps_one_end() {
     let on = after(&[LINE], &[pick(0, 0), pick(0, 192)], Change::Slur);
     assert_eq!(on, ["C:44( D:44 E:44) F:44"]);
     let slurred = "<< C ; m{ C:44( D:44 E:44) F:44 } >>";
-    assert_eq!(after(&[slurred], &[pick(0, 0), pick(0, 96), pick(0, 192)], Change::Slur), ["C:44 D:44 E:44 F:44"]);
-    assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Slur), ["C:44 D:44( E:44) F:44"], "one note, to the next");
-    assert_eq!(after(&[slurred], &[pick(0, 192)], Change::Delete), ["C:44 D:44 r4 F:44"], "its other end goes with it");
+    assert_eq!(
+        after(&[slurred], &[pick(0, 0), pick(0, 96), pick(0, 192)], Change::Slur),
+        ["C:44 D:44 E:44 F:44"]
+    );
+    assert_eq!(
+        after(&[LINE], &[pick(0, 96)], Change::Slur),
+        ["C:44 D:44( E:44) F:44"],
+        "one note, to the next"
+    );
+    assert_eq!(
+        after(&[slurred], &[pick(0, 192)], Change::Delete),
+        ["C:44 D:44 r4 F:44"],
+        "its other end goes with it"
+    );
     assert_eq!(after(&[slurred], &[pick(0, 96)], Change::Delete), ["C:44( r4 E:44) F:44"]);
 }
 
@@ -319,34 +367,74 @@ fn a_beam_by_hand_goes_on_and_off_and_moves_with_its_notes() {
     assert_eq!(joined, ["C:48[ D:48 E:48 F:48] G:42"]);
     let written = format!("<< C ; m{{ {} }} >>", joined[0]);
     assert_eq!(after(&[&written], &four, Change::Beam), ["C:48 D:48 E:48 F:48 G:42"], "off again");
-    assert_eq!(after(&[&written], &[pick(0, 48)], Change::Beam), ["C:48 D:48[] E:48 F:48 G:42"], "one by itself, in place of the four");
+    assert_eq!(
+        after(&[&written], &[pick(0, 48)], Change::Beam),
+        ["C:48 D:48[] E:48 F:48 G:42"],
+        "one by itself, in place of the four"
+    );
     assert_eq!(after(&[&written], &four, Change::Steps(1)), ["D:48[ E:48 F:48 G:48] G:42"]);
-    assert!(done(&chart("C", &[LINE]), &[pick(0, 0)], Change::Beam).is_err(), "a quarter has no beam");
+    assert!(
+        done(&chart("C", &[LINE]), &[pick(0, 0)], Change::Beam).is_err(),
+        "a quarter has no beam"
+    );
 }
 
 #[test]
 fn a_note_is_divided_into_a_tuplet_of_any_size() {
     assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Tuplet(3)), ["C:44 D:48t r8t r8t E:44 F:44"]);
-    assert_eq!(after(&[LINE], &[pick(0, 0)], Change::Tuplet(5)), ["C:416t5 r16t5 r16t5 r16t5 r16t5 D:44 E:44 F:44"]);
-    assert_eq!(after(&[LINE], &[pick(0, 0)], Change::Tuplet(7)), ["C:416t7 r16t7 r16t7 r16t7 r16t7 r16t7 r16t7 D:44 E:44 F:44"]);
+    assert_eq!(
+        after(&[LINE], &[pick(0, 0)], Change::Tuplet(5)),
+        ["C:416t5 r16t5 r16t5 r16t5 r16t5 D:44 E:44 F:44"]
+    );
+    assert_eq!(
+        after(&[LINE], &[pick(0, 0)], Change::Tuplet(7)),
+        ["C:416t7 r16t7 r16t7 r16t7 r16t7 r16t7 r16t7 D:44 E:44 F:44"]
+    );
     // Two notes at once, a chord whole, a tie to the next let go of.
-    assert_eq!(after(&[LINE], &[pick(0, 0), pick(0, 288)], Change::Tuplet(3)), ["C:48t r8t r8t D:44 E:44 F:48t r8t r8t"]);
-    assert_eq!(after(&[CHORDS], &[pick(0, 0)], Change::Tuplet(3)), ["<C:4 E:4 G:4>8t r8t r8t r4 <D:4 F:4>2"]);
-    assert_eq!(after(&["<< C ; m{ C:44~ C:44 r2 } >>"], &[pick(0, 0)], Change::Tuplet(3)), ["C:48t r8t r8t C:44 r2"]);
-    assert!(done(&chart("C", &[LINE]), &[pick(0, 0)], Change::Tuplet(4)).is_err(), "four in a quarter are sixteenths");
+    assert_eq!(
+        after(&[LINE], &[pick(0, 0), pick(0, 288)], Change::Tuplet(3)),
+        ["C:48t r8t r8t D:44 E:44 F:48t r8t r8t"]
+    );
+    assert_eq!(
+        after(&[CHORDS], &[pick(0, 0)], Change::Tuplet(3)),
+        ["<C:4 E:4 G:4>8t r8t r8t r4 <D:4 F:4>2"]
+    );
+    assert_eq!(
+        after(&["<< C ; m{ C:44~ C:44 r2 } >>"], &[pick(0, 0)], Change::Tuplet(3)),
+        ["C:48t r8t r8t C:44 r2"]
+    );
+    assert!(
+        done(&chart("C", &[LINE]), &[pick(0, 0)], Change::Tuplet(4)).is_err(),
+        "four in a quarter are sixteenths"
+    );
 }
 
 #[test]
 fn a_tuplet_keeps_its_time_and_is_deleted_as_one() {
     let five = "<< C ; m{ C:416t5 D:416t5 E:416t5 F:416t5 G:416t5 r4 r2 } >>";
-    let at = |n: u32| Pick { tick: n * TICKS_PER_WHOLE / 20, ..pick(0, 0) };
+    let at = |n: u32| Pick {
+        tick: n * TICKS_PER_WHOLE / 20,
+        ..pick(0, 0)
+    };
     // A note of it: a rest there, the others stay; made longer, over the next.
-    assert_eq!(after(&[five], &[at(1)], Change::Delete), ["C:416t5 r16t5 E:416t5 F:416t5 G:416t5 r4 r2"]);
-    assert_eq!(after(&[five], &[at(1)], Change::Length(Value::Eighth)), ["C:416t5 D:48t5 F:416t5 G:416t5 r4 r2"]);
-    assert!(done(&chart("C", &[five]), &[at(4)], Change::Length(Value::Eighth)).is_err(), "past its end");
+    assert_eq!(
+        after(&[five], &[at(1)], Change::Delete),
+        ["C:416t5 r16t5 E:416t5 F:416t5 G:416t5 r4 r2"]
+    );
+    assert_eq!(
+        after(&[five], &[at(1)], Change::Length(Value::Eighth)),
+        ["C:416t5 D:48t5 F:416t5 G:416t5 r4 r2"]
+    );
+    assert!(
+        done(&chart("C", &[five]), &[at(4)], Change::Length(Value::Eighth)).is_err(),
+        "past its end"
+    );
     // All of it, or a rest of one with nothing left in it: plain rest.
     assert_eq!(after(&[five], &[at(0), at(1), at(2), at(3), at(4)], Change::Delete), ["r1"]);
-    assert_eq!(after(&["<< C ; m{ r8t r8t r8t C:44 r2 } >>"], &[pick(0, 32)], Change::Delete), ["r4 C:44 r2"]);
+    assert_eq!(
+        after(&["<< C ; m{ r8t r8t r8t C:44 r2 } >>"], &[pick(0, 32)], Change::Delete),
+        ["r4 C:44 r2"]
+    );
 }
 
 #[test]

@@ -23,7 +23,6 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-
 pub(crate) use signal::SessionId;
 
 /// A hit one port published: a piece was struck.

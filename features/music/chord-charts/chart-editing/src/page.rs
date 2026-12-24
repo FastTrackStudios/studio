@@ -20,7 +20,13 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
     let count_in = count_in(&chart);
     let names = section_names(title, text);
     let mut page = ChartPage {
-        title: chart.metadata.title.clone().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| title.to_owned()),
+        title: chart
+            .metadata
+            .title
+            .clone()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| title.to_owned()),
         key: chart.initial_key.as_ref().map(chord_chart::Key::short_name),
         tempo: opening_tempo(&chart),
         meter: opening_meter(&chart),
@@ -37,11 +43,18 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
         let mut lanes = section.tracks.iter().filter_map(|track| track.lyrics.as_ref()).map(words_by_bar);
         let words = lanes.next().unwrap_or_default();
         let verses: Vec<_> = (2..).zip(lanes).collect();
-        let name = names.get(page.sections.len()).cloned().unwrap_or_else(|| format!("{:?}", section.section.section_type));
+        let name = names
+            .get(page.sections.len())
+            .cloned()
+            .unwrap_or_else(|| format!("{:?}", section.section.section_type));
         let mut out = PageSection { name, bars: Vec::new() };
         for (i, measure) in section.measures().iter().enumerate() {
             number += 1;
-            let meter = if measure.time_signature.0 == 0 { (4, 4) } else { measure.time_signature };
+            let meter = if measure.time_signature.0 == 0 {
+                (4, 4)
+            } else {
+                measure.time_signature
+            };
             let line = ChordBar::from_measure(measure);
             out.bars.push(PageBar {
                 number,
@@ -53,7 +66,11 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
                 lyric: words.get(&i).cloned(),
                 verses: verses.iter().filter_map(|(n, words)| Some((*n, words.get(&i)?.clone()))).collect(),
                 sung: sung(section, i, meter),
-                plays: played.iter().filter(|(bar, _)| *bar + 1 == number as usize).map(|(_, at)| *at).collect(),
+                plays: played
+                    .iter()
+                    .filter(|(bar, _)| *bar + 1 == number as usize)
+                    .map(|(_, at)| *at)
+                    .collect(),
                 locked: line.locked.clone().or_else(|| measure.read_only.clone()),
             });
             meter_before = Some(meter);
@@ -75,7 +92,10 @@ pub fn opening_of(text: &str) -> Result<(Option<f64>, (u8, u8)), String> {
 }
 
 fn opening_meter(chart: &Chart) -> (u8, u8) {
-    chart.initial_time_signature.or(chart.time_signature).map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8))
+    chart
+        .initial_time_signature
+        .or(chart.time_signature)
+        .map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8))
 }
 
 /// Whether a section's bars are drawn (not a count-in, not the end).
@@ -85,10 +105,14 @@ pub(crate) fn drawn(section: &chord_chart::ChartSection) -> bool {
 
 /// The bars counted in before bar 1.
 fn count_in(chart: &Chart) -> u32 {
-    chart.sections.first().filter(|first| first.section.section_type.is_compact()).map_or(0, |count| {
-        let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
-        u32::try_from(bars).unwrap_or(u32::MAX)
-    })
+    chart
+        .sections
+        .first()
+        .filter(|first| first.section.section_type.is_compact())
+        .map_or(0, |count| {
+            let bars = count.section.measure_count.unwrap_or_else(|| count.measures().len());
+            u32::try_from(bars).unwrap_or(u32::MAX)
+        })
 }
 
 /// The tempo the chart opens at (`chart.tempo` is the one in force at its
@@ -104,7 +128,9 @@ fn opening_tempo(chart: &Chart) -> Option<f64> {
 
 /// The sections' names as the song numbers them (`Verse 1`, `Verse 2`).
 fn section_names(title: &str, text: &str) -> Vec<String> {
-    chart_reader::written(title, text).map(|read| read.summary.sections.into_iter().map(|section| section.name).collect()).unwrap_or_default()
+    chart_reader::written(title, text)
+        .map(|read| read.summary.sections.into_iter().map(|section| section.name).collect())
+        .unwrap_or_default()
 }
 
 /// Each drawn bar's plays, `(drawn index, (start, end))`, on the song's
@@ -113,10 +139,25 @@ fn played(chart: &Chart, tempo: &TempoMap, count_in: u32) -> Vec<(usize, (f64, f
     let own = bar_times(chart, BarClock::at(0.0));
     let start = |n: usize| {
         let bar = i32::try_from(n + count_in as usize + 1).unwrap_or(i32::MAX);
-        tempo.seconds_at_bar(BarPosition { bar, beat: 1, fraction: 0.0 }).0
+        tempo
+            .seconds_at_bar(BarPosition {
+                bar,
+                beat: 1,
+                fraction: 0.0,
+            })
+            .0
     };
     let starts: Vec<f64> = (0..=own.len()).map(start).collect();
-    bar_times(chart, BarClock { downbeat: starts[0], measured: Some(&starts) }).into_iter().map(|bar| (bar.bar, (bar.start, bar.end))).collect()
+    bar_times(
+        chart,
+        BarClock {
+            downbeat: starts[0],
+            measured: Some(&starts),
+        },
+    )
+    .into_iter()
+    .map(|bar| (bar.bar, (bar.start, bar.end)))
+    .collect()
 }
 
 /// A bar's chord line as the page draws it: each chord named as the chart
@@ -131,7 +172,9 @@ fn slots(line: &ChordBar, measure: &chord_chart::Measure) -> Vec<Slot> {
             let kind = match &event.slot {
                 Line::Chord(token) => {
                     let pushed = Push::read(chords::push_of(token), chords::pull_of(token));
-                    let symbol = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
+                    let symbol = names
+                        .next()
+                        .unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
                     SlotKind::Chord { symbol, pushed }
                 }
                 // A space is no chord too; only its drawing differs.
@@ -150,7 +193,9 @@ fn key_change(chart: &Chart, section: usize, index: usize) -> Option<String> {
     chart
         .key_changes
         .iter()
-        .find(|change| change.section_index == section && usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) == index)
+        .find(|change| {
+            change.section_index == section && usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) == index
+        })
         .filter(|change| change.from_key.is_some() || section > 1 || index > 0)
         .map(|change| change.to_key.short_name())
 }
@@ -160,7 +205,9 @@ fn tempo_change(chart: &Chart, section: usize, index: usize) -> Option<f64> {
     chart
         .tempo_changes
         .iter()
-        .find(|change| change.section_index == section && usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) == index)
+        .find(|change| {
+            change.section_index == section && usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) == index
+        })
         .map(|change| change.to_tempo.bpm)
 }
 
@@ -172,7 +219,12 @@ fn sung(section: &chord_chart::chart::types::ChartSection, index: usize, meter: 
         return Vec::new();
     }
     let beat = f64::from(TICKS_PER_WHOLE / u32::from(meter.1.max(1)));
-    let here = (1..).zip(lanes).flat_map(|(verse, lane)| lane.syllables.iter().filter(|syllable| syllable.measure_index == index).map(move |syllable| (verse, syllable)));
+    let here = (1..).zip(lanes).flat_map(|(verse, lane)| {
+        lane.syllables
+            .iter()
+            .filter(|syllable| syllable.measure_index == index)
+            .map(move |syllable| (verse, syllable))
+    });
     here.map(|(verse, syllable)| chart::Sung {
         verse,
         at: settled(f64::from(syllable.beat) * beat),

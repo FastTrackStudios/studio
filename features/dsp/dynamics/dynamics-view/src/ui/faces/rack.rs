@@ -60,21 +60,16 @@ pub fn RackFace(
     frame: u64,
 ) -> Element {
     let _ = frame;
-    let profile = dynamics_dsp::comp::profiles::profile_by_id(design.id)
-        .unwrap_or_else(|| panic!("rack design names unknown profile {}", design.id));
+    let profile =
+        dynamics_dsp::comp::profiles::profile_by_id(design.id).unwrap_or_else(|| panic!("rack design names unknown profile {}", design.id));
     let face = use_face_context(profile);
     let gr_db = face.ui.gain_reduction_db.load(Ordering::Relaxed);
     let out_db = face.ui.output_peak_db.load(Ordering::Relaxed);
     let scale = panel_scale(design.w, design.h, crate::ui::control_view::RAIL_W);
 
-    let (win_w, win_h) = fts_audio_ui::hardware::panel::window_logical_size()
-        .unwrap_or((design.w + crate::ui::control_view::RAIL_W, design.h));
-    if !form.wants_panel(
-        design.w,
-        design.h,
-        win_w - crate::ui::control_view::RAIL_W,
-        win_h,
-    ) {
+    let (win_w, win_h) =
+        fts_audio_ui::hardware::panel::window_logical_size().unwrap_or((design.w + crate::ui::control_view::RAIL_W, design.h));
+    if !form.wants_panel(design.w, design.h, win_w - crate::ui::control_view::RAIL_W, win_h) {
         return rsx! {
             CompactRack {
                 design,
@@ -355,10 +350,7 @@ fn fit_cells(cells: usize, avail_w: f64, avail_h: f64) -> CompactFit {
     const GAP: f64 = 12.0;
     const PAD: f64 = 16.0;
 
-    let (inner_w, inner_h) = (
-        PAD.mul_add(-2.0, avail_w).max(1.0),
-        (avail_h - PAD).max(1.0),
-    );
+    let (inner_w, inner_h) = (PAD.mul_add(-2.0, avail_w).max(1.0), (avail_h - PAD).max(1.0));
     let flow = if avail_h < 200.0 {
         CompactFlow::Row
     } else if avail_w < avail_h {
@@ -416,12 +408,7 @@ fn design_control_count(design: &RackDesign) -> usize {
     design
         .items
         .iter()
-        .filter(|item| {
-            matches!(
-                item,
-                RackItem::Knob { .. } | RackItem::Buttons { .. } | RackItem::Switch { .. }
-            )
-        })
+        .filter(|item| matches!(item, RackItem::Knob { .. } | RackItem::Buttons { .. } | RackItem::Switch { .. }))
         .count()
 }
 

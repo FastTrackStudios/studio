@@ -18,7 +18,11 @@ fn a_mapped_controller_is_a_change_of_its_parameter() {
     map.set(0, 128, 11);
     assert_eq!(map.change([0xb0, 64, 127]), Some((7, 1.0)), "the sustain pedal down");
     assert_eq!(map.change([0xb1, 64, 127]), None, "another channel's");
-    assert_eq!(map.change([0xe2, 0x00, 0x40]), Some((9, 8192.0 / 16_383.0)), "pitch bend in the middle");
+    assert_eq!(
+        map.change([0xe2, 0x00, 0x40]),
+        Some((9, 8192.0 / 16_383.0)),
+        "pitch bend in the middle"
+    );
     assert_eq!(map.change([0xe2, 0x7f, 0x7f]), Some((9, 1.0)));
     assert_eq!(map.change([0xd0, 127, 0]), Some((11, 1.0)), "channel aftertouch");
     assert_eq!(map.change([0x90, 60, 100]), None, "a note is an event");
@@ -46,7 +50,10 @@ fn surge_xt_maps_its_sustain_pedal_and_pitch_bend() {
         offline: true,
     });
     let found = host.scan(vec![Format::Vst3]).found;
-    let surge = found.iter().find(|plugin| plugin.name == "Surge XT").unwrap_or_else(|| panic!("Surge XT among {found:?}"));
+    let surge = found
+        .iter()
+        .find(|plugin| plugin.name == "Surge XT")
+        .unwrap_or_else(|| panic!("Surge XT among {found:?}"));
     let instance = host.instantiate(surge.id.clone()).unwrap();
     let map = host.with_instance(instance, |hosted| Ok(hosted.made.midi_mapping())).unwrap();
     assert!(map.change([0xb0, 64, 127]).is_some(), "its sustain pedal");

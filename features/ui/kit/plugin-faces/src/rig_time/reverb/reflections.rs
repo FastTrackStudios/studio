@@ -24,11 +24,7 @@ const UNIT: Unit = Unit {
     base: "91-verb-reflections",
     title_w: 128.0,
     legend: "On",
-    lane: [
-        ("size", "Range"),
-        ("predelay", "Pre-Delay"),
-        ("level", "Level"),
-    ],
+    lane: [("size", "Range"), ("predelay", "Pre-Delay"), ("level", "Level")],
     tall: [
         ("size", "Range"),
         ("predelay", "Pre-Delay"),
@@ -130,11 +126,7 @@ fn taps() -> Vec<(f64, f64, f64)> {
             let j = |k: f64| crate::reverb::jitter(f * 3.7 + k);
             // Earlier reflections are stronger.
             let range = 0.18 + 0.78 * (f + 0.5 * j(1.0)) / 14.0;
-            (
-                360.0 * j(2.0),
-                range.min(0.96),
-                (1.0 - 0.55 * range) * (0.7 + 0.3 * j(3.0)),
-            )
+            (360.0 * j(2.0), range.min(0.96), (1.0 - 0.55 * range) * (0.7 + 0.3 * j(3.0)))
         })
         .collect()
 }
@@ -156,12 +148,7 @@ const SWEEP: f64 = 0.4;
 fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> NodeId {
     let f = finish(dark);
     let panel = shell::panel(b, root, (w, h), &f.console, 6.0);
-    for (x, y) in [
-        (5.0, 5.0),
-        (w - 5.0, 5.0),
-        (5.0, h - 5.0),
-        (w - 5.0, h - 5.0),
-    ] {
+    for (x, y) in [(5.0, 5.0), (w - 5.0, 5.0), (5.0, h - 5.0), (w - 5.0, h - 5.0)] {
         b.add(
             panel,
             draw::with_effects(
@@ -217,12 +204,7 @@ fn ppi(b: &mut Builder<'_>, well: NodeId, (cx, cy, r): (f64, f64, f64), f: &Fini
         .collect();
     b.add(
         face,
-        ui::strokes(
-            "range rings",
-            &rings,
-            0.6,
-            draw::solid(&ui::alpha(PHOSPHOR, 0.28)),
-        ),
+        ui::strokes("range rings", &rings, 0.6, draw::solid(&ui::alpha(PHOSPHOR, 0.28))),
     );
     let ticks: Vec<Vec<(f64, f64)>> = (0..36)
         .map(|i| {
@@ -231,23 +213,12 @@ fn ppi(b: &mut Builder<'_>, well: NodeId, (cx, cy, r): (f64, f64, f64), f: &Fini
             vec![draw::polar(r, r, inner, a), draw::polar(r, r, r, a)]
         })
         .collect();
-    b.add(
-        face,
-        ui::strokes(
-            "bearings",
-            &ticks,
-            0.6,
-            draw::solid(&ui::alpha(PHOSPHOR, 0.4)),
-        ),
-    );
+    b.add(face, ui::strokes("bearings", &ticks, 0.6, draw::solid(&ui::alpha(PHOSPHOR, 0.4))));
     b.add(
         face,
         ui::strokes(
             "cross",
-            &[
-                vec![(r, 4.0), (r, 2.0 * r - 4.0)],
-                vec![(4.0, r), (2.0 * r - 4.0, r)],
-            ],
+            &[vec![(r, 4.0), (r, 2.0 * r - 4.0)], vec![(4.0, r), (2.0 * r - 4.0, r)]],
             0.5,
             draw::solid(&ui::alpha(PHOSPHOR, 0.18)),
         ),
@@ -285,12 +256,7 @@ fn ppi(b: &mut Builder<'_>, well: NodeId, (cx, cy, r): (f64, f64, f64), f: &Fini
     );
     b.add(
         sw,
-        ui::glowing(
-            ui::line_node("edge", &[(r, r), (r, 1.0)], 1.2, HOT),
-            PHOSPHOR,
-            1.0,
-            kit::GLOW,
-        ),
+        ui::glowing(ui::line_node("edge", &[(r, r), (r, 1.0)], 1.2, HOT), PHOSPHOR, 1.0, kit::GLOW),
     );
     motion::add(
         b,
@@ -303,18 +269,13 @@ fn ppi(b: &mut Builder<'_>, well: NodeId, (cx, cy, r): (f64, f64, f64), f: &Fini
     motion::add(
         b,
         sw,
-        Motion::new(Target::Opacity)
-            .input(format!("param({VERB}/on)"))
-            .range(0.25, 1.0),
+        Motion::new(Target::Opacity).input(format!("param({VERB}/on)")).range(0.25, 1.0),
     );
     // The blips: out from the centre with the size; each flares as the
     // sweep passes and glows on for as long as the decay.
     for (i, (bearing, range, strength)) in taps().iter().enumerate() {
         let (dx, dy) = draw::polar(0.0, 0.0, range * (r - 4.0), *bearing);
-        let blip = b.add(
-            face,
-            draw::frame(&format!("blip {i}"), r - 4.0, r - 4.0, 8.0, 8.0),
-        );
+        let blip = b.add(face, draw::frame(&format!("blip {i}"), r - 4.0, r - 4.0, 8.0, 8.0));
         b.add(
             blip,
             ui::glowing(
@@ -342,14 +303,8 @@ fn ppi(b: &mut Builder<'_>, well: NodeId, (cx, cy, r): (f64, f64, f64), f: &Fini
                 .dynamics(Dynamics::spring(180.0, 24.0)),
         );
         let since = format!("fract(time * {SWEEP} - {:.4})", bearing / 360.0);
-        let glow = format!(
-            "pow(1 - {since}, lerp(6, 0.7, norm({VERB}/decay))) * {strength:.3} * param({VERB}/on)"
-        );
-        motion::add(
-            b,
-            blip,
-            Motion::new(Target::Opacity).input(glow).range(0.18, 1.0),
-        );
+        let glow = format!("pow(1 - {since}, lerp(6, 0.7, norm({VERB}/decay))) * {strength:.3} * param({VERB}/on)");
+        motion::add(b, blip, Motion::new(Target::Opacity).input(glow).range(0.18, 1.0));
     }
     // The source, at the centre.
     b.add(
@@ -385,36 +340,20 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             vec![(0.0, gy), (w, gy)]
         }))
         .collect();
-    b.add(
-        g,
-        ui::strokes(
-            "graticule",
-            &grid,
-            0.5,
-            draw::solid(&ui::alpha(PHOSPHOR, 0.14)),
-        ),
-    );
+    b.add(g, ui::strokes("graticule", &grid, 0.5, draw::solid(&ui::alpha(PHOSPHOR, 0.14))));
     ui::silk_left(b, g, "0", 0.0, base + 8.0, 5.0, f.print, 700.0);
     ui::silk_right(b, g, "80 ms", w, base + 8.0, 5.0, f.print, 700.0);
     // The grass: the noise floor along the trace.
     let grass: Vec<(f64, f64)> = (0..=160)
         .map(|i| {
             let t = f64::from(i) / 160.0;
-            (
-                t * w,
-                base - 1.5 - 3.0 * crate::reverb::jitter(f64::from(i) * 1.31),
-            )
+            (t * w, base - 1.5 - 3.0 * crate::reverb::jitter(f64::from(i) * 1.31))
         })
         .collect();
     b.add(
         g,
         ui::glowing(
-            ui::strokes(
-                "grass",
-                &[grass],
-                0.8,
-                draw::solid(&ui::alpha(PHOSPHOR, 0.8)),
-            ),
+            ui::strokes("grass", &[grass], 0.8, draw::solid(&ui::alpha(PHOSPHOR, 0.8))),
             PHOSPHOR,
             0.5,
             kit::GLOW,
@@ -434,23 +373,12 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
     let (out, gate) = (spread(), gate());
     for (i, (_, range, strength)) in taps().iter().enumerate() {
         let sh = tall * 0.92 * strength;
-        let spike = b.add(
-            g,
-            draw::frame(&format!("spike {i}"), -2.0, base - sh, 4.0, sh),
-        );
+        let spike = b.add(g, draw::frame(&format!("spike {i}"), -2.0, base - sh, 4.0, sh));
         let d = format!("M 0 {sh:.1} L 2 0 L 4 {sh:.1} Z");
         b.add(
             spike,
             ui::glowing(
-                draw::path(
-                    "echo",
-                    0.0,
-                    0.0,
-                    4.0,
-                    sh,
-                    d,
-                    draw::linear(180.0, &[(0.0, HOT), (1.0, PHOSPHOR)]),
-                ),
+                draw::path("echo", 0.0, 0.0, 4.0, sh, d, draw::linear(180.0, &[(0.0, HOT), (1.0, PHOSPHOR)])),
                 PHOSPHOR,
                 0.9,
                 kit::GLOW,
@@ -466,14 +394,8 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
                 .dynamics(Dynamics::spring(180.0, 24.0)),
         );
         // Past the gate, it fades.
-        let kept = format!(
-            "(0.12 + 0.88 * (1 - smoothstep({gate} - 0.03, {gate} + 0.03, {at}))) * (0.35 + 0.65 * param({VERB}/on))"
-        );
-        motion::add(
-            b,
-            spike,
-            Motion::new(Target::Opacity).input(kept).range(0.0, 1.0),
-        );
+        let kept = format!("(0.12 + 0.88 * (1 - smoothstep({gate} - 0.03, {gate} + 0.03, {at}))) * (0.35 + 0.65 * param({VERB}/on))");
+        motion::add(b, spike, Motion::new(Target::Opacity).input(kept).range(0.0, 1.0));
     }
     // What lies past the gate, dimmed.
     // (Pinned at the right, stretched back to the gate: it never leaves
@@ -487,13 +409,7 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
             0.0,
             w,
             tall,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, &ui::alpha(f.scope.1, 0.55)),
-                    (1.0, &ui::alpha(f.scope.1, 0.8)),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, &ui::alpha(f.scope.1, 0.55)), (1.0, &ui::alpha(f.scope.1, 0.8))]),
         ),
     );
     motion::add(
@@ -519,10 +435,7 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
         b.add(
             t,
             ui::glowing(
-                draw::rounded(
-                    draw::rect("tab", 0.0, hh - 13.0, 26.0, 10.0, draw::solid(PHOSPHOR)),
-                    2.5,
-                ),
+                draw::rounded(draw::rect("tab", 0.0, hh - 13.0, 26.0, 10.0, draw::solid(PHOSPHOR)), 2.5),
                 PHOSPHOR,
                 0.6,
                 kit::GLOW,
@@ -536,11 +449,7 @@ fn a_scope(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64)
 /// the range, the pre-delay and the persistence — in segments.
 fn readouts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), f: &Finish) {
     let g = b.add(well, draw::frame("Readouts", x, y, w, h));
-    let cells: [(&str, &str, usize, u8); 3] = [
-        ("size", "Range", 3, 2),
-        ("predelay", "Pre ms", 3, 0),
-        ("decay", "Persist", 3, 2),
-    ];
+    let cells: [(&str, &str, usize, u8); 3] = [("size", "Range", 3, 2), ("predelay", "Pre ms", 3, 0), ("decay", "Persist", 3, 2)];
     let cw = w / cells.len() as f64;
     for (i, (id, label, digits, dec)) in cells.iter().enumerate() {
         let cx = cw * i as f64;
@@ -548,14 +457,7 @@ fn readouts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64
             g,
             draw::with_effects(
                 draw::rounded(
-                    draw::rect(
-                        "window",
-                        cx + 6.0,
-                        6.0,
-                        cw - 12.0,
-                        h - 22.0,
-                        draw::solid("#07050c"),
-                    ),
+                    draw::rect("window", cx + 6.0, 6.0, cw - 12.0, h - 22.0, draw::solid("#07050c")),
                     3.0,
                 ),
                 vec![draw::inner_shadow("#000000e0", 0.0, 1.0, 3.0)],
@@ -577,42 +479,19 @@ fn readouts(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64
 
 /// The picture: the PPI, and beside it (where there is room) the A-scope,
 /// on the set's dark face under glass.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    room: Room,
-    dark: bool,
-) -> Vec<NodeId> {
+fn picture(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), room: Room, dark: bool) -> Vec<NodeId> {
     let f = finish(dark);
-    let well = shell::well(
-        b,
-        panel,
-        "Picture",
-        (x, y, w, h),
-        &[(0.0, "#16141c"), (1.0, "#0c0b10")],
-        6.0,
-    );
+    let well = shell::well(b, panel, "Picture", (x, y, w, h), &[(0.0, "#16141c"), (1.0, "#0c0b10")], 6.0);
     let r = h / 2.0 - 10.0;
     match room {
         Room::Phone => ppi(b, well, (w / 2.0, h / 2.0, r), f),
         Room::Lane => {
             ppi(b, well, (r + 14.0, h / 2.0, r), f);
-            a_scope(
-                b,
-                well,
-                (2.0 * r + 34.0, 8.0, w - 2.0 * r - 48.0, h - 12.0),
-                f,
-            );
+            a_scope(b, well, (2.0 * r + 34.0, 8.0, w - 2.0 * r - 48.0, h - 12.0), f);
         }
         Room::Tall => {
             ppi(b, well, (r + 14.0, h / 2.0, r), f);
-            a_scope(
-                b,
-                well,
-                (2.0 * r + 34.0, 6.0, 400.0 - 2.0 * r - 34.0, h - 10.0),
-                f,
-            );
+            a_scope(b, well, (2.0 * r + 34.0, 6.0, 400.0 - 2.0 * r - 34.0, h - 10.0), f);
             readouts(b, well, (416.0, 46.0, w - 424.0, h - 48.0), f);
         }
     }
@@ -624,17 +503,7 @@ fn picture(
 /// face.
 fn title(b: &mut Builder<'_>, t: NodeId, h: f64, size: f64, dark: bool) {
     let l = draw::Lettering::family(draw::family::MICHROMA).weight(400.0);
-    crate::suite_studio_blues::parts::set(
-        b,
-        t,
-        "Reflections",
-        56.0,
-        h / 2.0,
-        size * 0.62,
-        finish(dark).look.ink,
-        &l,
-        0.02,
-    );
+    crate::suite_studio_blues::parts::set(b, t, "Reflections", 56.0, h / 2.0, size * 0.62, finish(dark).look.ink, &l, 0.02);
 }
 
 #[must_use]

@@ -46,7 +46,13 @@ pub struct Spot {
 
 impl Spot {
     fn new(bar: u32, at: u32, verse: u32) -> Spot {
-        Spot { bar, at, verse, nth: None, caret: 0 }
+        Spot {
+            bar,
+            at,
+            verse,
+            nth: None,
+            caret: 0,
+        }
     }
 
     fn is_place(self, other: Spot) -> bool {
@@ -57,7 +63,10 @@ impl Spot {
 /// The syllables sung at `spot`'s place, in order.
 fn there(page: &ChartPage, spot: Spot) -> Vec<String> {
     let sung = page.bar(spot.bar).map_or(&[][..], |bar| &bar.sung);
-    sung.iter().filter(|sung| sung.verse == spot.verse && sung.at.abs_diff(spot.at) < SAME).map(|sung| sung.word.clone()).collect()
+    sung.iter()
+        .filter(|sung| sung.verse == spot.verse && sung.at.abs_diff(spot.at) < SAME)
+        .map(|sung| sung.word.clone())
+        .collect()
 }
 
 /// Which of `words` the `nth` word drawn is: a hold draws none.
@@ -105,7 +114,9 @@ fn with(page: &ChartPage, spot: Spot, text: &str) -> String {
 /// How many verses the section of `bar` has words of.
 fn verses(page: &ChartPage, bar: u32) -> u32 {
     let section = page.section_of(bar).and_then(|n| page.sections.get(n as usize - 1));
-    section.and_then(|section| section.bars.iter().flat_map(|bar| &bar.sung).map(|sung| sung.verse).max()).unwrap_or(0)
+    section
+        .and_then(|section| section.bars.iter().flat_map(|bar| &bar.sung).map(|sung| sung.verse).max())
+        .unwrap_or(0)
 }
 
 /// Where `bar` is sung in `verse`: its notes, else its beats, and wherever
@@ -113,7 +124,11 @@ fn verses(page: &ChartPage, bar: u32) -> u32 {
 fn places(page: &ChartPage, score: Option<&Score>, bar: u32, verse: u32) -> Vec<u32> {
     let Some(written) = page.bar(bar) else { return Vec::new() };
     let notes = score.and_then(|score| (0..4).find_map(|voice| notes(score, voice, bar as usize - 1)));
-    let mut places = notes.unwrap_or_else(|| (0..written.beats() * written.beat_ticks()).step_by(felt_beat(written) as usize).collect());
+    let mut places = notes.unwrap_or_else(|| {
+        (0..written.beats() * written.beat_ticks())
+            .step_by(felt_beat(written) as usize)
+            .collect()
+    });
     for sung in written.sung.iter().filter(|sung| sung.verse == verse) {
         if places.iter().all(|at| at.abs_diff(sung.at) >= SAME) {
             places.push(sung.at);
@@ -153,7 +168,11 @@ fn beside(context: &Context, spot: Spot, forward: bool) -> Option<Spot> {
     let (page, score) = (&context.page, context.model.as_deref().map(|model| &model.score));
     let of = |bar: u32| places(page, score, bar, spot.verse);
     let here = of(spot.bar);
-    let found = if forward { here.into_iter().find(|at| *at >= spot.at + SAME) } else { here.into_iter().rfind(|at| at + SAME <= spot.at) };
+    let found = if forward {
+        here.into_iter().find(|at| *at >= spot.at + SAME)
+    } else {
+        here.into_iter().rfind(|at| at + SAME <= spot.at)
+    };
     if let Some(at) = found {
         return Some(Spot::new(spot.bar, at, spot.verse));
     }
@@ -175,7 +194,12 @@ fn beside(context: &Context, spot: Spot, forward: bool) -> Option<Spot> {
 /// Half a beat after `spot` (an eighth in 6/8), in the next bar when this one ends there.
 fn half_beat(page: &ChartPage, spot: Spot) -> Option<Spot> {
     let bar = page.bar(spot.bar)?;
-    let at = spot.at + if felt_beat(bar) == bar.beat_ticks() { bar.beat_ticks() / 2 } else { bar.beat_ticks() };
+    let at = spot.at
+        + if felt_beat(bar) == bar.beat_ticks() {
+            bar.beat_ticks() / 2
+        } else {
+            bar.beat_ticks()
+        };
     if at + SAME < bar.beats() * bar.beat_ticks() {
         return Some(Spot::new(spot.bar, at, spot.verse));
     }
@@ -188,12 +212,27 @@ fn half_beat(page: &ChartPage, spot: Spot) -> Option<Spot> {
 fn open(context: &mut Context, spot: Spot, picked: bool) {
     let text = written(&context.page, spot);
     let selected = picked && !text.is_empty();
-    set(context, Spot { caret: text.chars().count(), ..spot }, text, selected);
+    set(
+        context,
+        Spot {
+            caret: text.chars().count(),
+            ..spot
+        },
+        text,
+        selected,
+    );
 }
 
 fn set(context: &mut Context, spot: Spot, text: String, selected: bool) {
     let beat = context.page.bar(spot.bar).map_or(1, |bar| spot.at / bar.beat_ticks().max(1) + 1);
-    context.editing = Editing { selected: Selected::Beat { bar: spot.bar, beat }, typing: Some(Typing { entry: Entry::Syllable(spot), text, selected }) };
+    context.editing = Editing {
+        selected: Selected::Beat { bar: spot.bar, beat },
+        typing: Some(Typing {
+            entry: Entry::Syllable(spot),
+            text,
+            selected,
+        }),
+    };
     // The note under it isn't what the keys are for now.
     context.input.state.picks.clear();
     context.input.state.pivot = None;
@@ -223,18 +262,34 @@ fn write(context: &mut Context, spot: Spot, text: &str) -> Result<Option<Syllabl
     if !word.is_empty() && spot.verse > verses(&context.page, spot.bar) + 1 {
         return Err(format!("Verse {} has no words here yet: type them first", spot.verse - 1));
     }
-    let syllable = Syllable { bar: spot.bar, at: spot.at, word, starts_line: false };
+    let syllable = Syllable {
+        bar: spot.bar,
+        at: spot.at,
+        word,
+        starts_line: false,
+    };
     keep(&mut context.page, spot.verse, &syllable);
     Ok(Some(syllable))
 }
 
 /// `syllable` on the page as it's read, until the chart is read again.
 fn keep(page: &mut ChartPage, verse: u32, syllable: &Syllable) {
-    let Some(bar) = page.sections.iter_mut().flat_map(|section| &mut section.bars).find(|bar| bar.number == syllable.bar) else { return };
+    let Some(bar) = page
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.bars)
+        .find(|bar| bar.number == syllable.bar)
+    else {
+        return;
+    };
     bar.sung.retain(|sung| sung.verse != verse || sung.at.abs_diff(syllable.at) >= SAME);
     for word in syllable.word.split_whitespace() {
         for word in word.split_inclusive('-') {
-            bar.sung.push(chart::Sung { verse, at: syllable.at, word: word.to_owned() });
+            bar.sung.push(chart::Sung {
+                verse,
+                at: syllable.at,
+                word: word.to_owned(),
+            });
         }
     }
 }
@@ -269,7 +324,11 @@ pub fn typed(context: &mut Context, key: &str) -> Option<Option<ChartAction>> {
     // Nothing before the first place: the field stays there.
     let back = before.unwrap_or(Spot { caret: 0, ..spot });
     if let Some(pasted) = key.strip_prefix(PASTED) {
-        let (from, to) = if picked { (0, text.len()) } else { (byte(&text, spot.caret), byte(&text, spot.caret)) };
+        let (from, to) = if picked {
+            (0, text.len())
+        } else {
+            (byte(&text, spot.caret), byte(&text, spot.caret))
+        };
         text.replace_range(from..to, pasted);
         let caret = text[..from + pasted.len()].chars().count();
         return Some(paste(context, spot, &text, caret));
@@ -293,9 +352,21 @@ pub fn typed(context: &mut Context, key: &str) -> Option<Option<ChartAction>> {
             on(context, &text, next)
         }
         "_" => hold(context, spot, &text, next),
-        "ArrowUp" if spot.verse > 1 => on(context, &text, Some(Spot { verse: spot.verse - 1, nth: None, ..spot })),
+        "ArrowUp" if spot.verse > 1 => on(
+            context,
+            &text,
+            Some(Spot {
+                verse: spot.verse - 1,
+                nth: None,
+                ..spot
+            }),
+        ),
         "ArrowDown" if spot.verse < VERSES => {
-            let to = Spot { verse: spot.verse + 1, nth: None, ..spot };
+            let to = Spot {
+                verse: spot.verse + 1,
+                nth: None,
+                ..spot
+            };
             on(context, &text, Some(to))
         }
         SELECT_ALL => {
@@ -308,7 +379,15 @@ pub fn typed(context: &mut Context, key: &str) -> Option<Option<ChartAction>> {
         }
         "ArrowLeft" if spot.caret == 0 => on(context, &text, Some(back)),
         "ArrowLeft" => {
-            set(context, Spot { caret: spot.caret - 1, ..spot }, text, false);
+            set(
+                context,
+                Spot {
+                    caret: spot.caret - 1,
+                    ..spot
+                },
+                text,
+                false,
+            );
             None
         }
         "ArrowRight" if !picked && spot.caret >= length => on(context, &text, next),
@@ -318,12 +397,24 @@ pub fn typed(context: &mut Context, key: &str) -> Option<Option<ChartAction>> {
             None
         }
         "Home" | "End" => {
-            set(context, Spot { caret: if key == "Home" { 0 } else { length }, ..spot }, text, false);
+            set(
+                context,
+                Spot {
+                    caret: if key == "Home" { 0 } else { length },
+                    ..spot
+                },
+                text,
+                false,
+            );
             None
         }
         "Backspace" if text.is_empty() => on(context, "", Some(back)),
         "Backspace" | "Delete" => {
-            let erased = if key == "Delete" { Some(spot.caret).filter(|at| *at < length) } else { spot.caret.checked_sub(1) };
+            let erased = if key == "Delete" {
+                Some(spot.caret).filter(|at| *at < length)
+            } else {
+                spot.caret.checked_sub(1)
+            };
             if picked {
                 set(context, Spot { caret: 0, ..spot }, String::new(), false);
             } else if let Some(at) = erased {
@@ -349,7 +440,11 @@ pub fn typed(context: &mut Context, key: &str) -> Option<Option<ChartAction>> {
 /// (if it has one) stays; with none typed, the word before held here.
 fn hold(context: &mut Context, spot: Spot, text: &str, next: Option<Spot>) -> Option<ChartAction> {
     let here = text.trim().is_empty() || is_hold(text.trim());
-    let made = if here { write(context, spot, "_") } else { write(context, spot, text) };
+    let made = if here {
+        write(context, spot, "_")
+    } else {
+        write(context, spot, text)
+    };
     let mut made: Vec<Syllable> = match made {
         Ok(syllable) => syllable.into_iter().collect(),
         Err(why) => {
@@ -377,7 +472,15 @@ fn paste(context: &mut Context, spot: Spot, text: &str, caret: usize) -> Option<
     let laid = syllables_of(text);
     if laid.len() < 2 {
         let text: String = laid.into_iter().map(|(word, _)| word).collect();
-        set(context, Spot { caret: caret.min(text.chars().count()), ..spot }, text, false);
+        set(
+            context,
+            Spot {
+                caret: caret.min(text.chars().count()),
+                ..spot
+            },
+            text,
+            false,
+        );
         return None;
     }
     let (all, mut made) = (laid.len(), Vec::new());
@@ -392,7 +495,12 @@ fn paste(context: &mut Context, spot: Spot, text: &str, caret: usize) -> Option<
             break;
         };
         // Written even where it is there already: a line may begin on it.
-        let syllable = Syllable { bar: spot.bar, at: spot.at, word: with(&context.page, spot, &word), starts_line: starts_line && n > 0 };
+        let syllable = Syllable {
+            bar: spot.bar,
+            at: spot.at,
+            word: with(&context.page, spot, &word),
+            starts_line: starts_line && n > 0,
+        };
         keep(&mut context.page, spot.verse, &syllable);
         made.push(syllable);
         at = beside(context, spot, true);
@@ -409,10 +517,18 @@ fn paste(context: &mut Context, spot: Spot, text: &str, caret: usize) -> Option<
 /// word holds it over a note; a line in brackets (`[Verse 1]`) is a heading.
 fn syllables_of(text: &str) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
-    for line in text.lines().map(str::trim).filter(|line| !(line.starts_with('[') && line.ends_with(']'))) {
+    for line in text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !(line.starts_with('[') && line.ends_with(']')))
+    {
         let mut starts = true;
         for word in line.split_whitespace() {
-            let word: String = word.chars().filter(|c| !matches!(c, '@' | ';')).map(|c| if matches!(c, '\u{2010}' | '\u{2011}') { '-' } else { c }).collect();
+            let word: String = word
+                .chars()
+                .filter(|c| !matches!(c, '@' | ';'))
+                .map(|c| if matches!(c, '\u{2010}' | '\u{2011}') { '-' } else { c })
+                .collect();
             if word.is_empty() {
                 continue;
             }
@@ -512,13 +628,35 @@ fn selected_place(context: &Context) -> Option<(u32, u32)> {
             }
             // An eighth inside a dotted beat: where the caret stands, the next.
             let places = places(&context.page, context.model.as_deref().map(|model| &model.score), bar, 1);
-            Some((bar, places.iter().find(|place| **place + SAME > at).or(places.last()).copied().unwrap_or(at)))
+            Some((
+                bar,
+                places
+                    .iter()
+                    .find(|place| **place + SAME > at)
+                    .or(places.last())
+                    .copied()
+                    .unwrap_or(at),
+            ))
         }
         // A bar: its first word, else its first note or beat. Nothing there
         // is typed over.
         Selected::Bar(bar) | Selected::Bars { from: bar, .. } => {
-            let sung = context.page.bar(bar)?.sung.iter().find(|sung| sung.verse == 1 && !is_hold(&sung.word)).map(|sung| sung.at);
-            Some((bar, sung.or_else(|| places(&context.page, context.model.as_deref().map(|model| &model.score), bar, 1).first().copied()).unwrap_or(0)))
+            let sung = context
+                .page
+                .bar(bar)?
+                .sung
+                .iter()
+                .find(|sung| sung.verse == 1 && !is_hold(&sung.word))
+                .map(|sung| sung.at);
+            Some((
+                bar,
+                sung.or_else(|| {
+                    places(&context.page, context.model.as_deref().map(|model| &model.score), bar, 1)
+                        .first()
+                        .copied()
+                })
+                .unwrap_or(0),
+            ))
         }
         _ => None,
     }
@@ -526,7 +664,9 @@ fn selected_place(context: &Context) -> Option<(u32, u32)> {
 
 /// The word selected: none once anything else is.
 fn word(context: &Context) -> Option<Spot> {
-    context.word.filter(|_| context.editing == Editing::default() && !context.input.mode().is_input())
+    context
+        .word
+        .filter(|_| context.editing == Editing::default() && !context.input.mode().is_input())
 }
 
 /// The word after (or before) `spot` in its verse.
@@ -535,7 +675,11 @@ fn word_beside(page: &ChartPage, spot: Spot, forward: bool) -> Option<Spot> {
     for bar in page.bars() {
         for sung in bar.sung.iter().filter(|sung| sung.verse == spot.verse && !is_hold(&sung.word)) {
             let place = Spot::new(bar.number, sung.at, spot.verse);
-            let nth = all.iter().rev().take_while(|before| before.bar == bar.number && before.at.abs_diff(sung.at) < SAME).count();
+            let nth = all
+                .iter()
+                .rev()
+                .take_while(|before| before.bar == bar.number && before.at.abs_diff(sung.at) < SAME)
+                .count();
             all.push(Spot { nth: Some(nth), ..place });
         }
     }
@@ -549,13 +693,26 @@ fn spot_of(page: &ChartPage, words: &[Word], n: usize) -> Option<Spot> {
     let beat = f64::from(page.bar(word.bar)?.beat_ticks());
     let one = |other: &&Word| (other.bar, other.line) == (word.bar, word.line) && (other.beat - word.beat).abs() < 0.01;
     let nth = words[..n].iter().filter(one).count();
-    Some(Spot { nth: Some(nth), ..Spot::new(word.bar, (word.beat * beat).round() as u32, word.line as u32 + 1) })
+    Some(Spot {
+        nth: Some(nth),
+        ..Spot::new(word.bar, (word.beat * beat).round() as u32, word.line as u32 + 1)
+    })
 }
 
 /// The word drawn at `at`.
 fn under(context: &Context, at: Point) -> Option<Spot> {
-    let away = |rect: &Rect| (rect.x - at.x).max(at.x - rect.x - rect.w).max(0.0).hypot((rect.y - at.y).max(at.y - rect.y - rect.h).max(0.0));
-    let near = context.words.iter().enumerate().map(|(n, word)| (away(&word.rect), n)).filter(|(far, _)| *far <= NEAR);
+    let away = |rect: &Rect| {
+        (rect.x - at.x)
+            .max(at.x - rect.x - rect.w)
+            .max(0.0)
+            .hypot((rect.y - at.y).max(at.y - rect.y - rect.h).max(0.0))
+    };
+    let near = context
+        .words
+        .iter()
+        .enumerate()
+        .map(|(n, word)| (away(&word.rect), n))
+        .filter(|(far, _)| *far <= NEAR);
     let (_, n) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
     spot_of(&context.page, &context.words, n)
 }
@@ -585,7 +742,10 @@ pub fn selected_rect(context: &Context) -> Option<Rect> {
 
 /// Which of the words drawn is at `spot`.
 fn drawn_at(context: &Context, spot: Spot) -> Option<usize> {
-    let spot = Spot { nth: spot.nth.or(Some(0)), ..spot };
+    let spot = Spot {
+        nth: spot.nth.or(Some(0)),
+        ..spot
+    };
     (0..context.words.len()).find(|n| spot_of(&context.page, &context.words, *n).is_some_and(|word| word.is_place(spot)))
 }
 
@@ -602,12 +762,21 @@ pub fn field_at(geometry: &Geometry, context: &Context, caret: Rect) -> Option<R
     let (spot, _) = field(&context.editing)?;
     if let Some(n) = drawn_at(context, spot) {
         let rect = context.words[n].rect;
-        return Some(Rect { x: rect.x - 8.0, y: rect.y + OVER - (26.0 - rect.h) / 2.0, ..rect });
+        return Some(Rect {
+            x: rect.x - 8.0,
+            y: rect.y + OVER - (26.0 - rect.h) / 2.0,
+            ..rect
+        });
     }
     // The row of the bars on the same line of music.
     let staff = |bar: u32| geometry.get(&format!("bar:{bar}")).map(|bar| bar.rect.y);
-    let row = context.words.iter().find(|word| word.line as u32 + 1 == spot.verse && staff(word.bar).zip(staff(spot.bar)).is_some_and(|(a, b)| (a - b).abs() < 1.0));
-    let y = row.map_or(caret.y + caret.h + 14.0 + 22.0 * f64::from(spot.verse - 1), |word| word.rect.y - 5.0);
+    let row = context
+        .words
+        .iter()
+        .find(|word| word.line as u32 + 1 == spot.verse && staff(word.bar).zip(staff(spot.bar)).is_some_and(|(a, b)| (a - b).abs() < 1.0));
+    let y = row.map_or(caret.y + caret.h + 14.0 + 22.0 * f64::from(spot.verse - 1), |word| {
+        word.rect.y - 5.0
+    });
     Some(Rect { y: y + OVER, ..caret })
 }
 
@@ -625,14 +794,24 @@ pub fn shown(editing: &Editing) -> Option<String> {
 /// The status line of a word selected or typed.
 pub fn status(context: &Context) -> Option<String> {
     let place = |spot: Spot| {
-        let beat = context.page.bar(spot.bar).map_or(1.0, |bar| f64::from(spot.at) / f64::from(bar.beat_ticks().max(1)) + 1.0);
+        let beat = context
+            .page
+            .bar(spot.bar)
+            .map_or(1.0, |bar| f64::from(spot.at) / f64::from(bar.beat_ticks().max(1)) + 1.0);
         let beat = format!("{beat:.2}");
-        let verse = if spot.verse > 1 { format!(", verse {}", spot.verse) } else { String::new() };
+        let verse = if spot.verse > 1 {
+            format!(", verse {}", spot.verse)
+        } else {
+            String::new()
+        };
         format!("Bar {}, beat {}{verse}", spot.bar, beat.trim_end_matches('0').trim_end_matches('.'))
     };
     if let Some((spot, _)) = field(&context.editing) {
         let typed = shown(&context.editing).unwrap_or_default();
-        return Some(format!("{} · word: {typed} · Space next, - joins, _ holds, ; half a beat, ↓ next verse", place(spot)));
+        return Some(format!(
+            "{} · word: {typed} · Space next, - joins, _ holds, ; half a beat, ↓ next verse",
+            place(spot)
+        ));
     }
     let spot = word(context)?;
     Some(format!("{} · “{}”", place(spot), written(&context.page, spot)))
