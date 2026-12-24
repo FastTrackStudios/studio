@@ -8,7 +8,11 @@
 //! what such a state becomes.
 
 use curve::Point;
-use rpp::{FxPlugin, PluginType, original::Original, plugin_state::SavedState};
+use rpp::{
+    FxPlugin, PluginType,
+    original::{Original, digest},
+    plugin_state::SavedState,
+};
 
 pub(super) use lanes::Curve;
 use lanes::lanes;
@@ -39,9 +43,19 @@ pub(super) struct Converted {
     /// Whether its detector hears the track's channels 3 and 4.
     pub(super) keyed: bool,
     /// Its envelopes, each on one of Studio's parameters by its number.
-    pub(super) lanes: Vec<(u32, Vec<Point>)>,
-    /// The parameters it has envelopes on that Studio's has none like.
+    pub(super) lanes: Vec<Lane>,
+    /// The parameters it has envelopes on that Studio's has none like: held
+    /// where they start, or not even that.
     pub(super) held: Vec<String>,
+    pub(super) left: Vec<String>,
+}
+
+/// An envelope on one of Studio's parameters.
+pub(super) struct Lane {
+    pub(super) index: u32,
+    pub(super) points: Vec<Point>,
+    /// One REAPER has switched off.
+    pub(super) bypassed: bool,
 }
 
 impl Stock {
@@ -101,24 +115,63 @@ impl Stock {
             _ => return Err("its saved state could not be read"),
         };
         let mut settings = Settings::read(self, &state)?;
-        let (moving, still): (Vec<&Curve>, Vec<&Curve>) = curves.iter().partition(|curve| settings.moves(curve.index));
-        for curve in &still {
+        let (off, on): (Vec<&Curve>, Vec<&Curve>) = curves.iter().partition(|curve| curve.envelope.bypassed);
+        let (moving, still): (Vec<&Curve>, Vec<&Curve>) = on.into_iter().partition(|curve| settings.moves(curve.index));
+        let (held, left): (Vec<&Curve>, Vec<&Curve>) = still.into_iter().partition(|curve| settings.has(curve.index));
+        for curve in &held {
             if let Some(first) = curve.first() {
                 settings.set(curve.index, first);
             }
         }
+        settings.moving = !curves.is_empty();
         let parameters = self.parameters();
         let mut near = Vec::new();
         let values = settings.studio(&parameters, &mut near)?;
-        let lanes = lanes(&settings, &moving, &parameters, &values, &mut near)?;
-        let state = Original::of(plugin, self.shown(), &values).text();
+        let mut lanes: Vec<Lane> = lanes(&settings, &moving, &parameters, &values, &mut near)?
+            .into_iter()
+            .map(|(index, points)| Lane {
+                index,
+                points,
+                bypassed: false,
+            })
+            .collect();
+        // One that's off is there to be switched on, unless another moves
+        // the same: a parameter has one envelope.
+        for curve in off.into_iter().filter(|curve| settings.moves(curve.index)) {
+            for (index, points) in self::lanes::lanes(&settings, &[curve], &parameters, &values, &mut Vec::new())? {
+                if !lanes.iter().any(|lane| lane.index == index) {
+                    lanes.push(Lane {
+                        index,
+                        points,
+                        bypassed: true,
+                    });
+                }
+            }
+        }
+        let digests = lanes
+            .iter()
+            .map(|lane| {
+                let points = lane
+                    .points
+                    .iter()
+                    .map(|point| [point.at, point.value, f64::from(point.shape.to_reaper()), point.tension]);
+                (lane.index, digest(!lane.bypassed, points))
+            })
+            .collect();
+        let kept = plugin
+            .param_envelopes
+            .iter()
+            .filter(|envelope| !crate::carry::is_bypass(&envelope.param));
+        let state = Original::of(plugin, self.shown(), &values).with_envelopes(kept, digests).text();
+        let names = |curves: Vec<&Curve>| curves.iter().map(|curve| curve.name.clone()).collect();
         Ok(Converted {
             values,
             near: (!near.is_empty()).then(|| near.join("; ")),
             state,
             keyed: settings.keyed(),
             lanes,
-            held: still.iter().map(|curve| curve.name.clone()).collect(),
+            held: names(held),
+            left: names(left),
         })
     }
 }
@@ -132,6 +185,9 @@ struct Settings {
     numbers: Vec<f64>,
     /// ReaEQ's bands: each its type, and whether it's on.
     bands: Vec<(u32, bool)>,
+    /// Whether it has envelopes: what's switched and shared out by its
+    /// numbers is then laid out so that they only have to be moved.
+    moving: bool,
 }
 
 impl Settings {
@@ -142,7 +198,12 @@ impl Settings {
             Stock::Gate => (floats(state, NEW_GATE)?.into(), Vec::new()),
             Stock::Reverb => (floats(state, NEW_REVERB)?.into(), Vec::new()),
         };
-        Ok(Self { stock, numbers, bands })
+        Ok(Self {
+            stock,
+            numbers,
+            bands,
+            moving: false,
+        })
     }
 
     /// Set parameter `index` to `value`, in the units its envelope has.
@@ -160,11 +221,18 @@ impl Settings {
         };
     }
 
+    /// Whether parameter `index` is one of the state's: REAPER's own (its
+    /// wet, its delta) come after them, and a ReaEQ with no bands plays a new
+    /// one's, which aren't here.
+    fn has(&self, index: u32) -> bool {
+        (index as usize) < self.numbers.len() && !(self.stock == Stock::Equalizer && self.bands.is_empty())
+    }
+
     /// Whether Studio's effect follows parameter `index` as it moves: one
     /// it has nothing for, or that moves its latency, is held.
     fn moves(&self, index: u32) -> bool {
         match self.stock {
-            Stock::Equalizer => (index as usize) < self.numbers.len(),
+            Stock::Equalizer => self.has(index),
             Stock::Compressor => matches!(index, 0..=3 | 6 | 7 | 10 | 11 | 13..=15),
             Stock::Gate => matches!(index, 0..=2 | 4 | 9 | 10 | 12 | 14),
             Stock::Reverb => index < 8,
@@ -178,7 +246,7 @@ impl Settings {
             Stock::Equalizer => bands(&self.bands, &self.numbers)?,
             Stock::Compressor => compressor(self.numbers[..].try_into().expect(FULL), near),
             Stock::Gate => gate(self.numbers[..].try_into().expect(FULL), near)?,
-            Stock::Reverb => reverberation(self.numbers[..].try_into().expect(FULL), near)?,
+            Stock::Reverb => reverberation(self.numbers[..].try_into().expect(FULL), self.moving, near)?,
         };
         if hold(parameters, &mut values) {
             say(near, "a setting past Studio's range is held at its end");
@@ -583,8 +651,10 @@ const NEW_REVERB: [f64; 8] = [0.500_034_5, 1.0, 0.294_117_65, 0.5, 1.0, 0.0, 1.0
 const LOUDER_DB: f64 = 2.32;
 
 /// ReaVerbate is Freeverb, as Studio's `freeverb` profile is, its comb
-/// feedback running from 0.33 to 0.98 over the room size.
-fn reverberation(numbers: [f64; 8], near: &mut Vec<&'static str>) -> Result<Values, &'static str> {
+/// feedback running from 0.33 to 0.98 over the room size. `moving`: its
+/// filters have their bands while they're off, and its mix is a whole wet's
+/// whatever the wet is, which its level alone then follows.
+fn reverberation(numbers: [f64; 8], moving: bool, near: &mut Vec<&'static str>) -> Result<Values, &'static str> {
     use reverb::id;
     let [wet, dry, room, damping, width, delay, low_pass, high_pass] = numbers;
     let width = 2.0 * width - 1.0;
@@ -616,11 +686,11 @@ fn reverberation(numbers: [f64; 8], near: &mut Vec<&'static str>) -> Result<Valu
     let (low_pass, high_pass) = (low_pass * 20_000.0, high_pass * 20_000.0);
     let low_cut = (high_pass > 21.0).then_some(high_pass);
     let high_cut = (low_pass < 19_500.0).then_some(low_pass.max(20.0));
-    let cuts = [low_cut.map(|hertz| (3.0, hertz)), high_cut.map(|hertz| (4.0, hertz))];
+    let cuts = [(3.0, low_cut, high_pass.max(20.0)), (4.0, high_cut, low_pass.max(20.0))];
     // Each on a band of its own, which an envelope can turn on and off.
-    for (band, (shape, hertz)) in cuts.into_iter().enumerate().filter_map(|(band, cut)| Some((band, cut?))) {
+    for (band, (shape, cut, hertz)) in cuts.into_iter().enumerate().filter(|(_, (_, cut, _))| moving || cut.is_some()) {
         for (key, value) in [
-            (id::POST_ON, 1.0),
+            (id::POST_ON, f64::from(u8::from(cut.is_some()))),
             (id::POST_SHAPE, shape),
             (id::POST_FREQ, hertz),
             (id::POST_Q, 1.0),
@@ -631,8 +701,10 @@ fn reverberation(numbers: [f64; 8], near: &mut Vec<&'static str>) -> Result<Valu
     }
     // Studio's mix turns the dry down as the wet comes up, and its wet level
     // adds 36 dB at most: a whole dry gives up a tenth of a dB.
-    let wet_db = decibels(wet) - LOUDER_DB - cut_makeup(low_cut, high_cut);
-    let mix = (1.0 - dry).max(10f64.powf((wet_db - reverb::MAX_WET_GAIN_DB) / 20.0)).min(1.0);
+    let whole_db = -LOUDER_DB - cut_makeup(low_cut, high_cut);
+    let wet_db = decibels(wet) + whole_db;
+    let loudest = if moving { wet_db.max(whole_db) } else { wet_db };
+    let mix = (1.0 - dry).max(10f64.powf((loudest - reverb::MAX_WET_GAIN_DB) / 20.0)).min(1.0);
     let level = wet_db - decibels(mix);
     values.push((id::MIX.to_owned(), mix));
     values.push((id::WET_GAIN.to_owned(), if wet <= 1e-6 { -reverb::MAX_WET_GAIN_DB } else { level }));

@@ -105,8 +105,13 @@ pub enum What {
         near: Option<String>,
     },
     /// Envelopes on parameters of one of REAPER's effects that its Studio
-    /// effect has none like: `held` where they start.
-    StockAutomation { slot: u64, name: String, held: Vec<String> },
+    /// effect has none like: `held` where they start, or `left` out.
+    StockAutomation {
+        slot: u64,
+        name: String,
+        held: Vec<String>,
+        left: Vec<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.
@@ -281,15 +286,15 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             });
         }
         if let Some(chain) = &from.fx_chain {
-            let (mut owned, envelopes) = carry::chain(
-                Chain::Track(id),
-                &chain.nodes,
-                carry::Inputs::for_track(id, from.channel_count, &sends),
-                &mut numbers,
-                &mut items,
-                &place,
-                &mut notes,
-            );
+            let mut inputs = carry::Inputs::for_track(id, from.channel_count, &sends);
+            inputs.fed |= file.tracks.iter().zip(&parents).any(|(child, parent)| {
+                *parent == Some(n)
+                    && child
+                        .master_send
+                        .as_ref()
+                        .is_some_and(|send| send.enabled && send.unknown_field_2 >= 2)
+            });
+            let (mut owned, envelopes) = carry::chain(Chain::Track(id), &chain.nodes, inputs, &mut numbers, &mut items, &place, &mut notes);
             // FX 0: the track's effects switched off as one (its chain's bypass).
             owned.chain.bypass = !from.fx_enabled;
             parts.effects.push(owned);

@@ -497,7 +497,8 @@ fn slot_state(plugin: &FxPlugin) -> Option<String> {
 pub(crate) struct Inputs {
     pub channels: u32,
     pub key_source: Option<TrackId>,
-    /// Whether anything is sent into its channels 3 and up.
+    /// Whether anything goes into its channels 3 and up: a send, however
+    /// low (an envelope can raise it), or a track in its folder.
     pub fed: bool,
 }
 
@@ -511,7 +512,11 @@ impl Inputs {
                 && matches!(send.to, Destination::Track { track, channels } if track == id && channels.start >= 2)
         });
         let first = sources.next();
-        let fed = first.is_some();
+        let fed = sends.iter().any(|send| {
+            !send.muted
+                && send.audio.is_some()
+                && matches!(send.to, Destination::Track { track, channels } if track == id && channels.start >= 2)
+        });
         let key_source = first
             .filter(|send| {
                 matches!(
@@ -556,7 +561,15 @@ pub(crate) fn chain(
     let mut keyed: Vec<(BlockId, Option<(u32, u32)>)> = Vec::new();
     // On a track wider than a pair, each plug-in's pins as REAPER named them.
     let mut pinned: Vec<(BlockId, signal::Pins)> = Vec::new();
+    // Whether the track's channels 3 and up carry anything here: an effect
+    // before can write them too.
+    let mut fed = inputs.fed;
     for (plugin, in_bypassed, carried) in flattened(nodes, inputs.channels, place, notes) {
+        let fed_here = fed;
+        fed |= carried > 2
+            && plugin
+                .pin_maps()
+                .is_some_and(|pins| pins.outputs.iter().any(|(_, channels)| channels >> 2 != 0));
         if plugin.parallel {
             notes.add(place, What::ParallelFx { name: plugin.name.clone() });
         }
@@ -588,20 +601,21 @@ pub(crate) fn chain(
         let stock = crate::cockos::Stock::of(plugin).and_then(|stock| {
             let mut converted = stock.convert(plugin, &curves(plugin, &numbers.pools));
             if let Ok(converted) = &mut converted {
-                if converted.keyed && !(inputs.fed && hears_a_key(plugin, carried)) {
+                if converted.keyed && !(fed_here && hears_a_key(plugin, carried)) {
                     let near = converted.near.get_or_insert_default();
                     if !near.is_empty() {
                         near.push_str("; ");
                     }
                     near.push_str("nothing is sent to its key input");
                 }
-                if !converted.held.is_empty() {
+                if !(converted.held.is_empty() && converted.left.is_empty()) {
                     notes.add(
                         place,
                         What::StockAutomation {
                             slot: id.0,
                             name: plugin.name.clone(),
                             held: std::mem::take(&mut converted.held),
+                            left: std::mem::take(&mut converted.left),
                         },
                     );
                 }
@@ -665,11 +679,18 @@ pub(crate) fn chain(
             // Its pins are there whether or not its detector hears them.
             routed &= converted.keyed;
             named.push((id, converted.values));
-            for (index, points) in converted.lanes {
+            for lane in converted.lanes {
                 envelopes.push(Envelope {
-                    points,
+                    points: lane.points,
+                    bypassed: lane.bypassed,
                     visible: plugin.param_envelopes.iter().any(|from| from.visible),
-                    ..Envelope::new(numbers.envelope(), Target::Parameter { slot: id, index })
+                    ..Envelope::new(
+                        numbers.envelope(),
+                        Target::Parameter {
+                            slot: id,
+                            index: lane.index,
+                        },
+                    )
                 });
             }
             (EffectId::new(stock.effect()), Some(converted.state))
@@ -818,13 +839,13 @@ fn points_of(from: &FxParamEnvelope) -> Vec<Point> {
         .collect()
 }
 
-/// The envelopes that play on `plugin`'s parameters, their automation items
+/// The envelopes on `plugin`'s parameters, their automation items
 /// (on the project's `pools`) played into them.
 fn curves(plugin: &FxPlugin, pools: &[automation::Pool]) -> Vec<crate::cockos::Curve> {
     plugin
         .param_envelopes
         .iter()
-        .filter(|from| from.active && !is_bypass(&from.param))
+        .filter(|from| !is_bypass(&from.param))
         .map(|from| {
             let id = EnvelopeId(1);
             let target = Target::Parameter {
@@ -833,6 +854,7 @@ fn curves(plugin: &FxPlugin, pools: &[automation::Pool]) -> Vec<crate::cockos::C
             };
             let mut envelope = Envelope {
                 points: points_of(from),
+                bypassed: !from.active,
                 ..Envelope::new(id, target)
             };
             if !from.automation_items.is_empty() {

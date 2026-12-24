@@ -3,8 +3,6 @@
 //! threshold, its make-up), so what they make together is worked out
 //! wherever any of them bends, and drawn as a lane for each that moves.
 
-use std::collections::HashMap;
-
 use automation::{Envelope, ParameterRange};
 use curve::{Point, Shape};
 use parameters::{Parameter, ParameterId};
@@ -16,13 +14,15 @@ use super::{Settings, Values};
 const NEAR: f64 = 0.002;
 /// How often a stretch is halved at most.
 const HALVED: u32 = 9;
+/// How many points the envelopes on one effect may have.
+const POINTS: usize = 100_000;
 
 /// One envelope as REAPER has it.
 pub(crate) struct Curve {
     /// Its parameter's number, and name.
     pub(crate) index: u32,
     pub(crate) name: String,
-    /// Its points, 0 to 1 over the range.
+    /// Its points, 0 to 1 over the range; bypassed when it's off.
     pub(crate) envelope: Envelope,
     pub(crate) range: ParameterRange,
 }
@@ -38,7 +38,7 @@ impl Curve {
     }
 }
 
-/// Where every parameter is at one time, each 0 to 1. `steps`: they stay
+/// Where every parameter with a value is at one time, each 0 to 1. `steps`: they stay
 /// there up to the next.
 struct Knot {
     at: f64,
@@ -64,22 +64,24 @@ pub(super) fn lanes(
     if times.is_empty() {
         return Ok(Vec::new());
     }
-    let numbers: HashMap<&ParameterId, usize> = parameters
+    if times.len() > POINTS {
+        return Err("its automation has more points than an import takes");
+    }
+    // An effect's values come in one order, whatever they are.
+    let numbers: Vec<Option<usize>> = set
         .iter()
-        .enumerate()
-        .map(|(index, parameter)| (&parameter.id, index))
+        .map(|(name, _)| {
+            let id = ParameterId::name(name.as_str());
+            parameters.iter().position(|parameter| parameter.id == id)
+        })
         .collect();
-    let places = |values: &Values| {
-        let mut places: Vec<f64> = parameters
+    let places = |values: &Values| -> Vec<f64> {
+        debug_assert!(values.iter().map(|(name, _)| name).eq(set.iter().map(|(name, _)| name)));
+        values
             .iter()
-            .map(|parameter| parameter.normalize(parameter.default).get())
-            .collect();
-        for (name, value) in values {
-            if let Some(index) = numbers.get(&ParameterId::name(name.as_str())) {
-                places[*index] = parameters[*index].normalize(*value).get();
-            }
-        }
-        places
+            .zip(&numbers)
+            .map(|((_, value), number)| number.map_or(0.0, |number| parameters[number].normalize(*value).get()))
+            .collect()
     };
     let mut settings = settings.clone();
     let mut at = |time: f64| -> Result<Vec<f64>, &'static str> {
@@ -91,6 +93,15 @@ pub(super) fn lanes(
         Ok(places(&settings.studio(parameters, near)?))
     };
     let mut knots = Vec::new();
+    // Two points at the first time: the earlier holds up to there.
+    let before = at(f64::NEG_INFINITY)?;
+    if apart(&before, &at(times[0])?, 1e-6) {
+        knots.push(Knot {
+            at: times[0],
+            places: before,
+            steps: false,
+        });
+    }
     for pair in times.windows(2) {
         // Up to the next point, not on it: two there are a jump.
         let last = pair[1] - (pair[1] - pair[0]) * 1e-6;
@@ -111,12 +122,29 @@ pub(super) fn lanes(
         steps: false,
     });
     let set = places(set);
-    Ok(parameters
+    Ok(numbers
         .iter()
         .enumerate()
-        .filter(|(index, parameter)| parameter.automatable && knots.iter().any(|knot| (knot.places[*index] - set[*index]).abs() > 1e-6))
-        .map(|(index, _)| (index as u32, points(&knots, index)))
+        .filter_map(|(value, number)| Some((value, (*number)?)))
+        .filter(|(value, number)| {
+            parameters[*number].automatable && knots.iter().any(|knot| (knot.places[*value] - set[*value]).abs() > 1e-6)
+        })
+        .map(|(value, number)| (number as u32, points(&knots, value)))
         .collect())
+}
+
+/// Whether any of `a` is more than `most` from its one in `b`.
+fn apart(a: &[f64], b: &[f64], most: f64) -> bool {
+    a.iter().zip(b).any(|(a, b)| (a - b).abs() > most)
+}
+
+/// Whether one of the parameters does all its moving between two of
+/// `along`, as a switch or a filter going off does: no line is near that.
+fn jumps(along: [&[f64]; 5]) -> bool {
+    (0..along[0].len()).any(|index| {
+        let whole = (along[4][index] - along[0][index]).abs();
+        whole > 0.05 && along.windows(2).any(|pair| (pair[1][index] - pair[0][index]).abs() > 0.99 * whole)
+    })
 }
 
 /// The knots from `from` up to `to`, close enough together that a straight
@@ -138,12 +166,14 @@ fn stretch(
                 .any(|(index, place)| (place - line(index, part)).abs() > most)
         })
     };
-    let still = !off(&|index, _| from.1[index], 1e-6) && to.1.iter().zip(&from.1).all(|(a, b)| (a - b).abs() < 1e-6);
+    let still = !off(&|index, _| from.1[index], 1e-6) && !apart(to.1, &from.1, 1e-6);
     if still || halved == HALVED || !off(&|index, part| from.1[index] + (to.1[index] - from.1[index]) * part, NEAR) {
+        let [first, second, third] = &between;
+        let steps = still || halved == HALVED && jumps([&from.1, first, second, third, to.1]);
         knots.push(Knot {
             at: from.0,
             places: from.1,
-            steps: still,
+            steps,
         });
         return Ok(());
     }
@@ -153,7 +183,7 @@ fn stretch(
     stretch(at, knots, (half, middle), to, halved + 1)
 }
 
-/// Parameter `index`'s points along `knots`, thinned.
+/// Value `index`'s points along `knots`, thinned.
 fn points(knots: &[Knot], index: usize) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::new();
     for knot in knots {

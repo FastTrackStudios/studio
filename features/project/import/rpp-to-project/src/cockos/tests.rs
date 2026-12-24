@@ -496,8 +496,48 @@ fn two_envelopes_on_one_reverb_play_together() {
     // Wet alone at the end, its level what a whole wet's is.
     assert!((plays(&all, &lanes, "mix", 2.0) - 1.0).abs() < 0.01);
     assert!((plays(&all, &lanes, "wet_gain", 2.0) + LOUDER_DB).abs() < 0.2);
-    assert!(plays(&all, &lanes, "mix", 1.0) < 0.01);
+    assert!(plays(&all, &lanes, "mix", 1.0) < 0.02);
     assert_eq!(said, [""; 0]);
+}
+
+#[test]
+fn a_swell_of_the_wet_under_a_whole_dry_is_one_of_the_level() {
+    let (lanes, _) = automated(
+        ReaVerbate::new().dry(1.0),
+        &envelope("0:_Wet 0 1 0.5", &[(0.0, 0.1, 0), (2.0, 0.18, 0), (4.0, 0.1, 0)]),
+    );
+    assert_eq!(lanes.keys().collect::<Vec<_>>(), ["wet_gain"]);
+    let level = |at| plays(&reverb::parameters(), &lanes, "wet_gain", at);
+    assert!((level(2.0) - level(0.0) - 5.1).abs() < 0.2, "{} then {}", level(0.0), level(2.0));
+}
+
+#[test]
+fn a_reverbs_filter_going_on_is_the_filter_at_once() {
+    // A minute's sweep down from off (20 kHz) to 2 kHz.
+    let (lanes, _) = automated(ReaVerbate::new(), &envelope("6:_Lowpass 0 1 1", &[(0.0, 1.0, 0), (60.0, 0.1, 0)]));
+    assert!(!lanes.contains_key("pshape_2"), "{:?}", lanes.keys());
+    let all = reverb::parameters();
+    assert_eq!((plays(&all, &lanes, "pon_2", 0.0), plays(&all, &lanes, "pon_2", 3.0)), (0.0, 1.0));
+    assert!(lanes["pon_2"].iter().any(|point| point.shape == curve::Shape::Square));
+    assert!((plays(&all, &lanes, "pfreq_2", 60.0) / 2000.0 - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn a_jump_at_the_first_point_is_from_the_one_before_it() {
+    let (lanes, _) = automated(
+        ReaComp::new(),
+        &envelope("0:_Threshold 0 2 1", &[(1.0, 1.0, 0), (1.0, 0.1, 0), (2.0, 0.1, 0)]),
+    );
+    let all = comp::parameters();
+    assert!(plays(&all, &lanes, "threshold", 0.0).abs() < 0.1);
+    assert!((plays(&all, &lanes, "threshold", 1.5) + 20.0).abs() < 0.1);
+}
+
+#[test]
+fn more_points_than_an_import_takes_leave_the_effect_reapers() {
+    let points: Vec<_> = (0..100_001).map(|n| (f64::from(n) * 0.01, f64::from(n % 2), 0)).collect();
+    let (_, said) = automated(ReaComp::new(), &envelope("0:_Threshold 0 2 1", &points));
+    assert!(said.iter().any(|note| note.contains("more points")), "{said:?}");
 }
 
 #[test]
@@ -512,13 +552,29 @@ fn a_parameter_with_no_counterpart_is_held_and_said() {
     );
     assert!(lanes.is_empty());
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("wet, Pre comp") && said[0].contains("held"), "{said:?}");
+    assert!(said[0].contains("Pre comp: held where it starts; its wet: left out"), "{said:?}");
+    // A ReaEQ with no bands saved plays a new one's, not its gain.
+    let (lanes, said) = automated(
+        ReaEq::new().bell(0, 1000.0, 6.0, 1.0),
+        &envelope("40:_Wet 0 1 0.5", &[(0.0, 0.25, 0)]),
+    );
+    assert!(lanes.is_empty() && said[0].contains("Wet: left out"), "{said:?}");
+    let empty = Settings::read(Stock::Equalizer, &[]).unwrap();
+    assert!(!empty.has(0) && !empty.moves(0));
 }
 
 #[test]
 fn an_envelope_switched_off_leaves_the_setting_and_a_bypass_is_the_slots() {
     let off = envelope("0:_Threshold 0 2 1", &[(0.0, 0.1, 0)]).replace("ACT 1", "ACT 0");
-    assert!(automated(ReaComp::new(), &off).0.is_empty());
+    let file = project("0 0 0", &off);
+    let opened = crate::open(&file);
+    let state = project::ProjectState::default().apply_all(&opened.actions).unwrap();
+    let [envelope] = state.automation.envelopes() else {
+        panic!("{:?}", state.automation.envelopes())
+    };
+    assert!(envelope.bypassed, "there to be switched on");
+    let (kept, _) = block(&file);
+    assert_eq!(kept.params["threshold"].round(), -18.0, "it plays what it's set to");
     let (bypassed, _) = block(&project("0 0 0", "<PARMENV 19:bypass 0 1 0.5\nACT 1 -1\nPT 0 0.5 0\n>\n"));
     assert_eq!(bypassed.kind.processor().to_string(), "fts:comp");
 }

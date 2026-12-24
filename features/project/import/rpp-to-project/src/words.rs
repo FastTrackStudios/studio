@@ -96,11 +96,15 @@ impl fmt::Display for What {
                 "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
                 near.as_deref().unwrap_or("alike")
             ),
-            What::StockAutomation { slot, name, held } => write!(
-                f,
-                "slot {slot}, \"{name}\", plays as Studio's own, which doesn't follow its {}: held where it starts",
-                held.join(", ")
-            ),
+            What::StockAutomation { slot, name, held, left } => {
+                write!(f, "slot {slot}, \"{name}\", plays as Studio's own, which doesn't follow its ")?;
+                let parts = [(held, "held where it starts"), (left, "left out")];
+                let mut parts = parts.iter().filter(|(names, _)| !names.is_empty());
+                if let Some((names, what)) = parts.next() {
+                    write!(f, "{}: {what}", names.join(", "))?;
+                }
+                parts.try_for_each(|(names, what)| write!(f, "; its {}: {what}", names.join(", ")))
+            }
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

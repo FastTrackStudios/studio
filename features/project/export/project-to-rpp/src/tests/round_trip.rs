@@ -893,7 +893,10 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
             && at("<JS utility/volume") < at("<TRACK"),
         "{text}"
     );
-    assert!(text.contains("<PARMENV 1 0 1 0.25"), "ReaEQ's gain over its range:\n{text}");
+    assert!(
+        text.contains("<PARMENV 1:_Gain_Low_Shelf 0 1 0.25"),
+        "ReaEQ's gain, as REAPER wrote it:\n{text}"
+    );
     assert!(text.contains("<PARMENV 1 -150 150 0"), "the slider's own range:\n{text}");
     let input = &text[at("<FXCHAIN_REC")..];
     assert!(at("<TRACK") < at("<FXCHAIN_REC"), "{text}");
@@ -912,9 +915,10 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
 /// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ on a
 /// track, its low shelf's gain enveloped, and on that envelope an
 /// automation item from 1 s to 3 s with its own points, played at 1.5×,
-/// its baseline and amplitude moved, looped. The item lands on the
-/// parameter's envelope, is written as its `POOLEDENVINST` in the
-/// `<PARMENV>` with its pool, and reads back as it was.
+/// its baseline and amplitude moved, looped. The item plays into the
+/// Studio EQ's lane; the envelope is written as REAPER had it, the item
+/// (`POOLEDENVINST`) in the `<PARMENV>` with its pool, and reads back as it
+/// was. Once the lane is changed, REAPER's isn't written, and is listed.
 #[test]
 fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     let path =
@@ -926,15 +930,13 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     assert!(
         matches!(
             automation::Target::from_address(&envelope.target),
-            Some(automation::Target::Parameter { index: 1, .. })
+            Some(automation::Target::Parameter { .. })
         ),
-        "ReaEQ's gain"
+        "the band's gain"
     );
-    let [item] = first.automation_items.items() else {
-        panic!("one item: {:?}", first.automation_items.items())
-    };
-    assert_eq!(item.envelope, envelope.id, "on the effect's envelope");
-    assert_eq!((item.at, item.length, item.rate, item.loops), (1.0, 2.0, 1.5, true), "{item:?}");
+    assert_eq!(first.automation_items.items(), [], "played into the lane");
+    let on_the_item = envelope.points.iter().filter(|point| (1.0..=3.0).contains(&point.at)).count();
+    assert!(on_the_item > 2, "{:?}", envelope.points);
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
@@ -947,7 +949,7 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     let text = &written.text;
     let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
     assert!(at("<POOLEDENV") < at("<TRACK"), "the pool, in the project:\n{text}");
-    let parameter = &text[at("<PARMENV 1 0 1 0.25")..];
+    let parameter = &text[at("<PARMENV 1:_Gain_Low_Shelf 0 1 0.25")..];
     let parameter = &parameter[..parameter.find("WAK").expect("the slot's end")];
     assert!(parameter.contains("POOLEDENVINST "), "the item, in its envelope:\n{parameter}");
 
@@ -955,6 +957,22 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     assert_eq!(second.automation_items, first.automation_items, "the same pool and item:\n{text}");
     assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
+
+    let changed = first
+        .apply_all(&[project::ProjectAction::Automation(
+            automation::AutomationAction::SetEnvelopeBypassed {
+                id: envelope.id,
+                bypassed: true,
+            },
+        )])
+        .expect("switched off");
+    let written = write(&changed);
+    assert!(
+        written.text.contains("<VST \"VST: ReaEQ") && !written.text.contains("<PARMENV"),
+        "{}",
+        written.text
+    );
+    assert!(written.not_written.iter().any(|entry| matches!(entry.what, What::Envelopes { .. })));
 }
 
 /// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a Key
