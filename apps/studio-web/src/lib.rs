@@ -23,6 +23,7 @@
     allow(dead_code, reason = "natively only the tests run: the page is the browser's")
 )]
 
+mod address;
 mod app;
 mod browser;
 mod demo;
@@ -41,6 +42,8 @@ mod lights;
 mod opening;
 mod players;
 mod product;
+#[cfg(feature = "session-pages")]
+mod session_touched;
 mod session_view;
 #[cfg(feature = "chart-pages")]
 mod sheet;

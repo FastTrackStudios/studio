@@ -18,15 +18,19 @@
 //! all come here, so an edit is the same edit wherever it's made.
 
 mod leave_out;
+mod bars;
+mod chords_copied;
 mod lines;
 mod marks;
 mod page;
 mod part;
 mod snippet;
+mod syllables;
 mod text;
 mod transpose;
 
 pub use leave_out::leaving_out;
+pub use chords_copied::{Chords, chords_in, chords_over};
 pub use lines::{Header, header_of, retitled};
 pub use marks::bar_marks;
 pub use page::{opening_of, page_of};
@@ -204,6 +208,7 @@ impl Relays {
             | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
             | ChartAction::SetCue { .. }
             | ChartAction::SetArticulation { .. }

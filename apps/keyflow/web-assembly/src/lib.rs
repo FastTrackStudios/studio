@@ -1,6 +1,7 @@
 //! Keyflow in a browser, wired (`keyflow.fasttrackstudio.app`): the charts
 //! its Home lists, and each open chart's document ([`live`]).
 
+pub mod here;
 pub mod leaving;
 pub mod library;
 pub mod live;
