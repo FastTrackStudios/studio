@@ -1635,6 +1635,7 @@ actions! {
         ChartPasteDouble "chart_paste_double" Changes,
         ChartSwap "chart_swap" Changes,
         EnterPitch "enter_pitch" Changes,
+        InsertNote "insert_note" Changes,
         ToggleSlur "toggle_slur" Changes,
         ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
