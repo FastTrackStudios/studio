@@ -37,6 +37,9 @@ pub struct Supply {
     /// The folder a new chart is kept in when no chart is open or listed to
     /// keep it beside (the desktop's own, opened with nothing named).
     pub folder: Option<std::path::PathBuf>,
+    /// What the MIDI keyboards play ([`crate::keyboard_in`]); none: notes
+    /// are entered with the computer's keys and the mouse alone.
+    pub keyboard: Option<crate::keyboard_in::MidiKeys>,
 }
 
 /// The marks kept, or why they couldn't be.
