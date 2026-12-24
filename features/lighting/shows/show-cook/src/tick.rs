@@ -33,6 +33,7 @@ use std::time::Duration;
 
 use dmx::DmxEvent;
 use dmx_encode::CHANNELS;
+use light_safety_engine::SafetyReading;
 use processor::Events;
 use rtrb::{Consumer, Producer, RingBuffer};
 use time::Block;
@@ -68,6 +69,10 @@ pub trait Evaluate: Send + 'static {
     }
     /// The engine's sample rate and the DMX frames a second it plays at.
     fn rate_hz(&self) -> (u32, u32);
+    /// What the safety stage did to the frame evaluated last.
+    fn safety(&self) -> SafetyReading {
+        SafetyReading::default()
+    }
     /// It sends nothing at all (a lighting track whose items another
     /// track's player plays): what was sent stays as it was.
     fn silent(&self) -> bool {
@@ -107,6 +112,39 @@ pub const POOL: usize = 16;
 /// How many versions (and hand takes) may wait to be taken.
 pub const VERSIONS: usize = 16;
 
+/// What the safety stage held, a [`SafetyReading`]'s counts: in the frame
+/// evaluated last, and every frame's added up.
+#[derive(Default)]
+struct SafetyHeld {
+    now: [AtomicU32; 4],
+    ever: [AtomicU64; 4],
+}
+
+/// The fixtures the safety stage held, a frame at a time, ever: a
+/// [`SafetyReading`]'s counts, every frame's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SafetyTotals {
+    pub strobe_limited: u64,
+    pub clamped: u64,
+    pub stopped: u64,
+    pub darkened: u64,
+}
+
+impl SafetyHeld {
+    fn add(&self, reading: SafetyReading) {
+        let counts = [reading.strobe_limited, reading.clamped, reading.stopped, reading.darkened];
+        for ((now, ever), count) in self.now.iter().zip(&self.ever).zip(counts) {
+            now.store(count, Ordering::Relaxed);
+            ever.fetch_add(u64::from(count), Ordering::Relaxed);
+        }
+    }
+
+    fn read(&self) -> (SafetyTotals, SafetyTotals) {
+        let totals = |[strobe_limited, clamped, stopped, darkened]: [u64; 4]| SafetyTotals { strobe_limited, clamped, stopped, darkened };
+        (totals(self.now.each_ref().map(|n| u64::from(n.load(Ordering::Relaxed)))), totals(self.ever.each_ref().map(|n| n.load(Ordering::Relaxed))))
+    }
+}
+
 /// What the three parts read of each other, for measuring.
 #[derive(Default)]
 pub struct Shared {
@@ -125,6 +163,7 @@ pub struct Shared {
     /// The tick ran out of frames to evaluate into (the processor isn't
     /// running): it waits.
     pub starved: AtomicU64,
+    safety: SafetyHeld,
 }
 
 /// What comes back to the control side to be freed.
@@ -324,6 +363,13 @@ impl<E: Evaluate> Control<E> {
         &self.shared
     }
 
+    /// The fixtures the safety stage held: in the frame evaluated last, and
+    /// a frame at a time, ever.
+    #[must_use]
+    pub fn safety(&self) -> (SafetyTotals, SafetyTotals) {
+        self.shared.safety.read()
+    }
+
     /// The timeline frame last shown.
     #[must_use]
     pub fn shown(&self) -> u64 {
@@ -478,6 +524,7 @@ impl<E: Evaluate> Tick<E> {
         out.silent = lights.silent();
         out.hz = self.hz;
         self.shared.hand_clock.store(lights.hand_clock().to_bits(), Ordering::Relaxed);
+        self.shared.safety.add(lights.safety());
         self.last_due = Some(self.last_due.map_or(due, |last| last.max(due)));
         self.last_shows = Some(self.last_shows.map_or(shows, |last| last.max(shows)));
         self.last_k = Some(k);

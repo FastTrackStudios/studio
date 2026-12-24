@@ -2243,6 +2243,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,

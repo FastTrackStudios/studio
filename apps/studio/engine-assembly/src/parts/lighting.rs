@@ -581,6 +581,12 @@ impl Engine {
         let project = self.project.state();
         let answer = |value: Result<serde_json::Value, serde_json::Error>| value.expect("our own values serialize");
         match read {
+            lights::LightsRead::Safety => {
+                let held = |t: show_cook::tick::SafetyTotals| lights::Held { flashes: t.strobe_limited, levels: t.clamped, heads_stopped: t.stopped, heads_dark: t.darkened };
+                let (now, ever) = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.safety();
+                let rules = &project.safety;
+                Some(answer(serde_json::to_value(lights::LightsSafety { panic: rules.panic, strobes_off: !rules.strobe.enabled, now: held(now), ever: held(ever) })))
+            }
             lights::LightsRead::Frame { universe, bytes } => {
                 let rig = show_import::pairing::rig(&project);
                 let readings = stage_picture::readings(&rig.patch, &rig.fixtures, |n| sent.universe(n));
