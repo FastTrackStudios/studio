@@ -147,8 +147,8 @@ impl Notes {
 pub fn write(project: &ProjectState) -> Written {
     let mut notes = Notes::default();
     takes_notes(project, &mut notes);
-    let project = &*envelopes::in_seconds(project);
-    let project = &*lanes::laid_out(project);
+    let kept = &*envelopes::in_seconds(project);
+    let project = &*lanes::laid_out(kept);
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
     // law's flags (`PANLAWFLAGS`), which the import doesn't keep: 3, what
@@ -177,7 +177,7 @@ pub fn write(project: &ProjectState) -> Written {
     marks(project, &mut text);
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
     text.push_str(&envelopes::pools(project, bpm));
-    project_notes(project, &mut notes);
+    project_notes(kept, project, &mut notes);
     let tracks = project.tracks.all();
     let mut instances = 0;
     for envelope in project.automation.envelopes() {
@@ -363,24 +363,27 @@ fn takes_notes(project: &ProjectState, notes: &mut Notes) {
     }
 }
 
-/// What the project as a whole holds that isn't written.
-fn project_notes(project: &ProjectState, notes: &mut Notes) {
+/// What the project as a whole holds that isn't written: `kept`'s, before
+/// it was laid out as `project` (an item cut into pieces has its rides on
+/// each, and a take's are gone).
+fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes) {
     let place = Place::Project;
-    let effects = effects::unwritten(project);
+    let effects = effects::unwritten(kept);
     if effects > 0 {
         notes.add(&place, What::Effects { count: effects });
     }
     // What a track's own envelopes aren't (`envelopes::chunk_of`).
-    let unwritten = project
+    let unwritten = kept
         .automation
         .envelopes()
         .iter()
         .filter(|envelope| {
-            sends::chunk_of(project, envelope).is_none()
+            sends::chunk_of(kept, envelope).is_none()
                 && envelopes::master_chunk_of(envelope).is_none()
-                && !effects::parameter_written(project, envelope)
-                && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(project, item))
-                && !project
+                && !effects::parameter_written(kept, envelope)
+                && !lanes::take_ride_written(kept, envelope)
+                && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(kept, item))
+                && !kept
                     .tracks
                     .all()
                     .iter()

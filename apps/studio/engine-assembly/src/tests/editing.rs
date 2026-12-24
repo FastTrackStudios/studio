@@ -624,3 +624,73 @@ fn from_the_top(engine: &Engine) -> Vec<f32> {
     engine.render_into(8 * u64::from(RATE), &mut heard).expect("renders");
     heard
 }
+
+/// Whatever an edit is made of that changes while it is worked out, it is
+/// worked out again; what it isn't made of leaves it as it is.
+#[test]
+fn an_edit_is_worked_out_again_when_what_it_is_made_of_has_changed() {
+    let track = TrackId(1);
+    let item = AudioItem::new("kick.wav").item(item::ItemId(1), track, 0.0, 4.0);
+    let song = project::ProjectState::from_parts([Track::new(track, "Kick")], [item]);
+    let owner = project::lanes::Owner::Track(track);
+    let lane = comping::Lane::new(comping::LaneId(1), "1");
+    let action = comping::CompingAction::AddLane { lane, at: None };
+    let ride = automation::Envelope::new(automation::EnvelopeId(1), automation::Target::ItemVolume(item::ItemId(1)));
+    let changes: [(ProjectAction, usize); 7] = [
+        (
+            ItemAction::MoveItem {
+                id: item::ItemId(1),
+                track,
+                position: 1.0,
+            }
+            .into(),
+            2,
+        ),
+        (project::lanes::LaneAction { owner, action }.into(), 2),
+        (
+            EditingAction::AddEditGroup {
+                group: EditGroup::new(GROUP, "Kit", editing::Preset::plain()),
+            }
+            .into(),
+            2,
+        ),
+        (tempo_map::TempoAction::SetTempoAt { at: 0.0, bpm: 90.0 }.into(), 2),
+        (automation::AutomationAction::AddEnvelope { envelope: ride }.into(), 2),
+        (
+            TrackAction::RenameTrack {
+                id: track,
+                name: "Kick In".into(),
+            }
+            .into(),
+            2,
+        ),
+        (
+            mixer::MixerAction::SetVolume {
+                id: mixer::StripId::Track(track),
+                gain: 0.5,
+            }
+            .into(),
+            1,
+        ),
+    ];
+    let asked = Action::from(EditingAction::RemoveEditGroup { id: GROUP });
+    for (change, tries) in changes {
+        let after = song.apply_all(std::slice::from_ref(&change)).expect("the change");
+        let mut worked = 0;
+        let now = std::cell::RefCell::new(song.clone());
+        let result = crate::worked_out(
+            &asked,
+            || now.borrow().clone(),
+            |on| {
+                worked += 1;
+                now.replace(after.clone());
+                Ok(crate::WorkedOut {
+                    actions: Vec::new(),
+                    answer: json!(on == after),
+                })
+            },
+        );
+        assert_eq!(worked, tries, "{change:?}");
+        assert_eq!(result.expect("worked out").answer, json!(tries == 2), "{change:?}");
+    }
+}

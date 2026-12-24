@@ -18089,6 +18089,7 @@ dependencies = [
  "base64 0.22.1",
  "comping",
  "curve",
+ "editing",
  "effect-chains",
  "item",
  "marker",

@@ -435,7 +435,7 @@ impl EditGroup {
         // A stretch lasts from where its start is now to where its end is.
         let span = |from: f64, to: f64| {
             let (from, to) = (recorded(from).at(), recorded(to).at());
-            (to - from >= SAME_STROKE).then_some((from, to))
+            (to - from >= events::SAME_STROKE).then_some((from, to))
         };
         let mut next = EditGroup {
             events: events.into_iter().zip(rides).map(|(event, ride)| Event { ride, ..event }).collect(),

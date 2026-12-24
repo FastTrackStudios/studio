@@ -26,10 +26,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime};
-use comping::{Choice, Comping, CompingAction, Lane, LaneId};
+use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Target};
+use comping::{Choice, CompId, Comping, CompingAction, Lane, LaneId};
 use item::{Item, ItemAction, ItemId};
-use parameters::{Address, Holder};
 use project::lanes::{LaneAction, Owner};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
@@ -38,100 +37,155 @@ use track::TrackId;
 fn writable(project: &ProjectState, track: TrackId) -> Option<&Comping> {
     let comping = project.compings.get(Owner::Track(track))?;
     let playing = matches!(comping.active(), Some(Choice::Lane(_)));
-    (playing && !comping.lanes().is_empty() && comping.lanes().len() <= 64).then_some(comping)
+    (playing && !comping.lanes().is_empty() && comping.lanes().len() <= MOST_LANES).then_some(comping)
 }
+
+/// The most lanes REAPER's lines hold.
+const MOST_LANES: usize = 64;
 
 /// `project` as REAPER can play it: every item that plays another take than
 /// its own content, or a comp of them, made what it plays; every comp that
 /// plays a lane of its own with the items it comes to, playing; an item on
-/// no lane, which always sounds, on the lane that plays; and with nothing
-/// chosen, what is on the lanes muted.
+/// no lane, which always sounds, on the lane that plays; and what is on
+/// lanes that can't be written, or with nothing chosen, muted where it is
+/// silent here.
 pub(crate) fn laid_out(project: &ProjectState) -> Cow<'_, ProjectState> {
-    let mut takes = Vec::new();
+    let mut out = Cow::Borrowed(project);
     let mut new = New::of(project);
+    let mut takes: Vec<ProjectAction> = Vec::new();
     for item in project.items.all().iter().filter(|item| item.kind == audio_item::KIND) {
         let Some(comping) = project.compings.get(Owner::Item(item.id)) else {
             continue;
         };
+        // A lock isn't written, and would refuse this.
+        if item.locked {
+            takes.push(unlock(item.id));
+        }
         takes.push(ItemAction::RemoveItem { id: item.id }.into());
-        for (n, piece) in audio_item::comp::take_pieces(item, Some(comping)).into_iter().enumerate() {
+        for (n, (take, piece)) in audio_item::comp::pieces_by_take(item, comping).into_iter().enumerate() {
             let id = if n == 0 { item.id } else { new.item() };
-            takes.extend(new.piece(project, item, Item { id, ..piece }));
+            takes.extend(new.piece(project, item, Some(take), Item { id, ..piece }));
         }
     }
-    let mut out = Cow::Borrowed(project);
-    // Refused, the project is written as it was: its lanes are listed.
-    if !takes.is_empty()
-        && let Ok(next) = project.apply_all(&takes)
-    {
-        out = Cow::Owned(next);
-    }
-    let mut new = New::of(&out);
-    let mut lanes: Vec<ProjectAction> = Vec::new();
-    for owned in out.compings.all() {
+    run(&mut out, &takes);
+    let taken = out.clone();
+    for owned in taken.compings.all() {
         let Owner::Track(track) = owned.owner else { continue };
-        let comping = &owned.comping;
-        let on = |action| {
-            ProjectAction::Lanes(LaneAction {
-                owner: owned.owner,
-                action,
-            })
-        };
-        let playing = match comping.active() {
-            Some(Choice::Lane(lane)) => lane,
-            Some(Choice::Comp(_)) => {
-                let lane = LaneId(comping.lanes().iter().map(|lane| lane.id.0).max().unwrap_or(0) + 1);
-                let name = comping.active_comp().map_or("Comp", |comp| comp.name.as_str());
-                let name = if comp_lane(comping, name).is_some() || name.is_empty() {
-                    format!("{name} (comp)")
-                } else {
-                    name.to_string()
-                };
-                lanes.push(on(CompingAction::AddLane {
-                    lane: Lane::new(lane, name),
-                    at: None,
-                }));
-                for item in out
-                    .items
-                    .on(track)
-                    .filter(|item| item.lane.is_some() && item.kind == audio_item::KIND)
-                {
-                    for piece in audio_item::comp::pieces([item], Some(comping), |_| None) {
-                        let laid = Item {
-                            id: new.item(),
-                            lane: Some(lane),
-                            ..piece
-                        };
-                        lanes.extend(new.piece(&out, item, laid));
-                    }
-                }
-                lanes.push(on(CompingAction::PlayLane { lane }));
-                lane
-            }
-            None => {
-                let silent = out.items.on(track).filter(|item| item.lane.is_some() && !item.muted);
-                lanes.extend(silent.map(|item| ItemAction::SetItemMute { id: item.id, muted: true }.into()));
-                continue;
-            }
-        };
-        let loose = out.items.on(track).filter(|item| item.lane.is_none());
-        lanes.extend(loose.map(|item| {
-            let lane = Some(playing);
-            ItemAction::SetItemLane { id: item.id, lane }.into()
-        }));
-    }
-    if !lanes.is_empty()
-        && let Ok(next) = out.apply_all(&lanes)
-    {
-        out = Cow::Owned(next);
+        let actions = track_laid_out(&taken, track, &owned.comping, &mut new);
+        run(&mut out, &actions);
     }
     out
+}
+
+/// `actions` done to `project`; refused, it stays as it was, and only what
+/// they were for is written otherwise.
+fn run(project: &mut Cow<'_, ProjectState>, actions: &[ProjectAction]) {
+    if actions.is_empty() {
+        return;
+    }
+    if let Ok(next) = project.apply_all(actions) {
+        *project = Cow::Owned(next);
+    }
+}
+
+fn unlock(id: ItemId) -> ProjectAction {
+    ItemAction::SetItemLock { id, locked: false }.into()
+}
+
+/// What lays out `track`, whose lanes are `comping`.
+fn track_laid_out(project: &ProjectState, track: TrackId, comping: &Comping, new: &mut New) -> Vec<ProjectAction> {
+    let on = |action| {
+        let owner = Owner::Track(track);
+        ProjectAction::Lanes(LaneAction { owner, action })
+    };
+    let on_lanes = || project.items.on(track).filter(|item| item.lane.is_some());
+    let mut actions: Vec<ProjectAction> = Vec::new();
+    let mut lanes = comping.lanes().len();
+    let playing = match comping.active() {
+        Some(Choice::Lane(lane)) => Some(lane),
+        Some(Choice::Comp(id)) => {
+            let lane = LaneId(comping.lanes().iter().map(|lane| lane.id.0).max().unwrap_or(0) + 1);
+            let name = lane_name(comping, id);
+            // The comp's areas are written onto the lane named as it is.
+            actions.push(on(CompingAction::RenameComp { id, name: name.clone() }));
+            actions.push(on(CompingAction::AddLane {
+                lane: Lane::new(lane, name),
+                at: None,
+            }));
+            for item in on_lanes().filter(|item| item.kind == audio_item::KIND) {
+                for piece in audio_item::comp::pieces([item], Some(comping), |_| None) {
+                    let laid = Item {
+                        id: new.item(),
+                        lane: Some(lane),
+                        ..piece
+                    };
+                    actions.extend(new.piece(project, item, None, laid));
+                }
+            }
+            actions.push(on(CompingAction::PlayLane { lane }));
+            lanes += 1;
+            Some(lane)
+        }
+        None => None,
+    };
+    // Not written, every lane would sound.
+    if playing.is_none() || lanes > MOST_LANES {
+        let silent = on_lanes().filter(|item| item.lane != playing && !item.muted);
+        actions.extend(silent.map(|item| ItemAction::SetItemMute { id: item.id, muted: true }.into()));
+    }
+    if playing.is_some() {
+        for item in project.items.on(track).filter(|item| item.lane.is_none()) {
+            let id = item.id;
+            if item.locked {
+                actions.push(unlock(id));
+            }
+            actions.push(ItemAction::SetItemLane { id, lane: playing }.into());
+        }
+    }
+    actions
+}
+
+/// A name for the lane comp `id` is laid out on: its own, unless a lane or
+/// another comp has it.
+fn lane_name(comping: &Comping, id: CompId) -> String {
+    let own = comping.comp(id).map_or("", |comp| comp.name.as_str());
+    let taken = |name: &str| {
+        name.is_empty() || comp_lane(comping, name).is_some() || comping.comps().iter().any(|comp| comp.id != id && comp.name == name)
+    };
+    if !taken(own) {
+        return own.to_string();
+    }
+    let base = format!("{own} (comp)");
+    let numbered = (2..).map(|n| format!("{base} {n}"));
+    std::iter::once(base.trim().to_string())
+        .chain(numbered)
+        .find(|name| !taken(name))
+        .expect("a number no lane has")
+}
+
+/// Whether the volume ride `envelope` of an item's take is written, as the
+/// item's own: its take plays, and the item has no volume ride itself.
+pub(crate) fn take_ride_written(project: &ProjectState, envelope: &Envelope) -> bool {
+    let Some(Target::TakeVolume { item, lane }) = Target::from_address(&envelope.target) else {
+        return false;
+    };
+    let plays = project
+        .compings
+        .get(Owner::Item(item))
+        .is_some_and(|takes| takes.segments().iter().any(|segment| segment.lane == lane));
+    let audio = project.items.get(item).is_some_and(|item| item.kind == audio_item::KIND);
+    plays && audio && !has_volume_ride(project, item)
+}
+
+fn has_volume_ride(project: &ProjectState, item: ItemId) -> bool {
+    let own = Target::ItemVolume(item).address();
+    project.automation.envelopes().iter().any(|ride| ride.target == own)
 }
 
 /// The ids of what is made.
 struct New {
     item: u64,
-    envelope: u32,
+    envelope: u64,
 }
 
 impl New {
@@ -153,17 +207,22 @@ impl New {
         ItemId(self.item)
     }
 
-    /// `piece` of `item` added, with the item's envelopes where they were:
-    /// they are timed from its start.
-    fn piece(&mut self, project: &ProjectState, item: &Item, piece: Item) -> Vec<ProjectAction> {
+    /// `piece` of `item`, playing its take `take`, added with the item's
+    /// rides REAPER can hold where they were (they are timed from its
+    /// start), the take's volume ride as the item's when it has none.
+    fn piece(&mut self, project: &ProjectState, item: &Item, take: Option<LaneId>, piece: Item) -> Vec<ProjectAction> {
         let later = piece.position - item.position;
         let mut envelopes: Vec<ProjectAction> = Vec::new();
-        for ride in project
-            .automation
-            .envelopes()
-            .iter()
-            .filter(|ride| ride.target.holder == Holder::Item(item.id.0))
-        {
+        for ride in project.automation.envelopes() {
+            let target = match Target::from_address(&ride.target) {
+                Some(Target::ItemVolume(id)) if id == item.id => Target::ItemVolume(piece.id),
+                Some(Target::ItemPan(id)) if id == item.id => Target::ItemPan(piece.id),
+                Some(Target::ItemMute(id)) if id == item.id => Target::ItemMute(piece.id),
+                Some(Target::TakeVolume { item: id, lane }) if id == item.id && Some(lane) == take && take_ride_written(project, ride) => {
+                    Target::ItemVolume(piece.id)
+                }
+                _ => continue,
+            };
             let mut points = automation::flatten_in_seconds(ride, &project.automation_items, &project.tempo);
             for point in &mut points {
                 point.at -= later;
@@ -171,10 +230,7 @@ impl New {
             self.envelope += 1;
             let envelope = Envelope {
                 id: EnvelopeId(self.envelope),
-                target: Address {
-                    holder: Holder::Item(piece.id.0),
-                    ..ride.target.clone()
-                },
+                target: target.address(),
                 points,
                 point_ids: Vec::new(),
                 authors: BTreeMap::new(),

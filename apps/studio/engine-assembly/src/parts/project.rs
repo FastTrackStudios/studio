@@ -400,7 +400,7 @@ pub struct WorkedOut {
 pub fn worked_out(
     action: &actions::Action,
     song: impl Fn() -> ProjectState,
-    work: impl Fn(ProjectState) -> Result<WorkedOut, actions::Refusal>,
+    mut work: impl FnMut(ProjectState) -> Result<WorkedOut, actions::Refusal>,
 ) -> Result<WorkedOut, actions::Refusal> {
     /// How often it is worked out before it is refused.
     const TRIES: usize = 3;
@@ -413,11 +413,9 @@ pub fn worked_out(
         }
         on = now;
     }
-    Err(actions::ActionError::BadArguments {
-        name: action.name().to_string(),
-        why: "the song kept changing while this was worked out: try again".into(),
-    }
-    .into())
+    Err(actions::Refusal::Edit(editing::RequestError::Refused {
+        why: format!("the song kept changing while {} was worked out: try again", action.name()),
+    }))
 }
 
 /// Whether an edit worked out on `before` is the same on `after`: nothing it

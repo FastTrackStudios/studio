@@ -1225,6 +1225,186 @@ fn a_comp_that_plays_is_written_on_a_lane_of_its_own_with_its_rides() {
     assert!((ride.value_at(0.0).unwrap() - 0.75).abs() < 1e-6, "{:?}", ride.points);
 }
 
+/// One track, "Snare", and what `actions` make on it.
+fn snare(actions: impl IntoIterator<Item = project::ProjectAction>) -> ProjectState {
+    let actions: Vec<_> = actions.into_iter().collect();
+    ProjectState::from_parts([track::Track::new(track::TrackId(1), "Snare")], [])
+        .apply_all(&actions)
+        .expect("the project")
+}
+
+/// An item of the snare from 1 s to 5 s, on a lane or on none.
+fn hit(id: u64, lane: Option<u64>) -> item::Item {
+    item::Item {
+        lane: lane.map(comping::LaneId),
+        ..audio_item::AudioItem::new("a.wav").item(item::ItemId(id), track::TrackId(1), 1.0, 4.0)
+    }
+}
+
+fn add(item: item::Item) -> project::ProjectAction {
+    item::ItemAction::AddItem { item }.into()
+}
+
+fn comped(owner: project::lanes::Owner, action: comping::CompingAction) -> project::ProjectAction {
+    project::ProjectAction::Lanes(project::lanes::LaneAction { owner, action })
+}
+
+fn lane_of(owner: project::lanes::Owner, id: u64, name: &str) -> project::ProjectAction {
+    let lane = comping::Lane::new(comping::LaneId(id), name);
+    comped(owner, comping::CompingAction::AddLane { lane, at: None })
+}
+
+fn said(project: &ProjectState) -> Vec<What> {
+    write(project).not_written.into_iter().map(|entry| entry.what).collect()
+}
+
+const SNARE: project::lanes::Owner = project::lanes::Owner::Track(track::TrackId(1));
+
+#[test]
+fn an_item_that_plays_another_take_is_written_as_that_take_with_the_takes_ride() {
+    use comping::{Area, CompId, CompingAction, LaneId};
+    let takes = project::lanes::Owner::Item(item::ItemId(1));
+    let other = audio_item::AudioItem::new("b.wav").to_data();
+    let item = item::Item {
+        takes: vec![item::Take::new(LaneId(2), 0.5, other)],
+        ..hit(1, None)
+    };
+    let ride = automation::Envelope {
+        points: vec![curve::Point::new(0.0, 0.25)],
+        ..automation::Envelope::new(
+            automation::EnvelopeId(1),
+            automation::Target::TakeVolume {
+                item: item::ItemId(1),
+                lane: LaneId(2),
+            },
+        )
+    };
+    let project = snare([
+        add(item),
+        lane_of(takes, 1, "1"),
+        lane_of(takes, 2, "2"),
+        automation::AutomationAction::AddEnvelope { envelope: ride }.into(),
+        comped(takes, CompingAction::PlayLane { lane: LaneId(2) }),
+    ]);
+    let written = write(&project);
+    let back = read(&written.text);
+    let [heard] = back.items.all() else { panic!("{:?}", back.items) };
+    let source = audio_item::AudioItem::from_data(&heard.data).expect("a recording").source;
+    assert!(format!("{source:?}").contains("b.wav"), "{source:?}");
+    assert_eq!((heard.position, heard.length, heard.offset), (1.0, 4.0, 0.5));
+    let own = automation::Target::ItemVolume(heard.id).address();
+    assert_eq!(back.automation.on(&own).expect("the take's ride").value_at(0.0), Some(0.25));
+    assert_eq!(said(&project), [What::Takes { count: 1 }], "the ride is written");
+
+    // A comp of the two: a second of the first, the rest the other's.
+    let project = project
+        .apply_all(&[
+            comped(
+                takes,
+                CompingAction::CreateComp {
+                    id: CompId(1),
+                    name: "Best".into(),
+                },
+            ),
+            comped(
+                takes,
+                CompingAction::AddCompArea {
+                    comp: CompId(1),
+                    area: Area::new(0.0, 1.0, LaneId(1)),
+                },
+            ),
+            comped(
+                takes,
+                CompingAction::AddCompArea {
+                    comp: CompId(1),
+                    area: Area::new(1.0, 4.0, LaneId(2)),
+                },
+            ),
+        ])
+        .expect("a comp of takes");
+    let back = read(&write(&project).text);
+    let mut places: Vec<_> = back
+        .items
+        .all()
+        .iter()
+        .map(|item| (item.position, item.length, item.offset))
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(places, [(1.0, 1.0, 0.0), (2.0, 3.0, 1.5)]);
+}
+
+/// On no lane an item sounds whatever plays, locked or not; in REAPER it
+/// has to be on the lane that plays.
+#[test]
+fn what_is_on_no_lane_is_written_on_the_lane_that_plays() {
+    let locked = item::Item {
+        locked: true,
+        ..hit(2, None)
+    };
+    let project = snare([
+        lane_of(SNARE, 1, "A"),
+        lane_of(SNARE, 2, "B"),
+        add(hit(1, Some(1))),
+        add(locked),
+        comped(SNARE, comping::CompingAction::PlayLane { lane: comping::LaneId(2) }),
+    ]);
+    let back = read(&write(&project).text);
+    let comping = back.compings.get(SNARE).expect("its lanes");
+    let playing = back
+        .items
+        .all()
+        .iter()
+        .filter(|item| comping.active() == item.lane.map(comping::Choice::Lane));
+    assert_eq!(playing.count(), 1);
+    assert_eq!(back.items.all().len(), 2);
+}
+
+#[test]
+fn with_nothing_chosen_what_is_on_the_lanes_is_written_muted() {
+    let project = snare([lane_of(SNARE, 1, "A"), add(hit(1, Some(1))), add(hit(2, None))]);
+    let back = read(&write(&project).text);
+    let muted: Vec<bool> = back.items.all().iter().map(|item| item.muted).collect();
+    assert_eq!(muted, [true, false], "silent here, silent there");
+}
+
+/// A comp named as one of its lanes: its areas go onto its own new lane.
+#[test]
+fn a_comp_named_as_a_lane_is_written_under_a_name_of_its_own() {
+    use comping::{Area, CompId, CompingAction, LaneId};
+    let project = snare([
+        lane_of(SNARE, 1, "A"),
+        lane_of(SNARE, 2, "A (comp)"),
+        add(hit(1, Some(1))),
+        comped(
+            SNARE,
+            CompingAction::CreateComp {
+                id: CompId(1),
+                name: "A".into(),
+            },
+        ),
+        comped(
+            SNARE,
+            CompingAction::AddCompArea {
+                comp: CompId(1),
+                area: Area::new(1.0, 5.0, LaneId(1)),
+            },
+        ),
+    ]);
+    let text = write(&project).text;
+    assert!(
+        text.contains("    LINKEDLANE 1 5 0 2 -1 0 0\n"),
+        "from the first lane onto the third: {text}"
+    );
+    assert_eq!(text.matches("LINKEDLANE").count(), 1);
+}
+
+#[test]
+fn an_edit_groups_hits_are_listed() {
+    let group = editing::EditGroup::new(editing::EditGroupId(1), "Kit", editing::Preset::plain());
+    let project = snare([editing::EditingAction::AddEditGroup { group }.into()]);
+    assert_eq!(said(&project), [What::Edits { hits: 0 }]);
+}
+
 #[test]
 fn an_edited_kits_comp_that_no_lane_is_named_as_leaves_the_lane_that_plays_written() {
     use comping::{CompId, CompingAction, Lane, LaneId};

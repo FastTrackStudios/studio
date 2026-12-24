@@ -70,7 +70,14 @@ fn reach(segment: &Segment) -> (f64, f64) {
 /// says, in the item's content seconds. With no comping, the item as it
 /// is; with a comping that chooses nothing, silence.
 pub fn take_pieces(item: &Item, takes: Option<&Comping>) -> Vec<Item> {
-    let Some(takes) = takes else { return alloc::vec![item.clone()] };
+    match takes {
+        None => alloc::vec![item.clone()],
+        Some(takes) => pieces_by_take(item, takes).into_iter().map(|(_, piece)| piece).collect(),
+    }
+}
+
+/// [`take_pieces`], each with the take it plays.
+pub fn pieces_by_take(item: &Item, takes: &Comping) -> Vec<(LaneId, Item)> {
     let mut pieces = Vec::new();
     for segment in takes.segments() {
         let (offset, data) = item.content(segment.lane);
