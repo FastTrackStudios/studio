@@ -91,6 +91,14 @@ fn rig() -> Rig {
 tool_conformance::suite!(rig);
 
 #[test]
+fn a_press_on_a_slash_selects_its_beat() {
+    let slash = Anchor::new("note:2.0.960.0", "note", r(150.0, 0.0, 12.0, 40.0)).inside("bar:2").with("bar", Value::Num(2.0)).with("tick", Value::Num(960.0)).with("beat", Value::Num(3.0));
+    let mut geometry = geometry();
+    geometry.anchors.push(slash);
+    assert_eq!(gesture::picked(&geometry, &["note:2.0.960.0", "beat:2.960", "bar:2"]), Selected::Beat { bar: 2, beat: 3 });
+}
+
+#[test]
 fn a_press_selects_and_the_tool_keeps_the_input() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());
