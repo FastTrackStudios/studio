@@ -186,13 +186,13 @@ fn an_edited_song_saves_with_its_typed_chart_and_opens_as_it_was() {
 /// over a barline, within a bar and at a section's start.
 #[test]
 fn a_kept_songs_chord_is_pushed_changed_and_put_back() {
-    use chart::Push::{Eighth, Sixteenth};
+    use chart::Push::{Eighth, LateEighth, LateSixteenth, Sixteenth};
     // Each meter with bar 2's two chords filling it, and the second's beat.
     let meters = [("4/4", "C_2 D_2", 3), ("3/4", "C_2 D_4", 3), ("7/8", "C_2 D_4.", 5), ("6/8", "C_4. D_4.", 4), ("12/8", "C_2. D_2.", 7)];
     for (meter, two, (bar, beat)) in meters.iter().flat_map(|(meter, two, second)| [(2, 1), (2, *second), (3, 1), (5, 1), (1, 1)].map(|place| (*meter, *two, place))) {
         let mut song = charted(&CHART.replace("4/4", meter).replace("C // D //", two));
         let was = chart_editing::page(&song, "Steady");
-        for (pushed, by) in [(true, Sixteenth), (true, Eighth), (true, Sixteenth), (false, Sixteenth), (true, Eighth), (false, Eighth)] {
+        for (pushed, by) in [(true, Sixteenth), (true, Eighth), (true, Sixteenth), (false, Sixteenth), (true, LateEighth), (true, LateSixteenth), (true, Eighth), (false, Eighth)] {
             let action = ChartAction::SetPush { bar, beat, pushed, by };
             let text = |song: &ProjectState| text_of(song, &open(song).expect("a chart"));
             let actions = edit(&song, &action).unwrap_or_else(|why| panic!("{action:?}: {why}\n{}", text(&song)));

@@ -87,6 +87,8 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::Triplet, "3"),
         text(Action::Push(Push::Eighth), "'"),
         text(Action::Push(Push::Sixteenth), "''"),
+        text(Action::Push(Push::LateEighth), "Pull"),
+        text(Action::Push(Push::LateSixteenth), "Pull''"),
         text(Action::Articulate(Articulation::Accent), ">"),
         text(Action::Articulate(Articulation::Staccato), "·"),
         text(Action::Articulate(Articulation::Marcato), "^"),

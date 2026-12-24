@@ -20,6 +20,7 @@ extern crate alloc;
 
 pub mod view;
 
+use alloc::format;
 use alloc::{string::String, vec::Vec};
 
 use schemars::JsonSchema;
@@ -145,7 +146,7 @@ pub enum ChartAction {
     /// bar carries on over its beats.
     CarryOver { bar: u32, beat: u32 },
     /// The chord written on `beat` sounds early (`pushed`) `by` an eighth
-    /// (when it isn't said) or a sixteenth, or on its beat.
+    /// (when it isn't said) or a sixteenth, or late by one, or on its beat.
     SetPush {
         bar: u32,
         beat: u32,
@@ -201,7 +202,7 @@ pub enum ChartAction {
     SetHeader { field: HeaderField, value: String },
 }
 
-/// How early a pushed chord sounds.
+/// How far from its beat a pushed (early) or pulled (late) chord sounds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Push {
@@ -210,26 +211,39 @@ pub enum Push {
     Eighth,
     /// `''`: a sixteenth before its beat.
     Sixteenth,
+    /// `'` after the chord: an eighth after its beat, a pull.
+    LateEighth,
+    /// `''` after the chord: a sixteenth after its beat.
+    LateSixteenth,
 }
 
 impl Push {
-    pub const ALL: [Push; 2] = [Push::Eighth, Push::Sixteenth];
+    pub const ALL: [Push; 4] = [Push::Eighth, Push::Sixteenth, Push::LateEighth, Push::LateSixteenth];
+
+    /// After its beat: a pull.
+    #[must_use]
+    pub const fn is_late(self) -> bool {
+        matches!(self, Push::LateEighth | Push::LateSixteenth)
+    }
 
     /// How many `'` it's written with.
     #[must_use]
     pub const fn quotes(self) -> usize {
         match self {
-            Push::Eighth => 1,
-            Push::Sixteenth => 2,
+            Push::Eighth | Push::LateEighth => 1,
+            Push::Sixteenth | Push::LateSixteenth => 2,
         }
     }
 
-    /// The push written with `written` `'`, if any.
+    /// The push written with `before` `'` before its chord, or the pull with
+    /// `after` after it, if any.
     #[must_use]
-    pub const fn read(written: usize) -> Option<Push> {
-        match written {
-            0 => None,
-            1 => Some(Push::Eighth),
+    pub const fn read(before: usize, after: usize) -> Option<Push> {
+        match (before, after) {
+            (0, 0) => None,
+            (0, 1) => Some(Push::LateEighth),
+            (0, _) => Some(Push::LateSixteenth),
+            (1, _) => Some(Push::Eighth),
             _ => Some(Push::Sixteenth),
         }
     }
@@ -238,9 +252,15 @@ impl Push {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Push::Eighth => "an eighth",
-            Push::Sixteenth => "a sixteenth",
+            Push::Eighth | Push::LateEighth => "an eighth",
+            Push::Sixteenth | Push::LateSixteenth => "a sixteenth",
         }
+    }
+
+    /// What a chord is with it: `pushed an eighth`, `pulled a sixteenth`.
+    #[must_use]
+    pub fn said(self) -> String {
+        format!("{} {}", if self.is_late() { "pulled" } else { "pushed" }, self.name())
     }
 }
 

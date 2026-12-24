@@ -875,7 +875,7 @@ mod palette {
         let found = matching(sections(Key::read("D"), false, 120, &[]), "PUSH");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, "rhythm");
-        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), Push::ALL.map(Action::Push));
+        assert_eq!(found[0].cells.iter().map(|cell| cell.action).collect::<Vec<_>>(), [Push::Eighth, Push::Sixteenth].map(Action::Push));
         assert!(matching(sections(None, false, 120, &[]), "zzz").is_empty());
         assert_eq!(matching(sections(None, false, 120, &[]), "  ").len(), sections(None, false, 120, &[]).len(), "an empty search finds everything");
         assert!(!matching(sections(None, false, 120, &[]), "ctrl+d").is_empty(), "found by its key");

@@ -125,7 +125,7 @@ pub enum ChartViewAction {
     /// note value, whichever it isn't (/).
     ToggleSpelling,
     /// The chord on the selected beat pushed an eighth early (') or a
-    /// sixteenth ("), or back on its beat.
+    /// sixteenth ("), or late by one, or back on its beat.
     TogglePush {
         #[serde(default)]
         by: crate::Push,

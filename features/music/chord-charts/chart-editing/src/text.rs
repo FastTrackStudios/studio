@@ -62,7 +62,12 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
             let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
             let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
-            line.events[i].slot = Line::Chord(chords::with_push(token, if *pushed { by.quotes() } else { 0 }));
+            let moved = match pushed {
+                false => chords::with_push(token, 0),
+                true if by.is_late() => chords::with_pull(token, by.quotes()),
+                true => chords::with_push(token, by.quotes()),
+            };
+            line.events[i].slot = Line::Chord(moved);
             Ok(())
         })?,
         ChartAction::AddBar { after } => add_bar(text, &chart, *after)?,

@@ -129,7 +129,7 @@ fn slots(line: &ChordBar, measure: &chord_chart::Measure) -> Vec<Slot> {
             let length = event.duration.ticks();
             let kind = match &event.slot {
                 Line::Chord(token) => {
-                    let pushed = Push::read(chords::push_of(token));
+                    let pushed = Push::read(chords::push_of(token), chords::pull_of(token));
                     let symbol = names.next().unwrap_or_else(|| token.trim_start_matches(['\'', '>', '.', '!', '^']).to_owned());
                     SlotKind::Chord { symbol, pushed }
                 }

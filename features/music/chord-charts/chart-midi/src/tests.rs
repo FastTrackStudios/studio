@@ -186,6 +186,26 @@ fn a_pushed_chord_sounds_its_note_value_early() {
     assert_eq!(starts("7/8", "C_2 D_4. | 'F_2 G_4."), [0.0, 2.0, 3.0, 5.5]);
 }
 
+/// A pulled chord sounds its note value late, the others on their beats, and
+/// the chart comes back with its pulls.
+#[test]
+fn a_pulled_chord_sounds_its_note_value_late_and_comes_back() {
+    for (line, wanted) in [
+        ("C // D' // | F // G //", [0.0, 2.5, 4.0, 6.0]),
+        ("C // D // | F' // G''  //", [0.0, 2.0, 4.5, 6.25]),
+        ("C' // D // | F // G' //", [0.5, 2.0, 4.0, 6.5]),
+        ("C_2 D_2' | F' // 'G //", [0.0, 2.5, 4.5, 5.5]),
+    ] {
+        let (chart, back, text) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nVS 2\n{line}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{line}\ncame back\n{text}");
+        let midi = write(&chart, &written_bars(&chart));
+        let mut starts: Vec<f64> = midi.notes.values().map(|note| note.start as f64 / 960.0).collect();
+        starts.sort_by(f64::total_cmp);
+        starts.dedup();
+        assert_eq!(starts, wanted, "{line}");
+    }
+}
+
 #[test]
 fn a_second_verse_comes_back_as_its_own_lane() {
     let lanes = "[lyrics 1]\n@1 First I went @2 down the @3 ri- ver\n@4 bank\n[lyrics 2]\n@1 Then I came @2:3 back with the @3 rain\n";

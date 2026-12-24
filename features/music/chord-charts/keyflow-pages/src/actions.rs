@@ -93,7 +93,7 @@ pub enum Action {
     Accidental(i8),
     /// The key's chord on degree 1 to 7, written on the selected beat.
     Degree(u8),
-    /// The chord on the selected beat pushed that much early, or back.
+    /// The chord on the selected beat pushed that much early, or pulled late, or back.
     Push(Push),
     /// A chord symbol typed on the selected beat.
     TypeChord,
@@ -420,6 +420,8 @@ impl Action {
         all.extend([
             Action::Push(Push::Eighth),
             Action::Push(Push::Sixteenth),
+            Action::Push(Push::LateEighth),
+            Action::Push(Push::LateSixteenth),
             Action::TypeChord,
             Action::KeyChange,
             Action::Words,
@@ -485,6 +487,8 @@ impl Action {
             Action::Degree(n) => format!("chord.degree-{n}"),
             Action::Push(Push::Eighth) => "chord.push".into(),
             Action::Push(Push::Sixteenth) => "chord.push-sixteenth".into(),
+            Action::Push(Push::LateEighth) => "chord.pull".into(),
+            Action::Push(Push::LateSixteenth) => "chord.pull-sixteenth".into(),
             Action::TypeChord => "chord.type".into(),
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
@@ -557,6 +561,7 @@ impl Action {
             Action::Accidental(0) => "Natural".into(),
             Action::Accidental(_) => "Sharp".into(),
             Action::Degree(n) => format!("Chord on degree {n}"),
+            Action::Push(by) if by.is_late() => format!("Pull: {} late", by.name()),
             Action::Push(by) => format!("Push: {} early", by.name()),
             Action::TypeChord => "Type a chord".into(),
             Action::KeyChange => "Key change".into(),
@@ -637,6 +642,7 @@ impl Action {
             Action::Mix(_) => "]",
             Action::Push(Push::Eighth) => "'",
             Action::Push(Push::Sixteenth) => "\"",
+            Action::Push(Push::LateEighth | Push::LateSixteenth) => "palette",
             Action::TypeChord => "Ctrl+K",
             Action::KeyChange => "K",
             Action::Words => "Ctrl+L",

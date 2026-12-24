@@ -1317,7 +1317,12 @@ async function editing(root, node, put, elsewhere) {
     check(at("push: ' makes it an eighth"), (await early("pushed an eighth")) && !(await ben.evaluate(`(${details}).includes("sixteenth")`)));
     await pressed(ben, "'", "Quote", 0);
     check(at("push: ' again puts it on its beat"), await ben.until(`(${details}).includes("Chord") && !(${details}).includes("pushed")`));
-    for (let n = 0; n < 3; n++) await pressed(ben, "z", "KeyZ", CTRL);
+    await ben.click('[data-palette="chord.pull"]');
+    check(at("pull: an eighth late, from the palette"), await early("pulled an eighth"), (await ben.evaluate(details)).replace(/\s+/g, " ").slice(-160));
+    await ben.shot("pull");
+    await ben.click('[data-palette="chord.pull"]');
+    check(at("pull: pressed again, it is on its beat"), await ben.until(`(${details}).includes("Chord") && !(${details}).includes("pulled")`));
+    for (let n = 0; n < 5; n++) await pressed(ben, "z", "KeyZ", CTRL);
     // The chorus's first chord, over the barline into the verse: still bar 3's own, and put back.
     await ben.click('[data-anchor][data-kind="bar"][data-bar="3"]');
     await nowait(300);

@@ -438,8 +438,8 @@ fn late(element: &RhythmElement) -> f64 {
 }
 
 /// When each chord and rest of played bar `k` is heard. The chart's lengths
-/// have the pushes and pulls in them (a push is given its time by what is
-/// before it): taken out again, they are the lengths written.
+/// have the pushes and pulls in them (what is before a chord gives or takes
+/// its time): taken out again, they are the lengths written.
 fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
     let measures = |bar: &PlacedBar| chart.sections.get(bar.section).map(|section| section.measures());
     let Some((measures_here, measure)) = measures(&bars[k]).and_then(|all| Some((all, all.get(bars[k].index)?))) else { return Vec::new() };
@@ -449,20 +449,18 @@ fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
     let elements = &measure.rhythm_elements;
     let chord = |element: &RhythmElement| matches!(element, RhythmElement::Chord(_));
     let after = measures_here.get(bars[k].index + 1).and_then(|next| next.rhythm_elements.first());
-    let later_chord = |at: usize| elements[at + 1..].iter().any(chord) || measures_here[bars[k].index + 1..].iter().any(|bar| !bar.chords.is_empty());
-    let mut pulled = measures_here[..bars[k].index].iter().rev().find_map(|bar| bar.rhythm_elements.iter().rev().find(|e| chord(e))).map_or(0.0, |e| late(e).max(0.0));
     let mut at = 0.0;
     let mut out: Vec<Sounds> = Vec::new();
     for (i, element) in elements.iter().enumerate() {
         let mut length = element.duration().to_beats(meter) * per_beat;
         let own = late(element);
         if chord(element) {
-            length += pulled + if own < 0.0 || later_chord(i) { -own } else { 0.0 };
-            pulled = own.max(0.0);
+            length += own.abs();
         }
-        // The next one's push: a chord was lengthened by it, a rest shortened.
-        let push = elements.get(i + 1).or(after).map_or(0.0, |next| -late(next).min(0.0));
-        length += if chord(element) { -push } else { push };
+        // The next one's push or pull: a chord was lengthened by either, a
+        // rest shortened by a push and lengthened by a pull.
+        let next = elements.get(i + 1).or(after).map_or(0.0, late);
+        length -= if chord(element) { next.abs() } else { next };
         out.push(Sounds { written: at, start: at + own, end: at + length });
         at += length;
     }
@@ -1191,8 +1189,11 @@ fn chord_token(symbol: &str, notation: &[Notation], lengths: [i64; 2]) -> String
         }
     }
     token.push_str(symbol);
+    // A pull goes after a note value: `D'_2` is pulled by a half.
+    let (value, tie) = if rhythm.starts_with('_') { rhythm.split_at(rhythm.find(" ~").unwrap_or(rhythm.len())) } else { ("", rhythm.as_str()) };
+    token.push_str(value);
     token.push_str(&pull);
-    token.push_str(&rhythm);
+    token.push_str(tie);
     if has("marcato") {
         token.push_str(" \\marcato");
     }
