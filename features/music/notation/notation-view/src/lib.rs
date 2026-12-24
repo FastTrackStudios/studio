@@ -30,6 +30,7 @@
 
 mod before;
 pub mod engraving;
+mod frets;
 pub mod gesture;
 pub mod heard;
 pub mod ink;

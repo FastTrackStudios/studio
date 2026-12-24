@@ -296,6 +296,9 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         return done;
     }
     let typing = context.editing.typing.clone()?;
+    if typing.entry == gesture::Entry::Frets && key == "Enter" {
+        return context.put_frets(&typing.text);
+    }
     // A chord retyped in note input: Enter writes it, its length kept.
     if typing.entry == gesture::Entry::Retype
         && key == "Enter"
@@ -385,6 +388,10 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         return edit;
     }
     if context.reach_bars(action) {
+        return None;
+    }
+    if action == ChartViewAction::TypeFrets {
+        context.open_frets();
         return None;
     }
     let out = gesture::run(&context.page, &context.editing, action);

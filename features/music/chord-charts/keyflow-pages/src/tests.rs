@@ -281,7 +281,8 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Select whole chart",
     ];
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
-    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    let mut on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    on_a_beat.insert(4, "Fretboard shape…");
     assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
