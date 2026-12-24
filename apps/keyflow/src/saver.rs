@@ -14,8 +14,8 @@
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 /// A save's place among all the saves asked for.
@@ -63,7 +63,10 @@ impl Saver {
     /// they had ended.
     pub fn finish(&self, longest: Duration) -> bool {
         let under_way = self.under_way.lock().unwrap_or_else(PoisonError::into_inner);
-        let (left, _) = self.ended.wait_timeout_while(under_way, longest, |left| *left > 0).unwrap_or_else(PoisonError::into_inner);
+        let (left, _) = self
+            .ended
+            .wait_timeout_while(under_way, longest, |left| *left > 0)
+            .unwrap_or_else(PoisonError::into_inner);
         *left == 0
     }
 
@@ -96,7 +99,11 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     if kept.as_ref().is_some_and(std::fs::Permissions::readonly) {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the file is read-only"));
     }
-    let mut beside = tempfile::NamedTempFile::new_in(file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new(".")))?;
+    let mut beside = tempfile::NamedTempFile::new_in(
+        file.parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or(Path::new(".")),
+    )?;
     beside.write_all(text.as_bytes())?;
     beside.as_file().sync_all()?;
     if let Some(kept) = kept {
@@ -156,7 +163,11 @@ mod tests {
         let saver = Saver::new();
         assert!(saver.write(saver.ticket(), &path, || "new".to_owned()).is_err());
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "kept");
-        assert_eq!(std::fs::read_dir(folder.path()).expect("listed").count(), 1, "nothing left beside it");
+        assert_eq!(
+            std::fs::read_dir(folder.path()).expect("listed").count(),
+            1,
+            "nothing left beside it"
+        );
     }
 
     #[cfg(unix)]

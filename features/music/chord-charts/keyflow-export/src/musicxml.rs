@@ -757,7 +757,11 @@ impl Writer<'_, '_> {
         for (nth, pitch) in pitches.into_iter().enumerate() {
             let on = |side: fn(&(Vec<(Spelling, u8)>, Vec<(Spelling, u8)>)) -> &Vec<(Spelling, u8)>| {
                 let slash = note.head == Head::Slash;
-                slash || note.held.as_ref().is_none_or(|held| pitch.is_some_and(|pitch| side(held).contains(&pitch)))
+                slash
+                    || note
+                        .held
+                        .as_ref()
+                        .is_none_or(|held| pitch.is_some_and(|pitch| side(held).contains(&pitch)))
             };
             let stops = shown && (!written.first || (note.tied_from && on(|held| &held.0)));
             let starts = shown && (!written.last || (note.tied && on(|held| &held.1)));

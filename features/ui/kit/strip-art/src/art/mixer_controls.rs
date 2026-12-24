@@ -120,11 +120,7 @@ pub struct ToggleProps {
 
 #[component]
 pub fn MuteButton(props: ToggleProps) -> Element {
-    let name = if props.on {
-        "mcp_mute_on"
-    } else {
-        "mcp_mute_off"
-    };
+    let name = if props.on { "mcp_mute_on" } else { "mcp_mute_off" };
     art(name, props.width, props.height, props.at)
 }
 
@@ -305,11 +301,7 @@ pub fn PanningKnob(props: PanProps) -> Element {
     // The stack is a column of frames; the visible one is chosen by
     // clipping, which the traced renderer cannot express yet. Until then
     // the static knob art stands in — see the note on `KNOB_FRAMES`.
-    let name = if props.large {
-        "mcp_pan_knob_large"
-    } else {
-        "mcp_pan_knob_small"
-    };
+    let name = if props.large { "mcp_pan_knob_large" } else { "mcp_pan_knob_small" };
     let _ = props.position;
     art(name, props.width, props.height, props.at)
 }

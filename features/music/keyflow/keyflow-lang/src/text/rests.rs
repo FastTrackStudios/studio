@@ -65,7 +65,10 @@ pub fn renumber(bars: &mut [Measure]) {
         let left = bars[at..]
             .iter()
             .enumerate()
-            .take_while(|(k, bar)| bar.rest_run.is_some_and(|other| other.bars == run.bars && other.index == run.index + k))
+            .take_while(|(k, bar)| {
+                bar.rest_run
+                    .is_some_and(|other| other.bars == run.bars && other.index == run.index + k)
+            })
             .count();
         for (index, bar) in bars[at..at + left].iter_mut().enumerate() {
             bar.rest_run = (left > 1).then_some(RestRun { index, bars: left });
@@ -90,7 +93,15 @@ mod tests {
 
     #[test]
     fn a_bar_s_rest_fills_its_meter() {
-        for (meter, rest) in [((4, 4), "r1"), ((3, 4), "r2."), ((6, 8), "r2."), ((2, 4), "r2"), ((12, 8), "r1."), ((5, 4), "r1 r4"), ((7, 8), "r2. r8")] {
+        for (meter, rest) in [
+            ((4, 4), "r1"),
+            ((3, 4), "r2."),
+            ((6, 8), "r2."),
+            ((2, 4), "r2"),
+            ((12, 8), "r1."),
+            ((5, 4), "r1 r4"),
+            ((7, 8), "r2. r8"),
+        ] {
             assert_eq!(bar_rest(meter), rest, "{meter:?}");
         }
     }
@@ -98,7 +109,12 @@ mod tests {
     /// Each bar's place in its rest, `(index, bars)`.
     fn runs(src: &str) -> Vec<Option<(usize, usize)>> {
         let chart = parse_chart(src).expect("parses");
-        chart.sections.iter().flat_map(|section| section.measures()).map(|bar| bar.rest_run.map(|run| (run.index, run.bars))).collect()
+        chart
+            .sections
+            .iter()
+            .flat_map(|section| section.measures())
+            .map(|bar| bar.rest_run.map(|run| (run.index, run.bars)))
+            .collect()
     }
 
     #[test]
@@ -131,7 +147,10 @@ mod tests {
         let chart = parse_chart("Song - Artist\n120bpm 4/4 #C\n\nVS 4\n|: R1*4 :|\n").expect("parses");
         let bars = chart.sections[0].measures();
         use chord_chart::chart::RepeatMark;
-        assert_eq!((bars[0].start_repeat, bars[3].end_repeat), (RepeatMark::Forward, RepeatMark::Backward));
+        assert_eq!(
+            (bars[0].start_repeat, bars[3].end_repeat),
+            (RepeatMark::Forward, RepeatMark::Backward)
+        );
         assert_eq!((bars[1].start_repeat, bars[2].end_repeat), (RepeatMark::None, RepeatMark::None));
     }
 
@@ -139,6 +158,9 @@ mod tests {
     fn a_recalled_section_s_own_bar_breaks_the_rest() {
         let src = "Song - Artist\n120bpm 4/4 #C\n\nVS 4\nR1*4\n\nCH 2\nC | G\n\nVS 4 = VS\nbar 2: G\n";
         let whole = [Some((0, 4)), Some((1, 4)), Some((2, 4)), Some((3, 4))];
-        assert_eq!(runs(src), [whole.as_slice(), &[None, None], &[None, None, Some((0, 2)), Some((1, 2))]].concat());
+        assert_eq!(
+            runs(src),
+            [whole.as_slice(), &[None, None], &[None, None, Some((0, 2)), Some((1, 2))]].concat()
+        );
     }
 }

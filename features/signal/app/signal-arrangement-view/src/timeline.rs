@@ -75,6 +75,10 @@ mod tests {
         // 40 s since the entry began: She's American's count-in skipped.
         assert_eq!(song_seconds(Frame::Entry, DRIVE_TO_LA, 40.0), 40.0);
         assert_eq!(song_seconds(Frame::Entry, SHES_AMERICAN, 40.0), SHES_AMERICAN + 40.0);
-        assert_eq!(song_seconds(Frame::Entry, SHES_AMERICAN, 0.0), SHES_AMERICAN, "the top of the entry is its SONGSTART");
+        assert_eq!(
+            song_seconds(Frame::Entry, SHES_AMERICAN, 0.0),
+            SHES_AMERICAN,
+            "the top of the entry is its SONGSTART"
+        );
     }
 }

@@ -110,7 +110,17 @@ fn a_fixture_reads_with_its_wheels_and_the_venues_gobos() {
     );
     assert_eq!(
         mover.gobos.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
-        ["Open", "Gobo 1", "Gobo 2", "Gobo Dots", "Gobo 4", "Gobo 5", "Gobo 6", "Gobo 7", "Gobo Stars"],
+        [
+            "Open",
+            "Gobo 1",
+            "Gobo 2",
+            "Gobo Dots",
+            "Gobo 4",
+            "Gobo 5",
+            "Gobo 6",
+            "Gobo 7",
+            "Gobo Stars"
+        ],
         "the uncharted wheel, a palette on a slot naming it, one between slots its own, the zoom left out"
     );
     assert_eq!(TestedFixture::rig(&patch(), &library(), &beams()).len(), 2);
@@ -215,7 +225,11 @@ fn an_uncharted_gobo_wheel_is_open_then_seven_gobos_eight_bytes_apart() {
         tester.set(&mover, &Attribute::GoboWheel { slot: 0 }, slot.value);
         bytes.push(tester.bytes(&mover)[6].1);
     }
-    assert_eq!(bytes, [0, 8, 16, 24, 32, 40, 48, 56], "the slots the stage draws, not the shake or spin ranges");
+    assert_eq!(
+        bytes,
+        [0, 8, 16, 24, 32, 40, 48, 56],
+        "the slots the stage draws, not the shake or spin ranges"
+    );
     assert_eq!(mover.gobos[0].name, "Open");
     tester = Tester::home(&mover);
     assert_eq!(tester.bytes(&mover)[6].1, 0, "home is the open slot");
@@ -242,7 +256,10 @@ fn bar() -> (Patch, FixtureLibrary) {
                         mode: "16ch".into(),
                         name: format!("Bar 1 Lamp {lamp}"),
                     },
-                    address: Some(DmxAddress { universe: 1, start_channel: 201 }),
+                    address: Some(DmxAddress {
+                        universe: 1,
+                        start_channel: 201,
+                    }),
                     force: true,
                 },
             )
@@ -256,7 +273,11 @@ fn bar() -> (Patch, FixtureLibrary) {
 fn a_fixture_patched_lamp_by_lamp_is_one_fixture_with_its_lamps() {
     let (patch, library) = bar();
     let bar = TestedFixture::of(&patch, &library, &[], 13).unwrap();
-    assert_eq!((bar.chan, bar.name.as_str()), (11, "Bar 1"), "any lamp opens the whole fixture, by its first record");
+    assert_eq!(
+        (bar.chan, bar.name.as_str()),
+        (11, "Bar 1"),
+        "any lamp opens the whole fixture, by its first record"
+    );
     assert_eq!(TestedFixture::rig(&patch, &library, &[]).len(), 1);
     let lamps: Vec<(u8, &str, usize)> = bar.lamps.iter().map(|l| (l.cell, l.name.as_str(), l.channels.len())).collect();
     assert_eq!(lamps, [(0, "Shared", 3), (1, "Lamp 1", 4), (2, "Lamp 2", 4), (3, "Lamp 3", 4)]);
@@ -274,12 +295,27 @@ fn one_lamps_colour_goes_to_its_channel_alone() {
     let (patch, library) = bar();
     let bar = TestedFixture::of(&patch, &library, &[], 11).unwrap();
     let mut tester = Tester::home(&bar);
-    let white = |tester: &Tester| -> Vec<u8> { tester.bytes(&bar).into_iter().filter(|(o, _)| [7, 11, 15].contains(o)).map(|(_, b)| b).collect() };
+    let white = |tester: &Tester| -> Vec<u8> {
+        tester
+            .bytes(&bar)
+            .into_iter()
+            .filter(|(o, _)| [7, 11, 15].contains(o))
+            .map(|(_, b)| b)
+            .collect()
+    };
     assert_eq!(white(&tester), [255, 255, 255], "home: every lamp's white");
     tester.set_at(11, 0.0);
     assert_eq!(white(&tester), [255, 0, 255], "lamp 2's white alone");
-    tester.set(&bar, &Attribute::ColorAdd { channel: ColorChannel::White }, 0.5);
+    tester.set(
+        &bar,
+        &Attribute::ColorAdd {
+            channel: ColorChannel::White,
+        },
+        0.5,
+    );
     assert_eq!(white(&tester), [128, 128, 128], "every copy again");
-    let PlaybackAction::TestFixture { chan, .. } = tester.action(&bar) else { panic!("a test") };
+    let PlaybackAction::TestFixture { chan, .. } = tester.action(&bar) else {
+        panic!("a test")
+    };
     assert_eq!(chan, 11);
 }

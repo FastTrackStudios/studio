@@ -266,6 +266,11 @@ fn what_a_midi_file_has_no_place_for_is_said() {
 #[test]
 fn a_note_after_a_tie_to_nothing_is_struck_as_marked() {
     let played = of("VS\n<< C ; m{ C:44~ D:44 C:42-> } >>\n");
-    let tune: Vec<u8> = played.notes.iter().filter(|note| note.track == "Melody").map(|note| note.velocity).collect();
+    let tune: Vec<u8> = played
+        .notes
+        .iter()
+        .filter(|note| note.track == "Melody")
+        .map(|note| note.velocity)
+        .collect();
     assert!(tune[2] > tune[0], "the accent is heard: {tune:?}");
 }

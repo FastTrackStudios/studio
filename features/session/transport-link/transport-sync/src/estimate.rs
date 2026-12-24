@@ -76,11 +76,7 @@ fn iqm(values: &[f64]) -> f64 {
     }
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
-    let q = if sorted.len() < 4 {
-        0
-    } else {
-        sorted.len() / 4
-    };
+    let q = if sorted.len() < 4 { 0 } else { sorted.len() / 4 };
     let kept = sorted.get(q..sorted.len() - q).unwrap_or(&sorted);
     kept.iter().sum::<f64>() / kept.len() as f64
 }

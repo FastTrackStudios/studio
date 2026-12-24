@@ -2,8 +2,7 @@
 
 use dioxus::prelude::*;
 use dioxus_primitives::tabs::{
-    TabContent as PrimitiveTabContent, TabList as PrimitiveTabList,
-    TabTrigger as PrimitiveTabTrigger, Tabs as PrimitiveTabs,
+    TabContent as PrimitiveTabContent, TabList as PrimitiveTabList, TabTrigger as PrimitiveTabTrigger, Tabs as PrimitiveTabs,
 };
 
 #[derive(Props, Clone, PartialEq)]

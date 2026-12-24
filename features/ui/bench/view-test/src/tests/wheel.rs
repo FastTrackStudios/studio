@@ -4,13 +4,13 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::Mounted;
 use dioxus::prelude::*;
 use fts_audio_ui::ParamHandle;
 use fts_audio_ui::controls::Knob;
 use fts_audio_ui::drag::DragProvider;
 use headless_window::Headless;
 use view_shell::View;
-use crate::Mounted;
 
 /// A knob over a value held here, at half way.
 fn knob_at_half() -> (Headless, Arc<Mutex<f32>>) {
@@ -49,5 +49,9 @@ fn a_wheel_turned_up_scrolls_the_arrangement_up() {
     let down = view.timeline().view.top;
     assert!(down > 0.0, "down first: {down}");
     view.wheel(at, -1.0);
-    assert!(view.timeline().view.top < down, "then up: {} after {down}", view.timeline().view.top);
+    assert!(
+        view.timeline().view.top < down,
+        "then up: {} after {down}",
+        view.timeline().view.top
+    );
 }

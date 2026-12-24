@@ -45,12 +45,10 @@ impl NamCatalog {
     ///
     /// Returns an error if the file cannot be read or the JSON is invalid.
     pub fn load(path: &Path) -> Result<Self, NamError> {
-        let contents = std::fs::read_to_string(path).map_err(|e| {
-            NamError::CatalogError(format!("reading catalog {}: {}", path.display(), e))
-        })?;
-        let catalog: Self = serde_json::from_str(&contents).map_err(|e| {
-            NamError::CatalogError(format!("parsing catalog {}: {}", path.display(), e))
-        })?;
+        let contents =
+            std::fs::read_to_string(path).map_err(|e| NamError::CatalogError(format!("reading catalog {}: {}", path.display(), e)))?;
+        let catalog: Self =
+            serde_json::from_str(&contents).map_err(|e| NamError::CatalogError(format!("parsing catalog {}: {}", path.display(), e)))?;
         Ok(catalog)
     }
 
@@ -63,8 +61,7 @@ impl NamCatalog {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| NamError::CatalogError(format!("serializing catalog: {e}")))?;
+        let json = serde_json::to_string_pretty(self).map_err(|e| NamError::CatalogError(format!("serializing catalog: {e}")))?;
         std::fs::write(path, json)?;
         Ok(())
     }
@@ -85,10 +82,7 @@ impl NamCatalog {
     #[must_use]
     pub fn entries_by_tag(&self, category: TagCategory, value: &str) -> Vec<&NamFileEntry> {
         let key = format!("{}:{}", category.as_str(), value);
-        self.entries
-            .values()
-            .filter(|e| e.tags.contains_key(&key))
-            .collect()
+        self.entries.values().filter(|e| e.tags.contains_key(&key)).collect()
     }
 
     /// Return all amp model entries (convenience).
@@ -115,25 +109,14 @@ impl NamCatalog {
     /// Get recommended IRs for a given model hash.
     #[must_use]
     pub fn ir_pairings_for_model(&self, model_hash: &str) -> Vec<&IrPairing> {
-        self.ir_pairings
-            .iter()
-            .filter(|p| p.model_hash == model_hash)
-            .collect()
+        self.ir_pairings.iter().filter(|p| p.model_hash == model_hash).collect()
     }
 
     /// Summary stats for display.
     #[must_use]
     pub fn stats(&self) -> CatalogStats {
-        let amp_count = self
-            .entries
-            .values()
-            .filter(|e| e.kind == NamFileKind::AmpModel)
-            .count();
-        let ir_count = self
-            .entries
-            .values()
-            .filter(|e| e.kind == NamFileKind::ImpulseResponse)
-            .count();
+        let amp_count = self.entries.values().filter(|e| e.kind == NamFileKind::AmpModel).count();
+        let ir_count = self.entries.values().filter(|e| e.kind == NamFileKind::ImpulseResponse).count();
         CatalogStats {
             total_entries: self.entries.len(),
             amp_models: amp_count,
@@ -158,11 +141,7 @@ impl std::fmt::Display for CatalogStats {
         write!(
             f,
             "Catalog: {} entries ({} amp models, {} IRs), {} groups, {} IR pairings",
-            self.total_entries,
-            self.amp_models,
-            self.impulse_responses,
-            self.groups,
-            self.ir_pairings
+            self.total_entries, self.amp_models, self.impulse_responses, self.groups, self.ir_pairings
         )
     }
 }
@@ -303,22 +282,13 @@ mod tests {
     #[test]
     fn a_catalog_without_provenance_still_loads() {
         let mut catalog = NamCatalog::new();
-        catalog
-            .entries
-            .insert("abc123".into(), sample_entry("abc123", "old.nam"));
+        catalog.entries.insert("abc123".into(), sample_entry("abc123", "old.nam"));
 
-        let mut doc: serde_json::Value =
-            serde_json::to_value(&catalog).expect("serialize current catalog");
-        let entry = doc["entries"]["abc123"]
-            .as_object_mut()
-            .expect("entry object");
-        assert!(
-            entry.remove("provenance").is_some(),
-            "field was there to remove"
-        );
+        let mut doc: serde_json::Value = serde_json::to_value(&catalog).expect("serialize current catalog");
+        let entry = doc["entries"]["abc123"].as_object_mut().expect("entry object");
+        assert!(entry.remove("provenance").is_some(), "field was there to remove");
 
-        let legacy: NamCatalog =
-            serde_json::from_value(doc).expect("a catalog with no provenance key still loads");
+        let legacy: NamCatalog = serde_json::from_value(doc).expect("a catalog with no provenance key still loads");
         let back = legacy.entries.get("abc123").expect("entry survived");
         assert_eq!(back.filename, "old.nam");
         assert!(back.provenance.is_none(), "absent provenance reads as None");
@@ -350,15 +320,9 @@ mod tests {
 
         let json = serde_json::to_string(&catalog).expect("serialize");
         let back: NamCatalog = serde_json::from_str(&json).expect("deserialize");
-        let p = back.entries["h"]
-            .provenance
-            .as_ref()
-            .expect("provenance kept");
+        let p = back.entries["h"].provenance.as_ref().expect("provenance kept");
         assert_eq!(p.creator.as_deref(), Some("someone"));
         assert_eq!(p.license.as_deref(), Some("cc-by"));
-        assert_eq!(
-            p.tone_url.as_deref(),
-            Some("https://www.tone3000.com/tones/1234")
-        );
+        assert_eq!(p.tone_url.as_deref(), Some("https://www.tone3000.com/tones/1234"));
     }
 }

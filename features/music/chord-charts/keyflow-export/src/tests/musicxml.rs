@@ -353,7 +353,10 @@ fn a_tempo_in_six_eight_is_said_in_its_beat_and_sounds_in_quarters() {
     let text = "Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n";
     assert_eq!(texts(text, "per-minute"), ["60"]);
     let out = xml(text);
-    let sounds: Vec<_> = opened(&out).descendants().filter_map(|node| node.attribute("tempo").map(str::to_owned)).collect();
+    let sounds: Vec<_> = opened(&out)
+        .descendants()
+        .filter_map(|node| node.attribute("tempo").map(str::to_owned))
+        .collect();
     assert_eq!(sounds, ["90"]);
 }
 
@@ -367,10 +370,24 @@ fn a_tie_between_chords_is_on_the_notes_they_share() {
         .filter(|node| node.has_tag_name("note"))
         .filter_map(|note| {
             let step = child(child(note, "pitch")?, "step")?.text()?.to_owned();
-            Some((step, note.children().filter(|node| node.has_tag_name("tie")).filter_map(|tie| tie.attribute("type")).collect()))
+            Some((
+                step,
+                note.children()
+                    .filter(|node| node.has_tag_name("tie"))
+                    .filter_map(|tie| tie.attribute("type"))
+                    .collect(),
+            ))
         })
         .collect();
-    assert_eq!(notes[..4], [("C".into(), vec!["start"]), ("E".into(), vec![]), ("C".into(), vec!["stop"]), ("G".into(), vec![])]);
+    assert_eq!(
+        notes[..4],
+        [
+            ("C".into(), vec!["start"]),
+            ("E".into(), vec![]),
+            ("C".into(), vec!["stop"]),
+            ("G".into(), vec![])
+        ]
+    );
 }
 
 #[test]

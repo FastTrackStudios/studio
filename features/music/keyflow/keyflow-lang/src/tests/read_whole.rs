@@ -11,20 +11,35 @@ fn chart(body: &str) -> Chart {
 
 /// Each section's name and its bars' chords.
 fn bars(chart: &Chart) -> Vec<(String, Vec<String>)> {
-    let symbols = |bar: &crate::text::chart::types::Measure| bar.chords.iter().map(|chord| chord.full_symbol.clone()).collect::<Vec<_>>().join(" ");
+    let symbols = |bar: &crate::text::chart::types::Measure| {
+        bar.chords
+            .iter()
+            .map(|chord| chord.full_symbol.clone())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let named = chart.sections.iter().filter(|section| !section.measures().is_empty());
-    named.map(|section| (section.section.display_name(), section.measures().iter().map(symbols).collect())).collect()
+    named
+        .map(|section| (section.section.display_name(), section.measures().iter().map(symbols).collect()))
+        .collect()
 }
 
 fn named(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
-    all.iter().map(|(name, bars)| ((*name).to_owned(), bars.iter().map(|bar| (*bar).to_owned()).collect())).collect()
+    all.iter()
+        .map(|(name, bars)| ((*name).to_owned(), bars.iter().map(|bar| (*bar).to_owned()).collect()))
+        .collect()
 }
 
 /// The chords in the order they're played.
 fn played(body: &str) -> String {
     let chart = chart(body);
     let written: Vec<String> = bars(&chart).into_iter().flat_map(|(_, bars)| bars).collect();
-    bar_times(&chart, BarClock::at(0.0)).iter().take(40).map(|bar| written[bar.bar].clone()).collect::<Vec<_>>().join(" ")
+    bar_times(&chart, BarClock::at(0.0))
+        .iter()
+        .take(40)
+        .map(|bar| written[bar.bar].clone())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[test]
@@ -38,7 +53,14 @@ fn letters_of_any_language_can_be_typed() {
 
 #[test]
 fn a_count_too_big_to_be_meant_is_refused() {
-    for body in ["VS 8\nr1 x^", "VS\nC x999999999", "VS\nC %999999999", "VS\nC .999999999", "VS 999999999\nC", "VS\nr1 x999999999"] {
+    for body in [
+        "VS 8\nr1 x^",
+        "VS\nC x999999999",
+        "VS\nC %999999999",
+        "VS\nC .999999999",
+        "VS 999999999\nC",
+        "VS\nr1 x999999999",
+    ] {
         let _ = parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\n{body}\n"));
     }
 }
@@ -56,12 +78,26 @@ fn the_first_line_under_a_title_is_read_for_what_it_is() {
     let parsed = parse_chart("My Song\nWords by Bob\n120bpm 4/4 #C\nVS 1\nC\n").unwrap();
     assert_eq!(parsed.tempo.map(|tempo| tempo.bpm), Some(120.0));
     let parsed = parse_chart("Song\n120bpm 4/4 #C\nm{ C:4 D:4 E:2 }\n").unwrap();
-    assert_eq!(parsed.sections.iter().flat_map(|s| s.measures()).filter(|bar| !bar.melodies.is_empty()).count(), 1);
+    assert_eq!(
+        parsed
+            .sections
+            .iter()
+            .flat_map(|s| s.measures())
+            .filter(|bar| !bar.melodies.is_empty())
+            .count(),
+        1
+    );
 }
 
 #[test]
 fn a_header_s_tempo_is_read_however_it_s_written() {
-    for (written, bpm) in [("4.=72", 108.0), ("8th=168", 84.0), ("120BPM", 120.0), ("96.5", 96.5), ("4.=72bpm", 108.0)] {
+    for (written, bpm) in [
+        ("4.=72", 108.0),
+        ("8th=168", 84.0),
+        ("120BPM", 120.0),
+        ("96.5", 96.5),
+        ("4.=72bpm", 108.0),
+    ] {
         let chart = parse_chart(&format!("Song - Nobody\n{written} 6/8 #C\n\nVS 1\nC\n")).unwrap();
         assert_eq!(chart.tempo.map(|tempo| tempo.bpm), Some(bpm), "{written}");
     }
@@ -69,7 +105,10 @@ fn a_header_s_tempo_is_read_however_it_s_written() {
 
 #[test]
 fn a_section_on_one_line_ends_the_section_above_it() {
-    assert_eq!(bars(&chart("CH\nC | D\nVS: F | G")), named(&[("Chorus", &["C", "D"]), ("Verse", &["F", "G"])]));
+    assert_eq!(
+        bars(&chart("CH\nC | D\nVS: F | G")),
+        named(&[("Chorus", &["C", "D"]), ("Verse", &["F", "G"])])
+    );
 }
 
 #[test]

@@ -11,11 +11,11 @@
 //! note: a figure on another class), and three Tom 1 sixteenths after bar
 //! 8's 3 (written nowhere).
 
+use crate::EditingEngine;
 use editing::{
     ClassLabel, EditAnswer, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingAction, Editor, Event, EventId,
     RequestError, Song, Where, Written, ZoneKind,
 };
-use crate::EditingEngine;
 use item::{Item, ItemId, Items};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use track::{Track, TrackId, Tracks};

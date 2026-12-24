@@ -354,7 +354,9 @@ fn section_order(bars: &[Drawn<'_>], base: usize, order: &mut Vec<(usize, u32)>)
         order.push((base + i, pass));
         if m.end_repeat == RepeatMark::Backward {
             // As many passes as it says, or as its endings are numbered for.
-            let last = bars.len().min(i + 1 + ending[i + 1..].iter().take_while(|numbers| numbers.is_some()).count());
+            let last = bars
+                .len()
+                .min(i + 1 + ending[i + 1..].iter().take_while(|numbers| numbers.is_some()).count());
             let numbered = ending[span_start..last].iter().flatten().flat_map(|numbers| numbers.iter()).max();
             let written = u32::try_from(m.repeat_count.max(2)).unwrap_or(2);
             let passes = numbered.map_or(written, |last| written.max(u32::from(*last)));

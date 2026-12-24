@@ -562,7 +562,10 @@ impl<'a> ChartParser<'a> {
                 }
                 // This occurrence's own bars over the recalled ones.
                 for (bar, content) in &overrides {
-                    if let Some(own) = self.parse_section_measures(&[content.as_str()], &section_type, None)?.into_iter().next()
+                    if let Some(own) = self
+                        .parse_section_measures(&[content.as_str()], &section_type, None)?
+                        .into_iter()
+                        .next()
                         && let Some(slot) = bar.checked_sub(1).and_then(|at| template.get_mut(at))
                     {
                         *slot = own;
@@ -723,7 +726,10 @@ impl<'a> ChartParser<'a> {
 /// it's written as.
 fn override_line(line: &str) -> Option<(usize, String)> {
     let trimmed = line.trim();
-    let rest = trimmed.get(..4).filter(|word| word.eq_ignore_ascii_case("bar ")).map(|_| &trimmed[4..])?;
+    let rest = trimmed
+        .get(..4)
+        .filter(|word| word.eq_ignore_ascii_case("bar "))
+        .map(|_| &trimmed[4..])?;
     let (number, content) = rest.split_once(':')?;
     let bar = number.trim().parse::<usize>().ok().filter(|bar| *bar > 0)?;
     Some((bar, content.trim().to_owned()))

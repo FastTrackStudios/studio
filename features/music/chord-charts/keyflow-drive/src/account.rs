@@ -77,7 +77,9 @@ impl<D: DriveAccess> Account<D> {
     /// [`DriveError::NotFound`]: its folder lists no such file. Drive
     /// refused or couldn't be reached.
     pub async fn media_url(&self, path: &DocPath) -> Result<String, DriveError> {
-        let (folder, _) = path.as_str().rsplit_once('/').ok_or_else(|| DriveError::NotFound { path: path.as_str().to_owned() })?;
+        let (folder, _) = path.as_str().rsplit_once('/').ok_or_else(|| DriveError::NotFound {
+            path: path.as_str().to_owned(),
+        })?;
         let folder = DocPath::new(folder);
         let listing = self.drive.list(&self.org, folder.as_ref()).await?;
         let hash = listing
@@ -85,7 +87,9 @@ impl<D: DriveAccess> Account<D> {
             .iter()
             .find(|entry| !entry.dir && entry.path == *path)
             .and_then(|entry| entry.hash.clone())
-            .ok_or_else(|| DriveError::NotFound { path: path.as_str().to_owned() })?;
+            .ok_or_else(|| DriveError::NotFound {
+                path: path.as_str().to_owned(),
+            })?;
         Ok(self.drive.media_url(&self.org, &hash).await?.url)
     }
 

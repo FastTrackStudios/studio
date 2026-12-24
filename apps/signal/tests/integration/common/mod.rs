@@ -151,7 +151,14 @@ pub fn open_desktop(root: &Path, library: &Library, mode: Mode, session_pass: Op
 }
 
 /// [`open_desktop`], loading at the start and each rig waiting for `gate`.
-pub fn open_desktop_with(root: &Path, library: &Library, mode: Mode, session_pass: Option<String>, load: bool, gate: Gate) -> (Rc<Desktop>, Rigs) {
+pub fn open_desktop_with(
+    root: &Path,
+    library: &Library,
+    mode: Mode,
+    session_pass: Option<String>,
+    load: bool,
+    gate: Gate,
+) -> (Rc<Desktop>, Rigs) {
     let made = Rigs::default();
     let kept = made.clone();
     let host = Desktop::open(Plan {
@@ -231,7 +238,9 @@ impl Run {
     /// Signal opened, as it opens with no start page (docs/apps.md): the
     /// rig's whole screen, the set (when one's open) in its sidebar.
     pub fn opened(&mut self) {
-        self.until("the rig's screen", Duration::from_secs(20), |run| run.has("[data-signal-live=screen]"));
+        self.until("the rig's screen", Duration::from_secs(20), |run| {
+            run.has("[data-signal-live=screen]")
+        });
     }
 
     pub fn until(&mut self, what: &str, most: Duration, done: impl Fn(&Run) -> bool) {

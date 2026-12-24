@@ -35,7 +35,10 @@ fn answer(result: &Value) -> Value {
 #[test]
 fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_its_patches() {
     let root = tempfile::tempdir().expect("a folder");
-    let runtime = tempfile::Builder::new().prefix("sigi").tempdir_in("/tmp").expect("a runtime folder");
+    let runtime = tempfile::Builder::new()
+        .prefix("sigi")
+        .tempdir_in("/tmp")
+        .expect("a runtime folder");
 
     // The stage computer's Signal: the hub, behind the show's pass.
     let hub = signal_assembly::device::hub("127.0.0.1:0", PASS).expect("the hub");
@@ -48,7 +51,12 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     let title = library.entries[0].1.clone();
     let linked = signal_assembly::device::link(
         ipad.agents(),
-        signal_assembly::device::Linking { relay: format!("127.0.0.1:{}", hub.addr.port()), pass: PASS.into(), access: Access::Control, name: "Signal on the iPad".into() },
+        signal_assembly::device::Linking {
+            relay: format!("127.0.0.1:{}", hub.addr.port()),
+            pass: PASS.into(),
+            access: Access::Control,
+            name: "Signal on the iPad".into(),
+        },
     )
     .expect("linked");
 
@@ -58,7 +66,12 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600)).expect("private");
     let mut command = Command::new(env!("CARGO_BIN_EXE_signal"));
     command
-        .args(["mcp", "--relay", &format!("ws://127.0.0.1:{}", hub.addr.port()), "--relay-token-file"])
+        .args([
+            "mcp",
+            "--relay",
+            &format!("ws://127.0.0.1:{}", hub.addr.port()),
+            "--relay-token-file",
+        ])
         .arg(&token)
         .env("OTEL_SDK_DISABLED", "true")
         .env("XDG_RUNTIME_DIR", runtime.path())
@@ -69,9 +82,15 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     let calls = vec![
         tool("studio_devices", json!({})),
         tool("studio_use_device", json!({ "device": "ipad" })),
-        tool("signal_live_set_song_cues", json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] })),
+        tool(
+            "signal_live_set_song_cues",
+            json!({ "song": 1, "cues": [{ "section": "Intro", "patch": "Clean Verb" }, { "section": "Verse", "patch": "Crunch" }] }),
+        ),
         tool("signal_live_choose_song", json!({ "song": title })),
-        tool("signal_live_edit_cues", json!({ "song": 1, "edit": { "edit": "set_patch", "section": 2, "patch": "Lead" } })),
+        tool(
+            "signal_live_edit_cues",
+            json!({ "song": 1, "edit": { "edit": "set_patch", "section": 2, "patch": "Lead" } }),
+        ),
         tool("signal_live_step_section", json!({})),
         tool("signal_live_get_state", json!({})),
     ];
@@ -97,7 +116,10 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     let devices = answer(&results[1]);
     eprintln!("studio_devices: {devices}");
     let listed = devices["devices"].as_array().expect("devices");
-    let ipad_listed = listed.iter().find(|device| device["app"] == "Signal").unwrap_or_else(|| panic!("the iPad isn't listed: {devices}"));
+    let ipad_listed = listed
+        .iter()
+        .find(|device| device["app"] == "Signal")
+        .unwrap_or_else(|| panic!("the iPad isn't listed: {devices}"));
     assert_eq!(ipad_listed["online"], true, "{devices}");
     assert_eq!(ipad_listed["access"], "control", "{devices}");
     let chosen = answer(&results[2]);
@@ -110,7 +132,10 @@ fn an_agent_on_the_stage_computer_lists_the_ipads_signal_picks_it_and_changes_it
     eprintln!("the iPad stepped to: {stepped}");
     assert_eq!(stepped["at"]["section"]["name"], "Verse", "{stepped}");
     let state = answer(&results[7]);
-    assert_eq!(state["at"]["section"]["patch"], "Lead", "the patch change the agent made plays on the iPad: {state}");
+    assert_eq!(
+        state["at"]["section"]["patch"], "Lead",
+        "the patch change the agent made plays on the iPad: {state}"
+    );
     // On the iPad itself: its own cue sheet holds it, and its screen shows it.
     assert_eq!(ipad.sections(library.entries[0].0)[1].patch, "Lead");
     drop(linked);

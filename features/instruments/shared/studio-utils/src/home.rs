@@ -133,9 +133,7 @@ fn probe(path: &Path, look: fn(&Path) -> bool) -> Option<bool> {
         use std::sync::Mutex;
         // layout:allow(static) when the Signal home went quiet, one per process; ported as it was
         static SILENT_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-        let silent = |m: &Mutex<Option<std::time::Instant>>| {
-            *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-        };
+        let silent = |m: &Mutex<Option<std::time::Instant>>| *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if silent(&SILENT_SINCE).is_some_and(|at| at.elapsed() < PROBE_QUIET) {
             return None;
         }
@@ -149,10 +147,7 @@ fn probe(path: &Path, look: fn(&Path) -> bool) -> Option<bool> {
             .ok()?;
         let answer = rx.recv_timeout(PROBE_WAIT).ok();
         if answer.is_none() {
-            *SILENT_SINCE
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some(std::time::Instant::now());
+            *SILENT_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
         }
         answer
     }
@@ -202,8 +197,7 @@ pub fn home_setting(toml: &str) -> Option<String> {
     toml.lines()
         .find_map(|l| {
             let (k, v) = l.split_once('=')?;
-            (k.trim() == "home")
-                .then(|| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+            (k.trim() == "home").then(|| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
         })
         .filter(|v| !v.is_empty())
 }
@@ -216,9 +210,7 @@ fn expand_home(p: &str) -> PathBuf {
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {
-    std::env::var_os(key)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
+    std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 /// The Signal home's top folders: a relative path starting with one is a
@@ -263,10 +255,7 @@ pub fn place(path: &str, signal: Option<&Path>) -> Option<Place> {
     let unixy = path.replace('\\', "/");
     let under = |root: &str| -> Option<String> {
         let root = root.trim_end_matches('/');
-        unixy
-            .strip_prefix(root)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .map(str::to_owned)
+        unixy.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')).map(str::to_owned)
     };
     let (area, rel) = LEGACY_ROOTS
         .iter()
@@ -280,8 +269,7 @@ pub fn place(path: &str, signal: Option<&Path>) -> Option<Place> {
         })
         .or_else(|| {
             let first = unixy.split('/').next()?;
-            (!Path::new(path).is_absolute() && SIGNAL_FOLDERS.contains(&first))
-                .then(|| (Area::Signal, normal(&unixy)))
+            (!Path::new(path).is_absolute() && SIGNAL_FOLDERS.contains(&first)).then(|| (Area::Signal, normal(&unixy)))
         })?;
     Some(Place { area, rel: rel? })
 }
@@ -315,9 +303,7 @@ fn joined(folder: &str, rel: &str) -> String {
 /// (`NAM_models/Amp.nam`): a [`place`] in [`Area::Signal`].
 #[must_use]
 pub fn in_signal(path: &str, home: Option<&Path>) -> Option<String> {
-    place(path, home)
-        .filter(|p| p.area == Area::Signal)
-        .map(|p| p.rel)
+    place(path, home).filter(|p| p.area == Area::Signal).map(|p| p.rel)
 }
 
 /// How `path` is written into a preset, a song or a config: its place in
@@ -483,33 +469,19 @@ mod tests {
 
     #[test]
     fn an_old_audiohaven_path_is_its_place_in_the_signal_home() {
+        assert_eq!(in_signal(OLD, None).as_deref(), Some("NAM_models/Helga B Boss OS-2.nam"));
         assert_eq!(
-            in_signal(OLD, None).as_deref(),
-            Some("NAM_models/Helga B Boss OS-2.nam")
-        );
-        assert_eq!(
-            in_signal(
-                "/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD/Presets/A.signalpreset",
-                None
-            )
-            .as_deref(),
+            in_signal("/run/media/AudioHaven/Signal/Libraries/Drum Kits/GGD/Presets/A.signalpreset", None).as_deref(),
             Some("Libraries/Drum Kits/GGD/Presets/A.signalpreset")
         );
         assert_eq!(in_signal("/run/media/AudioHaven/Sampled/x.wav", None), None);
         assert_eq!(in_signal("/run/media/AudioHaven/Signal/../etc", None), None);
         assert_eq!(
-            in_signal(
-                "Libraries/Drum Kits/GGD/Presets/../Engines/Kick.signalengine",
-                None
-            )
-            .as_deref(),
+            in_signal("Libraries/Drum Kits/GGD/Presets/../Engines/Kick.signalengine", None).as_deref(),
             Some("Libraries/Drum Kits/GGD/Engines/Kick.signalengine")
         );
         assert_eq!(in_signal("models/x.nam", None), None);
-        assert_eq!(
-            in_signal("IR/EchoThief/a.wav", None).as_deref(),
-            Some("IR/EchoThief/a.wav")
-        );
+        assert_eq!(in_signal("IR/EchoThief/a.wav", None).as_deref(), Some("IR/EchoThief/a.wav"));
         assert_eq!(
             in_signal(
                 "/home/me/Drive/Studio/Signal/IR/a.wav",
@@ -549,9 +521,7 @@ mod tests {
         let said = err.to_string();
         assert!(said.contains("not in Drive here yet"), "{said}");
         assert!(
-            said.contains(
-                "drive pin \"Studio/Signal/Libraries/Drum Kits/GGD/Presets/Gone.signalpreset\""
-            ),
+            said.contains("drive pin \"Studio/Signal/Libraries/Drum Kits/GGD/Presets/Gone.signalpreset\""),
             "{said}"
         );
     }
@@ -568,10 +538,7 @@ mod tests {
     #[test]
     fn a_rig_file_is_stored_by_its_place_in_the_signal_home() {
         let home = Path::new("/home/me/Drive/Studio/Signal");
-        assert_eq!(
-            in_signal(OLD, Some(home)).as_deref(),
-            Some("NAM_models/Helga B Boss OS-2.nam")
-        );
+        assert_eq!(in_signal(OLD, Some(home)).as_deref(), Some("NAM_models/Helga B Boss OS-2.nam"));
         assert_eq!(in_signal("/tmp/x.nam", Some(home)), None);
     }
 
@@ -579,10 +546,7 @@ mod tests {
     fn a_path_outside_signal_never_looks_for_the_home() {
         // Not even `signal_home()`: an unrelated load never waits on Drive.
         assert_eq!(locate("/tmp/x.nam").unwrap(), PathBuf::from("/tmp/x.nam"));
-        assert_eq!(
-            locate("models/x.nam").unwrap(),
-            PathBuf::from("models/x.nam")
-        );
+        assert_eq!(locate("models/x.nam").unwrap(), PathBuf::from("models/x.nam"));
     }
 
     #[test]
@@ -593,40 +557,21 @@ mod tests {
             Some("rig-library/guitar/models/1966 AC30 Bril OD.nam")
         );
         assert_eq!(
-            in_signal(
-                "/run/media/Development/ci-assets/rig-models/bass/PARALLAX DEFAULT.nam",
-                None
-            )
-            .as_deref(),
+            in_signal("/run/media/Development/ci-assets/rig-models/bass/PARALLAX DEFAULT.nam", None).as_deref(),
             Some("rig-library/bass/models/PARALLAX DEFAULT.nam")
         );
         // Only the two capture folders: the clone's README is not a rig file.
-        assert_eq!(
-            in_signal(
-                "/run/media/Development/ci-assets/rig-models/README.md",
-                None
-            ),
-            None
-        );
-        assert_eq!(
-            in_signal(
-                "/run/media/Development/ci-assets/rig-models/guitar/../../x",
-                None
-            ),
-            None
-        );
+        assert_eq!(in_signal("/run/media/Development/ci-assets/rig-models/README.md", None), None);
+        assert_eq!(in_signal("/run/media/Development/ci-assets/rig-models/guitar/../../x", None), None);
         let home = home_with(&["rig-library/guitar/models/1966 AC30 Bril OD.nam"]);
         let want = if Path::new(amp).exists() {
             PathBuf::from(amp) // THEBATTLESHIP: CI's own clone, read directly
         } else {
-            home.path()
-                .join("rig-library/guitar/models/1966 AC30 Bril OD.nam")
+            home.path().join("rig-library/guitar/models/1966 AC30 Bril OD.nam")
         };
         assert_eq!(locate_in(amp, signal(home.path())).unwrap(), want);
         let gone = "/run/media/Development/ci-assets/rig-models/bass/Gone.nam";
-        let said = locate_in(gone, signal(home.path()))
-            .unwrap_err()
-            .to_string();
+        let said = locate_in(gone, signal(home.path())).unwrap_err().to_string();
         assert!(
             said.contains("drive pin \"Studio/Signal/rig-library/bass/models/Gone.nam\""),
             "{said}"
@@ -659,9 +604,7 @@ mod tests {
         let want = if Path::new(&patch).exists() {
             PathBuf::from(&patch)
         } else {
-            libraries
-                .path()
-                .join("Sampled/Guitar/Shreddage Abyss/_patches/x.styx")
+            libraries.path().join("Sampled/Guitar/Shreddage Abyss/_patches/x.styx")
         };
         assert_eq!(locate_in(&patch, homes).unwrap(), want);
     }
@@ -673,8 +616,7 @@ mod tests {
             signal: None,
             libraries: Some(libraries.path()),
         };
-        let err =
-            locate_in("/run/media/AudioHaven/Sampled/Guitar/Gone Library", homes).unwrap_err();
+        let err = locate_in("/run/media/AudioHaven/Sampled/Guitar/Gone Library", homes).unwrap_err();
         assert_eq!(err.area, Area::Libraries);
         let said = err.to_string();
         assert!(
@@ -683,10 +625,7 @@ mod tests {
         );
         assert!(said.contains("not all of Studio/Libraries"), "{said}");
         let err = locate_in("/run/media/AudioHaven/Kontakt/Gone/a.nki", homes).unwrap_err();
-        assert_eq!(
-            err.pin_command(),
-            "drive pin \"Studio/Libraries/Kontakt/Gone/a.nki\""
-        );
+        assert_eq!(err.pin_command(), "drive pin \"Studio/Libraries/Kontakt/Gone/a.nki\"");
     }
 
     #[test]
@@ -706,11 +645,7 @@ mod tests {
             pub fn new() -> Self {
                 use std::sync::atomic::{AtomicU32, Ordering};
                 static N: AtomicU32 = AtomicU32::new(0);
-                let p = std::env::temp_dir().join(format!(
-                    "utils-home-{}-{}",
-                    std::process::id(),
-                    N.fetch_add(1, Ordering::Relaxed)
-                ));
+                let p = std::env::temp_dir().join(format!("utils-home-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
                 std::fs::create_dir_all(&p).unwrap();
                 Self(p)
             }

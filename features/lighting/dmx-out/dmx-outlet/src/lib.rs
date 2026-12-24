@@ -93,14 +93,23 @@ impl Lights {
     pub fn frame(&self, at: f64) -> Frame {
         Frame {
             at,
-            universes: self.numbers.iter().zip(&self.levels).filter(|(n, _)| **n != 0).map(|(n, levels)| (*n, *levels)).collect(),
+            universes: self
+                .numbers
+                .iter()
+                .zip(&self.levels)
+                .filter(|(n, _)| **n != 0)
+                .map(|(n, levels)| (*n, *levels))
+                .collect(),
         }
     }
 
     /// Universe `number`'s levels, if it's held.
     #[must_use]
     pub fn universe(&self, number: u16) -> Option<&[u8; CHANNELS]> {
-        self.numbers.iter().position(|n| *n == number && number != 0).map(|slot| &self.levels[slot])
+        self.numbers
+            .iter()
+            .position(|n| *n == number && number != 0)
+            .map(|slot| &self.levels[slot])
     }
 }
 
@@ -122,7 +131,9 @@ impl Steady {
         let mut steady = Steady::default();
         for (universe, channel) in channels {
             let slot = steady.numbers.iter().position(|n| *n == universe).filter(|_| universe != 0);
-            let Some(slot) = slot.or_else(|| steady.numbers.iter().position(|n| *n == 0).filter(|_| universe != 0)) else { continue };
+            let Some(slot) = slot.or_else(|| steady.numbers.iter().position(|n| *n == 0).filter(|_| universe != 0)) else {
+                continue;
+            };
             steady.numbers[slot] = universe;
             if let Some(bits) = steady.channels[slot].get_mut(usize::from(channel) / 64) {
                 *bits |= 1 << (channel % 64);
@@ -133,7 +144,10 @@ impl Steady {
 
     /// Universe `number`'s, a bit a channel.
     fn of(&self, number: u16) -> [u64; CHANNELS / 64] {
-        self.numbers.iter().position(|n| *n == number && number != 0).map_or([0; CHANNELS / 64], |slot| self.channels[slot])
+        self.numbers
+            .iter()
+            .position(|n| *n == number && number != 0)
+            .map_or([0; CHANNELS / 64], |slot| self.channels[slot])
     }
 }
 
@@ -244,7 +258,11 @@ impl Processor for DmxOutletProcessor {
                         *level = *show;
                         continue;
                     }
-                    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a level scaled by a share from 0 to 1")]
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "a level scaled by a share from 0 to 1"
+                    )]
                     let dimmed = (f32::from(*show) * gain) as u8;
                     *level = dimmed;
                 }
@@ -293,7 +311,10 @@ impl DmxOutletProcessor {
     /// while stopped after playing, the share of the stopped frame to show
     /// (1 for hold).
     fn follow_transport(&mut self, block: &Block, inputs: &Inputs<'_>) -> Option<f32> {
-        let playing = inputs.get::<Timeline>(1).and_then(|timeline| timeline.iter().last()).map(|event| event.playing);
+        let playing = inputs
+            .get::<Timeline>(1)
+            .and_then(|timeline| timeline.iter().last())
+            .map(|event| event.playing);
         match (playing, self.stopped_for) {
             (Some(true), _) => self.stopped_for = None,
             (Some(false), None) if self.was_playing => {
@@ -377,7 +398,9 @@ impl Target {
             }
         }
         let mut blinding = self.1.write().unwrap_or_else(PoisonError::into_inner);
-        let Some((from, since)) = &mut blinding.returning else { return live };
+        let Some((from, since)) = &mut blinding.returning else {
+            return live;
+        };
         let since = *since.get_or_insert(at);
         let share = ((at - since) / BLIND_RETURN_SECONDS).clamp(0.0, 1.0);
         if share >= 1.0 {
@@ -433,7 +456,9 @@ impl Lights {
     /// `channels` (universe, channel from 0) scaled by `level`.
     pub fn scale(&mut self, channels: &[(u16, u16)], level: f32) {
         for (universe, channel) in channels {
-            let Some(slot) = self.numbers.iter().position(|n| n == universe && *universe != 0) else { continue };
+            let Some(slot) = self.numbers.iter().position(|n| n == universe && *universe != 0) else {
+                continue;
+            };
             if let Some(byte) = self.levels[slot].get_mut(usize::from(*channel)) {
                 *byte = (f32::from(*byte) * level).round().clamp(0.0, 255.0) as u8;
             }
@@ -511,7 +536,13 @@ impl Source {
     /// bytes over them (only those, when no outlet plays).
     #[must_use]
     pub fn lights(&self) -> Option<Lights> {
-        let published = self.0.read().unwrap_or_else(PoisonError::into_inner).current.as_ref().map(DmxOutletController::lights);
+        let published = self
+            .0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .current
+            .as_ref()
+            .map(DmxOutletController::lights);
         let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
         let published = match (&held.master, published) {
             (Some((level, channels)), Some(mut lights)) => {
@@ -676,7 +707,11 @@ mod master {
         let mut lights = Lights::default();
         lights.hold(&[(1, 0, 200), (1, 1, 100)]);
         lights.scale(&[(1, 0), (7, 3)], 0.5);
-        assert_eq!((lights.universe(1).unwrap()[0], lights.universe(1).unwrap()[1]), (100, 100), "the dimmer halved, the pan as it was");
+        assert_eq!(
+            (lights.universe(1).unwrap()[0], lights.universe(1).unwrap()[1]),
+            (100, 100),
+            "the dimmer halved, the pan as it was"
+        );
     }
 }
 
@@ -703,9 +738,21 @@ mod blind {
         assert_eq!(target.wire(Some(lit(100)), 4.0, true), Some(lit(100)), "a panic is never parked");
         target.blind(None);
         assert_eq!(target.blinded(), None);
-        assert_eq!(target.wire(Some(lit(100)), 10.0, false), Some(lit(200)), "the return starts from the parked frame");
-        assert_eq!(target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS / 2.0, false), Some(lit(150)), "halfway");
-        assert_eq!(target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS, false), Some(lit(100)), "live again");
+        assert_eq!(
+            target.wire(Some(lit(100)), 10.0, false),
+            Some(lit(200)),
+            "the return starts from the parked frame"
+        );
+        assert_eq!(
+            target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS / 2.0, false),
+            Some(lit(150)),
+            "halfway"
+        );
+        assert_eq!(
+            target.wire(Some(lit(100)), 10.0 + BLIND_RETURN_SECONDS, false),
+            Some(lit(100)),
+            "live again"
+        );
         assert_eq!(target.wire(Some(lit(40)), 20.0, false), Some(lit(40)));
     }
 }

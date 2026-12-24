@@ -508,7 +508,9 @@ fn melodies(text: &str) -> Vec<(usize, usize)> {
             let close = line[open..].find('}').map_or(line.len(), |close| open + close);
             let content = &line[open..close];
             let word = content.len() - content.trim_start().len();
-            let cue = content[word..].strip_prefix("cue").is_some_and(|rest| rest.starts_with(char::is_whitespace));
+            let cue = content[word..]
+                .strip_prefix("cue")
+                .is_some_and(|rest| rest.starts_with(char::is_whitespace));
             out.push((at + open + if cue { word + 3 } else { 0 }, at + close));
             from = close;
         }
@@ -572,7 +574,14 @@ fn move_melody(content: &str, key: &Move) -> String {
 fn above_c(note: &MusicalNote) -> i16 {
     let natural = i16::from(MusicalNote::from_letter_and_accidental(note.letter(), None).semitone);
     let bent = i16::from(note.semitone) - natural;
-    natural + if bent > 6 { bent - 12 } else if bent < -6 { bent + 12 } else { bent }
+    natural
+        + if bent > 6 {
+            bent - 12
+        } else if bent < -6 {
+            bent + 12
+        } else {
+            bent
+        }
 }
 
 /// One note's name in a melody: its letter, and the octave written on it.
@@ -666,10 +675,8 @@ fn sounding(written: &MelodyNote) -> Vec<i16> {
     let all = own
         .into_iter()
         .chain(written.extra_pitches.iter().map(|(name, octave)| (name.as_str(), *octave)));
-    all.filter_map(|(name, octave)| {
-        Some(i16::from(octave?) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?))
-    })
-    .collect()
+    all.filter_map(|(name, octave)| Some(i16::from(octave?) * 12 + above_c(&MusicalNote::from_string(name.trim_end_matches('n'))?)))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------

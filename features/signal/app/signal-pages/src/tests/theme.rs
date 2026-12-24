@@ -7,9 +7,15 @@ use signal_live_view::tokens::*;
 #[test]
 fn the_rig_page_is_on_the_familys_greys_with_signals_green() {
     let grounds = Grounds::SESSION;
-    assert_eq!((DESK, SHEET, SHEET_2, RULE), (grounds.seam, grounds.panel, grounds.bar, grounds.rule));
+    assert_eq!(
+        (DESK, SHEET, SHEET_2, RULE),
+        (grounds.seam, grounds.panel, grounds.bar, grounds.rule)
+    );
     assert_eq!((INK, UP), (FAMILY_INK, RAISED));
-    assert_eq!((LIVE, LIVE_BG, ON_LIVE), (Accent::SIGNAL.fill, Accent::SIGNAL.soft, Accent::SIGNAL.on_fill));
+    assert_eq!(
+        (LIVE, LIVE_BG, ON_LIVE),
+        (Accent::SIGNAL.fill, Accent::SIGNAL.soft, Accent::SIGNAL.on_fill)
+    );
 }
 
 #[test]

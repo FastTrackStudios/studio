@@ -43,7 +43,14 @@ pub struct Restore {
 /// the stretch, faded out (or in) over it — and each source item's part in
 /// it copied onto the edit lane, faded over the crossfade where it meets
 /// what is outside, else the source's own join.
-pub fn restore(edit: &[Item], source: &[Item], edit_lane: LaneId, (from, to): (f64, f64), crossfade: f64, new_id: &mut dyn FnMut() -> ItemId) -> Restore {
+pub fn restore(
+    edit: &[Item],
+    source: &[Item],
+    edit_lane: LaneId,
+    (from, to): (f64, f64),
+    crossfade: f64,
+    new_id: &mut dyn FnMut() -> ItemId,
+) -> Restore {
     let xfade = crossfade.max(0.0);
     let mut out = Restore::default();
     let (mut met_before, mut met_after) = (false, false);
@@ -60,9 +67,11 @@ pub fn restore(edit: &[Item], source: &[Item], edit_lane: LaneId, (from, to): (f
             // crossfade, faded in over it.
             let start = (to - xfade).max(at);
             if head {
-                out.actions.push(items::part(item, start, till, to - start, item.fade_out.seconds, new_id));
+                out.actions
+                    .push(items::part(item, start, till, to - start, item.fade_out.seconds, new_id));
             } else {
-                out.actions.extend(items::trimmed(item, start, till, to - start, item.fade_out.seconds));
+                out.actions
+                    .extend(items::trimmed(item, start, till, to - start, item.fade_out.seconds));
             }
         }
         if head {

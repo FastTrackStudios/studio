@@ -35,19 +35,34 @@ pub fn panic(busk: &Busk, show: bool, look: Option<String>) -> Vec<BuskPress> {
     }
     // The same press lets a hold go.
     out.extend(busk.hold.map(BuskPress::Hold));
-    out.push(BuskPress::Land(vec![Change::Look(look), Change::Focus(Focus::All.at()), Change::Energy(LIT)]));
+    out.push(BuskPress::Land(vec![
+        Change::Look(look),
+        Change::Focus(Focus::All.at()),
+        Change::Energy(LIT),
+    ]));
     out
 }
 
 /// The look panic lights: the one playing, else the desk's plain one.
 fn lit_look(busk: &Busk, desk: &PhoneDesk) -> Option<String> {
-    let plain = || desk.look_named("Default").or_else(|| desk.looks.iter().find(|look| !is_hold(&look.name))).map(|look| look.name.clone());
+    let plain = || {
+        desk.look_named("Default")
+            .or_else(|| desk.looks.iter().find(|look| !is_hold(&look.name)))
+            .map(|look| look.name.clone())
+    };
     busk.look.clone().filter(|name| !is_hold(name)).or_else(plain)
 }
 
 /// The sheet, over the page.
 #[component]
-pub fn Safety(show: bool, desk: ReadSignal<PhoneDesk>, send: Callback<BuskPress>, press: Callback<DeskPress>, on_show: Callback<()>, on_close: EventHandler<()>) -> Element {
+pub fn Safety(
+    show: bool,
+    desk: ReadSignal<PhoneDesk>,
+    send: Callback<BuskPress>,
+    press: Callback<DeskPress>,
+    on_show: Callback<()>,
+    on_close: EventHandler<()>,
+) -> Element {
     let busk = use_busk();
     let black = use_memo(move || busk.read().hold == Some(Hold::BlackOut));
     let fire = use_callback(move |()| {

@@ -86,8 +86,16 @@ pub enum Colour {
 }
 
 impl Colour {
-    pub const ALL: [Colour; 8] =
-        [Colour::Warm, Colour::Red, Colour::Amber, Colour::Green, Colour::Cyan, Colour::Blue, Colour::Purple, Colour::Pink];
+    pub const ALL: [Colour; 8] = [
+        Colour::Warm,
+        Colour::Red,
+        Colour::Amber,
+        Colour::Green,
+        Colour::Cyan,
+        Colour::Blue,
+        Colour::Purple,
+        Colour::Pink,
+    ];
 
     #[must_use]
     pub fn name(self) -> &'static str {

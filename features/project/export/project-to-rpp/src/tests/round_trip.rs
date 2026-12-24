@@ -314,18 +314,29 @@ fn tempo_maps_reaper_saved_are_written_back_point_for_point() {
 #[test]
 fn a_tempo_map_with_no_point_at_the_start_is_given_one() {
     use tempo_map::{TempoAction, TempoPoint, TempoShape, TimeSignature};
-    let waltz = TempoPoint { signature: Some(TimeSignature::new(3, 4)), shape: TempoShape::Linear, ..TempoPoint::new(2.0, 90.0) };
+    let waltz = TempoPoint {
+        signature: Some(TimeSignature::new(3, 4)),
+        shape: TempoShape::Linear,
+        ..TempoPoint::new(2.0, 90.0)
+    };
     let first = ProjectState::default()
         .apply_all(&[
             TempoAction::SetSongTempo { bpm: 120.0 }.into(),
             TempoAction::AddTempoPoint { point: waltz }.into(),
-            TempoAction::AddTempoPoint { point: TempoPoint::new(6.0, 150.0) }.into(),
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(6.0, 150.0),
+            }
+            .into(),
         ])
         .unwrap();
     let written = write(&first);
     assert!(written.text.contains("PT 0.000000000000 120.0000000000 1\n"), "{}", written.text);
     // 3/4: 4 times 65,536, and 3.
-    assert!(written.text.contains("PT 2.000000000000 90.0000000000 0 262147 0 1 0 "), "{}", written.text);
+    assert!(
+        written.text.contains("PT 2.000000000000 90.0000000000 0 262147 0 1 0 "),
+        "{}",
+        written.text
+    );
     let second = read(&written.text);
     assert_eq!(second.tempo.points().len(), 3);
     for tenth in 0..100 {
@@ -341,12 +352,26 @@ fn a_tempo_map_with_no_point_at_the_start_is_given_one() {
 #[test]
 fn a_meter_at_the_edge_of_its_sixteen_bits_is_written_and_read_back() {
     use tempo_map::{TempoAction, TempoPoint, TimeSignature};
-    let meters = [(3, 32_767), (3, 32_768), (u32::from(u16::MAX), 1), (1, u32::from(u16::MAX)), (u32::from(u16::MAX), u32::from(u16::MAX))];
+    let meters = [
+        (3, 32_767),
+        (3, 32_768),
+        (u32::from(u16::MAX), 1),
+        (1, u32::from(u16::MAX)),
+        (u32::from(u16::MAX), u32::from(u16::MAX)),
+    ];
     for (beats, unit) in meters {
-        let point = TempoPoint { signature: Some(TimeSignature::new(beats, unit)), ..TempoPoint::new(0.0, 120.0) };
-        let first = ProjectState::default().apply(&TempoAction::AddTempoPoint { point }.into()).expect("the contract takes it");
+        let point = TempoPoint {
+            signature: Some(TimeSignature::new(beats, unit)),
+            ..TempoPoint::new(0.0, 120.0)
+        };
+        let first = ProjectState::default()
+            .apply(&TempoAction::AddTempoPoint { point }.into())
+            .expect("the contract takes it");
         let written = write(&first);
-        let encoded = format!("PT 0.000000000000 120.0000000000 1 {} ", u64::from(unit) * 65_536 + u64::from(beats));
+        let encoded = format!(
+            "PT 0.000000000000 120.0000000000 1 {} ",
+            u64::from(unit) * 65_536 + u64::from(beats)
+        );
         assert!(written.text.contains(&encoded), "{encoded} in:\n{}", written.text);
         assert_eq!(read(&written.text).tempo.points(), first.tempo.points(), "{beats}/{unit}");
     }
@@ -357,12 +382,21 @@ fn a_meter_at_the_edge_of_its_sixteen_bits_is_written_and_read_back() {
 #[test]
 fn an_automation_item_after_a_tempo_change_sits_on_its_beat() {
     let halved = read(ENVELOPES)
-        .apply(&tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(2.0, 60.0) }.into())
+        .apply(
+            &tempo_map::TempoAction::AddTempoPoint {
+                point: tempo_map::TempoPoint::new(2.0, 60.0),
+            }
+            .into(),
+        )
         .unwrap();
     let written = write(&halved);
     // From 4 s for 4 s: 4 quarters to the change, 2 after it, then 4 long.
     let line = written.text.lines().find(|line| line.contains("POOLEDENVINST")).expect("its item");
-    let fields: Vec<f64> = line.split_whitespace().skip(1).map(|field| field.parse().expect("a number")).collect();
+    let fields: Vec<f64> = line
+        .split_whitespace()
+        .skip(1)
+        .map(|field| field.parse().expect("a number"))
+        .collect();
     assert_eq!((fields[1], fields[2]), (4.0, 4.0), "in seconds: {line}");
     assert_eq!((fields[9], fields[10]), (6.0, 4.0), "in quarter notes: {line}");
 }
@@ -405,7 +439,13 @@ fn in_beats(project: &ProjectState) -> ProjectState {
         })
         .collect();
     let timed = project.apply_all(&actions).expect("each is timed in beats");
-    assert!(timed.automation.envelopes().iter().all(|envelope| envelope.time == automation::EnvelopeTime::Beats));
+    assert!(
+        timed
+            .automation
+            .envelopes()
+            .iter()
+            .all(|envelope| envelope.time == automation::EnvelopeTime::Beats)
+    );
     timed
 }
 
@@ -415,10 +455,16 @@ fn in_beats(project: &ProjectState) -> ProjectState {
 #[test]
 fn envelopes_timed_in_beats_are_written_as_the_same_ones_timed_in_seconds() {
     let fixture = |name: &str| {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes").join(name);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../import/rpp/tests/fixtures/envelopes")
+            .join(name);
         std::fs::read_to_string(path).expect("the fixture")
     };
-    for text in [SENDS.to_string(), fixture("reaper-saved-envelopes.RPP"), fixture("reaper-saved-parmenv.RPP")] {
+    for text in [
+        SENDS.to_string(),
+        fixture("reaper-saved-envelopes.RPP"),
+        fixture("reaper-saved-parmenv.RPP"),
+    ] {
         let seconds = read(&text);
         assert!(seconds.automation.envelopes().len() >= 4, "it has envelopes");
         let (from_beats, from_seconds) = (write(&in_beats(&seconds)), write(&seconds));
@@ -433,11 +479,17 @@ fn a_beat_timed_envelope_follows_the_tempo_map_to_its_seconds() {
     use automation::{Envelope, EnvelopeId, EnvelopeTime, Target};
     use curve::{Point, Shape};
     use track::{Track, TrackId};
-    let points = [(0.0, 1.0), (4.0, 0.5), (5.0, 0.25), (6.0, 1.0)].map(|(at, value)| Point { shape: Shape::Linear, ..Point::new(at, value) });
+    let points = [(0.0, 1.0), (4.0, 0.5), (5.0, 0.25), (6.0, 1.0)].map(|(at, value)| Point {
+        shape: Shape::Linear,
+        ..Point::new(at, value)
+    });
     let mut project = ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [])
         .apply_all(&[
             tempo_map::TempoAction::SetSongTempo { bpm: 120.0 }.into(),
-            tempo_map::TempoAction::AddTempoPoint { point: tempo_map::TempoPoint::new(2.0, 60.0) }.into(),
+            tempo_map::TempoAction::AddTempoPoint {
+                point: tempo_map::TempoPoint::new(2.0, 60.0),
+            }
+            .into(),
         ])
         .unwrap();
     project.automation = automation::Automation::from_envelopes([Envelope {
@@ -446,13 +498,23 @@ fn a_beat_timed_envelope_follows_the_tempo_map_to_its_seconds() {
         ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)).address())
     }]);
     let written = write(&project);
-    assert!(!written.not_written.iter().any(|entry| matches!(entry.what, What::Envelopes { .. })), "{:?}", written.not_written);
+    assert!(
+        !written.not_written.iter().any(|entry| matches!(entry.what, What::Envelopes { .. })),
+        "{:?}",
+        written.not_written
+    );
     let back = read(&written.text);
-    let [envelope] = back.automation.envelopes() else { panic!("one envelope:\n{}", written.text) };
+    let [envelope] = back.automation.envelopes() else {
+        panic!("one envelope:\n{}", written.text)
+    };
     assert_eq!(envelope.time, EnvelopeTime::Seconds);
     let read_back: Vec<(f64, f64)> = envelope.points.iter().map(|point| (point.at, point.value)).collect();
     assert_eq!(read_back, [(0.0, 1.0), (2.0, 0.5), (3.0, 0.25), (4.0, 1.0)]);
-    assert_eq!(project.automation.envelopes()[0].time, EnvelopeTime::Beats, "the project itself is left as it is");
+    assert_eq!(
+        project.automation.envelopes()[0].time,
+        EnvelopeTime::Beats,
+        "the project itself is left as it is"
+    );
 }
 
 /// Its items and their pool count beats with it, and another envelope may
@@ -461,7 +523,10 @@ fn a_beat_timed_envelope_follows_the_tempo_map_to_its_seconds() {
 fn a_beat_timed_envelope_playing_automation_items_is_listed() {
     let written = write(&in_beats(&read(ENVELOPES)));
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })), "the one with an item: {said:?}");
+    assert!(
+        said.iter().any(|what| matches!(what, What::Envelopes { count: 1 })),
+        "the one with an item: {said:?}"
+    );
     assert!(!written.text.contains("<VOLENV2"), "{}", written.text);
     for chunk in ["<PANENV2", "<MUTEENV", "<WIDTHENV", "<VOLENV3"] {
         assert!(written.text.contains(chunk), "{chunk} in:\n{}", written.text);
@@ -475,9 +540,12 @@ fn a_beat_timed_envelope_playing_automation_items_is_listed() {
 #[test]
 fn a_hardware_outputs_envelopes_are_written_after_its_line() {
     use automation::Target;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-hardware-output-envelopes.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-hardware-output-envelopes.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
-    let [output] = first.routing.sends() else { panic!("one hardware output: {:?}", first.routing.sends()) };
+    let [output] = first.routing.sends() else {
+        panic!("one hardware output: {:?}", first.routing.sends())
+    };
     assert!(output.to_track_id().is_none(), "out of the sound card");
     let values = |target: Target| -> Vec<f64> {
         let envelope = first.automation.on(&target.address()).unwrap_or_else(|| panic!("{target:?} read"));
@@ -485,7 +553,11 @@ fn a_hardware_outputs_envelopes_are_written_after_its_line() {
     };
     assert_eq!(values(Target::SendVolume(output.id)), [0.5, 1.0, 0.5], "gains");
     assert_eq!(values(Target::SendPan(output.id)), [0.5, -0.5, 0.5], "REAPER's pan turned over");
-    assert_eq!(values(Target::SendMute(output.id)), [0.0, 1.0, 0.0], "REAPER's mute turned over: 1 plays");
+    assert_eq!(
+        values(Target::SendMute(output.id)),
+        [0.0, 1.0, 0.0],
+        "REAPER's mute turned over: 1 plays"
+    );
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
@@ -496,16 +568,25 @@ fn a_hardware_outputs_envelopes_are_written_after_its_line() {
     let text = &written.text;
     let line = text.find("HWOUT 2 ").expect("the output's line");
     let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
-    assert!(line < at("<HWVOLENV") && at("<HWVOLENV") < at("<HWPANENV") && at("<HWPANENV") < at("<HWMUTEENV"), "after its line, in REAPER's order:\n{text}");
+    assert!(
+        line < at("<HWVOLENV") && at("<HWVOLENV") < at("<HWPANENV") && at("<HWPANENV") < at("<HWMUTEENV"),
+        "after its line, in REAPER's order:\n{text}"
+    );
     let volume = &text[at("<HWVOLENV")..at("<HWPANENV")];
     assert!(volume.contains("VOLTYPE 1"), "fader-scaled, as REAPER saved it:\n{volume}");
     assert!(volume.contains("PT 0.000000 0.500000 0"), "{volume}");
     assert!(text[at("<HWPANENV")..].contains("PT 0.000000 -0.500000 0"), "REAPER's pan:\n{text}");
-    assert!(text[at("<HWMUTEENV")..].contains("PT 0.000000 1.000000 0"), "REAPER's mute:\n{text}");
+    assert!(
+        text[at("<HWMUTEENV")..].contains("PT 0.000000 1.000000 0"),
+        "REAPER's mute:\n{text}"
+    );
 
     let second = read(text);
     assert_eq!(second.routing, first.routing, "the same output");
-    assert_eq!(second.automation, first.automation, "the same envelopes, on the same output:\n{text}");
+    assert_eq!(
+        second.automation, first.automation,
+        "the same envelopes, on the same output:\n{text}"
+    );
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
 
@@ -549,10 +630,17 @@ fn the_masters_and_an_items_envelopes_are_written_as_reaper_saved_them() {
         !said.iter().any(|what| matches!(what, What::Effects { .. })),
         "ReaEQ, a VST2, is written: {said:?}"
     );
-    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. })), "every envelope is written: {said:?}");
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Envelopes { .. })),
+        "every envelope is written: {said:?}"
+    );
     assert!(written.text.contains("<PARMENV "), "ReaEQ's parameter envelope:\n{}", written.text);
     let parameter = |project: &ProjectState| {
-        let envelope = project.automation.envelopes().iter().find(|envelope| matches!(Target::from_address(&envelope.target), Some(Target::Parameter { .. })));
+        let envelope = project
+            .automation
+            .envelopes()
+            .iter()
+            .find(|envelope| matches!(Target::from_address(&envelope.target), Some(Target::Parameter { .. })));
         envelope.map(|envelope| (envelope.points.clone(), envelope.range))
     };
     assert!(parameter(&first).is_some(), "ReaEQ's envelope read");
@@ -688,8 +776,18 @@ fn a_parameters_envelope_is_written_with_its_effect_in_the_parameters_own_units(
     let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })), "all written: {said:?}");
-    for header in ["<PARMENV 556 0 1 0.5\n", "<PARMENV 556 -1 1 0\n", "<PARMENV 0 10 23760 11885\n", "<PARMENV 1 0 1 0.25\n"] {
+    assert!(
+        !said
+            .iter()
+            .any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })),
+        "all written: {said:?}"
+    );
+    for header in [
+        "<PARMENV 556 0 1 0.5\n",
+        "<PARMENV 556 -1 1 0\n",
+        "<PARMENV 0 10 23760 11885\n",
+        "<PARMENV 1 0 1 0.25\n",
+    ] {
         assert!(written.text.contains(header), "{header} in:\n{}", written.text);
     }
     // The AU's points in hertz, a curve's tension kept.
@@ -716,11 +814,20 @@ fn a_js_sliders_envelope_is_written_with_its_effect_in_the_sliders_own_units() {
     let first = read(&std::fs::read_to_string(&path).expect("the fixture"));
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })), "all written: {said:?}");
+    assert!(
+        !said
+            .iter()
+            .any(|what| matches!(what, What::Envelopes { .. } | What::Effects { .. })),
+        "all written: {said:?}"
+    );
     for header in ["<PARMENV 0 -150 150 0\n", "<PARMENV 1 -40 40 0\n", "<PARMENV 8 -150 24 0\n"] {
         assert!(written.text.contains(header), "{header} in:\n{}", written.text);
     }
-    for point in ["PT 0.000000 -18.000000 0", "PT 0.800000 12.000000 5 1 0 0 -0.6", "PT 2.400000 -3.000000 1"] {
+    for point in [
+        "PT 0.000000 -18.000000 0",
+        "PT 0.800000 12.000000 5 1 0 0 -0.6",
+        "PT 2.400000 -3.000000 1",
+    ] {
         assert!(written.text.contains(point), "{point} in:\n{}", written.text);
     }
     // After the JS block and before its WAK, as REAPER keeps it.
@@ -745,34 +852,54 @@ fn a_js_sliders_envelope_is_written_with_its_effect_in_the_sliders_own_units() {
 #[test]
 fn the_masters_effects_and_an_input_chain_are_written_back() {
     use effect_chains::Owner;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-master-and-input-effects.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-master-and-input-effects.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
     let track = first.tracks.all()[0].id;
     let slots = |owner: Owner| -> Vec<String> {
         let chain = first.effects.chain(owner).unwrap_or_else(|| panic!("{owner:?}'s chain"));
-        effect_chains::slots::slots_of(chain).expect("a plain list").iter().map(|slot| slot.effect.0.clone()).collect()
+        effect_chains::slots::slots_of(chain)
+            .expect("a plain list")
+            .iter()
+            .map(|slot| slot.effect.0.clone())
+            .collect()
     };
     assert_eq!(slots(Owner::Master).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Master));
     assert!(slots(Owner::Master)[1].starts_with("js:"), "{:?}", slots(Owner::Master));
-    assert_eq!(slots(Owner::Input(track)).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Input(track)));
+    assert_eq!(
+        slots(Owner::Input(track)).len(),
+        2,
+        "ReaEQ, then JS volume: {:?}",
+        slots(Owner::Input(track))
+    );
     assert!(first.effects.chain(Owner::Track(track)).is_none(), "the track's own chain is empty");
     assert_eq!(first.automation.envelopes().len(), 2, "the master's two parameter envelopes");
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        !said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
+        !said
+            .iter()
+            .any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
         "every effect and envelope is written: {said:?}"
     );
     let text = &written.text;
     let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
     assert!(text.contains("  MASTER_FX 1\n  <MASTERFXLIST\n"), "{text}");
-    assert!(at("<MASTERFXLIST") < at("<VST \"VST: ReaEQ") && at("<VST \"VST: ReaEQ") < at("<JS utility/volume") && at("<JS utility/volume") < at("<TRACK"), "{text}");
+    assert!(
+        at("<MASTERFXLIST") < at("<VST \"VST: ReaEQ")
+            && at("<VST \"VST: ReaEQ") < at("<JS utility/volume")
+            && at("<JS utility/volume") < at("<TRACK"),
+        "{text}"
+    );
     assert!(text.contains("<PARMENV 1 0 1 0.25"), "ReaEQ's gain over its range:\n{text}");
     assert!(text.contains("<PARMENV 1 -150 150 0"), "the slider's own range:\n{text}");
     let input = &text[at("<FXCHAIN_REC")..];
     assert!(at("<TRACK") < at("<FXCHAIN_REC"), "{text}");
-    assert!(input.contains("<VST \"VST: ReaEQ") && input.contains("<JS utility/volume \"\"\n        -6 0 "), "{input}");
+    assert!(
+        input.contains("<VST \"VST: ReaEQ") && input.contains("<JS utility/volume \"\"\n        -6 0 "),
+        "{input}"
+    );
     assert!(!text.contains("<FXCHAIN\n"), "no chain of the track's own:\n{text}");
 
     let second = read(text);
@@ -789,18 +916,31 @@ fn the_masters_effects_and_an_input_chain_are_written_back() {
 /// `<PARMENV>` with its pool, and reads back as it was.
 #[test]
 fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-envelope-items.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-envelope-items.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
-    let [envelope] = first.automation.envelopes() else { panic!("one envelope: {:?}", first.automation.envelopes()) };
-    assert!(matches!(automation::Target::from_address(&envelope.target), Some(automation::Target::Parameter { index: 1, .. })), "ReaEQ's gain");
-    let [item] = first.automation_items.items() else { panic!("one item: {:?}", first.automation_items.items()) };
+    let [envelope] = first.automation.envelopes() else {
+        panic!("one envelope: {:?}", first.automation.envelopes())
+    };
+    assert!(
+        matches!(
+            automation::Target::from_address(&envelope.target),
+            Some(automation::Target::Parameter { index: 1, .. })
+        ),
+        "ReaEQ's gain"
+    );
+    let [item] = first.automation_items.items() else {
+        panic!("one item: {:?}", first.automation_items.items())
+    };
     assert_eq!(item.envelope, envelope.id, "on the effect's envelope");
     assert_eq!((item.at, item.length, item.rate, item.loops), (1.0, 2.0, 1.5, true), "{item:?}");
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
     assert!(
-        !said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
+        !said
+            .iter()
+            .any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
         "the effect and its envelope are written: {said:?}"
     );
     let text = &written.text;
@@ -833,15 +973,25 @@ fn a_keyed_chain_on_a_wide_track_is_written_on_its_pins() {
     assert_eq!((chain.inputs, chain.outputs), (4, 4), "Bus carries four channels");
     let blocks: Vec<_> = chain.lanes.iter().flat_map(|lane| &lane.blocks).collect();
     assert_eq!(blocks.len(), 2, "{blocks:#?}");
-    assert_eq!(blocks[0].key.as_deref(), Some("sidechain:3-4"), "Pro-C is keyed by channels 3 and 4");
+    assert_eq!(
+        blocks[0].key.as_deref(),
+        Some("sidechain:3-4"),
+        "Pro-C is keyed by channels 3 and 4"
+    );
     assert!(blocks.iter().all(|block| block.pins.is_some()), "each on its pins: {blocks:#?}");
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. })), "every effect is written: {said:?}");
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. })),
+        "every effect is written: {said:?}"
+    );
     let text = &written.text;
     assert!(text.contains("    NCHAN 4\n"), "{text}");
-    assert!(text.contains("        <IN_PINS\n          PIN 0 0 2\n          PIN 4\n"), "the CLAP's moved pins:\n{text}");
+    assert!(
+        text.contains("        <IN_PINS\n          PIN 0 0 2\n          PIN 4\n"),
+        "the CLAP's moved pins:\n{text}"
+    );
 
     let second = read(text);
     assert_eq!(second.effects, first.effects, "the same chain, pins and key:\n{text}");
@@ -855,13 +1005,19 @@ fn a_keyed_chain_on_a_wide_track_is_written_on_its_pins() {
 /// its name) and reads back as it was.
 #[test]
 fn an_effects_own_bypass_envelope_is_written_with_it() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-bypass-envelope.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-bypass-envelope.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
     assert_eq!(first.automation.envelopes().len(), 1, "the bypass envelope");
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })), "every effect and envelope is written: {said:?}");
+    assert!(
+        !said
+            .iter()
+            .any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
+        "every effect and envelope is written: {said:?}"
+    );
     let text = &written.text;
     assert!(text.contains("<PARMENV 0:bypass 0 1 0.5\n"), "{text}");
 
@@ -881,20 +1037,50 @@ fn an_effects_own_bypass_envelope_is_written_with_it() {
 /// pan mode. Every one is written and reads back as it was.
 #[test]
 fn a_tracks_and_an_items_settings_are_written() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-track-and-item-settings.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-track-and-item-settings.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
     let [a, b] = [0, 1].map(|n| first.tracks.all()[n].id);
     let strip = first.mixer.strip(a);
-    assert!(strip.armed && strip.monitoring == mixer::Monitoring::Auto && strip.record == mixer::Record::MonitorOnly, "{strip:?}");
+    assert!(
+        strip.armed && strip.monitoring == mixer::Monitoring::Auto && strip.record == mixer::Record::MonitorOnly,
+        "{strip:?}"
+    );
     assert_eq!(strip.input, Some(mixer::Input::Stereo { channel: 2 }));
     assert_eq!(first.mixer.strip(b).input, Some(mixer::Input::Audio { channel: 1 }));
-    assert!(first.items.all().iter().any(|item| item.rate == 1.5 && item.pitch == 2.0 && item.preserve_pitch), "{:?}", first.items.all());
+    assert!(
+        first
+            .items
+            .all()
+            .iter()
+            .any(|item| item.rate == 1.5 && item.pitch == 2.0 && item.preserve_pitch),
+        "{:?}",
+        first.items.all()
+    );
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::TrackSettings | What::ItemSettings | What::MasterStrip)), "every setting is written: {said:?}");
+    assert!(
+        !said
+            .iter()
+            .any(|what| matches!(what, What::TrackSettings | What::ItemSettings | What::MasterStrip)),
+        "every setting is written: {said:?}"
+    );
     let text = &written.text;
-    for line in ["  TIMELOCKMODE 1\n", "    PEAKCOL 22685896\n", "    BEAT 2\n", "    PANMODE 6\n", "    VOLPAN 1 0 -1 -0.5 0.8\n", "    REC 1 1026 2 2 0 0 0 0\n", "    MIDIOUT 69 -1\n", "      BEAT 0\n", "      PLAYRATE 1.5 1 2 -1 0 0.0025\n", "      BEAT 1\n", "      PLAYRATE 0.75 0 0 -1 0 0.0025\n", "    REC 0 1 0 0 0 0 0 0\n"] {
+    for line in [
+        "  TIMELOCKMODE 1\n",
+        "    PEAKCOL 22685896\n",
+        "    BEAT 2\n",
+        "    PANMODE 6\n",
+        "    VOLPAN 1 0 -1 -0.5 0.8\n",
+        "    REC 1 1026 2 2 0 0 0 0\n",
+        "    MIDIOUT 69 -1\n",
+        "      BEAT 0\n",
+        "      PLAYRATE 1.5 1 2 -1 0 0.0025\n",
+        "      BEAT 1\n",
+        "      PLAYRATE 0.75 0 0 -1 0 0.0025\n",
+        "    REC 0 1 0 0 0 0 0 0\n",
+    ] {
         assert!(text.contains(line), "{line:?} in:\n{text}");
     }
 
@@ -913,7 +1099,8 @@ fn a_tracks_and_an_items_settings_are_written() {
 /// and read back as they were.
 #[test]
 fn a_tracks_fixed_lanes_and_its_comp_are_written() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-fixed-lanes-and-comp.RPP");
     let first = read(&std::fs::read_to_string(path).expect("the fixture"));
     let track = first.tracks.all()[0].id;
     let comping = first.compings.get(project::lanes::Owner::Track(track)).expect("its lanes");
@@ -925,16 +1112,36 @@ fn a_tracks_fixed_lanes_and_its_comp_are_written() {
 
     let written = write(&first);
     let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
-    assert!(!said.iter().any(|what| matches!(what, What::Lanes | What::ItemSettings)), "the lanes are written: {said:?}");
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Lanes | What::ItemSettings)),
+        "the lanes are written: {said:?}"
+    );
     let text = &written.text;
-    for line in ["    FREEMODE 2\n", "    LANESOLO 1 0 0 0 0 0 0 0\n", "    LANENAME \"C1\" \"A\" \"B\" \"C\"\n", "    ITEMLANES 4\n", "    LINKEDLANE 1 2 2 0 -1 0.01 0.01\n", "      YPOS 0.75 0.25 2\n"] {
+    for line in [
+        "    FREEMODE 2\n",
+        "    LANESOLO 1 0 0 0 0 0 0 0\n",
+        "    LANENAME \"C1\" \"A\" \"B\" \"C\"\n",
+        "    ITEMLANES 4\n",
+        "    LINKEDLANE 1 2 2 0 -1 0.01 0.01\n",
+        "      YPOS 0.75 0.25 2\n",
+    ] {
         assert!(text.contains(line), "{line:?} in:\n{text}");
     }
 
     let second = read(text);
     assert_eq!(second.compings, first.compings, "the same lanes and comp:\n{text}");
     // Their places in beats follow the project's timebase, written apart.
-    let placed = |state: &ProjectState| -> Vec<item::Item> { state.items.all().iter().map(|item| item::Item { beats: None, ..item.clone() }).collect() };
+    let placed = |state: &ProjectState| -> Vec<item::Item> {
+        state
+            .items
+            .all()
+            .iter()
+            .map(|item| item::Item {
+                beats: None,
+                ..item.clone()
+            })
+            .collect()
+    };
     assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }

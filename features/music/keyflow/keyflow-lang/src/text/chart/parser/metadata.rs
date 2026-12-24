@@ -243,7 +243,8 @@ impl<'a> ChartParser<'a> {
         // with no meter line over them): a line of them is music, unless it
         // says a tempo or a meter.
         let mut letters = line.chars();
-        let degree = matches!(letters.next(), Some('1'..='7')) && !letters.next().is_some_and(|c| c.is_ascii_digit() || matches!(c, '/' | '.'));
+        let degree =
+            matches!(letters.next(), Some('1'..='7')) && !letters.next().is_some_and(|c| c.is_ascii_digit() || matches!(c, '/' | '.'));
         let chords = (degree || line.starts_with(|c: char| c == '|' || matches!(c, 'A'..='G'))) && Self::looks_like_chord_content(line);
         if chords && !tempo && (degree || !meter) {
             return false;
@@ -260,7 +261,9 @@ impl<'a> ChartParser<'a> {
             return !after.trim().is_empty() && (Self::looks_like_chord_content(after) || Self::opens_with_music(after.trim()));
         }
         let first = line.split_whitespace().next().unwrap_or_default();
-        let rest = first.strip_prefix(['r', 's', 'R']).is_some_and(|length| length.starts_with(|c: char| c.is_ascii_digit()));
+        let rest = first
+            .strip_prefix(['r', 's', 'R'])
+            .is_some_and(|length| length.starts_with(|c: char| c.is_ascii_digit()));
         rest || line.contains('|') || line.starts_with(['\'', '>', '$']) || line.starts_with("m{") || line.starts_with("m {")
     }
 
@@ -358,8 +361,7 @@ impl<'a> ChartParser<'a> {
             }
 
             // Try tempo
-            if let Some(tempo) = Tempo::parse_text(part)
-            {
+            if let Some(tempo) = Tempo::parse_text(part) {
                 self.tempo = Some(tempo);
                 continue;
             }

@@ -2,9 +2,8 @@
 
 use dioxus::prelude::*;
 use dioxus_primitives::select::{
-    Select as PrimitiveSelect, SelectGroup as PrimitiveSelectGroup, SelectItemIndicator,
-    SelectList as PrimitiveSelectList, SelectMulti as PrimitiveSelectMulti,
-    SelectOption as PrimitiveSelectOption, SelectTrigger as PrimitiveSelectTrigger,
+    Select as PrimitiveSelect, SelectGroup as PrimitiveSelectGroup, SelectItemIndicator, SelectList as PrimitiveSelectList,
+    SelectMulti as PrimitiveSelectMulti, SelectOption as PrimitiveSelectOption, SelectTrigger as PrimitiveSelectTrigger,
     SelectValue as PrimitiveSelectValue,
 };
 use lucide_dioxus::{Check, ChevronsUpDown};
@@ -31,11 +30,7 @@ pub fn Select(props: SelectProps) -> Element {
     let mut value = props.value;
     let selected: ReadSignal<Option<String>> = use_memo(move || {
         let value = value();
-        if value.is_empty() {
-            None
-        } else {
-            Some(value)
-        }
+        if value.is_empty() { None } else { Some(value) }
     })
     .into();
 

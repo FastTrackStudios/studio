@@ -268,12 +268,7 @@ fn natural_phase_matches_analog_magnitude_and_phase_and_exact_latency() {
     let mut flat_proc = EqProcessor::new(&flat_prep).unwrap();
     assert_eq!(flat_proc.latency_samples(), LATENCY_4X);
     let (ir_l, _) = capture_impulse(&mut flat_proc, 128, 512, 1.0, 1.0);
-    let peak_idx = ir_l
-        .iter()
-        .enumerate()
-        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-        .unwrap()
-        .0;
+    let peak_idx = ir_l.iter().enumerate().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap().0;
     assert_eq!(peak_idx, LATENCY_4X, "Natural Phase flat impulse must peak at {LATENCY_4X}");
 
     // 2. High-frequency Bell (12 kHz, +6 dB, Q=1.0): Natural Phase matches BOTH analog magnitude
@@ -345,7 +340,10 @@ fn natural_phase_matches_analog_magnitude_and_phase_and_exact_latency() {
         let mag_err = (mag_db(got) - mag_db(want)).abs();
         let phase_err_deg = wrap_phase(got.arg() - want.arg()).abs().to_degrees();
         assert!(mag_err < 0.25, "Natural Phase HighShelf @ {probe} Hz mag err {mag_err:.3} dB");
-        assert!(phase_err_deg < 3.0, "Natural Phase HighShelf @ {probe} Hz phase err {phase_err_deg:.2}°");
+        assert!(
+            phase_err_deg < 3.0,
+            "Natural Phase HighShelf @ {probe} Hz phase err {phase_err_deg:.2}°"
+        );
     }
 }
 
@@ -378,12 +376,7 @@ fn linear_phase_all_five_resolutions_have_exact_latency_symmetry_and_zero_phase_
         assert_eq!(ir_l, ir_r, "{res:?} stereo bell must be channel-identical");
 
         // 1. Exact latency: peak lands at exact sample index `expected_latency`.
-        let peak_idx = ir_l
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
-            .unwrap()
-            .0;
+        let peak_idx = ir_l.iter().enumerate().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap().0;
         assert_eq!(peak_idx, expected_latency, "{res:?} impulse peak index");
 
         // 2. Impulse symmetry: h[L - d] == h[L + d] around L = expected_latency.
@@ -393,10 +386,7 @@ fn linear_phase_all_five_resolutions_have_exact_latency_symmetry_and_zero_phase_
             let asym = (ir_l[expected_latency - d] - ir_l[expected_latency + d]).abs();
             max_asym = max_asym.max(asym);
         }
-        assert!(
-            max_asym < 1e-5,
-            "{res:?} linear-phase impulse asymmetry too large: {max_asym:.3e}"
-        );
+        assert!(max_asym < 1e-5, "{res:?} linear-phase impulse asymmetry too large: {max_asym:.3e}");
 
         // 3. Magnitude matches analytic Bell and phase error is 0° across audio band.
         for &probe in &[100.0, 500.0, 2_000.0, 6_000.0, 16_000.0] {
@@ -537,8 +527,8 @@ fn warm_blocks_dc_on_the_fundamental() {
 
 #[test]
 fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
-    use crate::runtime::oversampler::LATENCY_4X;
     use crate::Character;
+    use crate::runtime::oversampler::LATENCY_4X;
 
     let spec = ProcessSpec::new(SR, 512).unwrap();
 
@@ -604,7 +594,10 @@ fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
     let subtle_h2 = tone_bin_db(Character::Subtle, 1_000.0, 2_000.0);
     let warm_h2 = tone_bin_db(Character::Warm, 1_000.0, 2_000.0);
     assert!(clean_h2 < -110.0, "Clean should not create 2nd harmonic: {clean_h2:.2} dB");
-    assert!(subtle_h2 > -70.0 && subtle_h2 < warm_h2, "Subtle 2nd harmonic {subtle_h2:.2} dB vs Warm {warm_h2:.2} dB");
+    assert!(
+        subtle_h2 > -70.0 && subtle_h2 < warm_h2,
+        "Subtle 2nd harmonic {subtle_h2:.2} dB vs Warm {warm_h2:.2} dB"
+    );
     assert!(warm_h2 > -45.0, "Warm 2nd harmonic too weak: {warm_h2:.2} dB");
 
     // 2. Anti-aliasing: 18 kHz sine @ 48 kHz would fold 2nd harmonic (36 kHz) to 12 kHz without oversampling
@@ -621,8 +614,6 @@ fn character_modes_are_4x_oversampled_alias_free_and_zero_alloc() {
         "Subtle 4× OS must suppress 2nd/3rd foldback spurs: 12k={subtle_alias_12k:.2} dB, 6k={subtle_alias_6k:.2} dB"
     );
 }
-
-
 
 #[test]
 fn zero_latency_impulse_matches_the_complex_analog_bell_in_the_midrange() {

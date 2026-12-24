@@ -19,8 +19,8 @@
 //! versions by hand here as `session-link`'s `Link` does over a carrier.
 //! The song's title is a track's name.
 
-use project::ProjectState;
 use crate::ProjectDocument;
+use project::ProjectState;
 use sync::{SharedDocument, Version};
 use track::{Track, TrackAction, TrackId};
 

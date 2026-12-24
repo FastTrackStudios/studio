@@ -10,8 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use carrier::PeerId;
 use crate::{Desktop, Made, Plan};
+use carrier::PeerId;
 use signal_pages::{Mode, SignalHost as _};
 use signal_performance::{LiveRig as _, Profile};
 use signal_rig_link::{Dialled, RigDial};
@@ -39,7 +39,11 @@ fn device(root: &std::path::Path) -> (Desktop, Made_) {
         make_rig: Arc::new(move |profile: &Profile| {
             let rig = Arc::new(signal_performance_fake::FakeRig::new(&profile.rig_patches()));
             kept.lock().expect("not poisoned").push(rig.clone());
-            Ok(Made { rig, device: "Test rig".to_owned(), block: 128 })
+            Ok(Made {
+                rig,
+                device: "Test rig".to_owned(),
+                block: 128,
+            })
         }),
         session_pass: None,
         rig_pass_file: root.join("rig-link.pass"),
@@ -77,7 +81,11 @@ fn a_page_loads_the_devices_own_rig_and_plays_it() {
     assert_eq!(value["name"], "Worship Guitar", "the device's library profile");
 
     let rig = made.lock().expect("not poisoned")[0].clone();
-    let other = linked.patches().into_iter().find(|patch| *patch != rig.playing()).expect("a second patch");
+    let other = linked
+        .patches()
+        .into_iter()
+        .find(|patch| *patch != rig.playing())
+        .expect("a second patch");
     assert!(linked.play(&other));
     until("the press played on the device", || {
         dial.poll();
@@ -91,6 +99,8 @@ fn a_page_with_the_wrong_pass_is_turned_away() {
     let root = tempfile::tempdir().expect("a folder");
     let (desktop, _made) = device(root.path());
     let gateway = desktop.web_gateway().expect("a gateway");
-    let refused = web_carrier::connect(gateway, PeerId(1 << 40), "not-the-pass").err().expect("refused");
+    let refused = web_carrier::connect(gateway, PeerId(1 << 40), "not-the-pass")
+        .err()
+        .expect("refused");
     assert!(refused.contains("pass"), "said why: {refused}");
 }

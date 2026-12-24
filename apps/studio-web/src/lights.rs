@@ -65,8 +65,14 @@ pub fn LightsTab(
     });
     let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
     // The show the song names, when its file is in the library: played on the stage at the song's seconds.
-    let show = folder.as_deref().and_then(|folder| crate::library::song_show(&library, std::path::Path::new(folder)));
-    let shows = show.as_ref().map_or_else(Default::default, |show| launcher_model::ignition::Shows { names: vec![show.name.clone()], loaded: Some(show.name.clone()), ..Default::default() });
+    let show = folder
+        .as_deref()
+        .and_then(|folder| crate::library::song_show(&library, std::path::Path::new(folder)));
+    let shows = show.as_ref().map_or_else(Default::default, |show| launcher_model::ignition::Shows {
+        names: vec![show.name.clone()],
+        loaded: Some(show.name.clone()),
+        ..Default::default()
+    });
     rsx! {
         ignition_pages::pages::Pages {
             tab,
@@ -95,7 +101,13 @@ pub fn IgnitionWindow(
 ) -> Element {
     let (width, height) = (crate::browser::use_width(), crate::browser::use_height());
     let size = use_memo(move || Some((width(), height())));
-    let songs = use_memo(move || order.read().as_ref().map(|order| order.songs().iter().map(|row| row.title.clone()).collect::<Vec<_>>()).unwrap_or_default());
+    let songs = use_memo(move || {
+        order
+            .read()
+            .as_ref()
+            .map(|order| order.songs().iter().map(|row| row.title.clone()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
     let open = use_memo(move || order.read().is_some().then(|| at.read().song));
     let on_song = move |n: usize| {
         let entry = order.peek().as_ref().and_then(|order| order.songs().get(n).map(|row| row.entry));
@@ -129,7 +141,13 @@ pub struct Arranged {
 /// played by the page's song. No waveform: the web has no peaks to draw.
 #[component]
 fn IgnitionArrangement(arranged: Arranged) -> Element {
-    let Arranged { project, position, playing, on_seek, on_play } = arranged;
+    let Arranged {
+        project,
+        position,
+        playing,
+        on_seek,
+        on_play,
+    } = arranged;
     let made = use_memo(move || Rc::new(ignition_arrangement::arrangement_of(&project.read(), &|_| None)));
     // One handle for its life, and never read here: a signal read here and
     // handed down anew at each render re-rendered the two without end.
@@ -194,7 +212,10 @@ mod tests {
         assert_eq!(asked(Ask::Seek(-1.0), 3.0), Asked::Seek(0.0));
         assert_eq!(asked(Ask::Nudge { ms: 500.0 }, 3.0), Asked::Seek(3.5));
         assert_eq!(asked(Ask::Nudge { ms: -500.0 }, 0.2), Asked::Seek(0.0));
-        assert_eq!((asked(Ask::Play, 0.0), asked(Ask::Pause, 0.0)), (Asked::Play(true), Asked::Play(false)));
+        assert_eq!(
+            (asked(Ask::Play, 0.0), asked(Ask::Pause, 0.0)),
+            (Asked::Play(true), Asked::Play(false))
+        );
         assert_eq!(asked(Ask::Loop { start: 8.0, end: 24.0 }, 30.0), Asked::Seek(8.0));
         assert_eq!(asked(Ask::Unloop, 30.0), Asked::Nothing);
     }
@@ -216,7 +237,14 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
         let show = show?;
         let read = |doc: drive_access::DocPath| {
             let library = library.clone();
-            async move { library.drive.read(&library.org, &doc).await.ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()) }
+            async move {
+                library
+                    .drive
+                    .read(&library.org, &doc)
+                    .await
+                    .ok()
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            }
         };
         Some((read(show.session).await?, read(show.file).await?))
     }));
@@ -257,7 +285,9 @@ impl StageHeard {
     fn new(then: impl Fn() + 'static) -> Self {
         use wasm_bindgen::JsCast as _;
         let heard = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
-            let said = js_sys::Reflect::get(&event.data(), &"stage".into()).ok().and_then(|word| word.as_string());
+            let said = js_sys::Reflect::get(&event.data(), &"stage".into())
+                .ok()
+                .and_then(|word| word.as_string());
             if said.as_deref() == Some("ready") {
                 then();
             }
@@ -321,11 +351,20 @@ fn lights_query() -> String {
     {
         let location = web_sys::window().map(|window| window.location());
         // The public demo takes no lights link from its address (no output, no other machine's lights).
-        if location.as_ref().and_then(|location| location.pathname().ok()).is_some_and(|path| crate::opening::is_demo_path(&path)) {
+        if location
+            .as_ref()
+            .and_then(|location| location.pathname().ok())
+            .is_some_and(|path| crate::opening::is_demo_path(&path))
+        {
             return String::new();
         }
         let search = location.and_then(|location| location.search().ok()).unwrap_or_default();
-        search.trim_start_matches('?').split('&').find(|pair| pair.starts_with("lights=")).map(|pair| format!("&{pair}")).unwrap_or_default()
+        search
+            .trim_start_matches('?')
+            .split('&')
+            .find(|pair| pair.starts_with("lights="))
+            .map(|pair| format!("&{pair}"))
+            .unwrap_or_default()
     }
     #[cfg(not(target_arch = "wasm32"))]
     String::new()

@@ -58,7 +58,9 @@ impl Gateway {
                 let Ok(stream) = stream else { continue };
                 let join = join.clone();
                 // A connection that can't get a thread is dropped: the page sees it close.
-                let _ = thread::Builder::new().name("web-gateway-page".into()).spawn(move || page(stream, &join));
+                let _ = thread::Builder::new()
+                    .name("web-gateway-page".into())
+                    .spawn(move || page(stream, &join));
             }
         })?;
         Ok(Gateway { addr, stop })
@@ -105,7 +107,10 @@ fn page(stream: TcpStream, join: &Join) {
             return;
         }
     };
-    let welcome = Down::Welcome { me: carrier.me(), max: carrier.max_message() };
+    let welcome = Down::Welcome {
+        me: carrier.me(),
+        max: carrier.max_message(),
+    };
     if socket.send(binary(welcome.encode())).is_err() || socket.get_ref().set_read_timeout(Some(POLL)).is_err() {
         return;
     }

@@ -18,7 +18,9 @@ use crate::tests::chart_paint_bench::report;
 /// splits, pushes, note values, a melody, cues and dynamics.
 pub fn long(sections: usize) -> String {
     let body = "\nVS 8\ndyn mf\n\"Groove\" Gmaj7 | D/F# // Em7 // | 'Cadd9 | D7sus4 // D7 //\n<< G ; m{ B:48 A:48 G:44 D:44 E:44 } >>\nC_4. G_8 D_2 | Am7 // 'D7 // | G\n";
-    std::iter::once("Long - Nobody\n120bpm 4/4 #G\n".to_owned()).chain((0..sections).map(|_| body.to_owned())).collect()
+    std::iter::once("Long - Nobody\n120bpm 4/4 #G\n".to_owned())
+        .chain((0..sections).map(|_| body.to_owned()))
+        .collect()
 }
 
 #[test]
@@ -50,7 +52,10 @@ fn an_edit_in_a_long_chart() {
             let mut writer = SvgSerializer::new(SvgExportConfig::default())
                 .with_glyph_outlines(move |c, size| fonts.glyph_outline(c, size))
                 .with_text_outlines(move |text, family, size, italic| fonts.text_outline(text, family, size, italic));
-            let pages = laid.pages.iter().map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only());
+            let pages = laid
+                .pages
+                .iter()
+                .map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only());
             black_box(writer.pages(&laid.scene, pages));
             lap(2);
             count = laid.pages.len();

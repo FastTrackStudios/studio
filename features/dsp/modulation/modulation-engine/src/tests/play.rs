@@ -12,10 +12,10 @@ use std::{
     thread,
 };
 
+use crate::{Chains, Modulation, ModulationError, Values};
 use audio::Audio;
 use dsp_core::time::{Flavour, MusicalTime, NoteValue};
 use modulation::id;
-use crate::{Chains, Modulation, ModulationError, Values};
 use parameters::{Normalized, ParameterId};
 use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
@@ -290,7 +290,10 @@ fn processing_allocates_nothing_while_another_thread_changes_its_parameters_and_
 fn no_parameter_of_any_profile_allocates_on_the_audio_thread() {
     let profiles = modulation::profiles::PROFILES;
     let mut allocated = Vec::new();
-    #[expect(clippy::needless_range_loop, reason = "from is the profile's number, as well as what indexes the list")]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "from is the profile's number, as well as what indexes the list"
+    )]
     for from in 0..profiles.len() {
         for index in 0..modulation::PARAMETER_COUNT as u32 {
             for value in [0.0, 0.37, 1.0] {

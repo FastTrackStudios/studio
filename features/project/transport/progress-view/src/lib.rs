@@ -36,7 +36,10 @@
 use std::{cell::Cell, rc::Rc};
 
 use dioxus::prelude::*;
-use progress_view_model::{BAR_PIXELS, Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_fraction, seek_to_section, short, song, strip};
+use progress_view_model::{
+    BAR_PIXELS, Card, CardKind, Heading, Song, Strip, heading, label, place, seek_to_bar, seek_to_fraction, seek_to_section, short, song,
+    strip,
+};
 use project::ProjectState;
 
 /// The song bar's height unless given: old Studio's `5rem`.
@@ -202,7 +205,14 @@ fn SectionNow(section: ReadSignal<Option<usize>>) -> Element {
 /// the tempo and meter cards, and the dark overlay over what's still to
 /// play (its own leaf).
 #[component]
-fn SongBar(song: ReadSignal<Song>, fill: ReadSignal<f64>, on_seek: Callback<f64>, height: String, cards: bool, expected_width: Option<f64>) -> Element {
+fn SongBar(
+    song: ReadSignal<Song>,
+    fill: ReadSignal<f64>,
+    on_seek: Callback<f64>,
+    height: String,
+    cards: bool,
+    expected_width: Option<f64>,
+) -> Element {
     count(|renders| &renders.bar);
     let ink = use_ink();
     // A drag: the bar's box (measured when it's laid out and as a drag
@@ -372,7 +382,11 @@ fn CardMark(card: Card, height: String, meter_line: String, ink: Ink) -> Element
     let (colours, line) = (ink.card.clone(), ink.line(0.7));
     let at = card.at * 100.0;
     // The first card, at the very start, hangs right of its place.
-    let (transform, align) = if card.at < 0.005 { ("", "left") } else { ("transform: translateX(-50%);", "center") };
+    let (transform, align) = if card.at < 0.005 {
+        ("", "left")
+    } else {
+        ("transform: translateX(-50%);", "center")
+    };
     match card.kind {
         CardKind::Tempo => rsx! {
             div {
@@ -453,14 +467,23 @@ fn SectionHeading(heading: ReadSignal<Heading>) -> Element {
 /// line after every four, and its fill (its own leaf). A tap on a bar
 /// seeks to it.
 #[component]
-fn SectionBar(song: ReadSignal<Song>, section: ReadSignal<Option<usize>>, strip: ReadSignal<Strip>, fill: ReadSignal<f64>, on_seek: Callback<f64>) -> Element {
+fn SectionBar(
+    song: ReadSignal<Song>,
+    section: ReadSignal<Option<usize>>,
+    strip: ReadSignal<Strip>,
+    fill: ReadSignal<f64>,
+    on_seek: Callback<f64>,
+) -> Element {
     count(|renders| &renders.strip);
     let ink = use_ink();
     let Strip { colour, bars, phrases } = strip();
     let colour = ink.of(&colour);
     let percent = |fraction: f64| fraction * 100.0;
-    let cells: Vec<(usize, f64, f64)> =
-        bars.iter().enumerate().map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from)).collect();
+    let cells: Vec<(usize, f64, f64)> = bars
+        .iter()
+        .enumerate()
+        .map(|(index, from)| (index, *from, bars.get(index + 1).copied().unwrap_or(1.0) - from))
+        .collect();
     rsx! {
         div {
             style: "position: relative; width: 100%; height: {STRIP_HEIGHT}; border-radius: 0.5rem; overflow: hidden; \

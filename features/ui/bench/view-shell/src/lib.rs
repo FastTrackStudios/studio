@@ -123,7 +123,12 @@ pub trait Source {
     }
     /// Who this person is.
     fn me(&self) -> Someone {
-        Someone { name: "You".into(), initials: "YO".into(), is_me: true, ..Someone::default() }
+        Someone {
+            name: "You".into(),
+            initials: "YO".into(),
+            is_me: true,
+            ..Someone::default()
+        }
     }
 }
 
@@ -223,24 +228,36 @@ impl Host {
 
     /// The same host, the video panel showing what `pictures` says.
     pub fn with_pictures(self, pictures: Pictures) -> Host {
-        Host { pictures: Some(pictures), ..self }
+        Host {
+            pictures: Some(pictures),
+            ..self
+        }
     }
 
     /// The same host, the arrangement drawing an item whose media `media`
     /// says is offline as offline.
     pub fn with_media(self, media: media::MediaStoreRef) -> Host {
-        Host { media: Some(media), ..self }
+        Host {
+            media: Some(media),
+            ..self
+        }
     }
 
     /// The same host, the arrangement drawing lighting items' pictures
     /// from `pictures`.
     pub fn with_item_pictures(self, pictures: timeline_view::ItemPictures) -> Host {
-        Host { item_pictures: Some(pictures), ..self }
+        Host {
+            item_pictures: Some(pictures),
+            ..self
+        }
     }
 
     /// The same host, the arrangement drawing waveforms from `peaks`.
     pub fn with_peaks(self, peaks: media::PeakStoreRef) -> Host {
-        Host { peaks: Some(peaks), ..self }
+        Host {
+            peaks: Some(peaks),
+            ..self
+        }
     }
 }
 
@@ -306,9 +323,22 @@ impl FrameRate {
                 a.canvas.paint_ms, a.canvas.paint_max_ms, a.canvas.painted, a.canvas.reused, a.canvas.recorded, a.canvas.pending, a.canvas.columns, a.renders, a.render_max_ms, a.lanes_built
             )
         });
-        let mixer = self.mixer.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · mixer: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
-        let midi = self.midi.filter(|m| m.painted > 0).map_or_else(String::new, |m| format!(" · MIDI editor: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded", m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded));
-        format!("{} fps, longest frame {:.1} ms{arrangement}{mixer}{midi}", self.frames, self.longest_ms)
+        let mixer = self.mixer.filter(|m| m.painted > 0).map_or_else(String::new, |m| {
+            format!(
+                " · mixer: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded",
+                m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded
+            )
+        });
+        let midi = self.midi.filter(|m| m.painted > 0).map_or_else(String::new, |m| {
+            format!(
+                " · MIDI editor: paint {:.1} ms (longest {:.1}), {} painted, {} kept, {} pages recorded",
+                m.paint_ms, m.paint_max_ms, m.painted, m.reused, m.recorded
+            )
+        });
+        format!(
+            "{} fps, longest frame {:.1} ms{arrangement}{mixer}{midi}",
+            self.frames, self.longest_ms
+        )
     }
 }
 
@@ -411,7 +441,14 @@ impl Bench {
         let now = (host.now_ms)();
         let (project, timeline, playhead, shown, people, me) = {
             let mut source = host.source.borrow_mut();
-            (source.project().clone(), source.timeline().clone(), source.playhead(now) as f32, source.shown(), source.people(now), source.me())
+            (
+                source.project().clone(),
+                source.timeline().clone(),
+                source.playhead(now) as f32,
+                source.shown(),
+                source.people(now),
+                source.me(),
+            )
         };
         Bench {
             project: Signal::new(project),
@@ -478,7 +515,9 @@ impl Bench {
             action.to_item_actions(&project.items, &project.tempo)
         };
         match actions {
-            Ok(actions) => actions.into_iter().try_for_each(|action| self.run(Edit::Project(action.into())).map_err(|why| why.to_string())),
+            Ok(actions) => actions
+                .into_iter()
+                .try_for_each(|action| self.run(Edit::Project(action.into())).map_err(|why| why.to_string())),
             Err(why) => {
                 let mut refused = self.refused;
                 refused.set(Some(why.to_string()));
@@ -493,7 +532,9 @@ impl Bench {
         match edit {
             midi_editor_view::Edit::Item(action) => self.run_midi(action),
             midi_editor_view::Edit::Select(action) => {
-                let content = selection_item(&action).and_then(|id| self.project.peek().items.get(id).and_then(midi_item::MidiItem::of)).unwrap_or_default();
+                let content = selection_item(&action)
+                    .and_then(|id| self.project.peek().items.get(id).and_then(midi_item::MidiItem::of))
+                    .unwrap_or_default();
                 let next = self.midi_selection.peek().apply(&content, &action).map_err(|why| why.to_string())?;
                 let mut selection = self.midi_selection;
                 selection.set(next);
@@ -520,10 +561,21 @@ impl Bench {
             _ => return false,
         };
         if let Some(key) = key_bindings::Command::of_call(&found).and_then(midi_editor_view::model::gesture::key_of) {
-            let Some(content) = midi_item::MidiItem::of(item) else { return false };
+            let Some(content) = midi_item::MidiItem::of(item) else {
+                return false;
+            };
             let shown = midi_editor_view::model::roll::kept(&self.selected_notes(item.id), &content);
             let view = *self.midi_view.peek();
-            let ed = midi_editor_view::model::gesture::Editing { item: item.id, content: &content, selection: &shown, grid: view.grid, snap: view.snap, ids: 0, index: None, mouse: &midi_editor_view::model::mouse::MidiBindings::default() };
+            let ed = midi_editor_view::model::gesture::Editing {
+                item: item.id,
+                content: &content,
+                selection: &shown,
+                grid: view.grid,
+                snap: view.snap,
+                ids: 0,
+                index: None,
+                mouse: &midi_editor_view::model::mouse::MidiBindings::default(),
+            };
             let done = midi_editor_view::model::gesture::key(&ed, key);
             midi_editor_view::send_done(item.id, &shown, done, |edit| self.run_midi_edit(edit).is_ok());
             return true;
@@ -540,7 +592,11 @@ impl Bench {
     /// The notes selected in `item`, none if the selection is another's.
     pub fn selected_notes(&self, item: item::ItemId) -> std::collections::BTreeSet<midi_item::NoteId> {
         let selection = self.midi_selection.read();
-        if selection.item == Some(item) { selection.notes.clone() } else { std::collections::BTreeSet::new() }
+        if selection.item == Some(item) {
+            selection.notes.clone()
+        } else {
+            std::collections::BTreeSet::new()
+        }
     }
 
     /// A cue editor's change: a lighting item's edit as its item's edits, or
@@ -550,7 +606,10 @@ impl Bench {
         let actions: Result<Vec<project::ProjectAction>, String> = match change {
             Change::Item(action) => {
                 let source = self.host.source.borrow();
-                action.to_item_actions(&source.project().items).map(|edits| edits.into_iter().map(project::ProjectAction::from).collect()).map_err(|why| why.to_string())
+                action
+                    .to_item_actions(&source.project().items)
+                    .map(|edits| edits.into_iter().map(project::ProjectAction::from).collect())
+                    .map_err(|why| why.to_string())
             }
             Change::Show(actions) => Ok(actions.into_iter().map(project::ProjectAction::from).collect()),
             Change::Palette(actions) => Ok(actions.into_iter().map(project::ProjectAction::from).collect()),
@@ -587,7 +646,9 @@ impl Bench {
     pub fn run_signal(&self, edit: signal_view_model::SignalEdit) -> Result<(), String> {
         use signal_view_model::SignalEdit;
         match edit {
-            SignalEdit::Effects(action) => self.run(Edit::Project(project::ProjectAction::Effects(action))).map_err(|why| why.to_string()),
+            SignalEdit::Effects(action) => self
+                .run(Edit::Project(project::ProjectAction::Effects(action)))
+                .map_err(|why| why.to_string()),
             SignalEdit::Together(actions) => {
                 let actions = actions.into_iter().map(project::ProjectAction::Effects).collect();
                 self.run(Edit::Together(actions)).map_err(|why| why.to_string())
@@ -597,7 +658,10 @@ impl Bench {
                 edits.write().push(action.clone());
                 let owner = action.owner().map(chain_owner);
                 let project = self.project.peek().clone();
-                let chain = owner.and_then(|owner| project.effects.chain(owner).cloned()).or_else(|| owner.map(effect_chains::new_chain)).unwrap_or_else(|| signal::Chain::serial("", Vec::new()));
+                let chain = owner
+                    .and_then(|owner| project.effects.chain(owner).cloned())
+                    .or_else(|| owner.map(effect_chains::new_chain))
+                    .unwrap_or_else(|| signal::Chain::serial("", Vec::new()));
                 let (presets, after) = self.presets.peek().apply(&chain, &action).map_err(|why| why.to_string())?;
                 let mut held = self.presets;
                 if *held.peek() != presets {
@@ -636,7 +700,9 @@ impl Bench {
             // Only a different frame redraws the panel.
             let picture = pictures(source.playhead(now));
             let mut shown = self.picture;
-            if shown.peek().as_ref().map(|shown| (shown.index, shown.frame)) != picture.as_ref().map(|picture| (picture.index, picture.frame)) {
+            if shown.peek().as_ref().map(|shown| (shown.index, shown.frame))
+                != picture.as_ref().map(|picture| (picture.index, picture.frame))
+            {
                 shown.set(picture);
             }
         }
@@ -700,7 +766,10 @@ pub fn Shell() -> Element {
     // The effect panels' faces: the factory's, read from the source tree
     // (a saved edit redraws), then `STUDIO_FACES`'s.
     effect_panel::window::use_faces_provider(|| {
-        let mut folders = vec![(std::path::PathBuf::from(face_library::factory::SOURCE), face_library::Origin::Factory)];
+        let mut folders = vec![(
+            std::path::PathBuf::from(face_library::factory::SOURCE),
+            face_library::Origin::Factory,
+        )];
         if let Some(local) = std::env::var_os("STUDIO_FACES") {
             folders.push((local.into(), face_library::Origin::Local));
         }
@@ -826,7 +895,12 @@ fn factory_keys() -> key_bindings::KeyBindings {
 fn selection_item(action: &midi_selection::SelectionAction) -> Option<item::ItemId> {
     use midi_selection::SelectionAction as S;
     match action {
-        S::SelectNotes { item, .. } | S::SelectWhere { item, .. } | S::SelectSimilar { item, .. } | S::InvertSelection { item } | S::SelectEvents { item, .. } | S::SelectEventsWhere { item, .. } => Some(*item),
+        S::SelectNotes { item, .. }
+        | S::SelectWhere { item, .. }
+        | S::SelectSimilar { item, .. }
+        | S::InvertSelection { item }
+        | S::SelectEvents { item, .. }
+        | S::SelectEventsWhere { item, .. } => Some(*item),
         S::SelectNone => None,
     }
 }
@@ -904,7 +978,10 @@ fn ChartPanel() -> Element {
     // Read again only when the song changes, not each frame it plays.
     let read = use_memo(move || {
         let project = reading.project.read();
-        (chart_editing::page(&project, chart_editing::UNTITLED), chart_editing::chart_source(&project, chart_editing::UNTITLED).unwrap_or_default())
+        (
+            chart_editing::page(&project, chart_editing::UNTITLED),
+            chart_editing::chart_source(&project, chart_editing::UNTITLED).unwrap_or_default(),
+        )
     });
     let window: Option<(u32, u32)> = try_use_context();
     let width = window.map_or(1280.0, |(w, _)| w as f32);
@@ -938,7 +1015,14 @@ fn CueEditorPanel() -> Element {
     let timeline = bench.timeline.read().clone();
     let playhead = f64::from((bench.playhead)());
     let lighting = |id: &item::ItemId| project.items.get(*id).is_some_and(|item| item.kind == lighting_item::KIND);
-    let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| project.items.all().iter().find(|item| item.kind == lighting_item::KIND).map(|item| item.id));
+    let item = timeline.presence.items.iter().copied().find(|id| lighting(id)).or_else(|| {
+        project
+            .items
+            .all()
+            .iter()
+            .find(|item| item.kind == lighting_item::KIND)
+            .map(|item| item.id)
+    });
     let editor = item.and_then(|item| lighting_item_view::model::editor(&project, item, playhead));
     let look = ::theme::current::use_look();
     let look = lighting_item_view::EditorLook {
@@ -977,11 +1061,24 @@ fn SignalPanelHere() -> Element {
     let running = bench.clone();
     let execute = use_callback(move |edit: signal_view_model::SignalEdit| running.run_signal(edit));
     let panel = theme::current::use_look().chrome.surface_raised.css();
-    let whose = project.effects.chains().first().map_or(effect_chains::Owner::Master, |owned| owned.owner);
+    let whose = project
+        .effects
+        .chains()
+        .first()
+        .map_or(effect_chains::Owner::Master, |owned| owned.owner);
     let presets: Vec<signal_view::PresetEntry> = {
         let held = bench.presets.read();
-        let level = |name: &'static str| move |(id, preset_name): (&signal::PresetId, &String)| signal_view::PresetEntry { id: id.0.clone(), name: preset_name.clone(), level: name };
-        held.blocks.iter().map(|preset| (&preset.id, &preset.name)).map(level("block"))
+        let level = |name: &'static str| {
+            move |(id, preset_name): (&signal::PresetId, &String)| signal_view::PresetEntry {
+                id: id.0.clone(),
+                name: preset_name.clone(),
+                level: name,
+            }
+        };
+        held.blocks
+            .iter()
+            .map(|preset| (&preset.id, &preset.name))
+            .map(level("block"))
             .chain(held.layers.iter().map(|preset| (&preset.id, &preset.name)).map(level("layer")))
             .chain(held.chains.iter().map(|preset| (&preset.id, &preset.name)).map(level("chain")))
             .collect()

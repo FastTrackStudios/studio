@@ -6,7 +6,14 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 use std::sync::Arc;
 
@@ -14,8 +21,8 @@ use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
 use crate::kit::{KitPieces, drum_kit};
 use crate::session::{HitBus, Session};
-use signal::SessionId;
 use crate::{BlockFactory, BuiltinFactory};
+use signal::SessionId;
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 1_024;

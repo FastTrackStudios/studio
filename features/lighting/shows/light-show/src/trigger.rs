@@ -25,9 +25,9 @@
 //! the whole design is for.
 
 use crate::music::{Bars, Position, SongMap};
-use song_map::Resolve;
 use crate::recipe::{Emit, Recipe, Show};
 use crate::{Attribute, ChanId};
+use song_map::Resolve;
 
 use std::collections::HashMap;
 
@@ -348,7 +348,8 @@ impl TriggerBus {
         self.located = older.located;
         self.live.clear();
         let room = self.live.capacity();
-        self.live.extend(older.live.iter().filter(|l| l.trigger < self.triggers.len()).take(room).copied());
+        self.live
+            .extend(older.live.iter().filter(|l| l.trigger < self.triggers.len()).take(room).copied());
     }
 
     #[must_use]

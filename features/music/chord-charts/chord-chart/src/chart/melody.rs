@@ -554,7 +554,11 @@ impl MelodyNote {
         let mut digits = String::new();
         let mut dotted = false;
         let plain = without_tuplet(duration_part);
-        let mut tuplet = duration_part.strip_prefix(plain).filter(|suffix| !suffix.is_empty()).map(tuplet_suffix).transpose()?;
+        let mut tuplet = duration_part
+            .strip_prefix(plain)
+            .filter(|suffix| !suffix.is_empty())
+            .map(tuplet_suffix)
+            .transpose()?;
 
         for c in plain.chars() {
             match c {
@@ -1234,7 +1238,10 @@ impl Melody {
     /// Parse a melody with optional inherited duration and starting octave.
     pub fn parse_with_defaults(content: &str, default_duration: Option<&str>, default_octave: Option<u8>) -> Result<Self, String> {
         // `cue` first: cue notes.
-        let after_cue = content.trim_start().strip_prefix("cue").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+        let after_cue = content
+            .trim_start()
+            .strip_prefix("cue")
+            .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
         let (cue, content) = (after_cue.is_some(), after_cue.unwrap_or(content));
         let mut notes: Vec<MelodyNote> = Vec::new();
         let mut inherited_duration: Option<String> = default_duration.map(str::to_string);
@@ -1819,8 +1826,16 @@ mod tests {
     fn a_beam_by_hand_opens_and_closes_on_its_notes() {
         let melody = Melody::parse("C:48[ D:48 E:48)] F:48[] <G:4 B:4>8[ A:48]").unwrap();
         assert_eq!(melody, Melody::parse("[C:48 D:48 E:48]) [F:48] [<G:4 B:4>8 A:48]").unwrap());
-        assert_eq!(beams(melody.notes.iter().map(|note| (note.beam_start, note.beam_stop))), [(0, 2), (3, 3), (4, 5)]);
-        assert_eq!(melody.to_string(), Melody::parse(melody.to_string().trim_start_matches("m{").trim_end_matches('}')).unwrap().to_string());
+        assert_eq!(
+            beams(melody.notes.iter().map(|note| (note.beam_start, note.beam_stop))),
+            [(0, 2), (3, 3), (4, 5)]
+        );
+        assert_eq!(
+            melody.to_string(),
+            Melody::parse(melody.to_string().trim_start_matches("m{").trim_end_matches('}'))
+                .unwrap()
+                .to_string()
+        );
         assert!(melody.to_string().contains("E:48)] F:48[]"), "{melody}");
         // One end alone is none.
         assert!(beams([(true, false), (false, false)]).is_empty() && beams([(false, true)]).is_empty());

@@ -57,7 +57,10 @@ fn main() {
     }
     abi.compile("luau_web_cxxabi");
 
-    cc::Build::new().file("cxx/unwind_wasm.c").flag("-fwasm-exceptions").compile("luau_web_unwind");
+    cc::Build::new()
+        .file("cxx/unwind_wasm.c")
+        .flag("-fwasm-exceptions")
+        .compile("luau_web_unwind");
 
     println!("cargo:rustc-link-search=native={libcxx}");
     println!("cargo:rustc-link-search=native={libc}");

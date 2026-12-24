@@ -32,7 +32,12 @@ impl Run {
             if done(self) {
                 return;
             }
-            assert!(Instant::now() < until, "{}: {what} never came; on screen:\n{}", self.step, self.home_marks());
+            assert!(
+                Instant::now() < until,
+                "{}: {what} never came; on screen:\n{}",
+                self.step,
+                self.home_marks()
+            );
         }
     }
 
@@ -42,7 +47,13 @@ impl Run {
         let tree = self.harness.people[0].window.tree();
         tree.elements
             .iter()
-            .filter(|element| element.shown.2 > 0.0 && element.attrs.iter().any(|(name, value)| name.starts_with("data-home") && !value.is_empty()))
+            .filter(|element| {
+                element.shown.2 > 0.0
+                    && element
+                        .attrs
+                        .iter()
+                        .any(|(name, value)| name.starts_with("data-home") && !value.is_empty())
+            })
             .map(|element| format!("{:?} {}", element.attrs, element.text))
             .take(60)
             .collect::<Vec<_>>()
@@ -54,7 +65,10 @@ impl Run {
     }
 
     fn tap(&mut self, selector: &str) {
-        let at = self.harness.people[0].window.middle(selector).unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
+        let at = self.harness.people[0]
+            .window
+            .middle(selector)
+            .unwrap_or_else(|| panic!("{}: nothing at {selector}", self.step));
         self.harness.point_at("Phone", at).expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
@@ -81,7 +95,9 @@ impl Run {
             .find(|element| element.shown.2 > 0.0 && element.attrs.iter().any(|(n, v)| n == name && v == value))
             .map(|element| element.shown)
             .unwrap_or_else(|| panic!("{}: nothing with {name}={value}", self.step));
-        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        self.harness
+            .point_at("Phone", (x + w / 2.0, y + h / 2.0))
+            .expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
         self.frame();
@@ -94,8 +110,11 @@ impl Run {
 
     /// The bottom bar's button `word`, pressed.
     fn go_to(&mut self, word: &str) {
-        let (x, y, w, h) = in_the_foot(&self.harness.people[0].window.tree(), word).unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
-        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        let (x, y, w, h) =
+            in_the_foot(&self.harness.people[0].window.tree(), word).unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
+        self.harness
+            .point_at("Phone", (x + w / 2.0, y + h / 2.0))
+            .expect("the phone's window");
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
         self.frame();
@@ -104,7 +123,10 @@ impl Run {
 
 /// Where the bottom bar's `word` is: the lowest element saying it.
 fn in_the_foot(tree: &headless_window::Tree, word: &str) -> Option<(f32, f32, f32, f32)> {
-    let said = tree.elements.iter().filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
+    let said = tree
+        .elements
+        .iter()
+        .filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
     said.map(|element| element.shown).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
@@ -125,7 +147,11 @@ fn open(root: &Path) -> Run {
         studio_config::ENV_SETLISTS => Some(folders.setlists.display().to_string()),
         _ => None,
     };
-    let platform = studio_config::Platform { config_dir: None, data_dir: Some(root.to_path_buf()), home_dir: None };
+    let platform = studio_config::Platform {
+        config_dir: None,
+        data_dir: Some(root.to_path_buf()),
+        home_dir: None,
+    };
     let config = studio_config::load(&env, &platform, &|_| Ok(None)).expect("the configuration");
     let places = Rc::new(studio::launcher::Places::of(&config, Some(root), &|_| None));
     let first = std::fs::read_dir(&folders.songs)
@@ -165,7 +191,13 @@ fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it()
     for page in ["Busk", "Show", "Looks", "FX", "Rig"] {
         assert!(in_the_foot(&tree, page).is_some(), "Ignition's bottom bar has {page}");
     }
-    for gone in ["[data-home-sets]", "[data-home-press=open-view]", "[data-home-press=back]", "[data-home-sidebar]", "[data-home-tab]"] {
+    for gone in [
+        "[data-home-sets]",
+        "[data-home-press=open-view]",
+        "[data-home-press=back]",
+        "[data-home-sidebar]",
+        "[data-home-tab]",
+    ] {
         assert!(!run.has(gone), "nothing in front of the lights: no {gone}");
     }
     for other in ["Chart", "Lyrics", "Teams", "Notes", "Session", "Signal", "Mixer"] {
@@ -182,11 +214,19 @@ fn a_setlist_opens_on_ignitions_live_page_and_another_is_loaded_from_inside_it()
 
     run.step = "Home, its songs and the sets";
     run.tap("[data-strip-press=home]");
-    run.until("Home", Duration::from_secs(10), |run| run.showing("home") && run.has("[data-home-song]"));
+    run.until("Home", Duration::from_secs(10), |run| {
+        run.showing("home") && run.has("[data-home-song]")
+    });
     run.tap("[data-home-press=load-set]");
     run.until("the sets to load", Duration::from_secs(10), |run| run.has("[data-home-sets-sheet]"));
-    let open = run.element("data-home-set", library_bundle::MADE_UP_SET).expect("the set open, listed");
-    assert!(open.1.iter().any(|(name, value)| name == "data-home-set-on" && value == "on"), "the set open, marked: {:?}", open.1);
+    let open = run
+        .element("data-home-set", library_bundle::MADE_UP_SET)
+        .expect("the set open, listed");
+    assert!(
+        open.1.iter().any(|(name, value)| name == "data-home-set-on" && value == "on"),
+        "the set open, marked: {:?}",
+        open.1
+    );
     assert!(run.has("[data-home-set=realtime]"), "Realtime offered: no set, busking");
     // The set open picked again: the sheet down, the same page. (Realtime
     // itself starts the 3D stage, whose GPU queue can't be dropped at a test's

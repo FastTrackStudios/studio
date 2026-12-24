@@ -292,7 +292,12 @@ fn rows(measures: &[Measure]) -> Vec<&[Measure]> {
         on_line += 1;
     }
     let ends = starts.iter().skip(1).copied().chain([measures.len()]);
-    starts.iter().zip(ends).map(|(&from, to)| &measures[from..to]).filter(|row| !row.is_empty()).collect()
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(&from, to)| &measures[from..to])
+        .filter(|row| !row.is_empty())
+        .collect()
 }
 
 fn measure_to_keyflow(measure: &Measure, default_chord_length: Option<&ChordRhythm>) -> String {

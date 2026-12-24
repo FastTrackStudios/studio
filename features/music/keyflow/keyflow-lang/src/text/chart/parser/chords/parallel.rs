@@ -452,7 +452,10 @@ impl<'a> ChartParser<'a> {
 
         let melody = measure.melodies.into_iter().next().expect("one melody");
         let cue = melody.cue;
-        let bar_of = |notes| Melody { cue, ..Melody::with_notes(notes) };
+        let bar_of = |notes| Melody {
+            cue,
+            ..Melody::with_notes(notes)
+        };
         let mut split = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         let mut current_notes = Vec::new();

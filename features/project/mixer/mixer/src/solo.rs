@@ -109,7 +109,11 @@ fn with_keys(mut pass: Vec<Pass>, parents: &[Option<usize>], keys: &[Vec<usize>]
     }
     for i in 0..n {
         if keying[i] {
-            pass[i] = if parents[i].is_some_and(|p| keying[p]) { Pass::On } else { Pass::Feed };
+            pass[i] = if parents[i].is_some_and(|p| keying[p]) {
+                Pass::On
+            } else {
+                Pass::Feed
+            };
         }
     }
     pass
@@ -238,7 +242,11 @@ mod tests {
         let mask = solo(&[7]);
         assert_eq!(having(&mask, Pass::On), vec![5, 6, 7]);
         assert_eq!(having(&mask, Pass::Feed), vec![1, 2, 4]);
-        assert_eq!((mask[0], mask[3]), (Pass::Off, Pass::Off), "the instrument folders don't play beside it");
+        assert_eq!(
+            (mask[0], mask[3]),
+            (Pass::Off, Pass::Off),
+            "the instrument folders don't play beside it"
+        );
     }
 
     #[test]

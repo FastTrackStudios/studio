@@ -28,7 +28,19 @@ fn main() {
         // What the Launcher would list, as text: for a quick look at the data.
         let listed = listed(&store());
         for card in &listed.sessions {
-            println!("{} :: {:?} | {:?} | tags {:?} | sets {:?} | {:?} {:?} {:?} | saved {} | art {}", card.path, card.title, card.artist, card.tags, card.sets, card.stage, card.key, card.length, card.saved, card.art.is_some());
+            println!(
+                "{} :: {:?} | {:?} | tags {:?} | sets {:?} | {:?} {:?} {:?} | saved {} | art {}",
+                card.path,
+                card.title,
+                card.artist,
+                card.tags,
+                card.sets,
+                card.stage,
+                card.key,
+                card.length,
+                card.saved,
+                card.art.is_some()
+            );
         }
         let store = store();
         let library = store.library();
@@ -36,21 +48,33 @@ fn main() {
         println!("library ids e.g. {ids:?}");
         for set in store.setlists().setlists() {
             let first = set.entries.first().map(|e| format!("{:?}", e.piece));
-            println!("set {:?} kind {:?}: {} entries, first {first:?}", set.name, set.details.kind, set.entries.len());
+            println!(
+                "set {:?} kind {:?}: {} entries, first {first:?}",
+                set.name,
+                set.details.kind,
+                set.entries.len()
+            );
         }
         for record in &listed.records {
             println!("record {:?} {} tracks {:?}", record.name, record.tracks, record.stages);
         }
         let loaded = store.load();
         for event in loaded.setlists.events() {
-            println!("event {:?} {:?} recurs {:?} of {:?}", event.id.0, event.name, event.recurs, event.of);
+            println!(
+                "event {:?} {:?} recurs {:?} of {:?}",
+                event.id.0, event.name, event.recurs, event.of
+            );
         }
         for problem in &loaded.problems {
             println!("problem {problem:?}");
         }
         for set in loaded.setlists.setlists() {
             if let Ok(resolved) = store.resolve_in(&loaded, &set.id) {
-                let here = resolved.availability.iter().filter(|a| matches!(a, setlist::Availability::Here { .. })).count();
+                let here = resolved
+                    .availability
+                    .iter()
+                    .filter(|a| matches!(a, setlist::Availability::Here { .. }))
+                    .count();
                 println!("set {:?}: {here} of {} entries here", set.name, set.entries.len());
             }
         }
@@ -62,7 +86,15 @@ fn main() {
     let attributes = dioxus_native::WindowAttributes::default()
         .with_title("Launcher — dev")
         .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
-    dioxus_native::launch_cfg_with_props(App, AppProps { windowed: true, width: 1440.0 }, vec![], vec![Box::new(attributes)]);
+    dioxus_native::launch_cfg_with_props(
+        App,
+        AppProps {
+            windowed: true,
+            width: 1440.0,
+        },
+        vec![],
+        vec![Box::new(attributes)],
+    );
 }
 
 fn folder(var: &str, under: &str) -> PathBuf {
@@ -73,7 +105,10 @@ fn folder(var: &str, under: &str) -> PathBuf {
 }
 
 fn store() -> FolderStore {
-    FolderStore::new(Folders { songs: folder("LAUNCHER_SONGS", "Songs"), setlists: folder("LAUNCHER_SETLISTS", "Setlists") })
+    FolderStore::new(Folders {
+        songs: folder("LAUNCHER_SONGS", "Songs"),
+        setlists: folder("LAUNCHER_SETLISTS", "Setlists"),
+    })
 }
 
 /// What the Launcher lists, as Studio reads it (`studio::launcher::home`), less the engine's.
@@ -91,7 +126,10 @@ fn listed(store: &FolderStore) -> Launcher {
     let saved = |path: &str| {
         // As Studio finds it (`studio::launcher::session_file`): the folder's `.session`.
         let file = std::fs::read_dir(path).ok().and_then(|entries| {
-            entries.flatten().map(|entry| entry.path()).find(|p| p.is_file() && p.extension().is_some_and(|ext| ext == "session"))
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .find(|p| p.is_file() && p.extension().is_some_and(|ext| ext == "session"))
         });
         file.and_then(|file| std::fs::metadata(file).ok())
             .and_then(|meta| meta.modified().ok())
@@ -156,7 +194,13 @@ fn shot(args: &[String]) -> i32 {
         .and_then(|pair| pair[1].split_once('x'))
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         .unwrap_or((1440, 900));
-    let vdom = VirtualDom::new_with_props(App, AppProps { windowed: false, width: f64::from(size.0) });
+    let vdom = VirtualDom::new_with_props(
+        App,
+        AppProps {
+            windowed: false,
+            width: f64::from(size.0),
+        },
+    );
     let mut window = headless_window::Headless::new(vdom, size, 0.0);
     let mut now = 0.0;
     window.settle(now);
@@ -199,7 +243,10 @@ fn App(windowed: bool, width: f64) -> Element {
         move || listed(&store)
     };
     let mut home = use_signal(listed_now.clone());
-    let mut at = use_signal(|| Where { place: first_place(), ..Where::default() });
+    let mut at = use_signal(|| Where {
+        place: first_place(),
+        ..Where::default()
+    });
     let mut order = use_signal(|| None::<RunningOrder>);
     let session = use_signal(|| None::<SessionFacts>);
     let song = use_signal(|| None::<SongSheet>);
@@ -252,7 +299,13 @@ fn App(windowed: bool, width: f64) -> Element {
         let mut parts = given.split('|');
         let mut text = || parts.next().unwrap_or_default().to_owned();
         let (title, line, seconds, length) = (text(), text(), text(), text());
-        launcher_view::NowPlaying { title, line, playing: true, seconds: seconds.parse().unwrap_or(0.0), length: length.parse().ok() }
+        launcher_view::NowPlaying {
+            title,
+            line,
+            playing: true,
+            seconds: seconds.parse().unwrap_or(0.0),
+            length: length.parse().ok(),
+        }
     });
     let on_now = EventHandler::new(|press: launcher_view::NowPress| eprintln!("launcher-dev: now playing {press:?}"));
     rsx! {
@@ -267,7 +320,12 @@ fn App(windowed: bool, width: f64) -> Element {
 }
 
 /// The image files art is read from, by extension, and their types.
-const ART: [(&str, &str); 4] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")];
+const ART: [(&str, &str); 4] = [
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("webp", "image/webp"),
+];
 
 /// The art in `folder` as a `data:` URL, as Studio finds it (`studio::launcher::art_in`).
 fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
@@ -276,14 +334,27 @@ fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
         ART.iter().find(|(each, _)| *each == ext).map(|(_, kind)| *kind)
     };
     let found = match named {
-        Some(name) => ART.iter().map(|(ext, _)| folder.join(format!("{name}.{ext}"))).find(|path| path.is_file()),
+        Some(name) => ART
+            .iter()
+            .map(|(ext, _)| folder.join(format!("{name}.{ext}")))
+            .find(|path| path.is_file()),
         None => {
-            let images: Vec<PathBuf> =
-                std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.is_file() && typed(path).is_some()).collect();
+            let images: Vec<PathBuf> = std::fs::read_dir(folder)
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && typed(path).is_some())
+                .collect();
             let named = |path: &&PathBuf| {
-                path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| ["cover", "art", "folder", "album"].contains(&stem.to_lowercase().as_str()))
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| ["cover", "art", "folder", "album"].contains(&stem.to_lowercase().as_str()))
             };
-            images.iter().find(named).cloned().or_else(|| (images.len() == 1).then(|| images[0].clone()))
+            images
+                .iter()
+                .find(named)
+                .cloned()
+                .or_else(|| (images.len() == 1).then(|| images[0].clone()))
         }
     }?;
     let kind = typed(&found)?;
@@ -291,5 +362,8 @@ fn art_in(folder: &Path, named: Option<&str>) -> Option<String> {
         return None;
     }
     use base64::Engine as _;
-    Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(std::fs::read(&found).ok()?)))
+    Some(format!(
+        "data:{kind};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(std::fs::read(&found).ok()?)
+    ))
 }

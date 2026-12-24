@@ -507,7 +507,8 @@ fn TextPanel() -> Element {
                 let (from, to) = (caret.from as usize, caret.to as usize);
                 let (from, to) = (from.min(to).min(text.len()), from.max(to).min(text.len()));
                 let hue = hue_class(other.hue);
-                let marked = |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
+                let marked =
+                    |range: std::ops::Range<usize>, class: String| chord_chart_view::view::editor_state::DecoratedRange::mark(range, class);
                 if from == to {
                     // A caret: the character after it, its left edge drawn;
                     // at a line's end, the one before it, its right edge.
@@ -577,7 +578,11 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
         }
     };
     // 16 px on a phone, or Safari zooms the page to the field.
-    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (24.0, 12) };
+    let (height, font) = if keyflow.phone() {
+        (crate::arrangement::TOUCH, 16)
+    } else {
+        (24.0, 12)
+    };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
@@ -610,7 +615,9 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
 fn ClefChoice(clef: String) -> Element {
     let keyflow: Keyflow = use_context();
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
-    let by_itself = use_memo(move || keyflow_lang::parse(keyflow.chart.read().text.as_str()).map_or(chart::CLEFS[0], |chart| chart.clef_of_notes().word()));
+    let by_itself = use_memo(move || {
+        keyflow_lang::parse(keyflow.chart.read().text.as_str()).map_or(chart::CLEFS[0], |chart| chart.clef_of_notes().word())
+    });
     let now = if clef.is_empty() { by_itself().to_owned() } else { clef };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
@@ -643,7 +650,11 @@ fn SectionBars(section: u32, bars: u32) -> Element {
     let keyflow: Keyflow = use_context();
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| bars.to_string());
-    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (24.0, 12) };
+    let (height, font) = if keyflow.phone() {
+        (crate::arrangement::TOUCH, 16)
+    } else {
+        (24.0, 12)
+    };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0 6px; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "Its bars" }
@@ -717,7 +728,13 @@ fn Inspector() -> Element {
             vec![("Section", section.name.clone()), ("Bars", section.bars.len().to_string())]
         }),
     };
-    let chart_editing::Header { title, subtitle, credit, count, clef } = chart_editing::header_of(&keyflow.chart.read().text);
+    let chart_editing::Header {
+        title,
+        subtitle,
+        credit,
+        count,
+        clef,
+    } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
             if keyflow.phone() {
@@ -754,8 +771,18 @@ fn Inspector() -> Element {
 fn Status() -> Element {
     let keyflow: Keyflow = use_context();
     let state = keyflow.page.read().clone();
-    let errors = use_context::<crate::state::Problems>().0.read().iter().filter(|problem| problem.error).count();
-    let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
+    let errors = use_context::<crate::state::Problems>()
+        .0
+        .read()
+        .iter()
+        .filter(|problem| problem.error)
+        .count();
+    let said = keyflow
+        .said
+        .read()
+        .clone()
+        .or_else(|| keyflow.note.read().clone())
+        .unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
     // The mode is said beside it.
     let said = said.strip_prefix("Normal mode · ").unwrap_or(&said);

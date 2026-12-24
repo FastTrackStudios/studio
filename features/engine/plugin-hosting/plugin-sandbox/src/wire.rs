@@ -39,36 +39,62 @@ pub enum Request {
     /// Load `plugin` (its descriptor, with the file it's in) and make the
     /// instance. The first request for each instance; the plug-in's file is
     /// opened by the first of them.
-    Load { plugin: Descriptor },
+    Load {
+        plugin: Descriptor,
+    },
     /// Stop serving the instance's blocks and let it go. The child ends
     /// when the engine closes its pipe, not when it has no instance.
     Release,
     /// The instance as it is (`plugin_host::Instance`).
     Instance,
     /// A lifecycle step (the action's instance is ignored).
-    Execute { action: InstanceAction },
+    Execute {
+        action: InstanceAction,
+    },
     Parameters,
-    Value { parameter: ParameterId },
-    SetValue { parameter: ParameterId, value: Normalized },
-    ValueText { parameter: ParameterId, value: Normalized },
-    TextValue { parameter: ParameterId, text: String },
+    Value {
+        parameter: ParameterId,
+    },
+    SetValue {
+        parameter: ParameterId,
+        value: Normalized,
+    },
+    ValueText {
+        parameter: ParameterId,
+        value: Normalized,
+    },
+    TextValue {
+        parameter: ParameterId,
+        text: String,
+    },
     Changes,
     SaveState,
-    LoadState { state: State },
+    LoadState {
+        state: State,
+    },
     /// Run its main `channels` wide, when it has that layout (inactive
     /// only). Answers its ports, as they are after.
-    SetMainChannels { channels: u16 },
+    SetMainChannels {
+        channels: u16,
+    },
     /// Whether it's rendered offline (inactive only).
-    SetOffline { offline: bool },
+    SetOffline {
+        offline: bool,
+    },
     OpenEditor,
     CloseEditor,
     /// Serve the instance's blocks from the region at `region`, at `rate`
     /// (replacing any region served before). Answers its latency.
-    Sound { region: PathBuf, rate: f32 },
+    Sound {
+        region: PathBuf,
+        rate: f32,
+    },
     /// Stop serving blocks: the engine dropped the sound.
     Silence,
     /// Its track's timeline now (`host-timeline/1`).
-    SetTimeline { timeline: Option<TrackTimeline> },
+    SetTimeline {
+        timeline: Option<TrackTimeline>,
+    },
     /// Whether its plug-in claimed the timeline's playback.
     PlaybackClaimed,
 }
@@ -155,10 +181,14 @@ pub fn receive_either<T: DeserializeOwned, U: DeserializeOwned>(from: &mut dyn B
         }
         let text = line.trim_end();
         if let Some(json) = text.strip_prefix(PREFIX) {
-            return serde_json::from_str(json).map(|main| Some(Line::Main(main))).map_err(io::Error::other);
+            return serde_json::from_str(json)
+                .map(|main| Some(Line::Main(main)))
+                .map_err(io::Error::other);
         }
         if let Some(json) = text.strip_prefix(CALL_PREFIX) {
-            return serde_json::from_str(json).map(|call| Some(Line::Call(call))).map_err(io::Error::other);
+            return serde_json::from_str(json)
+                .map(|call| Some(Line::Call(call)))
+                .map_err(io::Error::other);
         }
     }
 }
@@ -189,10 +219,13 @@ mod tests {
     fn a_message_crosses_and_a_plugin_s_own_printing_is_skipped() {
         let mut pipe = Vec::new();
         pipe.extend_from_slice(b"a plug-in says hello\n");
-        send(&mut pipe, &Request::SetValue {
-            parameter: ParameterId::Number(3),
-            value: Normalized::new(0.25),
-        })
+        send(
+            &mut pipe,
+            &Request::SetValue {
+                parameter: ParameterId::Number(3),
+                value: Normalized::new(0.25),
+            },
+        )
         .unwrap();
         pipe.extend_from_slice(b"FTS-SANDBOX/ but not quite\n");
         send(&mut pipe, &Request::Changes).unwrap();

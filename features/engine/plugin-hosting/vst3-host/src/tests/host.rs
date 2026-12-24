@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
+use crate::{Setup, Vst3Host};
 use parameters::ParameterId;
 use plugin_host::{EditorWindows, Format, InstanceAction, Latency, Lifecycle, PluginError, PluginHost, PluginId, Tail};
 use plugin_host_fake::windows::{FakeWindow, FakeWindows};
-use crate::{Setup, Vst3Host};
 
 fn host_with(editors: bool) -> Vst3Host {
     Vst3Host::new(Setup {
@@ -70,9 +70,15 @@ fn its_parameters_text_latency_and_tail_are_the_plugins() {
     let gain = ParameterId::Number(0);
     let minus_twelve = host.text_value(instance, gain.clone(), "-12 dB".into()).unwrap();
     assert_eq!(host.value_text(instance, gain.clone(), minus_twelve).unwrap(), "-12.0 dB");
-    assert!(matches!(host.text_value(instance, gain, "loud".into()), Err(PluginError::UnreadableValue { .. })));
+    assert!(matches!(
+        host.text_value(instance, gain, "loud".into()),
+        Err(PluginError::UnreadableValue { .. })
+    ));
     let described = host.instance(instance).unwrap();
-    assert_eq!((described.latency, described.tail), (Latency(test_plugins::sound::DELAY), Tail::Frames(test_plugins::sound::DELAY)));
+    assert_eq!(
+        (described.latency, described.tail),
+        (Latency(test_plugins::sound::DELAY), Tail::Frames(test_plugins::sound::DELAY))
+    );
     host.execute(InstanceAction::Activate {
         instance,
         rate: 48_000,
@@ -80,7 +86,13 @@ fn its_parameters_text_latency_and_tail_are_the_plugins() {
     })
     .unwrap();
     host.execute(InstanceAction::StartProcessing { instance }).unwrap();
-    assert!(matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Processing { rate: 48_000, max_frames: 256 }));
+    assert!(matches!(
+        host.instance(instance).unwrap().lifecycle,
+        Lifecycle::Processing {
+            rate: 48_000,
+            max_frames: 256
+        }
+    ));
     host.release(instance).unwrap();
     assert!(host.instance(instance).is_err());
 }

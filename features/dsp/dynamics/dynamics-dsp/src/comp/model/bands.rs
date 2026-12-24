@@ -127,7 +127,10 @@ impl ThreeBands {
         let audio = Splitter::new(sr);
         let band = Band::new(
             PeakRmsDetector::new(sr, 10.0, 0.0, 0.0),
-            BandCurve { curve: c.effective_curve(), index: 0 },
+            BandCurve {
+                curve: c.effective_curve(),
+                index: 0,
+            },
             AdaptiveEnvelope::new(sr, 0.0, 0.0),
             Transparent,
         );
@@ -188,7 +191,11 @@ impl ThreeBands {
     ) -> ([f64; 2], [f64; 2]) {
         use crate::comp::components::Coloration as _;
         let passes = |ch: usize| matches!((settings.mode, ch), (StereoLinkMode::MidOnly, 1) | (StereoLinkMode::SideOnly, 0));
-        if self.colour_first.replace(settings.colour_first).is_some_and(|was| was != settings.colour_first) {
+        if self
+            .colour_first
+            .replace(settings.colour_first)
+            .is_some_and(|was| was != settings.colour_first)
+        {
             self.change_places(settings.colour_first, cores);
         }
         let bands = if settings.colour_first {

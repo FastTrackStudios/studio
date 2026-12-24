@@ -158,23 +158,14 @@ impl FootswitchEngine {
     /// replays or tests gestures.
     pub fn on_cc_at(&mut self, map: &FootswitchMap, cc: u8, value: u8, now: Instant) -> Option<FootswitchAction> {
         let gesture = map.tap_ccs.iter().position(|c| *c == u32::from(cc));
-        let direct = map
-            .direct
-            .iter()
-            .find(|(dc, _)| *dc == u32::from(cc))
-            .map(|(_, slot)| *slot);
+        let direct = map.direct.iter().find(|(dc, _)| *dc == u32::from(cc)).map(|(_, slot)| *slot);
         self.edge(gesture, direct, value > 0, now)
     }
 
     /// Feed one note: `down` for Note On, `false` for Note Off (a Note On at
     /// velocity 0 is a Note Off — the caller folds that in). Same gestures as
     /// [`on_cc`](Self::on_cc): tap on a short release, hold at the threshold.
-    pub fn on_note(
-        &mut self,
-        map: &FootswitchMap,
-        note: u8,
-        down: bool,
-    ) -> Option<FootswitchAction> {
+    pub fn on_note(&mut self, map: &FootswitchMap, note: u8, down: bool) -> Option<FootswitchAction> {
         self.on_note_at(map, note, down, Instant::now())
     }
 
@@ -198,13 +189,7 @@ impl FootswitchEngine {
     }
 
     /// A press or release of gesture switch `gesture` / direct slot `direct`.
-    fn edge(
-        &mut self,
-        gesture: Option<usize>,
-        direct: Option<u32>,
-        down: bool,
-        now: Instant,
-    ) -> Option<FootswitchAction> {
+    fn edge(&mut self, gesture: Option<usize>, direct: Option<u32>, down: bool, now: Instant) -> Option<FootswitchAction> {
         let idx = gesture.or_else(|| direct.map(|s| self.switches + s as usize))?;
         let idx = idx.min(self.cc_down.len().saturating_sub(1));
         if down == self.cc_down[idx] {
@@ -294,11 +279,7 @@ impl FootswitchEngine {
             let (Some(ta), Some(tb)) = (self.down[a], self.down[b]) else {
                 continue;
             };
-            if self.chorded[a]
-                && self.chorded[b]
-                && !self.chord_fired.contains(&(a, b))
-                && since(ta).min(since(tb)) >= CHORD_HOLD
-            {
+            if self.chorded[a] && self.chorded[b] && !self.chord_fired.contains(&(a, b)) && since(ta).min(since(tb)) >= CHORD_HOLD {
                 self.chord_fired.push((a, b));
                 fired.push(FootswitchAction::Chord(a, b));
             }

@@ -119,7 +119,8 @@ impl<'a> ChartParser<'a> {
         // Preprocess: Calculate automatic durations for chords between measure separators
         // If chords are between | separators, split the measure evenly
         // e.g., "| G C |" → "G_2 C_2", "G C | D" → "G_2 C_2 D_1"
-        let line_with_auto_durations = Self::apply_auto_durations_between_separators(&line_to_parse, beats_per_measure, time_sig.denominator);
+        let line_with_auto_durations =
+            Self::apply_auto_durations_between_separators(&line_to_parse, beats_per_measure, time_sig.denominator);
 
         let line_with_auto_token_spans = tokenize_with_spans(&line_with_auto_durations);
         let tokens_str: Vec<&str> = line_with_auto_token_spans
@@ -518,8 +519,7 @@ impl<'a> ChartParser<'a> {
                     let place = (st.current_measure_beats * 1000.0).round() as i32;
                     let (beat, thousandths) = (place / 1000, place % 1000);
                     let position = AbsolutePosition::new(
-                        MusicalPosition::try_new(st.measures.len() as i32, beat, thousandths)
-                            .unwrap_or_else(|_| MusicalPosition::start()),
+                        MusicalPosition::try_new(st.measures.len() as i32, beat, thousandths).unwrap_or_else(|_| MusicalPosition::start()),
                         self.sections.len(),
                     );
                     // From the tempo in force: the last change's, else the

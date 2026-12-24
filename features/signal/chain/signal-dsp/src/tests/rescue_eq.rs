@@ -5,13 +5,20 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
 use crate::kit::{KitPieces, drum_kit};
-use signal::Chain as Preset;
 use crate::{BlockFactory, BuiltinFactory};
+use signal::Chain as Preset;
 
 const SR: f32 = 48_000.0;
 const MAX: usize = 512;

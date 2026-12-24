@@ -29,7 +29,11 @@ fn main() {
     };
     const ROOT: &str = "/captures";
     let imported = import(&read(Path::new(dir)), ROOT).expect("the old rig imports");
-    let profile = imported.profiles.iter().find(|p| p.name.eq_ignore_ascii_case(profile)).expect("the profile");
+    let profile = imported
+        .profiles
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(profile))
+        .expect("the profile");
     let mut chain = profile
         .stacks
         .iter()
@@ -40,7 +44,11 @@ fn main() {
         .clone();
     let old_of = |path: &str| -> Option<String> {
         let c = imported.captures.iter().find(|c| c.path(ROOT) == path)?;
-        Some(if c.old.starts_with('/') { c.old.clone() } else { format!("{dir}/{}", c.old) })
+        Some(if c.old.starts_with('/') {
+            c.old.clone()
+        } else {
+            format!("{dir}/{}", c.old)
+        })
     };
     for block in chain.lanes.iter_mut().flat_map(|l| l.blocks.iter_mut()) {
         if let Some(old) = block.state.as_deref().and_then(old_of) {
