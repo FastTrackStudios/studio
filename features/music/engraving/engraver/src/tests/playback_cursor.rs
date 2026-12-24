@@ -10,8 +10,7 @@
 #![cfg(feature = "paint")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
-
+use super::golden::{assert_golden, differing};
 use anyrender::ImageRenderer as _;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use crate::renderer::{ChartTheme, ChartView, PlayheadStyle, RenderConfig, points_to_px};
@@ -58,65 +57,12 @@ fn still(view: &mut ChartView, secs: Option<f64>) -> (u32, u32, Vec<u8>) {
     (pw, ph, buf)
 }
 
-fn golden_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden/playback_cursor")
-        .join(format!("{name}.png"))
-}
-
-fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) {
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("golden dir");
-    let file = std::fs::File::create(path).expect("create golden");
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().expect("png header").write_image_data(rgba).expect("png data");
-}
-
-fn read_png(path: &PathBuf) -> (u32, u32, Vec<u8>) {
-    let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e} (run with KEYFLOW_UPDATE_GOLDEN=1)", path.display()));
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().expect("png info");
-    let mut buf = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).expect("png frame");
-    buf.truncate(info.buffer_size());
-    (info.width, info.height, buf)
-}
-
-/// Against the golden, allowing anti-aliasing noise (a channel off by
-/// more than 8 in at most 0.2% of pixels).
-fn assert_golden(name: &str, (w, h, rgba): &(u32, u32, Vec<u8>)) {
-    let path = golden_path(name);
-    if std::env::var_os("KEYFLOW_UPDATE_GOLDEN").is_some() {
-        write_png(&path, *w, *h, rgba);
-        return;
-    }
-    let (gw, gh, golden) = read_png(&path);
-    assert_eq!((gw, gh), (*w, *h), "{name}: size changed");
-    let differing = differing(rgba, &golden).count();
-    if differing * 500 > (*w * *h) as usize {
-        let actual = path.with_extension("actual.png");
-        write_png(&actual, *w, *h, rgba);
-        panic!("{name}: {differing} pixels differ from the golden; wrote {}", actual.display());
-    }
-}
-
-/// The indices of the pixels that differ between two images.
-fn differing<'a>(a: &'a [u8], b: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
-    a.as_chunks::<4>()
-        .0
-        .iter()
-        .zip(b.as_chunks::<4>().0)
-        .enumerate()
-        .filter(|(_, (a, b))| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
-        .map(|(i, _)| i)
-}
-
 #[test]
 fn mid_song_on_light_paper() {
     let mut view = ChartView::new().unwrap();
     view.set_theme(ChartTheme::default());
     // 5.6 s: bar 3's tied eighth (the tie's continuation, beat 4).
-    assert_golden("tied-eighth-light", &still(&mut view, Some(5.6)));
+    assert_golden("playback_cursor/tied-eighth-light", &still(&mut view, Some(5.6)));
 }
 
 #[test]
@@ -124,7 +70,7 @@ fn mid_song_on_dark_paper() {
     let mut view = ChartView::new().unwrap();
     view.set_theme(dark());
     // 10.9 s: held on bar 6's whole-bar slash, nearly a beat into it.
-    assert_golden("held-whole-dark", &still(&mut view, Some(10.9)));
+    assert_golden("playback_cursor/held-whole-dark", &still(&mut view, Some(10.9)));
 }
 
 #[test]
