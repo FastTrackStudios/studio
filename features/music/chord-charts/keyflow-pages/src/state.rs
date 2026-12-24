@@ -114,6 +114,8 @@ pub struct Keyflow {
     /// Where playing starts again, seconds: where it last stopped, or a
     /// bar pressed while stopped.
     pub resume: Signal<f64>,
+    /// Whether a note entered, changed or pressed is heard ([`crate::strike`]).
+    pub hear_notes: Signal<bool>,
     /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
     pub mix: Signal<f32>,
     /// The chart's own marks of the person here ([`crate::annotate`]).
@@ -311,6 +313,7 @@ impl Keyflow {
             playhead: Signal::new(-1.0),
             follows: Signal::default(),
             resume: Signal::new(0.0),
+            hear_notes: Signal::new(true),
             mix: Signal::new(0.5),
             marking: Signal::default(),
             pen: Signal::default(),
@@ -498,6 +501,17 @@ impl Keyflow {
                     editor.write();
                     None
                 }
+                Action::HearNotes => {
+                    let on = !*self.hear_notes.peek();
+                    self.hear_notes.set(on);
+                    let told = if on {
+                        "Notes are heard as you enter them"
+                    } else {
+                        "Notes are silent as you enter them"
+                    };
+                    self.note.set(Some(told.to_owned()));
+                    None
+                }
                 Action::Mix(step) => {
                     // Read, and let go, before it's set.
                     let now = *self.mix.peek();
@@ -677,7 +691,13 @@ impl Keyflow {
         };
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChord { bar, beat, chord }).err());
-        refused.map_or(Ok(()), |why| Err(why.to_string()))
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        if let Some(struck) = notation_view::heard::Struck::chord_on(&self.last_page.peek(), bar, beat) {
+            self.strike(&struck);
+        }
+        Ok(())
     }
 
     /// The selected beat's chord given `articulation`, or (it has it) its

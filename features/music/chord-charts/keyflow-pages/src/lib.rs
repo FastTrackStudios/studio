@@ -45,11 +45,13 @@ pub mod remote;
 pub mod retime;
 pub mod shown;
 pub mod state;
+pub mod strike;
 pub mod supply;
 pub mod tabs;
 pub mod theory;
 pub mod touch_bar;
 pub mod touch_edit;
+mod typing_line;
 pub mod window;
 
 #[cfg(test)]
