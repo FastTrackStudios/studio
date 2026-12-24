@@ -135,3 +135,20 @@ fn accents_stand_under_their_chords() {
          VS 2\nF_2. C_4 ~ | C_8 G_4. F_2\n\nBR 4\nG | Em // >'D // | G | A\n\nPRE 2\n>'G / >'G / >'G / >'G / | C\n",
     );
 }
+
+/// Eighths are beamed by the meter's groups: threes in 12/8, 9/8, 6/8 and
+/// 3/8, two, two and three in 7/8, three and two in 5/8.
+#[test]
+fn eighths_beam_by_the_meters_groups() {
+    picture(
+        "beams-by-meter",
+        0.45,
+        "Meters - Test\n#C 96bpm 12/8 treble\n\nVS 6\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 D:48 E:48 F:48 } >>\n\
+         T9/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 } >>\n\
+         T7/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 } >>\n\
+         T5/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 } >>\n\
+         T3/8 | << C ; m{ E:48 F:48 G:48 } >>\n\
+         T6/8 | << C ; m{ E:48 F:416 G:416 A:48 G:48 F:44 } >>\n",
+    );
+}

@@ -2087,6 +2087,29 @@ mod tests {
     }
 
     #[test]
+    fn eighths_beam_by_the_meters_groups() {
+        let sizes = |top: u8, bottom: u8, note: Duration| -> Vec<usize> {
+            let notes = TimeSignature::new(top, bottom).measure_ticks() / note.ticks();
+            let builder = MeasureBuilder::new()
+                .time_signature(top, bottom)
+                .beam_grouping(BeamGroupingMode::HalfBarEighths)
+                .rhythm(vec![note; notes as usize]);
+            builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
+        };
+        assert_eq!(sizes(3, 8, Duration::Eighth), [3]);
+        assert_eq!(sizes(6, 8, Duration::Eighth), [3, 3]);
+        assert_eq!(sizes(9, 8, Duration::Eighth), [3, 3, 3]);
+        assert_eq!(sizes(12, 8, Duration::Eighth), [3, 3, 3, 3]);
+        assert_eq!(sizes(7, 8, Duration::Eighth), [2, 2, 3]);
+        assert_eq!(sizes(5, 8, Duration::Eighth), [3, 2]);
+        assert_eq!(sizes(8, 8, Duration::Eighth), [2, 2, 2, 2]);
+        assert_eq!(sizes(12, 8, Duration::Sixteenth), [6, 6, 6, 6]);
+        assert_eq!(sizes(6, 16, Duration::Sixteenth), [3, 3]);
+        assert_eq!(sizes(5, 4, Duration::Eighth), [2, 2, 2, 2, 2]);
+        assert_eq!(sizes(4, 4, Duration::Eighth), [4, 4]);
+    }
+
+    #[test]
     fn test_beam_groups_eighths_by_beat() {
         // 4 eighth notes in 4/4 should create 2 beam groups (2 per beat)
         let builder = MeasureBuilder::new().time_signature(4, 4).rhythm(vec![
