@@ -442,7 +442,10 @@ fn library() -> Vec<Entry> {
     library.push(bare("Odd", ODD));
     // A song's: its chart is in tracks, regions and markers, written back at every edit.
     let first = library[0].text.clone();
-    let song = keyflow_drive::new_song("Kept", |_| first.clone(), |_| false).expect("a song").held.state;
+    let song = keyflow_drive::new_song("Kept", |_| first.clone(), |_| false)
+        .expect("a song")
+        .held
+        .state;
     let text = session_chart::open(&song)
         .map(|document| session_chart::text_of(&song, &document))
         .expect("its chart");
@@ -623,6 +626,9 @@ impl Walker {
                 let keyflow = self.keyflow;
                 let (width, height) = (f64::from(*width), f64::from(*height));
                 self.window.in_runtime(|| keyflow.measured(width, height));
+                // Laid out for it before anyone can press there.
+                let now = self.tick();
+                self.window.settle(now);
             }
             Step::Wheel { at, lines, held } => {
                 let Some(at) = self.spot("beat", *at) else { return };
@@ -721,9 +727,8 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 {
                     fault("slow".to_owned(), format!("{step} took {took:?}"))
                 } else {
-                    // What gives it back may take a frame or two, or, with no
-                    // screen, until the window's new size is looked at (0.5 s).
-                    for _ in 0..140 {
+                    // What gives it back may take a frame or two.
+                    for _ in 0..20 {
                         if walker.focused() || !focused {
                             break;
                         }
