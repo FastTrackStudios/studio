@@ -86,32 +86,35 @@ impl EngineMixdown {
         }
     }
 
-    /// The song in `folder` as it is now, open or not ([`Self::as_it_is`]);
-    /// one that isn't is only read, its plug-ins as its project holds them.
+    /// The song in `folder` as its document is now, open or not: only
+    /// read, its media its folder's, its plug-ins as its project holds them
+    /// (the engine's own are another song's for a moment as one is opened).
     ///
     /// # Errors
     ///
     /// Its session can't be read, or it was opened and left meanwhile.
     pub(crate) fn song_in(&self, folder: &Path) -> Result<SongAsItWas, String> {
+        let is_open = || self.session.folder().is_some_and(|open| crate::parts::songs::same(&open, folder));
         for _ in 0..3 {
-            if let Some(state) = self.session.song_state(folder).map_err(|why| why.to_string())? {
-                return Ok(SongAsItWas {
-                    mix: Arc::clone(&self.mix),
-                    slept: Arc::default(),
-                    config: self.config,
-                    media: folder.display().to_string(),
-                    session: Some(folder.to_path_buf()),
-                    state,
-                    plugins: Vec::new(),
-                    tuner: None,
-                });
-            }
-            let open = self.session.folder();
-            let now = self.as_it_is();
-            // Another song opened meanwhile: this may be half of each.
-            if now.session == open && self.session.folder() == open {
-                return Ok(now);
-            }
+            let state = match self.session.song_state(folder).map_err(|why| why.to_string())? {
+                Some(state) => state,
+                None => {
+                    let state = is_open().then(|| self.project.state());
+                    // Another opened meanwhile: that was its project.
+                    let Some(state) = state.filter(|_| is_open()) else { continue };
+                    state
+                }
+            };
+            return Ok(SongAsItWas {
+                mix: Arc::clone(&self.mix),
+                slept: Arc::default(),
+                config: self.config,
+                media: folder.display().to_string(),
+                session: Some(folder.to_path_buf()),
+                state,
+                plugins: Vec::new(),
+                tuner: None,
+            });
         }
         Err("it was being opened: try again".into())
     }

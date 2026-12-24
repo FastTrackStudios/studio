@@ -396,7 +396,7 @@ impl Run {
             return Ok(passed);
         }
         self.song_s *= (points.len() + 1) as f64;
-        let mut alone = |run: &mut Run, hears: &Hears, path: PathBuf, length: Length| {
+        let alone = |run: &mut Run, hears: &Hears, path: PathBuf, length: Length| {
             let mut playing = mix.start(hears, from, upto).map_err(|why| ListenError::Failed { why })?;
             let mut heard = |frames: u64| -> Result<Vec<Vec<f32>>, String> {
                 let mut played = Vec::with_capacity(frames as usize * 2);

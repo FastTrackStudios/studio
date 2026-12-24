@@ -93,10 +93,18 @@ impl Engine {
     fn song_to_bounce(&self, title: String, found: Result<PathBuf, String>, request: &BounceRequest) -> SongToBounce {
         let mixdown = Arc::clone(&self.mixdown);
         let named = request.stems.then(|| request.buses.clone());
-        let now = match &found {
-            Ok(folder) if crate::parts::songs::same(Path::new(&mixdown.song().folder), folder) => Some(mixdown.as_it_is()),
-            _ => None,
+        // A song with no session yet is its media's folder.
+        let is_open = |folder: &Path| match self.session.folder() {
+            Some(open) => crate::parts::songs::same(&open, folder),
+            None => Path::new(&mixdown.song().folder) == folder,
         };
+        // Still the one open once it's read, not one opened meanwhile.
+        let now = found
+            .as_ref()
+            .ok()
+            .filter(|folder| is_open(folder))
+            .map(|_| mixdown.as_it_is())
+            .filter(|_| found.as_ref().is_ok_and(|folder| is_open(folder)));
         SongToBounce {
             title,
             load: Box::new(move || {

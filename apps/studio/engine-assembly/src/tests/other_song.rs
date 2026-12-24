@@ -284,21 +284,25 @@ fn a_set_is_bounced_in_its_order_while_it_plays_on() {
         details: Details::default(),
     };
     store.execute(create).unwrap();
-    for piece in [
-        Piece::song(SongId("song-2".into()), ""),
-        Piece::song(SongId("song-9".into()), "Lost"),
-        Piece::song(SongId("song-1".into()), ""),
-    ] {
-        store
-            .execute(SetlistAction::AddEntry {
-                setlist: id.clone(),
-                piece,
-                at: None,
-            })
-            .unwrap();
+    let song = |n: u32| SetlistAction::AddEntry {
+        setlist: id.clone(),
+        piece: Piece::song(SongId(format!("song-{n}")), ""),
+        at: None,
+    };
+    let lost = SetlistAction::AddReferenceSong {
+        setlist: id.clone(),
+        title: "Lost".into(),
+        artist: None,
+        reference: String::new(),
+        at: None,
+    };
+    for entry in [song(2), lost, song(1)] {
+        store.execute(entry).unwrap();
     }
+    // The last song open as it starts, the first by the time its turn comes.
     let performer = engine.performer().unwrap();
-    performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
+    let from = Some(EntryId(3));
+    performer.perform(PerformAction::OpenSetlist { setlist: id.clone(), from }).unwrap();
     performer.perform(PerformAction::PlaySetlist).unwrap();
     let into = root.path().join("Bounced");
     let asked = serde_json::json!({
@@ -306,7 +310,7 @@ fn a_set_is_bounced_in_its_order_while_it_plays_on() {
         "tail_ms": 100, "tail_until_db": null, "folder": into.to_str().unwrap(),
     });
     engine.run(request(asked)).expect("it starts");
-    performer.perform(PerformAction::GoToSong { entry: EntryId(3) }).unwrap();
+    performer.perform(PerformAction::GoToSong { entry: EntryId(1) }).unwrap();
     engine.bounces.wait();
     let report: render::BounceReport = serde_json::from_value(
         engine

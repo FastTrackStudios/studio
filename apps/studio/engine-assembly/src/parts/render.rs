@@ -120,7 +120,7 @@ impl Engine {
     /// own, as a job counting songs. A song whose kept analysis is current
     /// is passed over at once.
     pub(crate) fn analyze_setlist(&self, setlist: Option<&str>) -> Result<serde_json::Value, actions::Refusal> {
-        use actions::{ActionError, Refusal};
+        use actions::Refusal;
         use jobs::Jobs as _;
         let resolved = self.resolved_setlist(setlist, "listen.analyze_setlist")?;
         let id = resolved.setlist.id.clone();

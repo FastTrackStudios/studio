@@ -80,6 +80,9 @@ struct Shared {
     /// ready): one reading at a time, so a song made ready never races its
     /// own opening.
     reading: Mutex<()>,
+    /// Held while a song made ready is swapped in: for a moment it, and the
+    /// one it replaces, are neither open nor prepared.
+    swapping: Mutex<()>,
     followers: Mutex<Vec<Follower>>,
     /// While a group (a named history step) is open: since when, and
     /// whether a change is waiting to be told.
@@ -392,6 +395,7 @@ impl SessionHistory {
                 prepared: Mutex::new(std::collections::HashMap::new()),
                 told: Mutex::new(None),
                 reading: Mutex::new(()),
+                swapping: Mutex::new(()),
                 followers: Mutex::new(Vec::new()),
                 held: Mutex::new(Held::default()),
                 opens: std::sync::atomic::AtomicU64::new(0),
@@ -567,14 +571,18 @@ impl SessionHistory {
     pub fn song_state(&self, folder: &Path) -> Result<Option<ProjectState>, SessionError> {
         let key = Self::key(folder);
         let _reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.folder().is_some_and(|open| Self::key(&open) == key) {
-            return Ok(None);
+        {
+            let _swapping = self.shared.swapping.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.folder().is_some_and(|open| Self::key(&open) == key) {
+                return Ok(None);
+            }
+            let mut prepared = self.prepared();
+            if let Some(ready) = prepared.get(&key).filter(|ready| ready.fresh()) {
+                return Ok(Some(ready.state()));
+            }
+            // As `song`: a stale copy's history file is never open twice.
+            prepared.remove(&key);
         }
-        if let Some(ready) = self.prepared().get(&key).filter(|ready| ready.fresh()) {
-            return Ok(Some(ready.state()));
-        }
-        // As `song`: a stale copy's history file is never open twice.
-        self.prepared().remove(&key);
         Ok(Some(self.read_ready(folder)?.state))
     }
 
@@ -829,6 +837,7 @@ impl SessionHistory {
     #[tracing::instrument(skip(self), fields(folder = %folder.display()))]
     pub fn open(&self, folder: &Path) -> Result<Opened, SessionError> {
         let key = Self::key(folder);
+        let swapping = self.shared.swapping.lock().unwrap_or_else(PoisonError::into_inner);
         // Ready, unless its text was written since (then read by the rules).
         let ready = self.prepared().remove(&key).filter(Prepared::fresh);
         if let Some(ready) = ready {
@@ -849,10 +858,12 @@ impl SessionHistory {
                 };
                 self.prepared().insert(path, Prepared::new(outgoing, state));
             }
+            drop(swapping);
             self.shared.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.tell_state(&state);
             return Ok(Opened::History);
         }
+        drop(swapping);
         let reading = self.shared.reading.lock().unwrap_or_else(PoisonError::into_inner);
         // Made ready while this waited for the reading: swapped in after all.
         if self.prepared().contains_key(&key) {
