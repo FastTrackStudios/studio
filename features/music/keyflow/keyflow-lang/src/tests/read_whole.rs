@@ -139,3 +139,23 @@ fn every_ending_is_played() {
     assert_eq!(played("VS\n|: C | G :|x3 F |: D :| A"), "C G C G C G F D D A");
     assert_eq!(played("VS\n|: C | [1] G :| [2] F |: D | [1] A :| [2] E"), "C G C F D A D E");
 }
+
+#[test]
+fn a_chord_sheet_s_bars_and_sections_read_back() {
+    use crate::text::chart::exporter::chart_to_keyflow;
+    let text = "Song - Nobody\n120bpm 3/4 #C\n\nVS 2\nC_2 G_4 | F\n\nTAG 1\nC\n\nPRE-VS 1\nF\n\nPOST-CH 1\nG\n";
+    let first = parse_chart(text).unwrap();
+    let mut split = first.clone();
+    // As an importer leaves them: two chords in a bar, no lengths said.
+    for section in &mut split.sections {
+        for bar in section.measures_mut() {
+            for chord in &mut bar.chords {
+                chord.rhythm = chord_chart::ChordRhythm::Default;
+            }
+        }
+    }
+    for chart in [&first, &split] {
+        let written = chart_to_keyflow(chart);
+        assert_eq!(bars(&parse_chart(&written).unwrap()), bars(&first), "{written}");
+    }
+}
