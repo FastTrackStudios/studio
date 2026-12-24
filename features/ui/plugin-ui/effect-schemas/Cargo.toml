@@ -23,5 +23,6 @@ reverb.workspace = true
 modulation.workspace = true
 pitch.workspace = true
 unison.workspace = true
+pitch-correction.workspace = true
 amp-sim.workspace = true
 nam.workspace = true
