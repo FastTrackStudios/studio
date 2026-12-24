@@ -3,7 +3,7 @@
 //! what macros, switches and the rig address, so an edit keeps the ids of
 //! the blocks it isn't about; a macro lets go of a block that's gone.
 
-use alloc::{format, string::{String, ToString}};
+use alloc::{format, string::{String, ToString}, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Layer};
@@ -27,6 +27,33 @@ pub enum BlockEdit {
     Delete { block: String },
 }
 
+/// A block as it was set when it was kept under `name`: `block.id` says
+/// which of the patch's it is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Variation {
+    pub name: String,
+    pub block: Block,
+}
+
+impl Variation {
+    /// `block` is set so now, whether it's bypassed or not.
+    #[must_use]
+    pub fn is(&self, block: &Block) -> bool {
+        self.block == Block { bypass: self.block.bypass, module: self.block.module.clone(), phase: self.block.phase, face: self.block.face.clone(), ..block.clone() }
+    }
+}
+
+/// One change to the variations kept of a patch's blocks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "variation_edit")]
+pub enum VariationEdit {
+    /// Block `block` as it's set now, kept as `name` (over one so called).
+    Keep { block: String, name: String },
+    /// Block `block` set as its variation `name`; bypassed as it was.
+    Recall { block: String, name: String },
+    Forget { block: String, name: String },
+}
+
 /// Why an edit of a chain's blocks was refused.
 #[derive(Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
 pub enum BlockError {
@@ -34,6 +61,8 @@ pub enum BlockError {
     NoBlock(String),
     #[error("the patch has no layer")]
     NoLayer,
+    #[error("no variation {0:?}")]
+    NoVariation(String),
 }
 
 /// Does `edit` to `chain`: the id of the block it's about (a deleted one's
@@ -112,6 +141,61 @@ pub fn edit_blocks(chain: &mut Chain, edit: BlockEdit) -> Result<Option<String>,
             Ok(next)
         }
     }
+}
+
+/// Does `edit` to the variations of `variations`, kept of `chain`'s blocks:
+/// the block it's about.
+///
+/// # Errors
+///
+/// It names a block or a variation there isn't; nothing is changed.
+pub fn edit_variations(chain: &mut Chain, variations: &mut Vec<Variation>, edit: VariationEdit) -> Result<Option<String>, BlockError> {
+    let found = |variations: &[Variation], block: &str, name: &str| variations.iter().position(|each| each.block.id == block && each.name == name);
+    match edit {
+        VariationEdit::Keep { block, name } => {
+            let (lane, at) = find(chain, &block)?;
+            let kept = Variation { name: name.trim().to_string(), block: chain.lanes[lane].blocks[at].clone() };
+            match found(variations, &block, &kept.name) {
+                Some(at) => variations[at] = kept,
+                None => variations.push(kept),
+            }
+            Ok(Some(block))
+        }
+        VariationEdit::Recall { block, name } => {
+            let at = found(variations, &block, &name).ok_or(BlockError::NoVariation(name))?;
+            let mut with = variations[at].block.clone();
+            let (lane, here) = find(chain, &block)?;
+            with.bypass = chain.lanes[lane].blocks[here].bypass;
+            edit_blocks(chain, BlockEdit::Replace { block, with })
+        }
+        VariationEdit::Forget { block, name } => {
+            let at = found(variations, &block, &name).ok_or(BlockError::NoVariation(name))?;
+            variations.remove(at);
+            Ok(Some(block))
+        }
+    }
+}
+
+/// The blocks a rig's slots ([`crate::layout::guitar`]) start with, one of
+/// each kind: `(kind, block)`, in the chain's order.
+#[must_use]
+pub fn starters() -> Vec<(String, Block)> {
+    let mut found: Vec<(String, Block)> = Vec::new();
+    for slot in crate::layout::guitar().into_iter().flat_map(|module| module.slots) {
+        if found.iter().any(|(kind, _)| *kind == slot.kind) {
+            continue;
+        }
+        let name = match slot.kind.as_str() {
+            "eq" => "EQ".to_string(),
+            "trem" => "Tremolo".to_string(),
+            kind => kind.chars().enumerate().map(|(at, c)| if at == 0 { c.to_ascii_uppercase() } else { c }).collect(),
+        };
+        let id = slot.blocks.first().map_or(slot.kind.as_str(), String::as_str);
+        if let Some(block) = starting(&slot.kind, id, &name) {
+            found.push((slot.kind, block));
+        }
+    }
+    found
 }
 
 /// What a slot of `kind` ([`crate::layout::Slot`]) starts with, as block
@@ -272,6 +356,38 @@ mod tests {
         edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "delay") }).expect("replaced");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
         assert_eq!(chain.macros[0].targets.len(), 1);
+    }
+
+    #[test]
+    fn a_blocks_variation_is_kept_recalled_and_forgotten() {
+        let (mut chain, mut kept) = (chain(), Vec::new());
+        let mix = |chain: &mut Chain, to: f64| {
+            chain.lanes[0].blocks[2].params.insert("mix".into(), to);
+        };
+        let named = |name: &str| (String::from("verb"), String::from(name));
+        let mut edit = |chain: &mut Chain, edit| edit_variations(chain, &mut kept, edit).map(|_| kept.iter().map(|each| (each.name.clone(), each.is(&chain.lanes[0].blocks[2]))).collect::<Vec<_>>());
+        mix(&mut chain, 0.2);
+        let (block, name) = named(" Small ");
+        assert_eq!(edit(&mut chain, VariationEdit::Keep { block, name }), Ok(alloc::vec![("Small".into(), true)]));
+        mix(&mut chain, 0.7);
+        chain.lanes[0].blocks[2].bypass = true;
+        let (block, name) = named("Small");
+        assert_eq!(edit(&mut chain, VariationEdit::Recall { block, name }), Ok(alloc::vec![("Small".into(), true)]));
+        assert_eq!(chain.lanes[0].blocks[2].params["mix"], 0.2);
+        assert!(chain.lanes[0].blocks[2].bypass, "still bypassed");
+        assert_eq!(chain.macros[0].targets.len(), 2, "its macros stay");
+        let (block, name) = named("Large");
+        assert_eq!(edit(&mut chain, VariationEdit::Recall { block, name }), Err(BlockError::NoVariation("Large".into())));
+        let (block, name) = named("Small");
+        assert_eq!(edit(&mut chain, VariationEdit::Forget { block, name }), Ok(alloc::vec![]));
+    }
+
+    #[test]
+    fn a_new_block_can_be_of_each_kind_that_needs_no_file() {
+        let kinds: Vec<String> = starters().into_iter().map(|(kind, _)| kind).collect();
+        for kind in ["compressor", "drive", "eq", "chorus", "delay", "reverb"] {
+            assert_eq!(kinds.iter().filter(|each| *each == kind).count(), 1, "{kind} once in {kinds:?}");
+        }
     }
 
     #[test]

@@ -196,7 +196,7 @@ fn put_patch(profile: &mut Profile, stack: &str, name: &str, chain: signal::Chai
     if let Some(colour) = colour {
         own.colour = colour.to_owned();
     }
-    let patch = signal_performance::Patch { modules: Default::default(),
+    let patch = signal_performance::Patch { modules: Default::default(), variations: Default::default(),
         id: PatchId(slug(name)),
         name: name.to_owned(),
         chain: signal::Chain { name: name.to_owned(), ..chain },

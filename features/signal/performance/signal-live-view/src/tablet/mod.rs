@@ -513,14 +513,14 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let has_chart = chart.is_some();
     let has_strip = strip.is_some();
     // A phone upright with a block open: the block takes the screen.
-    let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
+    let phone_full = fx_on() && !building() && rig.replacing.read().is_none() && fx_row::phone_full(main_width(sidebar()), window_height());
     // The rig's routing first (the owner's, 2026-12-16); the chart is a press away.
     let mut middle = use_signal(|| MainView::Routing);
     let mut on_stage = use_signal(|| false);
     // A slot tapped that takes a capture: the browser, to pick one.
-    let filling = rig.filling;
+    let (filling, replacing) = (rig.filling, rig.replacing);
     use_effect(move || {
-        if filling.read().is_some() {
+        if filling.read().is_some() || replacing.read().is_some() {
             middle.set(MainView::Browser);
         }
     });

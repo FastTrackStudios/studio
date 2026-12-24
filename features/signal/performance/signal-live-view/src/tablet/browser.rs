@@ -45,6 +45,7 @@ use super::colors::{TAPE_GAFFER, name_colour, tape_mark};
 use super::marks::{OverrideIcon, ProfileIcon, module_colour};
 use super::tokens::*;
 use crate::library::{self, slug, split_name};
+use signal_performance::blocks::starters;
 use crate::{adapter::Rig, rig};
 
 /// Old Signal's: below this width the preset columns are steps (presets,
@@ -60,6 +61,8 @@ pub enum Kind {
     Profiles,
     /// A module's presets (`Time`).
     Module(String),
+    /// A new block of each kind that needs no file.
+    New,
     /// A kind of block's presets (`delay`).
     Block(String),
     /// The capture folders of a module (`Amp`, `Drive`, `Captures`).
@@ -73,6 +76,7 @@ impl Kind {
             Self::Patches => "patches".into(),
             Self::Profiles => "profiles".into(),
             Self::Module(m) => m.clone(),
+            Self::New => "new".into(),
             Self::Block(b) => format!("block-{b}"),
             Self::Captures(m) => format!("captures-{}", m.to_lowercase()),
         }
@@ -82,6 +86,7 @@ impl Kind {
             Self::Patches => "Patches".into(),
             Self::Profiles => "Profiles".into(),
             Self::Module(m) => m.clone(),
+            Self::New => "New".into(),
             Self::Block(b) if b == "eq" => "EQ".into(),
             Self::Block(b) if b == "nam" => "Capture levels".into(),
             Self::Block(b) => {
@@ -96,7 +101,7 @@ impl Kind {
         match self {
             Self::Patches | Self::Profiles => "Sounds",
             Self::Module(_) => "Modules",
-            Self::Block(_) => "Blocks",
+            Self::New | Self::Block(_) => "Blocks",
             Self::Captures(_) => "Captures",
         }
     }
@@ -105,6 +110,7 @@ impl Kind {
             Self::Patches => "#38bdf8".into(),
             Self::Profiles => "#a78bfa".into(),
             Self::Module(m) | Self::Captures(m) => module_colour(m).into(),
+            Self::New => INK_2.into(),
             Self::Block(b) => block_colour(b).into(),
         }
     }
@@ -180,6 +186,7 @@ fn read_disk(files: &dyn signal_performance::RigFiles, profile: &signal_performa
 fn kinds(disk: &Disk) -> Vec<Kind> {
     let mut out = vec![Kind::Patches, Kind::Profiles];
     out.extend(disk.modules.iter().map(|(m, _)| Kind::Module(m.clone())));
+    out.push(Kind::New);
     out.extend(disk.blocks.iter().map(|(b, _)| Kind::Block(b.clone())));
     let mut capture_modules: Vec<String> = Vec::new();
     for (folder, _) in &disk.captures {
@@ -258,6 +265,13 @@ fn things(kind: &Kind, rig: &Rig, disk: &Disk) -> Vec<Thing> {
                 })
                 .collect()
         }
+        Kind::New => starters()
+            .into_iter()
+            .map(|(kind, block)| {
+                let colour = if let signal::BlockKind::Signal(kind) = &block.kind { block_colour(kind) } else { INK_2 };
+                Thing::new(kind, block.name, colour)
+            })
+            .collect(),
         Kind::Block(b) => {
             let applied = rig.applied.read();
             disk.blocks
@@ -363,8 +377,15 @@ fn apply(rig: &Rig, kind: &Kind, t: &Thing) {
             }
         }
         Kind::Module(m) => rig.try_out(&t.name, |rig| rig.apply_module_preset(m, &t.id)),
+        Kind::New => {
+            if let Some((_, block)) = starters().into_iter().find(|(kind, _)| *kind == t.id) {
+                rig.try_out(&t.name, |rig| {
+                    rig.place_block(block);
+                });
+            }
+        }
         Kind::Block(b) => rig.try_out(&t.name, |rig| rig.apply_block_preset_to_patch(b, &t.id)),
-        Kind::Captures(m) => rig.try_out(&t.name, |rig| match target_block(rig, m).filter(|_| rig.filling.peek().is_none()) {
+        Kind::Captures(m) => rig.try_out(&t.name, |rig| match target_block(rig, m).filter(|_| rig.filling.peek().is_none() && rig.replacing.peek().is_none()) {
             Some(block) => {
                 if let Err(why) = rig.set_capture(&block, Path::new(&t.id)) {
                     tracing::warn!(%why, "the capture wasn't swapped in");
@@ -433,6 +454,23 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
             kind_id.set(Kind::Captures("Amp".into()).id());
         }
     }
+    // Another block for the one picked: blocks only, new ones first.
+    let replaces = rig.replacing.read().is_some();
+    let mut replaced = use_signal(|| false);
+    if *replaced.peek() != replaces {
+        replaced.set(replaces);
+        if replaces {
+            kind_id.set(Kind::New.id());
+        }
+    }
+    let all: Vec<Kind> = all.into_iter().filter(|kind| !replaces
+        || match kind {
+        Kind::New | Kind::Captures(_) => true,
+        Kind::Block(kind) => kind != "nam",
+        _ => false,
+    }).collect();
+    let mut replacing = rig.replacing;
+    use_drop(move || replacing.set(None));
     let mut query = use_signal(String::new);
     let mut searching = use_signal(|| false);
     let kind = all.iter().find(|k| k.id() == kind_id()).cloned().unwrap_or(Kind::Patches);
@@ -477,7 +515,7 @@ pub fn Browser(on_close: Option<EventHandler<()>>) -> Element {
                         span { style: "flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;", {search_field} }
                     } else {
                         span { style: "flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; overflow: hidden;",
-                            span { style: "font-size: 15px; font-weight: 700;", "{kind.label()}" }
+                            span { style: "font-size: 15px; font-weight: 700;", if replaces { "Replace" } else { "{kind.label()}" } }
                         }
                         button {
                             "aria-label": "Search",

@@ -238,7 +238,7 @@ fn patch(
             report.add(place, format!("macro position {} {:+.2}", at.id, at.value), "no knob of that name moves anything in this patch: left at rest");
         }
     }
-    Patch { id: PatchId(id), name: p.name.clone(), chain, modules: Default::default() }
+    Patch { id: PatchId(id), name: p.name.clone(), chain, modules: Default::default(), variations: Default::default() }
 }
 
 /// Profile `def` with `song_patches` (each in a stack of its song's own),

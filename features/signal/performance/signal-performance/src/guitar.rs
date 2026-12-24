@@ -248,7 +248,7 @@ pub fn worship_guitar(captures: &str) -> Profile {
     let patch = |id: &str| {
         let scene = scenes.iter().find(|scene| scene.id == id).expect("a scene of the list");
         let blocks = blocks(captures, scene);
-        Patch { modules: Default::default(),
+        Patch { modules: Default::default(), variations: Default::default(),
             id: PatchId(id.into()),
             name: scene.name.into(),
             chain: chain(scene.name, blocks),

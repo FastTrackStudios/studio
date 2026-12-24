@@ -129,6 +129,18 @@ pub fn apply_block(chain: &mut Chain, kind: &str, preset: &BlockPreset, target: 
     Ok(id)
 }
 
+/// A block of `kind` set as `preset`, called `name`.
+pub fn from_preset(kind: &str, name: &str, preset: &BlockPreset) -> Block {
+    let mut block = Block { name: name.to_owned(), ..Block::signal(kind, kind) };
+    // As in [`apply_block`]: what a preset leaves out is a delay's old times.
+    if !preset.params.is_empty() {
+        block.state_delay_times(Since::Before);
+    }
+    block.params.extend(preset.params.iter().map(|(key, value)| (key.clone(), *value)));
+    block.bypass = preset.bypass;
+    block
+}
+
 /// An id for a new block of `kind` the lane hasn't: the guitar chain's own
 /// for that kind when free (a delay is `delay`, a reverb `verb`), else
 /// `<kind>-2`, `-3`…

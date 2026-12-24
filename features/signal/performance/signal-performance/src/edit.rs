@@ -11,7 +11,7 @@ use alloc::{format, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
-use crate::blocks::{BlockEdit, BlockError, edit_blocks};
+use crate::blocks::{BlockEdit, BlockError, VariationEdit, edit_blocks, edit_variations};
 use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch};
 
 /// One change to a profile's stacks, patches and blocks.
@@ -49,6 +49,8 @@ pub enum ProfileEdit {
     OpensOn { stack: StackId, patch: PatchId },
     /// A change to the blocks of patch `patch` ([`BlockEdit`]).
     Blocks { stack: StackId, patch: PatchId, change: BlockEdit },
+    /// A change to what's kept of its blocks' settings ([`VariationEdit`]).
+    Variations { stack: StackId, patch: PatchId, change: VariationEdit },
 }
 
 /// Where a new patch comes from.
@@ -135,7 +137,7 @@ impl Profile {
                 let name = named(&name)?;
                 let at = self.stack_at(&stack)?;
                 let patch = match from {
-                    PatchFrom::Empty => Patch { id: PatchId(String::new()), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() },
+                    PatchFrom::Empty => Patch { id: PatchId(String::new()), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new(), variations: Vec::new() },
                     PatchFrom::Copy { stack: from, patch } => self.patch(&from, &patch)?.clone(),
                     PatchFrom::Given(patch) => patch,
                 };
@@ -162,7 +164,20 @@ impl Profile {
             ProfileEdit::Blocks { stack, patch, change } => {
                 let at = self.stack_at(&stack)?;
                 let p = self.patch_at(at, &patch)?;
-                let block = edit_blocks(&mut self.stacks[at].patches[p].chain, change)?;
+                let here = &mut self.stacks[at].patches[p];
+                let gone = if let BlockEdit::Delete { block } = &change { Some(block.clone()) } else { None };
+                let block = edit_blocks(&mut here.chain, change)?;
+                here.variations.retain(|each| Some(&each.block.id) != gone.as_ref());
+                Ok(Edited { block, ..about(stack, Some(patch)) })
+            }
+            ProfileEdit::Variations { stack, patch, change } => {
+                let at = self.stack_at(&stack)?;
+                let p = self.patch_at(at, &patch)?;
+                if matches!(&change, VariationEdit::Keep { name, .. } if name.trim().is_empty()) {
+                    return Err(EditError::NoName);
+                }
+                let here = &mut self.stacks[at].patches[p];
+                let block = edit_variations(&mut here.chain, &mut here.variations, change)?;
                 Ok(Edited { block, ..about(stack, Some(patch)) })
             }
         }
@@ -174,7 +189,7 @@ impl Profile {
             return Err(EditError::Taken(name));
         }
         let mut patch = match from {
-            PatchFrom::Empty => Patch { id: PatchId(slug(&name)), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new() },
+            PatchFrom::Empty => Patch { id: PatchId(slug(&name)), name: name.clone(), chain: signal::Chain::serial(name.clone(), Vec::new()), modules: Vec::new(), variations: Vec::new() },
             PatchFrom::Copy { stack, patch } => self.patch(&stack, &patch)?.clone(),
             PatchFrom::Given(patch) => patch,
         };
