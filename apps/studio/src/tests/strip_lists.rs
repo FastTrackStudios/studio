@@ -197,6 +197,25 @@ fn the_masters_lists_open_whole_over_the_tracks() {
     assert_eq!(owners, [effect_chains::Owner::Master]);
 }
 
+/// A track with a finished mix on it, whatever it's called, can be made the
+/// reference from its strip.
+#[test]
+fn a_strips_own_list_offers_its_track_as_the_reference() {
+    let (_room, _cody, mut window, screen) = mixing();
+    let input = PointerInput::Press {
+        at: Target::parse("mixer.name[track=Verb]").expect("a target"),
+        held: Held::NONE,
+        button: Button::Right,
+        clicks: 1,
+    };
+    window
+        .in_runtime(|| crate::control::point_in(&screen, input))
+        .expect("the mixer took it");
+    settle(&mut window, 200.0);
+    picture(&mut window, "reference.png");
+    assert!(window.find("[data-menu-item=Reference]").is_some());
+}
+
 /// A menu takes the keys as it opens and gives them back as it goes: after
 /// a pick, with nothing clicked, the keyboard is the window's again.
 #[test]

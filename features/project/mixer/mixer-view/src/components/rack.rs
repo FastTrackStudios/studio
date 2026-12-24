@@ -22,6 +22,9 @@ pub struct InsertsHost {
     pub open: Callback<BlockId>,
     /// Tracks to bring to a loudness: measured and moved by the engine.
     pub stage: Callback<gain_staging::MatchLoudness>,
+    /// The track the mix is compared with, when one was picked.
+    pub reference: ReadSignal<Option<TrackId>>,
+    pub compare_with: Callback<Option<TrackId>>,
 }
 
 /// The presets kept, and none with no host.
@@ -60,6 +63,11 @@ pub(super) fn done(
         Ask::Stage(wanted) => {
             if let Some(host) = host {
                 host.stage.call(wanted);
+            }
+        }
+        Ask::Reference(track) => {
+            if let Some(host) = host {
+                host.compare_with.call(track);
             }
         }
         Ask::Open(block) => {

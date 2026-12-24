@@ -778,10 +778,15 @@ fn rows_of(which: hit::Menu, project: &ProjectState, strip: StripId, picked: &[t
                 StripId::Track(track) => mixer_view_model::staging::menu(track, picked),
                 StripId::Master(_) => Vec::new(),
             };
+            let reference = match (strip, try_consume_context::<super::rack::InsertsHost>()) {
+                (StripId::Track(track), Some(host)) => Some(mixer_view_model::staging::reference(track, *host.reference.read())),
+                _ => None,
+            };
             lists
                 .chain([("Gain stage", staging)])
                 .filter(|(_, rows)| !rows.is_empty())
                 .map(|(label, rows)| Row::Sub(label.into(), rows))
+                .chain(reference)
                 .collect()
         }
         // The master goes to the outputs, and is in no group. The input's

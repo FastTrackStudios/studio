@@ -27,6 +27,8 @@ pub enum Ask {
     Added(BlockId, Edit),
     /// These tracks measured and brought to a loudness, by the engine.
     Stage(gain_staging::MatchLoudness),
+    /// The mix compared with this track, or with the song's own reference.
+    Reference(Option<TrackId>),
     /// Its window: the face of one of ours, a plug-in's own editor.
     Open(BlockId),
     /// Its controls shown in the strip, under its row, or put away.

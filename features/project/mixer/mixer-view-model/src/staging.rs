@@ -50,6 +50,18 @@ pub fn menu(track: TrackId, picked: &[TrackId]) -> Vec<Row<Ask>> {
     list
 }
 
+/// `track` as what the mix is compared with, ticked while it is; picked
+/// again, the song's own reference is.
+#[must_use]
+pub fn reference(track: TrackId, chosen: Option<TrackId>) -> Row<Ask> {
+    let checked = chosen == Some(track);
+    Row::Pick {
+        label: "Reference".into(),
+        checked,
+        edit: Ask::Reference((!checked).then_some(track)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +94,16 @@ mod tests {
         let picked = asked(menu(TrackId(2), &[TrackId(2), TrackId(3)]));
         assert!(picked.iter().all(|wanted| wanted.tracks.len() == 2 && wanted.check().is_ok()));
         assert_eq!(picked.iter().filter(|wanted| wanted.together).count(), 4);
+    }
+
+    #[test]
+    fn a_track_is_made_the_reference_and_taken_off_again() {
+        let picked = |chosen| match reference(TrackId(2), chosen) {
+            Row::Pick { checked, edit, .. } => (checked, edit),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(picked(None), (false, Ask::Reference(Some(TrackId(2)))));
+        assert_eq!(picked(Some(TrackId(5))), (false, Ask::Reference(Some(TrackId(2)))));
+        assert_eq!(picked(Some(TrackId(2))), (true, Ask::Reference(None)));
     }
 }
