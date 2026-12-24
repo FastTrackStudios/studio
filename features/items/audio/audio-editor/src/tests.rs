@@ -146,8 +146,8 @@ fn quantise_settings_that_make_no_sense_are_refused() {
 
 #[test]
 fn every_key_is_called_by_a_name_of_its_own() {
-    for key in AudioKey::ALL {
-        assert_eq!(AudioKey::named(key.name()), Some(key));
+    for (key, name) in AudioKey::NAMES {
+        assert_eq!(AudioKey::named(name), Some(key));
     }
     assert_eq!(AudioKey::named("audio_editor.fly"), None);
 }

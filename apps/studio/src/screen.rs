@@ -443,6 +443,8 @@ pub struct Screen {
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
+    /// How many of those it's still at.
+    pub engine_busy: Signal<usize>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -630,6 +632,7 @@ impl Screen {
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             engine_asks: Rc::default(),
+            engine_busy: Signal::new(0),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -1676,6 +1679,7 @@ impl Screen {
                 }
             }
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(
                 asks.into_iter()
                     .map(|ask| match ask {
@@ -1959,6 +1963,8 @@ impl Screen {
         };
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
+        let mut busy = self.engine_busy;
+        *busy.write() += asks.len();
         for ask in asks {
             let (action, folder) = match ask {
                 EngineAsk::Editing(action) => (Action::Editing(action), None),
@@ -1985,6 +1991,11 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
+        if !answers.is_empty() {
+            let mut busy = self.engine_busy;
+            let left = busy.peek().saturating_sub(answers.len());
+            busy.set(left);
+        }
         for (ran, folder) in answers {
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
@@ -4766,6 +4777,7 @@ fn AudioEditorPanel() -> Element {
     let (timeline, transport) = (screen.timeline, screen.transport);
     let selected = use_memo(move || timeline.read().presence.items.clone());
     let playing = use_memo(move || transport.read().playing);
+    let listening = use_memo(move || (screen.engine_busy)() > 0);
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
@@ -4779,6 +4791,7 @@ fn AudioEditorPanel() -> Element {
                 view: screen.audio_shown,
                 playhead: screen.playhead,
                 playing_now: playing,
+                busy: listening(),
                 stores,
                 execute,
                 meter: screen.audio.clone(),
