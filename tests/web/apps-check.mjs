@@ -483,6 +483,12 @@ async function run() {
       check(`${tag}: ${tab} has the transport`, here === true);
       await small(tab, ".ln-transport button");
       await wait(800);
+      if (tab === "Lyrics") {
+        const [foot, transport] = await js(`[document.querySelector("[data-home-lyrics]").getBoundingClientRect().bottom, document.querySelector(".ln-transport").getBoundingClientRect().top]`);
+        check(`${tag}: the lyrics reach down to the transport`, foot <= transport && transport - foot < 40, `${Math.round(foot)} of ${Math.round(transport)} px`);
+        const gone = await until(`(() => { const note = document.querySelector("[data-note]"); return !note || getComputedStyle(note).visibility === "hidden"; })()`, 8000);
+        check(`${tag}: the note leaves the page's name`, gone === true);
+      }
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Overview")?.click()`);

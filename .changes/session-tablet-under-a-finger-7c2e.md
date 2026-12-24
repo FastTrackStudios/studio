@@ -1,0 +1,6 @@
+---
+"studio-web" = "patch"
+"launcher-view" = "patch"
+---
+
+Session on a tablet: buttons a thumb's size in the app as on the web, lyrics down to the transport, and the note at the top fades once read

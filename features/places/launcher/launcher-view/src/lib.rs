@@ -234,6 +234,8 @@ pub fn LauncherPage(
         on_does.call(does);
     });
     let here = at();
+    // Pressed with a finger: every page's buttons are a thumb's.
+    let finger = touch.is_some();
     let touch = touch.filter(|_| here.set() == Some(TabSet::Session));
     let phone = width() <= PHONE_WIDTH || touch.is_some();
     // An app that is its view alone (Ignition): no places beside it; its
@@ -335,6 +337,7 @@ pub fn LauncherPage(
             class: "ln",
             "data-home": "",
             "data-home-width": form,
+            "data-home-finger": if finger { "on" } else { "" },
             "data-home-now": if with_now { "on" } else { "" },
             "data-home-transport": if here.drives_the_engine() { "on" } else { "" },
             // A laptop's Ignition tab is the whole window: no places beside it.
