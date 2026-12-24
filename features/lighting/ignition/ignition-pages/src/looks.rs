@@ -5,8 +5,11 @@
 //! live; a preset's colours, in order.
 
 use dioxus::prelude::*;
-use launcher_model::busk::{Change, Focus};
+use ignition_library::Library;
+use launcher_model::busk::{BuskPress, Change, Focus};
+use launcher_model::console::HOLD_MS;
 use launcher_model::desk::{ColourPreset, PhoneDesk};
+use launcher_model::library_looks::LibraryLook;
 use launcher_model::live_fx::{FxKind, LightAsk};
 use launcher_model::looks::{Cell, LookPress, PhoneLook, new_name};
 use launcher_model::navigation::Tab;
@@ -14,6 +17,7 @@ use launcher_view::{I, Icon, now_ms, use_busk};
 
 use crate::groups::{GroupsPage, Hands};
 use crate::parts::{Guarded, Seg};
+use crate::picture::{LookPicture, is_hold};
 
 /// How long a look or a preset is held on Delete before it goes, ms.
 const DELETE_MS: f64 = 800.0;
@@ -35,47 +39,38 @@ pub fn LooksPage(tab: Tab, hands: Hands, on_light: Callback<LightAsk>) -> Elemen
     }
 }
 
-/// The saved looks as pads, then the library's.
+/// The saved looks as pictures, the holds apart from them, then the
+/// library's.
 #[component]
 fn Looks(hands: Hands, on_light: Callback<LightAsk>) -> Element {
-    let busk = use_busk();
     let mut editing = use_signal(|| false);
     let mut open = use_signal(|| None::<u32>);
+    let colours = use_memo(move || hands.desk.read().colours.clone());
+    let own = use_hook(|| ReadSignal::from(colours));
     let desk = hands.desk.read();
     if let Some(look) = open().and_then(|id| desk.looks.iter().find(|look| look.id == id)).cloned() {
         return rsx! { LookEditor { key: "{look.id}", hands, look, on_light, on_close: move |()| open.set(None) } };
     }
-    let now = busk.read();
     let taken = desk.looks.clone();
+    let (holds, looks): (Vec<PhoneLook>, Vec<PhoneLook>) = desk.looks.iter().cloned().partition(|look| is_hold(&look.name));
     let library: Vec<_> = desk.library_looks.iter().filter(|each| desk.look_named(&each.name).is_none()).cloned().collect();
     rsx! {
         div { class: "gn-scroll", "data-looks": "{desk.looks.len()}",
             div { class: "gn-looktiles",
-                for look in desk.looks.clone() {
-                    {
-                        let name = look.name.clone();
-                        let playing = now.look.as_deref() == Some(name.as_str());
-                        let queued = now.pending.look.as_ref().is_some_and(|waits| waits.as_deref() == Some(name.as_str()));
-                        rsx! {
-                            button { key: "{look.id}", class: "gn-looktile", "aria-pressed": "{playing}", "data-waits": "{queued}", "data-look": "{name}",
-                                onclick: move |_| if editing() {
-                                    open.set(Some(look.id));
-                                } else {
-                                    hands.send.call(launcher_model::busk::BuskPress::Change { change: Change::Look(Some(name.clone())), at: now_ms() });
-                                },
-                                b { "{look.name}" }
-                                if editing() {
-                                    Icon { name: I::Pencil, size: 18 }
-                                } else {
-                                    LookMap { look: look.clone() }
-                                }
-                            }
-                        }
-                    }
+                for look in looks {
+                    LookTile { key: "{look.id}", look: look.clone(), own, hands, editing: editing(), on_open: move |id| open.set(Some(id)) }
                 }
                 button { class: "gn-looktile new", "data-look-press": "new", onclick: move |_| on_light.call(LightAsk::Look(LookPress::New(new_name(&taken)))),
-                    Icon { name: I::Plus, size: 20 }
+                    Icon { name: I::Plus, size: 24 }
                     b { "New look" }
+                }
+            }
+            if !holds.is_empty() {
+                div { class: "gn-head", b { "Holds" } }
+                div { class: "gn-looktiles",
+                    for look in holds {
+                        LookTile { key: "{look.id}", look: look.clone(), own, hands, editing: editing(), hold: true, on_open: move |id| open.set(Some(id)) }
+                    }
                 }
             }
             if !library.is_empty() {
@@ -83,13 +78,7 @@ fn Looks(hands: Hands, on_light: Callback<LightAsk>) -> Element {
                 div { class: "gn-looktiles",
                     for each in library {
                         {
-                            let id = each.id.clone();
-                            rsx! {
-                                button { key: "{each.id}", class: "gn-looktile library", title: "{each.intent}", "data-library-look": "{each.id}", onclick: move |_| on_light.call(LightAsk::FromLibrary(id.clone())),
-                                    b { "{each.name}" }
-                                    if each.hold { i { "Hold" } } else if each.overlay { i { "Talking" } }
-                                }
-                            }
+                            rsx! { LibraryTile { key: "{each.id}", look: each.clone(), own, on_light } }
                         }
                     }
                 }
@@ -98,6 +87,57 @@ fn Looks(hands: Hands, on_light: Callback<LightAsk>) -> Element {
         div { class: "gn-foot-row",
             button { class: "gn-key wide", "aria-pressed": "{editing()}", "data-look-press": "edit", onclick: move |_| editing.toggle(), Icon { name: I::Pencil, size: 18 } if editing() { "Done" } else { "Edit" } }
         }
+    }
+}
+
+/// A saved look, drawn as it lights the stage. A hold changes the whole
+/// room: held to fire, as its key on the busk page is.
+#[component]
+fn LookTile(look: PhoneLook, own: ReadSignal<Vec<(String, String)>>, hands: Hands, editing: bool, #[props(default)] hold: bool, on_open: EventHandler<u32>) -> Element {
+    let busk = use_busk();
+    let name = look.name.clone();
+    let word = use_memo(use_reactive((&name,), |(name,)| name));
+    let playing = use_memo(move || busk.read().look.as_deref() == Some(word.read().as_str()));
+    let queued = use_memo(move || busk.read().pending.look.as_ref().is_some_and(|waits| waits.as_deref() == Some(word.read().as_str())));
+    let play = use_callback(move |()| hands.send.call(BuskPress::Change { change: Change::Look(Some(word.peek().clone())), at: now_ms() }));
+    let drawn = Library::shared().look_named(&name).is_some();
+    let inside = rsx! {
+        if drawn {
+            LookPicture { name: name.clone(), own }
+        } else {
+            span { class: "gn-pic own", LookMap { look: look.clone() } }
+        }
+        b { "{name}" }
+        if editing { span { class: "gn-looktile-edit", Icon { name: I::Pencil, size: 18 } } }
+    };
+    if hold && !editing {
+        return rsx! {
+            Guarded { class: "gn-looktile", ms: HOLD_MS, hint: "Hold to fire", title: "Hold to fire", "aria-pressed": "{playing()}", "data-waits": "{queued()}", "data-look": "{name}", on_fire: play, {inside} }
+        };
+    }
+    rsx! {
+        button { class: "gn-looktile", "aria-pressed": "{playing()}", "data-waits": "{queued()}", "data-look": "{name}",
+            onclick: move |_| if editing { on_open.call(look.id) } else { play.call(()) },
+            {inside}
+        }
+    }
+}
+
+/// A look of Ignition's library the desk hasn't: a tap (a hold: held)
+/// plays it.
+#[component]
+fn LibraryTile(look: LibraryLook, own: ReadSignal<Vec<(String, String)>>, on_light: Callback<LightAsk>) -> Element {
+    let id = look.id.clone();
+    let play = use_callback(move |()| on_light.call(LightAsk::FromLibrary(id.clone())));
+    let inside = rsx! {
+        LookPicture { name: look.name.clone(), own }
+        b { "{look.name}" }
+    };
+    if look.hold {
+        return rsx! { Guarded { class: "gn-looktile library", ms: HOLD_MS, hint: "Hold to fire", title: "{look.intent}", "data-library-look": "{look.id}", on_fire: play, {inside} } };
+    }
+    rsx! {
+        button { class: "gn-looktile library", title: "{look.intent}", "data-library-look": "{look.id}", onclick: move |_| play.call(()), {inside} }
     }
 }
 
@@ -285,7 +325,7 @@ fn Colours(hands: Hands, on_light: Callback<LightAsk>) -> Element {
                     onclick: move |_| if editing() {
                         open.set(Some(n));
                     } else {
-                        hands.send.call(launcher_model::busk::BuskPress::Change { change: Change::Preset(n), at: now_ms() });
+                        hands.send.call(BuskPress::Change { change: Change::Preset(n), at: now_ms() });
                     },
                     span { class: "gn-preset-colours",
                         for (i , (name , css)) in preset.colours.iter().enumerate() {
