@@ -41,7 +41,7 @@ use delay_dsp::{loop_fx, pattern};
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::playable;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
@@ -499,6 +499,8 @@ pub struct Delay {
     /// The block in `f64`, left and right.
     left: Vec<f64>,
     right: Vec<f64>,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 /// The most runs of the timeline one block is played in; more (a loop
@@ -558,6 +560,7 @@ impl Delay {
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
             vec![0.0; frames],
+            Automated::new(delay::parameters()),
         )
     }
 }
@@ -676,6 +679,21 @@ impl Processor for DelayProcessor {
         PORTS
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // One that needs another chain waits for the control side: not from an
+        // envelope.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.playing;
+        next.0[index as usize] = value;
+        if !rebuilds(&self.playing, &next) {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
@@ -685,8 +703,14 @@ impl Processor for DelayProcessor {
             self.playing = values;
             arrived = true;
         }
-        if self.values.updated() || arrived {
-            let values = *self.values.read();
+        if self.values.updated() | self.automated.moved() | arrived {
+            let set = *self.values.read();
+            let mut values = set;
+            self.automated.over(&mut values.0);
+            if rebuilds(&self.playing, &values) {
+                // Held for the chain before this one, of another kind.
+                values = set;
+            }
             // A chain is made with its values (and no tempo): write them in
             // again only if they've moved since, or to resolve them at the
             // tempo. Values for another profile wait for their chain: the

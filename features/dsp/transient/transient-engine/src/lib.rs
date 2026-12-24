@@ -15,7 +15,7 @@
 //! signal chain, is where keying lives).
 
 use audio::Audio;
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transient::PARAMETER_COUNT;
@@ -127,6 +127,8 @@ pub struct Transient {
     shaper: TransientDesigner,
     /// The output gain, as a factor.
     output: f64,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -148,7 +150,12 @@ impl Transient {
     pub fn with_values(values: Values, rate: SampleRate) -> (TransientController, TransientProcessor) {
         let mut shaper = TransientDesigner::new(f64::from(rate.hz()));
         sync(&mut shaper, &values);
-        Transient::pair((values, transient::parameters()), shaper, values.output())
+        Transient::pair(
+            (values, transient::parameters()),
+            shaper,
+            values.output(),
+            Automated::new(transient::parameters()),
+        )
     }
 }
 
@@ -221,10 +228,19 @@ impl Processor for TransientProcessor {
         PORTS
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold_at(index, value);
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.values.updated() {
-            let values = *self.values.read();
+        if self.values.updated() | self.automated.moved() {
+            let mut values = *self.values.read();
+            self.automated.over(&mut values.0);
             sync(&mut self.shaper, &values);
             self.output = values.output();
         }

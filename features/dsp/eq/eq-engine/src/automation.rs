@@ -188,12 +188,29 @@ impl EqProcessor {
             return;
         }
         let plain = self.parameters[index].plain(Normalized::new(value));
+        self.laned[index] = true;
         self.lane_edits.push(Edit {
             frame,
             index,
             plain,
             generation: self.lane_edits.len() as u64,
         });
+    }
+
+    /// What the lanes held is as set by hand again.
+    pub(crate) fn release_lanes(&mut self) {
+        let mut moved = false;
+        for (index, laned) in self.laned.iter_mut().enumerate() {
+            if core::mem::take(laned) {
+                self.events.clear(index);
+                self.taken.0[index] = self.previous.values.0[index];
+                moved = true;
+            }
+        }
+        if moved {
+            self.lane_edits.clear();
+            self.follow();
+        }
     }
 
     fn apply_event(&mut self, index: usize, plain: f64) {

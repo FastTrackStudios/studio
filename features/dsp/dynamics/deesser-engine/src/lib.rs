@@ -3,7 +3,7 @@ use audio::Audio;
 use deesser_dsp::{Band, Config, Mode, Monitor};
 use dynamics_dsp::comp::{OversampleFactor, StereoLinkMode};
 use dynamics_dsp::history::{History, Pace, Point};
-use parameters::{Normalized, Parameter};
+use parameters::{Automated, Normalized, Parameter};
 use processor::{Inputs, Outputs, Port, Processor};
 use std::sync::{
     Arc,
@@ -107,8 +107,8 @@ impl Meters {
 #[architect::processor(name = "de-esser")]
 pub struct Deesser {
     #[value]
-    #[init(Config::default())]
-    settings: Config,
+    #[init(defaults())]
+    settings: [f64; deesser::COUNT],
     #[control]
     held: (Config, Vec<Parameter>),
     #[control]
@@ -122,7 +122,20 @@ pub struct Deesser {
     playing: Config,
     granted: Option<u32>,
     dsp: Box<deesser_dsp::Processor>,
+    /// The settings with what its envelopes hold.
+    plain: [f64; deesser::COUNT],
+    automated: Automated,
 }
+
+/// Every parameter at its default.
+fn defaults() -> [f64; deesser::COUNT] {
+    let mut plain = [0.0; deesser::COUNT];
+    for (value, parameter) in plain.iter_mut().zip(deesser::parameters()) {
+        *value = parameter.default;
+    }
+    plain
+}
+
 impl Deesser {
     #[expect(clippy::new_ret_no_self, reason = "architect returns a controller and processor")]
     pub fn new(rate: SampleRate) -> (DeesserController, DeesserProcessor) {
@@ -140,6 +153,8 @@ impl Deesser {
             c,
             None,
             Box::new(c.prepare(hz).processor()),
+            defaults(),
+            Automated::new(deesser::parameters()),
         )
     }
 }
@@ -155,7 +170,7 @@ impl DeesserController {
         let next = config(plain);
         if next != held.0 {
             held.0 = next;
-            self.set_settings(next);
+            self.set_settings(plain);
         }
     }
     pub fn latency(&self) -> u32 {
@@ -206,9 +221,23 @@ impl Processor for DeesserProcessor {
         self.granted = Some(frames);
         self.follow();
     }
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // One that moves the latency waits for the graph: not from an envelope.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.plain;
+        next[index as usize] = value;
+        if config(next).prepare(self.rate).latency() == self.dsp.latency() {
+            self.automated.hold(index, value);
+        }
+    }
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.settings.updated() {
-            self.wanted = *self.settings.read();
+        if self.settings.updated() | self.automated.moved() {
+            self.plain = *self.settings.read();
+            self.automated.over(&mut self.plain);
+            self.wanted = config(self.plain);
             self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {

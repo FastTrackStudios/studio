@@ -37,7 +37,7 @@ use audio::Audio;
 use dsp_core::playable;
 use mic_modeling::{DEFAULT_MIC, PARAMETER_COUNT, Solo, id};
 use mic_modeling_dsp::{DualMic, DualSettings, MicChain, MicModel, Settings, StereoMic, StereoSettings};
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 
@@ -390,6 +390,8 @@ pub struct Mic {
     playing: Values,
     /// The look-ahead the models carry at this rate, frames.
     latency: u32,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -427,6 +429,7 @@ impl Mic {
             Box::new(mics),
             values,
             latency,
+            Automated::new(mic_modeling::parameters()),
         ))
     }
 }
@@ -536,6 +539,20 @@ impl Processor for MicProcessor {
         self.latency
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // Other models are the control side's to send.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.playing;
+        next.0[index as usize] = value;
+        if next.want() == self.playing.want() {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         while let Some((mics, values)) = self.made.pop() {
@@ -546,8 +563,9 @@ impl Processor for MicProcessor {
         // Values for other models wait for their mics, which the controller
         // sends before it publishes them (mics can arrive a block before
         // their values: older values would set them up for other models).
-        if self.values.updated() {
-            let values = *self.values.read();
+        if self.values.updated() | self.automated.moved() {
+            let mut values = *self.values.read();
+            self.automated.over(&mut values.0);
             if values != self.playing && values.want() == self.playing.want() {
                 self.mics.sync(&values);
                 self.playing = values;

@@ -40,7 +40,7 @@ use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::playable;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use reverb::{DECAY_BANDS, PARAMETER_COUNT, POST_EQ_BANDS, id};
 use reverb_dsp::algorithm::{DECAY_RATE_MIN, DecayBand};
@@ -364,6 +364,8 @@ pub struct Reverb {
     runs: Vec<Run>,
     left: Vec<f64>,
     right: Vec<f64>,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[
@@ -422,6 +424,7 @@ impl Reverb {
             Vec::with_capacity(RUNS),
             vec![0.0; frames],
             vec![0.0; frames],
+            Automated::new(reverb::parameters()),
         )
     }
 }
@@ -554,6 +557,21 @@ impl Processor for ReverbProcessor {
         PORTS
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // One that needs another chain waits for the control side: not from an
+        // envelope.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.playing;
+        next.0[index as usize] = value;
+        if !rebuilds(&self.playing, &next) {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut arrived = false;
@@ -564,8 +582,14 @@ impl Processor for ReverbProcessor {
             self.playing = values;
             arrived = true;
         }
-        if self.values.updated() || arrived {
-            let values = *self.values.read();
+        if self.values.updated() | self.automated.moved() | arrived {
+            let set = *self.values.read();
+            let mut values = set;
+            self.automated.over(&mut values.0);
+            if rebuilds(&self.playing, &values) {
+                // Held for the chain before this one, of another kind.
+                values = set;
+            }
             // A chain is made with its values: write them in again only if
             // they've moved since. Values that need another chain (another
             // profile, a convolution's size or decay) wait for it: the

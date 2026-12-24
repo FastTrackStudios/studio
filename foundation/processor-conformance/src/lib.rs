@@ -6,6 +6,8 @@
 //! one>)` in a test. The allocation half of the promise is each processor's
 //! own `no_alloc` test, and its latency is measured by its own impulse test.
 
+use audio::Audio;
+use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Format, Processor, Rig};
 use time::{Block, SampleRate};
 
@@ -62,6 +64,67 @@ pub fn its_latency_holds_while_it_runs<P: Processor>(new: impl Fn() -> P) {
         "{}: its declared latency changed while it ran",
         processor.name()
     );
+}
+
+/// An envelope on a parameter sounds as that value set by hand does, and
+/// let go, what was set by hand is heard again. `new` makes one with its
+/// controller, `set` sets a parameter by its number, and `at` names those
+/// tried, each at a position its default isn't.
+pub fn its_envelopes_are_heard<C, P: Processor>(
+    new: impl Fn() -> (C, P),
+    set: impl Fn(&C, u32, Normalized),
+    parameters: &[Parameter],
+    at: &[(&str, f64)],
+) {
+    const BLOCKS: usize = 24;
+    let play = |by_hand: Option<(u32, f64)>, held: Option<(u32, f64)>, let_go: bool| {
+        let (controller, mut processor) = new();
+        if let Some((index, position)) = by_hand {
+            set(&controller, index, Normalized::new(position));
+        }
+        let mut rig = Rig::new(&processor, &FORMAT);
+        let mut block = Block::new(0, FORMAT.max_frames, SampleRate::constant(48_000));
+        let mut heard = Vec::new();
+        for n in 0..BLOCKS {
+            rig.clear_inputs(block.frames);
+            let sound = rig.input::<Audio>(0).expect("a sound in");
+            for channel in 0..2 {
+                for (k, sample) in sound.channel_mut(channel).iter_mut().enumerate() {
+                    let frame = (n * FORMAT.max_frames as usize + k) as f32;
+                    // A tone with a hit every sixteenth of a second.
+                    let hit = (-(frame % 3000.0) / 300.0).exp();
+                    *sample = (frame * 0.031 + channel as f32).sin() * (0.05 + 0.7 * hit);
+                }
+            }
+            if let Some((index, position)) = held.filter(|_| n == 0) {
+                processor.automate(block.start, index, position);
+                if let_go {
+                    processor.release_automation();
+                }
+            }
+            rig.run(&mut processor, &block);
+            let out = rig.output::<Audio>(0).expect("a sound out");
+            for channel in 0..out.channels() {
+                heard.extend_from_slice(out.channel(channel));
+            }
+            block = block.next();
+        }
+        heard
+    };
+    let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
+    let plain = play(None, None, false);
+    for (name, position) in at {
+        let index = parameters
+            .iter()
+            .position(|parameter| parameter.id == ParameterId::name(*name))
+            .unwrap_or_else(|| panic!("no parameter {name}")) as u32;
+        let held = play(None, Some((index, *position)), false);
+        let by_hand = play(Some((index, *position)), None, false);
+        assert!(apart(&held, &plain) > 1e-3, "{name}: its envelope isn't heard");
+        assert!(apart(&held, &by_hand) < 1e-4, "{name}: not as it sounds set by hand");
+        let let_go = play(None, Some((index, *position)), true);
+        assert!(apart(&let_go, &plain) < 1e-4, "{name}: held after it was let go");
+    }
 }
 
 /// Running doesn't change whether it must stay on the device's block

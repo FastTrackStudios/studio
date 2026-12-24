@@ -23,7 +23,7 @@ use amp_sim_dsp::{Convolver, NamProcessor};
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::playable;
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use plugin_instance::{PluginEvents, PluginInstance as _};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
@@ -167,6 +167,8 @@ pub struct AmpSim {
     /// The block as its models hear it, left and right: nothing in it that
     /// would stay in them for good (`playable`).
     heard: [Vec<f32>; 2],
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::output::<Audio>("out")];
@@ -188,6 +190,7 @@ impl AmpSim {
             collector,
             vec![0.0; max_frames as usize],
             core::array::from_fn(|_| vec![0.0; max_frames as usize]),
+            Automated::new(amp_sim::parameters()),
         )
     }
 }
@@ -296,6 +299,14 @@ impl Processor for AmpSimProcessor {
         PORTS
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        self.automated.hold_at(index, value);
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let mut swapped = false;
@@ -304,10 +315,12 @@ impl Processor for AmpSimProcessor {
             self.returns.give(replaced);
             swapped = true;
         }
-        if (self.values.updated() || swapped)
+        if (self.values.updated() | self.automated.moved() | swapped)
             && let Some(models) = self.playing.as_deref_mut()
         {
-            sync(models, self.values.read());
+            let mut values = *self.values.read();
+            self.automated.over(&mut values.0);
+            sync(models, &values);
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;

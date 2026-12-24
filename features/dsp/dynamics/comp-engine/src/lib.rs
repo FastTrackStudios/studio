@@ -36,7 +36,7 @@ use dynamics_dsp::comp::{
 use dynamics_dsp::history::{self, History, Pace};
 pub use live::{Reader, Readings, SPECTRUM_BINS};
 use multiband_dsp::LINEAR_DELAY;
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
@@ -666,6 +666,8 @@ pub struct Comp {
     right: Vec<f64>,
     key_left: Vec<f64>,
     key_right: Vec<f64>,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 const PORTS: &[Port] = &[
@@ -710,6 +712,7 @@ impl Comp {
             vec![0.0; cap],
             vec![0.0; cap],
             vec![0.0; cap],
+            Automated::new(comp::parameters()),
         )
     }
 
@@ -736,6 +739,7 @@ impl Comp {
             vec![0.0; cap],
             vec![0.0; cap],
             vec![0.0; cap],
+            Automated::new(comp::parameters()),
         )
     }
 }
@@ -835,10 +839,25 @@ impl Processor for CompProcessor {
         self.stage.compensate(frames);
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // One that moves the latency waits for the graph: not from an envelope.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.playing;
+        next.0[index as usize] = value;
+        if latency_of(&next, self.stage.rate) == latency_of(&self.playing, self.stage.rate) {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// Process one audio block. Real-time safe (zero allocations, zero locks).
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.values.updated() {
-            let values = *self.values.read();
+        if self.values.updated() | self.automated.moved() {
+            let mut values = *self.values.read();
+            self.automated.over(&mut values.0);
             self.playing = values;
             self.stage.sync_at(&values, self.tempo);
             self.levels.aim(&values);

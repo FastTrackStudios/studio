@@ -317,3 +317,33 @@ fn the_new_holders_read_and_write_as_plain_names() {
         assert_eq!(serde_json::from_str::<Holder>(json).unwrap(), holder);
     }
 }
+
+#[test]
+fn what_envelopes_hold_is_over_what_was_set_until_its_let_go() {
+    let parameters = alloc::vec![
+        Parameter::new("gain", "Gain", Unit::Decibels, -20.0, 20.0, 0.0),
+        Parameter::new("mix", "Mix", Unit::Percent, 0.0, 1.0, 1.0),
+        Parameter {
+            automatable: false,
+            ..Parameter::toggle("listen", "Listen", false)
+        },
+    ];
+    let mut automated = Automated::new(parameters);
+    let over = |automated: &Automated| {
+        let mut values = [3.0, 0.5, 0.0];
+        automated.over(&mut values);
+        values
+    };
+    assert!(!automated.moved() && !automated.holds());
+    automated.hold_at(0, 0.75);
+    automated.hold_at(2, 1.0);
+    automated.hold_at(9, 1.0);
+    automated.hold_at(1, f64::NAN);
+    assert_eq!(over(&automated), [10.0, 0.5, 0.0], "only what takes automation");
+    assert!(automated.moved() && !automated.moved(), "said once");
+    automated.hold_at(0, 0.75);
+    assert!(!automated.moved(), "where it was");
+    automated.release();
+    assert!(automated.moved() && !automated.holds());
+    assert_eq!(over(&automated), [3.0, 0.5, 0.0]);
+}

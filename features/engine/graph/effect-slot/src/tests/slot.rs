@@ -340,6 +340,34 @@ mod automation {
         fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
     }
 
+    /// An envelope taken off, the effect lets go of what it held: once the
+    /// lanes are replaced, before it's told of those there are.
+    #[test]
+    fn replaced_lanes_let_go_of_what_the_old_ones_held() {
+        struct Holding(Told);
+        impl Processor for Holding {
+            fn name(&self) -> &'static str {
+                "holding"
+            }
+            fn ports(&self) -> &[Port] {
+                THROUGH
+            }
+            fn release_automation(&mut self) {
+                self.0.lock().unwrap().clear();
+            }
+            fn process(&mut self, _: &Block, _: &Inputs<'_>, _: &mut Outputs<'_>) {}
+        }
+        let held: Told = Arc::new(Mutex::new(vec![(0, 3, 1.0)]));
+        let (controller, mut slot) = EffectSlot::new(Box::new(Holding(held.clone())), RATE, 2, true, 1.0);
+        let mut rig = Rig::new(&slot, &FORMAT);
+        let block = Block::new(0, FORMAT.max_frames, RATE);
+        rig.run(&mut slot, &block);
+        assert_eq!(held.lock().unwrap().len(), 1, "nothing replaced");
+        controller.play(Lanes::default()).expect("room");
+        rig.run(&mut slot, &block.next());
+        assert_eq!(held.lock().unwrap().len(), 0);
+    }
+
     /// `blocks` blocks played from 0 with `lanes`: what the effect was told.
     fn told(lanes: Lanes, blocks: usize) -> Vec<(u64, u32, f64)> {
         told_after_stopped(lanes, 0, blocks)

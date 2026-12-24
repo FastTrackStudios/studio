@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use architect::rt::{self, Collector, GiveBack};
 use audio::Audio;
 use midi::{Midi, MidiEvent};
-use parameters::{Normalized, Parameter};
+use parameters::{Automated, Normalized, Parameter};
 use pitch_correction::{COUNT, ChordSpan, Notes, SWITCHES, Target, VOICES};
 use pitch_correction_dsp::{Aim, Corrector, LOWEST, Settings};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -158,8 +158,8 @@ fn load(value: &AtomicU32) -> f64 {
 #[architect::processor(name = "pitch-correction")]
 pub struct PitchCorrection {
     #[value]
-    #[init(worked_out(defaults()))]
-    settings: Wanted,
+    #[init(defaults())]
+    settings: [f64; COUNT],
     /// The song's chords, in order, from the next block on.
     #[command(capacity = 4)]
     chords: Vec<ChordSpan>,
@@ -193,6 +193,9 @@ pub struct PitchCorrection {
     keys: [u8; 128],
     /// The notes it goes to now.
     aimed: Notes,
+    /// The settings with what its envelopes hold.
+    plain: [f64; COUNT],
+    automated: Automated,
 }
 
 fn defaults() -> [f64; COUNT] {
@@ -227,6 +230,8 @@ impl PitchCorrection {
             0,
             [0; 128],
             first.notes,
+            defaults(),
+            Automated::new(pitch_correction::parameters()),
         )
     }
 }
@@ -252,7 +257,7 @@ impl PitchCorrectionController {
         let next = worked_out(plain);
         if next != held.0 {
             held.0 = next;
-            self.set_settings(next);
+            self.set_settings(plain);
         }
     }
 
@@ -383,9 +388,25 @@ impl Processor for PitchCorrectionProcessor {
         self.follow();
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // One that moves the latency waits for the graph: not from an envelope.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.plain;
+        next[index as usize] = value;
+        if worked_out(next).settings.latency(self.rate) == self.dsp.latency() {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        if self.settings.updated() {
-            self.wanted = *self.settings.read();
+        if self.settings.updated() | self.automated.moved() {
+            self.plain = *self.settings.read();
+            self.automated.over(&mut self.plain);
+            self.wanted = worked_out(self.plain);
             self.aimed = self.goes_to();
             self.follow();
         }

@@ -231,6 +231,10 @@ impl Processor for WideSlot {
         self.effect.automate(at, index, value);
     }
 
+    fn release_automation(&mut self) {
+        self.effect.release_automation();
+    }
+
     fn status(&self) -> processor::sleep::Status {
         self.effect.status()
     }

@@ -40,7 +40,7 @@ use modulation_dsp::chorus::engine::StereoEngine;
 use modulation_dsp::profiles::{Clock, Controls};
 use modulation_dsp::trem::chain::TremChain;
 use modulation_dsp::wah::chain::WahChain;
-use parameters::{Normalized, Parameter, ParameterId};
+use parameters::{Automated, Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate, Samples};
 use transport::{Follow, Run, Timeline};
@@ -265,6 +265,8 @@ pub struct Modulation {
     /// Where the transport is: in quarter notes, and the playhead that
     /// count was at.
     beats: Beats,
+    /// What its envelopes hold.
+    automated: Automated,
 }
 
 /// How many runs of a block are played apart; any after play at the last one's.
@@ -342,6 +344,7 @@ impl Modulation {
             Follow::default(),
             Vec::with_capacity(RUNS),
             Beats::default(),
+            Automated::new(modulation::parameters()),
         )
     }
 }
@@ -446,12 +449,27 @@ impl Processor for ModulationProcessor {
         PORTS
     }
 
+    fn automate(&mut self, _at: u64, index: u32, value: f64) {
+        // An engine that isn't there is the control side's to send.
+        let Some(value) = self.automated.plain(index, value) else { return };
+        let mut next = self.pointed;
+        next.0[index as usize] = value;
+        if next.engine().is_none_or(|engine| self.chains.chorus.has_engine(engine)) {
+            self.automated.hold(index, value);
+        }
+    }
+
+    fn release_automation(&mut self) {
+        self.automated.release();
+    }
+
     /// One block. Real-time safe.
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         // The values first: an engine they pick was sent before them, so
         // it's in the queue by the time they're seen.
-        if self.values.updated() {
+        if self.values.updated() | self.automated.moved() {
             self.pointed = *self.values.read();
+            self.automated.over(&mut self.pointed.0);
         }
         while let Some((engine, built)) = self.engines.pop() {
             if let Some(spare) = self.chains.chorus.install_engine(engine, built) {
