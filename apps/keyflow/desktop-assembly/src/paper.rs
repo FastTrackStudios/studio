@@ -36,8 +36,8 @@ impl HandOut for Files {
             off_the_window("Not printed", move || {
                 let path = put(&chosen, &pdf(&pages)?)?;
                 Ok(match open(&path) {
-                    Ok(()) => format!("Saved as {}, and opened to print", path.display()),
-                    Err(why) => format!("Saved as {}. It couldn't be opened to print: {why}", path.display()),
+                    Ok(()) => format!("{}, and opened to print", saved(&path)),
+                    Err(why) => format!("It couldn't be opened to print: {why}. {}", saved(&path)),
                 })
             })
             .await
@@ -52,9 +52,21 @@ impl HandOut for Files {
                 Ok(chosen) => chosen,
                 Err(why) => return Handed::Not(format!("Not saved: {why}")),
             };
-            off_the_window("Not saved", move || Ok(format!("Saved as {}", put(&chosen, &bytes)?.display()))).await
+            off_the_window("Not saved", move || Ok(saved(&put(&chosen, &bytes)?))).await
         })
     }
+}
+
+/// Where the file at `path` is, short enough for the status line: its name
+/// and its folder's.
+fn saved(path: &Path) -> String {
+    let folder = path.parent().and_then(Path::file_name);
+    let within = folder.map(|folder| format!(" in {}", folder.to_string_lossy())).unwrap_or_default();
+    format!("Saved as {}{within}", name_of(path))
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
 /// `work` on a thread of its own, the window going on meanwhile.
@@ -145,8 +157,8 @@ fn put(chosen: &Chosen, bytes: &[u8]) -> Result<PathBuf, String> {
     };
     match written {
         Ok(()) => Ok(path.clone()),
-        Err(why) if why.kind() == io::ErrorKind::AlreadyExists => Err(format!("{} is there already", path.display())),
-        Err(why) => Err(format!("{}: {why}", path.display())),
+        Err(why) if why.kind() == io::ErrorKind::AlreadyExists => Err(format!("{} is there already", name_of(path))),
+        Err(why) => Err(format!("{}: {why}", name_of(path))),
     }
 }
 
@@ -223,7 +235,7 @@ mod tests {
 
     use keyflow_pages::handout::paper;
 
-    use super::{Chosen, chosen, folder_of, nothing_chosen, open_with, pdf, put};
+    use super::{Chosen, chosen, folder_of, nothing_chosen, open_with, pdf, put, saved};
 
     /// The pages a PDF says it has, and the first one's size in points.
     fn read(bytes: &[u8]) -> (usize, Vec<f32>) {
@@ -288,7 +300,7 @@ mod tests {
         };
         assert_eq!(put(&to(false), b"one"), Ok(path.clone()));
         let refused = put(&to(false), b"two").expect_err("it's there");
-        assert!(refused.ends_with("is there already"), "{refused}");
+        assert_eq!(refused, "Boats.kf is there already");
         assert_eq!(std::fs::read(&path).expect("there"), b"one");
         assert_eq!(put(&to(true), b"three"), Ok(path.clone()));
         assert_eq!(std::fs::read(&path).expect("there"), b"three");
@@ -308,6 +320,12 @@ mod tests {
     fn a_dialog_that_never_opened_isnt_a_person_closing_it() {
         assert_eq!(nothing_chosen(Duration::from_millis(5)), "the system's save dialog didn't open");
         assert_eq!(nothing_chosen(Duration::from_secs(2)), "no file was chosen");
+    }
+
+    #[test]
+    fn where_its_saved_fits_the_status_line() {
+        assert_eq!(saved(Path::new("/a/long/way/charts/Boats.pdf")), "Saved as Boats.pdf in charts");
+        assert_eq!(saved(Path::new("/Boats.pdf")), "Saved as Boats.pdf");
     }
 
     #[test]
