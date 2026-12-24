@@ -647,6 +647,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 narrow,
                 engine,
                 mode: if setlist_shown { 2 } else { 1 },
+                has_setlist,
                 on_mode: move |mode: u32| {
                     if mode == 1 || (mode == 2 && has_setlist) {
                         side_mode.set(mode);

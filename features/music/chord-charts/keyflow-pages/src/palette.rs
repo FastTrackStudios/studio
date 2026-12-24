@@ -456,7 +456,7 @@ pub fn Palette() -> Element {
     // Every cell of every palette is this square, or a little over: the
     // columns share what's left of the panel's width evenly.
     let (side, gap) = if keyflow.phone() {
-        (crate::arrangement::TOUCH as u32 + 4, 6)
+        (crate::arrangement::TOUCH as u32, 6)
     } else {
         (38, 4)
     };
