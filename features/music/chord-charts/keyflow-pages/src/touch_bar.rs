@@ -170,8 +170,9 @@ fn TouchBar(pane: Pane) -> Element {
                             Key { key: "{each.name()}", mark: "pane-{each.name()}", says: each.name(), lit: each == pane, onpress: move |()| keyflow.choose_pane(each) }
                         }
                     }
+                    // On a phone Redo is at the top, and three fingers.
+                    Key { mark: "undo", says: "Undo", lit: false, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
                     if !phone {
-                        Key { mark: "undo", says: "Undo", lit: false, icon: navigation::UNDO, onpress: move |()| keyflow.run(Action::Undo) }
                         Key { mark: "redo", says: "Redo", lit: false, icon: navigation::REDO, onpress: move |()| keyflow.run(Action::Redo) }
                     }
                     Key { mark: "back", says: "Back", lit: false, icon: BACK, onpress: step(-1) }
@@ -187,7 +188,7 @@ fn TouchBar(pane: Pane) -> Element {
                             Key { mark: "erase", says: "Delete", lit: false, icon: ERASE, onpress: move |()| keyflow.touch_does(V::ChartDelete) }
                         },
                     }
-                    Key { mark: "done", says: "Done", lit: false, wide: 1.4, onpress: move |()| keyflow.touch_done() }
+                    Key { mark: "done", says: "Done", lit: false, icon: WRITE, onpress: move |()| keyflow.touch_done() }
                 }
                 match pane {
                     Pane::Notes => rsx! { NoteKeys {} },

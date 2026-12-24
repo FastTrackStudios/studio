@@ -151,6 +151,11 @@ const run = async ([name, width, height]) => {
       const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.transpose-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.transpose-to"]'); await wait(300); await shot("20-transpose");
       const sheet = await rect("[data-transpose-to] [role=dialog]"); check("the keys to transpose to are on the page", !!sheet && sheet.x >= 0 && sheet.x + sheet.w <= width && sheet.y + sheet.h <= height, JSON.stringify(sheet)); await tap(width / 2, height - 6); await wait(200); check("and go away", !(await rect("[data-transpose-to]")));
+      const at3 = await bar(3); await tap(at3.x + at3.w * 0.9, at3.cy); await wait(200); await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="panel.palette"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="panel.palette"]'); await wait(700); await shot("21-palette");
+      const segno = '[data-palette="mark.sign.segno"]'; await ev(`document.querySelector('${segno}')?.scrollIntoView({ block: "center" })`); await wait(300); const cell = await rect(segno);
+      check("every mark is there, a finger's size", !!cell && cell.w >= 44 && cell.h >= 44 && cell.y + cell.h <= height, JSON.stringify(cell)); await on(segno); await drawn(); await wait(300); check("and goes on the bar", await ev(`document.querySelector('${segno}')?.dataset.lit === "true"`));
+      if (name === "phone") await on('.as-pill [role=tab][aria-label="Palette"]'); else await on('[data-title-button="palette"]'); await wait(600); check("the keys are back", !!(await rect("[data-touch-bar]")));
+      await key("undo"); await drawn(); await wait(300); check("Undo is under the thumb", !(await names("text")).split("|").includes("Text, bar 3"), await names("text"));
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
     });
     await step("typing", async () => {
