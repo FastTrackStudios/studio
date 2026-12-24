@@ -447,7 +447,7 @@ fn tempo_map(chart: &Chart, played: &[BarTime], opening: Opening) -> TempoMap {
                 points.push(TempoPoint {
                     signature: signature.take(),
                     shape: if stretch.from == stretch.to {
-                        TempoShape::Square
+                        TempoShape::Hold
                     } else {
                         TempoShape::Linear
                     },
