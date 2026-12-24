@@ -83,6 +83,10 @@ The same over MCP (`structuredContent`, with `isError`) and over the engine's HT
 
 The classes are one table over every contract's errors: `features/control/actions/actions/src/refusals.rs`. A new error doesn't compile until it has a row.
 
+## Asking first
+
+`run {name: "preview.preview_actions", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
+
 ## Tests
 
 - `apps/studio/tests/integration/agents/mcp.rs` (in the `integration` program): a real MCP client (`rmcp`) drives `studio mcp` attached to a headless Studio. It lists the tools, reads the project and the window, switches the screenset, selects a track, moves an item, undoes the move, and looks at the window.

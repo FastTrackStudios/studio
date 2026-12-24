@@ -14,6 +14,7 @@
 //! - [`Request`]: an action and who it's by ([`session::Author`]): the
 //!   identity the document keys undo on. A request that names nobody is
 //!   [`session::Author::LOCAL`]'s.
+//! - [`preview`]: what some actions would do, asked without doing it.
 //! - [`is_action`]: whether a name is an action, which key bindings and
 //!   control surfaces ask before they hold one.
 //! - [`Refusal`]: why any action was refused, as its own contract's error,
@@ -52,6 +53,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
 
+pub mod preview;
 mod refusals;
 
 pub use refusals::{Class, Reason, Retry};
@@ -365,6 +367,7 @@ impl Action {
             | Action::VideoCapture(_)
             | Action::Recorder(_)
             | Action::Watch(_)
+            | Action::Preview(_)
             | Action::EffectsRead(_)
             | Action::Analysis(_)
             | Action::ProjectExport(_)
@@ -2302,6 +2305,10 @@ actions! {
     }
     Watch("watch", changes::WatchQuery, changes::WatchQuery) {
         ChangesSince "changes_since" Reads,
+    }
+    // What some actions would do, without doing it (#1005).
+    Preview("preview", preview::PreviewAction, preview::PreviewAction) {
+        PreviewActions "preview_actions" Reads,
     }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,
