@@ -853,12 +853,12 @@ fn pulse_from(page: &ChartPage, bar: u32, beat: u32, forward: bool) -> Selected 
 }
 
 /// The status line: where the selection is and what is being typed.
-pub fn status(editing: &Editing) -> String {
+pub fn status(page: &ChartPage, editing: &Editing) -> String {
     let place = match editing.selected {
         Selected::Nothing => "Nothing selected".to_owned(),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bars { from, to } => format!("Bars {from} to {to}"),
+        Selected::Bar(bar) => page.called(bar),
+        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        Selected::Bars { from, to } => page.called_from_to(from, to, " to "),
         Selected::Section(n) => format!("Section {n}"),
     };
     match &editing.typing {

@@ -179,11 +179,18 @@ impl ChartTool {
                     Some(Drag::Carry { to, copy, .. }) => {
                         let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
                         let does = if copy { "Copy" } else { "Move" };
-                        Some(format!("{does} to bar {}, beat {}", to.bar + 1, to.tick / beats + 1))
+                        Some(format!(
+                            "{does} to {}, beat {}",
+                            context.page.called(to.bar as u32 + 1).to_lowercase(),
+                            to.tick / beats + 1
+                        ))
                     }
                     _ => context.described(),
                 };
-                format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
+                format!(
+                    "Normal mode · {}",
+                    now.unwrap_or_else(|| gesture::status(&context.page, &context.editing))
+                )
             }
             _ if context.editing.typing.is_none() && context.marked().is_some() => {
                 format!(
@@ -191,7 +198,7 @@ impl ChartTool {
                     context.marked().map(crate::marked::Marked::said).unwrap_or_default()
                 )
             }
-            _ => format!("Normal mode · {}", gesture::status(&context.editing)),
+            _ => format!("Normal mode · {}", gesture::status(&context.page, &context.editing)),
         }
     }
 

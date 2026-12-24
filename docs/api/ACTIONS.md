@@ -640,6 +640,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `add_bar` | A new bar after bar `after` in its section, empty (a rest) until a chord is typed on it; `after` 0 is before the first bar. | changes | `after` | 1.0 |
 | `insert_bars` | `bars` (as [`ChartAction::WriteBars`] writes them; blank: one empty bar) put in before bar `before`, in its section, the bars from there on moving along. | changes | `bars`, `before` | 1.10 |
 | `remove_bar` | Bar `bar` gone, the bars after it closing up. | destroys | `bar` | 1.0 |
+| `set_pickup` | The chart opened with a pickup `numerator`/`denominator` long (a quarter: 1, 4): a bar before bar 1 that isn't counted and plays only its own length. | changes | `denominator`, `numerator` | 1.12 |
 | `remove_bars` | Bars `from` to `to` gone, both of them too, the bars after them closing up; a section with no bar left goes with them. | destroys | `from`, `to` | 1.10 |
 | `name_section` | Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a chart has is written as that kind of section, any other as itself). | changes | `name`, `section` | 1.0 |
 | `move_section` | Section `section` moved to be section `to`, the others moving up or down. | changes | `section`, `to` | 1.0 |

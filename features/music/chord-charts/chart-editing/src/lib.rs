@@ -25,6 +25,7 @@ mod lines;
 mod marks;
 mod page;
 mod part;
+mod pickup;
 mod snippet;
 mod spelled;
 mod syllables;
@@ -197,6 +198,7 @@ impl Relays {
         match action {
             ChartAction::AddBar { .. }
             | ChartAction::RemoveBar { .. }
+            | ChartAction::SetPickup { .. }
             | ChartAction::InsertBars { .. }
             | ChartAction::RemoveBars { .. }
             | ChartAction::NameSection { .. }

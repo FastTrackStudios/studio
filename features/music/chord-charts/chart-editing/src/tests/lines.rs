@@ -777,3 +777,28 @@ fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off
     );
     assert!(matches!(refused, Err(ChartRefusal::NotAMark { .. })), "{refused:?}");
 }
+
+#[test]
+fn a_rest_is_held_by_a_fermata_and_by_nothing_else() {
+    let chart = "Song\n#D 120bpm 4/4\n\nCH 2\nD_2 r4 r4\nG\n";
+    let set = |on, articulation| ChartAction::SetArticulation {
+        bar: 1,
+        beat: 3,
+        articulation,
+        on,
+    };
+    let held = edited(chart, set(true, Articulation::Fermata));
+    assert_eq!(held.lines().nth(4), Some("D_2 r4 \\fermata r4"));
+    assert_eq!(crate::articulations_at(&held, 1, 3), vec![Articulation::Fermata]);
+    assert_eq!(crate::articulations_at(&held, 1, 1), Vec::new(), "the chord before it isn't");
+    // Another edit of the bar keeps it.
+    let chord = ChartAction::SetChord {
+        bar: 1,
+        beat: 1,
+        chord: "Em".into(),
+    };
+    assert_eq!(edited(&held, chord).lines().nth(4), Some("Em_2 r4 \\fermata r4"));
+    let off = edited(&held, set(false, Articulation::Fermata));
+    assert!(!off.contains("fermata"), "{off}");
+    assert!(crate::edit_text(chart, &set(true, Articulation::Accent)).is_err());
+}

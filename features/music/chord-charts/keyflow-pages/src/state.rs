@@ -500,6 +500,7 @@ impl Keyflow {
                 Action::PasteAsNewBars => self.paste_as_new_bars().err(),
                 Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
+                Action::Pickup(numerator, denominator) => self.pickup(numerator, denominator).err(),
                 Action::Transpose(by) => self.transpose(by).err(),
                 Action::TransposeTo => {
                     self.transposing.set(true);
@@ -994,6 +995,13 @@ impl Keyflow {
                 *chart = rested;
             }
         });
+        done.map_err(|why| why.to_string())
+    }
+
+    /// The chart opened with a pickup that long, or with none (0).
+    fn pickup(self, numerator: u8, denominator: u8) -> Result<(), String> {
+        let mut done = Ok(());
+        self.change(|chart| done = chart.apply(&chart::ChartAction::SetPickup { numerator, denominator }));
         done.map_err(|why| why.to_string())
     }
 

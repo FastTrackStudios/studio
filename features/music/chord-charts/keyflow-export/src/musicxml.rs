@@ -318,7 +318,7 @@ impl Writer<'_, '_> {
         let bar = &score.bars[at];
         let before = at.checked_sub(1).map(|at| &score.bars[at]);
         let number = bar.number.to_string();
-        let attributes: &[(&str, &str)] = if bar.counts_in {
+        let attributes: &[(&str, &str)] = if bar.counts_in || bar.pickup {
             &[("number", &number), ("implicit", "yes")]
         } else {
             &[("number", &number)]
@@ -346,7 +346,7 @@ impl Writer<'_, '_> {
     fn attributes(&mut self, bar: &Bar, before: Option<&Bar>) {
         let key = bar.key.and_then(signature);
         let new_key = before.is_none_or(|before| before.key.and_then(signature) != key);
-        let new_meter = before.is_none_or(|before| before.meter != bar.meter);
+        let new_meter = before.is_none_or(|before| before.shown != bar.shown);
         let new_clef = before.is_none_or(|before| before.clef != bar.clef);
         let long_rest = bar.measure.rest_run.filter(|run| run.is_first() && run.bars > 1);
         let similes = (before.map_or(0, |before| repeated(before.measure)), repeated(bar.measure));
@@ -367,8 +367,8 @@ impl Writer<'_, '_> {
         }
         if new_meter {
             xml.open("time", &[]);
-            xml.number("beats", bar.meter.0);
-            xml.number("beat-type", bar.meter.1);
+            xml.number("beats", bar.shown.0);
+            xml.number("beat-type", bar.shown.1);
             xml.close();
         }
         if new_clef {

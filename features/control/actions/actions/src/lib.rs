@@ -1660,6 +1660,7 @@ actions! {
         AddBar "add_bar" Changes,
         InsertBars "insert_bars" Changes,
         RemoveBar "remove_bar" Destroys,
+        SetPickup "set_pickup" Changes,
         RemoveBars "remove_bars" Destroys,
         NameSection "name_section" Changes,
         MoveSection "move_section" Changes,

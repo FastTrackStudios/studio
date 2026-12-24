@@ -660,7 +660,7 @@ pub(crate) fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
             None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
         };
         let token = &rest[..len];
-        if !(read_prefix(token).is_some() || token.starts_with('"') || token.starts_with("^\"") || is_key_token(token)) {
+        if !(read_prefix(token).is_some() || token.starts_with('"') || token.starts_with("^\"") || token == PICKUP || is_key_token(token)) {
             break;
         }
         out.push(((from, from + len), token));
@@ -695,6 +695,9 @@ pub(crate) fn words_cue_replaced(text: &str, start: usize, end: usize, cue: Opti
     }
     format!("{}{out}{}", &text[..start], &text[end..])
 }
+
+/// What a pickup's bar says after its meter: `!T1/4 pickup G_4`.
+pub(crate) const PICKUP: &str = "pickup";
 
 /// A key token (`#A`, `bBb`).
 fn is_key_token(word: &str) -> bool {
@@ -787,7 +790,7 @@ fn same_kind(a: &BarMark, b: &BarMark) -> bool {
 }
 
 /// How long the longest voice of `measure`'s notes is, in quarter notes.
-fn melody_beats(measure: &Measure) -> f64 {
+pub(crate) fn melody_beats(measure: &Measure) -> f64 {
     let beats = |melody: &Melody| melody.notes.iter().map(|note| note.duration_beats()).sum::<f64>();
     measure.melodies.iter().map(beats).fold(0.0, f64::max)
 }
@@ -823,7 +826,9 @@ fn marked(bar: &str, meter: (u8, u8), mark: &BarMark, on: bool) -> String {
     let mut written = bar.to_owned();
     // Its own kind's token out (the last first, so the ranges hold).
     for ((a, b), token) in leading(bar).into_iter().rev() {
-        if read_prefix(token).is_some_and(|old| same_kind(&old, mark)) {
+        // A pickup is one by its own short meter: without it, a bar like any other.
+        let no_pickup = token == PICKUP && matches!(mark, BarMark::Meter { once, .. } if !on || !once);
+        if no_pickup || read_prefix(token).is_some_and(|old| same_kind(&old, mark)) {
             let b = b + (bar.len() - b - bar[b..].trim_start().len());
             written.replace_range(a..b, "");
         }

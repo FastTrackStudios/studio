@@ -250,6 +250,7 @@ impl OpenChart {
             ChartAction::RemoveBar { bar } => resize(*bar, 0, -1),
             ChartAction::RemoveBars { from, to } => self.sections_without((*from).min(*to), (*from).max(*to))?,
             ChartAction::SetChord { .. }
+            | ChartAction::SetPickup { .. }
             | ChartAction::SetRest { .. }
             | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }

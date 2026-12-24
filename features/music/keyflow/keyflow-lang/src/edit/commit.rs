@@ -592,7 +592,7 @@ pub(crate) fn lead(bar: &str) -> &str {
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
             let starts = crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some();
-            if !(word.starts_with("->") || meter || ending || key || starts) || word.is_empty() {
+            if !(word.starts_with("->") || word == "pickup" || meter || ending || key || starts) || word.is_empty() {
                 break;
             }
             word.len()
@@ -1283,7 +1283,7 @@ fn music_of(m: &Measure, places: bool) -> String {
     for r in &m.rhythm_elements {
         let _ = match r {
             RhythmElement::Chord(c) => writeln!(out, "hit {} {:?} {}", c.full_symbol, c.duration, place(&c.position)),
-            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {}", r.duration, place(&r.position)),
+            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {} {}", r.duration, place(&r.position), r.fermata),
             RhythmElement::Space(s) => writeln!(out, "space {:?}", s.duration),
         };
     }
