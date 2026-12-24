@@ -84,15 +84,17 @@ pub fn paint(sheet: &Sheet, camera: &Camera, traces: &mut Traces, size: (f64, f6
 }
 
 /// Where each bar or beat on screen starts.
-struct Beat {
-    at: f64,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beat {
+    pub at: f64,
     /// Its number when it starts a bar.
-    bar: Option<i32>,
+    pub bar: Option<i32>,
 }
 
 /// The bars (every 1, 2, 4… so labels have `least` pixels) and, where
 /// there's room, the beats between them.
-fn beats(tempo: &TempoMap, camera: &Camera, width: f64, least: f64) -> Vec<Beat> {
+#[must_use]
+pub fn beats(tempo: &TempoMap, camera: &Camera, width: f64, least: f64) -> Vec<Beat> {
     let (from, to) = camera.shown(width);
     let first = tempo.bar_at(Seconds(from.max(0.0)));
     let start_of = |bar: i32| {
