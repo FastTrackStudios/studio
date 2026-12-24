@@ -287,10 +287,12 @@ pub enum NoteMark {
     Flam,
     /// `-drag`: two of them, in a flam's place.
     Drag,
+    /// `-lv`: left to ring (laissez vibrer), a tie into nothing.
+    LetRing,
 }
 
 impl NoteMark {
-    pub const ALL: [NoteMark; 7] = [
+    pub const ALL: [NoteMark; 8] = [
         NoteMark::Cross,
         NoteMark::Ghost,
         NoteMark::Tremolo,
@@ -298,6 +300,7 @@ impl NoteMark {
         NoteMark::Fall,
         NoteMark::Flam,
         NoteMark::Drag,
+        NoteMark::LetRing,
     ];
 }
 
@@ -809,7 +812,12 @@ pub fn is_chord(chord: &str) -> bool {
     // a push (`>'G`).
     let chord = chord.trim().trim_start_matches(['>', '.', '\'']);
     let mut chars = chord.chars();
-    let root = matches!(chars.next(), Some('A'..='G' | '1'..='7'));
+    let root = match chars.next() {
+        Some('A'..='G' | '1'..='7') => true,
+        // A degree out of the key: `b7`, `#4`.
+        Some('b' | '#') => matches!(chars.next(), Some('1'..='7')),
+        _ => false,
+    };
     let rest_ok = chord
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '/' | '(' | ')' | '+' | '-' | ',' | '°' | 'ø' | 'Δ'));

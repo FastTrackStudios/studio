@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- The page of every web build, before its wasm is in: each app's index.html
+     is a link to this one, which dx puts its scripts into. The app draws into
+     #main, and what is under it goes as soon as something is there. -->
+<html lang="en" style="background:#0D0E10; color-scheme:dark">
+    <head>
+        <title>{app_title}</title>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="theme-color" content="#0D0E10">
+        <style>
+            body { margin: 0; background: #0D0E10; font-family: system-ui, sans-serif; }
+            #arriving { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; color: #E5E7EB; font: 600 22px system-ui, sans-serif; text-align: center; }
+            #main:not(:empty) ~ #arriving { display: none; }
+            #arriving i { width: 160px; height: 3px; border-radius: 2px; overflow: hidden; background: #2E3036; }
+            #arriving i::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: #9CA3AF; animation: arriving 1.2s ease-in-out infinite alternate; }
+            @keyframes arriving { to { transform: translateX(150%); } }
+            #arriving p { margin: 0; font-size: 15px; font-weight: 400; color: #9CA3AF; }
+            #arriving button { min-width: 120px; min-height: 44px; border: 0; border-radius: 22px; background: #E5E7EB; color: #0D0E10; font: 600 15px system-ui, sans-serif; }
+            #arriving [hidden] { display: none; }
+        </style>
+    </head>
+    <body>
+        <div id="main"></div>
+        <div id="arriving" role="status">
+            <span>{app_title}</span>
+            <i></i>
+            <p hidden>It didn't load. Check the connection.</p>
+            <button hidden onclick="location.reload()">Try again</button>
+        </div>
+        <script>
+            // A script or the wasm that never came: said, instead of waiting for ever.
+            for (const what of ["error", "unhandledrejection"]) addEventListener(what, () => {
+                if (document.getElementById("main").childNodes.length) return;
+                const [bar, said, again] = document.querySelectorAll("#arriving > :not(span)");
+                bar.hidden = true; said.hidden = again.hidden = false;
+            }, true);
+        </script>
+    </body>
+</html>

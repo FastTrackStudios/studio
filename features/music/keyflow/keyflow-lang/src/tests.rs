@@ -72,7 +72,6 @@ mod track_system;
 
 mod typing;
 
-#[path = "tests/read_whole.rs"]
 mod read_whole;
 mod text_traps;
 

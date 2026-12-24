@@ -39,6 +39,8 @@ const SIZE: (u32, u32) = (1280, 820);
 /// in points.
 #[cfg(target_os = "macos")]
 const MAC_BUTTONS: f32 = 76.0;
+/// Under this width (logical px) the window is a phone's.
+const PHONE: f64 = 600.0;
 /// The profile Load plays when none is named.
 const PROFILE: &str = "Worship Guitar";
 
@@ -532,7 +534,17 @@ fn Window(host: HostRef, width: f64) -> Element {
         dioxus_native::winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => scale.set(*scale_factor),
         _ => {}
     });
-    rsx! { SignalApp { host, width: surface() / scale() } }
+    // The first-run telemetry notice and Settings, over the window (a shot is
+    // of `SignalApp` alone, and has neither).
+    let telemetry = telemetry_view::use_telemetry();
+    let width = surface() / scale();
+    // Clear of the foot bar, and of a phone's pill of pages.
+    let foot = if width < PHONE { 110.0 } else { 72.0 };
+    rsx! {
+        SignalApp { host, width }
+        telemetry_view::SettingsSheet { telemetry }
+        telemetry_view::TelemetryNotice { telemetry, foot }
+    }
 }
 
 /// Signal drawn with no screen at `size`, each of `clicks` pressed in turn,

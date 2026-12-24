@@ -140,7 +140,7 @@ pub const SETS: &[Set] = &[
             "editing.set_detect_settings",
             "editing.mark_events",
             "editing.accept_places",
-            "comping.play_lane",
+            "comping.audition_lane",
             "listen.render_points",
             "project_export.export_project",
         ],

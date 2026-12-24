@@ -168,6 +168,8 @@ fn short_notes_are_beamed_by_the_beat_and_plain_beats_never() {
         "begin continue end begin end",
         "beams written by hand"
     );
+    assert_eq!(beams("5/8", "G_8 C_8 D_8 G_8 C_8"), "begin continue end begin end");
+    assert_eq!(beams("3/8", "G_8 C_8 D_8"), "begin continue end");
     assert_eq!(beams("7/8", "G"), "", "slashes for beats have no stems to beam");
 }
 

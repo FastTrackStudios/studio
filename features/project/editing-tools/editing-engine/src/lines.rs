@@ -1,7 +1,7 @@
 //! Where a group's events belong: the lines a quantize sends them to and a
 //! judging measures them from. A line of the grid, swung when asked;
 //! played where a groove track plays it; or, to the written part, the
-//! event's own written note.
+//! event's own written note; or, to the section's groove, its slot's line.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +10,7 @@ use media::MediaStoreRef;
 use time::{Beats, Seconds};
 use track::TrackId;
 
-use crate::{audio, cut::Base, written};
+use crate::{audio, cut::Base, pattern::Pattern, written};
 
 /// How far from a grid line a groove track may play it, s, and no further
 /// than a third of the way to the next.
@@ -27,6 +27,14 @@ pub struct Lines {
     written: BTreeMap<ClassLabel, Vec<f64>>,
     /// The planner's answer for the events as recorded.
     pub planned: Option<editing::plan::Plan>,
+    /// The sections' own grooves, by whether a slot may be a triplet's.
+    patterns: BTreeMap<bool, Pattern>,
+}
+
+/// Whether the groove's slots may be on triplets: only where the grid is
+/// one or is swung. A straight grid's late player is late, not in triplets.
+fn triplets(settings: &Settings) -> bool {
+    !settings.grid.is_power_of_two() || settings.swing > STRAIGHT
 }
 
 /// The grid step of a whole note's division, in beats (quarter notes).
@@ -51,6 +59,24 @@ pub(crate) fn grid_line(song: &Song, grid: u32, swing: f64, at: f64) -> (f64, f6
         .min_by(|a, b| (a - beats).abs().total_cmp(&(b - beats).abs()))
         .unwrap_or(beats);
     (seconds(line), apart)
+}
+
+/// A slot's `line` with the grid's swing: where it is a pair's second (a
+/// half to three quarters of the way through, all a swing can say), put
+/// where the swing has it.
+fn swung(song: &Song, grid: u32, swing: f64, line: f64) -> f64 {
+    if swing <= STRAIGHT || !grid.is_power_of_two() {
+        return line;
+    }
+    let pair = 2.0 * step(grid);
+    // A hair on: a line on the pair's start is that pair's.
+    let beats = song.tempo.beats_at(Seconds(line)).0 + 1e-6;
+    let start = (beats / pair).floor() * pair;
+    if (0.5..=0.751).contains(&((beats - start) / pair)) {
+        song.tempo.seconds_at(Beats(start + pair * swing / 100.0)).0
+    } else {
+        line
+    }
 }
 
 /// The nearest line of `grid` to `at`, unswung.
@@ -126,7 +152,25 @@ impl Lines {
         } else {
             None
         };
-        Ok(Lines { grooves, written, planned })
+        let mut patterns = BTreeMap::new();
+        for triplets in every.iter().filter(|s| s.target == Target::Pattern).map(triplets) {
+            patterns.entry(triplets).or_insert_with(|| Pattern::read(song, group, triplets));
+        }
+        Ok(Lines {
+            grooves,
+            written,
+            planned,
+            patterns,
+        })
+    }
+
+    /// The groove `settings` quantize to; none when their target is another.
+    #[must_use]
+    pub fn pattern(&self, settings: &Settings) -> Option<&Pattern> {
+        match settings.target {
+            Target::Pattern => self.patterns.get(&triplets(settings)),
+            Target::Guided | Target::Reference | Target::Grid | Target::Planned => None,
+        }
     }
 
     /// The line `event` belongs to with `settings` on `grid`; none where
@@ -142,7 +186,10 @@ impl Lines {
             let note = nearest(self.written.get(class)?, at)?;
             return ((note - at).abs() * 1000.0 <= settings.window_ms).then_some(note);
         }
-        let (line, _) = grid_line(song, grid, settings.swing, at);
+        let line = match self.pattern(settings).and_then(|p| p.line(event)) {
+            Some(slot) => swung(song, grid, settings.swing, slot),
+            None => grid_line(song, grid, settings.swing, at).0,
+        };
         Some(self.grooved(song, settings, grid, line).unwrap_or(line))
     }
 

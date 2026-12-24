@@ -98,7 +98,7 @@ fn notes_clips_change_the_melody_as_they_say() {
     assert_ne!(chord, line(&["n", "c"]), "E added to the C: {chord}");
     let respelt = line(&["n", "+", "c", "j"]);
     assert!(respelt.contains("Db"), "C# respelt: {respelt}");
-    let longer = line(&["n", "c", "w"]);
+    let longer = line(&["n", "w", "c"]);
     assert_ne!(longer, line(&["n", "c"]), "twice as long: {longer}");
     let voice = line(&["n", "%2", "c"]);
     assert!(

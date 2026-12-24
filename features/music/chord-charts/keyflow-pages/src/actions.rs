@@ -90,8 +90,8 @@ pub enum Action {
     /// One beam over the notes selected, or a note by itself.
     Beam,
     Tenuto,
-    /// A drum note's X head, parentheses, tremolo, flam or drag; a
-    /// staccatissimo, a fall.
+    /// A drum note's X head, parentheses, tremolo, flam or drag, or left to
+    /// ring; a staccatissimo, a fall.
     NoteMark(NoteMark),
     /// A grace note a step below.
     GraceNote,
@@ -526,6 +526,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall),
             Action::NoteMark(NoteMark::Flam),
             Action::NoteMark(NoteMark::Drag),
+            Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
             Action::RemoveBar,
@@ -606,6 +607,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "note.fall".into(),
             Action::NoteMark(NoteMark::Flam) => "note.flam".into(),
             Action::NoteMark(NoteMark::Drag) => "note.drag".into(),
+            Action::NoteMark(NoteMark::LetRing) => "note.let-ring".into(),
             Action::GraceNote => "note.grace".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
@@ -705,6 +707,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "Fall".into(),
             Action::NoteMark(NoteMark::Flam) => "Flam (one small note before)".into(),
             Action::NoteMark(NoteMark::Drag) => "Drag (two small notes before)".into(),
+            Action::NoteMark(NoteMark::LetRing) => "Let ring (laissez vibrer)".into(),
             Action::GraceNote => "Grace note a step below".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
