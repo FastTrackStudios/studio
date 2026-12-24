@@ -466,7 +466,8 @@ fn opens(pass: &str, offered: &str) -> bool {
 /// join it.
 struct OpenSteps<'h> {
     host: &'h dyn Host,
-    open: Option<Opened>,
+    /// One for each song or window it has one open in.
+    open: Vec<Opened>,
 }
 
 struct Opened {
@@ -489,8 +490,12 @@ impl OpenSteps<'_> {
             None => self.host.run(window, request),
         };
         match step {
-            Some(BeginHistoryStep { name, .. }) if ran.is_ok() => self.open = Some(Opened { name, by, window, song: song.map(str::to_owned) }),
-            Some(EndHistoryStep { .. }) if ran.is_ok() => self.open = None,
+            Some(step @ (BeginHistoryStep { .. } | EndHistoryStep { .. })) if ran.is_ok() => {
+                self.open.retain(|open| open.window != window || open.song.as_deref() != song);
+                if let BeginHistoryStep { name, .. } = step {
+                    self.open.push(Opened { name, by, window, song: song.map(str::to_owned) });
+                }
+            }
             _ => {}
         }
         ran
@@ -499,11 +504,12 @@ impl OpenSteps<'_> {
 
 impl Drop for OpenSteps<'_> {
     fn drop(&mut self) {
-        let Some(Opened { name, by, window, song }) = self.open.take() else { return };
-        let end = history::HistoryAction::EndHistoryStep { name: name.clone(), unfinished: true };
-        if let Err(why) = self.run(window, song.as_deref(), Request { by, action: end.into() }) {
-            // Closed already (it was left too long, or its song is shut).
-            tracing::info!(%name, %why, "a client went with a history step open, and it couldn't be ended");
+        for Opened { name, by, window, song } in std::mem::take(&mut self.open) {
+            let end = history::HistoryAction::EndHistoryStep { name: name.clone(), unfinished: true };
+            if let Err(why) = self.run(window, song.as_deref(), Request { by, action: end.into() }) {
+                // Closed already (it was left too long, or its song is shut).
+                tracing::info!(%name, %why, "a client went with a history step open, and it couldn't be ended");
+            }
         }
     }
 }
@@ -520,7 +526,7 @@ fn answer(stream: UnixStream, host: &dyn Host, pass: &str, mut hello: Value) -> 
     hello["windows"] = host.windows();
     writeln!(out, "{}", json!({ "hello": hello }))?;
     // Closed when this client goes, however it goes.
-    let mut steps = OpenSteps { host, open: None };
+    let mut steps = OpenSteps { host, open: Vec::new() };
     for line in lines {
         let line = line?;
         if line.trim().is_empty() {

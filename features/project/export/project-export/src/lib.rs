@@ -74,6 +74,8 @@ pub enum ExportError {
     NotAFileName { name: String },
     #[error("{file} is the file the song was opened from: give another name")]
     WouldOverwriteSong { file: String },
+    #[error("there is a {file} beside the song already: give another name")]
+    FileExists { file: String },
     #[error("the song has no file, so there's nowhere beside it to write")]
     NoFile,
     #[error("the file couldn't be written: {why}")]

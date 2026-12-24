@@ -938,3 +938,13 @@ fn a_tracks_fixed_lanes_and_its_comp_are_written() {
     assert_eq!(placed(&second), placed(&first), "the same items, in the same lanes:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+#[test]
+fn an_items_pan_is_written() {
+    let first = read("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Overheads\"\n    <ITEM\n      POSITION 1\n      LENGTH 2\n      VOLPAN 1 -0.3 1 -1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/a.wav\"\n      >\n    >\n  >\n>\n");
+    let pan = |project: &ProjectState| audio_item::AudioItem::from_data(&project.items.all()[0].data).map(|audio| audio.pan);
+    assert_eq!(pan(&first), Some(-0.3));
+    let written = write(&first);
+    assert!(written.not_written.is_empty(), "{:?}", written.not_written);
+    assert_eq!(pan(&read(&written.text)), Some(-0.3));
+}

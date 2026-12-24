@@ -338,7 +338,9 @@ pub(crate) fn sounding(state: ProjectState, from: f64, upto: f64) -> ProjectStat
         .items
         .all()
         .iter()
-        .filter(|item| item.end() < from - NEAR || item.position > upto + NEAR)
+        // Before the stretch, only recordings: an instrument played from the
+        // song's start still has a MIDI item's program change and its tail.
+        .filter(|item| (item.kind == audio_item::KIND && item.end() < from - NEAR) || item.position > upto + NEAR)
         .map(|item| ProjectAction::Item(item::ItemAction::RemoveItem { id: item.id }))
         .collect();
     if elsewhere.is_empty() {

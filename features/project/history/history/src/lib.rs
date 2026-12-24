@@ -294,11 +294,8 @@ impl History {
     /// past its time is closed first), which stays open from then for its
     /// time again.
     pub fn record(&self, step: NewStep) -> History {
-        let mut next = self.expire(step.when);
+        let mut next = self.joined(step.when);
         let revision = Revision(next.revision().0 + 1);
-        if let Some(open) = &mut next.open {
-            open.joined = Some(step.when);
-        }
         next.steps.push(Step {
             revision,
             by: step.by,
@@ -313,6 +310,17 @@ impl History {
             restorable: true,
             restored: None,
         });
+        next
+    }
+
+    /// The history once an edit made at `when` has joined the named step open
+    /// then, for who keeps no steps of their own (a window).
+    #[must_use]
+    pub fn joined(&self, when: When) -> History {
+        let mut next = self.expire(when);
+        if let Some(open) = &mut next.open {
+            open.joined = Some(when);
+        }
         next
     }
 

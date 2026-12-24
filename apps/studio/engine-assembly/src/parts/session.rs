@@ -442,11 +442,12 @@ impl From<OpenError> for EngineError {
 }
 
 /// What names every relative source of `state`'s items and their takes by
-/// its whole path in `folder`, where it's there.
+/// its whole path in `folder`: one that isn't there now (its disk is away)
+/// too, or it would be looked for in the new folder ever after.
 fn whole_paths(state: &ProjectState, folder: &Path) -> Vec<project::ProjectAction> {
     let whole = |source: &str| {
         let path = folder.join(source);
-        (Path::new(source).is_relative() && !source.is_empty() && path.exists()).then(|| path.to_string_lossy().into_owned())
+        (Path::new(source).is_relative() && !source.is_empty()).then(|| path.to_string_lossy().into_owned())
     };
     audio_item::sources_changed(state.items.all(), whole).into_iter().map(Into::into).collect()
 }

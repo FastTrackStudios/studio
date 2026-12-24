@@ -29,6 +29,7 @@ impl Host for Fake {
         }
     }
     fn run_on(&self, song: &str, request: Request) -> Result<Option<Value>, Refusal> {
+        self.asked.lock().unwrap().push((None, request.action.name().to_string(), request.by));
         Ok(Some(json!({ "ran": request.action.name().to_string(), "on": song })))
     }
     fn windows(&self) -> Value {
@@ -239,12 +240,15 @@ fn a_step_left_open_is_closed_when_its_client_leaves() {
     client.run(step("project_history.begin_history_step", json!({ "name": "Agent: a" }))).unwrap();
     client.run(step("project_history.end_history_step", json!({ "name": "Agent: a" }))).unwrap();
     client.run(step("project_history.begin_history_step", json!({ "name": "Agent: b" }))).unwrap();
+    // One in another song too, and one there begun and ended since: each its own.
+    client.use_song(Some("Other".into()));
+    client.run(step("project_history.begin_history_step", json!({ "name": "Agent: c" }))).unwrap();
     drop(client);
     // The server hears of it on its own thread: asked until it has.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while asked().len() < 4 && std::time::Instant::now() < until {
+    while asked().len() < 6 && std::time::Instant::now() < until {
         std::thread::yield_now();
     }
     let (begin, end) = ("project_history.begin_history_step".to_owned(), "project_history.end_history_step".to_owned());
-    assert_eq!(asked(), [begin.clone(), end.clone(), begin, end]);
+    assert_eq!(asked(), [begin.clone(), end.clone(), begin.clone(), begin, end.clone(), end]);
 }

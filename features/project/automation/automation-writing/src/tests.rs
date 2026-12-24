@@ -195,3 +195,23 @@ fn a_locate_ends_the_pass_and_a_mode_change_mid_pass_ends_it() {
     assert_eq!(after, Phase::Touched { writing: false, last: Some(0.4) });
     assert_eq!(effects, [Effect::RecordHeld, Effect::EndPass { on_stop: false }]);
 }
+
+/// The hand still on the fader when the song stops: what it held is let go
+/// of, or the engine plays the hand's last value over the envelope from then on.
+#[test]
+fn a_stop_lets_go_of_what_is_held_in_every_mode_that_holds() {
+    for (mode, events) in [
+        (Mode::Touch, vec![Event::Begin, Event::Value(0.4), Event::Stop]),
+        (Mode::Latch, vec![Event::Begin, Event::Value(0.4), Event::Stop]),
+        (Mode::Read, vec![Event::Begin, Event::Value(0.4), Event::Stop]),
+        (Mode::Write, vec![Event::Play, Event::Begin, Event::Value(0.4), Event::End, Event::Stop]),
+    ] {
+        let (_, effects) = run(ctx(mode), &events);
+        let held = effects.iter().rposition(|effect| matches!(effect, Effect::Hold(_))).expect("held");
+        assert!(effects[held..].contains(&Effect::Release), "{mode:?}: {effects:?}");
+    }
+    // Played again with the hand still there: held again, and written.
+    let (phase, _) = run(ctx(Mode::Touch), &[Event::Begin, Event::Value(0.4), Event::Stop]);
+    let (_, effects) = next(phase, Event::Play, ctx(Mode::Touch));
+    assert_eq!(effects, [Effect::StartPass, Effect::Hold(0.4), Effect::Record(0.4)]);
+}

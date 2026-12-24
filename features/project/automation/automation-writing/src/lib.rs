@@ -179,7 +179,12 @@ pub fn next(phase: Phase, event: Event, context: Context) -> (Phase, Vec<Effect>
         },
         (Phase::Touched { writing: true, last }, Event::Stop) => {
             let on_stop = matches!(mode, Mode::Latch);
-            (Phase::Touched { writing: false, last }, vec![RecordHeld, EndPass { on_stop }])
+            // Still in the hand, but nothing plays for it to hold: let go of, or
+            // the envelope just written would never be heard.
+            (Phase::Touched { writing: false, last }, vec![RecordHeld, Release, EndPass { on_stop }])
+        }
+        (Phase::Touched { writing: false, last: Some(last) }, Event::Stop) if mode != Mode::LatchPreview => {
+            (Phase::Touched { writing: false, last: Some(last) }, vec![Release])
         }
         (Phase::Touched { writing: true, last }, Event::Locate | Event::Wrap) if context.writes() => {
             (Phase::Touched { writing: true, last }, vec![RecordHeld, EndPass { on_stop: false }, StartPass])
@@ -192,7 +197,7 @@ pub fn next(phase: Phase, event: Event, context: Context) -> (Phase, Vec<Effect>
         (Phase::Touched { writing: false, last }, Event::Play) if context.writes() => {
             // Held as play starts: written from here.
             let mut effects = vec![StartPass];
-            effects.extend(last.map(Record));
+            effects.extend(last.into_iter().flat_map(|last| [Hold(last), Record(last)]));
             (Phase::Touched { writing: true, last }, effects)
         }
         (Phase::Touched { writing: false, last: Some(value) }, Event::Punch) if mode == Mode::LatchPreview => {
@@ -214,12 +219,12 @@ pub fn next(phase: Phase, event: Event, context: Context) -> (Phase, Vec<Effect>
         // ── write mode, untouched ──
         (Phase::Writing, Event::Begin) => (Phase::Touched { writing: true, last: None }, vec![]),
         (Phase::Writing, Event::Value(value)) => (Phase::Writing, vec![Hold(value), Record(value)]),
-        (Phase::Writing, Event::Stop) => (Phase::Idle, vec![RecordHeld, EndPass { on_stop: false }]),
+        (Phase::Writing, Event::Stop) => (Phase::Idle, vec![RecordHeld, Release, EndPass { on_stop: false }]),
         (Phase::Writing, Event::Locate | Event::Wrap) if context.writes() => {
             (Phase::Writing, vec![RecordHeld, EndPass { on_stop: false }, StartPass])
         }
-        (Phase::Writing, Event::Locate | Event::Wrap) => (Phase::Idle, vec![RecordHeld, EndPass { on_stop: false }]),
-        (Phase::Writing, Event::ModeChanged) => (Phase::Idle, vec![RecordHeld, EndPass { on_stop: false }]),
+        (Phase::Writing, Event::Locate | Event::Wrap) => (Phase::Idle, vec![RecordHeld, Release, EndPass { on_stop: false }]),
+        (Phase::Writing, Event::ModeChanged) => (Phase::Idle, vec![RecordHeld, Release, EndPass { on_stop: false }]),
         (Phase::Writing, Event::End | Event::Play | Event::Punch) => (Phase::Writing, vec![]),
 
         // ── latch-preview, released ──

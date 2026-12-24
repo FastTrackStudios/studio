@@ -245,6 +245,18 @@ fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
     Some(if which == 0 { gain } else { pan })
 }
 
+/// The control `address` is, put where it changes nothing of its envelope's.
+fn neutral(address: &Address) -> Option<project::ProjectAction> {
+    let (fader, which) = fader_of(address)?;
+    let strip = match fader {
+        FaderOf::Track(track) => mixer::StripId::Track(track),
+        FaderOf::Master => mixer::StripId::MASTER,
+        FaderOf::Send(id) if which == 0 => return Some(routing::RoutingAction::SetSendLevel { id, gain: 1.0 }.into()),
+        FaderOf::Send(id) => return Some(routing::RoutingAction::SetSendPan { id, pan: 0.0 }.into()),
+    };
+    Some(if which == 0 { mixer::MixerAction::SetVolume { id: strip, gain: 1.0 } } else { mixer::MixerAction::SetPan { id: strip, pan: 0.0 } }.into())
+}
+
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, asked: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -297,6 +309,8 @@ impl Engine {
     pub fn writing_tick(&self) {
         self.hear_transport();
         let at = self.playhead();
+        let state = self.project.state();
+        self.writing.writer.modes_now(|address| state.mode_for(address), at);
         let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let changed = if shown.is_empty() { Vec::new() } else { self.editors_changes(&shown) };
         if !changed.is_empty() {
@@ -430,7 +444,12 @@ impl Engine {
                         envelope.id = automation::EnvelopeId(state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1);
                     }
                     let id = envelope.id;
-                    vec![automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()]
+                    // The strip's own level is in the envelope now, which is
+                    // played times the strip (or added, a pan in trim/read):
+                    // the strip goes back to neutral, as REAPER's does.
+                    let neutral = neutral(&envelope.target);
+                    let write = [automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()];
+                    write.into_iter().chain(neutral).collect()
                 }
             },
         };
@@ -505,6 +524,13 @@ impl Engine {
                 Some(own) if own > 0.0 => Effect::Trim(value / own),
                 _ => Effect::Hold(value),
             },
+            // Over an envelope the hand says the envelope's value, played
+            // times the strip's own: held at what will be heard of it.
+            Effect::Hold(value) if which == 0 => {
+                let state = self.project.state();
+                let over = state.automation.on(address).is_some_and(|envelope| state.plays(envelope));
+                Effect::Hold(value * if over { own_value(&state, address).unwrap_or(1.0) } else { 1.0 })
+            }
             other => other,
         };
         let hold = holds.entry(fader).or_default();

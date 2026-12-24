@@ -47,7 +47,14 @@ impl Engine {
         let state = self.project.state();
         let written = importing.write_reaper(&state);
         let path = folder.join(&file);
-        std::fs::write(&path, &written.text).map_err(|why| project_export::ExportError::Unwritable { why: why.to_string() })?;
+        let unwritable = |why: std::io::Error| project_export::ExportError::Unwritable { why: why.to_string() };
+        // An export is written again over itself; any other project there is somebody's.
+        let ours = request.name.is_none();
+        let mut into = std::fs::OpenOptions::new().write(true).create(ours).truncate(ours).create_new(!ours).open(&path).map_err(|why| match why.kind() {
+            std::io::ErrorKind::AlreadyExists => project_export::ExportError::FileExists { file: file.clone() },
+            _ => unwritable(why),
+        })?;
+        std::io::Write::write_all(&mut into, written.text.as_bytes()).map_err(unwritable)?;
         Ok(project_export::Exported {
             file: path.display().to_string(),
             tracks: u32::try_from(state.tracks.len()).unwrap_or(u32::MAX),

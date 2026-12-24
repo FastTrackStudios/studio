@@ -17,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 
 use automation::{Automation, AutomationAction, Envelope, Mode, edits};
 use automation_writing::{Context, Effect, Event, OnStop, Phase, Refused, Touch, Transport, Writer, Writing, next};
-use curve::Point;
+use curve::{Point, Shape};
 use parameters::Address;
 
 /// What the writer has for others to do.
@@ -89,6 +89,19 @@ impl AutomationWriter {
         }
     }
 
+    /// Each open pass's mode in force now (a person changed its track's while
+    /// it was written, at `at`): one whose mode is another ends there.
+    pub fn modes_now(&self, mode_of: impl Fn(&Address) -> Mode, at: f64) {
+        let mut inner = self.lock();
+        let addresses: Vec<Address> = inner.open.keys().cloned().collect();
+        for address in addresses {
+            let mode = mode_of(&address);
+            if inner.modes.insert(address.clone(), mode).unwrap_or_default() != mode && inner.override_mode.is_none() {
+                inner.step(&address, Event::ModeChanged, at);
+            }
+        }
+    }
+
     /// The override in force, if there is one.
     pub fn overriding(&self) -> Option<Mode> {
         self.lock().override_mode
@@ -134,12 +147,24 @@ impl Inner {
                             pass.push((at, last));
                         }
                 }
-                Effect::RecordReturn => open.returning = Some(at),
+                Effect::RecordReturn => {
+                    // Held till now, though the hand sent nothing since its last move.
+                    if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
+                        && pass.last().is_some_and(|(before, _)| *before < at) {
+                            pass.push((at, last));
+                        }
+                    open.returning = Some(at);
+                }
                 Effect::EndPass { on_stop } => {
                     if let (Some(pass), Some(before)) = (open.pass.take(), open.before.take()) {
                         let extend = if on_stop { self.settings.write_on_stop } else { OnStop::Nothing };
                         if let Some(points) = written(&before, &pass, open.returning.take(), extend, &self.settings) {
-                            self.out.push(Written::Action(AutomationAction::WritePoints { id: before.id, points }));
+                            let write = AutomationAction::WritePoints { id: before.id, points };
+                            // The next pass (round a loop) goes over this one.
+                            if let Ok(with) = self.automation.apply(&write) {
+                                self.automation = with;
+                            }
+                            self.out.push(Written::Action(write));
                         }
                     }
                 }
@@ -170,6 +195,7 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
     let (&(start, _), &(mut end, last)) = (pass.first()?, pass.last()?);
     let mut points: Vec<Point> = Vec::new();
     if let Some(value) = before.value_at(start) {
+        points.extend(lead_in(before, start));
         points.push(Point::new(start, value));
     }
     // Thinned in the parameter's space (a gain in dB).
@@ -193,21 +219,61 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
     }
     match returning {
         Some(released) => {
-            let back = released + settings.return_seconds;
-            if let Some(value) = before.value_at(back) {
-                points.push(Point::new(back, value));
-            }
+            points.extend(from_here(before, released + settings.return_seconds));
         }
-        None => {
-            if let Some(value) = before.value_at(end) {
-                points.push(Point::new(end, value));
-            }
-        }
+        None => points.extend(from_here(before, end)),
     }
     points.sort_by(|a, b| a.at.total_cmp(&b.at));
     // The edge and the hand's first value can be the same point.
     points.dedup();
     Some(points)
+}
+
+/// How many straight lines a bent segment cut by a pass is drawn on in.
+const BENT: u32 = 32;
+
+/// Whether the segment from `point` can't be cut in two of its own shape.
+fn bends(point: &Point) -> bool {
+    !matches!(point.shape, Shape::Linear | Shape::Square)
+}
+
+/// `envelope` between `from` and `to`, neither with it, in straight lines.
+fn lines(envelope: &Envelope, from: f64, to: f64) -> impl Iterator<Item = Point> + '_ {
+    (1..BENT).filter_map(move |n| {
+        let at = from + (to - from) * f64::from(n) / f64::from(BENT);
+        Some(Point::new(at, envelope.value_at(at)?))
+    })
+}
+
+/// What a bent segment of `before` that a pass cuts at `start` was up to
+/// there, from the point it starts at: its shape would be squeezed into
+/// what's left of it. Nothing for a straight or a square one.
+fn lead_in(before: &Envelope, start: f64) -> Vec<Point> {
+    let after = before.points.partition_point(|point| point.at <= start);
+    let Some(from) = after.checked_sub(1).map(|n| before.points[n]) else { return Vec::new() };
+    if after == before.points.len() || from.at >= start || !bends(&from) {
+        return Vec::new();
+    }
+    let there = before.points[..after].iter().filter(|point| point.at >= from.at).copied();
+    let mut led: Vec<Point> = there.collect();
+    if let Some(last) = led.last_mut() {
+        (last.shape, last.tension) = (Shape::Linear, 0.0);
+    }
+    led.extend(lines(before, from.at, start));
+    led
+}
+
+/// `before` taken up again at `at`, as it was from there on: its value, in
+/// the shape its segment there has, a bent one drawn on to its end.
+fn from_here(before: &Envelope, at: f64) -> Vec<Point> {
+    let Some(value) = before.value_at(at) else { return Vec::new() };
+    let after = before.points.partition_point(|point| point.at <= at);
+    let segment = after.checked_sub(1).map(|n| before.points[n]);
+    let (Some(from), Some(next)) = (segment, before.points.get(after)) else { return vec![Point::new(at, value)] };
+    if from.at >= at || !bends(&from) {
+        return vec![Point { at, value, ..from }];
+    }
+    std::iter::once(Point::new(at, value)).chain(lines(before, at, next.at)).collect()
 }
 
 /// What a punch writes: from `at`, `value`, held to the envelope's next
