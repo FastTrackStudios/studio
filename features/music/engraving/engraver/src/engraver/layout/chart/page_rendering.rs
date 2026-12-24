@@ -399,7 +399,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         super::lyric_lane::upright().horizontal_advance(title, title_size) * 1.08
     });
     let title_font_size = title_size * ((right_x - left_x) / title_width.max(1.0)).min(1.0);
-    let title_y = frame_top_y + header_top_padding + title_font_size;
+    // A compact header starts at the top of the title's capitals, not of its em.
+    let title_y = frame_top_y + header_top_padding + title_font_size * if compact { 0.78 } else { 1.0 };
 
     // Determine part name - default to "Master Rhythm" if not specified
     let part_name = metadata.part_name.as_deref().unwrap_or("Master Rhythm");

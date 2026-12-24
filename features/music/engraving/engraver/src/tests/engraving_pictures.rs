@@ -156,8 +156,8 @@ fn a_phone_s_page_is_full_of_music() {
     phone("phone-upright", 0, (460.0, 820.0));
 }
 
-/// On its side: three lines under the title, and a page takes every line
-/// there is room for.
+/// On its side: the title's block is a third of the page, and the next page
+/// holds a chorus and the verse after it.
 #[test]
 fn a_phone_on_its_side_loses_no_page_to_the_header() {
     phone("phone-sideways", 0, (970.0, 260.0));
