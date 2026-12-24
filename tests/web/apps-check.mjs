@@ -327,6 +327,17 @@ async function run() {
     check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
     await wait(600);
     await shot(`${app.name}-${label}-rig`);
+    if (label === "phone") {
+      // Its pages, by the tabs at the foot; back on the first at the end.
+      for (const tab of ["Switches", "Macros", "Browser", "Signal"]) {
+        const pressed = await press(`[data-signal-to=${tab}]`);
+        const here = pressed && (await until(`(document.querySelector("[data-signal-tab=${tab}]")?.innerText.trim().length ?? 0) > 0`, 15000));
+        const across = await js(`document.documentElement.scrollWidth <= innerWidth`);
+        check(`${tag}: ${tab} shows its page, no wider than the phone`, here === true && across === true, pressed ? "" : `no [data-signal-to=${tab}]`);
+        await wait(400);
+        await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+      }
+    }
     if (label === "desktop") {
       await press("[data-signal-load]");
       const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
