@@ -345,3 +345,36 @@ fn a_point_is_heard_when_its_folder_goes_nowhere() {
         assert!((point - dry).abs() < 1e-6, "frame {k}: the point heard {point}, the click is {dry}");
     }
 }
+
+/// A folder's mute silences a track inside it that goes round the folder:
+/// the click with its parent send off, sent to a bus before its fader
+/// (REAPER 7.86, measured; an album's lead vocals played on under their
+/// muted folder). Muted and opened again on a running engine.
+#[test]
+fn a_muted_folder_silences_the_sends_of_what_is_in_it() {
+    let dry = dry();
+    let engine = engine();
+    bus(&engine, 2);
+    engine.project.execute(TrackAction::AddTrack { track: Track::new(TrackId(3), "Folder") }.into()).unwrap();
+    let mut content = MidiItem::new();
+    for beat in 0..2 {
+        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+    }
+    let mut item = content.item(ItemId(1), TrackId(1), 0.0, 1.0);
+    MidiRole::Click.write_into(&mut item.data);
+    let click = Track { parent: Some(TrackId(3)), ..Track::new(TrackId(1), "Click") };
+    engine.project.execute_all(vec![TrackAction::AddTrack { track: click }.into(), ItemAction::AddItem { item }.into()]).unwrap();
+    parent_send_off(&engine, 1);
+    send(&engine, to_bus(1, Tap::PreFader));
+    let mute = |muted| act(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(TrackId(3)), muted }));
+    let same = |heard: &[f32], said: &str| {
+        for (k, (heard, dry)) in heard.iter().zip(&dry).enumerate() {
+            assert!((heard - dry).abs() < 1e-6, "{said}, frame {k}: {heard} against {dry}");
+        }
+    };
+    same(&play(&engine), "open");
+    mute(true);
+    assert!(play(&engine).iter().all(|sample| *sample == 0.0), "the folder muted, nothing goes round it");
+    mute(false);
+    same(&play(&engine), "opened again");
+}

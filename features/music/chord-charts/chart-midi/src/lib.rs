@@ -419,13 +419,14 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
 }
 
 /// Where a chord or rest is in its bar, in quarter notes from the barline.
-struct Sounds {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sounds {
     /// Where it's written.
-    written: f64,
+    pub written: f64,
     /// Where it's heard: before that when it's pushed, after when pulled.
-    start: f64,
+    pub start: f64,
     /// Where the next one is heard, or its own end before a rest.
-    end: f64,
+    pub end: f64,
 }
 
 /// How much later than it is written `element` is heard, in quarter notes: a
@@ -440,7 +441,8 @@ fn late(element: &RhythmElement) -> f64 {
 /// When each chord and rest of played bar `k` is heard. The chart's lengths
 /// have the pushes and pulls in them (what is before a chord gives or takes
 /// its time): taken out again, they are the lengths written.
-fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
+#[must_use]
+pub fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
     let measures = |bar: &PlacedBar| chart.sections.get(bar.section).map(|section| section.measures());
     let Some((measures_here, measure)) = measures(&bars[k]).and_then(|all| Some((all, all.get(bars[k].index)?))) else { return Vec::new() };
     let (over, under) = measure.time_signature;
