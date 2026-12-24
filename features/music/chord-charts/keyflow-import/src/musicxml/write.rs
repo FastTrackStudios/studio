@@ -813,15 +813,17 @@ impl Writer<'_, '_> {
         }
         let elements = self.elements(bar, at);
         let chords = self.rhythm(&elements, words, signed, bar);
-        let lanes: Vec<String> = if bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
+        let mut lanes: Vec<String> = if bar.voices.iter().flatten().any(|note| matches!(note.head, Head::Pitches(_))) {
             bar.voices
                 .iter()
                 .filter(|voice| voice.iter().any(|note| matches!(note.head, Head::Pitches(_) | Head::Slash)))
-                .map(|voice| self.lane(voice))
+                .map(|voice| self.lane(voice, false))
                 .collect()
         } else {
             Vec::new()
         };
+        let sounds = |voice: &&Vec<Note>| voice.iter().any(|note| matches!(note.head, Head::Pitches(_)));
+        lanes.extend(bar.cues.iter().filter(sounds).map(|voice| self.lane(voice, true)));
         if lanes.is_empty() {
             (format!("{open}{chords}{close}"), signed || marked)
         } else {
@@ -1034,8 +1036,8 @@ impl Writer<'_, '_> {
     }
 
     /// A voice as a melody lane.
-    fn lane(&mut self, voice: &[Note]) -> String {
-        let mut out = String::from("m{");
+    fn lane(&mut self, voice: &[Note], cue: bool) -> String {
+        let mut out = String::from(if cue { "m{ cue" } else { "m{" });
         for note in voice {
             let (name, silent) = match &note.head {
                 Head::Rest => ("r".to_owned(), true),
