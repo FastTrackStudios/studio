@@ -9,7 +9,9 @@
 > (`/home` opens it too, and the address bar then says `/editor`). The pages are
 > **`web/site`**: static, TypeScript and bun, `bun src/build.ts` writes a folder a
 > domain (`index.html`, `robots.txt`, `sitemap.xml`, `_site/`), each file with its
-> `.br` and `.gz`. The apex and `app.fasttrackstudio.app` are as they were.
+> `.br` and `.gz`. An app's bundle carries its page as `landing/` (`just landing-into`,
+> part of `just web-app-keyflow`); the server gives `landing/index.html` for `/` and its
+> files under `/_site/` (infra, `modules/services/web-apps.nix`). The apex and `app.fasttrackstudio.app` are as they were.
 >
 > **Keyflow's** is the page its old site had: the triangle, and the chart that types
 > itself. It loads no engraver: `just keyflow-landing-frames` engraves its charts at
