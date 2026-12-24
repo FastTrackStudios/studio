@@ -67,6 +67,12 @@ const NOTE_PULL_MIDI: f64 = 0.060;
 const NOTE_PULL_GRID: f64 = 0.008;
 /// What breaking a straight run (not one line apart) costs.
 const RUN_BREAK: f64 = 0.030;
+/// Two strokes of one drum, alone and nearer than this share of a 16th, are
+/// a double: a 32nd apart, not two 16ths played badly.
+const DOUBLE_WITHIN: f64 = 0.7;
+/// How much nearer a 32nd line must be than a 16th for a double's stroke
+/// to take it.
+const DOUBLE_COST: f64 = 0.010;
 
 /// The song's beats: a hit's time as a beat count from bar 1's start
 /// and back, through the bars.
@@ -993,6 +999,23 @@ fn candidates(
     out
 }
 
+/// The 32nd lines either side of `c` put among a double's `lines`, on a
+/// straight beat: a stroke between two 16ths has a line of its own.
+fn offer_double(beats: &Beats<'_>, c: f64, triplet: &BTreeMap<i64, u32>, lines: &mut Vec<(f64, f64, bool)>) {
+    let b = beats.beat_of(c);
+    if triplet.contains_key(&(b.floor() as i64)) {
+        return;
+    }
+    let step = beats.step(beats.in_bar(b).0, 32);
+    for k in [(b / step).floor(), (b / step).ceil()] {
+        let line = beats.time_of(k * step);
+        if !lines.iter().any(|(l, ..)| (l - line).abs() < 0.0005) {
+            lines.push((line, (line - c).abs() + DOUBLE_COST, false));
+        }
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+}
+
 /// Every leader of one drum on a line, in order, one stroke per line:
 /// each a target, a reason, a confidence and the next best line.
 #[allow(clippy::too_many_arguments)]
@@ -1014,7 +1037,7 @@ fn fit_lines(
         .iter()
         .map(|&i| hits[i].time - lean_at(hits[i].time))
         .collect();
-    let cands: Vec<Vec<(f64, f64, bool)>> = idx
+    let mut cands: Vec<Vec<(f64, f64, bool)>> = idx
         .iter()
         .zip(&corrected)
         .map(|(&i, &c)| {
@@ -1030,6 +1053,22 @@ fn fit_lines(
         let bi = beats.bar_index(t);
         beats.step(bi, 16) * request.bars[bi].beat
     };
+    for k in 1..n {
+        let (one, two) = (hits[idx[k - 1]].time, hits[idx[k]].time);
+        let filled = [k - 1, k].iter().any(|&j| matches!(fate[idx[j]], Fate::FillGrid(_)));
+        // Alone, too: in a run of three or more it is a 16th played badly.
+        let far = 1.6 * sixteenth(two);
+        let class = &hits[idx[k]].class;
+        let alone = !hits
+            .iter()
+            .filter(|h| h.class == *class && h.time != one && h.time != two)
+            .any(|h| h.time > one - far && h.time < two + far);
+        if !filled && alone && two - one <= DOUBLE_WITHIN * sixteenth(two) {
+            for j in [k - 1, k] {
+                offer_double(beats, corrected[j], triplet, &mut cands[j]);
+            }
+        }
+    }
     let in_run: Vec<bool> = (0..n)
         .map(|k| {
             k > 0 && {

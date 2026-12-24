@@ -78,6 +78,7 @@ mod tests {
             heard: Default::default(),
             flags: Default::default(),
             origin: Origin::Auto,
+            found_at: None,
             note: String::new(),
             ride: None,
             placed: None,

@@ -515,3 +515,20 @@ fn two_drums_near_one_line_never_meet_or_cross() {
         }
     }
 }
+
+#[test]
+fn a_double_is_a_32nd_apart_and_loose_sixteenths_are_not() {
+    // Two kicks from beat 3 on: how far apart, and the line the second is on.
+    for (apart, line) in [(0.11, 0.125), (0.14, 0.125), (0.16, 0.125), (0.20, 0.25), (0.27, 0.25)] {
+        let mut hits = Vec::new();
+        (1..=4).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 3.0)).abs() > 0.2);
+        hits.push(hit("one", "Kick", at(3, 3.01)));
+        hits.push(hit("two", "Kick", at(3, 3.01 + apart)));
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), Vec::new()));
+        let (one, two) = (lands(&plan, &hits, "one"), lands(&plan, &hits, "two"));
+        assert!((one - at(3, 3.0)).abs() < 0.002, "{apart}: the first at {one:.4}");
+        assert!((two - at(3, 3.0 + line)).abs() < 0.002, "{apart}: the second {:.1} ms after", (two - one) * 1000.0);
+    }
+}

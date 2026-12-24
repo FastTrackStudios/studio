@@ -66,10 +66,11 @@ pub fn hits(project: &ProjectState, folder: TrackId) -> Edit {
     Edit::Engine(made.into_iter().chain([EngineAsk::Edit(detect)]).collect())
 }
 
-/// `q` on `folder`'s hits: every one moved to the sixteenth-note grid.
+/// `q` on `folder`'s hits: every one moved to its line, sixteenths unless
+/// the group's settings say otherwise.
 pub fn quantise(project: &ProjectState, folder: TrackId) -> Edit {
     let (id, made) = group(project, folder);
-    let quantise: EditRequest = serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16, "target": "Grid"}}))
+    let quantise: EditRequest = serde_json::from_value(serde_json::json!({"action": "quantize_events", "group": id.0, "settings": {"grid": 16}}))
         .expect("quantize_events reads with a grid");
     // Quantising cuts an edit lane: each track's source and edit lanes set
     // up first (kept as they are where they already are).
@@ -123,13 +124,16 @@ pub fn apply_best_comp(project: &ProjectState, folder: TrackId, choices: &[BestC
 #[cfg(test)]
 mod tests {
     use super::*;
+    use item::{Item, ItemAction, ItemId};
     use track::{Track, TrackAction};
 
     fn kit() -> ProjectState {
         let tracks = [(1, "Drums", None), (2, "Kick", Some(1)), (3, "Snare", Some(1)), (4, "Bass", None)];
+        let audio = |id: u64| ItemAction::AddItem { item: Item::new(ItemId(id), TrackId(id), "audio", 0.0, 8.0) };
         let actions: Vec<ProjectAction> = tracks
             .iter()
             .map(|(id, name, parent)| TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(*id), *name) } }.into())
+            .chain([2, 3, 4].map(|id| audio(id).into()))
             .collect();
         ProjectState::default().apply_all(&actions).unwrap()
     }

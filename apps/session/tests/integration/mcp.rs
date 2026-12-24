@@ -290,6 +290,7 @@ fn session_mcp_is_sessions_own_server_with_its_jobs_and_never_the_lights() {
     for job in [
         "mix-a-song",
         "mix-drums",
+        "edit-drums",
         "edit-and-comp",
         "prep-a-setlist",
         "update-chart-and-lyrics",
