@@ -22,7 +22,7 @@ required-features = ["phone"]
 
 [features]
 # Charts in the app's Documents, files opened from outside, crashes sent at the next launch.
-phone = ["dep:crash-report", "dep:futures-timer"]
+phone = ["dep:crash-report"]
 
 [dependencies]
 dioxus.workspace = true
@@ -65,13 +65,13 @@ launcher-model.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
 studio-config.workspace = true
+# What the thread has done, looked for; a phone's file opened before the window is there waits for it.
 futures-timer.workspace = true
 # A person's own marks over a chart, in a file beside it.
 annotations.workspace = true
 serde_json.workspace = true
-# The phone's: its crash files; a file opened before the window is there waits for it.
+# The phone's: its crash files.
 crash-report = { workspace = true, optional = true }
-futures-timer = { workspace = true, optional = true }
 
 # iOS: the UIScene lifecycle iOS 27 requires, the file picker, the share
 # sheet and the keyboard's height (src/phone/ios.rs).
