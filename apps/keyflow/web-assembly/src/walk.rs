@@ -397,6 +397,8 @@ struct Walker {
     window: Headless,
     keyflow: Keyflow,
     now: f64,
+    /// What the pointer was put on, step by step.
+    on: std::cell::RefCell<Vec<String>>,
 }
 
 impl Walker {
@@ -408,7 +410,12 @@ impl Walker {
             window.settle(0.0);
         }
         let keyflow = OPENED.with(Cell::get).expect("the window told its state");
-        Walker { window, keyflow, now: 0.0 }
+        Walker {
+            window,
+            keyflow,
+            now: 0.0,
+            on: std::cell::RefCell::default(),
+        }
     }
 
     /// The middle of the `at`th thing of `kind` to be seen, round the end.
@@ -426,7 +433,9 @@ impl Walker {
                 }
             })
             .collect();
-        let (x, y, w, h) = seen.get(at.checked_rem(seen.len())?)?.shown;
+        let on = seen.get(at.checked_rem(seen.len())?)?;
+        self.on.borrow_mut().push(format!("{:?} {}", on.attrs, on.text));
+        let (x, y, w, h) = on.shown;
         Some((x + w / 2.0, y + h / 2.0))
     }
 
@@ -528,6 +537,11 @@ impl Walker {
     }
 }
 
+/// The last few of `pressed`.
+fn last(pressed: &[String]) -> String {
+    pressed[pressed.len().saturating_sub(4)..].join("\n    then ")
+}
+
 /// The first fault walking `steps` on a window of its own, if any.
 fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
     let (tell, told) = mpsc::channel();
@@ -560,8 +574,22 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 } else {
                     let now = walker.focused();
                     let lost = std::mem::replace(&mut focused, now) && !now;
-                    lost.then(|| fault("focus".to_owned(), format!("the keyboard goes nowhere after {step}")))
-                        .flatten()
+                    lost.then(|| {
+                        fault(
+                            format!(
+                                "focus:{}",
+                                step.to_string().split_once(' ').map_or_else(String::new, |(what, rest)| format!(
+                                    "{what}-{}",
+                                    rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+                                        .split(' ')
+                                        .next()
+                                        .unwrap_or_default()
+                                ))
+                            ),
+                            format!("the keyboard goes nowhere after {step}\n    pressed {}", last(&walker.on.borrow())),
+                        )
+                    })
+                    .flatten()
                 };
                 if fault.is_some() {
                     let _ = tell.send(fault);
@@ -686,4 +714,30 @@ fn a_random_walk_finds_no_fault() {
     }
     println!("walked {walked} steps, to seed {seed}: {} faults", found.len());
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// The count-in's slashes are in no bar: one pressed took bar 0 for a bar.
+#[test]
+fn a_note_of_the_count_in_pressed_then_typed_on() {
+    replay(2, "press note 1 0 1\ntype Am7/G");
+    replay(0, "press note 3 0 1\ntype D/");
+}
+
+/// What had the keyboard went with the page, or with the field a phone types in.
+#[test]
+fn the_window_keeps_the_keyboard() {
+    replay(0, "do space.home\nkey 0 ArrowDown\ndo space.chart");
+    replay(0, "size 320 480\nkey 1 ArrowLeft\ntype cresc.\nkey 4 Escape");
+    replay(2, "size 844 390\ntype mf\nkey 1 k\nkey 0 Enter");
+    replay(0, "do window.help\npress section 33 0 1");
+}
+
+/// Any letter a keyboard has is typed where a chord goes.
+#[test]
+fn an_accented_letter_typed_for_a_chord() {
+    replay(1, "press beat 43 0 1\nkey 1 k\ntype éa\nkey 0 Enter\ntype é1\nkey 0 Escape");
+    replay(
+        1,
+        "size 390 844\ntype N.C.\npress section 59 1 1\nkey 1 k\ntype é\npress beat 43 0 1",
+    );
 }
