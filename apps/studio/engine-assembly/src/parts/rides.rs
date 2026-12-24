@@ -37,7 +37,8 @@ struct Ride {
     plays: bool,
 }
 
-/// A step for each envelope a new item gets.
+/// A step for each envelope a new item gets: its recording's rides, and
+/// with `by_hand` what a hand drew on the slice that played it before.
 ///
 /// # Errors
 /// An outcome the document refuses.
@@ -45,6 +46,7 @@ pub(super) fn carried(
     project: &ProjectState,
     song: &editing::Song,
     outcome: &EditOutcome,
+    by_hand: bool,
 ) -> Result<Vec<ProjectAction>, editing::RequestError> {
     let rides = rides(project);
     if rides.is_empty() {
@@ -58,11 +60,37 @@ pub(super) fn carried(
         .max()
         .unwrap_or(0)
         + 1;
-    let made = editing_engine::comps::carried(song, outcome)?;
+    let mut made: BTreeMap<ItemId, Vec<Envelope>> = BTreeMap::new();
+    for new in editing_engine::comps::carried(song, outcome)? {
+        if let Some(rides) = rides.get(&new.from) {
+            made.insert(new.to, rides.over(song, &new));
+        }
+    }
+    let before = if by_hand {
+        editing_engine::comps::played_before(song, outcome)?
+    } else {
+        Vec::new()
+    };
+    for new in before {
+        let Some(rides) = rides.get(&new.from) else { continue };
+        let length = song.items.get(new.from).map_or(0.0, |was| was.length);
+        // Where the new slice plays what the old one did, from its start.
+        let shared = (
+            (-new.starts / new.rate).max(0.0),
+            ((length - new.starts) / new.rate).min(new.lasts / new.rate),
+        );
+        let own = made.entry(new.to).or_default();
+        for ride in rides.over(song, &new) {
+            match own.iter_mut().find(|other| other.target == ride.target) {
+                Some(other) if alike(other, &ride, shared) => {}
+                Some(other) => *other = ride,
+                None => own.push(ride),
+            }
+        }
+    }
     Ok(made
-        .iter()
-        .filter_map(|new| Some((new, rides.get(&new.from)?)))
-        .flat_map(|(new, rides)| rides.over(song, new))
+        .into_values()
+        .flatten()
         .zip(next..)
         .map(|(envelope, id)| {
             let envelope = Envelope {
@@ -72,6 +100,27 @@ pub(super) fn carried(
             ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })
         })
         .collect())
+}
+
+/// Whether two rides come to the same over `from..to`: a slice's that
+/// nobody touched is its recording's.
+fn alike(one: &Envelope, other: &Envelope, (from, to): (f64, f64)) -> bool {
+    /// How far apart two are the same: a tenth of a decibel.
+    const SAME: f64 = 0.01;
+    let joined = |ride: &Envelope| -> Vec<Point> {
+        let to_curve = |point: &Point| Point {
+            value: ride.scaling.to_curve(point.value),
+            ..*point
+        };
+        ride.points.iter().map(to_curve).collect()
+    };
+    let (ones, others) = (joined(one), joined(other));
+    let at = |ride: &Envelope, points: &[Point], t: f64| curve::value_at(points, t).map(|value| ride.scaling.gain(value));
+    one.bypassed == other.bypassed
+        && closely(from, to.max(from)).all(|t| match (at(one, &ones, t), at(other, &others, t)) {
+            (Some(a), Some(b)) => (a - b).abs() <= SAME * a.abs().max(1.0),
+            (a, b) => a == b,
+        })
 }
 
 /// Every item's rides, read once.

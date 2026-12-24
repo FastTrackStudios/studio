@@ -348,7 +348,15 @@ impl Engine {
         let song = song_of(project.clone());
         let outcome = self.editor.edit(song.clone(), edit.clone()).map_err(actions::Refusal::Edit)?;
         let mut actions = outcome_actions(&outcome);
-        actions.extend(super::rides::carried(&project, &song, &outcome).map_err(actions::Refusal::Edit)?);
+        // Laid out afresh from the recording, a slice is as recorded.
+        let afresh = matches!(
+            edit,
+            editing::EditRequest::Revert { .. }
+                | editing::EditRequest::Requantize { .. }
+                | editing::EditRequest::SetUpKit { .. }
+                | editing::EditRequest::SetUpLanes { .. }
+        );
+        actions.extend(super::rides::carried(&project, &song, &outcome, !afresh).map_err(actions::Refusal::Edit)?);
         Ok(WorkedOut {
             answer: answer_of(&outcome),
             actions,

@@ -349,6 +349,61 @@ fn slices_keep_the_volume_ride_of_the_item_they_are_cut_from() {
     }
 }
 
+/// A slice turned down and tuned by hand, then its hit moved: the slice cut
+/// for it there is as the hand left it.
+#[test]
+fn what_a_hand_did_to_a_slice_goes_with_it_when_its_hit_is_moved() {
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    let dir = tempfile::tempdir().expect("a folder");
+    let (engine, _) = kit(dir.path());
+    run(&engine, "edit.detect", json!({})).expect("detect");
+    run(&engine, "edit.set_up_lanes", json!({})).expect("lanes");
+    let settings = json!({"settings": {"grid": 16, "target": "Grid", "tolerance_ms": 0.5}});
+    run(&engine, "edit.quantize_events", settings).expect("quantize");
+    let edited = song(&engine);
+    let group = edited.editing.group(GROUP).expect("the kit").clone();
+    let event = group.events[3].clone();
+    let placed = event.placed.unwrap_or(event.at);
+    let slices = edited.edit_items(&group.tracks[0]);
+    let slice = slices
+        .iter()
+        .rev()
+        .find(|slice| slice.position <= placed && placed < slice.end())
+        .expect("the hit's slice");
+    let envelope = Envelope {
+        points: vec![curve::Point::new(0.0, 0.5)],
+        ..Envelope::new(EnvelopeId(77), Target::ItemVolume(slice.id))
+    };
+    for action in [
+        AutomationAction::AddEnvelope { envelope }.into(),
+        ItemAction::SetPitch {
+            id: slice.id,
+            semitones: -2.0,
+        }
+        .into(),
+    ] {
+        engine.execute(EngineAction::Project(action)).expect("by hand");
+    }
+    run(
+        &engine,
+        "edit.place",
+        json!({"ids": [event.id.0], "to": {"to": {"seconds": placed + 0.030}}, "snap": false}),
+    )
+    .expect("placed");
+    let moved = song(&engine);
+    let slices = moved.edit_items(&group.tracks[0]);
+    let slice = slices
+        .iter()
+        .rev()
+        .find(|slice| slice.position <= placed + 0.031 && placed + 0.031 < slice.end())
+        .expect("its slice where it is now");
+    assert_eq!(slice.pitch, -2.0);
+    let automation = engine.project.state().automation;
+    let ride = automation.on(&Target::ItemVolume(slice.id).address()).expect("its ride");
+    assert_eq!(ride.value_at(0.01), Some(0.5));
+    assert_eq!(automation.envelopes().len(), 1, "and on no other slice");
+}
+
 /// The gain the player gives `item` at `t` on the timeline, its volume and
 /// its take's together (`audio_item_player::Curves::gains`).
 fn played_gain(envelopes: &item::ItemEnvelopes, item: &item::Item, t: f64) -> f64 {
