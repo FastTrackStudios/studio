@@ -630,7 +630,7 @@ fn HeaderChoice(field: chart::HeaderField, label: &'static str, choices: Vec<(&'
     let set = chart_editing::setting_of(&keyflow.chart.read().text, field).to_lowercase();
     // One written another way (`\swing = 0.6`) is not the usual one: the last.
     let now = match set.as_str() {
-        "" | "straight" | "none" | "a4" => 0,
+        "" | "straight" | "none" | "a4" | "true" => 0,
         set => choices.iter().position(|(value, _)| *value == set).unwrap_or(choices.len() - 1),
     };
     rsx! {
@@ -816,6 +816,12 @@ fn Inspector() -> Element {
                 label: "Paper",
                 choices: vec![("", "A4"), ("letter", "Letter")],
                 hint: "The sheet it is laid out and printed on",
+            }
+            HeaderChoice {
+                field: chart::HeaderField::CourtesySigns,
+                label: "Courtesy",
+                choices: vec![("", "On"), ("false", "Off")],
+                hint: "A key or meter that changes on the next line, also printed at the end of this one",
             }
             SettingInput { field: chart::HeaderField::StaffSize, label: "Staff size", hint: "100 (percent)" }
             SettingInput { field: chart::HeaderField::BarsPerLine, label: "Bars a line", hint: "4 at the most" }

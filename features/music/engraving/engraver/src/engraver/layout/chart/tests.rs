@@ -3173,12 +3173,21 @@ fn a_line_ends_with_the_signs_of_the_next_ones_change() {
     let phone = ChartLayoutConfig::phone_column(Some(820.0));
     let column = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 402.0 }, &phone);
     let printed = engine.layout_chart(&chart, &LayoutMode::default());
+    let off = {
+        let mut chart = chart.clone();
+        chart.settings.parse_setting_line("\\courtesy_signs = false").expect("a setting");
+        engine.layout_chart(&chart, &LayoutMode::default()).scene
+    };
+    assert!(
+        off.iter_with_transforms().all(|(node, _)| !node.metadata.contains_key("courtesy")),
+        "turned off"
+    );
     for (layout, scene, right) in [("phone", column.scene, 402.0), ("printed", printed.scene, f64::MAX)] {
         let signs: Vec<kurbo::Rect> = scene
             .iter_with_transforms()
             .filter(|(node, _)| node.metadata.contains_key("courtesy"))
             .filter_map(|(node, world)| {
-                let own = notation_renderer::ink_box(node)?;
+                let own = notation_renderer::scene_ink_bounds(node, kurbo::Affine::IDENTITY)?;
                 Some((world * node.transform.inverse()).transform_rect_bbox(own))
             })
             .collect();

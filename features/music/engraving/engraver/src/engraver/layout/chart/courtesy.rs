@@ -31,6 +31,9 @@ impl Courtesy {
     /// What the bar after `bars`, a line of section `section`, changes. The
     /// bar after a section's last is the next drawn section's first.
     pub(super) fn after(chart: &Chart, section: usize, bars: &[usize], folds: bool, spatium: f64) -> Self {
+        if !chart.settings.courtesy_signs() {
+            return Self::default();
+        }
         let drawn = |index: usize| {
             let section = chart.sections.get(index)?;
             let staves = !section.section.section_type.is_compact() && !matches!(section.section.section_type, SectionType::End);
