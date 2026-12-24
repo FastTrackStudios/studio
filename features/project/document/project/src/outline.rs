@@ -161,10 +161,7 @@ mod tests {
             lane: lane.map(comping::LaneId),
             ..Item::new(ItemId(id), TrackId(1), "audio", 0.0, 2.0)
         };
-        let mut song = ProjectState::from_parts(
-            [Track::new(TrackId(1), "Kick")],
-            [on(1, Some(1)), on(2, Some(2)), on(3, None)],
-        );
+        let mut song = ProjectState::from_parts([Track::new(TrackId(1), "Kick")], []);
         for action in [
             comping::CompingAction::AddLane {
                 lane: comping::Lane::new(comping::LaneId(1), "Recorded"),
@@ -182,6 +179,9 @@ mod tests {
             song = song
                 .apply_lanes(&crate::lanes::LaneAction { owner, action })
                 .expect("a lane");
+        }
+        for item in [on(1, Some(1)), on(2, Some(2)), on(3, None)] {
+            song = song.apply(&item::ItemAction::AddItem { item }.into()).expect("an item");
         }
         let ids = |every| {
             let found = song.items_between(&[], None, None, None, every);

@@ -640,7 +640,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_diatonic` | The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓). | changes | `up` | 1.0 |
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
-| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
+| `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); in Normal mode the length of the notes selected, a kick on a beat of slashes, or a chord by degree on an empty beat. | changes | `digit` | 1.0 |
 | `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected moved to it. | changes | `voice` | 1.0 |
 | `exchange_voices` | Voices 1 and 2 exchanged in the bars selected. | changes |  | 1.6 |
 | `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
@@ -679,7 +679,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
-| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
+| `toggle_spelling` | The selected chord, or every chord of the bars selected, written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
 | `regroup_rhythms` | The bars of the notes selected with their values split, tied, where the meter groups its beats, sounding the same. | changes |  | 1.6 |
 | `extend_to_next_note` | Each note selected held through the rests after it, up to the next note of its voice (Alt+W). | changes |  | 1.6 |
 | `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
@@ -1745,7 +1745,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 |---|---|---|---|---|
 | `get_project` | The whole project, as its description: every track with its strip, every item, the tempo map, marks, sends, effects and envelopes (`project::ProjectState`). | reads |  | 1.0 |
 | `get_tracks` | The song's tracks, a line each (`project::TrackLine`): id, name, folder, how many items and from where to where. | reads |  | 1.0 |
-| `get_items` | The items sounding from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
+| `get_items` | The items heard from `from` to `to` (seconds) on `tracks` (every one when none are named), the earliest first, at most `limit` (100 when none), and how many there are (`project::ItemsBetween`). | reads | `every_lane`?, `from`?, `limit`?, `to`?, `tracks`? | 1.0 |
 | `get_transport` | The transport: playing or not, where, the tempo, the loop, the metronome (`transport::TransportState`). | reads |  | 1.0 |
 | `get_session` | Who is here and what each is doing (`session::Session`). | reads |  | 1.0 |
 | `list_actions` | Every action there is, with its name, effect and schema. | reads |  | 1.0 |

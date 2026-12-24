@@ -17,7 +17,8 @@ fn on_the_grid() -> (Song, EditingEngine) {
 /// The stroke on the line at `line`, s.
 fn stroke(song: &Song, line: f64) -> editing::EventId {
     let g = group(song);
-    let near = |e: &&editing::Event| (plays(song, &e.id) - line).abs() < 0.03;
+    // One in a stretch taken out plays nowhere.
+    let near = |e: &&editing::Event| song.plays(&g, e).is_some_and(|at| (at - line).abs() < 0.03);
     g.events.iter().find(near).expect("a stroke there").id.clone()
 }
 

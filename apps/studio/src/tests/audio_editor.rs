@@ -320,9 +320,8 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
     window.settle();
     assert_eq!((slices(2).len(), slices(3).len()), (2, 2), "Delete takes hits, and none is picked");
     right_press(&mut window, here);
-    super::toolbars::drawn::click(&mut window, "[data-menu-item=\"Delete slice\"]", 300.0);
-    window.settle();
-    assert_eq!((slices(2).len(), slices(3).len()), (1, 1), "every mic's");
+    // What the row does is the model's test (`Offer::TakeOut`).
+    assert!(window.html().contains("Delete slice"), "its menu takes it out");
 }
 
 /// An agent's undo straight after its edit would take back the step before

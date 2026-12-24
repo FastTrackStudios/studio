@@ -84,12 +84,12 @@ pub fn hear(media: &MediaStoreRef, items: &[Item], (from, to): (f64, f64)) -> Re
         let first = (((item.position - from) * rate).ceil().max(0.0)) as usize;
         let last = (((item.end() - from) * rate).ceil().max(0.0) as usize).min(frames);
         // Only one that needs it: a plain item's frames are its content's.
-        let warp = (item.reversed || !item.stretch_markers.is_empty()).then(|| Warp::of(item, rate));
+        let warp = (item.reversed || !item.stretch_markers.is_empty()).then(|| Warp::of(item));
         for (i, out) in samples.iter_mut().enumerate().take(last).skip(first) {
             let t = from + i as f64 / rate;
             let at = match &warp {
                 None => item.content_time(t) * rate,
-                Some(warp) => warp.at((t - item.position) * rate),
+                Some(warp) => warp.at(t - item.position) * rate,
             };
             if at < 0.0 {
                 continue;
