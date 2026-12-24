@@ -40,7 +40,7 @@ claude mcp add session -- session mcp
 |---|---|---|
 | `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
 | `drums` | a kit, or any parts edited together: set up, hits found, a preview, quantise, what is left to judge, settle or accept it, listen, export a copy (the `edit-drums` prompt; about 60,000 characters, where `edit` is 370,000) | no |
-| `songs` | the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change | no |
+| `songs` | the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
 | `edit`, `comp`, `midi`, `chart` | items, tempo, markers, computed edits, takes, lanes and comps, MIDI notes, the chart and its lyrics | no |
 | `listen`, `transport`, `session`, `devices`, `window` | the rest of each | no |

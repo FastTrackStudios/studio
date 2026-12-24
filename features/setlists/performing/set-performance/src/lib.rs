@@ -528,7 +528,9 @@ impl<E: Engine> Performer<E> {
         let resolved = inner.resolved.as_ref()?;
         let (entry, availability) = resolved.find(performance.current)?;
         let (
-            Piece::Song { song, title, key, .. },
+            Piece::Song {
+                song, title, key, plan, ..
+            },
             Availability::Here {
                 folder, chart, key: own, ..
             },
@@ -544,6 +546,7 @@ impl<E: Engine> Performer<E> {
             folder: folder.clone(),
             chart: chart.clone(),
             key: key.or(*own),
+            plan: plan.clone(),
         })
     }
 }
