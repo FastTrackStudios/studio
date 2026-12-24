@@ -557,6 +557,14 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            // `!T1/4 pickup G_4`: the bar is as long as its meter says and isn't
+            // counted; the page shows the meter after it.
+            if *token_str == "pickup" {
+                let meter = oneshot_revert.as_ref().map_or(st.time_sig, |(meter, _)| *meter);
+                st.current_measure.pickup = Some((meter.numerator as u8, meter.denominator as u8));
+                continue;
+            }
+
             // Check for measure separator (|)
             // This forces a measure boundary regardless of beat count
             if *token_str == "|" {

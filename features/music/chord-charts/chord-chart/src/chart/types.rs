@@ -219,6 +219,9 @@ pub struct RestInstance {
 
     /// Original token (e.g., "r8t", "r4", "r2")
     pub original_token: String,
+
+    /// Held: a fermata over it (`r4 \fermata`).
+    pub fermata: bool,
 }
 
 impl RestInstance {
@@ -229,6 +232,7 @@ impl RestInstance {
             duration,
             position,
             original_token,
+            fermata: false,
         }
     }
 }
@@ -440,6 +444,12 @@ pub struct Measure {
     #[facet(default)]
     pub starts: Option<LayoutBreak>,
 
+    /// A pickup, written `!T1/4 pickup G_4`: a bar as long as its own
+    /// `time_signature`, which bar numbers and a section's count leave out.
+    /// The meter it is drawn in: the one of the bars after it.
+    #[facet(default)]
+    pub pickup: Option<(u8, u8)>,
+
     /// Text cues for instrument directions
     pub text_cues: Vec<TextCue>,
 
@@ -531,6 +541,7 @@ impl Measure {
             simile_run: None,
             rest_run: None,
             starts: None,
+            pickup: None,
             text_cues: Vec::new(),
             dynamics: Vec::new(),
             classical_dynamics: Vec::new(),
@@ -552,6 +563,19 @@ impl Measure {
             replays: None,
             plays_back: None,
         }
+    }
+
+    /// The meter the page shows for this bar: a pickup's is the one it leads
+    /// into, any other's its own.
+    #[must_use]
+    pub fn drawn_meter(&self) -> (u8, u8) {
+        self.pickup.unwrap_or(self.time_signature)
+    }
+
+    /// How many of `measures` are counted: all but the pickups.
+    #[must_use]
+    pub fn counted(measures: &[Self]) -> usize {
+        measures.iter().filter(|measure| measure.pickup.is_none()).count()
     }
 
     /// Check if this measure has explicit rhythm elements (chords and rests)

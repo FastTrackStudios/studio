@@ -284,7 +284,8 @@ impl ChordBar {
                     }
                     RhythmElement::Rest(r) => {
                         slots.push((Slot::Rest, ticks_of(&r.duration, time)));
-                        how.push((Spelling::Value, String::new(), String::new(), false));
+                        let held = if r.fermata { "\\fermata" } else { "" };
+                        how.push((Spelling::Value, String::new(), held.to_owned(), false));
                     }
                     RhythmElement::Space(s) => {
                         slots.push((Slot::Space, ticks_of(&s.duration, time)));
@@ -463,14 +464,23 @@ impl ChordBar {
         // slashes (`Gb // >Gb_8`).
         let hits = self.beat > 0 && runs.iter().any(|(_, ticks)| ticks % self.beat != 0);
         // Rests side by side are one silence, written on the beat grid
-        // (`r2 r2` is `r1`; a 5/4 bar's after a quarter, `r2. r4`).
+        // (`r2 r2` is `r1`; a 5/4 bar's after a quarter, `r2. r4`). One held
+        // by a fermata stays by itself.
+        let held = |at: u32| {
+            self.written
+                .iter()
+                .find(|w| w.slot == Slot::Rest && w.at == at && !w.after.is_empty())
+        };
         let mut written: Vec<(Slot, u32)> = Vec::new();
-        let mut start = 0;
+        let (mut start, mut here, mut last_held) = (0, 0, false);
         for (slot, ticks) in runs {
+            let is_held = slot == Slot::Rest && held(here).is_some();
+            here += ticks;
             match written.last_mut() {
-                Some(last) if matches!(slot, Slot::Rest | Slot::Space) && last.0 == slot => last.1 += ticks,
+                Some(last) if matches!(slot, Slot::Rest | Slot::Space) && last.0 == slot && !is_held && !last_held => last.1 += ticks,
                 _ => written.push((slot, ticks)),
             }
+            last_held = is_held;
         }
         let runs: Vec<(Slot, u32)> = written
             .into_iter()
@@ -558,7 +568,8 @@ impl ChordBar {
                 ),
                 (_, Spelling::Value) => format!("{silence}{length}"),
             };
-            let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
+            let was_held = was.or_else(|| held(at - ticks).filter(|_| slot == Slot::Rest));
+            let (before, after) = was_held.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
             let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) {
                 "~"
             } else {

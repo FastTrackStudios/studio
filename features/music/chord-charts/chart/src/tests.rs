@@ -374,3 +374,21 @@ fn a_degree_may_be_flat_or_sharp() {
         assert!(!crate::is_chord(not), "{not}");
     }
 }
+
+#[test]
+fn a_pickup_is_named_so_and_the_bars_after_it_from_one() {
+    let mut page = page();
+    let none = ChartAction::SetPickup {
+        numerator: 0,
+        denominator: 4,
+    };
+    assert_eq!(page.check(&none), Err(ChartRefusal::NoPickup));
+    page.sections[0].bars[0].pickup = true;
+    assert_eq!(page.check(&none), Ok(()));
+    assert_eq!([1, 2, 3].map(|bar| page.called(bar)), ["Pickup", "Bar 1", "Bar 2"]);
+    let third = ChartAction::SetPickup {
+        numerator: 1,
+        denominator: 3,
+    };
+    assert!(page.check(&third).is_err());
+}

@@ -171,6 +171,9 @@ pub enum ChartViewAction {
     /// A cue typed for the selected bar (Ctrl+E): words for the band, or
     /// `@drums Fill` an instrument's.
     TypeCue,
+    /// A dynamic typed on the selected beat, or where the notes selected
+    /// start (Ctrl+D): `mf`.
+    TypeDynamic,
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },

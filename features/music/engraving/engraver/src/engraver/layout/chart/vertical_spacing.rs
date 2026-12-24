@@ -15,7 +15,7 @@ use tracing::debug;
 
 use super::{MeasureMelodyData, melody_note_extent};
 use crate::Chart;
-use crate::chart::types::ChartSection;
+use crate::chart::types::{ChartSection, RhythmElement};
 use crate::engraver::layout::context::LayoutContext;
 
 /// How tall a system's row is.
@@ -341,8 +341,13 @@ pub(super) fn only_slashes(measures: &[Measure]) -> bool {
         })
 }
 
-/// Does a chord of this bar carry a fermata (drawn over its symbol)?
+/// Does a chord of this bar carry a fermata (drawn over its symbol), or a
+/// rest?
 pub(super) fn holds_a_fermata(measure: &Measure) -> bool {
+    let held = |element: &RhythmElement| matches!(element, RhythmElement::Rest(rest) if rest.fermata);
+    if measure.rhythm_elements.iter().any(held) {
+        return true;
+    }
     measure.chords.iter().any(|chord| {
         chord
             .commands

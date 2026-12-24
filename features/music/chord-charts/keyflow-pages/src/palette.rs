@@ -194,8 +194,15 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         },
         Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Feel(_) | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
+        Section {
+            id: "pickup",
+            title: "Pickup bar (not counted)",
+            cells: crate::actions::PICKUPS
+                .map(|(over, under)| text(Action::Pickup(over, under), &if over == 0 { "None".to_owned() } else { format!("{over}/{under}") }))
+                .into(),
+        },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Barline(_) | Mark::Break(_))) },
-        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
+        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue"), text(Action::Dynamic, "Dynamic")] },
         Section {
             id: "snippets",
             title: "Snippets",
@@ -264,6 +271,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::KeyChange
         | Action::Words
         | Action::Cue
+        | Action::Dynamic
         | Action::Articulate(_)
         | Action::CopyBars
         | Action::CopyChords
@@ -305,6 +313,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::NextTab
         | Action::PreviousTab
         | Action::Transpose(_)
+        | Action::Pickup(..)
         | Action::TransposeTo
         | Action::AddSection(_)
         | Action::Undo
@@ -374,18 +383,18 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         let at = state.input.cursor;
         let bar = u32::try_from(at.bar).unwrap_or(u32::MAX).saturating_add(1);
         let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
-        return format!("Bar {bar}, beat {}", at.tick / beat + 1);
+        return format!("{}, beat {}", page.called(bar), at.tick / beat + 1);
     }
     let over = state
         .notes
         .filter(|_| matches!(state.selected, Selected::Beat { .. }))
         .map(|notes| notes.over);
     match state.selected {
-        _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
-        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
+        _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => page.called_from_to(from, to, "–"),
+        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("{}, beats {from}–{to}", page.called(bar)),
+        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        Selected::Bar(bar) => page.called(bar),
+        Selected::Bars { from, to } => page.called_from_to(from, to, "–"),
         Selected::Section(n) => format!("Section {n}"),
         Selected::Nothing => "Press a beat to insert there".into(),
     }

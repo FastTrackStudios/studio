@@ -22,6 +22,7 @@ use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::layout::tlayout::HarmonyStyle;
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
+use chord_chart::chart::types::{ChartSection, Measure};
 use kurbo::{Affine, Rect, Vec2};
 
 /// Where a bar is drawn and what it's drawn from.
@@ -57,6 +58,13 @@ pub(super) struct BarFrame<'a, 'c> {
     pub(super) harmony_style: &'a HarmonyStyle,
     pub(super) text_metrics: &'a TextFontMetrics,
     pub(super) ctx: &'a LayoutContext<'a>,
+}
+
+/// How many pickups `chart` has before bar `at` of `section`.
+fn pickups_before(chart: &Chart, section: &ChartSection, at: usize) -> usize {
+    let pickups = |measures: &[Measure]| measures.len() - Measure::counted(measures);
+    let earlier = chart.sections.iter().take_while(|other| !std::ptr::eq(*other, section));
+    earlier.map(|other| pickups(other.measures())).sum::<usize>() + pickups(&section.measures()[..at.min(section.measures().len())])
 }
 
 /// What runs on from bar to bar along a line.
@@ -193,7 +201,9 @@ impl ChartLayoutEngine {
         let spillbacks = plan.push_spillback_map.get(&measure_idx).map(|v| v.as_slice());
 
         let measure_ts = measure.time_signature;
-        let meter = meter_run.enter(measure_ts);
+        // A pickup shows the meter it leads into.
+        let drawn_ts = measure.drawn_meter();
+        let meter = meter_run.enter(drawn_ts);
         let mut measure_result = self.layout_measure(MeasureLayoutParams {
             harmony_style,
             measure,
@@ -202,7 +212,7 @@ impl ChartLayoutEngine {
             measure_width: this_measure_width,
             include_clef: false,
             include_time_sig: meter.changed,
-            time_signature: measure_ts,
+            time_signature: if meter.changed { drawn_ts } else { measure_ts },
             time_sig_color: meter.highlight.then(change_highlight_color),
             clef: self.section_proto_clef(chart, chart_section),
             ctx,
@@ -240,8 +250,13 @@ impl ChartLayoutEngine {
         // Prefer the import-time source number (e.g. MusicXML
         // `<measure number="…">`) so count-in numbering carries
         // through — LotF's first musical bar is xml measure 3.
-        if self.config.show_measure_numbers && local_measure_idx == 0 {
-            let number = measure.source_measure_number.map_or(global_measure_index as i32 + 1, |n| n as i32);
+        // A pickup isn't counted: it has none, and the bars after it count on
+        // without it.
+        if self.config.show_measure_numbers && local_measure_idx == 0 && measure.pickup.is_none() {
+            let number = measure.source_measure_number.map_or_else(
+                || (global_measure_index - pickups_before(chart, chart_section, measure_idx).min(global_measure_index)) as i32 + 1,
+                |n| n as i32,
+            );
             let node = self.create_measure_number(number, content_x, staff_y, *id_counter);
             *id_counter += 1;
             // Ink a cue, volta or tempo over the bar must stay clear of.

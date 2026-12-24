@@ -49,7 +49,9 @@ impl TemplateManager {
 
     /// Alias for store_template - store a template for a section type
     pub fn store(&mut self, section_type: &SectionType, measures: &[Measure], key: Option<&Key>) {
-        self.store_template(section_type, measures.to_vec(), key.cloned());
+        // A pickup leads into the bars written here, not into the section played again.
+        let counted = measures.iter().filter(|measure| measure.pickup.is_none()).cloned();
+        self.store_template(section_type, counted.collect(), key.cloned());
     }
 
     /// Recall a template for a section type

@@ -44,8 +44,13 @@ fn looks_like_chord_content(line: &str) -> bool {
         return false;
     }
 
-    // A melody's line, or one that opens with a pushed chord.
-    if trimmed.starts_with("m{") || trimmed.starts_with("m {") || trimmed.starts_with('\'') || trimmed.starts_with('>') {
+    // A melody's line, one that opens with a bar's own meter, or with a pushed chord.
+    if trimmed.starts_with("!T")
+        || trimmed.starts_with("m{")
+        || trimmed.starts_with("m {")
+        || trimmed.starts_with('\'')
+        || trimmed.starts_with('>')
+    {
         return true;
     }
 
@@ -138,9 +143,9 @@ fn looks_like_chord_content(line: &str) -> bool {
 }
 
 /// Whether `measures` make the `count` bars their heading says: as written,
-/// or as played, `|: C G | Am F :|` under `CH 4`.
+/// or as played, `|: C G | Am F :|` under `CH 4`. A pickup isn't one of them.
 fn fills(measures: &[Measure], count: usize) -> bool {
-    measures.len() == count || played_length(measures) == count
+    Measure::counted(measures) == count || played_length(measures) == count
 }
 
 impl<'a> ChartParser<'a> {
@@ -236,7 +241,7 @@ impl<'a> ChartParser<'a> {
                         // Pad with empty measures if fewer than expected count
                         // This ensures "Count 2: | |" creates 2 empty measures
                         if let Some(count) = measure_count.filter(|&count| !fills(&parsed_measures, count)) {
-                            while parsed_measures.len() < count {
+                            while Measure::counted(&parsed_measures) < count {
                                 parsed_measures.push(self.empty_measure_with_active_time_signature());
                             }
                         }
@@ -604,7 +609,7 @@ impl<'a> ChartParser<'a> {
                         // Apply padding if this is the chord track and measure count is specified
                         if track_type == TrackType::Chords {
                             if let Some(count) = measure_count {
-                                let actual_measures = parsed_measures.len();
+                                let actual_measures = Measure::counted(&parsed_measures);
                                 if actual_measures < count && !fills(&parsed_measures, count) {
                                     let padding_needed = count - actual_measures;
                                     let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());

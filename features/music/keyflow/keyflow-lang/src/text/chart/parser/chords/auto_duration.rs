@@ -19,7 +19,7 @@ fn takes_no_beats(token: &str) -> bool {
     });
     let ending = token.starts_with('[') && token.ends_with(']');
     let key = token.len() <= 3 && (token.starts_with('#') || token.starts_with('b')) && Key::parse(token).is_ok();
-    token == "~" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
+    token == "~" || token == "pickup" || token.starts_with("->") || meter || ending || key || rests::parse_rest_run(token).is_some()
 }
 
 /// What a chord that takes `beats` of a bar of `bar` beats (each a

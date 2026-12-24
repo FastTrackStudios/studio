@@ -24,7 +24,7 @@ use keyflow_lang::text::chart::parser::bar_cells;
 use keyflow_lang::text::chart::read_chart;
 use keyflow_lang::text::rests::parse_rest_run;
 
-use crate::marks::{leading, line_start, lines_above, read_prefix, repeat_end_at, set_bar_mark, span};
+use crate::marks::{PICKUP, leading, line_start, lines_above, read_prefix, repeat_end_at, set_bar_mark, span};
 use crate::page::{drawn, drawn_bars, words_by_bar};
 use crate::text::{block, change_lane, drop_bars, header, lanes, recount, set_key, shift, splice};
 
@@ -44,11 +44,19 @@ pub(crate) fn remove(text: &str, from: u32, to: u32) -> Result<String, ChartRefu
         return Err(cannot(from, "a chart keeps at least one bar"));
     }
     let runs = in_sections(&chart, first..last + 1);
-    let text = &on_their_own(text, &chart, Touched::Taken(first..last + 1))?;
+    // A pickup is in no section played again.
+    let lead_in = before[first..=last].iter().all(|bar| bar.pickup.is_some());
+    let text = &if lead_in {
+        text.to_owned()
+    } else {
+        on_their_own(text, &chart, Touched::Taken(first..last + 1))?
+    };
     let now = read(text)?;
-    played_elsewhere(&now, first..last + 1)?;
-    for run in runs.iter().filter(|run| !run.whole) {
-        its_own(&now, run.bars.clone())?;
+    if !lead_in {
+        played_elsewhere(&now, first..last + 1)?;
+        for run in runs.iter().filter(|run| !run.whole) {
+            its_own(&now, run.bars.clone())?;
+        }
     }
     let taken = to - from + 1;
 
@@ -105,9 +113,16 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     // Where the bars go: the first of them will be this one, from 0.
     let place = if after { anchor + 1 } else { anchor };
     let (section, in_section) = section_of(&chart, anchor);
-    let text = &on_their_own(text, &chart, Touched::Before { place, section })?;
+    let lead_in = is_pickup(typed);
+    let text = &if lead_in {
+        text.to_owned()
+    } else {
+        on_their_own(text, &chart, Touched::Before { place, section })?
+    };
     let now = read(text)?;
-    its_own(&now, bars_of(&now, section))?;
+    if !lead_in {
+        its_own(&now, bars_of(&now, section))?;
+    }
     if drawn_bars(&now)
         .get(place)
         .is_some_and(|measure| !after && measure.plays_back.is_some())
@@ -123,6 +138,7 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
         typed => cells_of(typed, bar)?,
     };
     let added: usize = cells.iter().map(|cell| bars_in(cell)).sum();
+    let counted = added - cells.iter().filter(|cell| is_pickup(cell)).count();
 
     let next = u32::try_from(place + 1).unwrap_or(u32::MAX);
     let (mut text, rests) = rests_apart(text, [(next.saturating_sub(1), next), (next, next.saturating_sub(1))])?;
@@ -136,7 +152,7 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
 
     let now = read(&text)?;
     let (start, end) = header(&text, &now, section)?;
-    let mut edits = vec![((start, end), recount(&text[start..end], added as i64))];
+    let mut edits = vec![((start, end), recount(&text[start..end], counted as i64))];
     let position = in_section + usize::from(after);
     for lane in lanes(&text, block(&text, &now, section)?) {
         edits.push((
@@ -226,6 +242,11 @@ pub fn bars_put(typed: &str) -> u32 {
     u32::try_from(bars.max(1)).unwrap_or(u32::MAX)
 }
 
+/// Whether a bar's text is a pickup's, which isn't counted.
+fn is_pickup(cell: &str) -> bool {
+    leading(cell).iter().any(|(_, token)| *token == PICKUP)
+}
+
 /// How many bars a cell is: a long rest's, else one.
 fn bars_in(cell: &str) -> usize {
     cell.split_whitespace().next_back().and_then(parse_rest_run).unwrap_or(1)
@@ -235,6 +256,9 @@ fn bars_in(cell: &str) -> usize {
 /// force there, not one that begins with that bar or is that bar's alone.
 fn meter_at(text: &str, chart: &Chart, anchor: usize, after: bool) -> (u8, u8) {
     let bars = drawn_bars(chart);
+    if bars[anchor].pickup.is_some() {
+        return bars[anchor].drawn_meter();
+    }
     let marked = |once_only: bool| {
         span(text, chart, number(anchor)).is_ok_and(|(start, end)| {
             leading(&text[start..end])
@@ -442,7 +466,15 @@ pub(crate) fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Resul
 fn section_written_out(text: &str, section: usize, source: usize) -> Result<Option<String>, ChartRefusal> {
     let chart = read(text)?;
     let (own, theirs) = (bars_of(&chart, section), bars_of(&chart, source));
-    let (_, from) = header(text, &chart, source)?;
+    let (_, mut from) = header(text, &chart, source)?;
+    // The pickup before it is played once, before the first time.
+    let bars = drawn_bars(&chart);
+    let theirs = theirs.start + bars[theirs.clone()].iter().take_while(|bar| bar.pickup.is_some()).count()..theirs.end;
+    if let Some(pickup) = theirs.start.checked_sub(1).and_then(|at| bars[at].source_span)
+        && bars[theirs.start - 1].pickup.is_some()
+    {
+        from = (line_end(text, pickup.start) + 1).min(text.len());
+    }
     let block = block(text, &chart, source)?;
     let to = lanes(text, block).first().map_or(block.1, |lane| lane.0);
     let mut body = text[from.min(to)..to].trim_end();
@@ -457,7 +489,12 @@ fn section_written_out(text: &str, section: usize, source: usize) -> Result<Opti
     // `INST 4 = VS`: whose bars it plays, now said by its own.
     let line = line.split_once(" = ").map_or(line, |(own, _)| own.trim_end());
     let more = theirs.len() as i64 - own.len() as i64;
-    let written = format!("{}{}\n{body}\n{}", &text[..start], recount(line, more), &text[end..]);
+    let mut line = recount(line, more);
+    // A name with no count takes the first one's, which is about to change.
+    if recount(&line, 1) == line {
+        line = format!("{line} {}", theirs.len());
+    }
+    let written = format!("{}{line}\n{body}\n{}", &text[..start], &text[end..]);
     if read(&written).is_err() {
         return Ok(None);
     }
@@ -782,6 +819,11 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
         .filter(|at| *at >= own.start)
         .is_some_and(|at| measures[at].end_repeat == RepeatMark::Backward);
     let broken = endings_missing(&measures[own.clone()]);
+    let counted = |bars: Range<usize>| measures[bars].iter().filter(|bar| bar.pickup.is_none()).count();
+    let gone = counted(bars.clone());
+    if gone == counted(own.clone()) {
+        return Err(cannot(number(bars.start), "the pickup before it leads into it: take that out too"));
+    }
     let first = number(bars.start);
 
     let text = spans_moved(text, own.clone(), bars.clone(), -(bars.len() as i64))?;
@@ -790,7 +832,7 @@ fn without_bars(text: &str, section: usize, bars: Range<usize>) -> Result<String
     let all = cells(&measures);
     let taken = |cell: &Cell| bars.start <= cell.bars.start && cell.bars.end <= bars.end;
     let (start, end) = header(&text, &now, section)?;
-    let mut edits = vec![((start, end), recount(&text[start..end], -(bars.len() as i64)))];
+    let mut edits = vec![((start, end), recount(&text[start..end], -(gone as i64)))];
     for lane in lanes(&text, block(&text, &now, section)?) {
         let (from, to) = (bars.start - own.start + 1, bars.end - own.start);
         edits.push((

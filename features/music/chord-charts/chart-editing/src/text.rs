@@ -9,7 +9,7 @@
 //! next one.
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
-use chord_chart::Chart;
+use chord_chart::{Chart, Measure};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
 use keyflow_lang::text::chart::{parse_chart, read_chart};
@@ -92,12 +92,14 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::AddBar { after } => crate::bars::insert(text, At::After(*after), "")?,
         ChartAction::InsertBars { before, bars } => crate::bars::insert(text, At::Before(*before), bars)?,
         ChartAction::RemoveBar { bar } => {
-            let bars = |section: usize| chart.sections[section].measures().len();
             let mut last = 0;
             for section in sections(&chart) {
-                last += bars(section);
-                if *bar as usize <= last {
-                    if bars(section) == 1 {
+                let bars = chart.sections[section].measures();
+                let own = (*bar as usize).wrapping_sub(last + 1);
+                last += bars.len();
+                if let Some(own) = bars.get(own) {
+                    // A pickup was never one of the section's bars.
+                    if bars.len() == 1 || (own.pickup.is_none() && Measure::counted(bars) == 1) {
                         return Err(ChartRefusal::OnlyBar { bar: *bar });
                     }
                     break;
@@ -106,6 +108,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             crate::bars::remove(text, *bar, *bar)?
         }
         ChartAction::RemoveBars { from, to } => crate::bars::remove(text, *from, *to)?,
+        ChartAction::SetPickup { numerator, denominator } => crate::pickup::set_pickup(text, &chart, (*numerator, *denominator))?,
         ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::TransposeChart { semitones, bars } => crate::transpose::transpose_chart(text, *semitones, *bars)?,
@@ -128,6 +131,13 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             articulation,
             on,
         } => chord_line(text, &chart, *bar, *beat, |line, at| {
+            // A fermata over a rest is written after it, as a chord's is.
+            if *articulation == Articulation::Fermata
+                && let Some(rest) = line.written.iter_mut().find(|w| w.at == at && w.slot == Line::Rest)
+            {
+                rest.after = if *on { "\\fermata".to_owned() } else { String::new() };
+                return Ok(());
+            }
             let starts = line.starts();
             let found = starts
                 .iter()
@@ -275,7 +285,13 @@ pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
         Line::Chord(token) if *start == at => Some(token.clone()),
         _ => None,
     });
-    let Some(token) = token else { return Vec::new() };
+    let Some(token) = token else {
+        let held = line
+            .written
+            .iter()
+            .any(|w| w.at == at && w.slot == Line::Rest && !w.after.is_empty());
+        return if held { vec![Articulation::Fermata] } else { Vec::new() };
+    };
     let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
     let commands = line
         .written

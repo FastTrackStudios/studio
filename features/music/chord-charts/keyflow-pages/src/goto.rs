@@ -16,9 +16,12 @@ pub fn find(page: &ChartPage, typed: &str, from: u32) -> Option<Selected> {
     let typed = typed.trim().to_lowercase();
     let number = typed.strip_prefix("bar").unwrap_or(&typed).trim();
     if let Ok(bar) = number.parse::<u32>() {
-        // Past the end: the last bar.
-        let last = page.bars().map(|bar| bar.number).max()?;
-        return (bar > 0).then_some(Selected::Bar(bar.min(last)));
+        // As the page numbers them, a pickup not counted. Past the end: the
+        // last bar.
+        let nth = (bar as usize).checked_sub(1)?;
+        let last = page.bars().last()?;
+        let found = page.bars().filter(|bar| !bar.pickup).nth(nth).unwrap_or(last);
+        return Some(Selected::Bar(found.number));
     }
     if typed.is_empty() {
         return None;
@@ -153,6 +156,11 @@ mod tests {
         ] {
             assert_eq!(find(&page, typed, from), Some(Selected::Bar(bar)), "{typed} from {from}");
         }
+        let mut led_in = song();
+        led_in.sections[0].bars[0].pickup = true;
+        assert_eq!(find(&led_in, "1", 0), Some(Selected::Bar(2)), "bar 1 is after the pickup");
+        assert_eq!(led_in.called_from_to(1, 3, "–"), "Pickup to bar 2");
+        assert_eq!(led_in.called_from_to(2, 3, "–"), "Bars 1–2");
         for nothing in ["", "0", "bridge", "ch 3", "é"] {
             assert_eq!(find(&page, nothing, 0), None, "{nothing}");
         }

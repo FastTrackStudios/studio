@@ -575,6 +575,22 @@ mod window {
     }
 
     #[test]
+    fn a_pickup_is_added_changed_and_taken_out_from_the_page() {
+        use crate::actions::Action;
+        let mut window = window();
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let text = |window: &mut Headless| window.in_runtime(|| keyflow.chart.peek().text.clone());
+        let plain = text(&mut window);
+        for (id, written) in [("pickup.1-4", "!T1/4 pickup"), ("pickup.2-4", "!T2/4 pickup")] {
+            window.in_runtime(|| keyflow.run(Action::named(id).expect("an action")));
+            let now = text(&mut window);
+            assert!(now.contains(written), "{now}");
+        }
+        window.in_runtime(|| keyflow.run(Action::Pickup(0, 4)));
+        assert_eq!(text(&mut window), plain);
+    }
+
+    #[test]
     fn a_bar_made_shorter_than_the_beat_selected_has_its_last_beat_selected() {
         use crate::actions::{Action, Mark};
         let mut window = window();
@@ -2968,6 +2984,50 @@ mod bars_and_sections {
             "VS 3\nG\nEm\nD\n\nCH 2\nAm\nD\n",
             "a beat with nothing on it is its bar"
         );
+    }
+
+    /// `selected`, then `keys` pressed, Ctrl held for those written `^d`:
+    /// the chart's body after them.
+    fn typed(selected: Selected, keys: &[&str]) -> String {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        for (n, key) in keys.iter().enumerate() {
+            let (ctrl, key) = key.strip_prefix('^').map_or((false, *key), |key| (true, key));
+            window.in_runtime(|| assert!(keyflow.press(key, ctrl, false, false), "{key} does something"));
+            window.settle(30.0 + 20.0 * n as f64);
+        }
+        window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+    }
+
+    #[test]
+    fn dynamics_and_hairpins_have_keys() {
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let made = typed(beat, &["^d", "m", "f", "Enter"]);
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
+        // On a section's name it is the section again, as it was.
+        let made = typed(Selected::Section(2), &["^d"]);
+        assert_eq!(made.matches("CH 2\nAm\nD").count(), 2, "{made}");
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = typed(bars, &["<"]);
+        assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
+        assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_repeat_is_played_as_many_times_as_the_palette_offers() {
+        use crate::actions::Mark;
+        let bars = Selected::Bars { from: 1, to: 4 };
+        for times in [2, 4, 9] {
+            let made = after(bars, &[Action::Mark(Mark::RepeatEnd(times))]);
+            let end = if times == 2 { ":|".to_owned() } else { format!(":|x{times}") };
+            assert!(made[0].contains("|: G") && made[0].contains(&end), "{}", made[0]);
+        }
+        for mark in Mark::all() {
+            assert_eq!(chart::check_mark(&mark.bar_mark(100)), Ok(()), "{}", mark.label());
+        }
     }
 
     #[test]
