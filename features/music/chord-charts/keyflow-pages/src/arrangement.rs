@@ -17,7 +17,7 @@ use app_frame::slots::{Layout, Slot, SlotAction};
 use app_shell::gestures::{Detent, Settle, sheet_settle};
 use app_shell::ui::FormFactor;
 
-use crate::actions::{Action, SpaceId};
+use crate::actions::Action;
 use crate::parts;
 
 /// A window shorter than this (logical px), and narrower than
@@ -291,6 +291,7 @@ pub fn chart_width(layout: &Layout, width: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::SpaceId;
 
     fn chart_layout() -> Layout {
         parts::spaces()[1].layout
