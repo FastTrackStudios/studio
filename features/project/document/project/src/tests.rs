@@ -2658,7 +2658,7 @@ mod rides {
     /// it), and one of its takes' volume.
     fn ridden() -> ProjectState {
         let id = ItemId(10);
-        let envelope = |n: u32, target: Target, points: &[(f64, f64)]| automation::Envelope {
+        let envelope = |n: u64, target: Target, points: &[(f64, f64)]| automation::Envelope {
             points: points.iter().map(|(at, value)| Point::new(*at, *value)).collect(),
             ..automation::Envelope::new(EnvelopeId(n), target)
         };
