@@ -9,6 +9,7 @@ pub(crate) mod recording;
 pub(crate) mod video;
 pub(crate) mod render;
 pub(crate) mod media;
+pub(crate) mod media_finding;
 pub(crate) mod health;
 pub(crate) mod midi;
 pub(crate) mod devices;

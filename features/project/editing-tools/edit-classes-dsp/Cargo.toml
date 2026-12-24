@@ -11,3 +11,4 @@ kind = "library"
 
 [dependencies]
 editing.workspace = true
+track.workspace = true

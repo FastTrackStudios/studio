@@ -64,6 +64,15 @@ pub mod metric {
     /// Glitches the audio device reported, since the last report.
     pub const DEVICE_XRUNS: &str = "monotonic_counter.device_xruns";
 
+    // ── the lights: what their safety rules held back since the last
+    // report, a fixture for a frame counted once; nothing held, no event ──
+    /// Flashes over the strobe ceiling.
+    pub const LIGHT_FLASHES_HELD: &str = "monotonic_counter.light_flashes_held";
+    /// Moving heads asked to point where they may not, stopped at the edge.
+    pub const LIGHT_HEADS_STOPPED: &str = "monotonic_counter.light_heads_stopped";
+    /// Moving heads kept dark: past a keep-out zone, or with nowhere to point.
+    pub const LIGHT_HEADS_DARK: &str = "monotonic_counter.light_heads_dark";
+
     // ── the song, worked on: one event per operation, split by its
     // `outcome` (and, failed, its `error.reason`) ──
     /// Songs prepared by the golden template (`outcome`: `prepared`,
@@ -143,6 +152,14 @@ pub mod metric {
     /// Pages it recorded (a note, a key or a row new on screen, or changed).
     pub const UI_MIDI_PAGES_RECORDED: &str = "histogram.ui_midi_pages_recorded";
 
+    // ── the audio editor, inside the screen's report: its lanes' frames ──
+    /// Frames its lanes were painted afresh.
+    pub const UI_AUDIO_PAINTED: &str = "histogram.ui_audio_painted";
+    /// How long painting them usually took, in milliseconds (the median).
+    pub const UI_AUDIO_PAINT_MS: &str = "histogram.ui_audio_paint_ms";
+    /// The longest it took, in milliseconds.
+    pub const UI_AUDIO_PAINT_MAX_MS: &str = "histogram.ui_audio_paint_max_ms";
+
     /// Every name above, for the test that keeps them unique and well formed.
     pub const ALL: &[&str] = &[
         ENGINE_STARTS,
@@ -157,6 +174,9 @@ pub mod metric {
         PROCESSOR_LATENCY_FRAMES,
         GRAPH_LATENCY_FRAMES,
         DEVICE_XRUNS,
+        LIGHT_FLASHES_HELD,
+        LIGHT_HEADS_STOPPED,
+        LIGHT_HEADS_DARK,
         SONG_PREPARES,
         SONG_PREPARE_MS,
         TRACKS_RECOLOURED,
@@ -189,6 +209,9 @@ pub mod metric {
         UI_MIDI_PAINT_MS,
         UI_MIDI_PAINT_MAX_MS,
         UI_MIDI_PAGES_RECORDED,
+        UI_AUDIO_PAINTED,
+        UI_AUDIO_PAINT_MS,
+        UI_AUDIO_PAINT_MAX_MS,
     ];
 }
 

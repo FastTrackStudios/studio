@@ -901,25 +901,11 @@ impl TempoChange {
 
     /// Parse a tempo change from a string
     ///
-    /// Format: `->NNNbpm` or `->NNN`
+    /// Format: `->` and a tempo ([`Tempo::parse_text`](crate::time::Tempo::parse_text))
     /// Examples:
     /// - `->140bpm` - change to 140 BPM
     /// - `->120` - change to 120 BPM
     pub fn parse_syntax(s: &str) -> Option<crate::time::Tempo> {
-        let s = s.trim();
-
-        if !s.starts_with("->") {
-            return None;
-        }
-
-        let tempo_part = s[2..].trim();
-
-        // Remove optional "bpm" suffix
-        let bpm_str = tempo_part
-            .strip_suffix("bpm")
-            .or_else(|| tempo_part.strip_suffix("BPM"))
-            .unwrap_or(tempo_part);
-
-        bpm_str.parse::<u16>().ok().map(|bpm| crate::time::Tempo::from_bpm(f64::from(bpm)))
+        crate::time::Tempo::parse_text(s.trim().strip_prefix("->")?)
     }
 }

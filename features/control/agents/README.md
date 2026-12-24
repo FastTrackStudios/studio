@@ -85,7 +85,7 @@ The classes are one table over every contract's errors: `features/control/action
 
 ## Asking first
 
-`run {name: "preview.preview", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
+`run {name: "preview.preview_actions", args: {actions: [{action: "track.remove_track", id: 2}]}}` says what calls would do without doing them: whether they'd be applied or which is refused and why, what each touches, and everything they'd destroy. An action that isn't an edit of the document (the transport, a device, a file) says it wasn't tried.
 
 ## The names are an API
 

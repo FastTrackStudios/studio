@@ -1,4 +1,4 @@
-//! `preview.preview` on the engine: it says what running the actions would
+//! `preview.preview_actions` on the engine: it says what running the actions would
 //! do and does none of it; what it says is what running them then does.
 
 use std::sync::Arc;
@@ -62,7 +62,7 @@ fn preview(engine: &Engine, actions: &[Action]) -> Preview {
 }
 
 fn preview_at(engine: &Engine, actions: &[Action], if_revision: Option<u64>) -> Preview {
-    let asked = Action::Preview(actions::preview::PreviewAction::Preview {
+    let asked = Action::Preview(actions::preview::PreviewAction::PreviewActions {
         actions: actions.to_vec(),
         if_revision,
     });

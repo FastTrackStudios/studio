@@ -337,6 +337,24 @@ fn play(hub: &mut Hub, playing: bool, setlist: &setlist::SetlistId, from: Option
     home::play_from(hub, &loaded, setlist, from, now_ms)
 }
 
+/// Realtime runs the transport for its effects; a set opened after it waits
+/// for Play.
+#[test]
+fn a_set_opened_while_busking_does_not_play() {
+    use setlist::{EntryId, SetlistId};
+    use transport::Transport as _;
+    let root = tempfile::tempdir().expect("a folder");
+    let mut hub = two_sets(root.path());
+    let engine = hub.engine().clone();
+    let mut rendered = Vec::new();
+    engine.transport.execute(transport::TransportAction::Play).expect("the busk's clock");
+    engine.render_into(4_800, &mut rendered).expect("rendered");
+    assert!(engine.transport.state().playing, "busking, the clock runs");
+    browse(&mut hub, true, &SetlistId("sunday".into()), EntryId(1), 0.0).expect("opened");
+    engine.render_into(4_800, &mut rendered).expect("rendered");
+    assert!(!engine.transport.state().playing, "the set waits for Play");
+}
+
 /// Browsing never unloads the loaded set (docs/devices-and-modes.md,
 /// Loaded): another setlist's song looked at is only read, the song
 /// playing isn't moved, and only a play press replaces the set.

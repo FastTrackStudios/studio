@@ -1,0 +1,45 @@
+// The audio editor's own keys; any other is the window's.
+bindings (
+    {keys "=", action "audio_editor.zoom_in", context @Custom"audio", desc "Zoom in across, about the playhead"}
+    {keys "+", action "audio_editor.zoom_in", context @Custom"audio", desc "Zoom in across, about the playhead"}
+    {keys "<minus>", action "audio_editor.zoom_out", context @Custom"audio", desc "Zoom out across"}
+    {keys "<A-up>", action "audio_editor.lanes_taller", context @Custom"audio", desc "Taller lanes"}
+    {keys "<A-down>", action "audio_editor.lanes_shorter", context @Custom"audio", desc "Shorter lanes"}
+    {keys "<S-up>", action "audio_editor.waves_taller", context @Custom"audio", desc "Draw the waveforms taller"}
+    {keys "<S-down>", action "audio_editor.waves_shorter", context @Custom"audio", desc "Draw the waveforms shorter"}
+    {keys "f", action "audio_editor.fit_all", context @Custom"audio", desc "Show everything"}
+    {keys "z", action "audio_editor.fit_selection", context @Custom"audio", desc "Show the selection"}
+    {keys "b", action "audio_editor.switch_sides", context @Custom"audio", desc "Hear and see the recording under the edit, or the edit again"}
+    // The hits.
+    {keys "<tab>", action "audio_editor.next_hit", context @Custom"audio", desc "The next hit, the playhead with it"}
+    {keys "<S-tab>", action "audio_editor.previous_hit", context @Custom"audio", desc "The hit before, the playhead with it"}
+    {keys "<left>", action "audio_editor.nudge_earlier", context @Custom"audio", desc "Move the picked hits 1 ms earlier"}
+    {keys "<right>", action "audio_editor.nudge_later", context @Custom"audio", desc "Move the picked hits 1 ms later"}
+    {keys "<S-left>", action "audio_editor.nudge_far_earlier", context @Custom"audio", desc "Move the picked hits 10 ms earlier"}
+    {keys "<S-right>", action "audio_editor.nudge_far_later", context @Custom"audio", desc "Move the picked hits 10 ms later"}
+    {keys "l", action "audio_editor.lock_hits", context @Custom"audio", desc "Lock the picked hits: every search keeps them"}
+    {keys "<delete>", action "audio_editor.delete_hits", context @Custom"audio", desc "Delete the picked hits"}
+    {keys "<backspace>", action "audio_editor.delete_hits", context @Custom"audio", desc "Delete the picked hits"}
+    {keys "<C-a>", action "audio_editor.pick_all_hits", context @Custom"audio", desc "Pick every hit"}
+    {keys "<D-a>", action "audio_editor.pick_all_hits", context @Custom"audio", desc "Pick every hit"}
+    {keys "<escape>", action "audio_editor.pick_none", context @Custom"audio", desc "Pick nothing"}
+    {keys "h", action "audio_editor.find_hits", context @Custom"audio", desc "Find the hits of every drum"}
+    // The audio: every mic of the kit at once.
+    {keys "1", action "audio_editor.tool_pointer", context @Custom"audio", desc "Pointer: pick, and move hits and edges"}
+    {keys "2", action "audio_editor.tool_slice", context @Custom"audio", desc "Slice tool"}
+    {keys "3", action "audio_editor.tool_slip", context @Custom"audio", desc "Slip tool: slide the sound between its cuts"}
+    {keys "4", action "audio_editor.tool_trim", context @Custom"audio", desc "Trim tool: move a slice's edge"}
+    {keys "5", action "audio_editor.tool_fade", context @Custom"audio", desc "Fade tool: crossfade a seam"}
+    {keys "s", action "audio_editor.slice_here", context @Custom"audio", desc "Slice at the picked hits, else at the playhead"}
+    {keys "g", action "audio_editor.fill_gaps", context @Custom"audio", desc "Fill the gaps between slices"}
+    // The quantise bar.
+    {keys "q", action "audio_editor.quantise_bar", context @Custom"audio", desc "Show the quantise bar, and where it would take each hit"}
+    {keys "<S-q>", action "audio_editor.quantise", context @Custom"audio", desc "Quantise, as the bar says"}
+    // What's left to hear, the worst first.
+    {keys "j", action "audio_editor.judge", context @Custom"audio", desc "Show the places worth a listen"}
+    {keys "n", action "audio_editor.next_place", context @Custom"audio", desc "Hear the next place worth a listen"}
+    {keys "<S-n>", action "audio_editor.previous_place", context @Custom"audio", desc "Hear the one before"}
+    {keys "a", action "audio_editor.accept_place", context @Custom"audio", desc "Accept it, its hit locked, and hear the next"}
+    {keys "x", action "audio_editor.put_back_place", context @Custom"audio", desc "Put it back as recorded"}
+    {keys "t", action "audio_editor.other_line", context @Custom"audio", desc "Send its hit to the other line it could belong on"}
+)

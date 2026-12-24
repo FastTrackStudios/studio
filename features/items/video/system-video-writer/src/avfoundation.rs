@@ -1,12 +1,16 @@
 //! AVAssetWriter: H.264 in a QuickTime movie, frames as BGRA pixel buffers
 //! from the adaptor's pool, each presented at its slot's time.
 
-use std::{path::Path, ptr::NonNull, time::Duration};
+use std::{
+    path::Path,
+    ptr::NonNull,
+    time::{Duration, Instant},
+};
 
 use media::MediaId;
 use objc2::{rc::Retained, runtime::AnyObject};
 use objc2_av_foundation::{
-    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVFileTypeQuickTimeMovie, AVMediaTypeVideo, AVVideoCodecKey, AVVideoCodecTypeH264,
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus, AVFileTypeQuickTimeMovie, AVMediaTypeVideo, AVVideoCodecKey, AVVideoCodecTypeH264,
     AVVideoColorPrimariesKey, AVVideoColorPrimaries_ITU_R_709_2, AVVideoColorPropertiesKey, AVVideoHeightKey, AVVideoTransferFunctionKey,
     AVVideoTransferFunction_ITU_R_709_2, AVVideoWidthKey, AVVideoYCbCrMatrixKey, AVVideoYCbCrMatrix_ITU_R_709_2,
 };
@@ -120,7 +124,32 @@ pub(crate) fn create(file: &MediaId, path: &Path, width: u32, height: u32, rate:
     }
 }
 
+/// How long a frame waits for the encoder: on a busy Mac its first frames
+/// take several seconds.
+const READY_WITHIN: Duration = Duration::from_secs(20);
+
 impl AvWriter {
+    /// Waits for the input to take a frame; a writer thread may wait. An
+    /// append to an input that isn't ready throws an Objective-C exception,
+    /// which ends the process, so not ready in time is an error here.
+    fn wait_until_ready(&self) -> Result<(), EncodeError> {
+        let asked = Instant::now();
+        // SAFETY: AVFoundation calls on this writer's objects.
+        while unsafe { !self.input.isReadyForMoreMediaData() } {
+            if unsafe { self.writer.status() } != AVAssetWriterStatus::Writing {
+                let why = unsafe { self.writer.error() }
+                    .map(|why| why.localizedDescription().to_string())
+                    .unwrap_or_default();
+                return Err(failed(&self.file, format!("the writer stopped: {why}")));
+            }
+            if asked.elapsed() > READY_WITHIN {
+                return Err(failed(&self.file, "the encoder took no frame in time"));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
+    }
+
     /// One frame, RGBA, presented at slot `slot`.
     fn append(&mut self, rgba: &[u8], slot: u64) -> Result<(), EncodeError> {
         if rgba.len() < self.width * self.height * 4 {
@@ -130,13 +159,7 @@ impl AvWriter {
         // the buffer comes from the adaptor's pool, its base address locked
         // while written within its height × bytes per row.
         unsafe {
-            // The input takes a frame when it's ready: a writer thread may wait.
-            for _ in 0..2_000 {
-                if self.input.isReadyForMoreMediaData() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            self.wait_until_ready()?;
             let pool = self.adaptor.pixelBufferPool().ok_or_else(|| failed(&self.file, "the writer has no pixel buffer pool"))?;
             let mut made: *mut CVPixelBuffer = std::ptr::null_mut();
             if CVPixelBufferPool::create_pixel_buffer(None, &pool, NonNull::from(&mut made)) != 0 || made.is_null() {

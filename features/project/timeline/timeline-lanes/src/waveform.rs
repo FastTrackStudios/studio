@@ -10,6 +10,7 @@
 //! doubles or halves (its zoom bucket), and in between the drawn shape
 //! stretches.
 
+use audio_item::warp::Warp;
 use media::MediaPeaks;
 
 /// The fewest and most points a waveform has.
@@ -30,28 +31,37 @@ pub fn points_for(width: f32) -> usize {
 pub fn waveform(peaks: &MediaPeaks, offset: f64, length: f64, rate: f64, points: usize) -> Vec<f32> {
     let points = points.max(1);
     let mut out = vec![0.0; points];
-    columns(peaks, (offset, rate), 0.0, length / points as f64, &mut out);
+    columns(peaks, &Warp::straight(offset, rate), 0.0, length / points as f64, &mut out);
     out
 }
 
 /// The loudest any channel of `peaks`' media reaches (0 to 1) over each
 /// of `out.len()` columns `step` seconds of the item wide, the first `from`
-/// seconds into an item that starts `offset` seconds into its media and
-/// plays at `rate`: each read from the coarsest level that still gives every
+/// seconds into an item that plays its media as `warp` says (its offset
+/// and rate, its stretch markers, backwards): each read from the coarsest level that still gives every
 /// column a peak. Past the media's end, 0. What the arrangement's canvas
 /// keeps a chunk at a time (`arrangement_canvas::Waves`).
-pub fn columns(peaks: &MediaPeaks, (offset, rate): (f64, f64), from: f64, step: f64, out: &mut [f32]) {
+pub fn columns(peaks: &MediaPeaks, warp: &Warp, from: f64, step: f64, out: &mut [f32]) {
     let hz = f64::from(peaks.rate);
-    let per_column = (step * rate * hz).max(f64::MIN_POSITIVE);
+    let straight = warp.is_straight();
+    let per_column = (step * warp.rate * hz).max(f64::MIN_POSITIVE);
+    let first = warp.offset * hz + from * warp.rate * hz;
+    // What a column covers, in frames of the media.
+    let covers = |column: usize| {
+        if straight {
+            return (first + column as f64 * per_column, first + (column + 1) as f64 * per_column);
+        }
+        let (start, until) = warp.span(from + column as f64 * step, step);
+        (start * hz, until * hz)
+    };
     let Some(level) = peaks.level_for(per_column) else {
         out.fill(0.0);
         return;
     };
     let window = f64::from(level.samples_per_peak.max(1));
     let (count, channels) = (level.count(), usize::from(level.channels.max(1)));
-    let first = (offset + from * rate) * hz;
     for (column, out) in out.iter_mut().enumerate() {
-        let (start, until) = (first + column as f64 * per_column, first + (column + 1) as f64 * per_column);
+        let (start, until) = covers(column);
         let a = ((start / window).floor().max(0.0) as usize).min(count);
         let b = ((until / window).ceil().max(0.0) as usize).clamp(a, count).max((a + 1).min(count));
         *out = (a..b).flat_map(|peak| (0..channels).map(move |channel| level.pair(channel, peak))).fold(0.0_f32, |loudest, (max, min)| loudest.max(max.abs()).max(min.abs())).min(1.0);
@@ -62,16 +72,16 @@ pub fn columns(peaks: &MediaPeaks, (offset, rate): (f64, f64), from: f64, step: 
 /// as the canvas reads it ([`arrangement_canvas::Wave`]).
 pub struct PeaksWave {
     pub peaks: std::sync::Arc<MediaPeaks>,
-    /// How far into its media it starts, seconds of media.
-    pub offset: f64,
+    /// Which second of its media plays when.
+    pub warp: Warp,
     /// How long it plays, seconds.
     pub length: f64,
-    pub rate: f64,
 }
 
 impl arrangement_canvas::Wave for PeaksWave {
     fn key(&self) -> u64 {
-        crate::key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.offset.to_bits(), self.length.to_bits(), self.rate.to_bits()))
+        let markers: Vec<[u64; 3]> = self.warp.markers.iter().map(|marker| [marker.position, marker.source, marker.slope].map(f64::to_bits)).collect();
+        crate::key_of((std::sync::Arc::as_ptr(&self.peaks) as usize, self.warp.offset.to_bits(), self.length.to_bits(), self.warp.rate.to_bits(), markers, self.warp.reversed.map(f64::to_bits)))
     }
 
     fn length(&self) -> f64 {
@@ -79,7 +89,7 @@ impl arrangement_canvas::Wave for PeaksWave {
     }
 
     fn columns(&self, from: f64, step: f64, out: &mut [f32]) -> bool {
-        columns(&self.peaks, (self.offset, self.rate), from, step, out);
+        columns(&self.peaks, &self.warp, from, step, out);
         true
     }
 }
@@ -127,7 +137,7 @@ mod tests {
         // An item from 1 s into its media: its columns from 4 s in are its
         // media's from 5 s, as an item starting there draws them.
         let mut out = vec![0.0; 64];
-        columns(&peaks, (1.0, 1.0), 4.0, 2.0 / 64.0, &mut out);
+        columns(&peaks, &Warp::straight(1.0, 1.0), 4.0, 2.0 / 64.0, &mut out);
         assert_eq!(out, waveform(&peaks, 5.0, 2.0, 1.0, 64));
     }
 
@@ -155,5 +165,20 @@ mod tests {
         // a third of the sine's cycle), so each point is that window's.
         let close = waveform(&peaks, 5.0, 0.1, 1.0, 1_024);
         assert!(close.iter().all(|amp| *amp <= 0.512) && close.iter().copied().fold(0.0, f32::max) > 0.49);
+    }
+
+    #[test]
+    fn a_stretched_item_is_drawn_as_it_plays() {
+        // The first second plays 5 s of the media, the second the next 1 s.
+        let peaks = growing();
+        let warp = Warp { markers: vec![item::StretchMarker::new(0.0, 0.0), item::StretchMarker::new(1.0, 5.0), item::StretchMarker::new(2.0, 6.0)], ..Warp::straight(0.0, 1.0) };
+        let mut out = [0.0; 4];
+        columns(&peaks, &warp, 0.0, 0.5, &mut out);
+        for (amp, end) in out.iter().zip([0.25, 0.5, 0.55, 0.6]) {
+            assert!((amp - end).abs() < 0.02, "{amp} at {end}");
+        }
+        let mut backwards = [0.0; 2];
+        columns(&peaks, &Warp { reversed: Some(10.0), ..Warp::straight(0.0, 1.0) }, 0.0, 5.0, &mut backwards);
+        assert!(backwards[0] > 0.98 && (backwards[1] - 0.5).abs() < 0.02, "{backwards:?}");
     }
 }

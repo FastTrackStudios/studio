@@ -13,11 +13,15 @@ mod melody_pitch;
 #[path = "tests/030_compound_meter.rs"]
 mod compound_meter;
 mod chart_paint_bench;
+mod long_chart_bench;
 mod chart_theme;
 mod chordsheet_engraving;
 mod cue_layout;
 mod element_highlight;
+mod engraving_pictures;
 mod glyph_fallback;
+#[cfg(feature = "paint")]
+mod golden;
 mod header_only_charts;
 mod input_bars;
 mod lyric_lane_pdf;

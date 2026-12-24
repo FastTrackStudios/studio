@@ -14,7 +14,9 @@ kind = "library"
 keyflow-lang.workspace = true
 # The chart those readers make.
 chord-chart.workspace = true
-# What a MusicXML score holds that the chart has no place for: found by looking at its elements.
+# Note names and key signatures.
+spelling.workspace = true
+# The MusicXML reader.
 roxmltree = "0.20"
 thiserror.workspace = true
 

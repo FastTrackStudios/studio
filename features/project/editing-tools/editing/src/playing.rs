@@ -1,0 +1,146 @@
+//! Where a group's events play now, asked of many events at once: each
+//! deciding track's lanes read and sorted once ([`Playing::of`]), then each
+//! event looked up by its recording ([`Playing::plays`]). [`Song::plays`]
+//! is one lookup of it; a list of a thousand events reads the lanes once.
+
+use alloc::{collections::BTreeMap, vec::Vec};
+
+use item::Item;
+
+use crate::{ClassLabel, EditGroup, Event, GroupTrack, Song, service::source_of};
+
+/// Two times this close are one place an event plays, heard over a
+/// crossfade: which of the two items counts is the one it is deeper in, s.
+const ONE_PLACE: f64 = 0.050;
+/// A time this near an item's edge is inside it, s.
+const EDGE: f64 = 1e-9;
+
+/// One edit-lane item by the stretch of its recording it plays.
+struct Slice {
+    from: f64,
+    to: f64,
+    item: Item,
+}
+
+/// One track's two lanes.
+struct Lanes {
+    /// In time order.
+    source: Vec<Item>,
+    /// By recording; each in order of `from`, with the furthest `to` of it
+    /// and every one before.
+    edit: BTreeMap<alloc::string::String, Vec<(Slice, f64)>>,
+}
+
+/// A group's lanes, read once.
+pub struct Playing {
+    /// Each class, the tracks that say where it plays, the first first.
+    order: BTreeMap<ClassLabel, Vec<usize>>,
+    /// What a class no track is a source for goes by.
+    any: Vec<usize>,
+    tracks: Vec<Lanes>,
+}
+
+impl Lanes {
+    fn of(song: &Song, track: &GroupTrack) -> Option<Lanes> {
+        let lanes = track.lanes?;
+        let mut edit: BTreeMap<alloc::string::String, Vec<(Slice, f64)>> = BTreeMap::new();
+        for item in song.on_lane(track.track, Some(lanes.edit)) {
+            let Some(file) = source_of(&item) else { continue };
+            let (a, b) = (item.content_time(item.position), item.content_time(item.end()));
+            let slice = Slice { from: a.min(b), to: a.max(b), item: item.clone() };
+            edit.entry(file.into()).or_default().push((slice, 0.0));
+        }
+        for slices in edit.values_mut() {
+            slices.sort_by(|(a, _), (b, _)| a.from.total_cmp(&b.from));
+            let mut furthest = f64::NEG_INFINITY;
+            for (slice, till) in slices {
+                furthest = furthest.max(slice.to);
+                *till = furthest;
+            }
+        }
+        Some(Lanes {
+            source: song.on_lane(track.track, Some(lanes.source)),
+            edit,
+        })
+    }
+
+    /// Every edit item playing what the source lane plays at `at`, with
+    /// where it plays it; none when the source lane has nothing there.
+    fn playing(&self, at: f64) -> Option<Vec<(f64, &Item)>> {
+        let after = self.source.partition_point(|s| s.position <= at + EDGE);
+        let heard = self.source[..after].iter().rev().take(4).find(|s| at < s.end() - EDGE)?;
+        let content = heard.content_time(at);
+        let slices = source_of(heard).and_then(|file| self.edit.get(file)).map_or(&[][..], Vec::as_slice);
+        let last = slices.partition_point(|(slice, _)| slice.from <= content + EDGE);
+        let found = slices[..last]
+            .iter()
+            .rev()
+            .take_while(|(_, furthest)| *furthest >= content - EDGE)
+            .map(|(slice, _)| (slice.item.timeline_time(content), &slice.item))
+            .filter(|(t, item)| *t >= item.position - EDGE && *t < item.end() - EDGE)
+            .collect();
+        Some(found)
+    }
+}
+
+impl Playing {
+    /// The lanes of every track of `group` that has them.
+    #[must_use]
+    pub fn of(song: &Song, group: &EditGroup) -> Playing {
+        let classes: Vec<ClassLabel> = group.tracks.iter().flat_map(|t| t.classes.iter().cloned()).collect();
+        Playing::for_classes(song, group, &classes)
+    }
+
+    /// The lanes that say where events of `classes` play.
+    #[must_use]
+    pub fn for_classes(song: &Song, group: &EditGroup, classes: &[ClassLabel]) -> Playing {
+        let with_lanes: Vec<&GroupTrack> = group.tracks.iter().filter(|t| t.lanes.is_some()).collect();
+        let order_of = |class: Option<&ClassLabel>| -> Vec<usize> {
+            let source = |t: &&GroupTrack| class.is_some_and(|c| t.classes.contains(c));
+            let own = with_lanes.iter().enumerate().filter(|(_, t)| source(t));
+            let rest = with_lanes.iter().enumerate().filter(|(_, t)| !source(t));
+            own.chain(rest).map(|(i, _)| i).collect()
+        };
+        Playing {
+            order: classes.iter().map(|c| (c.clone(), order_of(Some(c)))).collect(),
+            any: order_of(None),
+            tracks: with_lanes.iter().filter_map(|t| Lanes::of(song, t)).collect(),
+        }
+    }
+
+    fn found(&self, at: f64, class: &ClassLabel) -> Option<Vec<(f64, &Item)>> {
+        let order = self.order.get(class).unwrap_or(&self.any);
+        order.iter().find_map(|i| self.tracks[*i].playing(at))
+    }
+
+    /// Every time the edit plays the moment recorded at `at` for `class`,
+    /// in order: on the class's first source with a recording there, else
+    /// any track of the group. With no lanes set up, where it was recorded.
+    #[must_use]
+    pub fn plays_all(&self, at: f64, class: &ClassLabel) -> Vec<f64> {
+        if self.tracks.is_empty() {
+            return alloc::vec![at];
+        }
+        let mut out: Vec<f64> = self.found(at, class).unwrap_or_default().into_iter().map(|(t, _)| t).collect();
+        out.sort_by(f64::total_cmp);
+        out
+    }
+
+    /// Where `event` plays now: the place nearest where it was recorded
+    /// (the same take may be laid out twice); over a crossfade, as the item
+    /// it is deeper inside plays it. None when its sound has gone.
+    #[must_use]
+    pub fn plays(&self, event: &Event) -> Option<f64> {
+        if self.tracks.is_empty() {
+            return Some(event.at);
+        }
+        let found = self.found(event.at, &event.class)?;
+        let nearest = found.iter().map(|(t, _)| (t - event.at).abs()).min_by(f64::total_cmp)?;
+        found
+            .into_iter()
+            .filter(|(t, _)| (t - event.at).abs() <= nearest + ONE_PLACE)
+            .map(|(t, item)| (t, (t - item.position).min(item.end() - t)))
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(t, _)| t)
+    }
+}

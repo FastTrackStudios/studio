@@ -1,4 +1,4 @@
-//! What some actions would do, without doing it (`preview.preview`): each
+//! What some actions would do, without doing it (`preview.preview_actions`): each
 //! tried on a copy of the document as a batch's steps are, what it touched
 //! read by comparing the copy before and after, and the copy dropped.
 //! Nothing here applies, records or tells anyone anything.
@@ -23,7 +23,7 @@ impl Engine {
     /// What `asked` would do to `state`, the document at `revision` (none:
     /// a song that isn't open).
     pub(crate) fn preview(&self, state: ProjectState, revision: Option<u64>, asked: &PreviewAction) -> Preview {
-        let PreviewAction::Preview { actions, if_revision } = asked;
+        let PreviewAction::PreviewActions { actions, if_revision } = asked;
         let before = written(&state);
         let mut now = before.clone();
         let mut steps = Vec::new();

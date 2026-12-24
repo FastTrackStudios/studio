@@ -71,7 +71,7 @@ fn it_follows_the_song_session_plays_and_plays_that_songs_rig() {
     run.step = "joined";
     run.until("the mode bar", Duration::from_secs(20), |run| run.has("[data-signal-mode]"));
     assert!(run.has("[data-signal-mode=device]"), "the mode bar says Remote device");
-    let mut playing = cue(one.0, 0.0, 0.0);
+    let mut playing = cue(one.0, 0.0, run.now());
     let mut publish = |run: &mut Run, cue: &Cue| {
         let now = run.now();
         session.host.poll(now);
@@ -207,7 +207,7 @@ fn it_plays_the_patch_of_the_section_the_show_is_in() {
     };
 
     run.step = "the show in song one's chorus";
-    let mut playing = at(one.0, chorus_at + 0.5, 0.0, &chorus);
+    let mut playing = at(one.0, chorus_at + 0.5, run.now(), &chorus);
     run.until_with(
         "song one's chorus patch",
         Duration::from_secs(20),
@@ -324,7 +324,7 @@ fn program_mode_writes_a_pressed_patch_into_the_section_the_show_is_in() {
     };
 
     run.step = "following, in a section not on the sheet";
-    let mut playing = at(chorus_at + 0.5, 0.0, &chorus);
+    let mut playing = at(chorus_at + 0.5, run.now(), &chorus);
     run.until_with("the chorus", Duration::from_secs(20), |run| publish(run, &playing), |run| on_root(run, &one.1, &format!("{chorus} · Drive (2/2)")));
     playing = at(bridge_at + 0.5, run.now(), &bridge);
     let until = std::time::Instant::now() + Duration::from_millis(600);
@@ -450,7 +450,7 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
     let _ = run.window.pixels();
     run.frame();
     // The Patch lane's middle, over CH 1's change (this window's layout).
-    let at = (760.0, 405.0);
+    let at = (760.0, 433.0);
     let now = run.now();
     run.window.move_to(at, false, now);
     run.window.down(at, now);

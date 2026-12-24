@@ -38,7 +38,7 @@ mod served;
 pub mod device;
 
 pub use agents::{ANSWER_WITHIN, Agents};
-pub use card::{Made, MakeRig, choose_interface, on_sound_card};
+pub use card::{Made, MakeRig, SharedCard, choose_interface};
 pub use host::{CUE_SHEET, Desktop, LAST_RIG, Plan, RIG_PORT, SHOW_PORT, VIEW_PREFS, web_port};
 pub use relay::ShowRelay;
 #[cfg(unix)]
@@ -56,13 +56,14 @@ pub fn setlist_store(songs: &Path, setlists: &Path) -> Box<dyn setlist::SetlistS
     }))
 }
 
-/// The rig made on this machine's sound card, through the interface the
-/// setup in Signal's home `home` chooses.
+/// Rigs made on this machine's sound card, one card for all of them,
+/// through the interface the setup in Signal's home `home` chooses.
 pub fn sound_card_rig(home: &Path) -> MakeRig {
     let home = home.to_owned();
+    let card = SharedCard::default();
     std::sync::Arc::new(move |profile: &signal_performance::Profile| {
         let setup = signal_performance_store::open_setup(&signal_performance_store::setup_path_in(&home));
-        on_sound_card(profile, &choose_interface(&setup))
+        card.rig(profile, &choose_interface(&setup))
     })
 }
 

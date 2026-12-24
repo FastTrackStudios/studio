@@ -16,7 +16,11 @@ use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwit
 
 use signal_arrangement_view::{SignalArrangement, SongRef};
 use signal_cues::{Cue, CueEdit};
+use signal_performance::Template;
 
+use crate::home::Home;
+use crate::new_rig::{NewRig, NewRigWindow};
+use crate::window::{GROUNDS, RigTabs, ShellKeys, Strip, TabAsk, asked};
 use crate::host::{Began, HostRef, RigNow, Transport};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
@@ -67,9 +71,27 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     }
     let home = use_signal(|| host.0.launcher());
     let opens_on = use_hook(|| host.0.opens_on());
-    // No start page (docs/apps.md): the window opens straight into the
-    // rig, the set in its sidebar. The rig chooser is a panel over it,
-    // from the foot bar's Rigs.
+    // The rigs open, each in its tab of the strip; Home when none is, or
+    // when it's pressed. A host with the one rig (a controller) has no Home:
+    // its rigs are chosen in a panel, from the foot bar's Rigs.
+    let mut tabs = use_signal(|| host.0.open_rigs());
+    let mut on_home = use_signal(|| host.0.opens_rigs() && tabs.peek().active().is_none());
+    let mut naming = use_signal(|| None::<Template>);
+    // The window has the keyboard: from its start, and back again when a
+    // field that had it is gone.
+    let mut ground = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // The rig's page while it's up, for its keys (undo, a new patch); else
+    // the window's ground.
+    let page = use_context_provider(|| signal_live_view::PageGround(Signal::new(None))).0;
+    use_effect(move || {
+        if let (Some(ground), None) = (page().or_else(|| ground()), naming()) {
+            spawn(async move {
+                let _ = ground.set_focus(true).await;
+            });
+        }
+    });
+    let answers = use_context_provider(|| crate::window::Answers(Signal::new(Vec::new())));
+    let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
     let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
         let at = opening(opens_on.clone());
@@ -100,6 +122,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     let tick = host.0.tick();
                     if tick.rig_changed {
                         made += 1;
+                    }
+                    let tabs_now = host.0.open_rigs();
+                    if *tabs.peek() != tabs_now {
+                        if host.0.opens_rigs() && tabs_now.active().is_none() {
+                            on_home.set(true);
+                        }
+                        tabs.set(tabs_now);
                     }
                     let auto_now = host.0.auto_patches();
                     if *auto.peek() != auto_now {
@@ -299,14 +328,29 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         .or(playing().map(|(entry, _)| entry))
         .or_else(|| order.read().as_ref().and_then(|order| order.songs().first().map(|row| row.entry)));
     let arranged = arranged.map(|entry| (entry, title_of(order.read().as_ref(), entry).unwrap_or_default(), place().filter(|(at, _)| *at == entry).map(|(_, cue)| cue)));
+    let open_rig = use_callback({
+        let host = host.clone();
+        move |name: String| {
+            host.0.load_rig(&name);
+            let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
+            round.set(next);
+            made += 1;
+            tabs.set(host.0.open_rigs());
+            on_home.set(false);
+            choosing.set(false);
+        }
+    });
     // The rig's whole screen: the mode, the link and the song Session plays
     // in its top bar, the way back to the Overview at the foot bar's left.
     let screen = screen.map(|page| {
         let around = Around {
             tempo: tempo(),
-            way_out: Some(("Rigs", EventHandler::new(move |()| choosing.set(true)))),
+            way_out: Some(("Rigs", EventHandler::new({
+                let has_home = host.0.opens_rigs();
+                move |()| if has_home { on_home.set(true) } else { choosing.set(true) }
+            }))),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+            setlist: (order.read().is_some() || !home.read().setlists.is_empty()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
                 rigs: host.0.rigs(),
                 song_profiles: song_profiles(&host, order.read().as_ref(), edits()),
                 actions: SetlistActions {
@@ -346,7 +390,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }),
                 },
             } }),
-            strip: Some(strip),
+            // No song to step through without a set.
+            strip: order.read().is_some().then_some(strip),
             chart: Some((
                 rsx! {
                     ChartView {
@@ -395,15 +440,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             // The player's own keys over Signal's.
             keys: Some(host.0.own_keys()).filter(|keys| !keys.trim().is_empty()),
             // A profile made in Build, loaded as the rig chooser loads one.
-            load_rig: Some(EventHandler::new({
-                let host = host.clone();
-                move |name: String| {
-                    host.0.load_rig(&name);
-                    let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
-                    round.set(next);
-                    made += 1;
-                }
-            })),
+            load_rig: Some(EventHandler::new(move |name: String| open_rig.call(name))),
             // The layout choices (the switches' layout), kept across starts.
             prefs: Some(signal_live_view::PrefsHost {
                 now: signal_live_view::ViewPrefs::from_json(&host.0.view_prefs()),
@@ -474,32 +511,99 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         };
         rsx! { RigPageNow { key: "{made}", host: host.clone(), page, made, around: Some(around) } }
     });
+    let ask = use_callback({
+        let host = host.clone();
+        move |ask: TabAsk| {
+            match ask {
+                TabAsk::Home => on_home.set(host.0.opens_rigs()),
+                TabAsk::Show(id) => {
+                    host.0.show_rig(id);
+                    on_home.set(false);
+                }
+                TabAsk::Close(id) => host.0.close_rig(id),
+                TabAsk::Pin(id, pinned) => host.0.pin_rig(id, pinned),
+                TabAsk::New => naming.set(host.0.opens_rigs().then_some(Template::Guitar)),
+            }
+            let now = host.0.open_rigs();
+            if host.0.opens_rigs() && now.active().is_none() {
+                on_home.set(true);
+            }
+            tabs.set(now);
+        }
+    });
+    let make_rig = use_callback({
+        let host = host.clone();
+        move |new: NewRig| -> Result<(), String> {
+            host.0.new_rig(&new)?;
+            open_rig.call(new.name);
+            Ok(())
+        }
+    });
+    let one = use_memo(move || match rig() {
+        RigNow::Playing { profile, .. } | RigNow::Loading { profile } if !profile.is_empty() => profile,
+        _ => "Rig".to_owned(),
+    });
+    let strip_now = Strip { rigs: tabs, on_home, opens: host.0.opens_rigs(), one, ask };
+    // What the window is on: Home, or the rig's screen.
+    let centre = if on_home() {
+        rsx! { Home { host: host.clone(), open: tabs, onopen: open_rig, onnew: move |template: Template| naming.set(Some(template)) } }
+    } else {
+        rsx! { {screen.clone()} }
+    };
+    let splash = rsx! {
+        if round() > 0 && !on_home() {
+            crate::splash::Splash { key: "{round}", ready: !rig().loading() }
+        }
+    };
+    let title = tabs.read().active_rig().map_or_else(|| "Signal".to_owned(), |rig| rig.name.clone());
+    let strip_h = if screen.is_some() { app_frame::look::STRIP_H } else { 0.0 };
+    if *above.peek() != strip_h {
+        above.set(strip_h);
+    }
+    let keymap = use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys));
     rsx! {
         div {
+            tabindex: "-1",
+            onmounted: move |event: MountedEvent| ground.set(Some(event.data())),
+            onkeydown: move |event: KeyboardEvent| {
+                let held = event.modifiers();
+                // The New rig window's keys are its own.
+                if !(held.ctrl() || held.meta() || held.alt()) || naming.peek().is_some() {
+                    answers.hear(&event.key().to_string());
+                    return;
+                }
+                let ask_now = asked(&event.key().to_string(), held.ctrl() || held.meta(), held.shift(), held.alt(), &tabs.peek(), *on_home.peek());
+                if let Some(now) = ask_now {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    ask.call(now);
+                }
+            },
             "data-signal": "",
             // The song and cue on, for a script or an agent reading the
             // window (the rig's top bar no longer says them).
             "data-signal-on": "{on_words}",
-            style: "position:absolute; inset:0; display:flex; flex-direction:column; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
-            if let Some(screen) = screen.clone() {
-                {screen}
+            style: "position:absolute; inset:0; display:flex; flex-direction:column; outline:none; background:{DESK}; color:{INK}; font:400 14px/1.3 {FONT};",
+            // The family's window (a phone has no strip: its pages fill it).
+            if screen.is_some() {
+                app_frame::frame::Frame { title, grounds: GROUNDS, keymap, form: app_shell::ui::FormFactor::Desktop,
+                    inside: rsx! { RigTabs { strip: strip_now } },
+                    {centre}
+                    {splash.clone()}
+                }
+            }
+            if let Some(from) = naming() {
+                NewRigWindow { from, taken: host.0.rigs(), onmake: make_rig, onclose: move |()| naming.set(None) }
             }
             if choosing() {
                 RigChooser {
                     rigs: host.0.rigs(),
                     rig: rig(),
-                    on_choose: {
-                        let host = host.clone();
-                        move |name: String| {
-                            host.0.load_rig(&name);
-                            let next = host.0.rig().loading_round(Began::Chosen, *round.peek());
-                            round.set(next);
-                            made += 1;
-                            choosing.set(false);
-                            if rig_page(at.peek().tab()).is_none() && order.peek().is_some() {
-                                let into = arrive(at.peek().open_view());
-                                at.set(into);
-                            }
+                    on_choose: move |name: String| {
+                        open_rig.call(name);
+                        if rig_page(at.peek().tab()).is_none() && order.peek().is_some() {
+                            let into = arrive(at.peek().open_view());
+                            at.set(into);
                         }
                     },
                     on_back: move |()| choosing.set(false),
@@ -528,8 +632,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     launcher_view::LauncherPage { home, at, order, session, song, width: shown_width, page, on_does }
                 }
             }
-            if round() > 0 {
-                crate::splash::Splash { key: "{round}", ready: !rig().loading() }
+            if screen.is_none() {
+                {splash}
             }
         }
     }

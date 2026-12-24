@@ -73,7 +73,7 @@ pub fn TopBar(
                     span { style: "align-self: center; {label} color: {pick(health.ok(), INK_3, VOID)};", "{xruns} xruns" }
                 }
             }
-            if !rig.live.autosaves {
+            if rig.can_save() {
                 {
                     let saving = rig.clone();
                     rsx! {
@@ -81,7 +81,7 @@ pub fn TopBar(
                             "data-save-to-library": "",
                             style: "align-self: center; margin: 0 {pick(narrow, 4, 8)}px; padding: 6px {pick(narrow, 8, 12)}px; border: 1px solid {RULE_STRONG}; border-radius: {R}; background: transparent; color: {INK_2}; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer;",
                             onclick: move |_| saving.save_to_library(),
-                            {if narrow { "Save" } else { "Save to library" }}
+                            "Save"
                         }
                     }
                 }

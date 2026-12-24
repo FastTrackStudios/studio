@@ -377,7 +377,11 @@ fn a_pre_fx_send_taps_before_the_latency() {
     let song = clicks("pre-fx", &host, BLOCK);
     plug_on(&song, KICK, 10, LATE_ID);
     mute(&song, BUS, false);
-    mute(&song, DRUMS, true);
+    // Its folder down, not muted: a muted folder silences the send too.
+    song.act(ProjectAction::Mixer(MixerAction::SetVolume {
+        id: StripId::Track(TrackId(DRUMS)),
+        gain: 0.0,
+    }));
     send(
         &song,
         Send {
@@ -387,8 +391,8 @@ fn a_pre_fx_send_taps_before_the_latency() {
     );
     let master = render(&song, 12);
     // The dry kick (tapped before its plug-in) and the bus's click arrive
-    // together. The song stays as late as its latest path, the muted
-    // folder's included: a mute does not move the song in time.
+    // together. The song stays as late as its latest path, the silent
+    // folder's included: a fader does not move the song in time.
     assert_eq!(hits(&master), vec![(CLICK + LATE, 1.0)]);
 }
 
