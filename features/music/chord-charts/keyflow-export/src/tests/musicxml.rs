@@ -412,3 +412,43 @@ fn a_rit_is_its_word_and_dashes_to_where_it_ends() {
         .collect();
     assert_eq!(tempos, ["96", "72", "96"], "what it gets to, and back");
 }
+
+/// Each note's step, and the ties it stops and starts.
+#[test]
+fn a_tie_between_chords_is_on_the_notes_they_share() {
+    let out = xml("T - N\n#C 120bpm 4/4\n\nVS\n<< C ; m{ <C:4 E:4>2~ <C:4 G:4>2 } >>\n");
+    let document = opened(&out);
+    let notes: Vec<(String, Vec<&str>)> = document
+        .descendants()
+        .filter(|node| node.has_tag_name("note"))
+        .filter_map(|note| {
+            let step = child(child(note, "pitch")?, "step")?.text()?.to_owned();
+            Some((
+                step,
+                note.children()
+                    .filter(|node| node.has_tag_name("tie"))
+                    .filter_map(|tie| tie.attribute("type"))
+                    .collect(),
+            ))
+        })
+        .collect();
+    assert_eq!(
+        notes[..4],
+        [
+            ("C".into(), vec!["start"]),
+            ("E".into(), vec![]),
+            ("C".into(), vec!["stop"]),
+            ("G".into(), vec![])
+        ]
+    );
+}
+
+#[test]
+fn a_tuplet_is_written_in_the_ratio_the_chart_gives() {
+    let text = "T - N\n#C 120bpm 6/8\n\nVS\n<< C ; m{ C:48t5:3 D:48t5:3 E:48t5:3 F:48t5:3 G:48t5:3 A:44. } >>\n";
+    assert_eq!(texts(text, "actual-notes"), ["5"; 5]);
+    assert_eq!(texts(text, "normal-notes"), ["3"; 5]);
+    let out = xml(text);
+    let ties = opened(&out).descendants().filter(|node| node.has_tag_name("tie")).count();
+    assert_eq!(ties, 0, "no note is cut in two");
+}

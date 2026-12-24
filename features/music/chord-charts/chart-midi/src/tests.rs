@@ -533,3 +533,53 @@ fn a_feel_lasts_from_its_bar_until_the_next() {
     let back = parse(&read(&write(&chart, &played_bars(&chart))).expect("it reads back"));
     assert_eq!(back.swung(), chart.swung());
 }
+
+/// Every note of a chart's melodies as the piano plays them: where, how
+/// long, in quarters, and its pitch.
+fn tune(text: &str) -> Vec<(f64, f64, u8)> {
+    let chart = parse(&format!("Song - Band\n#C 90bpm 4/4\n{text}\n"));
+    let heard = piano::piano(&write(&chart, &played_bars(&chart)));
+    let quarters = |ticks: i64| ticks as f64 / 960.0;
+    let mut notes: Vec<_> = heard
+        .notes
+        .values()
+        .filter(|note| note.channel >= MELODY_CHANNEL)
+        .map(|note| (quarters(note.start), quarters(note.length), note.pitch))
+        .collect();
+    notes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    notes
+}
+
+#[test]
+fn a_melody_s_chords_and_degrees_are_heard_and_come_back() {
+    assert_eq!(
+        tune("VS\n<< C ; m{ <C:4 E:4>2 G:42 } >>"),
+        [(0.0, 2.0, 60), (0.0, 2.0, 64), (2.0, 2.0, 67)]
+    );
+    assert_eq!(
+        tune("VS\n<< C ; m{ <C:4 E:4>2~ ~<C:4 G:4>2 } >>"),
+        [(0.0, 2.0, 64), (0.0, 4.0, 60), (2.0, 2.0, 67)]
+    );
+    assert_eq!(
+        tune("VS #G\n<< G ; m{ 3:4_2 1:4_2 } >>")
+            .iter()
+            .map(|(_, _, pitch)| pitch % 12)
+            .collect::<Vec<_>>(),
+        [11, 7]
+    );
+    let (chart, back, text) =
+        round_trip("Song - Band\n#C 90bpm 4/4\n\nVS 2\n<< C ; m{ <C:4 E:4>2 G:42 } >>\n<< C ; m{ r4 3:4_4 <E:4 G:4>4 /4 } >>\n");
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+}
+
+#[test]
+fn a_note_is_in_the_octave_its_letter_is() {
+    let pitches = |text: &str| tune(text).iter().map(|(_, _, pitch)| *pitch).collect::<Vec<_>>();
+    assert_eq!(pitches("VS\n<< C ; m{ Cb:42 B#:32 } >>"), [59, 60]);
+}
+
+#[test]
+fn a_tempo_inside_a_bar_of_eighths_comes_back_in_it() {
+    let (chart, back, text) = round_trip("Song - Band\n#C 90bpm 6/8\n\nVS 2\nC_4. ->120bpm G_4.\nF\n");
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+}
