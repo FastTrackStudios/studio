@@ -139,6 +139,11 @@ What brought a tracked song to a balanced start, in this order:
 7. `listen_start_render`, `listen_read_render`; the mix bus down until the
    true peak is −6 dBTP.
 
+A comped track imported from REAPER plays the lane its comp was rendered to
+(`compings[].comping.active` is a lane): a comp edited there isn't heard until
+`comping_set_active_comp`. Where the comp has no area, that is silence, so
+first give it the lane there: `comping_add_comp_area` with the lane that plays.
+
 Reach for `batch` when there are many: it is one undo step, and the engine
 takes it in once.
 
