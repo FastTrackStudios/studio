@@ -75,6 +75,7 @@ pub fn Routing() -> Element {
                 }
             });
         }
+        CanvasPick::Move(id, onto) => super::block_menu::drop_on(&picking, &id, &onto),
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {

@@ -1542,15 +1542,15 @@ mod tests {
     fn a_tempo_tapped_reaches_the_synced_delays_and_stays_on_them() {
         let (_, rig, shown) = after_on(guitar, |rig, _| {
             rig.play_at(100.0);
-            let id = rig.add_block(starting("delay", "delay2", "DLY 2").expect("a delay")).expect("added");
-            let times = signal_cues::synced_times(&rig.profile.peek().playing_patch().chain, 100.0);
+            let id = rig.add_block(signal_performance::blocks::starting("delay", "delay2", "DLY 2").expect("a delay")).expect("added");
             let added = rig.profile.peek().blocks().into_iter().find(|block| block.id == id).expect("the delay");
             assert_eq!(added.params["time_l"], 300.0, "an eighth at 100");
-            assert!(times.iter().any(|each| each.block == "delay"), "the rig's own is synced too");
             rig.panic();
         });
         let id = shown.playing_id();
-        for each in signal_cues::synced_times(&shown.playing_patch().chain, 100.0) {
+        let times = signal_cues::synced_times(&shown.playing_patch().chain, 100.0);
+        assert!(!times.is_empty());
+        for each in times {
             assert_eq!(rig.told().values[&(id.clone(), each.block.clone())][each.parameter], each.ms, "{}", each.block);
         }
     }

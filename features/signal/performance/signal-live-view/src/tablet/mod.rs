@@ -659,7 +659,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                                         {arrangement}
                                     } else {
                                         div { style: "flex: 1; display: flex; align-items: center; justify-content: center; background: {MAIN}; color: {INK_3}; font-family: {FONT}; font-size: 14px;",
-                                            "The song's arrangement goes here."
+                                            "No song"
                                         }
                                     }
                                 }
