@@ -262,6 +262,7 @@ pub fn KeyflowWindow(
             }
             // Over the frame, not in it: a phone's frame draws nothing over itself.
             crate::naming::NameChart {}
+            crate::transposing::TransposeTo {}
             crate::paste::Paste {}
             crate::paste::Listens {}
             crate::menu::ChartMenu {}
@@ -601,7 +602,7 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
-                keyboard: (keyflow.naming)().is_none(),
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),

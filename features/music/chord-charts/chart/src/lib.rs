@@ -183,6 +183,24 @@ pub enum ChartAction {
     /// The key from bar `bar` on (`A`, `Bb`, `F#m`); blank, the change on
     /// that bar taken off (the chart's own key, on bar 1, stays).
     SetKey { bar: u32, key: String },
+    /// The chords and written notes `semitones` higher (lower when
+    /// negative): the whole chart's with its keys, or those of `bars`
+    /// alone, the key as it is.
+    TransposeChart {
+        semitones: i8,
+        #[serde(default)]
+        bars: Option<BarRange>,
+    },
+    /// The whole chart in the key on `key` (`A`, `Gb`; major or minor as it
+    /// is now), its chords and written notes with it; or `bars` alone, the
+    /// new key written at their start and the old one again after them.
+    TransposeChartTo {
+        key: String,
+        #[serde(default)]
+        way: Way,
+        #[serde(default)]
+        bars: Option<BarRange>,
+    },
     /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
     /// on that beat; `2. ` before it makes them the second verse's.
     SetLyric { bar: u32, words: String },
@@ -223,6 +241,24 @@ pub enum ChartAction {
     AddSection { after: u32, name: String, bars: u32 },
     /// One of the chart's header lines written (blank: taken off).
     SetHeader { field: HeaderField, value: String },
+}
+
+/// Bars `from` to `to`, both of them too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BarRange {
+    pub from: u32,
+    pub to: u32,
+}
+
+/// Which way a chart is transposed to a key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// Whichever is nearer.
+    #[default]
+    Closest,
+    Up,
+    Down,
 }
 
 /// How far from its beat a pushed (early) or pulled (late) chord sounds.
@@ -791,6 +827,21 @@ impl ChartPage {
             ChartAction::MoveSection { section: from, to } => {
                 section(*from)?;
                 section(*to)
+            }
+            ChartAction::TransposeChart { bars, .. } => bars.map_or(Ok(()), |bars| {
+                bar(bars.from)?;
+                bar(bars.to).map(|_| ())
+            }),
+            ChartAction::TransposeChartTo { key, bars, .. } => {
+                if let Some(bars) = bars {
+                    bar(bars.from)?;
+                    bar(bars.to)?;
+                }
+                if is_key(key) {
+                    Ok(())
+                } else {
+                    Err(ChartRefusal::NotAKey { key: key.clone() })
+                }
             }
             ChartAction::SetKey { bar: number, key } => {
                 bar(*number)?;

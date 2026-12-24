@@ -129,6 +129,8 @@ pub enum Action {
     /// The whole chart a semitone up (1) or down (-1): its keys, chords and
     /// written notes together.
     Transpose(i8),
+    /// The whole chart, or the bars selected, to a key asked for.
+    TransposeTo,
     /// The selected bars kept to be pasted.
     CopyBars,
     /// The selected bars' chords kept without their melodies: pasted, they
@@ -580,6 +582,7 @@ impl Action {
         all.extend([
             Action::Transpose(1),
             Action::Transpose(-1),
+            Action::TransposeTo,
             Action::CopyBars,
             Action::CopyChords,
             Action::CutNotes,
@@ -678,6 +681,7 @@ impl Action {
             Action::AddSection(kind) => format!("section.add-{}", kind.face().trim_end_matches('…').to_lowercase()),
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
+            Action::TransposeTo => "chart.transpose-to".into(),
             Action::CopyBars => "bars.copy".into(),
             Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
@@ -789,8 +793,9 @@ impl Action {
                 let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
                 format!("Add {article} {name}")
             }
-            Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
-            Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
+            Action::Transpose(by) if by > 0 => "Transpose up a semitone".into(),
+            Action::Transpose(_) => "Transpose down a semitone".into(),
+            Action::TransposeTo => "Transpose to a key".into(),
             Action::CopyBars => "Copy".into(),
             Action::CopyChords => "Copy the chords only".into(),
             Action::CutNotes => "Cut".into(),
@@ -912,6 +917,7 @@ impl Action {
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
+            Action::TransposeTo => "Ctrl+Shift+K",
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
@@ -1099,6 +1105,7 @@ impl Action {
             | Action::Articulate(_)
             | Action::AddSection(_)
             | Action::Transpose(_)
+            | Action::TransposeTo
             | Action::CopyBars
             | Action::CopyChords
             | Action::CutNotes
@@ -1166,6 +1173,7 @@ impl Action {
             ("delete", true, false, true) => Some(Action::RemoveSection),
             ("arrowup", true, false, true) => Some(Action::Transpose(1)),
             ("arrowdown", true, false, true) => Some(Action::Transpose(-1)),
+            ("k", true, false, true) => Some(Action::TransposeTo),
             ("arrowup", true, true, _) => Some(Action::SectionEarlier),
             ("arrowdown", true, true, _) => Some(Action::SectionLater),
             ("f", true, true, _) => Some(Action::ChartOnly),
