@@ -283,15 +283,21 @@ pub enum NoteMark {
     Staccatissimo,
     /// `-fall`: dropped away from, off its end.
     Fall,
+    /// `-flam`: a small note before it, on its own pitch.
+    Flam,
+    /// `-drag`: two of them, in a flam's place.
+    Drag,
 }
 
 impl NoteMark {
-    pub const ALL: [NoteMark; 5] = [
+    pub const ALL: [NoteMark; 7] = [
         NoteMark::Cross,
         NoteMark::Ghost,
         NoteMark::Tremolo,
         NoteMark::Staccatissimo,
         NoteMark::Fall,
+        NoteMark::Flam,
+        NoteMark::Drag,
     ];
 }
 

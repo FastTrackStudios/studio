@@ -524,7 +524,7 @@ fn ChartCentre() -> Element {
         Some(Ok((text, page))) => (text.clone(), page.clone()),
         Some(Err(_)) | None => (chart.text.clone(), page),
     };
-    let execute = use_callback(move |action: ChartAction| {
+    let execute_all = use_callback(move |actions: Vec<ChartAction>| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
                 Some(Err(why)) => why.clone(),
@@ -532,9 +532,10 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = chart.apply(&action).err());
+        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
+    let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
@@ -556,6 +557,7 @@ fn ChartCentre() -> Element {
                 text,
                 page,
                 execute,
+                execute_all,
                 revision: chart.revision,
                 song: shown_for.titled(&chart.title),
                 // A phone's top bar names the song already: its line says how the changes are kept.

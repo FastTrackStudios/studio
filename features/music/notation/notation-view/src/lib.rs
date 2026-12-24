@@ -264,6 +264,9 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// Several edits done as one, undone as one. None: one at a time.
+    #[props(default)]
+    execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
@@ -557,23 +560,24 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
-        let mut why = None;
-        for action in commit {
-            if let Err(refusal) = execute.call(action) {
-                why = Some(refusal);
-                break;
-            }
-        }
-        refused.set(why);
+        let done = match execute_all {
+            Some(all) if commit.len() > 1 => all.call(commit),
+            _ => commit.into_iter().try_for_each(|action| execute.call(action)),
+        };
+        refused.set(done.err());
         *moved.write() += 1;
     };
     // What the window's keymap runs here: one action, then as a key's input.
     let running = tools.clone();
     let runner = use_hook(|| Rc::new(RefCell::new(None::<RunAction>)));
     let serving: RunAction = Rc::new(move |action| {
-        let commit = tools::run(&mut running.context.borrow_mut(), action);
+        let commit = {
+            let mut context = running.context.borrow_mut();
+            let edit = tools::run(&mut context, action);
+            edit.into_iter().chain(context.more.drain(..)).collect()
+        };
         let mut apply = apply;
-        apply(commit.into_iter().collect());
+        apply(commit);
     });
     // What an app's own panel selects with: the selection set, and what the
     // tools draw read again.
@@ -675,7 +679,16 @@ pub fn EngravedPage(
         Some(shown) => {
             // Notes selected are drawn themselves, not their beat; a drag
             // draws only them, where it has them.
-            let noted = picked.is_some();
+            let mut noted = picked.is_some();
+            // In note input what is selected is the note at the input's place.
+            let entered = match tools.context.borrow().input.state.selected {
+                Some(at) if input.is_input() && !whole_pages => {
+                    let (bar, tick) = modes::place(at);
+                    gesture::written_at(&geometry, bar, f64::from(tick))
+                }
+                _ => picked.unwrap_or_default(),
+            };
+            noted |= !entered.is_empty();
             let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(
                 if whole_pages || noted {
                     gesture::Selected::Nothing
@@ -687,14 +700,6 @@ pub fn EngravedPage(
             if dragged == 0.0 {
                 wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             }
-            // In note input what is selected is the note at the input's place.
-            let entered = match tools.context.borrow().input.state.selected {
-                Some(at) if input.is_input() && !whole_pages => {
-                    let (bar, tick) = modes::place(at);
-                    gesture::written_at(&geometry, bar, f64::from(tick))
-                }
-                _ => picked.unwrap_or_default(),
-            };
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
             if cache.as_ref().is_none_or(|(had, _)| *had != key) {
