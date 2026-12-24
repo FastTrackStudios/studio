@@ -253,7 +253,7 @@ impl Engine {
                     .filter_map(|(place, (chain, layer, block))| {
                         let id = block.id.parse::<u64>().ok()?;
                         let instance = instances.get(&id).copied();
-                        let described = host.describe(block.kind.processor()).ok();
+                        let described = host.find(block.kind.processor());
                         let name = match (block.name.is_empty(), described) {
                             (false, _) => block.name.clone(),
                             (true, Some(described)) => described.name,
