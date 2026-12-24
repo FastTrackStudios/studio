@@ -22,6 +22,7 @@ pub mod actions;
 pub mod annotate;
 pub mod arrangement;
 pub mod chart;
+pub mod goto;
 pub mod handout;
 pub mod home;
 pub mod import;

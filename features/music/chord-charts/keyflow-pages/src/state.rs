@@ -73,6 +73,8 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The field that goes to a bar or section ([`crate::goto`]) is open.
+    pub going_to: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
     /// The window's size as last measured, logical px; none before the
@@ -282,6 +284,7 @@ impl Keyflow {
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            going_to: Signal::new(false),
             naming: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -467,6 +470,10 @@ impl Keyflow {
                 }
                 Action::Help => {
                     self.help.toggle();
+                    None
+                }
+                Action::GoTo => {
+                    self.going_to.toggle();
                     None
                 }
                 Action::Hints => {

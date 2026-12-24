@@ -856,7 +856,7 @@ fn anchors(
             (Kind::Cue | Kind::Text | Kind::Dynamic | Kind::Hairpin | Kind::Volta | Kind::Tempo, _) => {
                 let n = counts.entry(kind).or_default();
                 *n += 1;
-                let mut fields: Vec<(std::borrow::Cow<'static, str>, Value)> = Vec::new();
+                let mut fields: Vec<(tool::Name, Value)> = Vec::new();
                 if let Some(bar) = bar_under(
                     &bars,
                     &Rect {

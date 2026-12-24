@@ -283,6 +283,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::PreviousSection
         | Action::NextSection
         | Action::Hints
+        | Action::GoTo
         | Action::Mix(_)
         | Action::Speed(_)
         | Action::Loop

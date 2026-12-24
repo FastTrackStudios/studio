@@ -258,6 +258,11 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         return context.take(step);
     }
     let out = gesture::typing(&context.page, &context.editing, &typing, key);
+    // What can't be written stays in the field, with why: never dropped.
+    if let Some(Err(why)) = out.action.as_ref().map(|action| context.page.check(action)) {
+        context.said = Some(why.to_string());
+        return None;
+    }
     context.editing = out.editing;
     context.said = None;
     out.action

@@ -242,7 +242,7 @@ pub fn KeyflowWindow(
                 control_bar: rsx! { ControlBar {} },
                 layout,
                 registry: parts::registry(),
-                over: rsx! { HelpSheet {} },
+                over: rsx! { HelpSheet {} crate::goto::GoTo {} },
                 if phone {
                     PhoneColumn {
                         match space {
