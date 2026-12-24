@@ -270,6 +270,18 @@ fn seam_fades(project: &ProjectState, track: TrackId, comp: CompId, index: u32, 
         .collect()
 }
 
+/// `lane` from `start` to `end` in a comp, as a hand puts it there: ten
+/// milliseconds of crossfade at each end, as REAPER gives a comp's, so no
+/// seam clicks.
+pub(crate) fn seamed(start: f64, end: f64, lane: LaneId) -> Area {
+    let fade = f64::min(0.01, (end - start).max(0.0) / 2.0);
+    Area {
+        fade_in: fade,
+        fade_out: fade,
+        ..Area::new(start, end, lane)
+    }
+}
+
 /// A click on a take: the comp's area there comes from `lane`; where the
 /// comp has none, `lane`'s item there is put in, as far as the areas beside
 /// it. Empty when it's this lane's already, or nothing of it is there.
@@ -303,7 +315,7 @@ fn choose(project: &ProjectState, track: TrackId, comp: CompId, lane: LaneId, at
         .fold(item.end(), f64::min);
     let area = CompingAction::AddCompArea {
         comp,
-        area: Area::new(start, end, lane),
+        area: seamed(start, end, lane),
     };
     match made {
         Some(_) => vec![area],
@@ -356,7 +368,7 @@ pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut ac
             if area.start - from > HOLE {
                 actions.push(CompingAction::AddCompArea {
                     comp,
-                    area: Area::new(from, area.start, lane),
+                    area: seamed(from, area.start, lane),
                 });
             }
             from = from.max(area.end);
@@ -364,7 +376,7 @@ pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut ac
         if end - from > HOLE {
             actions.push(CompingAction::AddCompArea {
                 comp,
-                area: Area::new(from, end, lane),
+                area: seamed(from, end, lane),
             });
         }
     }
@@ -694,7 +706,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 Some(Range { start, end }) => {
                     let swiped = CompingAction::AddCompArea {
                         comp,
-                        area: Area::new(start, end, lane),
+                        area: seamed(start, end, lane),
                     };
                     if project.comping(Owner::Track(track)).comp(comp).is_some() {
                         vec![swiped]
@@ -1410,7 +1422,7 @@ mod tests {
         .expect("grabs");
         let action = CompingAction::AddCompArea {
             comp: COMP,
-            area: Area::new(1.0, 3.0, TAKE_2),
+            area: seamed(1.0, 3.0, TAKE_2),
         };
         assert_eq!(
             release(
@@ -1469,7 +1481,7 @@ mod tests {
         // The second starts on the first's end: off the seam, so it swipes.
         let two = [swiped[0], (5.0, 3.0, TAKE_2, Held::NONE)];
         let seam = |to, held| comped(&[two[0], two[1], (3.0, to, TAKE_2, held)]);
-        assert_eq!(seam(3.5, Held::NONE), [Area::new(1.0, 3.5, one), Area::new(3.5, 5.0, TAKE_2)]);
+        assert_eq!(seam(3.5, Held::NONE), [seamed(1.0, 3.5, one), seamed(3.5, 5.0, TAKE_2)]);
         assert_eq!(
             seam(9.0, Held::NONE)[1].length(),
             5.0 - (5.0 - SHORTEST),
@@ -1484,10 +1496,18 @@ mod tests {
     }
 
     #[test]
+    fn a_swiped_area_crossfades_at_its_ends_however_short() {
+        let area = seamed(1.0, 3.0, TAKE_2);
+        assert_eq!((area.fade_in, area.fade_out), (0.01, 0.01));
+        let short = seamed(1.0, 1.004, TAKE_2);
+        assert!(short.fade_in + short.fade_out <= short.length() && short.fade_in > 0.001);
+    }
+
+    #[test]
     fn a_click_on_a_take_chooses_it_there() {
         let one = LaneId(1);
         let chosen = comped(&[(1.0, 3.0, one, Held::NONE), (2.0, 2.0, TAKE_2, Held::NONE)]);
-        assert_eq!(chosen, [Area::new(1.0, 3.0, TAKE_2)]);
+        assert_eq!(chosen, [seamed(1.0, 3.0, TAKE_2)]);
     }
 
     /// REAPER leaves a comped track playing the lane it rendered the comp
@@ -1551,10 +1571,10 @@ mod tests {
             playing.areas,
             [
                 Area::new(10.0, 15.0, TAKE),
-                Area::new(15.0, 20.0, RENDERED),
-                Area::new(30.0, 32.0, RENDERED),
-                Area::new(32.0, 34.0, TAKE),
-                Area::new(34.0, 40.0, RENDERED),
+                seamed(15.0, 20.0, RENDERED),
+                seamed(30.0, 32.0, RENDERED),
+                seamed(32.0, 34.0, TAKE),
+                seamed(34.0, 40.0, RENDERED),
             ]
         );
     }
@@ -1602,7 +1622,7 @@ mod tests {
         let done = grouped.apply_all(actions).expect("applies");
         let bass = done.comping(Owner::Track(BASS));
         let comp = bass.comps().iter().find(|comp| comp.name == "Comp").expect("the bass has the comp");
-        assert_eq!(comp.areas, [Area::new(1.0, 3.0, LaneId(7))], "from its own Take 2");
+        assert_eq!(comp.areas, [seamed(1.0, 3.0, LaneId(7))], "from its own Take 2");
     }
 
     #[test]
