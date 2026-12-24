@@ -5,7 +5,6 @@
 //! the part is, to a few milliseconds. Each onset is then matched closer: the
 //! two takes' loudness around it, in 1 ms steps, slid over each other.
 
-use alignment::Material;
 use alignment_dsp::{AlignConfig, FeatureConfig, align_audio, extract};
 
 use super::settle::{Group, Target, groups, settle};
@@ -41,7 +40,7 @@ const COMING: f64 = 0.020;
 #[must_use]
 pub fn against_lead(part: &[f32], lead: &[f32], rate: f64, notes: &[Note], settings: &Settings) -> Vec<Move> {
     let played = groups(notes, settings.least_note);
-    let warp = Warp::find(part, lead, rate, settings.window);
+    let warp = Warp::find(part, lead, rate, settings);
     let part = Loudness::of(part, rate);
     let lead = Loudness::of(lead, rate);
 
@@ -85,7 +84,7 @@ struct Warp {
 }
 
 impl Warp {
-    fn find(part: &[f32], lead: &[f32], rate: f64, window: f64) -> Option<Self> {
+    fn find(part: &[f32], lead: &[f32], rate: f64, settings: &Settings) -> Option<Self> {
         // The same length, or the search would lean from one end to the other.
         let long = part.len().max(lead.len());
         let whole = |take: &[f32]| -> Vec<f64> {
@@ -96,7 +95,8 @@ impl Warp {
         let hop = samples(HOP, rate);
         let frames = |take: &[f64]| extract(take, rate, hop, samples(WINDOW, rate), FeatureConfig::default());
 
-        let mut config = AlignConfig::for_material(Material::DoubleTrack);
+        let mut config = AlignConfig::for_material(settings.material);
+        let window = settings.window;
         // The two were sung to the same song: no more than the window apart,
         // and a phrase later is another phrase.
         config.offset.max_shift_secs = window;

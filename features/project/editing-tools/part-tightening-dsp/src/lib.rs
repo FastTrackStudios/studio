@@ -25,6 +25,9 @@ const SURE: f64 = 0.5;
 /// A shorter move than this is none at all, seconds.
 const STILL: f64 = 1e-4;
 
+/// What a part and its lead are, for how the two are compared.
+pub use alignment::Material;
+
 /// One played note, or one drum hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Note {
@@ -45,6 +48,8 @@ pub struct Settings {
     pub leave: f64,
     /// Notes closer together than this are one (a flam, a grace note), seconds.
     pub least_note: f64,
+    /// Against a lead: a voice doubled, or an instrument.
+    pub material: Material,
 }
 
 impl Default for Settings {
@@ -54,6 +59,7 @@ impl Default for Settings {
             window: 0.08,
             leave: 0.004,
             least_note: 0.04,
+            material: Material::DoubleTrack,
         }
     }
 }
