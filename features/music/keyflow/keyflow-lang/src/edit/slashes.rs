@@ -91,7 +91,11 @@ fn pitch_near(score: &Score, pick: Pick) -> Pitch {
     let (before, after) = line.events.split_at(i);
     before.iter().rev().chain(after).find_map(Event::pitch).unwrap_or_else(|| {
         let middle = score.middle;
-        Pitch::new(middle.letter, score.key[middle.step().rem_euclid(7) as usize], middle.octave)
+        Pitch::new(
+            middle.letter,
+            score.key_at(pick.bar)[middle.step().rem_euclid(7) as usize],
+            middle.octave,
+        )
     })
 }
 
