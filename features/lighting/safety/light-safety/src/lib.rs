@@ -140,9 +140,10 @@ pub enum OnStop {
     /// The last frame stays on the wire.
     #[default]
     Hold,
-    /// Every channel to zero at once.
+    /// Dark at once. Heads stay where they point, and wheels and shutters as
+    /// they are.
     Black,
-    /// Down to black over `seconds` of wall time.
+    /// Down to dark over `seconds` of wall time, the rest as for `Black`.
     FadeToBlack { seconds: f32 },
 }
 

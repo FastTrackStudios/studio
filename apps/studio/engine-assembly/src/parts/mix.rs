@@ -814,6 +814,7 @@ impl Mix {
                 stage.music = self.music(project, stage.per_frame.is_some());
                 self.lit_at = self.effects_changed;
                 self.lighting.set(stage, &rig.show.lists);
+                self.lights.set_steady(super::lighting::steady_channels(&rig));
                 self.lit_from = Some((rig.patch.clone().into_owned(), rig.fixtures.clone().into_owned(), rig.show.clone().into_owned()));
             } else {
                 // The same stage: what its per-frame effects hear, if the

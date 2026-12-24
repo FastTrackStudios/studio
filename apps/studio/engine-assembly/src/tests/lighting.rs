@@ -651,6 +651,38 @@ fn on_stop_fades_to_black_over_its_seconds() {
     assert_eq!(universe_one(&engine), [0; 512], "black after a second");
 }
 
+/// A head beside the pars, its shutter open at the top of its range: a stop
+/// dims the pars and leaves the head pointing where it did, its shutter open
+/// (scaled with the rest, it swung round and strobed on the way down).
+#[test]
+fn an_on_stop_leaves_a_head_where_it_points() {
+    use project::Project as _;
+    let head = {
+        let channels = ChannelMap::new(4, vec![(0, Attribute::Pan), (1, Attribute::Tilt), (2, Attribute::Strobe), (3, Attribute::Dimmer)]);
+        let mut head = FixtureType::new("Head", "4ch", channels);
+        head.modes.get_mut("4ch").unwrap().rest = vec![(0, 200), (1, 90), (2, 255)];
+        head
+    };
+    for on_stop in [serde_json::json!("Black"), serde_json::json!({"FadeToBlack": {"seconds": 1.0}})] {
+        let (engine, _) = playing_with(on_stop);
+        let fixture = Fixture { chan: 9, fixture_type: "Head".into(), mode: "4ch".into(), name: String::new() };
+        let address = Some(DmxAddress { universe: 1, start_channel: 101 });
+        engine
+            .project
+            .execute_all(vec![fixture::FixtureAction::AddType { fixture_type: head.clone() }.into(), patch::PatchAction::AddFixture { fixture, address, force: false }.into()])
+            .unwrap();
+        render_for(&engine, 0.2);
+        let aimed = |engine: &crate::Engine| universe_one(engine)[100..103].to_vec();
+        assert_eq!(aimed(&engine), [200, 90, 255]);
+        stop_in_place(&engine);
+        for tenth in 1..=12 {
+            render_for(&engine, 0.1);
+            assert_eq!(aimed(&engine), [200, 90, 255], "{tenth} tenths of a second after the stop");
+        }
+        assert!(universe_one(&engine)[..100].iter().all(|level| *level == 0), "the pars are dark");
+    }
+}
+
 /// An engine playing `lights()` (the Left pars red from 1 s) with a desk
 /// (#1149): typed palettes Blue, White and Half, and three columns on the
 /// Left group: a colour (Blue), a level (Half), a hit (a White flash).

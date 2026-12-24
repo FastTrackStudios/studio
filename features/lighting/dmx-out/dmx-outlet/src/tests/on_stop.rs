@@ -3,7 +3,7 @@
 //! a block at a time. Hold keeps the frame sent before the stop, whatever
 //! the show sends after; Black is zero from the block that stops; FadeToBlack brings the frame on the wire at the stop down
 //! over its seconds of blocks; play again and the show's frame is back on
-//! that block. What it publishes is what every output sends, whatever its
+//! that block. Where a head points stays as it was. What it publishes is what every output sends, whatever its
 //! kind.
 
 use dmx::{Dmx, DmxEvent};
@@ -133,6 +133,33 @@ fn fade_to_black_comes_down_over_its_seconds() {
     assert_eq!(end, 0, "black after its second");
     assert_eq!(outlet.stopped_for(10), 0);
     assert_eq!(outlet.block(true, None), 200);
+}
+
+/// A head at the front of the room: its pan (channel 1, and 70, past the
+/// mask's first word) isn't light, its dimmer (channel 0) is.
+#[test]
+fn a_stop_dims_the_light_and_leaves_heads_where_they_point() {
+    for (on_stop, blocks) in [(OnStop::Black, 1), (OnStop::FadeToBlack { seconds: 1.0 }, 101)] {
+        let mut outlet = Outlet::new(on_stop);
+        outlet.controller.set_steady(crate::Steady::new([(1, 1), (1, 70), (1, 900), (0, 3)]));
+        outlet.rig.clear_inputs(FRAMES);
+        let dmx = outlet.rig.input::<Dmx>(0).unwrap();
+        for (channel, level) in [(1, 180), (70, 90), (2, 60)] {
+            assert!(dmx.push(DmxEvent { offset: 0, universe: 1, channel, level }));
+        }
+        outlet.rig.run(&mut outlet.processor, &outlet.block);
+        outlet.block = outlet.block.next();
+        assert_eq!(outlet.block(true, Some(200)), 200);
+        for n in 0..blocks {
+            outlet.block(false, None);
+            let lights = outlet.processor.lights();
+            let sent = lights.universe(1).unwrap();
+            assert_eq!((sent[1], sent[70]), (180, 90), "{on_stop:?}, block {n}");
+        }
+        let lights = outlet.processor.lights();
+        let sent = lights.universe(1).unwrap();
+        assert_eq!((sent[0], sent[2]), (0, 0), "{on_stop:?}: dark");
+    }
 }
 
 #[test]
