@@ -91,7 +91,7 @@ fn product(listed: &str) -> &str {
     }
 }
 
-fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
+pub(crate) fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
     ProjectAction::Effects(EffectsAction { owner, action })
 }
 
@@ -471,6 +471,8 @@ pub fn menu(project: &ProjectState, id: BlockId, shown: bool, picked: &[TrackId]
             },
         ),
     ];
+    let mix = rows.iter().position(|row| matches!(row, Row::Separator)).unwrap_or(rows.len());
+    rows.splice(mix..mix, crate::keying::rows(project, owner, &block));
     rows.retain(|row| !matches!(row, Row::Sub(_, inside) if inside.is_empty()));
     rows
 }

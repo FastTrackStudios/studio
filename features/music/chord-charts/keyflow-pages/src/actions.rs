@@ -90,8 +90,8 @@ pub enum Action {
     /// One beam over the notes selected, or a note by itself.
     Beam,
     Tenuto,
-    /// A drum note's X head, parentheses, tremolo, flam or drag; a
-    /// staccatissimo, a fall.
+    /// A drum note's X head, parentheses, tremolo, flam or drag, or left to
+    /// ring; a staccatissimo, a fall.
     NoteMark(NoteMark),
     /// A grace note a step below.
     GraceNote,
@@ -125,6 +125,9 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
+    /// The selected bars' chords kept without their melodies: pasted, they
+    /// leave the melodies there alone.
+    CopyChords,
     /// The notes selected kept, and rests in their place.
     CutNotes,
     /// The bars kept written from the selected bar on.
@@ -526,6 +529,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall),
             Action::NoteMark(NoteMark::Flam),
             Action::NoteMark(NoteMark::Drag),
+            Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
             Action::RemoveBar,
@@ -541,6 +545,7 @@ impl Action {
             Action::Transpose(1),
             Action::Transpose(-1),
             Action::CopyBars,
+            Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
             Action::Repeat,
@@ -606,6 +611,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "note.fall".into(),
             Action::NoteMark(NoteMark::Flam) => "note.flam".into(),
             Action::NoteMark(NoteMark::Drag) => "note.drag".into(),
+            Action::NoteMark(NoteMark::LetRing) => "note.let-ring".into(),
             Action::GraceNote => "note.grace".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
@@ -631,6 +637,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::Repeat => "bars.repeat".into(),
@@ -705,6 +712,7 @@ impl Action {
             Action::NoteMark(NoteMark::Fall) => "Fall".into(),
             Action::NoteMark(NoteMark::Flam) => "Flam (one small note before)".into(),
             Action::NoteMark(NoteMark::Drag) => "Drag (two small notes before)".into(),
+            Action::NoteMark(NoteMark::LetRing) => "Let ring (laissez vibrer)".into(),
             Action::GraceNote => "Grace note a step below".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
@@ -733,6 +741,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy".into(),
+            Action::CopyChords => "Copy the chords only".into(),
             Action::CutNotes => "Cut the notes".into(),
             Action::PasteBars => "Paste".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
@@ -804,7 +813,7 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -1006,6 +1015,7 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
             | Action::Repeat

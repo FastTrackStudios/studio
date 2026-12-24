@@ -525,7 +525,9 @@ impl App {
             App::Signal => &[],
             // Gig prep: the set's notes; no session, lights or rig pages.
             App::FastTrackStudio => &[],
-            App::Studio | App::Session => &MORE,
+            // The lights' own pages are Ignition's: Session shows the stage alone.
+            App::Session => &[More::Session, More::Mixer, More::LightingVisualizer, More::Notes],
+            App::Studio => &MORE,
         }
     }
 

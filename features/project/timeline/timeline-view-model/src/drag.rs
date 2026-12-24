@@ -12,7 +12,7 @@
 //! window and everyone else's by the same theme pages), and [`tool_of`]
 //! which tool a press would take up.
 
-use comping::{Area, CompId, CompingAction, Edge, LaneId};
+use comping::{Area, Choice, CompId, CompingAction, Edge, LaneId};
 use item::{Item, ItemAction, ItemId};
 use project::{ProjectState, lanes::LaneAction, lanes::Owner};
 use timeline::{Gesture, MAX_ZOOM, MIN_ZOOM, Pick, Range, RazorArea, Spot, Timeline, TimelineAction, Tool, View};
@@ -452,6 +452,67 @@ fn first_comp(comp: CompId, area: CompingAction) -> Vec<CompingAction> {
     ]
 }
 
+/// `actions` on `comp` of `track`, and the comp heard after them. Where one
+/// of its lanes plays instead (a recording's last take, REAPER's rendered
+/// comp), an edit of the comp would change nothing that sounds: the lane is
+/// taken into the comp wherever the comp has nothing, and the comp plays.
+/// Only what was edited sounds different.
+pub(crate) fn heard(project: &ProjectState, track: TrackId, comp: CompId, mut actions: Vec<CompingAction>) -> Vec<CompingAction> {
+    /// Shorter than this is a rounding, not a hole.
+    const HOLE: f64 = 1e-4;
+    let was = project.comping(Owner::Track(track));
+    let Some(Choice::Lane(lane)) = was.active() else {
+        return actions;
+    };
+    if actions.is_empty() {
+        return actions;
+    }
+    let edited = actions.iter().try_fold(was.clone(), |comping, action| comping.apply(action));
+    let Ok(edited) = edited else { return actions };
+    let areas = edited.comp(comp).map_or(&[][..], |comp| &comp.areas);
+    let mut playing: Vec<(f64, f64)> = project
+        .items
+        .on(track)
+        .filter(|item| item.lane == Some(lane) && item.kind == audio_item::KIND)
+        .map(|item| (item.position, item.end()))
+        .collect();
+    playing.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut done = f64::MIN;
+    for (start, end) in playing {
+        let mut from = start.max(done);
+        done = done.max(end);
+        for area in areas.iter().filter(|area| area.start < end && area.end > start) {
+            if area.start - from > HOLE {
+                actions.push(CompingAction::AddCompArea {
+                    comp,
+                    area: Area::new(from, area.start, lane),
+                });
+            }
+            from = from.max(area.end);
+        }
+        if end - from > HOLE {
+            actions.push(CompingAction::AddCompArea {
+                comp,
+                area: Area::new(from, end, lane),
+            });
+        }
+    }
+    if edited.active() != Some(Choice::Comp(comp)) {
+        actions.push(CompingAction::SetActiveComp { id: Some(comp) });
+    }
+    actions
+}
+
+/// `track` the selected one, if it isn't yet: what the keys act on next is
+/// what was just pressed.
+fn selected(timeline: &Timeline, track: TrackId) -> Option<Edit> {
+    let select = || TimelineAction::SelectTracks {
+        tracks: vec![track],
+        how: Pick::Only,
+    };
+    (!timeline.presence.tracks.contains(&track)).then(|| select().into())
+}
+
 /// What `does`, started at `at` over `under`, takes hold of. None when what
 /// `does` needs isn't there. ([`press`] decides what's there by its own
 /// pixel rules; a tool decides it by the hit areas the pack declares.)
@@ -683,11 +744,13 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
                 // Not dragged: a click chooses the take there.
                 None => choose(project, track, comp, lane, from),
             };
-            if actions.is_empty() {
-                Vec::new()
-            } else {
-                one(comped_across_group(project, track, &actions))
-            }
+            let actions = heard(project, track, comp, actions);
+            let comped = (!actions.is_empty()).then(|| comped_across_group(project, track, &actions));
+            // A click puts the cursor there too: the take chosen is the one
+            // the rating keys rate.
+            let clicked = stretch(from, at.seconds).is_none();
+            let cursor = clicked.then(|| TimelineAction::SetEditCursor { at: from.max(0.0) }.into());
+            comped.into_iter().chain(selected(timeline, track)).chain(cursor).collect()
         }
         Grab::Seam {
             track,
@@ -705,6 +768,7 @@ pub fn release(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Poin
             } else {
                 vec![CompingAction::MoveCompAreaEdge { comp, index, edge, to }]
             };
+            let actions = heard(project, track, comp, actions);
             if actions.is_empty() {
                 Vec::new()
             } else {
@@ -1422,6 +1486,8 @@ mod tests {
                 project = match edit {
                     Edit::Project(action) => project.apply(&action),
                     Edit::Together(actions) => project.apply_all(&actions),
+                    // What's selected, and the cursor.
+                    Edit::Timeline(_) => continue,
                     other => panic!("a project edit: {other:?}"),
                 }
                 .expect("applies");
@@ -1458,6 +1524,75 @@ mod tests {
         assert_eq!(chosen, [Area::new(1.0, 3.0, TAKE_2)]);
     }
 
+    /// REAPER leaves a comped track playing the lane it rendered the comp
+    /// to. Takes swiped there are heard, and the lane still is everywhere
+    /// else, where the comp has nothing included.
+    #[test]
+    fn a_swipe_while_a_lane_plays_is_heard_and_nothing_else_changes() {
+        const RENDERED: LaneId = LaneId(20);
+        const TAKE: LaneId = LaneId(21);
+        let on_guitar = |action| {
+            ProjectAction::from(LaneAction {
+                owner: Owner::Track(GUITAR),
+                action,
+            })
+        };
+        let lane = |id, name: &str| {
+            on_guitar(CompingAction::AddLane {
+                lane: Lane::new(id, name),
+                at: None,
+            })
+        };
+        let item = |id, lane, start: f64, end: f64| {
+            let item = Item {
+                lane: Some(lane),
+                ..Item::new(ItemId(id), GUITAR, audio_item::KIND, start, end - start)
+            };
+            ProjectAction::from(ItemAction::AddItem { item })
+        };
+        let area = |start, end, lane| {
+            on_guitar(CompingAction::AddCompArea {
+                comp: COMP,
+                area: Area::new(start, end, lane),
+            })
+        };
+        let project = project()
+            .apply_all(&[
+                lane(RENDERED, "C1"),
+                lane(TAKE, "1"),
+                item(901, RENDERED, 10.0, 20.0),
+                item(902, RENDERED, 30.0, 40.0),
+                item(903, TAKE, 10.0, 40.0),
+                area(10.0, 15.0, TAKE),
+                on_guitar(CompingAction::PlayLane { lane: RENDERED }),
+            ])
+            .expect("builds");
+        let grab = Grab::Swipe {
+            track: GUITAR,
+            comp: COMP,
+            lane: TAKE,
+            from: 32.0,
+        };
+        let timeline = Timeline::default();
+        let edits = release(&project, &timeline, grab, at(34.0, GUITAR), Held::NONE, &Bindings::default());
+        let [Edit::Together(actions), Edit::Timeline(select)] = &edits[..] else {
+            panic!("one step, and its track selected: {edits:?}")
+        };
+        assert!(matches!(select, TimelineAction::SelectTracks { tracks, .. } if tracks == &[GUITAR]));
+        let done = project.apply_all(actions).expect("applies").comping(Owner::Track(GUITAR));
+        let playing = done.active_comp().expect("the comp plays");
+        assert_eq!(
+            playing.areas,
+            [
+                Area::new(10.0, 15.0, TAKE),
+                Area::new(15.0, 20.0, RENDERED),
+                Area::new(30.0, 32.0, RENDERED),
+                Area::new(32.0, 34.0, TAKE),
+                Area::new(34.0, 40.0, RENDERED),
+            ]
+        );
+    }
+
     #[test]
     fn a_swipe_on_a_track_of_an_edit_group_comps_the_group_as_one_step() {
         use editing::{EditGroup, EditGroupId, EditingAction, GroupTrack, Preset};
@@ -1488,7 +1623,7 @@ mod tests {
             &Bindings::default(),
         )
         .expect("grabs");
-        let [Edit::Together(actions)] = &release(
+        let [Edit::Together(actions), ..] = &release(
             &grouped,
             &Timeline::default(),
             grab,
