@@ -158,6 +158,26 @@ pub enum Menu {
     Icon,
     Fx,
     Sends,
+    /// Every list the strip has, one inside each row: a right press on it.
+    Strip,
+}
+
+impl Menu {
+    /// What a script calls it (`data-strip-list`).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Menu::Input => "input",
+            Menu::Output => "output",
+            Menu::PanMode => "pan-mode",
+            Menu::Automation => "automation",
+            Menu::Group => "groups",
+            Menu::Icon => "icon",
+            Menu::Fx => "fx",
+            Menu::Strip => "strip",
+            Menu::Sends => "sends",
+        }
+    }
 }
 
 /// A value typed over the control.

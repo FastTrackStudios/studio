@@ -27,7 +27,7 @@ fn run(engine: &Engine, name: &str, mut value: Value) -> Result<Option<Value>, R
     engine.run(Request { by: session::Author::LOCAL, action })
 }
 
-/// [`until`], for up to a minute (a measurement on a real-time output).
+/// [`until`], for up to a minute (a real-time output, or songs read from disk).
 fn until_long(what: &str, done: impl Fn() -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !done() {
@@ -42,6 +42,11 @@ fn until(what: &str, done: impl Fn() -> bool) {
         assert!(std::time::Instant::now() < deadline, "{what}: not within two seconds");
         std::thread::yield_now();
     }
+}
+
+/// How many OSC packets `engine`'s listener has heard and stamped.
+fn arrived(engine: &Engine) -> u64 {
+    engine.link.lock().unwrap().osc_arrived.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Where the playhead is going: a locate while playing lands on the next
@@ -880,7 +885,7 @@ fn going_back_and_forth_starts_no_lighting_thread() {
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
-    until("made ready", || engine.setlist_ready().unwrap().done);
+    until_long("made ready", || engine.setlist_ready().unwrap().done);
     let ticking = threads_named("lighting tick");
     assert!(!ticking.is_empty(), "the lit song's lighting ticks");
     for _ in 0..3 {
@@ -934,10 +939,47 @@ fn which(sample: f32) -> Option<(u32, f64)> {
 /// song 2's items, no silence.
 #[test]
 fn a_switch_lands_whole_on_one_block() {
-    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
     let root = tempfile::tempdir().unwrap();
-    let folders = setlist_files::Folders { songs: root.path().join("Songs"), setlists: root.path().join("Setlists") };
-    let engine = studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output");
+    let engine = null_output();
+    make_ramp_songs(&engine, root.path());
+    a_switch_lands_whole(&engine, root.path());
+}
+
+/// The same with an engine that never opened the songs, as an app starts on
+/// a set: their files (short, so loaded whole) aren't in memory before the
+/// setlist makes them ready. Song 2 used to come in silent.
+#[test]
+fn a_switch_to_a_song_never_opened_before_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    make_ramp_songs(&offline(), root.path());
+    a_switch_lands_whole(&null_output(), root.path());
+}
+
+/// The same with the library reached through a link.
+#[cfg(unix)]
+#[test]
+fn a_switch_in_a_library_behind_a_link_is_heard() {
+    let root = tempfile::tempdir().unwrap();
+    let (real, link) = (root.path().join("real"), root.path().join("link"));
+    std::fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let engine = null_output();
+    make_ramp_songs(&engine, &link);
+    a_switch_lands_whole(&engine, &link);
+}
+
+fn null_output() -> Engine {
+    studio_parts::start(Config { output: Output::Null, block_frames: 480, ..Config::default() }).expect("null output")
+}
+
+fn library(root: &std::path::Path) -> setlist_files::Folders {
+    setlist_files::Folders { songs: root.join("Songs"), setlists: root.join("Setlists") }
+}
+
+/// Songs 1 and 2 of the library at `root`, a ramp each ([`ramp_wav`]),
+/// saved through `engine`.
+fn make_ramp_songs(engine: &Engine, root: &std::path::Path) {
+    let folders = library(root);
     for (n, base) in [(1, 0.1_f32), (2, 0.6)] {
         let folder = folders.songs.join(format!("Song {n}"));
         engine.new_session(&folder).unwrap();
@@ -952,7 +994,12 @@ fn a_switch_lands_whole_on_one_block() {
         engine.save().unwrap();
         std::fs::remove_file(description).unwrap();
     }
-    engine.open_setlists(folders);
+}
+
+/// [`a_switch_lands_whole_on_one_block`] on `engine`, with the songs at `root`.
+fn a_switch_lands_whole(engine: &Engine, root: &std::path::Path) {
+    use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer as _, SetlistAction, SetlistId, SetlistStore as _};
+    engine.open_setlists(library(root));
     let store = engine.setlist_store().unwrap();
     let id = SetlistId("show".into());
     store.execute(SetlistAction::CreateSetlist { id: id.clone(), name: "Show".into(), details: Details::default() }).unwrap();
@@ -961,19 +1008,19 @@ fn a_switch_lands_whole_on_one_block() {
     }
     let performer = engine.performer().unwrap();
     performer.perform(PerformAction::OpenSetlist { setlist: id, from: None }).unwrap();
-    until("made ready", || engine.setlist_ready().unwrap().done);
-    run(&engine, "transport.set_metronome", json!({"on": false})).unwrap();
+    until_long("made ready", || engine.setlist_ready().unwrap().done);
+    run(engine, "transport.set_metronome", json!({"on": false})).unwrap();
     let point = render::Point::post_fader(track::TrackId(1));
     engine.live_taps.open(&point, 4.0).unwrap();
-    run(&engine, "transport.play", json!({})).unwrap();
+    run(engine, "transport.play", json!({})).unwrap();
     let at = |engine: &Engine| {
         let state = engine.transport.state();
         state.rate.seconds(state.position_at(engine.transport.now())).0
     };
-    until_long("a second of song 1", || at(&engine) > 1.0);
+    until_long("a second of song 1", || at(engine) > 1.0);
     performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
-    until_long("song 2 landed", || at(&engine) < 0.9);
-    until_long("half a second of song 2", || at(&engine) > 0.5);
+    until_long("song 2 landed", || at(engine) < 0.9);
+    until_long("half a second of song 2", || at(engine) > 0.5);
     let heard = engine.live_taps.heard(&point, 1.5).expect("the tap");
     let left: Vec<f32> = heard.samples.iter().step_by(2).copied().collect();
     let read: Vec<Option<(u32, f64)>> = left.iter().map(|s| which(*s)).collect();
@@ -1153,6 +1200,9 @@ fn ableton_over_osc_is_followed_within_23_ms() {
             expected.message(at, r.sent);
         }
         let want = expected.heard(at);
+        // All of it in before the clock moves on: a packet still on its way
+        // then would be stamped as the next burst's.
+        until("the burst arrived", || arrived(&engine) == end as u64);
         until("the burst heard", || {
             engine.link_tick(at);
             let following = engine.following();
@@ -1304,6 +1354,12 @@ impl Remote {
     /// 4,100 at 120 bpm).
     fn run(&mut self, ms: u64) -> Option<u64> {
         let mut reached = None;
+        if self.at == 0 {
+            // The listener binds its port on a thread of its own: what's
+            // sent before that is lost.
+            let port = self.live.port;
+            until("the OSC port bound", || std::net::UdpSocket::bind(("0.0.0.0", port)).is_err());
+        }
         for _ in 0..ms / 10 {
             let before = self.at;
             self.at += 10_000;
@@ -1312,18 +1368,16 @@ impl Remote {
             }
             self.clock.set(self.at);
             let sent = self.live.message(self.at);
+            let heard = arrived(&self.engine);
             self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
             self.expected.message(self.at, sent);
             let want = self.expected.heard(self.at);
             let at = self.at;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            let mut resent = std::time::Instant::now();
+            // In before the clock moves on, and sent once: a second one could
+            // arrive after, and be stamped as the next message's.
+            until("Live's message arrived", || arrived(&self.engine) == heard + 1);
             loop {
-                // The listener may not have its port yet: sent again till heard.
-                if resent.elapsed() > std::time::Duration::from_millis(50) {
-                    self.live.to.send_to(&midi_sync::osc::encode(&sent), ("127.0.0.1", self.live.port)).unwrap();
-                    resent = std::time::Instant::now();
-                }
                 self.engine.link_tick(at);
                 let following = self.engine.following();
                 if following.position == want.position && following.playing == want.playing {

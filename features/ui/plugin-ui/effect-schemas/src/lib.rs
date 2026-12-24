@@ -49,8 +49,59 @@ pub fn comp() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: DYNAMICS_FEEDS.iter().map(|f| (*f).to_string()).collect(),
+        feeds: comp_feeds(),
     }
+}
+
+/// The compressor's feeds beside every dynamics effect's: spectra (its key's
+/// behind the side-chain's level and EQ), momentary loudness, the key's
+/// level, the threshold in force and the mean beside the peak history; and
+/// per band (`band_reduction_3`) its gain reduction.
+const COMP_FEEDS: &[&str] = &[
+    "spectrum",
+    "spectrum_input",
+    "spectrum_sidechain",
+    "input_loudness",
+    "output_loudness",
+    "sidechain",
+    "auto_threshold",
+    "input_mean_history",
+    "output_mean_history",
+];
+
+fn comp_feeds() -> Vec<String> {
+    let bands = (0..=comp::CROSSOVERS.len()).map(|band| comp::band_id("band_reduction", band));
+    let whole = DYNAMICS_FEEDS.iter().chain(COMP_FEEDS).map(|f| (*f).to_string());
+    whole.chain(bands).collect()
+}
+
+/// The saturator's feeds: spectra in, out and of each band
+/// (`spectrum_band_2`), each band's levels, live drive and dynamics, and
+/// where each modulation source, slot and pad stands; and the levels either
+/// side of its block, which the host feeds for any effect.
+fn saturation_feeds() -> Vec<String> {
+    let numbered = [
+        ("spectrum_band", saturation::MAX_BANDS),
+        ("band_input", saturation::MAX_BANDS),
+        ("band_output", saturation::MAX_BANDS),
+        ("band_drive", saturation::MAX_BANDS),
+        ("band_dynamics", saturation::MAX_BANDS),
+        ("source", saturation::MAX_MOD_SOURCES),
+        ("source_phase", saturation::MAX_MOD_SOURCES),
+        ("source_input", saturation::MAX_MOD_SOURCES),
+        ("slot", saturation::MAX_MOD_SLOTS),
+        ("pad_x", saturation::multiband::PADS),
+        ("pad_y", saturation::multiband::PADS),
+    ];
+    let whole = ["spectrum", "spectrum_input", "input", "output"].map(str::to_string);
+    whole
+        .into_iter()
+        .chain(
+            numbered
+                .into_iter()
+                .flat_map(|(name, count)| (1..=count).map(move |at| format!("{name}_{at}"))),
+        )
+        .collect()
 }
 
 /// The gate's schema version.
@@ -178,7 +229,7 @@ pub fn saturation() -> Schema {
                 .map(|(at, p)| (p.id.to_string(), at as f64))
                 .collect(),
         }),
-        feeds: Vec::new(),
+        feeds: saturation_feeds(),
     }
 }
 
@@ -415,7 +466,9 @@ mod tests {
         assert_eq!(schema.algorithm_value("tape"), Some(("profile", 2.0)));
         assert_eq!(schema.parameters.len(), saturation::PARAMETER_COUNT);
         assert!(schema.parameter("mod_target_50").is_some());
-        assert!(schema.feeds.is_empty());
+        for feed in ["spectrum_band_6", "band_dynamics_1", "source_phase_8", "slot_50", "pad_y_6"] {
+            assert!(schema.feeds.iter().any(|f| f == feed), "{feed}");
+        }
     }
 
     #[test]

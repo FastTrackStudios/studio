@@ -1,13 +1,13 @@
 //! A strip's list, drawn: the view model's rows (`mixer_view_model::list`)
-//! in the kit's menu (or the platform's own), a pick handed on as the edit
-//! it is. The input menu's twin, for what the project alone decides.
+//! in the kit's menu (or the platform's own), a pick handed on as what it
+//! asks for. The input menu's twin, for what the project alone decides.
 
 use crate::prelude::*;
-use mixer_view_model::Edit;
+use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::{Row, edits};
 
 /// The rows as the kit's menu has them.
-fn menu_rows(rows: &[Row]) -> Vec<::components::MenuRow> {
+fn menu_rows<E>(rows: &[Row<E>]) -> Vec<::components::MenuRow> {
     use ::components::MenuRow;
     rows.iter()
         .map(|row| match row {
@@ -26,15 +26,16 @@ fn menu_rows(rows: &[Row]) -> Vec<::components::MenuRow> {
 
 /// `rows` in a menu at `left`, `top`, called `named` to a script
 /// (`data-strip-list`), every list of it whole inside `room` (the box it's
-/// drawn in, which cuts off what's past it): a pick is told as its edit, then
+/// drawn in, which cuts off what's past it): a pick is told as what it asks, then
 /// `onchosen` that the menu shut (picked or not).
 #[component]
-pub fn StripList(
+pub fn AskList(
     named: &'static str,
-    rows: Vec<Row>,
+    rows: Vec<Row<Ask>>,
     left: f64,
-    top: f64, room: (f64, f64),
-    onpick: EventHandler<Edit>,
+    top: f64,
+    room: (f64, f64),
+    onpick: EventHandler<Ask>,
     onchosen: EventHandler<()>,
 ) -> Element {
     let drawn = menu_rows(&rows);
@@ -47,8 +48,8 @@ pub fn StripList(
                 width: 280.0,
                 room,
                 on_pick: move |n: usize| {
-                    if let Some(Some(edit)) = edits(&rows).get(n) {
-                        onpick.call((*edit).clone());
+                    if let Some(Some(ask)) = edits(&rows).get(n) {
+                        onpick.call((*ask).clone());
                     }
                 },
                 on_close: move |()| onchosen.call(()),
@@ -80,5 +81,64 @@ mod tests {
             .map(|(row, _)| matches!(row, ::components::MenuRow::Item { enabled: true, .. }))
             .collect();
         assert_eq!(picks, pickable);
+    }
+
+    /// The tallest of `rows` and every list in it, as the kit draws them, px.
+    fn tallest(rows: &[::components::MenuRow]) -> f64 {
+        let inside = rows.iter().map(|row| {
+            if let ::components::MenuRow::Submenu { rows, .. } = row {
+                tallest(rows)
+            } else {
+                0.0
+            }
+        });
+        inside.fold(::components::list_height(rows), f64::max)
+    }
+
+    /// Thirty tracks, each sending to the next ten, in eight groups and six
+    /// VCAs, two of them picked: every list the strip opens fits a mixer 300
+    /// tall, so its last choice can be reached.
+    #[test]
+    fn every_list_fits_a_short_mixer_however_much_is_in_the_song() {
+        use group::{Family, Group, GroupAction, GroupId, Member, Role};
+        let id = TrackId;
+        let mut project = project::ProjectState::from_parts((1..=30).map(|n| track::Track::new(id(n), format!("T{n}"))), []);
+        let sent = (2..=12)
+            .map(|to| (1, to))
+            .chain((13..=29).map(|from| (from, 30)))
+            .chain((13..=29).map(|from| (from, 1)));
+        for (from, to) in sent {
+            let mixer_view_model::Edit::Project(add) = sends::add(&project, id(from), id(to)) else {
+                panic!("the project's")
+            };
+            project = project.apply(&add).expect("sends");
+        }
+        for slot in 1..=14 {
+            let vca = slot > 8;
+            let linked = if vca { [Family::Vca].into() } else { Family::gang() };
+            let members = [
+                (id(1), Member::new(Role::Follow)),
+                (id(u64::from(slot) + 1), Member::new(Role::Lead)),
+            ]
+            .into();
+            let group = Group {
+                linked,
+                members,
+                ..Group::new(format!("Group {slot}"))
+            };
+            project = project
+                .apply(&GroupAction::PutGroup { id: GroupId(slot), group }.into())
+                .expect("groups");
+        }
+        let groups = menu_rows(&mixer_view_model::groups::menu(&project, id(1), &[id(1), id(2)]));
+        let list = menu_rows(&sends::menu(&project, id(1)));
+        assert!(
+            tallest(&groups) <= 300.0 && tallest(&list) <= 300.0,
+            "{} {}",
+            tallest(&groups),
+            tallest(&list)
+        );
+        let last = ::components::flatten(&groups).last().map(|(row, _)| (*row).clone());
+        assert_eq!(last, Some(::components::MenuRow::item("Grouping on", true)));
     }
 }

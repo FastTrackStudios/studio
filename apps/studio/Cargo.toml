@@ -44,7 +44,7 @@ default = ["window"]
 # Blitz's loader (blitz-net) builds reqwest with native-tls; the dev shell
 # gives openssl-sys its OpenSSL (devenv.nix). Without the feature the app
 # is its screen and its session, drawn headless (`--headless`).
-window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
+window = ["dep:app-shell", "dep:app-shell-native", "app-frame/window", "ignition-pages/window", "app-shell-native?/hot-reload", "app-shell-native?/menu", "dep:dioxus-native", "dep:fontique"]
 # The phone (docs/one-app.md): this app in a phone-sized window, with what
 # only a phone has (`src/phone`): the 3D stage drawn in this process, the
 # library given to its Documents, iOS's scene and audio session. Required on
@@ -108,6 +108,7 @@ recording.workspace = true
 # The contracts the app reads and acts through.
 project.workspace = true
 project-file.workspace = true
+media-finding.workspace = true
 # The show's palettes, as the phone's desk shows them.
 palette.workspace = true
 # The song's sections, as Ignition's cues.
@@ -123,7 +124,9 @@ transport.workspace = true
 # The sections the transport bar's Back and Forward move between (src/presses.rs).
 marker.workspace = true
 track.workspace = true
+automation-writing.workspace = true
 mixer.workspace = true
+parameters.workspace = true
 actions.workspace = true
 history.workspace = true
 # What an agent acts through (control.rs, agent.rs): the control socket, the
@@ -167,6 +170,7 @@ action-call.workspace = true
 item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true
+editing.workspace = true
 # The screens.
 timeline-view.workspace = true
 # A track's input menu (track panel and mixer), REAPER's.
@@ -182,6 +186,10 @@ media.workspace = true
 video-view.workspace = true
 # The MIDI editor, and the actions it sends.
 midi-editor-view.workspace = true
+# The audio editor: an item's track, or a whole kit's mics.
+audio-editor-canvas.workspace = true
+audio-editor-view.workspace = true
+audio-editor.workspace = true
 # What the MIDI editor shows, and the notes selected in it: the window's own and our presence.
 midi-editor.workspace = true
 midi-selection.workspace = true
@@ -307,6 +315,7 @@ follower.workspace = true
 show-follow.workspace = true
 show-position.workspace = true
 launcher-view.workspace = true
+ignition-pages.workspace = true
 # `studio follow-table`: an outside player's set read into the table
 # following it reads (#1158), and given to the engine with its setlist.
 ableton.workspace = true
@@ -347,8 +356,10 @@ objc2-foundation = { version = "0.3.2", features = ["NSString"] }
 objc2-ui-kit = { version = "0.3.2", features = ["UIApplication", "UIResponder", "UIScene", "UISceneOptions", "UISceneSession", "UIWindowScene", "UIWindow", "UIView", "UIViewController", "UIScreen", "UIOrientation"] }
 
 [dev-dependencies]
+edit-classes-dsp.workspace = true
 group.workspace = true
 tool-conformance.workspace = true
+tool-host.workspace = true
 # A fixture under test's attributes (tests/lights.rs).
 fixture.workspace = true
 architect-surface = { workspace = true, features = ["testing"] }

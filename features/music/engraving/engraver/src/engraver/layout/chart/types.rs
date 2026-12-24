@@ -9,7 +9,7 @@ use crate::engraver::layout::orchestrator::{PageLayout, PageMargins};
 use crate::engraver::layout::tlayout::Accidental;
 use crate::engraver::model::{DurationKind, NoteHead};
 use crate::engraver::model::{Octave, Pitch, PitchClass};
-use crate::engraver::notation::Duration;
+use crate::engraver::notation::{Duration, TupletRatio};
 use crate::engraver::scene::node::SceneNode;
 
 // ============================================================================
@@ -660,9 +660,10 @@ pub struct MelodyNoteSegment {
     /// Relative octave modifiers for `extra_pitches`; parallel to
     /// `extra_pitches`, defaulting to none when omitted.
     pub extra_pitch_modifiers: Vec<crate::chart::melody::OctaveModifier>,
-    /// A triplet value (`C:48t`): two thirds of its written value, drawn
-    /// under a `3` bracket with the others of its group.
-    pub triplet: bool,
+    /// The tuplet it is in (`C:48t`, `C:416t5`): its beats are its written
+    /// value's in this ratio, and it is drawn under a bracket with the
+    /// others of its group.
+    pub tuplet: Option<TupletRatio>,
 }
 
 impl MelodyNoteSegment {
@@ -674,20 +675,10 @@ impl MelodyNoteSegment {
 
     /// Convert beats to a Duration enum value
     pub fn to_duration(&self) -> Duration {
-        if self.triplet {
-            // Its written value: three of them in the time of two.
-            return match self.beats * 1.5 {
-                b if b >= 3.5 => Duration::TripletWhole,
-                b if b >= 1.75 => Duration::TripletHalf,
-                b if b >= 0.875 => Duration::TripletQuarter,
-                b if b >= 0.4375 => Duration::TripletEighth,
-                b if b >= 0.21875 => Duration::TripletSixteenth,
-                _ => Duration::TripletThirtySecond,
-            };
-        }
         // Map beats to duration (approximating to nearest standard duration)
         // For dotted notes, divide by 1.5 to get the base duration
-        let base_beats = if self.dotted { self.beats / 1.5 } else { self.beats };
+        let written = self.tuplet.map_or(self.beats, |ratio| self.beats * f64::from(ratio.numerator) / f64::from(ratio.denominator));
+        let base_beats = if self.dotted { written / 1.5 } else { written };
 
         let base_duration = match base_beats {
             b if b >= 3.5 => Duration::Whole,
@@ -698,6 +689,9 @@ impl MelodyNoteSegment {
             _ => Duration::ThirtySecond,
         };
 
+        if let Some(ratio) = self.tuplet {
+            return Duration { dots: u8::from(self.dotted), ..Duration::with_tuplet(base_duration.kind, ratio) };
+        }
         // Return dotted version if appropriate
         if self.dotted {
             match base_duration {
@@ -734,6 +728,8 @@ pub struct MeasureMelodyData {
     /// Voices 2 to 4 (`voices[0]` is voice 2), sounding with `segments`:
     /// drawn in the same bar, voice 1's stems up and the others' down.
     pub voices: Vec<Vec<MelodyNoteSegment>>,
+    /// The bar's cue notes, drawn small over whatever else it has.
+    pub cues: Vec<MelodyNoteSegment>,
 }
 
 impl MeasureMelodyData {
@@ -1060,11 +1056,11 @@ pub fn expand_melodies_across_measures(
     beats_per_measure: f64,
     key_signature: i8,
 ) -> HashMap<usize, MeasureMelodyData> {
-    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, 0);
+    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(0));
     // Voices 2 to 4 sound with the first, each its own line through the
     // bar (and on over the barline, as the first does).
     for voice in 1..=3u8 {
-        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, voice) {
+        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(voice)) {
             let entry = result.entry(m).or_default();
             entry.key_signature = key_signature;
             let slot = usize::from(voice) - 1;
@@ -1074,17 +1070,29 @@ pub fn expand_melodies_across_measures(
             entry.voices[slot] = data.segments;
         }
     }
+    for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |_, melody| melody.cue) {
+        let entry = result.entry(m).or_default();
+        entry.key_signature = key_signature;
+        entry.cues = data.segments;
+    }
     center_melody_octaves(section_measures, &mut result);
     result
 }
 
-/// One voice's melodies (`Melody::voice`), expanded across the section's
+/// Which voice of `measure` `melody` is, from 0, its cue notes not counted
+/// (they are none of its voices).
+fn own_voice(measure: &crate::chart::types::Measure, melody: &crate::chart::melody::Melody) -> Option<u8> {
+    let cues_before = (0..melody.voice).filter(|voice| measure.melodies.iter().any(|other| other.cue && other.voice == *voice)).count();
+    (!melody.cue).then(|| melody.voice - cues_before as u8)
+}
+
+/// The melodies `which` picks (one voice's, or the cue notes), expanded across the section's
 /// measures.
 fn expand_voice(
     section_measures: &[crate::chart::types::Measure],
     beats_per_measure: f64,
     key_signature: i8,
-    voice: u8,
+    which: impl Fn(&crate::chart::types::Measure, &crate::chart::melody::Melody) -> bool,
 ) -> HashMap<usize, MeasureMelodyData> {
     let mut result: HashMap<usize, MeasureMelodyData> = HashMap::new();
 
@@ -1096,7 +1104,7 @@ fn expand_voice(
         tracing::debug!("[melody-spillover] Measure {} has {} melodies", measure_idx, measure.melodies.len());
 
         // Process each melody of this voice attached to this measure
-        for melody in measure.melodies.iter().filter(|m| m.voice == voice) {
+        for melody in measure.melodies.iter().filter(|melody| which(measure, melody)) {
             tracing::debug!(
                 "[melody-spillover]   Processing melody with {} notes, total_beats: {:.2}",
                 melody.notes.len(),
@@ -1175,8 +1183,11 @@ fn expand_voice(
                         } else {
                             Vec::new()
                         },
-                        // A triplet split at a barline is not one any more.
-                        triplet: note.triplet && is_first_segment && is_last_segment,
+                        // A tuplet split at a barline is not one any more.
+                        tuplet: note
+                            .tuplet
+                            .filter(|_| is_first_segment && is_last_segment)
+                            .map(|ratio| TupletRatio::new(ratio.numerator, ratio.denominator)),
                     };
 
                     measure_data.segments.push(segment);
@@ -1207,7 +1218,7 @@ fn center_melody_octaves(section_measures: &[crate::chart::types::Measure], resu
         let mut has_explicit_octave = false;
 
         for data in result.values() {
-            for seg in data.segments.iter().chain(data.voices.iter().flatten()) {
+            for seg in data.segments.iter().chain(data.voices.iter().flatten()).chain(&data.cues) {
                 if seg.is_rest {
                     continue;
                 }
@@ -1265,7 +1276,7 @@ fn center_melody_octaves(section_measures: &[crate::chart::types::Measure], resu
                         range
                     );
                     for data in result.values_mut() {
-                        for seg in data.segments.iter_mut().chain(data.voices.iter_mut().flatten()) {
+                        for seg in data.segments.iter_mut().chain(data.voices.iter_mut().flatten()).chain(&mut data.cues) {
                             if let Some(ref mut oct) = seg.octave {
                                 *oct = (*oct as i8 + octave_shift).max(0) as u8;
                             }

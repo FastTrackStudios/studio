@@ -1,5 +1,5 @@
-//! The studio shell's tokens: the touch prototype's `styles.css`
-//! (`prototypes/touch`), one value per name. Inline-style fragments, since
+//! The rig page's tokens: the family's greys (`app_frame::look`) and
+//! Signal's green, one value per name. Inline-style fragments, since
 //! Blitz takes no stylesheet (AGENTS.md); a colour is changed here or
 //! nowhere. Pure constants and helpers: this iPad rig frame and the
 //! desktop frame (`app_shell::ui`, which re-exports them as
@@ -7,40 +7,40 @@
 
 // ── Grounds ────────────────────────────────────────────────────────────────
 
-pub const DESK: &str = "#0c0c0f";
-pub const SHEET: &str = "#0e0e11";
-pub const SHEET_2: &str = "#141418";
+pub const DESK: &str = "#0d0e10";
+pub const SHEET: &str = "#141518";
+pub const SHEET_2: &str = "#1d1e22";
 /// The browser's and the main area's ground.
-pub const MAIN: &str = "#0f0f12";
+pub const MAIN: &str = "#101114";
 /// The well a meter or fader sits in.
-pub const WELL: &str = "#08080a";
+pub const WELL: &str = "#0a0b0d";
 
 // ── Lines ──────────────────────────────────────────────────────────────────
 
-pub const RULE: &str = "#222228";
-pub const RULE_STRONG: &str = "#2b2b31";
+pub const RULE: &str = "#2a2c31";
+pub const RULE_STRONG: &str = "#363940";
 
 // ── Ink ────────────────────────────────────────────────────────────────────
 
-pub const INK: &str = "#e4e4e7";
-pub const INK_2: &str = "#a1a1aa";
+pub const INK: &str = "#e5e7eb";
+pub const INK_2: &str = "#a6aab3";
 /// 4.6:1 on a lifted row, 6:1 on the desk.
-pub const INK_3: &str = "#8e8e98";
+pub const INK_3: &str = "#8b9099";
 /// A disabled glyph or an idle dot — never text.
-pub const DIM: &str = "#3f3f46";
+pub const DIM: &str = "#434750";
 
 // ── States ─────────────────────────────────────────────────────────────────
 
-pub const LIVE: &str = "#22c55e";
-pub const LIVE_BG: &str = "rgba(34,197,94,0.12)";
+pub const LIVE: &str = "#22a559";
+pub const LIVE_BG: &str = "rgba(34, 165, 89, 0.24)";
 /// Text on the playing green.
-pub const ON_LIVE: &str = "#04210f";
+pub const ON_LIVE: &str = "#04170b";
 /// Unsaved edits.
 pub const MODIFIED: &str = "#f59e0b";
 pub const VOID: &str = "#f87171";
 /// A picked row, lifted (not blue).
-pub const UP: &str = "#26262b";
-pub const FOCUS_FG: &str = "#d4d4d8";
+pub const UP: &str = "#26292f";
+pub const FOCUS_FG: &str = "#d1d5db";
 /// A control's plain fill, and its fill when set.
 pub const FILL: &str = "rgba(255,255,255,0.06)";
 pub const FILL_ON: &str = "rgba(255,255,255,0.1)";

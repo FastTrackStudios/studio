@@ -62,6 +62,14 @@ in
     OPENSSL_LIB_DIR = "${lib.getLib pkgs.openssl}/lib";
     OPENSSL_INCLUDE_DIR = "${lib.getDev pkgs.openssl}/include";
     OPENSSL_NO_VENDOR = "1";
+  } // lib.optionalAttrs pkgs.stdenv.isDarwin {
+    # On a Mac, kache stores a linked program with a .dSYM it makes with
+    # `dsymutil`, because our debug info is "unpacked": signal's test programs
+    # took 7 to 11 minutes each, about 20 seconds of it compiling and linking,
+    # and up to 1.2 GB stored. Not stored, a program is linked again where
+    # kache would have restored it; every library is cached as before, and a
+    # backtrace keeps its lines (read from the object files in target/).
+    KACHE_CACHE_EXECUTABLES = lib.mkDefault "0";
   } // lib.optionalAttrs linux {
     # bindgen (pipewire-sys, libspa-sys) loads libclang from here.
     LIBCLANG_PATH = "${lib.getLib pkgs.llvmPackages.libclang}/lib";

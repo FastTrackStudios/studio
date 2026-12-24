@@ -665,19 +665,46 @@ impl Mixer {
         if self.master.muted { Mix::SILENT } else { Mix::of_strip(&self.master) }
     }
 
-    /// What `track` does while something is soloed, [`Pass::On`] when
-    /// nothing is. The old engine's rule (`render/graph.rs`, `solo_mask`).
+    /// What `track` does while something is soloed or a folder it's in is
+    /// muted, [`Pass::On`] when neither is. The old engine's rule for solo
+    /// (`render/graph.rs`, `solo_mask`), and REAPER's for a muted folder:
+    /// everything inside is silent, its sends to elsewhere too.
     pub fn pass(&self, tracks: &Tracks, routing: &Routing, track: TrackId) -> Pass {
         let Some(at) = tracks.index_of(track) else { return Pass::Off };
-        match self.passes(tracks, routing) {
+        if self.in_a_muted_folder(tracks, track) {
+            return Pass::Off;
+        }
+        match self.solo_passes(tracks, routing) {
             Some(passes) => passes[at],
             None => Pass::On,
         }
     }
 
-    /// What every track does while something is soloed, in track order;
-    /// `None` when nothing is.
+    /// What every track does while something is soloed or a folder is
+    /// muted, in track order; `None` when neither is.
     pub fn passes(&self, tracks: &Tracks, routing: &Routing) -> Option<Vec<Pass>> {
+        let silenced: Vec<bool> = tracks.all().iter().map(|track| self.in_a_muted_folder(tracks, track.id)).collect();
+        let soloing = self.solo_passes(tracks, routing);
+        if soloing.is_none() && !silenced.contains(&true) {
+            return None;
+        }
+        let mut passes = soloing.unwrap_or_else(|| alloc::vec![Pass::On; silenced.len()]);
+        for (pass, silenced) in passes.iter_mut().zip(silenced) {
+            if silenced {
+                *pass = Pass::Off;
+            }
+        }
+        Some(passes)
+    }
+
+    /// Whether a folder `track` is in, at any depth, is muted.
+    pub fn in_a_muted_folder(&self, tracks: &Tracks, track: TrackId) -> bool {
+        let parent = |id: TrackId| tracks.get(id).and_then(|track| track.parent);
+        // At most as deep as there are tracks, whatever a merge left.
+        core::iter::successors(parent(track), |id| parent(*id)).take(tracks.all().len()).any(|id| self.strip(id).muted)
+    }
+
+    fn solo_passes(&self, tracks: &Tracks, routing: &Routing) -> Option<Vec<Pass>> {
         let strips: Vec<Strip> = tracks.all().iter().map(|track| self.strip(track.id)).collect();
         let soloed: Vec<bool> = strips.iter().map(|strip| strip.soloed).collect();
         let mut passes = match self.solo_mode {

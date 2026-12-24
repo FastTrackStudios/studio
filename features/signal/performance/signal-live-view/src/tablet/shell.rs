@@ -54,9 +54,26 @@ pub fn Frame(
     // The effects' Pros and faces, for the FX row's editor.
     #[cfg(not(target_arch = "wasm32"))]
     effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
+    let page = try_use_context::<crate::PageGround>();
+    let mut mounted = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_drop(move || {
+        // Unless the next rig's page is there already.
+        let mine = mounted.peek().clone();
+        if let (Some(mut page), Some(mine)) = (page, mine) {
+            if page.0.peek().as_ref().is_some_and(|there| std::rc::Rc::ptr_eq(there, &mine)) {
+                page.0.set(None);
+            }
+        }
+    });
     rsx! {
         div {
             tabindex: "0",
+            onmounted: move |e: MountedEvent| {
+                mounted.set(Some(e.data()));
+                if let Some(mut page) = page {
+                    page.0.set(Some(e.data()));
+                }
+            },
             style: "position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; background: {DESK}; color: {INK}; font-family: {FONT}; font-weight: 500; overflow: hidden; outline: none;",
             onpointerdown: move |e| {
                 if let Some(h) = onpointerdown {

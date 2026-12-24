@@ -1,0 +1,92 @@
+//! The line that says a song's media wasn't where the song names it: how
+//! many files were found and are played from where they are, how many are
+//! still missing, and a folder to look in for those.
+
+use dioxus::prelude::*;
+use media_finding::Finding;
+
+use crate::folder_pick::{For, Pick};
+use crate::screen::Screen;
+
+/// What the line says; none when nothing was missing.
+#[must_use]
+pub fn says(finding: &Finding) -> Option<String> {
+    let files = |n: usize| {
+        if n == 1 {
+            "1 missing file".to_owned()
+        } else {
+            format!("{n} missing files")
+        }
+    };
+    match (finding.found.len(), finding.missing.len()) {
+        (0, 0) => None,
+        (0, missing) => Some(files(missing)),
+        (found, 0) => Some(format!("{} found", files(found))),
+        (found, missing) => Some(format!("{} found · {missing} still missing", files(found))),
+    }
+}
+
+/// The line under the bars, while there's something to say.
+#[component]
+pub fn MissingMediaHere() -> Element {
+    let screen: Screen = use_context();
+    let mut told = screen.missing_media;
+    let mut listing = use_signal(|| false);
+    // As it stands: undone, what was found is missing again.
+    let now = use_memo(move || told.read().as_ref().map(|finding| finding.standing(audio_item::sources(screen.project.read().items.all()))))();
+    let Some((says, finding)) = now.as_ref().and_then(|finding| Some((says(finding)?, finding))) else {
+        return rsx! {};
+    };
+    let lacks = !finding.missing.is_empty();
+    let dot = if lacks { "#f59e0b" } else { "#22c55e" };
+    let hand = if lacks { "pointer" } else { "default" };
+    let button = "flex:0 0 auto; height:28px; padding:0 12px; display:flex; align-items:center; border-radius:7px; background:#2e2e33; font-size:12px; cursor:pointer;";
+    let beside = screen.clone();
+    let choosing = screen.clone();
+    // Nothing found yet: it may only not have been looked for (a session's
+    // files are counted as it opens, never moved).
+    let unsought = lacks && finding.found.is_empty();
+    rsx! {
+        div {
+            "data-testid": "missing-media",
+            style: "flex:0 0 auto; display:flex; flex-direction:column; border-bottom:1px solid #2e2e33; background:#18181b;",
+            div { style: "min-height:40px; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:13px;",
+                div { style: "flex:0 0 auto; width:8px; height:8px; border-radius:4px; background:{dot};" }
+                div {
+                    "data-testid": "missing-media-says",
+                    style: "flex:1 1 0; min-width:0; min-height:40px; display:flex; align-items:center; cursor:{hand};",
+                    onclick: move |_| if lacks { listing.toggle() },
+                    "{says}"
+                }
+                if unsought {
+                    div { "data-testid": "missing-media-find", style: button, onclick: move |_| beside.look_for_media(None), "Find" }
+                }
+                if lacks {
+                    div {
+                        "data-testid": "missing-media-folder",
+                        style: button,
+                        onclick: move |_| {
+                            let mut picking = choosing.picking;
+                            picking.set(Some(Pick { what: For::MissingMedia, at: choosing.folder_to_start_in() }));
+                        },
+                        "Choose folder…"
+                    }
+                }
+                div {
+                    "data-testid": "missing-media-close",
+                    title: "Close",
+                    style: "flex:0 0 auto; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-size:16px; color:#a1a1aa; cursor:pointer;",
+                    onclick: move |_| told.set(None),
+                    "×"
+                }
+            }
+            if lacks && listing() {
+                div { style: "max-height:180px; overflow-y:auto; padding:0 30px 10px; font-size:12px; line-height:20px; color:#a1a1aa;",
+                    for path in finding.missing.iter() {
+                        div { key: "{path}", style: "white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{path}" }
+                    }
+                }
+            }
+        }
+    }
+}

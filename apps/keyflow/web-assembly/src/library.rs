@@ -9,11 +9,14 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DocPath, DriveAccess, DriveError};
+use kept_drive_access::Device;
 use keyflow_drive::{Account, Debounce, Listed, Saved};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow, new_chart_text};
 use keyflow_pages::supply::{Banner, Brought, Placer, Reader, Saving, Supply, Taken, Taker};
 use project::Project as _;
+
+use crate::unwritten::Unwritten;
 
 /// How long after the last change the song is written.
 pub const SAVE_AFTER_MS: u32 = 800;
@@ -83,9 +86,12 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
         })
     }));
     let making = account.clone();
-    let place = Placer(Rc::new(move |library: &[Entry]| {
+    let place = Placer(Rc::new(move |library: &[Entry], name: &str| {
         let taken = |path: &DocPath| library.iter().any(|entry| entry.from == path.as_str());
-        let created = making.create("Untitled", new_chart_text, taken).map_err(|why| why.to_string())?;
+        // Filed by a name a folder can have; the chart's own title is as it was typed.
+        let filed = keyflow_pages::naming::filed(name);
+        let titled = |title: &str| new_chart_text(&title.replacen(&filed, name, 1));
+        let created = making.create(&filed, titled, taken).map_err(|why| why.to_string())?;
         Ok(entry_of(&created.title, &created.held.path, created.held.state))
     }));
     let taking = account.clone();
@@ -110,8 +116,10 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
 }
 
 /// The charts kept on Drive as they change.
-pub struct Keeper<D> {
+pub struct Keeper<D, S> {
     account: Account<D>,
+    /// Where each is put away until it is written.
+    unwritten: Unwritten<S>,
     keyflow: Keyflow,
     unsaved: Unsaved,
     /// Whether a failed write is waiting to be tried again.
@@ -131,11 +139,12 @@ enum NotKept {
     Ever(Saving),
 }
 
-impl<D: DriveAccess + Clone + 'static> Keeper<D> {
+impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
     #[must_use]
-    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved) -> Rc<Keeper<D>> {
+    pub fn new(account: Account<D>, keyflow: Keyflow, unsaved: Unsaved, unwritten: Unwritten<S>) -> Rc<Keeper<D, S>> {
         Rc::new(Keeper {
             account,
+            unwritten,
             keyflow,
             unsaved,
             again: Cell::new(false),
@@ -161,12 +170,30 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
         });
     }
 
+    /// What an earlier page put away, if anything, written now.
+    pub fn resume(self: &Rc<Self>) {
+        if self.unsaved.settled() {
+            return;
+        }
+        let this = self.clone();
+        dioxus::core::spawn_forever(async move {
+            let mut saving = this.keyflow.saving;
+            saving.set(Saving::Saving);
+            this.flush().await;
+        });
+    }
+
     /// What's waiting written, one song at a time, then what changed meanwhile.
     pub async fn flush(self: &Rc<Self>) {
         let mut saving = self.keyflow.saving;
         let mut next = self.unsaved.begin();
         while let Some((song, chart)) = next {
-            let said = match self.write(&song, &chart).await {
+            self.unwritten.put(&self.account, &song, &chart).await;
+            let wrote = self.write(&song, &chart).await;
+            if !matches!(wrote, Err(NotKept::Yet(_))) {
+                self.unwritten.done(&song).await;
+            }
+            let said = match wrote {
                 // Nothing to write (what a merge made the window read again): what was said stands.
                 Ok(None) => self.said.borrow().clone().unwrap_or(Saving::Saved),
                 Ok(Some(said)) => {
@@ -202,11 +229,6 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
         });
     }
 
-    /// Whether the song at `at` is the one the window has open.
-    fn is_open(&self, at: &str) -> bool {
-        self.keyflow.chart.peek().from == at
-    }
-
     /// `chart` written as the song at `at`; what the status line says of it.
     async fn write(&self, at: &str, chart: &OpenChart) -> Result<Option<Saving>, NotKept> {
         let never = |why: String| NotKept::Ever(Saving::Failed(why));
@@ -216,11 +238,11 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
             return Err(NotKept::Ever(read_only()));
         }
         // A change made elsewhere is done to the page's copy, which is then what's written:
-        // the open chart's document, or, when another chart has been opened since, the song alone.
+        // the document of the tab it's open in, or, when that has been closed since, the song alone.
         let mut closed = (*song).clone();
         let mut merged = |actions: Vec<project::ProjectAction>| {
-            if self.is_open(at) {
-                let live = self.keyflow.live.peek().clone()?;
+            if self.keyflow.is_open(at) {
+                let live = self.keyflow.live_of(at)?;
                 live.project.execute_all(actions).ok()?;
                 Some(live.project.latest().project)
             } else {
@@ -235,10 +257,7 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
             Ok(Saved::Copied { path: copy, title }) => {
                 // The page's version is the copy from here on; the original, opened again, is its own.
                 self.unsaved.moved(at, copy.as_str());
-                if self.is_open(at) {
-                    let mut shown = self.keyflow.chart;
-                    shown.write().from = copy.as_str().to_owned();
-                }
+                self.keyflow.moved(at, copy.as_str());
                 let mut library = self.keyflow.library;
                 library.write().push(Entry {
                     title: title.clone(),
@@ -254,6 +273,8 @@ impl<D: DriveAccess + Clone + 'static> Keeper<D> {
                 self.refused.borrow_mut().insert(at.to_owned());
                 Err(NotKept::Ever(read_only()))
             }
+            // Put away on the device meanwhile (`unwritten`).
+            Err(DriveError::Unreachable { .. }) => Err(NotKept::Yet(Saving::Failed("no connection. Kept on this device until there is one".to_owned()))),
             Err(why) => Err(NotKept::Yet(Saving::Failed(format!("{}: {why}. Trying again shortly", chart.title)))),
         }
     }

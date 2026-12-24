@@ -6,8 +6,10 @@
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
-use drive_access::{DocPath, DriveAccess as _, OrgId};
-use keyflow_drive::Account;
+use drive_access::{DocPath, DriveAccess, DriveError, OrgId};
+use kept_drive_access::browser::Browser;
+use kept_drive_access::{Device, Kept};
+use keyflow_drive::{Account, Listed};
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, Offer, Saving, Supply};
@@ -15,13 +17,14 @@ use web_drive_access::{WebDrive, sign_in};
 
 use crate::library::{self, Keeper};
 use crate::playback::Resolver;
+use crate::unwritten::Unwritten;
 
 /// What the page opens on.
 pub enum Start {
     /// The issuer sent the person back and the page is going to where they began.
     GoingBack,
     /// The window, over these charts.
-    Ready(Ready),
+    Ready(Box<Ready>),
 }
 
 /// What the window opens with.
@@ -83,7 +86,14 @@ pub async fn start(base: &str, home: &str) -> Start {
             )),
         };
     }
-    let drive = WebDrive::new(&config.drive, None);
+    // What is read is kept on the device: with no network, the songs it last had.
+    let drive = Kept::new(
+        WebDrive::new(&config.drive, None),
+        Browser {
+            name: "kept-drive",
+            left: || !sign_in::has_signed_in(),
+        },
+    );
     let reload = || Offer {
         label: "Try again".to_owned(),
         press: Rc::new(web_page::reload),
@@ -91,8 +101,12 @@ pub async fn start(base: &str, home: &str) -> Start {
     let session = match drive.session().await {
         Ok(session) => session,
         Err(why) => {
+            let said = match why {
+                DriveError::Unreachable { .. } => "No connection, and this device has none of your songs yet. These are examples.".to_owned(),
+                why => format!("Your account can't be reached ({why}). These are examples."),
+            };
             return Start::Ready(examples(
-                &format!("Your account can't be reached ({why}). These are examples."),
+                &said,
                 "Your account can't be reached, so an imported chart couldn't be kept",
                 Some(reload()),
                 true,
@@ -120,20 +134,31 @@ pub async fn start(base: &str, home: &str) -> Start {
             true,
         ));
     };
-    Start::Ready(account(drive, org, session.who).await)
+    // A store of its own: what isn't written outlasts a sign-in.
+    let device = Browser {
+        name: "keyflow-unwritten",
+        left: || false,
+    };
+    let unwritten = Unwritten::new(device, &org, session.who.as_deref());
+    Start::Ready(Box::new(account(drive, unwritten, org, session.who).await))
+}
+
+/// Where a person's marks are put away: a store of its own, that outlasts a sign-in.
+fn marks_device() -> Browser {
+    Browser { name: "keyflow-marks", left: || false }
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
 /// `import` says why Import can't keep a chart here; `home_first`: the page
 /// opens on Home (there is an account to sign in to), not on an example.
-fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Ready {
+fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
     let keeps = Keeps(Rc::new(|keyflow: Keyflow| {
         Rc::new(move |_: OpenChart| {
             let mut saving = keyflow.saving;
             saving.set(Saving::Failed("these are examples: sign in to keep your own charts".to_owned()));
         })
     }));
-    Ready {
+    Box::new(Ready {
         library: crate::made_up(),
         supply: Supply {
             banner: Some(Banner {
@@ -142,29 +167,75 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
             }),
             import_blocked: Some(import.to_owned()),
             home_first,
+            // Marks on the examples are this browser's, for no account.
+            marks: Some(crate::marks::kept::<WebDrive, Browser>(marks_device(), None)),
             ..Supply::default()
         },
         keeps,
         media: None,
+    })
+}
+
+/// How long after opening the songs start to be kept on the device: what the
+/// person opened first goes first.
+const KEEP_AFTER_MS: u32 = 8000;
+/// Songs in a row that couldn't be read, after which keeping them stops until the page is next opened.
+const MISSES: usize = 3;
+
+/// Each of `songs` kept on the device at the version listed, one at a time:
+/// a song never opened here opens too when there is no network.
+async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, songs: Vec<Listed>) {
+    web_page::sleep(KEEP_AFTER_MS).await;
+    let mut misses = 0;
+    for song in songs {
+        let Some(hash) = &song.hash else { continue };
+        misses = if drive.keep(&org, &song.path, hash).await { 0 } else { misses + 1 };
+        if misses == MISSES {
+            return;
+        }
     }
 }
 
 /// `org`'s songs on `drive`, listed (none read).
-async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: OrgId, who: Option<String>) -> Ready {
-    let account = Account::new(drive, org.clone());
+async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, unwritten: Unwritten<S>, org: OrgId, who: Option<String>) -> Ready {
+    let account = Account::new(drive.clone(), org.clone());
+    let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;
-    let (entries, said) = match &listed {
+    let away = drive.away();
+    let (mut entries, said) = match &listed {
+        Ok(songs) if away => (
+            library::entries(songs),
+            "No connection: your songs as last seen here. Your changes are kept, and saved once it is back.".to_owned(),
+        ),
         Ok(songs) if songs.is_empty() => (Vec::new(), format!("Your songs ({whose}): none yet. New chart makes the first.")),
         Ok(songs) => (library::entries(songs), format!("Your songs ({whose})")),
         Err(why) => (Vec::new(), format!("Your songs couldn't be listed: {why}")),
     };
-    let offer = listed.is_err().then(|| Offer {
+    if let (Ok(songs), false) = (&listed, away) {
+        dioxus::core::spawn_forever(keep_ahead(drive, org, songs.clone()));
+    }
+    let offer = (listed.is_err() || away).then(|| Offer {
         label: "Try again".to_owned(),
         press: Rc::new(web_page::reload),
     });
     let unsaved = library::Unsaved::default();
+    for chart in unwritten.resume(&account).await {
+        // One made with no network isn't on Drive to be listed.
+        if entries.iter().all(|entry| entry.from != chart.from) {
+            entries.push(Entry {
+                title: chart.title.clone(),
+                from: chart.from.clone(),
+                text: String::new(),
+                song: None,
+                snippet: false,
+                unread: true,
+            });
+        }
+        unsaved.changed(&chart.from.clone(), chart);
+    }
     let mut supply = library::supply(&account, &unsaved, Banner { text: said, offer });
+    supply.marks = Some(crate::marks::kept(marks_device(), Some((account.clone(), person))));
     if listed.is_err() {
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
@@ -182,7 +253,8 @@ async fn account<D: drive_access::DriveAccess + Clone + 'static>(drive: D, org: 
         }
     }));
     let keeps = Keeps(Rc::new(move |keyflow: Keyflow| {
-        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone());
+        let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten.clone());
+        keeper.resume();
         Rc::new(move |chart: OpenChart| keeper.changed(chart))
     }));
     Ready {

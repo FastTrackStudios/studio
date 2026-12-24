@@ -379,6 +379,20 @@ impl DocumentPlayer {
         }
     }
 
+    /// Whether the start of the loop playing has been built: its wrap will
+    /// be the full render from its first frame.
+    #[cfg(test)]
+    pub(crate) fn loop_cued(&self) -> bool {
+        let (Some(start), Some(worker)) = (self.loop_cue, &self.worker) else {
+            return false;
+        };
+        worker
+            .exchange
+            .done
+            .try_lock()
+            .is_ok_and(|done| done.as_ref().is_some_and(|d| d.2.at == start))
+    }
+
     /// One block. `published` is the schedule to play (adopted here, at
     /// the block boundary, when it changed); `events` are this block's
     /// MIDI at their frames, sorted; `out` is interleaved stereo, written.

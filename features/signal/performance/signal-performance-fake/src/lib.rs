@@ -28,6 +28,8 @@ pub struct Told {
     pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
     pub bypassed: BTreeMap<(String, String), bool>,
     pub muted: bool,
+    /// Not heard, beside the others open on its device.
+    pub silent: bool,
     /// What the instrument "played", for the tuner.
     pub heard: Vec<f32>,
     pub peak: f32,
@@ -155,6 +157,14 @@ impl LiveRig for FakeRig {
 
     fn rate(&self) -> u32 {
         48_000
+    }
+
+    fn sound(&self, on: bool) {
+        lock(&self.told).silent = !on;
+    }
+
+    fn sounds(&self) -> bool {
+        !lock(&self.told).silent
     }
 }
 

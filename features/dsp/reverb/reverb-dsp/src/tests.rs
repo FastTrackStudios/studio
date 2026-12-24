@@ -8,6 +8,7 @@ mod engine_params;
 mod generator_params;
 mod controls;
 mod golden;
+mod impulse_feedback;
 mod impulse_params;
 mod in_place;
 mod ir_metrics;

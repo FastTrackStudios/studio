@@ -7,7 +7,7 @@ fn bar(number: u32, slots: Vec<Slot>) -> PageBar {
 }
 
 fn chord(at: u32, length: u32, symbol: &str) -> Slot {
-    Slot { at, length, kind: SlotKind::Chord { symbol: symbol.to_string(), pushed: false } }
+    Slot { at, length, kind: SlotKind::Chord { symbol: symbol.to_string(), pushed: None } }
 }
 
 /// Two sections: a verse of two bars (G; C on 1, D on 3), a chorus of one.
@@ -16,8 +16,8 @@ fn page() -> ChartPage {
         title: "Song".into(),
         meter: (4, 4),
         sections: vec![
-            PageSection { name: "Verse 1".into(), bars: vec![bar(1, vec![chord(0, 384, "G")]), bar(2, vec![chord(0, 192, "C"), chord(192, 192, "D")])] },
-            PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![chord(0, 384, "Em")])] },
+            PageSection { name: "Verse 1".into(), bars: vec![bar(1, vec![chord(0, TICKS_PER_WHOLE, "G")]), bar(2, vec![chord(0, TICKS_PER_WHOLE / 2, "C"), chord(TICKS_PER_WHOLE / 2, TICKS_PER_WHOLE / 2, "D")])] },
+            PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![chord(0, TICKS_PER_WHOLE, "Em")])] },
         ],
         ..ChartPage::default()
     }
@@ -43,8 +43,8 @@ fn a_bar_that_shares_its_text_is_refused_with_why() {
 #[test]
 fn a_push_needs_a_chord_on_its_beat() {
     let page = page();
-    assert_eq!(page.check(&ChartAction::SetPush { bar: 2, beat: 3, pushed: true }), Ok(()));
-    assert_eq!(page.check(&ChartAction::SetPush { bar: 2, beat: 2, pushed: true }), Err(ChartRefusal::NoChordThere { bar: 2, beat: 2 }));
+    assert_eq!(page.check(&ChartAction::SetPush { bar: 2, beat: 3, pushed: true, by: Push::Eighth }), Ok(()));
+    assert_eq!(page.check(&ChartAction::SetPush { bar: 2, beat: 2, pushed: true, by: Push::Eighth }), Err(ChartRefusal::NoChordThere { bar: 2, beat: 2 }));
     assert_eq!(page.check(&ChartAction::SetRest { bar: 2, beat: 4 }), Ok(()));
 }
 

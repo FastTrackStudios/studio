@@ -36,7 +36,7 @@ impl ChartLayoutConfig {
                 top: 36.0,    // Reduced top for header closer to top
                 right: 50.0,  // Standard right margin
                 bottom: 50.0, // Standard bottom margin
-                left: 72.0,   // Extra left margin for section labels
+                left: 80.0,   // Section labels, clear of the edge a printer can't reach
             },
             spatium: 5.0,
             // System spacing: 40pt (8 spatiums). Doubled from 20pt to leave a
@@ -239,6 +239,7 @@ impl ChartLayoutConfig {
     pub fn with_chart_settings(mut self, settings: &crate::chart::ChartSettings) -> Self {
         self.auto_rhythm_slashes = settings.auto_rhythm_slashes();
         self.push_alters_rhythm = settings.push_alters_rhythm();
+        self.draw_similes = settings.repeat_bar_signs().unwrap_or(self.draw_similes);
         match settings.repeat_chord_symbols() {
             crate::chart::RepeatChordSymbols::Changes => {}
             crate::chart::RepeatChordSymbols::Clusters => self.name_cluster_beat_one = true,

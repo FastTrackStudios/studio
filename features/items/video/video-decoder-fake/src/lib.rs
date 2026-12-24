@@ -19,6 +19,8 @@ struct Shared {
     media: BTreeMap<MediaId, VideoInfo>,
     /// How long each frame takes.
     pause: Duration,
+    /// The frame that can't be decoded.
+    broken: Option<u64>,
     /// Each frame read: the reading thread's name, and the frame.
     reads: Vec<(String, u64)>,
     seeks: u64,
@@ -47,6 +49,12 @@ impl FakeDecoder {
         self
     }
 
+    /// Frame `frame` can't be decoded (a damaged file).
+    pub fn broken_at(self, frame: u64) -> FakeDecoder {
+        self.shared().broken = Some(frame);
+        self
+    }
+
     /// Every frame read so far, in order, with the thread that read it.
     pub fn reads(&self) -> Vec<(String, u64)> {
         self.shared().reads.clone()
@@ -71,6 +79,7 @@ impl VideoDecoder for FakeDecoder {
         let info = self.probe(id)?;
         Ok(Box::new(FakeReader {
             decoder: self.clone(),
+            id: id.clone(),
             info,
             next: 0,
         }))
@@ -81,6 +90,7 @@ impl VideoDecoder for FakeDecoder {
 
 struct FakeReader {
     decoder: FakeDecoder,
+    id: MediaId,
     info: VideoInfo,
     next: u64,
 }
@@ -108,6 +118,12 @@ impl FrameReader for FakeReader {
         }
         let pause = {
             let mut shared = self.decoder.shared();
+            if shared.broken == Some(frame) {
+                return Err(DecodeError::Unreadable {
+                    id: self.id.clone(),
+                    why: format!("frame {frame} is damaged"),
+                });
+            }
             let thread = std::thread::current().name().unwrap_or("").to_owned();
             shared.reads.push((thread, frame));
             shared.pause

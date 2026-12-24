@@ -9,7 +9,7 @@ use peniko::Color;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::shape::Shape;
 use crate::engraver::scene::id::{ElementType, SemanticId};
-use crate::engraver::scene::node::SceneNode;
+use crate::engraver::scene::node::{SceneNode, metadata_keys};
 use crate::engraver::scene::paint::PaintCommand;
 
 use super::LayoutData;
@@ -399,7 +399,9 @@ pub fn layout_note(params: &NoteParams, ctx: &LayoutContext) -> (LayoutData, Sce
 
     // Create scene node with semantic ID
     let semantic_id = SemanticId::new(ElementType::Note, params.id);
-    let node = SceneNode::leaf(semantic_id, commands).with_metadata("pitch-line", params.line.to_string());
+    let node = SceneNode::leaf(semantic_id, commands)
+        .with_metadata("pitch-line", params.line.to_string())
+        .with_metadata(metadata_keys::HEAD, format!("{notehead_x},{notehead_width},{spatium}"));
 
     (layout, node)
 }

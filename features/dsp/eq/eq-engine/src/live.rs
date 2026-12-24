@@ -4,6 +4,7 @@
 //! reads ([`eq_dsp::analyzer::AudioFeed::is_watched`]).
 
 use super::*;
+use dsp_core::audio::spectrum::spread;
 use std::sync::atomic::AtomicU32;
 
 /// Points across a spectrum, 20 Hz to 20 kHz evenly in octaves.
@@ -132,35 +133,11 @@ impl Reader {
             gain_db: read(&self.bands.gain_db),
             trigger_db: read(&self.bands.trigger_db),
             threshold_db: read(&self.bands.threshold_db),
-            output_db: spread(&seen.freq_hz, &seen.post_db),
-            input_db: spread(&seen.freq_hz, &seen.pre_db),
-            sidechain_db: spread(&seen.ext_freq_hz, &seen.ext_db),
+            output_db: spread(&seen.freq_hz, &seen.post_db, SPECTRUM_BINS),
+            input_db: spread(&seen.freq_hz, &seen.pre_db, SPECTRUM_BINS),
+            sidechain_db: spread(&seen.ext_freq_hz, &seen.ext_db, SPECTRUM_BINS),
         }
     }
-}
-
-/// `db` at `hz` (rising) as [`SPECTRUM_BINS`] points even in octaves: the
-/// loudest of the bins a point covers, or between its two neighbours where
-/// the bins are wider than the points.
-fn spread(hz: &[f32], db: &[f32]) -> Vec<f32> {
-    let step = 1000_f32.powf(1.0 / (SPECTRUM_BINS - 1) as f32);
-    let half = step.sqrt();
-    (0..SPECTRUM_BINS)
-        .map(|point| {
-            let at = 20.0 * step.powi(point as i32);
-            let from = hz.partition_point(|f| *f < at / half);
-            let to = hz.partition_point(|f| *f < at * half).min(db.len());
-            let covered = db.get(from..to).unwrap_or(&[]);
-            if !covered.is_empty() {
-                return covered.iter().copied().fold(SILENT_DB, f32::max);
-            }
-            let (Some(low), Some(high)) = (from.checked_sub(1), db.get(from)) else {
-                return SILENT_DB;
-            };
-            let t = (at - hz[low]) / (hz[from] - hz[low]);
-            (db[low] + t * (high - db[low])).max(SILENT_DB)
-        })
-        .collect()
 }
 
 impl EqController {
@@ -175,24 +152,5 @@ impl EqController {
             rate: self.control_latency_info.lock().1,
             looked: AtomicU64::new(0),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tone_lands_on_its_point_of_the_spectrum() {
-        let hz: Vec<f32> = (0..1025).map(|i| i as f32 * 48_000.0 / 2048.0).collect();
-        let mut db = vec![-90.0; hz.len()];
-        db[43] = -6.0;
-        let points = spread(&hz, &db);
-        assert_eq!(points.len(), SPECTRUM_BINS);
-        let loudest = (0..SPECTRUM_BINS).max_by(|a, b| points[*a].total_cmp(&points[*b])).unwrap();
-        let at = 20.0 * 1000_f32.powf(loudest as f32 / (SPECTRUM_BINS - 1) as f32);
-        assert!((at / hz[43] - 1.0).abs() < 0.06, "{at} Hz");
-        assert!((points[loudest] + 6.0).abs() < 1e-3);
-        assert!(spread(&[], &[]).iter().all(|v| *v == SILENT_DB));
     }
 }

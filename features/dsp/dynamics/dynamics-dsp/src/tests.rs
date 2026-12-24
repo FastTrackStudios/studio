@@ -6,5 +6,6 @@ mod capture_release;
 mod gain_law;
 mod gate_engine;
 mod golden;
+mod history;
 mod model;
 mod pro_c_parity;

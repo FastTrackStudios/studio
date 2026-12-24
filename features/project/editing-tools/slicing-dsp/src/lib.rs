@@ -17,6 +17,7 @@
 pub mod items;
 pub mod render;
 pub mod revert;
+pub mod seams;
 pub mod takes;
 
 #[cfg(test)]

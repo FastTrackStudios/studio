@@ -29,39 +29,43 @@ pub use helpers::{LineOffsetMap, PushPullModifier, RepeatCount};
 // region:    --- Parser Entry Point
 
 use super::ChartParser;
+use chord_chart::syntax::comment_start;
 use crate::text::chart::types::Measure;
 use crate::text::chart::{Chart, ChartSection};
 use crate::text::sections::{MeasureExpression, SectionType};
 use crate::text::time::TimeSignatureExt;
 
 impl<'a> ChartParser<'a> {
-    /// Strip a trailing `;` comment from a line.
+    /// The text's lines, trimmed, without their comments.
     ///
-    /// `;` carries two meanings, which is what makes this fiddly. It
-    /// starts a comment — `4/4 120bpm #C  ; mid-tempo` — and it is also
-    /// the **track separator** inside a `<< … >>` parallel container
-    /// (`<< C ; m{ C8 D8 } >>`, or a trailing `;` on the chord line of a
-    /// multi-line container).
-    ///
-    /// This runs before the container lines are joined, so it cannot ask
-    /// the parser which one it is looking at. It used to bail on any
-    /// spaced `" ; "`, which is far too broad: it meant a comment on an
-    /// ordinary chord line was never stripped, so `C F G Am ; four bars`
-    /// tried to parse "four" and "bars" as chords and the whole line was
-    /// lost. That is why every annotated example in the guide had to be a
-    /// source-only fence.
-    ///
-    /// A track separator only ever appears on a line that also carries a
-    /// container or melody delimiter, or as a trailing `;`. Everything
-    /// else is a comment.
-    fn strip_comment(line: &str) -> &str {
-        let trimmed = line.trim();
-        let is_separator =
-            trimmed.ends_with(';') || trimmed.contains("<<") || trimmed.contains(">>") || trimmed.contains("m{") || trimmed.contains('}');
-        if is_separator {
-            return line;
-        }
-        if let Some(pos) = line.find(';') { line[..pos].trim() } else { line }
+    /// `;` is also what sets the layers of a `<< … ; … >>` apart, on one line
+    /// or over several. So a `;` is no comment while such a container is
+    /// open, after something one opens or closes with, before a melody, or
+    /// alone at the end of its line. Anywhere else it is, to the line's end;
+    /// never inside a quoted cue.
+    fn lines_without_comments(input: &str) -> Vec<&str> {
+        let mut open = 0_usize;
+        input
+            .lines()
+            .map(|line| {
+                let line = line.trim();
+                let layers = |text: &str| ["<<", ">>", "m{", "}"].iter().any(|sign| text.contains(sign));
+                let kept = match comment_start(line) {
+                    Some(at) => {
+                        let (before, after) = (&line[..at], &line[at + 1..]);
+                        let separates = if open > 0 {
+                            line.ends_with(';') || layers(line)
+                        } else {
+                            layers(before) || (at > 0 && (after.trim().is_empty() || after.contains("m{") || after.contains(">>")))
+                        };
+                        if separates { line } else { before.trim() }
+                    }
+                    None => line,
+                };
+                open = (open + kept.matches("<<").count()).saturating_sub(kept.matches(">>").count());
+                kept
+            })
+            .collect()
     }
 
     /// Resolve a measure expression and update section memory
@@ -106,7 +110,7 @@ impl<'a> ChartParser<'a> {
             input
         };
 
-        let raw_lines: Vec<&str> = input.lines().map(|l| Self::strip_comment(l.trim())).collect();
+        let raw_lines = Self::lines_without_comments(input);
         let logical_lines = Self::join_multiline_parallel_containers(&raw_lines);
         let lines: Vec<&str> = logical_lines.iter().map(String::as_str).collect();
 
@@ -286,20 +290,8 @@ impl<'a> ChartParser<'a> {
                 _ => trimmed,
             };
             let marker = marker.strip_prefix('^').unwrap_or(marker);
-            let lower = marker.to_lowercase();
-            // `pre` and `post` are read by their own path (a pre- or
-            // post-chorus), before the section types.
-            let key = if lower == "pre" || lower.starts_with("pre ") {
-                Some("pre".to_owned())
-            } else if lower == "post" || lower.starts_with("post ") {
-                Some("post".to_owned())
-            } else {
-                (!marker.is_empty())
-                    .then(|| SectionType::parse_with_measure_count(marker))
-                    .flatten()
-                    .map(|parsed| parsed.section_type.key())
-            };
-            if let Some(key) = key {
+            let read = (!marker.is_empty()).then(|| SectionType::parse_with_measure_count(marker)).flatten();
+            if let Some(key) = read.map(|parsed| parsed.section_type.key()) {
                 // Span the whole trimmed header line (marker + any comment/key),
                 // so the badge lands at end of line rather than mid-header.
                 let lead = content.len() - content.trim_start().len();
@@ -314,14 +306,13 @@ impl<'a> ChartParser<'a> {
 
         // Each section to the next header of its type; a section whose
         // header is not found leaves the rest to be found.
-        let matches = |header: &str, want: &str| header == want || (matches!(header, "pre" | "post") && want.starts_with(header));
         let mut hi = 0;
         for section in &mut self.sections {
             if section.implicit {
                 continue;
             }
             let want = section.section.section_type.key();
-            let Some(found) = (hi..headers.len()).find(|&j| matches(&headers[j].4, &want)) else {
+            let Some(found) = (hi..headers.len()).find(|&j| headers[j].4 == want) else {
                 continue;
             };
             let h = &headers[found];
@@ -864,6 +855,8 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
     let mut cells = Vec::new();
     let mut depth = 0i32;
     let mut start = 0usize;
+    // Where the cue being passed over closes: what it says is no music.
+    let mut cue_ends = 0usize;
     let push = |a: usize, b: usize, cells: &mut Vec<(usize, usize)>| {
         let text = &body[a..b];
         let lead = text.len() - text.trim_start().len();
@@ -886,7 +879,11 @@ pub fn bar_cells(body: &str) -> Vec<(usize, usize)> {
                 depth = (depth - 1).max(0);
                 i += 1;
             }
-            b';' if depth == 0 => {
+            b'"' if i >= cue_ends => {
+                let line = body[i + 1..].split('\n').next().unwrap_or_default();
+                cue_ends = line.find('"').map_or(i, |close| i + 2 + close);
+            }
+            b';' if depth == 0 && i >= cue_ends => {
                 push(start, i, &mut cells);
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
@@ -1991,6 +1988,21 @@ G D Em
 
         let expanded = parse_chart("T - A\n4/4\n\nvs 8\n|: !A | !B :| x4\n").expect("parse");
         assert_eq!(expanded.sections[0].measures().len(), 8, "a line-level x4 still duplicates");
+    }
+
+    /// A heading may count the bars as they are played: repeat signs that
+    /// already make them up leave nothing to fill with empty bars.
+    #[test]
+    fn repeats_that_fill_their_heading_are_not_padded() {
+        let written = |source: &str| {
+            let chart = parse_chart(&format!("T - A\n4/4\n\n{source}\n")).expect(source);
+            chart.sections[0].measures().len()
+        };
+        assert_eq!(written("CH 8\n|: C | G\nAm | F :|"), 4);
+        assert_eq!(written("CH 8\n|: C | G :|x4"), 2);
+        assert_eq!(written("CH 6\n|: C | G :| Am | F"), 4);
+        assert_eq!(written("CH 4\n|: C | G :| Am | F"), 4, "counted as written");
+        assert_eq!(written("CH 8\n|: C | G :|"), 8, "neither: the rest is empty bars");
     }
 
     /// Two repeats back to back share one barline. `:| |:` reads as an empty

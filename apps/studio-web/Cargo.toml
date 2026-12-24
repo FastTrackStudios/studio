@@ -27,7 +27,7 @@ session-pages = ["dep:view-shell", "dep:timeline", "dep:timeline-view-model", "d
 # Signal, Switches, Macros, Browser: Signal's pages over the rig's link.
 signal-pages = ["dep:signal-live-view", "dep:signal-performance"]
 # Ignition, Looks, FX, Rig, Realtime: the Lights pages and the stage's frame.
-lights-pages = []
+lights-pages = ["dep:ignition-pages"]
 # FastTrackStudio's own pages (apps/fasttrackstudio): Home, a set's songs, lineup and Send, People.
 hub-pages = ["chart-pages", "dep:setlist-planner", "dep:setlist-send", "dep:song", "dep:song-key", "dep:chord-chart", "dep:tempo-map"]
 # The page in chunks (`just bundle-web`: `dx bundle --wasm-split`): the
@@ -41,8 +41,8 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 launcher-view.workspace = true
 setlist.workspace = true
-# Ignition's title bar on a laptop: the desktop's set switcher and song tabs.
-setlist-bar.workspace = true
+# Ignition: its window and pages.
+ignition-pages = { workspace = true, optional = true }
 people.workspace = true
 # FastTrackStudio's planning pages.
 setlist-planner = { workspace = true, optional = true }
@@ -105,6 +105,10 @@ telemetry = { workspace = true, features = ["setup"] }
 
 # The page: dioxus-web, and what the page asks of the browser.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# On `setTimeout`: without this its clock is std's `Instant`, which panics in
+# a browser. Said here, so every page of the web apps has it whichever crates
+# they're made of.
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 dioxus = { workspace = true, features = ["web", "launch", "logger"] }
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"

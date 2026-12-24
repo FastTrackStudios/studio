@@ -32,7 +32,8 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
 
     let mut metadata = Vec::new();
     if let Some(tempo) = &chart.tempo {
-        metadata.push(format!("8th={}bpm", tempo.bpm as u32));
+        let meter = chart.initial_time_signature.or(chart.time_signature);
+        metadata.push(tempo.to_text(meter.map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8))));
     }
     if let Some(ts) = chart.initial_time_signature.as_ref().or(chart.time_signature.as_ref()) {
         metadata.push(format!("{}/{}", ts.numerator, ts.denominator));

@@ -252,6 +252,7 @@ impl ProjectAction {
                 | EditingAction::RenameEvents { .. }
                 | EditingAction::ReplaceFound { .. }
                 | EditingAction::SetPlaced { .. } => "Edit events",
+                EditingAction::AcceptPlaces { .. } => "Accept places",
                 EditingAction::AddZone { .. }
                 | EditingAction::EditZone { .. }
                 | EditingAction::RemoveZone { .. }

@@ -15,11 +15,25 @@ use crate::songs::{Created, Held, Listed, ReadError, SongError, list, new_song, 
 /// writing again) before the page's version is kept as a copy instead.
 const ROUNDS: usize = 3;
 
+/// A song's change that isn't written, whole: the version it was made over
+/// and what it is now. Put away by a page that may be closed, it is written by
+/// a later one as this one would have ([`Account::resume`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Waiting {
+    pub path: DocPath,
+    pub title: String,
+    /// The version on Drive it was made over; none: it was never there.
+    pub base: Option<String>,
+    /// The session at that version, and with the change.
+    pub was: String,
+    pub now: String,
+}
+
 /// One signed-in account's songs on one Drive. Clones share what they hold.
 #[derive(Clone)]
 pub struct Account<D> {
-    drive: D,
-    org: OrgId,
+    pub(crate) drive: D,
+    pub(crate) org: OrgId,
     held: Rc<RefCell<BTreeMap<DocPath, Held>>>,
 }
 
@@ -84,6 +98,40 @@ impl<D: DriveAccess> Account<D> {
         let created = new_song(base, chart_text, taken)?;
         self.held.borrow_mut().insert(created.held.path.clone(), created.held.clone());
         Ok(created)
+    }
+
+    /// `mine`, the page's copy of the song at `path`, as something to put away.
+    /// None: it wasn't opened or made through this account.
+    #[must_use]
+    pub fn waiting(&self, path: &DocPath, title: &str, mine: &ProjectState) -> Option<Waiting> {
+        let all = self.held.borrow();
+        let held = all.get(path)?;
+        Some(Waiting {
+            path: path.clone(),
+            title: title.to_owned(),
+            base: held.hash.clone(),
+            was: session_text::to_text(&held.state),
+            now: session_text::to_text(mine),
+        })
+    }
+
+    /// `waiting` taken up again: its song held at the version the change was
+    /// made over, so that writing it merges what has changed on Drive since.
+    /// The song with the change.
+    ///
+    /// # Errors
+    ///
+    /// [`ReadError::Unreadable`]: it doesn't read back. Nothing is held of it then.
+    pub fn resume(&self, waiting: &Waiting) -> Result<ProjectState, ReadError> {
+        let read = |text: &str| session_text::from_text(text).map_err(|why| ReadError::Unreadable(why.to_string()));
+        let (state, mine) = (read(&waiting.was)?, read(&waiting.now)?);
+        let held = Held {
+            path: waiting.path.clone(),
+            hash: waiting.base.clone(),
+            state,
+        };
+        self.held.borrow_mut().insert(waiting.path.clone(), held);
+        Ok(mine)
     }
 
     /// `mine`, the page's copy of the song at `path`, written over the version

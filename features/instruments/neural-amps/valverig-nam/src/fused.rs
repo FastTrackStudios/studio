@@ -871,6 +871,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn a_plain_array_is_fused_and_any_other_is_left_alone() {
         let tanh = json!("Tanh");
         let count = |doc: Value| generic(&with_weights(doc, 1, 0.1)).fused().fused_arrays();
@@ -1025,6 +1026,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn the_bundled_captures_come_out_the_same() {
         let input: Vec<f32> = splitmix_stream(5, 2600).iter().map(|u| u * 0.4).collect();
         let mut docs = vec![

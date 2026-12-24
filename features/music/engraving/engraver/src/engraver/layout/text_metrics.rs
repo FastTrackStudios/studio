@@ -28,6 +28,11 @@ impl TextFontMetrics {
         Self { font_data }
     }
 
+    /// Which font it reads: the same for its clones, another's for another.
+    pub(crate) fn font(&self) -> usize {
+        Arc::as_ptr(&self.font_data).addr()
+    }
+
     /// Create a metrics provider with no font data that always uses the
     /// per-character estimation fallback.
     ///
