@@ -655,7 +655,9 @@ pub fn lettering(words: &str) -> (u32, bool) {
         (0..=2, _) => (16, false),
         (3..=4, _) => (13, false),
         (_, 0..=5) => (10, true),
-        _ => (9, true),
+        (_, 6) => (9, true),
+        (_, 7) => (8, true),
+        _ => (7, true),
     }
 }
 
@@ -685,7 +687,12 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
                 Face::Text(words) => {
                     let (size, wraps) = lettering(words);
                     let (line, space) = (size + 1, if wraps { "normal" } else { "nowrap" });
-                    rsx! { span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" } }
+                    // The note is drawn: the letters' face may not have one.
+                    let (note, words) = words.strip_prefix('♩').map_or((false, words.as_str()), |rest| (true, rest));
+                    rsx! {
+                        if note { {NoteValue::Quarter.drawn(ink)} }
+                        span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" }
+                    }
                 }
                 Face::Chord { name, numeral } => rsx! {
                     span { style: "font-size:13px; line-height:15px; font-weight:700; white-space:nowrap;", "{name}" }

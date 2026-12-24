@@ -635,11 +635,8 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         }
         return None;
     }
-    let of_key = |by: i8| {
-        notes_of
-            .iter()
-            .all(|pitch| (pitch.alter, score.key_alter(pitch.letter)) == (by, by))
-    };
+    let in_keys = notes::picked_in_keys(score, picks);
+    let of_key = |by: i8| in_keys.iter().all(|(pitch, of_key)| (pitch.alter, *of_key) == (by, by));
     if let A::SetAccidental { by: by @ (-1 | 1) } = action
         && !notes_of.is_empty()
         && of_key(by)
@@ -648,10 +645,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         return Some(None);
     }
     // The accidental they all have, not the key's own.
-    let all = |alter: i8| {
-        let mut pitches = notes_of.iter();
-        pitches.all(|pitch| pitch.alter == alter && score.key_alter(pitch.letter) != alter)
-    };
+    let all = |alter: i8| in_keys.iter().all(|(pitch, of_key)| pitch.alter == alter && *of_key != alter);
     let change = match action {
         A::StepPitch { up } => Change::Semitone(up),
         A::StepOctave { up } => Change::Octave(up),

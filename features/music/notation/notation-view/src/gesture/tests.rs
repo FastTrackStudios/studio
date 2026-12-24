@@ -310,7 +310,8 @@ fn a_chord_typed_in_small_letters_is_written_in_capitals() {
     assert_eq!(super::capitals("b7", true), "b7", "a flat degree");
 }
 
-/// Tab on the last bar puts its chord and stays; again, a bar is added.
+/// Tab on the last bar puts its chord and adds a bar to go on in; over a
+/// chord left as it is, only the bar. A chord taken out there adds none.
 #[test]
 fn tab_past_the_last_bar_adds_one() {
     let page = page();
@@ -321,11 +322,18 @@ fn tab_past_the_last_bar_adds_one() {
     };
     let put = key(&page, &on(chord("F")), "Tab", plain());
     assert!(matches!(put.action, Some(ChartAction::SetChord { bar, .. }) if bar == last));
-    assert_eq!(put.editing, on(over("F")));
-    let more = key(&page, &put.editing, "Tab", plain());
-    assert_eq!(more.action, Some(ChartAction::AddBar { after: last }));
-    assert_eq!(more.editing.selected, Selected::Beat { bar: last + 1, beat: 1 });
-    assert_eq!(more.editing.typing, chord(""));
+    assert_eq!(put.then, Some(ChartAction::AddBar { after: last }));
+    let kept = key(&page, &on(over("Em")), "Tab", plain());
+    assert_eq!((kept.action, kept.then), (Some(ChartAction::AddBar { after: last }), None));
+    let taken_out = key(&page, &on(chord("")), "Tab", plain());
+    assert_eq!(
+        (taken_out.action, taken_out.then),
+        (Some(ChartAction::SetRest { bar: last, beat: 1 }), None)
+    );
+    for out in [put.editing, kept.editing] {
+        assert_eq!(out.selected, Selected::Beat { bar: last + 1, beat: 1 });
+        assert_eq!(out.typing, chord(""), "what's typed next isn't over the chord just put");
+    }
 }
 
 #[test]

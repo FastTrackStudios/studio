@@ -242,6 +242,8 @@ pub struct PageState {
     pub selected: gesture::Selected,
     /// What the notes and rests selected have in common, when some are.
     pub notes: Option<keyflow_lang::edit::notes::Common>,
+    /// The mark selected alone, when one is.
+    pub marked: Option<marked::Marked>,
     /// The field open on the page, and what's in it.
     pub typing: Option<gesture::Typing>,
     /// What the status line says.
@@ -626,6 +628,7 @@ pub fn EngravedPage(
         input: tools.context.borrow().input.state.clone(),
         selected,
         notes: tools.context.borrow().in_common(),
+        marked: tools.context.borrow().marked().cloned(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
         touched: touched() && lifted(),

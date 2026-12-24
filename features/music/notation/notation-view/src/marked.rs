@@ -318,6 +318,18 @@ impl Marked {
         })
     }
 
+    /// Whether it says something that can be typed again.
+    #[must_use]
+    pub fn retypes(&self) -> bool {
+        self.typing().is_some()
+    }
+
+    /// Whether it ends somewhere, which can be moved.
+    #[must_use]
+    pub fn stretches(&self) -> bool {
+        matches!(self.what, What::Mark(BarMark::Hairpin { .. }))
+    }
+
     /// The status line's name for it.
     pub fn said(&self) -> String {
         let bar = self.bar;

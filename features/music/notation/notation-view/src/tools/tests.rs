@@ -502,3 +502,19 @@ fn no_note_is_offered_while_chord_symbols_are_entered() {
         "only in note input"
     );
 }
+
+/// A press a hair off the lines is on the staff, not on the paper: note
+/// input after it would start at bar 1.
+#[test]
+fn a_press_just_off_the_staff_selects_its_beat() {
+    let geometry = geometry();
+    let picked = |y| {
+        let context = shared();
+        ChartTool::new(context.clone()).input(&geometry, &press(Point { x: 160.0, y }, &geometry));
+        let selected = context.borrow().editing.selected;
+        selected
+    };
+    assert_eq!(picked(45.0), Selected::Beat { bar: 2, beat: 3 }, "under it");
+    assert_eq!(picked(-2.0), Selected::Beat { bar: 2, beat: 3 }, "over it");
+    assert_eq!(picked(70.0), Selected::Nothing, "the paper");
+}

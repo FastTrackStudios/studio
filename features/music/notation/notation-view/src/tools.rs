@@ -319,6 +319,7 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         return None;
     }
     context.editing = out.editing;
+    context.more.extend(out.then);
     context.said = None;
     out.action
 }
@@ -549,6 +550,11 @@ impl Tool for ChartTool {
                     .map(String::as_str)
                     .filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str())))
                     .collect();
+                let under = if under.is_empty() {
+                    off_the_staff(geometry, *at).into_iter().collect()
+                } else {
+                    under
+                };
                 let mut context = self.context.borrow_mut();
                 if let Some((shadow, model)) = context.shadow(geometry, *at).zip(context.model.clone()) {
                     // On the staff in note input: MuseScore's clicks.
@@ -791,6 +797,21 @@ fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
         mode if mode.is_input() => None,
         _ => syllables::shown(editing).or_else(|| editing.typing.as_ref().map(|typed| typed.text.clone())),
     }
+}
+
+/// How far over or under a staff a press is still on it, in staff heights.
+const OFF_THE_STAFF: f64 = 0.3;
+
+/// The beat of the staff that `at` just misses, over or under it: a press a
+/// hair off the lines isn't one on the paper.
+fn off_the_staff(geometry: &Geometry, at: Point) -> Option<&str> {
+    geometry
+        .of_kind("beat")
+        .filter(|slot| (slot.rect.x..slot.rect.x + slot.rect.w).contains(&at.x))
+        .map(|slot| (slot, (slot.rect.y - at.y).max(at.y - slot.rect.y - slot.rect.h)))
+        .filter(|(slot, off)| *off <= slot.rect.h * OFF_THE_STAFF)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(slot, _)| slot.id.as_ref())
 }
 
 /// The first beat slot of bar `bar` that `from` keeps, else its last, else

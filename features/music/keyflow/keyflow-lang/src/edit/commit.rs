@@ -1729,6 +1729,9 @@ mod tests {
             assert_eq!(meters(&after), meters(&before), "{text}");
             assert_eq!(after.key_changes.len(), before.key_changes.len(), "{text}");
             assert_eq!(measures(&after)[2].melodies.len(), 1, "{text}");
+            // As the bar's own key has it, not the chart's opening one.
+            let sharp = !text.contains("bBb");
+            assert_eq!(text.contains("F#:"), sharp, "{text}");
         }
     }
 
