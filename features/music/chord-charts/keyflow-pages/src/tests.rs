@@ -128,7 +128,12 @@ fn keyflows_spaces_start_as_the_owner_laid_them_out() {
         (None, None, None),
         "Home is the centre alone"
     );
-    let chart = spaces.all()[1].layout;
+    let chart = spaces
+        .all()
+        .iter()
+        .find(|space| space.id == crate::actions::SpaceId::Chart.id())
+        .expect("Chart")
+        .layout;
     assert_eq!(chart.toolbar.showing(), Some(parts::TOOLBAR));
     assert_eq!(chart.left.showing(), Some(parts::PALETTE));
     assert_eq!(chart.right.showing(), Some(parts::TEXT));
@@ -3151,6 +3156,17 @@ mod annotating {
         let (window, _) = super::annotating::window();
         assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
     }
+}
+
+#[test]
+fn a_chart_is_over_once_its_last_chord_has_rung() {
+    let page = OpenChart::new("Short", "Short\n#C 120bpm 4/4\n\nVS 2\nC\nG\n")
+        .page()
+        .expect("a page");
+    let over = |at| crate::playback::is_over(&page, at);
+    assert!(!over(0.0) && !over(3.9) && !over(4.5), "to the end of bar 2, and while it rings");
+    assert!(over(6.0));
+    assert!(!crate::playback::is_over(&chart::ChartPage::default(), 9.0), "nothing to end");
 }
 
 #[test]
