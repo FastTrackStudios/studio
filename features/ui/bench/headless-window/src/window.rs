@@ -846,10 +846,15 @@ fn stuck_to_top(node: &Node) -> bool {
 
 /// Where the headers stuck to the top of scroller `node` end, down the
 /// window: the lowest bottom among them (none when it has none). Not
-/// looked for inside another scroller or a header.
+/// looked for inside another scroller or a header; a panel stuck beside
+/// the rows (an inspector) covers none of them.
 fn headers_bottom(doc: &BaseDocument, node: &Node) -> Option<f32> {
     let mut bottom: Option<f32> = None;
+    let across = node.final_layout().size.width / 2.0;
     let look = |found: &Node, bottom: &mut Option<f32>| {
+        if found.final_layout().size.width < across {
+            return;
+        }
         let at = found.absolute_position(0.0, 0.0);
         let end = at.y + found.final_layout().size.height;
         *bottom = Some(bottom.map_or(end, |b: f32| b.max(end)));
