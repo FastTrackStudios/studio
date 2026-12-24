@@ -429,6 +429,7 @@
   "toggle_tie": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "type_chord": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "type_cue": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "type_dynamic": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.12"},
   "type_frets": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.12"},
   "type_key_change": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "type_words": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"}

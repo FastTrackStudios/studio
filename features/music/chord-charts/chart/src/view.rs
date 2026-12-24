@@ -174,6 +174,9 @@ pub enum ChartViewAction {
     /// How the selected chord is held typed, a fret for each string, the
     /// shape its diagram has there to start from.
     TypeFrets,
+    /// A dynamic typed on the selected beat, or where the notes selected
+    /// start (Ctrl+D): `mf`.
+    TypeDynamic,
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },

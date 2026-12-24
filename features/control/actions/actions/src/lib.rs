@@ -1755,6 +1755,7 @@ actions! {
         TypeWords "type_words" Changes,
         TypeCue "type_cue" Changes,
         TypeFrets "type_frets" Changes,
+        TypeDynamic "type_dynamic" Changes,
         ToggleChordMark "toggle_chord_mark" Changes,
         ToggleSpelling "toggle_spelling" Changes,
         RegroupRhythms "regroup_rhythms" Changes,

@@ -863,3 +863,9 @@ fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
     assert_eq!(slashes("|: !F :|"), 0, "a hold asked for stays one");
     assert!(slashes("F_1\nC") < plain, "a length written is a hold");
 }
+
+#[test]
+fn a_fermata_stands_over_a_written_rest() {
+    let result = render("F - x\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C:44 r4-fermata E:44 F:44 } >>\n");
+    assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1);
+}

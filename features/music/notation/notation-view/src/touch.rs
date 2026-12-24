@@ -333,7 +333,7 @@ fn shadow_of(geometry: &Geometry, model: &Model, pick: Pick, by: i32) -> Option<
         top: bar.rect.y,
         space,
         duration: event.duration,
-        accidental: (by == 0 && pitch.alter != model.score.key_alter(natural.letter)).then_some(pitch.alter),
+        accidental: (by == 0 && pitch.alter != model.score.key_alter(pick.bar, natural.letter)).then_some(pitch.alter),
         rest: false,
     })
 }
@@ -796,17 +796,17 @@ pub fn near_enough(geometry: &Geometry) -> Option<f64> {
     (space > 0.0 && space < SPACE * 0.9).then(|| (SPACE / space).clamp(ZOOM.0, ZOOM.1))
 }
 
-/// `midi` as the chart's key spells it.
+/// `midi` as bar `bar`'s key spells it.
 #[must_use]
-pub fn spelled(score: &Score, midi: i32) -> Pitch {
+pub fn spelled(score: &Score, bar: usize, midi: i32) -> Pitch {
     let near = |alter_of: &dyn Fn(char) -> i8| {
         (midi / 12 - 2..=midi / 12)
             .flat_map(|octave| ('A'..='G').map(move |letter| (letter, octave)))
             .map(|(letter, octave)| Pitch::new(letter, alter_of(letter), octave as i8))
             .find(|pitch| pitch.midi() == midi)
     };
-    let flats = score.key.iter().any(|alter| *alter < 0);
-    near(&|letter| score.key_alter(letter))
+    let flats = score.key_at(bar).iter().any(|alter| *alter < 0);
+    near(&|letter| score.key_alter(bar, letter))
         .or_else(|| near(&|_| 0))
         .or_else(|| near(&|_| if flats { -1 } else { 1 }))
         .unwrap_or(score.middle)
@@ -819,8 +819,9 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
     if !context.input.mode().is_input() {
         return None;
     }
-    let pitch = spelled(&model.score, midi);
-    let plain = pitch.alter == model.score.key_alter(pitch.letter);
+    let bar = context.input.state.cursor.bar;
+    let pitch = spelled(&model.score, bar, midi);
+    let plain = pitch.alter == model.score.key_alter(bar, pitch.letter);
     let step = modes::edit(&model, &context.input, move |state, score| {
         state.target = Target::Notes;
         let had = state.selected.filter(|_| joined);
@@ -887,9 +888,12 @@ pub fn said_note(context: &Context, shadow: &Shadow) -> String {
         return "Rest".to_owned();
     }
     let natural = Pitch::from_step(shadow.step);
-    let alter = shadow
-        .accidental
-        .unwrap_or_else(|| context.model.as_ref().map_or(0, |model| model.score.key_alter(natural.letter)));
+    let alter = shadow.accidental.unwrap_or_else(|| {
+        context
+            .model
+            .as_ref()
+            .map_or(0, |model| model.score.key_alter(shadow.at.bar, natural.letter))
+    });
     let sign = match alter {
         2.. => "𝄪",
         1 => "♯",

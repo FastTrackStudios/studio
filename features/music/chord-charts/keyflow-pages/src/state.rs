@@ -1526,7 +1526,15 @@ impl Keyflow {
         // Ctrl+2 is the duplet's, as Ctrl+3 is the triplet's, while there are
         // notes to divide.
         let duplet = |action: &Action| *action == Action::Space(SpaceId::Chart) && self.space() == SpaceId::Chart && self.divides();
-        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift).filter(|action| !duplet(action)) {
+        // Ctrl+D is a section's again, and on a beat, a bar or notes a
+        // dynamic's. While the text is typed no field opens on the page.
+        let dynamic = |action: &Action| {
+            *action == Action::SectionAgain
+                && self.space() == SpaceId::Chart
+                && !*self.text_focused.peek()
+                && self.page.peek().selected.bar().is_some()
+        };
+        if let Some(action) = Action::for_window_key(name, ctrl, alt, shift).filter(|action| !duplet(action) && !dynamic(action)) {
             self.run(action);
             return true;
         }
