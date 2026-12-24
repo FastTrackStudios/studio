@@ -60,14 +60,14 @@ impl EditTool {
     }
 }
 
-/// Which of a group's lanes is on show.
+/// Which of a group's lanes its tracks play: what's heard is what's shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
-    /// What plays: the edit, once there is one.
+    /// The edit, once there is one.
     #[default]
     Playing,
-    /// What was recorded, whatever plays.
+    /// What was recorded.
     Recorded,
 }
 
@@ -145,7 +145,6 @@ impl Quantise {
 #[serde(default)]
 pub struct AudioView {
     pub tool: EditTool,
-    pub side: Side,
     /// The folder opened, when one was: every audio track in it.
     pub folder: Option<TrackId>,
     /// Tracks edited on their own; every other is edited with its group.
@@ -167,10 +166,6 @@ pub struct AudioView {
 pub enum AudioEditorAction {
     SetEditTool {
         tool: EditTool,
-    },
-    /// The edit or the recording on show.
-    ShowSide {
-        side: Side,
     },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
@@ -219,7 +214,6 @@ impl AudioView {
         let mut next = self.clone();
         match *action {
             AudioEditorAction::SetEditTool { tool } => next.tool = tool,
-            AudioEditorAction::ShowSide { side } => next.side = side,
             AudioEditorAction::OpenFolder { folder } => next.folder = folder,
             AudioEditorAction::SetTrackAlone { track, alone: true } => {
                 next.alone.insert(track);

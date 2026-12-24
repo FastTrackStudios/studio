@@ -1692,6 +1692,19 @@ impl Screen {
                     .collect(),
             )),
             Asked::Read { number, query } => self.read_engine(number, query),
+            Asked::Lanes(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Lanes).collect())),
+            Asked::Audition { from, to, looped } => {
+                use transport::TransportAction;
+                if looped {
+                    self.run(Edit::Transport(TransportAction::SetLoopRange { start: from, end: to }));
+                    self.run(Edit::Transport(TransportAction::SetLooping { on: true }));
+                }
+                self.run(Edit::Transport(TransportAction::Seek { seconds: from }));
+                if !self.transport.peek().playing {
+                    self.run(Edit::Transport(TransportAction::Play));
+                }
+            }
+            Asked::Unloop => self.run(Edit::Transport(transport::TransportAction::SetLooping { on: false })),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
         }
@@ -1982,8 +1995,9 @@ impl Screen {
     /// A read for the audio editor, on the same thread, in its turn: what's
     /// said lands in `audio_reads` with its number.
     fn read_engine(&self, number: u64, query: editing::EditQuery) {
+        let wanted = if matches!(query, editing::EditQuery::Judge { .. }) { AskedFor::Judged(number) } else { AskedFor::Preview(number) };
         let Some(apart) = self.platform.studio.borrow().apart() else { return };
-        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), AskedFor::Preview(number));
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), wanted);
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -2002,7 +2016,7 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        let done = answers.iter().filter(|(_, wanted)| !matches!(wanted, AskedFor::Preview(_))).count();
+        let done = answers.iter().filter(|(_, wanted)| !matches!(wanted, AskedFor::Preview(_) | AskedFor::Judged(_))).count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
@@ -2018,6 +2032,12 @@ impl Screen {
                     let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Preview(said) = answer { Some(Rc::new(said)) } else { None });
                     let mut reads = self.audio_reads;
                     reads.write().preview = Some((number, said));
+                    continue;
+                }
+                AskedFor::Judged(number) => {
+                    let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Judge(said) = answer { Some(Rc::new(said)) } else { None });
+                    let mut reads = self.audio_reads;
+                    reads.write().judged = Some((number, said));
                     continue;
                 }
             };
@@ -3848,6 +3868,8 @@ enum AskedFor {
     Comp(track::TrackId),
     /// The audio editor's picture of a quantise, by its number.
     Preview(u64),
+    /// Its list of what to hear.
+    Judged(u64),
 }
 
 /// A read's answer; refused, or not one, none and why in the log.
