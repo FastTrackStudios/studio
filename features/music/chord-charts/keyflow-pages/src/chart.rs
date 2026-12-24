@@ -110,8 +110,10 @@ impl OpenChart {
     pub fn apply(&mut self, action: &ChartAction) -> Result<(), ChartRefusal> {
         // A bar added or taken out of a song's chart changes its structure:
         // the song moves with it (items whole, never spliced).
-        if let (Some(_), Some(edit)) = (&self.song, self.as_structure(action)) {
-            return self.structure(&edit).map(drop).map_err(ChartRefusal::does_not_read);
+        if self.song.is_some()
+            && let Some(edits) = self.as_structure(action)?
+        {
+            return self.bars_changed(action, &edits);
         }
         if let Some(song) = &self.song {
             let actions = session_chart::edit(song, action)?;
@@ -162,16 +164,71 @@ impl OpenChart {
             .map(|s| s.region)
     }
 
-    /// `action` as a change to the song's structure, when it is one.
-    fn as_structure(&self, action: &ChartAction) -> Option<session_chart::structure::SongEdit> {
+    /// `action`, which adds or takes out bars, done to the song: its
+    /// structure changed by `edits` (its audio moves with it), then the
+    /// chart's text as the edit writes it, or neither.
+    fn bars_changed(&mut self, action: &ChartAction, edits: &[session_chart::structure::SongEdit]) -> Result<(), ChartRefusal> {
+        let linked = edits
+            .iter()
+            .any(|edit| matches!(edit, session_chart::structure::SongEdit::Resize { region, .. } if self.is_linked(*region)));
+        // A linked section's bars are written once for all of them: the
+        // structure's own edit changes them there.
+        let text = if linked {
+            None
+        } else {
+            Some(chart_editing::edit_text(&self.text, action)?)
+        };
+        let mut next = self.clone();
+        for edit in edits {
+            next.structure(edit)
+                .map_err(|why| ChartRefusal::CannotEdit { bar: bar_of(action), why })?;
+        }
+        match (text, action) {
+            (Some(text), _) => next.apply(&ChartAction::SetChartText { text })?,
+            (None, ChartAction::InsertBars { before, bars }) if !bars.trim().is_empty() => {
+                next.apply(&ChartAction::WriteBars {
+                    bar: *before,
+                    bars: bars.clone(),
+                })?;
+            }
+            _ => {}
+        }
+        next.revision = self.revision + 1;
+        *self = next;
+        Ok(())
+    }
+
+    fn is_linked(&self, region: marker::MarkId) -> bool {
+        let chart = self.song.as_ref().and_then(|song| session_chart::open(song));
+        chart.is_some_and(|chart| {
+            chart
+                .sections
+                .iter()
+                .any(|section| section.region == region && section.link.is_some())
+        })
+    }
+
+    /// `action` as changes to the song's structure, one after another, when
+    /// it is one.
+    fn as_structure(&self, action: &ChartAction) -> Result<Option<Vec<session_chart::structure::SongEdit>>, ChartRefusal> {
         use session_chart::structure::SongEdit;
-        match action {
-            ChartAction::AddBar { after } => self.place_of(*after).map(|(region, at)| SongEdit::Resize {
-                region,
-                at: at + 1,
-                bars: 1,
-            }),
-            ChartAction::RemoveBar { bar } => self.place_of(*bar).map(|(region, at)| SongEdit::Resize { region, at, bars: -1 }),
+        let resize = |bar: u32, past: u32, bars: i32| {
+            self.place_of(bar).map(|(region, at)| {
+                vec![SongEdit::Resize {
+                    region,
+                    at: at + past,
+                    bars,
+                }]
+            })
+        };
+        Ok(match action {
+            ChartAction::AddBar { after: 0 } => resize(1, 0, 1),
+            ChartAction::AddBar { after } => resize(*after, 1, 1),
+            ChartAction::InsertBars { before, bars } => {
+                resize(*before, 0, i32::try_from(chart_editing::bars_put(bars)).unwrap_or(i32::MAX))
+            }
+            ChartAction::RemoveBar { bar } => resize(*bar, 0, -1),
+            ChartAction::RemoveBars { from, to } => self.sections_without((*from).min(*to), (*from).max(*to))?,
             ChartAction::SetChord { .. }
             | ChartAction::SetRest { .. }
             | ChartAction::CarryOver { .. }
@@ -188,7 +245,44 @@ impl OpenChart {
             | ChartAction::SetHeader { .. }
             | ChartAction::WriteBars { .. }
             | ChartAction::SetChartText { .. } => None,
+        })
+    }
+
+    /// The song's sections without bars `from` to `to`, from the last: one
+    /// with none left goes.
+    fn sections_without(&self, from: u32, to: u32) -> Result<Option<Vec<session_chart::structure::SongEdit>>, ChartRefusal> {
+        use session_chart::structure::SongEdit;
+        let Some(chart) = self.song.as_ref().and_then(|song| session_chart::open(song)) else {
+            return Ok(None);
+        };
+        let mut edits = Vec::new();
+        let (mut first, mut shrunk) = (1, false);
+        for section in &chart.sections {
+            let count = u32::try_from(chart.bars_of(section).len()).unwrap_or(u32::MAX);
+            let (start, end) = (from.max(first), to.min(first + count - 1));
+            if start <= end {
+                let bars = end - start + 1;
+                if bars == count {
+                    edits.push(SongEdit::Remove { region: section.region });
+                } else {
+                    shrunk |= section.link.is_some();
+                    edits.push(SongEdit::Resize {
+                        region: section.region,
+                        at: start - first,
+                        bars: -i32::try_from(bars).unwrap_or(i32::MAX),
+                    });
+                }
+            }
+            first += count;
         }
+        if shrunk && edits.len() > 1 {
+            return Err(ChartRefusal::CannotEdit {
+                bar: from,
+                why: "one of the sections is linked to another: take its bars out on their own".to_owned(),
+            });
+        }
+        edits.reverse();
+        Ok(Some(edits))
     }
 
     /// `edit` done to the song: its structure, its items and its typed
@@ -489,4 +583,15 @@ pub fn with_header(text: &str, tempo: Option<f64>, meter: Option<(u16, u16)>) ->
         out.push('\n');
     }
     Some(out)
+}
+
+/// The bar an edit that adds or takes out bars names.
+fn bar_of(action: &ChartAction) -> u32 {
+    match action {
+        ChartAction::RemoveBar { bar }
+        | ChartAction::RemoveBars { from: bar, .. }
+        | ChartAction::InsertBars { before: bar, .. }
+        | ChartAction::AddBar { after: bar } => *bar,
+        _ => 1,
+    }
 }
