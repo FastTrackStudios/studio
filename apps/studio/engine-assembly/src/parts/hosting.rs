@@ -141,14 +141,15 @@ impl Engine {
         }
     }
 
-    /// Whether `action` sets a parameter its effect has, to a value within
-    /// its range: a name it hasn't, or a value outside, would change
-    /// nothing or something else, and say it was done. An effect that isn't
-    /// one of ours, or that this copy hasn't been told of yet, isn't judged.
+    /// Whether `action` sets an effect's parameter to a value within its
+    /// range: one outside would be changed to something else, and said done.
+    /// An effect that isn't one of ours, or that this copy hasn't been told
+    /// of yet, isn't judged; a name the effect hasn't is
+    /// [`check_from_outside`](Self::check_from_outside)'s to refuse.
     ///
     /// # Errors
-    /// What the effect has instead.
-    pub fn fits_its_effect(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
+    /// The range it has.
+    pub fn within_its_range(&self, action: &actions::Action) -> Result<(), actions::Refusal> {
         let actions::Action::Effects(effect_chains::EffectsAction { owner, action: set }) = action else { return Ok(()) };
         let signal::ChainAction::SetBlockParameter { block, parameter, value, .. } = set else { return Ok(()) };
         let state = self.project.state();
@@ -157,14 +158,11 @@ impl Engine {
         let Some(listed) = effects::parameters_of(block, &self.built_ins()) else { return Ok(()) };
         // By its name, or its number: its place in the list.
         let numbered = parameter.parse::<usize>().ok().and_then(|number| listed.get(number));
-        let why = match listed.iter().find(|has| has.id == parameters::ParameterId::name(parameter)).or(numbered) {
-            Some(has) if *value >= has.min.min(has.max) && *value <= has.min.max(has.max) => return Ok(()),
-            Some(has) => format!("{parameter} of {} goes from {} to {}, not {value}", block.name, has.min, has.max),
-            None => {
-                let names: Vec<&str> = listed.iter().filter_map(|has| if let parameters::ParameterId::Name(name) = &has.id { Some(name.as_str()) } else { None }).collect();
-                format!("{} has no parameter {parameter:?}; it has {}", block.name, names.join(", "))
-            }
-        };
+        let Some(has) = listed.iter().find(|has| has.id == parameters::ParameterId::name(parameter)).or(numbered) else { return Ok(()) };
+        if *value >= has.min.min(has.max) && *value <= has.min.max(has.max) {
+            return Ok(());
+        }
+        let why = format!("{parameter} of {} goes from {} to {}, not {value}", block.name, has.min, has.max);
         Err(actions::ActionError::BadArguments { name: action.name().to_string(), why }.into())
     }
 

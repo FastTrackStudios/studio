@@ -460,11 +460,13 @@ pub enum TimelineAction {
         #[serde(default)]
         range: Option<Range>,
     },
+    /// Select tracks, or add or remove them (`how`).
     SelectTracks {
         tracks: Vec<TrackId>,
         #[serde(default)]
         how: Pick,
     },
+    /// Select items, or add or remove them (`how`).
     SelectItems {
         items: Vec<ItemId>,
         #[serde(default)]
@@ -507,12 +509,14 @@ pub enum TimelineAction {
     },
     /// Show a track's lanes, or only what sounds.
     ShowLanes { track: TrackId, shown: bool },
+    /// Snapping on or off.
     SetSnap { on: bool },
     /// What snapping snaps to.
     SetGrid { grid: Grid },
     /// Items dragged snap relative to where they were (in grid steps) or
     /// absolutely (their start on a line).
     SetSnapRelative { on: bool },
+    /// The arrangement following the playhead, or not.
     SetFollow { on: bool },
     /// Show transposing parts at concert pitch, or as their players read them.
     SetConcertPitch { on: bool },

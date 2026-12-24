@@ -34,6 +34,13 @@ impl HistoryStore for MemoryHistory {
         Ok(history.revision())
     }
 
+    fn close_abandoned(&self, now: When) -> bool {
+        let mut history = self.history();
+        let abandoned = history.is_abandoned(now);
+        *history = history.expire(now);
+        abandoned
+    }
+
     fn answer(&self, query: HistoryQuery) -> HistoryAnswer {
         self.history().answer(&query)
     }

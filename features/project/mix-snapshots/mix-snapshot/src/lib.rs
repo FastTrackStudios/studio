@@ -737,7 +737,9 @@ pub enum SnapshotAction {
     },
     /// Keep the mix as it stands in a snapshot, same scope and categories.
     UpdateSnapshot { id: SnapshotId },
+    /// Rename a snapshot.
     RenameSnapshot { id: SnapshotId, name: String },
+    /// Take a snapshot away; the mix stays as it is.
     DeleteSnapshot { id: SnapshotId },
     /// Move a snapshot to place `to` in the list (0 is first).
     MoveSnapshot { id: SnapshotId, to: u32 },

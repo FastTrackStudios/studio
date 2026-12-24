@@ -70,6 +70,8 @@ playback.workspace = true
 mix-variants.workspace = true
 song-key.workspace = true
 song-chart.workspace = true
+# What a chart document refuses, inside `song_chart`'s.
+chart-document.workspace = true
 light-safety.workspace = true
 effect-library.workspace = true
 vocal-leveling.workspace = true
