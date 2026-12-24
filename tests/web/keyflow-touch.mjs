@@ -71,6 +71,9 @@ const run = async ([name, width, height]) => {
     if (phone) {
       const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.6, 0, -height * 0.4], [width / 2, height - 12, 0, -height * 0.4]]);
       check("the chart scrolls inside it", !went[0] && (await scroll())[1] > at[1], `${went} ${at} ${await scroll()}`); check("a drag on the transport goes nowhere", went[1]);
+      // A finger's first pixel goes any way: the swipe is still the chart's.
+      const crooked = await scroll(); await ev("window.__was = false"); await touch("touchStart", [[width / 2, height * 0.4]]); await touch("touchMove", [[width / 2 + 2, height * 0.4]]); const first = await ev("window.__was"); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 + 2, height * (0.4 + i * 0.03)]]); await wait(12); } await touch("touchEnd", []); await wait(700);
+      check("a swipe that starts crooked scrolls all the same", !first && (await scroll())[1] < crooked[1], `${first} ${crooked} ${await scroll()}`);
       await touch("touchStart", [[width / 2, height * 0.4]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(900);
     }
     if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
