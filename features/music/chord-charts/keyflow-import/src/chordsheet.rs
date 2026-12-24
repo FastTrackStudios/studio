@@ -200,6 +200,24 @@ fn chord_line(line: &str) -> Option<Vec<(usize, Mark)>> {
     })
 }
 
+/// Whether `text` has a line of words straight under a line of chords. Keyflow's own
+/// text has its words in a lane, `[lyrics]`, and would take these for music.
+pub(crate) fn is_sung(text: &str) -> bool {
+    let words = |line: &str| {
+        let plain = |word: &str| word.chars().all(|c| c.is_alphabetic() || "'’,.!?-".contains(c));
+        // `ii V I` is chords by degree.
+        let degree = |word: &str| word.chars().all(|c| matches!(c, 'i' | 'v' | 'I' | 'V'));
+        let mut all = line.split_whitespace();
+        all.clone().count() > 1
+            && all.clone().all(plain)
+            && !all.clone().all(|word| degree(word) || is_chord(word))
+            && !matches!(all.next(), Some("dyn" | "hairpin"))
+            && heads(line).is_none()
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    !text.to_lowercase().contains("[lyrics") && lines.windows(2).any(|two| words(two[1]) && chord_line(two[0]).is_some())
+}
+
 /// Whether `line` is a string of guitar tablature: `e|---0---|`, `B:--1--2--`.
 fn is_tablature(line: &str) -> bool {
     let line = line.trim();
@@ -313,7 +331,7 @@ impl Reader {
             return;
         }
         self.in_tab = false;
-        if self.header(line) {
+        if self.header(line) || self.chart_header(line) {
             return;
         }
         if let Some((head, times, rest)) = heads(line) {
@@ -419,6 +437,39 @@ impl Reader {
         } else {
             return false;
         }
+        true
+    }
+
+    /// `96 bpm`, `#G 96bpm 3/4`: a header as Keyflow writes it, over the first chords.
+    fn chart_header(&mut self, line: &str) -> bool {
+        if !self.song.sections.is_empty() || self.over.is_some() {
+            return false;
+        }
+        let line = line.to_lowercase().replace(" bpm", "bpm");
+        let (mut tempo, mut meter, mut key) = (None, None, None);
+        for word in line.split_whitespace() {
+            let bpm = word.strip_suffix("bpm").and_then(|bpm| bpm.parse::<f32>().ok());
+            if let Some(bpm) = bpm.filter(|bpm| (20.0..=400.0).contains(bpm)) {
+                tempo = Some(bpm.round() as u32);
+            } else if let Some(read) = meter_of(word) {
+                meter = Some(read);
+            } else if let Some(name) = word.strip_prefix(['#', 'b']) {
+                let mut name = name.to_owned();
+                if let Some(letter) = name.get_mut(..1) {
+                    letter.make_ascii_uppercase();
+                }
+                let Some(read) = key_syntax(&name) else { return false };
+                key = Some(read);
+            } else {
+                return false;
+            }
+        }
+        if tempo.is_none() && meter.is_none() {
+            return false;
+        }
+        self.song.tempo = self.song.tempo.or(tempo);
+        self.song.meter = self.song.meter.or(meter);
+        self.song.key = self.song.key.take().or(key);
         true
     }
 
@@ -728,6 +779,21 @@ mod tests {
             "Capo 2",
         ] {
             assert!(chord_line(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn words_under_chords_are_told_from_a_chart() {
+        for text in ["G  C\nla la\n", "VS\nAm F\nWell, don't go\n"] {
+            assert!(is_sung(text), "{text}");
+        }
+        for text in [
+            "VS 4\nG C\ndyn mf\nG C\n",
+            "VS 4\nG C\nii V\nChorus\n",
+            "VS 2\nG C\n\nGuitar Solo:\nG C\n",
+            "VS 2\nG C\n[lyrics]\nG\nla la\n",
+        ] {
+            assert!(!is_sung(text), "{text}");
         }
     }
 

@@ -1,5 +1,7 @@
 //! iReal Pro songs: the exported page (its music scrambled), and links in the clear.
 
+use chord_chart::chart::RepeatMark;
+
 use super::*;
 
 /// A link in the clear, as iReal Pro's own description of them has it.
@@ -85,24 +87,29 @@ fn a_repeat_over_two_sections_is_written_out() {
 #[test]
 fn a_repeat_says_how_often() {
     let done = song("{*AT44D-7   |<3x>G7   }[*BC^7   Z");
-    assert!(
-        done.text.contains("|: Dm7 ////") && done.text.contains("G7 //// :|x3"),
+    assert_eq!(bars_of(&done.text), [2, 1]);
+    assert_eq!(chords_of(&done.text), ["Dm7", "G7", "Cmaj7"], "{}", done.text);
+    let chart = keyflow_lang::text::chart::parse_chart(&done.text).expect("it reads");
+    let bars = chart.sections[0].measures();
+    assert_eq!(
+        (bars[0].start_repeat, bars[1].end_repeat, bars[1].repeat_count),
+        (RepeatMark::Forward, RepeatMark::Backward, 3),
         "{}",
         done.text
     );
-    assert_eq!(bars_of(&done.text), [2, 1]);
 }
 
 #[test]
 fn a_bar_holds_the_chord_before_where_it_names_none() {
     let done = song("[*AT44D-7   |    |ppG7 |C7ppF7Z");
-    assert!(done.text.contains("Dm7  Dm7  Dm7 // G7 //  C7 /// F7 /"), "{}", done.text);
+    assert_eq!(chords_of(&done.text), ["Dm7", "Dm7", "Dm7 G7", "C7 F7"], "{}", done.text);
+    assert!(done.text.contains("Dm7 // G7 //  C7 /// F7 /"), "{}", done.text);
 }
 
 #[test]
 fn a_two_bar_repeat_drawn_alone_is_two_bars() {
     let done = song("[*AT44D-7   |G7   | r|C^7   Z");
-    assert!(done.text.contains("Dm7  G7  Dm7  G7\nCmaj7"), "{}", done.text);
+    assert_eq!(chords_of(&done.text), ["Dm7", "G7", "Dm7", "G7", "Cmaj7"], "{}", done.text);
 }
 
 #[test]

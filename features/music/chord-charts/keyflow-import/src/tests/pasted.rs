@@ -24,6 +24,14 @@ fn pasted_text_is_read_as_what_it_is() {
 }
 
 #[test]
+fn a_sheet_with_a_charts_header_keeps_it() {
+    let done = import_text("Paper Tide\n#Em 96 bpm 3/4\n\n[Verse]\nG  C\nla la").expect("it reads");
+    assert_eq!((done.format, done.title.as_str()), (Format::ChordSheet, "Paper Tide"));
+    assert!(done.text.starts_with("Paper Tide\n#Em 96bpm 3/4\n"), "{}", done.text);
+    assert_eq!(chords_of(&done.text), ["G", "C"], "{}", done.text);
+}
+
+#[test]
 fn a_pasted_song_with_no_title_has_a_name() {
     assert_eq!(import_text("G  C\nla la").expect("it reads").title, "Imported chart");
 }

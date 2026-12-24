@@ -38,6 +38,17 @@ fn bars_of(text: &str) -> Vec<usize> {
     chart.sections.iter().map(|section| section.measures().len()).collect()
 }
 
+/// Each bar's chords, as the chart parser reads them back.
+fn chords_of(text: &str) -> Vec<String> {
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the text reads");
+    let bars = chart.sections.iter().flat_map(|section| section.measures());
+    bars.map(|bar| {
+        let chords: Vec<&str> = bar.chords.iter().map(|chord| chord.full_symbol.as_str()).collect();
+        chords.join(" ")
+    })
+    .collect()
+}
+
 // ---- .kf ----
 
 #[test]
@@ -452,7 +463,15 @@ fn an_mxl_that_unzips_to_far_more_than_it_may_is_refused_without_filling_memory(
 fn a_file_that_is_not_a_chart_a_big_one_or_an_empty_one_is_refused() {
     assert_eq!(refused("song.mp3", b"ID3"), Refused::NotAChart);
     assert_eq!(refused("song", b"C G"), Refused::NotAChart);
-    assert_eq!(refused("notes.txt", b"C G"), Refused::NotAChart);
+    assert_eq!(refused("notes.docx", b"C G"), Refused::NotAChart);
+    // A text file is a chord sheet when it has chords, and only then.
+    assert!(matches!(
+        refused("notes.txt", b"Milk, bread and a new string"),
+        Refused::DoesNotRead {
+            format: Format::ChordSheet,
+            ..
+        }
+    ));
     assert_eq!(refused("empty.kf", b""), Refused::Empty);
     assert_eq!(refused("blank.cho", b" \n\t\n"), Refused::Empty);
     assert_eq!(refused("blank.kf", &[0xFF, 0xFE, 0x00]), Refused::NotText);

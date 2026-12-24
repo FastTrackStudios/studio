@@ -210,7 +210,8 @@ fn format_of(text: &str) -> Format {
     if lines.clone().any(|line| directive(line) || inside(line)) {
         return Format::ChordPro;
     }
-    // Keyflow's header is its second line, or its first: a key, a tempo, a meter.
+    // Keyflow's header is its second line, or its first: a key, a tempo, a meter. A
+    // chord sheet may have one too, but only a sheet has words straight under chords.
     let header = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
         words.len() <= 4
@@ -225,7 +226,7 @@ fn format_of(text: &str) -> Format {
                     || matches!(*word, "treble" | "bass")
             })
     };
-    if lines.by_ref().take(3).any(header) {
+    if lines.by_ref().take(3).any(header) && !chordsheet::is_sung(text) {
         return Format::Keyflow;
     }
     Format::ChordSheet
