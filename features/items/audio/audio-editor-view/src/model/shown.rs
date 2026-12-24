@@ -5,7 +5,10 @@ use comping::{Choice, Comping, CompingAction};
 use edit_classes_dsp as classes;
 use editing::{ClassLabel, EditGroup, EditGroupId, Preset};
 use item::{Item, ItemId};
-use project::{ProjectState, lanes::{LaneAction, Owner}};
+use project::{
+    ProjectState,
+    lanes::{LaneAction, Owner},
+};
 use track::TrackId;
 
 /// One track's row.
@@ -61,7 +64,11 @@ fn name_of(project: &ProjectState, track: TrackId) -> &str {
 #[must_use]
 pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
     let (drums, percussion) = (classes::presets::drums(), classes::presets::percussion());
-    let near = || std::iter::once(track).chain(folders(project, track)).filter(|at| project.tracks.all().iter().any(|track| track.parent == Some(*at)));
+    let near = || {
+        std::iter::once(track)
+            .chain(folders(project, track))
+            .filter(|at| project.tracks.all().iter().any(|track| track.parent == Some(*at)))
+    };
     let kit = near().find(|at| classes::is_group_folder(&drums, name_of(project, *at)));
     kit.or_else(|| near().find(|at| classes::class_of_name(&percussion, name_of(project, *at)).is_some()))
 }
@@ -128,7 +135,11 @@ fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
 
 /// Whether the hits of `class` are looked for.
 fn detects(preset: &Preset, class: &ClassLabel) -> bool {
-    preset.classes.iter().find(|spec| spec.label == *class).is_none_or(|spec| spec.detects)
+    preset
+        .classes
+        .iter()
+        .find(|spec| spec.label == *class)
+        .is_none_or(|spec| spec.detects)
 }
 
 fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
@@ -267,7 +278,10 @@ pub fn turned_to(project: &ProjectState, group: &EditGroup, side: Side) -> Vec<L
                     (chosen == Some(Choice::Lane(lanes.source))).then_some(lanes.edit)
                 }
             };
-            Some(LaneAction { owner, action: CompingAction::AuditionLane { lane } })
+            Some(LaneAction {
+                owner,
+                action: CompingAction::AuditionLane { lane },
+            })
         })
         .collect()
 }

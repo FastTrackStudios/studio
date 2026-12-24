@@ -182,7 +182,11 @@ impl Chain {
             .process(block, &Inputs::new(&self.metronome_in), &mut Outputs::new(&mut self.clicked));
         let frames = (frames as usize).min(left.len());
         let (to_piano, to_reference) = self.mix.read();
-        let Peaks { mut piano, mut reference, mut click } = self.peaks;
+        let Peaks {
+            mut piano,
+            mut reference,
+            mut click,
+        } = self.peaks;
         for (side, out) in [&mut *left, &mut *right].into_iter().enumerate() {
             out[..frames].fill(0.0);
             for (buffer, gain, peak) in [

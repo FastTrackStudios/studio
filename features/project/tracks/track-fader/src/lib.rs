@@ -8,9 +8,9 @@
 //! not a ramp.
 
 use audio::Audio;
+use mixer::Mix;
 use processor::{Inputs, Outputs, Port, Processor};
 use time::Block;
-use mixer::Mix;
 
 /// One track's fader.
 #[architect::processor(name = "track fader")]

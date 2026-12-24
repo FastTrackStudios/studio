@@ -105,7 +105,12 @@ impl Reader {
     /// The tile there, and how long its recording is, s.
     fn read(&mut self, (id, n): &Place) -> (Option<Tile>, Option<f64>) {
         // A file that can't be read is drawn from its peaks: the item says it's offline.
-        let Some(frames) = self.open.entry(id.clone()).or_insert_with(|| self.store.read(id.clone()).ok()).as_mut() else {
+        let Some(frames) = self
+            .open
+            .entry(id.clone())
+            .or_insert_with(|| self.store.read(id.clone()).ok())
+            .as_mut()
+        else {
             return (None, None);
         };
         let length = (frames.rate() > 0).then(|| frames.frames() as f64 / f64::from(frames.rate()));

@@ -330,12 +330,7 @@ impl Edit {
                 extend_to_note_edges(n, *dimension);
                 true
             }
-            Edit::EraseDimension {
-                note,
-                dimension,
-                t0,
-                t1,
-            } => {
+            Edit::EraseDimension { note, dimension, t0, t1 } => {
                 let Some(n) = doc.note_mut(*note) else {
                     return false;
                 };
@@ -356,8 +351,7 @@ impl Edit {
                 };
                 let (lo, hi) = ordered(*t0, *t1);
                 let default = dimension.default_value();
-                n.curve_mut(*dimension)
-                    .reshape(lo, hi, *shape, (*samples).max(2), default);
+                n.curve_mut(*dimension).reshape(lo, hi, *shape, (*samples).max(2), default);
                 true
             }
             Edit::ScaleDimension {
@@ -372,8 +366,7 @@ impl Edit {
                 };
                 let (lo, hi) = ordered(*t0, *t1);
                 let default = dimension.default_value();
-                let pivot =
-                    blob::effective_center(n.curve(*dimension), lo, hi, DEFAULT_SAMPLES, default);
+                let pivot = blob::effective_center(n.curve(*dimension), lo, hi, DEFAULT_SAMPLES, default);
                 n.curve_mut(*dimension).scale_about(lo, hi, pivot, *factor);
                 true
             }
@@ -492,9 +485,7 @@ impl Edit {
                     if hi <= lo {
                         continue;
                     }
-                    let center =
-                        blob::decompose(&n.pitch, lo, hi, DEFAULT_SAMPLES, units_per_second, 0.0)
-                            .center;
+                    let center = blob::decompose(&n.pitch, lo, hi, DEFAULT_SAMPLES, units_per_second, 0.0).center;
                     let whole = center.round();
                     if whole == 0.0 {
                         continue;
@@ -548,11 +539,8 @@ impl Edit {
                 let count = (*samples).max(8);
                 let default = dimension.default_value();
                 let curve = n.curve(*dimension);
-                let times: Vec<f64> = (0..count)
-                    .map(|i| lo + (hi - lo) * (i as f64 / (count - 1) as f64))
-                    .collect();
-                let mut values: Vec<f64> =
-                    times.iter().map(|&t| curve.sample(t, default)).collect();
+                let times: Vec<f64> = (0..count).map(|i| lo + (hi - lo) * (i as f64 / (count - 1) as f64)).collect();
+                let mut values: Vec<f64> = times.iter().map(|&t| curve.sample(t, default)).collect();
                 crate::modulation::apply(&mut values, stack, *taper);
                 let points: Vec<Point> = times
                     .iter()
@@ -618,8 +606,7 @@ impl Edit {
                     *s = new_s + (*s - old_s) * scale;
                 }
                 for dimension in Dimension::ALL {
-                    n.curve_mut(dimension)
-                        .remap_time(old_s, old_e, new_s, new_e);
+                    n.curve_mut(dimension).remap_time(old_s, old_e, new_s, new_e);
                 }
                 n.start = new_s;
                 n.end = new_e;
@@ -642,15 +629,9 @@ impl Edit {
                 }
                 true
             }
-            Edit::SetVelocity { notes, velocity } => {
-                map_notes(doc, notes, |n| n.velocity = velocity.clamp(0.0, 1.0))
-            }
-            Edit::NudgeVelocity { notes, delta } => map_notes(doc, notes, |n| {
-                n.velocity = (n.velocity + delta).clamp(0.0, 1.0)
-            }),
-            Edit::SetOffVelocity { notes, velocity } => {
-                map_notes(doc, notes, |n| n.off_velocity = velocity.clamp(0.0, 1.0))
-            }
+            Edit::SetVelocity { notes, velocity } => map_notes(doc, notes, |n| n.velocity = velocity.clamp(0.0, 1.0)),
+            Edit::NudgeVelocity { notes, delta } => map_notes(doc, notes, |n| n.velocity = (n.velocity + delta).clamp(0.0, 1.0)),
+            Edit::SetOffVelocity { notes, velocity } => map_notes(doc, notes, |n| n.off_velocity = velocity.clamp(0.0, 1.0)),
             Edit::SetMuted { notes, muted } => map_notes(doc, notes, |n| n.muted = *muted),
             Edit::ToggleMuted { notes } => map_notes(doc, notes, |n| n.muted = !n.muted),
             Edit::NudgeChannel { notes, delta } => map_notes(doc, notes, |n| {
@@ -677,22 +658,14 @@ impl Edit {
                 }
                 any
             }
-            Edit::StretchPositions {
-                notes,
-                pivot,
-                factor,
-            } => {
+            Edit::StretchPositions { notes, pivot, factor } => {
                 let mut any = false;
                 for id in notes {
                     let Some(n) = doc.note(*id).cloned() else {
                         continue;
                     };
                     let delta = (pivot + (n.start - pivot) * factor) - n.start;
-                    any |= Edit::MoveTime {
-                        notes: vec![*id],
-                        delta,
-                    }
-                    .apply(doc);
+                    any |= Edit::MoveTime { notes: vec![*id], delta }.apply(doc);
                 }
                 any
             }
@@ -701,10 +674,7 @@ impl Edit {
                 time_delta,
                 row_delta,
             } => {
-                let sources: Vec<Note> = notes
-                    .iter()
-                    .filter_map(|id| doc.note(*id).cloned())
-                    .collect();
+                let sources: Vec<Note> = notes.iter().filter_map(|id| doc.note(*id).cloned()).collect();
                 if sources.is_empty() {
                     return false;
                 }
@@ -741,11 +711,7 @@ impl Edit {
                     // pulled toward the grid without being nailed to it.
                     let delta = (target - n.start) * strength.clamp(0.0, 1.0);
                     if delta.abs() > 1e-9 {
-                        any |= Edit::MoveTime {
-                            notes: vec![*id],
-                            delta,
-                        }
-                        .apply(doc);
+                        any |= Edit::MoveTime { notes: vec![*id], delta }.apply(doc);
                     }
                 }
                 any
@@ -783,10 +749,7 @@ impl Edit {
                 n.text = text.clone();
                 true
             }
-            Edit::SetArticulation {
-                notes,
-                articulation,
-            } => map_notes(doc, notes, |n| {
+            Edit::SetArticulation { notes, articulation } => map_notes(doc, notes, |n| {
                 n.articulation = *articulation;
                 n.legato = articulation.is_some_and(|a| a.is_legato());
             }),
@@ -870,14 +833,10 @@ impl Edit {
                 doc.notes.len() != before
             }
             Edit::SplitNote { note, t } => split_note(doc, *note, *t),
-            Edit::AddZoneSplit { note, t } => doc
-                .note_mut(*note)
-                .map(|n| n.add_split(*t))
-                .unwrap_or(false),
-            Edit::RemoveZoneSplit { note, t, tolerance } => doc
-                .note_mut(*note)
-                .map(|n| n.remove_split_near(*t, *tolerance))
-                .unwrap_or(false),
+            Edit::AddZoneSplit { note, t } => doc.note_mut(*note).map(|n| n.add_split(*t)).unwrap_or(false),
+            Edit::RemoveZoneSplit { note, t, tolerance } => {
+                doc.note_mut(*note).map(|n| n.remove_split_near(*t, *tolerance)).unwrap_or(false)
+            }
             Edit::MoveZoneSplit { note, from, to } => {
                 let Some(n) = doc.note_mut(*note) else {
                     return false;
@@ -909,12 +868,7 @@ impl Edit {
                 doc.bend_range = r.max(1.0);
                 true
             }
-            Edit::DrawCc {
-                number,
-                t0,
-                t1,
-                points,
-            } => {
+            Edit::DrawCc { number, t0, t1, points } => {
                 let i = doc.cc.ensure(*number);
                 let (lo, hi) = ordered(*t0, *t1);
                 doc.cc.lanes[i].curve.splice(lo, hi, points);
@@ -1065,9 +1019,7 @@ fn assign_channels(doc: &mut ExpressionDoc, ids: &[NoteId], seed: u64) -> bool {
                 taken[ch as usize] = true;
             }
         }
-        rng = rng
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         let offset = (rng >> 33) as usize % 15;
         let chosen = (0..15)
             .map(|k| 2 + ((offset + k) % 15) as u8)

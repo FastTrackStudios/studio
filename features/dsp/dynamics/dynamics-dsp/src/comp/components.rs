@@ -135,7 +135,6 @@ impl PeakBallistics {
     }
 }
 
-
 /// Unified peak/RMS blend detector shared across all Pro-C 3 styles.
 ///
 /// `rms_mix = 0.0` is pure peak detection; `rms_mix = 1.0` is exponential RMS
@@ -180,9 +179,8 @@ impl PeakRmsDetector {
         let sr = sample_rate.max(1.0);
         let win = rms_window_ms.max(0.5);
         let decay = peak_decay_ms.max(0.0);
-        let changed = (self.sample_rate - sr).abs() > 1e-6
-            || (self.rms_window_ms - win).abs() > 1e-6
-            || (self.peak_decay_ms - decay).abs() > 1e-6;
+        let changed =
+            (self.sample_rate - sr).abs() > 1e-6 || (self.rms_window_ms - win).abs() > 1e-6 || (self.peak_decay_ms - decay).abs() > 1e-6;
         self.sample_rate = sr;
         self.rms_window_ms = win;
         self.peak_decay_ms = decay;
@@ -237,11 +235,7 @@ impl LevelDetector for PeakRmsDetector {
     #[inline]
     fn level_db(&mut self, sample: f64) -> f64 {
         let amp = self.track_amplitude(sample);
-        if amp <= 1e-6 {
-            -120.0
-        } else {
-            (20.0 * amp.log10()).max(-120.0)
-        }
+        if amp <= 1e-6 { -120.0 } else { (20.0 * amp.log10()).max(-120.0) }
     }
 
     #[inline]
@@ -251,7 +245,11 @@ impl LevelDetector for PeakRmsDetector {
         // requesting upward gain after 5 ms of silence at the detector input,
         // without treating individual zero crossings as gaps.
         if self.suppress_silent_boost {
-            self.silent_samples = if sample.abs() < 1e-5 { self.silent_samples.saturating_add(1) } else { 0 };
+            self.silent_samples = if sample.abs() < 1e-5 {
+                self.silent_samples.saturating_add(1)
+            } else {
+                0
+            };
             if self.silent_samples as f64 >= self.sample_rate * 0.005 {
                 return None;
             }
@@ -493,12 +491,20 @@ impl DynamicsCurve {
             ratio / 1.5
         };
         let down = Self::evaluate_mode_reduction_db(
-            DynamicsMode::DownwardComp, level_db,
-            self.threshold_db + [1.8, 4.0, -0.8][band], down_ratio, self.knee_db, self.range_db,
+            DynamicsMode::DownwardComp,
+            level_db,
+            self.threshold_db + [1.8, 4.0, -0.8][band],
+            down_ratio,
+            self.knee_db,
+            self.range_db,
         );
         let up = Self::evaluate_mode_reduction_db(
-            DynamicsMode::UpwardComp, level_db, self.threshold_db - 5.8,
-            ratio, self.knee_db, f64::INFINITY,
+            DynamicsMode::UpwardComp,
+            level_db,
+            self.threshold_db - 5.8,
+            ratio,
+            self.knee_db,
+            f64::INFINITY,
         );
         self.with_auxiliary_gain(level_db, down + (0.46 * up).max(-0.6 * self.range_db))
     }
@@ -518,7 +524,6 @@ impl DynamicsCurve {
 
         total
     }
-
 }
 
 impl GainComputer for DynamicsCurve {
@@ -527,7 +532,12 @@ impl GainComputer for DynamicsCurve {
             (DynamicsMode::DownwardComp, StyleCurveBehavior::Upward) => {
                 // Leave headroom around the threshold before lifting detail.
                 Self::evaluate_mode_reduction_db(
-                    DynamicsMode::UpwardComp, level_db, self.threshold_db - 3.0, self.ratio, self.knee_db, self.range_db,
+                    DynamicsMode::UpwardComp,
+                    level_db,
+                    self.threshold_db - 3.0,
+                    self.ratio,
+                    self.knee_db,
+                    self.range_db,
                 )
             }
             (DynamicsMode::DownwardComp, StyleCurveBehavior::DualTtm) => {
@@ -707,9 +717,8 @@ impl AdaptiveEnvelope {
         let sr = sample_rate.max(1.0);
         let atk = attack_ms.max(0.0);
         let rel = release_ms.max(0.0);
-        let coeffs_dirty = (self.sample_rate - sr).abs() > 1e-6
-            || (self.attack_ms - atk).abs() > 1e-9
-            || (self.release_ms - rel).abs() > 1e-9;
+        let coeffs_dirty =
+            (self.sample_rate - sr).abs() > 1e-6 || (self.attack_ms - atk).abs() > 1e-9 || (self.release_ms - rel).abs() > 1e-9;
 
         self.sample_rate = sr;
         self.attack_ms = atk;
@@ -1035,7 +1044,8 @@ impl CharacterStage {
         if delta.abs() <= 1e-8 {
             Self::transfer_raw(sample * pre_gain, mode) / normalization
         } else {
-            (Self::antiderivative(sample, pre_gain, normalization, mode) - Self::antiderivative(previous, pre_gain, normalization, mode)) / delta
+            (Self::antiderivative(sample, pre_gain, normalization, mode) - Self::antiderivative(previous, pre_gain, normalization, mode))
+                / delta
         }
     }
 }

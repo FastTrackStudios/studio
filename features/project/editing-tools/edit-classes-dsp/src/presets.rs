@@ -84,11 +84,7 @@ pub fn drums() -> Preset {
             tom(3, 41),
             tom(4, 43),
             // A tom with no number: its lane's, by the word.
-            ClassSpec {
-                note: None,
-                ..tom(0, 0)
-            }
-            .with_label_and_words(TOMS, &[], &["tom"]),
+            ClassSpec { note: None, ..tom(0, 0) }.with_label_and_words(TOMS, &[], &["tom"]),
             not_detected("Hi-hat", &["h"], &["hh", "hat"]),
             not_detected("Ride", &["r"], &["ride"]),
             not_detected("Cymbals", &["c"], &["crash", "china", "splash"]),
@@ -112,8 +108,14 @@ pub const HITS: &str = "Hits";
 #[must_use]
 pub fn percussion() -> Preset {
     let hits = ClassLabel::new(HITS);
-    let shaken = |label: &str, tokens: &[&str], contains: &[&str]| ClassSpec { consistency: Some(50.0), ..class(label, tokens, contains) };
-    let skin = |label: &str, contains: &[&str], band: (f64, f64)| ClassSpec { band_hz: Some(band), ..shaken(label, &[], contains) };
+    let shaken = |label: &str, tokens: &[&str], contains: &[&str]| ClassSpec {
+        consistency: Some(50.0),
+        ..class(label, tokens, contains)
+    };
+    let skin = |label: &str, contains: &[&str], band: (f64, f64)| ClassSpec {
+        band_hz: Some(band),
+        ..shaken(label, &[], contains)
+    };
     Preset {
         name: "percussion".to_owned(),
         classes: vec![

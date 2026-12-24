@@ -144,10 +144,19 @@ impl VideoItemAction {
                     position: *position,
                 },
             ),
-            TrimVideo { start, end, .. } => keep_linked(items, &ItemAction::TrimItem { id, start: *start, end: *end }),
+            TrimVideo { start, end, .. } => keep_linked(
+                items,
+                &ItemAction::TrimItem {
+                    id,
+                    start: *start,
+                    end: *end,
+                },
+            ),
             SlipVideo { by, .. } => keep_linked(items, &ItemAction::SlipItem { id, by: *by }),
             SetVideoRate { rate, .. } => keep_linked(items, &ItemAction::SetRate { id, rate: *rate }),
-            SplitVideo { at, new_id, new_audio_id, .. } => split(items, item, &video, *at, *new_id, *new_audio_id)?,
+            SplitVideo {
+                at, new_id, new_audio_id, ..
+            } => split(items, item, &video, *at, *new_id, *new_audio_id)?,
             SetVideoFades { fade_in, fade_out, to, .. } => {
                 video.fade_to = *to;
                 let mut actions = set(video);
@@ -189,7 +198,10 @@ impl VideoItemAction {
                     return Err(VideoItemError::NotAudio { id: *audio });
                 }
                 if let Some(other) = video_of(items, *audio).filter(|other| other.id != id) {
-                    return Err(VideoItemError::AlreadyLinked { audio: *audio, video: other.id });
+                    return Err(VideoItemError::AlreadyLinked {
+                        audio: *audio,
+                        video: other.id,
+                    });
                 }
                 video.audio = Some(*audio);
                 set(video)
@@ -208,7 +220,14 @@ impl VideoItemAction {
 /// A split at a frame's start: the video, then its sound at the same
 /// moment, and the second part of the picture linked to the second part
 /// of the sound.
-fn split(items: &Items, item: &Item, video: &VideoItem, at: f64, new_id: ItemId, new_audio_id: Option<ItemId>) -> Result<Vec<ItemAction>, VideoItemError> {
+fn split(
+    items: &Items,
+    item: &Item,
+    video: &VideoItem,
+    at: f64,
+    new_id: ItemId,
+    new_audio_id: Option<ItemId>,
+) -> Result<Vec<ItemAction>, VideoItemError> {
     let id = item.id;
     let info = video.info.ok_or(VideoItemError::NotProbed { id })?;
     if !is_frame_start(item, info.rate, at) {

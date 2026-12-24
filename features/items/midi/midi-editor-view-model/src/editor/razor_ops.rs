@@ -69,9 +69,7 @@ impl Editor {
         if factor <= 0.0 {
             return false;
         }
-        let ok = self.razor_op(|doc, area| {
-            crate::razor::stretch_contents(doc, area, area.t0, area.t0 + area.width() * factor)
-        });
+        let ok = self.razor_op(|doc, area| crate::razor::stretch_contents(doc, area, area.t0, area.t0 + area.width() * factor));
         if ok {
             for a in &mut self.razor.areas {
                 a.t1 = a.t0 + a.width() * factor;
@@ -120,12 +118,7 @@ impl Editor {
         if self.razor.is_empty() || self.selection.is_empty() {
             return false;
         }
-        let inside: Vec<NoteId> = self
-            .razor
-            .areas
-            .iter()
-            .flat_map(|a| crate::razor::peek(&self.doc, *a))
-            .collect();
+        let inside: Vec<NoteId> = self.razor.areas.iter().flat_map(|a| crate::razor::peek(&self.doc, *a)).collect();
         let before = self.selection.notes.len();
         self.selection.notes.retain(|id| !inside.contains(id));
         before != self.selection.notes.len()

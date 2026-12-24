@@ -73,7 +73,9 @@ impl<'g> Performance<'g> {
     /// The events where they play now, or as recorded.
     pub(crate) fn of(song: &Song, group: &'g EditGroup, base: Base) -> Self {
         let playing = written::playing(song, group);
-        let notes = written::find_track(song, group).map(|track| written::notes(song, track)).unwrap_or_default();
+        let notes = written::find_track(song, group)
+            .map(|track| written::notes(song, track))
+            .unwrap_or_default();
         let map = written::Map::of(group, &notes, &playing);
         let by_class = match base {
             Base::Now => playing,

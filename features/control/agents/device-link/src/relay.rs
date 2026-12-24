@@ -87,7 +87,13 @@ pub struct Config {
 
 impl Config {
     pub fn new(verifier: Arc<dyn Verifier>) -> Config {
-        Config { verifier, origins: None, audit: None, answer_within: Duration::from_secs(30), keep_seen: Duration::from_secs(24 * 3600) }
+        Config {
+            verifier,
+            origins: None,
+            audit: None,
+            answer_within: Duration::from_secs(30),
+            keep_seen: Duration::from_secs(24 * 3600),
+        }
     }
 }
 
@@ -135,8 +141,14 @@ impl Drop for Running {
 /// The relay on `listen` (`127.0.0.1:0` for any port), on a thread and a
 /// runtime of its own.
 pub fn spawn(listen: &str, config: Config) -> Result<Running, String> {
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|why| why.to_string())?;
-    let listener = runtime.block_on(TcpListener::bind(listen)).map_err(|why| format!("{listen}: {why}"))?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|why| why.to_string())?;
+    let listener = runtime
+        .block_on(TcpListener::bind(listen))
+        .map_err(|why| format!("{listen}: {why}"))?;
     let addr = listener.local_addr().map_err(|why| why.to_string())?;
     let (stop, stopped) = oneshot::channel();
     let thread = std::thread::Builder::new()
@@ -151,13 +163,24 @@ pub fn spawn(listen: &str, config: Config) -> Result<Running, String> {
             runtime.shutdown_timeout(Duration::from_secs(1));
         })
         .map_err(|why| why.to_string())?;
-    Ok(Running { addr, stop: Some(stop), thread: Some(thread) })
+    Ok(Running {
+        addr,
+        stop: Some(stop),
+        thread: Some(thread),
+    })
 }
 
 /// Serve the relay on `listener` until the task is dropped.
 pub async fn serve(listener: TcpListener, config: Config) {
-    let audit = config.audit.as_ref().and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
-    let relay = Arc::new(Relay { config, state: Mutex::new(State::default()), audit: Mutex::new(audit) });
+    let audit = config
+        .audit
+        .as_ref()
+        .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok());
+    let relay = Arc::new(Relay {
+        config,
+        state: Mutex::new(State::default()),
+        audit: Mutex::new(audit),
+    });
     loop {
         let Ok((stream, _)) = listener.accept().await else { continue };
         let _ = stream.set_nodelay(true);
@@ -184,20 +207,30 @@ async fn connection(stream: TcpStream, relay: Arc<Relay>) {
             Err(refused)
         }
     };
-    let config = WebSocketConfig::default().max_message_size(Some(MAX_FRAME)).max_frame_size(Some(MAX_FRAME));
-    let Ok(socket) = tokio_tungstenite::accept_hdr_async_with_config(stream, check, Some(config)).await else { return };
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_FRAME))
+        .max_frame_size(Some(MAX_FRAME));
+    let Ok(socket) = tokio_tungstenite::accept_hdr_async_with_config(stream, check, Some(config)).await else {
+        return;
+    };
     let (mut sink, mut source) = socket.split();
     // The first frame, within 5 s: who this is.
     let first = match tokio::time::timeout(Duration::from_secs(5), source.next()).await {
         Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<Value>(&text).unwrap_or(Value::Null),
         _ => return,
     };
-    let token = first["device"]["token"].as_str().or(first["agent"]["token"].as_str()).unwrap_or_default().to_owned();
+    let token = first["device"]["token"]
+        .as_str()
+        .or(first["agent"]["token"].as_str())
+        .unwrap_or_default()
+        .to_owned();
     let verifier = relay.config.verifier.clone();
     let user = match tokio::task::spawn_blocking(move || verifier.user_of(&token)).await {
         Ok(Ok(user)) => user,
         Ok(Err(why)) => {
-            let _ = sink.send(Message::text(json!({ "refused": format!("not signed in: {why}") }).to_string())).await;
+            let _ = sink
+                .send(Message::text(json!({ "refused": format!("not signed in: {why}") }).to_string()))
+                .await;
             return;
         }
         Err(_) => return,
@@ -243,7 +276,9 @@ async fn device(relay: &Arc<Relay>, user: &str, first: &Value, tx: mpsc::Unbound
     let _ = tx.send(json!({ "registered": { "id": id, "user": user } }).to_string());
     while let Some(Ok(message)) = source.next().await {
         let Message::Text(text) = message else { continue };
-        let Ok(frame) = serde_json::from_str::<Value>(&text) else { continue };
+        let Ok(frame) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         match relay.state().heard(user, &id, session, &frame, now()) {
             Heard::Superseded => break,
             Heard::Noted => {}
@@ -280,7 +315,11 @@ async fn handle(relay: &Relay, user: &str, agent: &str, frame: Value) -> Value {
     };
     let started = Instant::now();
     let effect = effect_of(request).to_owned();
-    let what = request["op"]["name"].as_str().map(str::to_owned).or_else(|| request.as_object().and_then(|fields| fields.keys().next().cloned())).unwrap_or_default();
+    let what = request["op"]["name"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| request.as_object().and_then(|fields| fields.keys().next().cloned()))
+        .unwrap_or_default();
     let outcome = route(relay, user, to, request, &effect, &what).await;
     let answered = match outcome {
         Ok(mut reply) => {
@@ -289,21 +328,34 @@ async fn handle(relay: &Relay, user: &str, agent: &str, frame: Value) -> Value {
         }
         Err(fault) => json!({ "id": id, "fault": fault }),
     };
-    let result = if answered.get("ok").is_some() { "ok".to_owned() } else { answered["fault"]["class"].as_str().unwrap_or("failed").to_owned() };
+    let result = if answered.get("ok").is_some() {
+        "ok".to_owned()
+    } else {
+        answered["fault"]["class"].as_str().unwrap_or("failed").to_owned()
+    };
     relay.audit(json!({ "at": now(), "user": user, "agent": agent, "device": to, "what": what, "effect": effect, "outcome": result, "ms": started.elapsed().as_millis() as u64 }));
     answered
 }
 
 async fn route(relay: &Relay, user: &str, to: &str, request: &Value, effect: &str, what: &str) -> Result<Value, Value> {
     let (answered, waiting) = oneshot::channel();
-    let send = Outgoing { user, to, request, effect, what };
+    let send = Outgoing {
+        user,
+        to,
+        request,
+        effect,
+        what,
+    };
     let n = relay.state().send(send, answered, now(), |tx, text| tx.send(text).is_ok())?;
     match tokio::time::timeout(relay.config.answer_within, waiting).await {
         Ok(Ok(reply)) => Ok(reply),
         Ok(Err(_)) => Err(fault("unavailable", format!("{to} went offline before it answered"))),
         Err(_) => {
             relay.state().forget(user, to, n);
-            Err(fault("unavailable", format!("{to} didn't answer within {} s", relay.config.answer_within.as_secs())))
+            Err(fault(
+                "unavailable",
+                format!("{to} didn't answer within {} s", relay.config.answer_within.as_secs()),
+            ))
         }
     }
 }

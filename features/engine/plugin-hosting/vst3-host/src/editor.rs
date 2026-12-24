@@ -16,8 +16,11 @@ use vst3::{
     Class, ComPtr, ComRef, ComWrapper,
     Steinberg::{
         FIDString, IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait,
-        Linux::{FileDescriptor, IEventHandler, IEventHandlerTrait, IRunLoop, IRunLoopTrait, ITimerHandler, ITimerHandlerTrait, TimerInterval},
-        ViewRect, kInvalidArgument, kPlatformTypeHWND, kPlatformTypeNSView, kPlatformTypeX11EmbedWindowID, kResultFalse, kResultOk, tresult,
+        Linux::{
+            FileDescriptor, IEventHandler, IEventHandlerTrait, IRunLoop, IRunLoopTrait, ITimerHandler, ITimerHandlerTrait, TimerInterval,
+        },
+        ViewRect, kInvalidArgument, kPlatformTypeHWND, kPlatformTypeNSView, kPlatformTypeX11EmbedWindowID, kResultFalse, kResultOk,
+        tresult,
     },
 };
 
@@ -49,11 +52,22 @@ impl Editor {
         windows: Option<&Arc<dyn EditorWindows>>,
         run_loop: &Rc<RunLoop>,
     ) -> Result<Editor, PluginError> {
-        let Some(windows) = windows else { return Ok(Editor { token, view, shown: None }) };
-        let mut rect = ViewRect { left: 0, top: 0, right: 0, bottom: 0 };
+        let Some(windows) = windows else {
+            return Ok(Editor { token, view, shown: None });
+        };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         // SAFETY: a live view writing our rectangle.
         let asked = unsafe { view.getSize(&mut rect) } == kResultOk;
-        let (width, height) = if asked { size_of(&rect).unwrap_or(FALLBACK_SIZE) } else { FALLBACK_SIZE };
+        let (width, height) = if asked {
+            size_of(&rect).unwrap_or(FALLBACK_SIZE)
+        } else {
+            FALLBACK_SIZE
+        };
         let window = windows.open(title, width, height)?;
         let frame = ComWrapper::new(Frame {
             windows: Arc::clone(windows),
@@ -136,8 +150,12 @@ impl Class for Frame {
 impl IPlugFrameTrait for Frame {
     unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> tresult {
         // SAFETY: the view's own rectangle, if it gave one.
-        let Some(rect) = (unsafe { size.as_mut() }) else { return kInvalidArgument };
-        let Some((width, height)) = size_of(rect) else { return kInvalidArgument };
+        let Some(rect) = (unsafe { size.as_mut() }) else {
+            return kInvalidArgument;
+        };
+        let Some((width, height)) = size_of(rect) else {
+            return kInvalidArgument;
+        };
         self.windows.resize(self.window, width, height);
         // SAFETY: the view asking, alive while it asks.
         if let Some(view) = unsafe { ComRef::from_raw(view) } {
@@ -151,7 +169,9 @@ impl IPlugFrameTrait for Frame {
 impl IRunLoopTrait for Frame {
     unsafe fn registerEventHandler(&self, handler: *mut IEventHandler, fd: FileDescriptor) -> tresult {
         // SAFETY: the plug-in's handler, alive while it's registered (we hold a reference).
-        let Some(handler) = (unsafe { ComRef::from_raw(handler) }) else { return kInvalidArgument };
+        let Some(handler) = (unsafe { ComRef::from_raw(handler) }) else {
+            return kInvalidArgument;
+        };
         self.run_loop.handlers.borrow_mut().push((handler.to_com_ptr(), fd));
         kResultOk
     }
@@ -165,7 +185,9 @@ impl IRunLoopTrait for Frame {
 
     unsafe fn registerTimer(&self, handler: *mut ITimerHandler, milliseconds: TimerInterval) -> tresult {
         // SAFETY: the plug-in's handler, alive while it's registered (we hold a reference).
-        let Some(handler) = (unsafe { ComRef::from_raw(handler) }) else { return kInvalidArgument };
+        let Some(handler) = (unsafe { ComRef::from_raw(handler) }) else {
+            return kInvalidArgument;
+        };
         let every = Duration::from_millis(milliseconds.max(1));
         self.run_loop.timers.borrow_mut().push(Timer {
             handler: handler.to_com_ptr(),
@@ -227,7 +249,11 @@ impl RunLoop {
 /// Whether `fd` has something to read (or hung up), not waiting.
 #[cfg(unix)]
 fn readable(fd: FileDescriptor) -> bool {
-    let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     // SAFETY: one pollfd of ours, no wait.
     (unsafe { libc::poll(&mut poll, 1, 0) }) > 0 && poll.revents != 0
 }
@@ -244,7 +270,12 @@ mod tests {
 
     #[test]
     fn a_rectangle_has_a_size_only_when_it_isnt_empty() {
-        let rect = |right, bottom| ViewRect { left: 10, top: 20, right, bottom };
+        let rect = |right, bottom| ViewRect {
+            left: 10,
+            top: 20,
+            right,
+            bottom,
+        };
         assert_eq!(size_of(&rect(330, 180)), Some((320, 160)));
         assert_eq!(size_of(&rect(10, 180)), None);
         assert_eq!(size_of(&rect(5, 180)), None);
@@ -295,11 +326,21 @@ mod tests {
         let windows = Arc::new(plugin_host_fake::windows::FakeWindows::default());
         let window = windows.open("editor".into(), 320, 160).unwrap();
         let frame = frame(&windows, window.id);
-        let mut rect = ViewRect { left: 0, top: 0, right: 500, bottom: 300 };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: 500,
+            bottom: 300,
+        };
         // SAFETY: our rectangle; no view (none to tell).
         assert_eq!(unsafe { frame.resizeView(std::ptr::null_mut(), &mut rect) }, kResultOk);
         assert_eq!(windows.windows()[0].size, (500, 300));
-        let mut empty = ViewRect { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut empty = ViewRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         // SAFETY: as above.
         assert_eq!(unsafe { frame.resizeView(std::ptr::null_mut(), &mut empty) }, kInvalidArgument);
     }

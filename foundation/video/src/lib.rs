@@ -105,7 +105,6 @@ pub fn round(x: f64) -> f64 {
     floor(x + 0.5)
 }
 
-
 /// The video kind, for `Port::input::<Video>(..)`.
 pub struct Video;
 
@@ -160,7 +159,11 @@ mod tests {
 
     #[test]
     fn a_rate_is_exact_and_frames_start_where_they_should() {
-        assert_eq!(FrameRate::NTSC.nanos(30_000), 1_001_000_000_000, "30,000 frames at 29.97 are 1,001 s");
+        assert_eq!(
+            FrameRate::NTSC.nanos(30_000),
+            1_001_000_000_000,
+            "30,000 frames at 29.97 are 1,001 s"
+        );
         assert_eq!(FrameRate::PAL.frame_at(0.04), 1, "a time on a frame's start is that frame");
         assert_eq!(FrameRate::PAL.frame_at(0.0399), 0);
         assert_eq!(FrameRate::NTSC.frame_at(FrameRate::NTSC.seconds(1_799)), 1_799);
@@ -170,7 +173,6 @@ mod tests {
         assert_eq!((FrameRate::NTSC.timecode_base(), FrameRate::PAL.timecode_base()), (30, 25));
         assert!(!FrameRate::new(0, 1).is_valid() && !FrameRate::new(30, 0).is_valid() && FrameRate::NTSC.is_valid());
     }
-
 
     #[test]
     fn an_input_takes_one_source() {

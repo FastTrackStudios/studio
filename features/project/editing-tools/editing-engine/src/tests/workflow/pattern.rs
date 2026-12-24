@@ -60,7 +60,10 @@ fn played(strokes: &[(&'static str, f64)], section: Option<(&str, i32)>) -> (Son
     }
     let sections = section.map(|(name, bars)| editing::Section {
         name: name.into(),
-        span: editing::Span { from: START, to: at(bars, 0.0) },
+        span: editing::Span {
+            from: START,
+            to: at(bars, 0.0),
+        },
     });
     let song = Song {
         editing,
@@ -70,7 +73,14 @@ fn played(strokes: &[(&'static str, f64)], section: Option<(&str, i32)>) -> (Son
         ..Song::default()
     };
     let engine = EditingEngine::new(Memory::with([("kick.wav", kick), ("snare.wav", snare)]));
-    let (song, ..) = run(&engine, &song, EditRequest::SetUpLanes { group: GROUP, reset: false });
+    let (song, ..) = run(
+        &engine,
+        &song,
+        EditRequest::SetUpLanes {
+            group: GROUP,
+            reset: false,
+        },
+    );
     (song, engine)
 }
 
@@ -92,7 +102,11 @@ fn to(target: Target) -> EditRequest {
 
 /// Where the stroke recorded at `recorded` plays in `song`.
 fn now(song: &Song, recorded: f64) -> f64 {
-    let event = group(song).events.into_iter().find(|e| (e.at - recorded).abs() < 1e-9).expect("a stroke there");
+    let event = group(song)
+        .events
+        .into_iter()
+        .find(|e| (e.at - recorded).abs() < 1e-9)
+        .expect("a stroke there");
     plays(song, &event.id)
 }
 
@@ -105,7 +119,11 @@ fn a_hit_nearer_the_wrong_sixteenth_goes_to_its_slot_s_line() {
         let (nearest, ..) = run(&engine, &song, to(Target::Grid));
         assert!((now(&nearest, late) - at(4, 2.0)).abs() < 1e-6, "the grid takes it to beat 3");
         let (edited, outcome, _) = run(&engine, &song, to(Target::Pattern));
-        assert!((now(&edited, late) - at(4, A_OF_TWO)).abs() < 1e-6, "{section:?}: at {}", now(&edited, late));
+        assert!(
+            (now(&edited, late) - at(4, A_OF_TWO)).abs() < 1e-6,
+            "{section:?}: at {}",
+            now(&edited, late)
+        );
         for (class, struck) in groove(8, -1) {
             let line = (struck / 0.125).round() * 0.125;
             let drifted = (line - at(4, A_OF_TWO)).abs() < 1e-6;
@@ -143,7 +161,10 @@ fn too_few_bars_are_quantized_as_guided_and_said() {
     let late = at(1, A_OF_TWO + LATE);
     let (edited, outcome, _) = run(&engine, &song, to(Target::Pattern));
     assert!((now(&edited, late) - late).abs() < 1e-6, "near no line, so left");
-    assert!((now(&edited, at(0, 1.0 - 0.01)) - at(0, 1.0)).abs() < 1e-6, "near its line, so on it");
+    assert!(
+        (now(&edited, at(0, 1.0 - 0.01)) - at(0, 1.0)).abs() < 1e-6,
+        "near its line, so on it"
+    );
     let said = outcome.report.notes.iter().filter(|n| n.starts_with("Tag: too few bars")).count();
     assert_eq!(said, 1, "{:?}", outcome.report.notes);
 }

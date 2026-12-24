@@ -14,7 +14,11 @@ fn a_phone_spends_less_than_a_desk_on_every_dial() {
     assert_eq!(phone.quality.shadow_maps, 0, "no shadow maps on a phone");
     assert!(desk.quality.shadow_maps > 0, "a desk keeps its budget");
     assert!(phone.quality.fog_steps < desk.quality.fog_steps, "cheaper beams");
-    assert_eq!(crate::beams::tier_for(phone.quality.fog_steps), crate::air::BeamTier::Low, "the low beam tier: no gobo in the air, no occluders");
+    assert_eq!(
+        crate::beams::tier_for(phone.quality.fog_steps),
+        crate::air::BeamTier::Low,
+        "the low beam tier: no gobo in the air, no occluders"
+    );
     let q = phone.quality;
     assert!(q.taa, "anti-aliased: a stretched picture's edges don't crawl");
     assert!(!q.ssr && !q.ssao && !q.dof && !q.msaa, "no costly screen-space pass");
@@ -41,7 +45,9 @@ fn a_phones_picture_is_three_quarters_of_its_tab_each_way_even_and_never_tiny() 
 }
 
 fn ramp(frames: usize, universes: usize) -> Vec<u8> {
-    (0..frames * universes * 512).map(|n| u8::try_from(n / 512 % 256).unwrap()).collect()
+    (0..frames * universes * 512)
+        .map(|n| u8::try_from(n / 512 % 256).unwrap())
+        .collect()
 }
 
 #[test]
@@ -50,7 +56,11 @@ fn a_recording_plays_at_its_rate_and_loops() {
     assert_eq!(recording.frames(), 4);
     assert_eq!(recording.frame_at(Duration::ZERO), 0);
     assert_eq!(recording.frame_at(Duration::from_millis(26)), 1, "a frame every 25 ms");
-    assert_eq!(recording.frame_at(Duration::from_millis(100)), 0, "from the top again after the fourth");
+    assert_eq!(
+        recording.frame_at(Duration::from_millis(100)),
+        0,
+        "from the top again after the fourth"
+    );
     let levels: Vec<(u16, u8)> = recording.levels(1).map(|(universe, bytes)| (universe, bytes[0])).collect();
     assert_eq!(levels, [(1, 2), (2, 3)], "each frame every universe in turn");
 }
@@ -88,7 +98,11 @@ fn a_held_look_lights_every_fixture_through_its_own_map() {
     for (universe, levels) in crate::recording::held_frames(&bytes) {
         dmx.write_universe(universe, &levels);
     }
-    let lit = venue.patch().iter().filter(|(_, fixture)| fixture.map.offset_of(&fixture::Attribute::Dimmer).is_some()).count();
+    let lit = venue
+        .patch()
+        .iter()
+        .filter(|(_, fixture)| fixture.map.offset_of(&fixture::Attribute::Dimmer).is_some())
+        .count();
     assert!(lit > 10, "room 138 has a rig with dimmers: {lit}");
     assert!(bytes.iter().filter(|(_, _, level)| *level == 255).count() >= lit, "every dimmer up");
     for (_, fixture) in venue.patch().iter() {

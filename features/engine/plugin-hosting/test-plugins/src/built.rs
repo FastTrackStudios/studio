@@ -71,7 +71,9 @@ pub(crate) fn find(made: &[Made<'_>], arguments: &[&str]) -> Result<Vec<PathBuf>
             let name = one.name();
             let program = matches!(one, Made::Program(_));
             let found = built.iter().find(|artifact| artifact.name == name && artifact.program == program);
-            found.map(|artifact| artifact.path.clone()).ok_or_else(|| format!("cargo made no {name}"))
+            found
+                .map(|artifact| artifact.path.clone())
+                .ok_or_else(|| format!("cargo made no {name}"))
         })
         .collect::<Result<_, _>>()?;
     if let Some(folder) = &folder {
@@ -88,7 +90,9 @@ pub(crate) fn given_in(folder: &Path, made: &[Made<'_>]) -> Result<Vec<PathBuf>,
     made.iter()
         .map(|one| {
             let file = folder.join(one.file());
-            file.is_file().then_some(file).ok_or_else(|| format!("{GIVEN} is {}, with no {}", folder.display(), one.file().display()))
+            file.is_file()
+                .then_some(file)
+                .ok_or_else(|| format!("{GIVEN} is {}, with no {}", folder.display(), one.file().display()))
         })
         .collect()
 }
@@ -125,14 +129,20 @@ pub(crate) fn current(folder: &Path, made: &[Made<'_>]) -> Option<Vec<PathBuf>> 
 /// The files a dep-info file (`made: from from …`) says its file is made
 /// from; a space in a name is written `\ `.
 pub(crate) fn made_from(dep_info: &str) -> Vec<PathBuf> {
-    let Some((_, from)) = dep_info.lines().next().and_then(|line| line.split_once(": ")) else { return Vec::new() };
+    let Some((_, from)) = dep_info.lines().next().and_then(|line| line.split_once(": ")) else {
+        return Vec::new();
+    };
     let kept = from.replace("\\ ", "\0");
     kept.split_whitespace().map(|path| PathBuf::from(path.replace('\0', " "))).collect()
 }
 
 /// The manifest of the package `source` is in.
 fn manifest(source: &Path) -> Option<PathBuf> {
-    source.ancestors().skip(1).map(|folder| folder.join("Cargo.toml")).find(|manifest| manifest.is_file())
+    source
+        .ancestors()
+        .skip(1)
+        .map(|folder| folder.join("Cargo.toml"))
+        .find(|manifest| manifest.is_file())
 }
 
 /// What every package here is built with.
@@ -186,19 +196,37 @@ fn cargo_build(arguments: &[&str]) -> Result<Vec<Artifact>, String> {
 fn artifacts(messages: &str) -> Vec<Artifact> {
     let mut made = Vec::new();
     for line in messages.lines() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if message["reason"] != "compiler-artifact" {
             continue;
         }
         let target = &message["target"];
         let name = target["name"].as_str().unwrap_or_default();
         let says = |field: &str, word: &str| target[field].as_array().is_some_and(|words| words.iter().any(|one| one == word));
-        let program = says("kind", "bin").then(|| message["executable"].as_str().map(PathBuf::from)).flatten();
+        let program = says("kind", "bin")
+            .then(|| message["executable"].as_str().map(PathBuf::from))
+            .flatten();
         // An example's kind is `example`; what it builds is in `crate_types`.
-        let files = message["filenames"].as_array().into_iter().flatten().filter_map(|file| file.as_str());
-        let library = (says("kind", "cdylib") || says("crate_types", "cdylib")).then(|| files.into_iter().find(|file| file.ends_with(DLL_SUFFIX)).map(PathBuf::from)).flatten();
-        made.extend(program.map(|path| Artifact { name: name.to_owned(), program: true, path }));
-        made.extend(library.map(|path| Artifact { name: name.to_owned(), program: false, path }));
+        let files = message["filenames"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|file| file.as_str());
+        let library = (says("kind", "cdylib") || says("crate_types", "cdylib"))
+            .then(|| files.into_iter().find(|file| file.ends_with(DLL_SUFFIX)).map(PathBuf::from))
+            .flatten();
+        made.extend(program.map(|path| Artifact {
+            name: name.to_owned(),
+            program: true,
+            path,
+        }));
+        made.extend(library.map(|path| Artifact {
+            name: name.to_owned(),
+            program: false,
+            path,
+        }));
     }
     made
 }

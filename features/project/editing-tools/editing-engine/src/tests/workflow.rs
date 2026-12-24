@@ -412,7 +412,10 @@ fn a_revert_keeps_what_a_hand_placed_only_when_asked() {
     let (kept, ..) = run(&engine, &placed, revert(true));
     assert!((plays(&kept, &chosen.id) - to).abs() < 1e-6, "where the hand put it");
     let g = group(&kept);
-    let others = g.events.iter().filter(|e| e.at > 2.6 && e.at < 4.7 && (e.at - chosen.at).abs() > 0.05);
+    let others = g
+        .events
+        .iter()
+        .filter(|e| e.at > 2.6 && e.at < 4.7 && (e.at - chosen.at).abs() > 0.05);
     for e in others {
         assert!((plays(&kept, &e.id) - e.at).abs() < 1e-6, "{} as recorded", e.id.0);
     }
@@ -432,16 +435,39 @@ fn gaps_are_filled_or_accepted() {
     // 60 ms of ring taken out of every track, away from any hit.
     let at = was.windows(2).find(|w| w[1] - w[0] > 0.2).map(|w| w[0] + 0.1).expect("a ring");
     let span = editing::Span { from: at, to: at + 0.06 };
-    let (gapped, ..) = run(&engine, &edited, EditRequest::RemoveSpan { group: GROUP, span, tracks: Vec::new() });
+    let (gapped, ..) = run(
+        &engine,
+        &edited,
+        EditRequest::RemoveSpan {
+            group: GROUP,
+            span,
+            tracks: Vec::new(),
+        },
+    );
     let gaps = |song: &Song| {
-        let query = editing::EditQuery::Judge { group: GROUP, place: Where::everywhere(), settings: Patch::default(), kinds: vec![editing::SpotKind::Gap], limit: None };
-        let editing::EditAnswer::Judge(judged) = engine.read(song.clone(), query).unwrap() else { panic!("judged") };
+        let query = editing::EditQuery::Judge {
+            group: GROUP,
+            place: Where::everywhere(),
+            settings: Patch::default(),
+            kinds: vec![editing::SpotKind::Gap],
+            limit: None,
+        };
+        let editing::EditAnswer::Judge(judged) = engine.read(song.clone(), query).unwrap() else {
+            panic!("judged")
+        };
         judged.spots.iter().map(|spot| spot.at).collect::<Vec<_>>()
     };
     let listed = gaps(&gapped);
     assert_eq!(listed.len(), 1, "{listed:?}");
 
-    let (filled, ..) = run(&engine, &gapped, EditRequest::FillGaps { group: GROUP, place: Where::everywhere() });
+    let (filled, ..) = run(
+        &engine,
+        &gapped,
+        EditRequest::FillGaps {
+            group: GROUP,
+            place: Where::everywhere(),
+        },
+    );
     assert_eq!(gaps(&filled), Vec::<f64>::new());
     let cut = cuts(&filled, &g.tracks[0]);
     for t in &g.tracks[1..] {
@@ -450,12 +476,29 @@ fn gaps_are_filled_or_accepted() {
     for (e, was) in g.events.iter().zip(&was) {
         assert!((plays(&filled, &e.id) - was).abs() < 1e-6, "{} moved", e.id.0);
     }
-    let (elsewhere, ..) = run(&engine, &gapped, EditRequest::FillGaps { group: GROUP, place: Where::span(at + 1.0, at + 1.5) });
+    let (elsewhere, ..) = run(
+        &engine,
+        &gapped,
+        EditRequest::FillGaps {
+            group: GROUP,
+            place: Where::span(at + 1.0, at + 1.5),
+        },
+    );
     assert_eq!(gaps(&elsewhere), listed, "only where asked");
 
     let mut kept = gapped;
-    let places = vec![editing::Accepted { kind: editing::SpotKind::Gap, at: listed[0] }];
-    kept.editing = kept.editing.apply(&EditingAction::AcceptPlaces { id: GROUP, places, again: false }).unwrap();
+    let places = vec![editing::Accepted {
+        kind: editing::SpotKind::Gap,
+        at: listed[0],
+    }];
+    kept.editing = kept
+        .editing
+        .apply(&EditingAction::AcceptPlaces {
+            id: GROUP,
+            places,
+            again: false,
+        })
+        .unwrap();
     assert_eq!(gaps(&kept), Vec::<f64>::new());
 }
 
@@ -973,7 +1016,13 @@ fn a_stroke_stretched_later_lands_with_the_slice_before_drawn_out() {
     // The second kick: the snare before it plays on as it was, so there's a
     // slice before to draw (the first stroke has none: the song's opening
     // takes its shift).
-    let kick = group(&song).events.iter().filter(|e| e.class.0 == "Kick").nth(1).cloned().expect("a second kick");
+    let kick = group(&song)
+        .events
+        .iter()
+        .filter(|e| e.class.0 == "Kick")
+        .nth(1)
+        .cloned()
+        .expect("a second kick");
     let before = plays(&song, &kick.id);
     let next = group(&song)
         .events
@@ -1012,8 +1061,18 @@ fn a_stroke_stretched_later_lands_with_the_slice_before_drawn_out() {
     // Sent most of the way to the stroke after: the whole decay before is
     // drawn (from just past the attack before it), never slower than half
     // its speed.
-    let far = editing::Shift::By { ms: (next_before - before) * 1000.0 - 20.0 };
-    let (_, long, _) = run(&engine, &song, EditRequest::Stretch { group: GROUP, id: kick.id.clone(), to: far });
+    let far = editing::Shift::By {
+        ms: (next_before - before) * 1000.0 - 20.0,
+    };
+    let (_, long, _) = run(
+        &engine,
+        &song,
+        EditRequest::Stretch {
+            group: GROUP,
+            id: kick.id.clone(),
+            to: far,
+        },
+    );
     let (lo, _) = long.report.rates.expect("its pieces' rates");
     assert!((0.5..1.0).contains(&lo), "a long move drawn no slower than half speed: {lo}");
 }

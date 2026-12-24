@@ -27,7 +27,14 @@ pub struct Drawn {
 /// The strip, as wide as it's given; `onlook` is told where to look and
 /// `onwide` how wide it is.
 #[component]
-pub fn Overview(drawn: Held<Drawn>, aim: Aim, live: Held<Live>, extent: Rc<Cell<Option<Extent>>>, onlook: EventHandler<Camera>, onwide: EventHandler<f64>) -> Element {
+pub fn Overview(
+    drawn: Held<Drawn>,
+    aim: Aim,
+    live: Held<Live>,
+    extent: Rc<Cell<Option<Extent>>>,
+    onlook: EventHandler<Camera>,
+    onwide: EventHandler<f64>,
+) -> Element {
     let wide = use_hook(|| Rc::new(Cell::new(0.0f64)));
     let painter = {
         let (aim, extent) = (aim.clone(), extent.clone());
@@ -39,7 +46,13 @@ pub fn Overview(drawn: Held<Drawn>, aim: Aim, live: Held<Live>, extent: Rc<Cell<
     let began = use_hook(web_time::Instant::now);
     let strip = {
         let wide = wide.clone();
-        move || Some(Strip { wide: wide.get(), extent: extent.get()? }).filter(|strip| strip.wide > 0.0)
+        move || {
+            Some(Strip {
+                wide: wide.get(),
+                extent: extent.get()?,
+            })
+            .filter(|strip| strip.wide > 0.0)
+        }
     };
     let pressed = {
         let (grip, holder, strip) = (grip.clone(), holder.clone(), strip.clone());
@@ -51,7 +64,9 @@ pub fn Overview(drawn: Held<Drawn>, aim: Aim, live: Held<Live>, extent: Rc<Cell<
             if !mouse {
                 event.prevent_default();
             }
-            let (Some(strip), Some(camera)) = (strip(), aim.with(|camera| *camera)) else { return };
+            let (Some(strip), Some(camera)) = (strip(), aim.with(|camera| *camera)) else {
+                return;
+            };
             let x = event.element_coordinates().x;
             holder.set((event.pointer_id(), event.client_coordinates().x - x));
             let now = began.elapsed().as_secs_f64() * 1000.0;
@@ -121,7 +136,10 @@ fn painter(drawn: Held<Drawn>, aim: Aim, live: Held<Live>, extent: Rc<Cell<Optio
         move || {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             (drawn.version(), aim.version(), live.version()).hash(&mut hasher);
-            extent.get().map(|extent| [extent.width, extent.start, extent.end].map(f64::to_bits)).hash(&mut hasher);
+            extent
+                .get()
+                .map(|extent| [extent.width, extent.start, extent.end].map(f64::to_bits))
+                .hash(&mut hasher);
             hasher.finish()
         }
     };
@@ -129,7 +147,9 @@ fn painter(drawn: Held<Drawn>, aim: Aim, live: Held<Live>, extent: Rc<Cell<Optio
     Painter {
         stamp: Rc::new(stamp),
         paint: Rc::new(move |size, at, canvas| {
-            let Drawn { crowd, inks: Some(inks) } = drawn.with(Clone::clone) else { return };
+            let Drawn { crowd, inks: Some(inks) } = drawn.with(Clone::clone) else {
+                return;
+            };
             let mut kept = kept.borrow_mut();
             let shapes = match kept.take() {
                 Some(shapes) if Rc::ptr_eq(&shapes.crowd, &crowd) && shapes.size == size => shapes,

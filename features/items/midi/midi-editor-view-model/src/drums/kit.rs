@@ -20,8 +20,7 @@ use crate::tracks::{Lane, LaneLayout, Workspace};
 /// The role a track plays in a folded kit, read from its folders and its
 /// name: the DAW's (daw-edit), shared with the arrangement and the engine.
 pub use crate::drum_families::{
-    KitScore, LaneRole, folder_role, is_kit_folder, is_trigger_name, is_unused_name, kit_role,
-    score_kit, tom_number,
+    KitScore, LaneRole, folder_role, is_kit_folder, is_trigger_name, is_unused_name, kit_role, score_kit, tom_number,
 };
 
 /// A role's colour, as the editor paints it.
@@ -63,10 +62,7 @@ pub fn trigger_sub_rows(names: &[&str]) -> Vec<(usize, Vec<usize>)> {
         .collect();
 
     for t in (0..names.len()).filter(|&i| is_trigger_name(names[i])) {
-        let host = tom_number(names[t]).and_then(|n| {
-            rows.iter_mut()
-                .find(|(h, _)| tom_number(names[*h]) == Some(n))
-        });
+        let host = tom_number(names[t]).and_then(|n| rows.iter_mut().find(|(h, _)| tom_number(names[*h]) == Some(n)));
         match host {
             Some((_, overlays)) => overlays.push(t),
             None => rows.push((t, Vec::new())),
@@ -113,9 +109,7 @@ pub fn detection_units(role: LaneRole, names: &[&str]) -> Vec<Vec<(usize, f64)>>
     if !role.is_detection_source() {
         return Vec::new();
     }
-    let live: Vec<usize> = (0..names.len())
-        .filter(|&i| !is_unused_name(names[i]))
-        .collect();
+    let live: Vec<usize> = (0..names.len()).filter(|&i| !is_unused_name(names[i])).collect();
 
     // Toms split by which tom; every other role is one unit.
     let units: Vec<Vec<usize>> = if role.splits_members() {
@@ -127,12 +121,7 @@ pub fn detection_units(role: LaneRole, names: &[&str]) -> Vec<Vec<(usize, f64)>>
             }
         }
         keys.into_iter()
-            .map(|k| {
-                live.iter()
-                    .copied()
-                    .filter(|&i| tom_number(names[i]) == k)
-                    .collect()
-            })
+            .map(|k| live.iter().copied().filter(|&i| tom_number(names[i]) == k).collect())
             .collect()
     } else {
         vec![live]
@@ -143,11 +132,7 @@ pub fn detection_units(role: LaneRole, names: &[&str]) -> Vec<Vec<(usize, f64)>>
         .filter(|unit| !unit.is_empty())
         .map(|unit| {
             let weight = |i: usize| {
-                if is_trigger_name(names[i]) {
-                    TRIGGER_WEIGHT
-                } else {
-                    1.0
-                }
+                if is_trigger_name(names[i]) { TRIGGER_WEIGHT } else { 1.0 }
             };
             let total: f64 = unit.iter().map(|&i| weight(i)).sum();
             unit.into_iter().map(|i| (i, weight(i) / total)).collect()
@@ -192,10 +177,7 @@ impl Workspace {
 
     /// The role lane a track is in, if its lane has one.
     pub fn role_of(&self, guid: &str) -> Option<LaneRole> {
-        self.layout()
-            .lane_of(guid)
-            .and_then(|i| self.layout().lane(i))
-            .and_then(|l| l.role)
+        self.layout().lane_of(guid).and_then(|i| self.layout().lane(i)).and_then(|l| l.role)
     }
 
     /// The guids in the lane with `role`, in draw order.

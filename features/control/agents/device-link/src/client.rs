@@ -29,7 +29,10 @@ pub struct RelayClient {
 
 impl std::fmt::Debug for RelayClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RelayClient").field("url", &self.url).field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("RelayClient")
+            .field("url", &self.url)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
     }
 }
 
@@ -37,7 +40,9 @@ impl std::fmt::Debug for RelayClient {
 pub(crate) fn dial(url: &str, first: &Value, within: Duration) -> Result<(Socket, Value), String> {
     let (mut socket, _) = tungstenite::connect(url).map_err(|why| format!("{url}: {why}"))?;
     set_timeout(&socket, Some(within));
-    socket.send(Message::text(first.to_string())).map_err(|why| format!("{url}: {why}"))?;
+    socket
+        .send(Message::text(first.to_string()))
+        .map_err(|why| format!("{url}: {why}"))?;
     let answer = read_json(&mut socket).map_err(|why| format!("{url}: {why}"))?;
     if let Some(refused) = answer.get("refused") {
         return Err(format!("{url} refused: {}", refused.as_str().unwrap_or("no reason given")));
@@ -64,10 +69,16 @@ pub(crate) fn read_json(socket: &mut Socket) -> Result<Value, String> {
 pub(crate) fn next_json(socket: &mut Socket) -> Result<Option<Value>, String> {
     loop {
         match socket.read() {
-            Ok(Message::Text(text)) => return serde_json::from_str(&text).map(Some).map_err(|why| format!("a frame that isn't JSON: {why}")),
+            Ok(Message::Text(text)) => {
+                return serde_json::from_str(&text)
+                    .map(Some)
+                    .map_err(|why| format!("a frame that isn't JSON: {why}"));
+            }
             Ok(Message::Close(_)) => return Err("the relay closed the connection".into()),
             Ok(_) => {}
-            Err(tungstenite::Error::Io(why)) if matches!(why.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Ok(None),
+            Err(tungstenite::Error::Io(why)) if matches!(why.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                return Ok(None);
+            }
             Err(why) => return Err(why.to_string()),
         }
     }
@@ -76,7 +87,12 @@ pub(crate) fn next_json(socket: &mut Socket) -> Result<Option<Value>, String> {
 impl RelayClient {
     /// An agent called `name` on the relay at `url`, with the owner's `token`.
     pub fn connect(url: &str, token: &str, name: &str) -> Result<RelayClient, String> {
-        let client = RelayClient { url: url.to_owned(), token: token.to_owned(), name: name.to_owned(), socket: Mutex::new(None) };
+        let client = RelayClient {
+            url: url.to_owned(),
+            token: token.to_owned(),
+            name: name.to_owned(),
+            socket: Mutex::new(None),
+        };
         client.ensure(&mut client.socket.lock().unwrap_or_else(PoisonError::into_inner))?;
         Ok(client)
     }
@@ -87,7 +103,11 @@ impl RelayClient {
 
     fn ensure(&self, slot: &mut Option<(Socket, u64)>) -> Result<(), String> {
         if slot.is_none() {
-            let (socket, _welcome) = dial(&self.url, &json!({ "agent": { "token": self.token, "name": self.name } }), ANSWER_WITHIN)?;
+            let (socket, _welcome) = dial(
+                &self.url,
+                &json!({ "agent": { "token": self.token, "name": self.name } }),
+                ANSWER_WITHIN,
+            )?;
             *slot = Some((socket, 0));
         }
         Ok(())
@@ -103,12 +123,17 @@ impl RelayClient {
             *next += 1;
             let id = *next;
             frame["id"] = json!(id);
-            let asked = socket.send(Message::text(frame.to_string())).map_err(|why| why.to_string()).and_then(|()| loop {
-                let answer = read_json(socket)?;
-                if answer["id"] == json!(id) {
-                    break Ok(answer);
-                }
-            });
+            let asked = socket
+                .send(Message::text(frame.to_string()))
+                .map_err(|why| why.to_string())
+                .and_then(|()| {
+                    loop {
+                        let answer = read_json(socket)?;
+                        if answer["id"] == json!(id) {
+                            break Ok(answer);
+                        }
+                    }
+                });
             match asked {
                 Ok(answer) => return Ok(answer),
                 Err(why) if attempt == 1 => return Err(format!("{}: {why}", self.url)),
@@ -133,7 +158,8 @@ impl RelayClient {
 /// A fault from the wire's JSON; a reply with neither `ok` nor `fault` is
 /// one of its own.
 fn fault_of(reply: &Value) -> Fault {
-    serde_json::from_value(reply["fault"].clone()).unwrap_or_else(|_| Fault::new(Class::Failed, format!("an answer that doesn't read: {reply}")))
+    serde_json::from_value(reply["fault"].clone())
+        .unwrap_or_else(|_| Fault::new(Class::Failed, format!("an answer that doesn't read: {reply}")))
 }
 
 /// A device reached through a relay, as a surface. Its ops are the
@@ -147,7 +173,11 @@ pub struct RemoteSurface {
 
 impl RemoteSurface {
     pub fn new(client: Arc<RelayClient>, device: impl Into<String>, ops: Vec<Op>) -> RemoteSurface {
-        RemoteSurface { client, device: device.into(), ops }
+        RemoteSurface {
+            client,
+            device: device.into(),
+            ops,
+        }
     }
 
     fn send(&self, request: Value) -> Result<Value, Fault> {

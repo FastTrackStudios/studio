@@ -98,7 +98,9 @@ fn right_hand(chord: Chord) -> Vec<u8> {
 fn chords_in(chords: &[Chord], start: f64, end: f64) -> Vec<Chord> {
     let first = ((start - harmony::SONG.0) / harmony::BAR).round().max(0.0) as usize;
     let bars = ((end - start) / harmony::BAR).round() as usize;
-    (0..bars).map(|bar| chords.get(first + bar).or(chords.last()).copied().unwrap_or(harmony::in_d_minor(2))).collect()
+    (0..bars)
+        .map(|bar| chords.get(first + bar).or(chords.last()).copied().unwrap_or(harmony::in_d_minor(2)))
+        .collect()
 }
 
 /// A loudness for a beat: the section's, with the downbeat leaning in.
@@ -122,19 +124,38 @@ struct Content {
 
 impl Content {
     fn new(bars: usize) -> Content {
-        let mut item = MidiItem { length: bars as i64 * BAR, ..MidiItem::new() };
+        let mut item = MidiItem {
+            length: bars as i64 * BAR,
+            ..MidiItem::new()
+        };
         // D minor: one flat.
-        item.events.insert(EventId(1), Event { at: 0, body: Body::Key { sharps: -1, minor: true } });
-        Content { item, next_note: 1, next_event: 2 }
+        item.events.insert(
+            EventId(1),
+            Event {
+                at: 0,
+                body: Body::Key { sharps: -1, minor: true },
+            },
+        );
+        Content {
+            item,
+            next_note: 1,
+            next_event: 2,
+        }
     }
 
     fn note(&mut self, start: i64, length: i64, pitch: u8, velocity: u8) {
-        self.item.notes.insert(NoteId(self.next_note), Note::new(start, length.max(1), pitch, velocity.max(1)));
+        self.item
+            .notes
+            .insert(NoteId(self.next_note), Note::new(start, length.max(1), pitch, velocity.max(1)));
         self.next_note += 1;
     }
 
     fn controller(&mut self, at: i64, controller: u8, value: u8, shape: CurveShape) {
-        let body = Body::Channel { channel: 0, message: Message::Controller { controller, value }, shape };
+        let body = Body::Channel {
+            channel: 0,
+            message: Message::Controller { controller, value },
+            shape,
+        };
         self.item.events.insert(EventId(self.next_event), Event { at, body });
         self.next_event += 1;
     }
@@ -162,7 +183,14 @@ fn piano(kind: Kind, chords: &[Chord]) -> Option<Content> {
             Kind::Verse => vec![(0, 2 * Q - Q / 8), (2 * Q, 2 * Q - Q / 8)],
             Kind::Pre => (0..4).map(|beat| (beat * Q, Q - Q / 6)).collect(),
             // On the beat, then pushed: the "and" of two and of four.
-            Kind::Chorus => vec![(0, Q), (Q, Q / 2), (3 * Q / 2, Q), (5 * Q / 2, Q / 2), (3 * Q, Q / 2), (7 * Q / 2, Q / 2)],
+            Kind::Chorus => vec![
+                (0, Q),
+                (Q, Q / 2),
+                (3 * Q / 2, Q),
+                (5 * Q / 2, Q / 2),
+                (3 * Q, Q / 2),
+                (7 * Q / 2, Q / 2),
+            ],
             Kind::Solo => Vec::new(),
         };
         for (offset, length) in hits {
@@ -240,15 +268,49 @@ fn arp(kind: Kind, chords: &[Chord]) -> Option<Content> {
 pub fn actions(project: &ProjectState, chords: &[Chord], ids: &mut Ids) -> Vec<ProjectAction> {
     let mut actions: Vec<ProjectAction> = Vec::new();
     let keys = ids.track();
-    actions.push(TrackAction::AddTrack { track: Track::new(keys, "Keys") }.into());
+    actions.push(
+        TrackAction::AddTrack {
+            track: Track::new(keys, "Keys"),
+        }
+        .into(),
+    );
     let piano_track = ids.track();
-    actions.push(TrackAction::AddTrack { track: Track { parent: Some(keys), ..Track::new(piano_track, "Piano") } }.into());
+    actions.push(
+        TrackAction::AddTrack {
+            track: Track {
+                parent: Some(keys),
+                ..Track::new(piano_track, "Piano")
+            },
+        }
+        .into(),
+    );
     let synth = ids.track();
-    actions.push(TrackAction::AddTrack { track: Track::new(synth, "Synth") }.into());
+    actions.push(
+        TrackAction::AddTrack {
+            track: Track::new(synth, "Synth"),
+        }
+        .into(),
+    );
     let pad_track = ids.track();
-    actions.push(TrackAction::AddTrack { track: Track { parent: Some(synth), ..Track::new(pad_track, "Pad") } }.into());
+    actions.push(
+        TrackAction::AddTrack {
+            track: Track {
+                parent: Some(synth),
+                ..Track::new(pad_track, "Pad")
+            },
+        }
+        .into(),
+    );
     let arp_track = ids.track();
-    actions.push(TrackAction::AddTrack { track: Track { parent: Some(synth), ..Track::new(arp_track, "Arp") } }.into());
+    actions.push(
+        TrackAction::AddTrack {
+            track: Track {
+                parent: Some(synth),
+                ..Track::new(arp_track, "Arp")
+            },
+        }
+        .into(),
+    );
     for (track, patch) in [(piano_track, Patch::Piano), (pad_track, Patch::Pad), (arp_track, Patch::Arp)] {
         actions.push(placeholder_chain(track, patch, ids.block()));
     }

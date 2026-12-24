@@ -71,7 +71,14 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 6] = [Action::Hit, Action::Fill, Action::Build, Action::Groove, Action::Stop, Action::Ending];
+    pub const ALL: [Action; 6] = [
+        Action::Hit,
+        Action::Fill,
+        Action::Build,
+        Action::Groove,
+        Action::Stop,
+        Action::Ending,
+    ];
 
     /// Its name on the executor (`\n` where it breaks).
     #[must_use]
@@ -173,12 +180,27 @@ pub struct Controls {
 
 impl Default for Controls {
     fn default() -> Self {
-        Controls { fill_after: 0.85, build: 0.8, settle: 0.15, drop: "Snap", groove_settle: "Low", swell: 0.7, crash: true }
+        Controls {
+            fill_after: 0.85,
+            build: 0.8,
+            settle: 0.15,
+            drop: "Snap",
+            groove_settle: "Low",
+            swell: 0.7,
+            crash: true,
+        }
     }
 }
 
 /// BUILD's lengths: by hand (Ride), or bars.
-pub const BARS: [(&str, Option<f32>); 6] = [("Ride", None), ("1", Some(1.0)), ("2", Some(2.0)), ("4", Some(4.0)), ("8", Some(8.0)), ("16", Some(16.0))];
+pub const BARS: [(&str, Option<f32>); 6] = [
+    ("Ride", None),
+    ("1", Some(1.0)),
+    ("2", Some(2.0)),
+    ("4", Some(4.0)),
+    ("8", Some(8.0)),
+    ("16", Some(16.0)),
+];
 /// STOP GROOVE's settles.
 pub const SETTLES: [&str; 3] = ["Dark", "Low", "Hold"];
 /// STOP's drops.
@@ -204,7 +226,12 @@ pub fn ring_of(beats: f64) -> f32 {
 #[must_use]
 pub fn next_of(busk: &Busk, palette: &[Tagged], picked: Option<&FxItem>, kind: FxKind, now: f64) -> Option<Tagged> {
     if let Some(item) = picked {
-        return palette.iter().find(|each| each.item == *item).cloned().or_else(|| Some(Tagged { item: item.clone(), tags: Vec::new() }));
+        return palette.iter().find(|each| each.item == *item).cloned().or_else(|| {
+            Some(Tagged {
+                item: item.clone(),
+                tags: Vec::new(),
+            })
+        });
     }
     crate::live_fx::next_fx(busk, kind, palette, now)
 }
@@ -216,7 +243,9 @@ pub fn stepped(palette: &[Tagged], shown: Option<&FxItem>, by: isize) -> Option<
         return None;
     }
     let len = palette.len() as isize;
-    let at = shown.and_then(|item| palette.iter().position(|each| each.item == *item)).map_or(if by > 0 { -1 } else { 0 }, |at| at as isize);
+    let at = shown
+        .and_then(|item| palette.iter().position(|each| each.item == *item))
+        .map_or(if by > 0 { -1 } else { 0 }, |at| at as isize);
     Some(palette[((at + by) % len + len) as usize % palette.len()].item.clone())
 }
 
@@ -249,9 +278,19 @@ pub fn sourced(source: &str, next: Option<String>, running: bool) -> Option<Stri
 /// finger down (or a press on it latched and running, which ends it).
 /// `next` is the FX shown on it; `crash` the ending's final hit.
 #[must_use]
-pub fn fire(action: Action, busk: &Busk, next: Option<Tagged>, controls: &Controls, crash: Option<Tagged>, audition: &[Tagged], at: f64) -> Vec<BuskPress> {
+pub fn fire(
+    action: Action,
+    busk: &Busk,
+    next: Option<Tagged>,
+    controls: &Controls,
+    crash: Option<Tagged>,
+    audition: &[Tagged],
+    at: f64,
+) -> Vec<BuskPress> {
     match action {
-        Action::Hit if busk.view == View::Blind => vec![BuskPress::Audition { palette: audition.to_vec() }],
+        Action::Hit if busk.view == View::Blind => vec![BuskPress::Audition {
+            palette: audition.to_vec(),
+        }],
         Action::Hit => next.map(|item| vec![BuskPress::Hit { item: Some(item), at }]).unwrap_or_default(),
         Action::Fill => next.map(|item| vec![BuskPress::Fill(Some(item.item))]).unwrap_or_default(),
         Action::Build => next
@@ -266,7 +305,11 @@ pub fn fire(action: Action, busk: &Busk, next: Option<Tagged>, controls: &Contro
         Action::Groove => vec![BuskPress::Groove { down: true, at }],
         Action::Stop => next.map(|item| vec![BuskPress::Stop { item: Some(item), at }]).unwrap_or_default(),
         Action::Ending => {
-            let mut out = vec![BuskPress::EndingDown { swell: next.map(|t| t.item), final_hit: crash.filter(|_| controls.crash), at }];
+            let mut out = vec![BuskPress::EndingDown {
+                swell: next.map(|t| t.item),
+                final_hit: crash.filter(|_| controls.crash),
+                at,
+            }];
             out.push(BuskPress::Swell(controls.swell));
             out
         }
@@ -284,7 +327,10 @@ pub fn release(action: Action, busk: &Busk, controls: &Controls, crash: Option<T
         Action::Build => vec![BuskPress::BuildEnd],
         Action::Groove => vec![BuskPress::Groove { down: false, at }],
         Action::Stop => vec![BuskPress::Stop { item: None, at }],
-        Action::Ending => vec![BuskPress::EndingUp { final_hit: crash.filter(|_| controls.crash), at }],
+        Action::Ending => vec![BuskPress::EndingUp {
+            final_hit: crash.filter(|_| controls.crash),
+            at,
+        }],
     }
 }
 
@@ -306,7 +352,11 @@ impl Steps {
         if energy < self.fade() - 0.005 {
             return None;
         }
-        self.0.iter().enumerate().min_by(|a, b| (a.1.1 - energy).abs().total_cmp(&(b.1.1 - energy).abs())).map(|(n, _)| n)
+        self.0
+            .iter()
+            .enumerate()
+            .min_by(|a, b| (a.1.1 - energy).abs().total_cmp(&(b.1.1 - energy).abs()))
+            .map(|(n, _)| n)
     }
 
     /// What the fader reads: the step, or in the fade the first step and how
@@ -317,7 +367,11 @@ impl Steps {
         match self.current(energy) {
             Some(n) => self.0[n].0.clone(),
             None => {
-                let first = self.0.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |(name, _)| name.as_str());
+                let first = self
+                    .0
+                    .iter()
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or("", |(name, _)| name.as_str());
                 format!("{first} {}%", if fade > 0.0 { (energy / fade * 100.0).round() } else { 100.0 })
             }
         }
@@ -376,7 +430,10 @@ pub const METERS: [(&str, &[u8]); 4] = [("4/4", &[4]), ("3/4", &[3]), ("6/8", &[
 /// The meter `beats_a_bar` is (its place among [`METERS`]).
 #[must_use]
 pub fn meter_of(beats_a_bar: f64) -> usize {
-    METERS.iter().position(|(_, groups)| f64::from(groups.iter().sum::<u8>()) == beats_a_bar).unwrap_or(0)
+    METERS
+        .iter()
+        .position(|(_, groups)| f64::from(groups.iter().sum::<u8>()) == beats_a_bar)
+        .unwrap_or(0)
 }
 
 /// The beat of the bar at `now` (0 first), on `busk`'s tempo and meter.
@@ -433,7 +490,11 @@ impl MasterFader {
             MasterFader::Speed => busk.masters.fx_speed,
             MasterFader::Fade => {
                 let seconds = busk.fade_seconds();
-                FADES.iter().enumerate().min_by(|a, b| (a.1 - seconds).abs().total_cmp(&(b.1 - seconds).abs())).map_or(0.0, |(n, _)| n as f32)
+                FADES
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| (a.1 - seconds).abs().total_cmp(&(b.1 - seconds).abs()))
+                    .map_or(0.0, |(n, _)| n as f32)
             }
         }
     }
@@ -453,12 +514,22 @@ impl MasterFader {
     #[must_use]
     pub fn press(self, value: f32) -> (BuskPress, bool) {
         match self {
-            MasterFader::Intensity => (BuskPress::Master(crate::busk::Master::Intensity, (1.0 + value).min(1.0)), value <= 0.0),
+            MasterFader::Intensity => (
+                BuskPress::Master(crate::busk::Master::Intensity, (1.0 + value).min(1.0)),
+                value <= 0.0,
+            ),
             MasterFader::Size => (BuskPress::Master(crate::busk::Master::FxSize, value.min(1.0)), value <= 1.0),
             MasterFader::Speed => (BuskPress::Master(crate::busk::Master::FxSpeed, value.max(0.25)), true),
             MasterFader::Fade => {
                 let seconds = FADES[(value.round().max(0.0) as usize).min(FADES.len() - 1)];
-                (BuskPress::Crossfade(if seconds == 0.0 { Crossfade::Snap } else { Crossfade::Seconds(seconds) }), true)
+                (
+                    BuskPress::Crossfade(if seconds == 0.0 {
+                        Crossfade::Snap
+                    } else {
+                        Crossfade::Seconds(seconds)
+                    }),
+                    true,
+                )
             }
         }
     }
@@ -471,7 +542,10 @@ pub fn masters_warning(busk: &Busk, cues: &str) -> String {
     let mut off = Vec::new();
     let m = busk.masters;
     if (m.intensity - 1.0).abs() > 0.005 {
-        off.push(format!("INT {}", MasterFader::Intensity.reads(m.intensity - 1.0).trim_end_matches('%')));
+        off.push(format!(
+            "INT {}",
+            MasterFader::Intensity.reads(m.intensity - 1.0).trim_end_matches('%')
+        ));
     }
     if (m.fx_size - 1.0).abs() > 0.005 {
         off.push(format!("SIZE {}", (m.fx_size * 100.0).round()));
@@ -521,13 +595,21 @@ pub fn go_words(busk: &Busk, step_label: impl Fn(f32) -> String) -> (bool, Strin
         if !p.desk.is_empty() {
             parts.push("Macros".to_owned());
         }
-        return (true, format!("{n} change{} waiting", if n > 1 { "s" } else { "" }), parts.join(" · "));
+        return (
+            true,
+            format!("{n} change{} waiting", if n > 1 { "s" } else { "" }),
+            parts.join(" · "),
+        );
     }
     if busk.auto && busk.plan_mode {
         return (true, "Plan next".to_owned(), "Follows the song".to_owned());
     }
     if busk.auto {
-        let next = busk.planner.next.as_ref().map_or_else(|| "Picking…".to_owned(), |(look, _)| look.clone());
+        let next = busk
+            .planner
+            .next
+            .as_ref()
+            .map_or_else(|| "Picking…".to_owned(), |(look, _)| look.clone());
         return (true, "Improvise next".to_owned(), next);
     }
     (false, String::new(), "Nothing queued".to_owned())

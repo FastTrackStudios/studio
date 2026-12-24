@@ -641,11 +641,7 @@ impl Note {
     pub fn target_span(&self) -> (f64, f64) {
         match self.target {
             Target::WholeNote => (self.start, self.end),
-            Target::Zone(i) => self
-                .zones()
-                .get(i)
-                .copied()
-                .unwrap_or((self.start, self.end)),
+            Target::Zone(i) => self.zones().get(i).copied().unwrap_or((self.start, self.end)),
         }
     }
 
@@ -837,16 +833,8 @@ impl ExpressionDoc {
     /// the small notes slurred to it. Returns them in time order, so a
     /// renderer does not have to sort.
     pub fn grace_notes_of(&self, id: NoteId) -> Vec<&Note> {
-        let mut out: Vec<&Note> = self
-            .notes
-            .iter()
-            .filter(|n| n.grace_of == Some(id))
-            .collect();
-        out.sort_by(|a, b| {
-            a.start
-                .partial_cmp(&b.start)
-                .unwrap_or(core::cmp::Ordering::Equal)
-        });
+        let mut out: Vec<&Note> = self.notes.iter().filter(|n| n.grace_of == Some(id)).collect();
+        out.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(core::cmp::Ordering::Equal));
         out
     }
 

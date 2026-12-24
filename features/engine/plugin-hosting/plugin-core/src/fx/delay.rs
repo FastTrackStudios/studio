@@ -255,8 +255,17 @@ fn balance(name: impl Into<String>) -> FloatParam {
 
 /// One of `names`, by its place.
 fn choice(name: impl Into<String>, names: &'static [&'static str], default: usize) -> IntParam {
-    IntParam::new(name, default as i32, IntRange::Linear { min: 0, max: names.len() as i32 - 1 })
-        .with_value_to_string(Arc::new(move |v| names.get(v.max(0) as usize).map_or_else(|| "—".to_string(), |n| (*n).to_string())))
+    IntParam::new(
+        name,
+        default as i32,
+        IntRange::Linear {
+            min: 0,
+            max: names.len() as i32 - 1,
+        },
+    )
+    .with_value_to_string(Arc::new(move |v| {
+        names.get(v.max(0) as usize).map_or_else(|| "—".to_string(), |n| (*n).to_string())
+    }))
 }
 
 impl FilterParams {
@@ -504,23 +513,15 @@ impl DelayStageParams {
                 .with_value_to_string(formatters::v2s_f32_percentage(0))
                 .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_a: FloatParam::new(
-                "Character A",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_a: FloatParam::new("Character A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
-            character_b: FloatParam::new(
-                "Character B",
-                0.5,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_unit("%")
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
-            .with_string_to_value(formatters::s2v_f32_percentage()),
+            character_b: FloatParam::new("Character B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 })
+                .with_unit("%")
+                .with_value_to_string(formatters::v2s_f32_percentage(0))
+                .with_string_to_value(formatters::s2v_f32_percentage()),
 
             profile_id: parking_lot::RwLock::new(String::new()),
             place: crate::fx::stack_host::StagePlacement::new(first, MAX_STAGES),
@@ -576,10 +577,8 @@ pub const MAX_TIME_MS: f64 = 4000.0;
 
 /// The note the times lock to until someone picks another: a straight
 /// eighth.
-pub const DEFAULT_DIV: dsp_core::time::MusicalTime = dsp_core::time::MusicalTime::new(
-    dsp_core::time::NoteValue::Eighth,
-    dsp_core::time::Flavour::Straight,
-);
+pub const DEFAULT_DIV: dsp_core::time::MusicalTime =
+    dsp_core::time::MusicalTime::new(dsp_core::time::NoteValue::Eighth, dsp_core::time::Flavour::Straight);
 
 /// Keep the times of a state saved before a new delay opened synced: a
 /// value it lacks was that build's default (milliseconds, a dotted eighth
@@ -645,9 +644,8 @@ impl DelayStageParams {
     /// index, which is what a pre-id session has.
     pub fn resolved_profile_index(&self) -> usize {
         let id = self.profile_id.read();
-        delay::profiles::profile_index(&id).unwrap_or_else(|| {
-            (self.profile.value().max(0) as usize).min(delay::profiles::PROFILES.len() - 1)
-        })
+        delay::profiles::profile_index(&id)
+            .unwrap_or_else(|| (self.profile.value().max(0) as usize).min(delay::profiles::PROFILES.len() - 1))
     }
 
     /// The active profile.
@@ -657,9 +655,7 @@ impl DelayStageParams {
 
     /// Record the id for `index` — call wherever the profile changes.
     pub fn store_profile_id(&self, index: usize) {
-        let id = delay::profiles::PROFILES
-            .get(index)
-            .map_or("digital", |p| p.id);
+        let id = delay::profiles::PROFILES.get(index).map_or("digital", |p| p.id);
         *self.profile_id.write() = id.to_string();
     }
 }
@@ -786,7 +782,10 @@ pub fn profile_badge(profile_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use nice_plug::{plugin::{ParamValue, PluginState}, prelude::Params};
+    use nice_plug::{
+        plugin::{ParamValue, PluginState},
+        prelude::Params,
+    };
 
     use super::*;
 
@@ -794,10 +793,16 @@ mod tests {
     /// lacks were milliseconds and a dotted eighth.
     #[test]
     fn a_state_saved_without_the_times_keeps_its_milliseconds() {
-        let mut old: PluginState = serde_json::from_str(r#"{"version": "", "params": {"time_l": {"f32": 420.0}, "s2_time_sync": {"bool": true}}, "fields": {}}"#).expect("a saved state");
+        let mut old: PluginState =
+            serde_json::from_str(r#"{"version": "", "params": {"time_l": {"f32": 420.0}, "s2_time_sync": {"bool": true}}, "fields": {}}"#)
+                .expect("a saved state");
         keep_old_times(&mut old);
         let ids: Vec<String> = DelayParams::default().param_map().into_iter().map(|(id, ..)| id).collect();
-        assert!(old.params.keys().all(|id| ids.contains(id)), "each is one of the plug-in's: {:?}", old.params.keys());
+        assert!(
+            old.params.keys().all(|id| ids.contains(id)),
+            "each is one of the plug-in's: {:?}",
+            old.params.keys()
+        );
         assert!(matches!(old.params["time_sync"], ParamValue::Bool(false)));
         assert!(matches!(old.params["div_l"], ParamValue::I32(10)));
         assert!(matches!(old.params["s8_div_r"], ParamValue::I32(10)));
@@ -811,7 +816,25 @@ mod tests {
     #[test]
     fn the_parameters_that_shipped_keep_their_positions() {
         const STAGE: [&str; 19] = [
-            "profile", "time_l", "time_r", "time_sync", "div_l", "div_r", "link", "feedback", "tone", "drive", "wow", "flutter", "duck", "mix", "chara", "charb", "use", "on", "lane",
+            "profile",
+            "time_l",
+            "time_r",
+            "time_sync",
+            "div_l",
+            "div_r",
+            "link",
+            "feedback",
+            "tone",
+            "drive",
+            "wow",
+            "flutter",
+            "duck",
+            "mix",
+            "chara",
+            "charb",
+            "use",
+            "on",
+            "lane",
         ];
         let mut shipped: Vec<String> = STAGE.map(String::from).to_vec();
         for stage in 2..=8 {
@@ -825,7 +848,11 @@ mod tests {
 
         let ids: Vec<String> = DelayParams::default().param_map().into_iter().map(|(id, ..)| id).collect();
         for (at, id) in shipped.iter().enumerate() {
-            assert_eq!(ids.get(at), Some(id), "position {at} was {id}; add new parameters after the last one");
+            assert_eq!(
+                ids.get(at),
+                Some(id),
+                "position {at} was {id}; add new parameters after the last one"
+            );
         }
     }
 

@@ -7,11 +7,11 @@
 use crate::parts::registered::Parts;
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -60,8 +60,14 @@ impl Engine {
                 // Through `execute`, so an item linked to another takes it along.
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
-            Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
-            Action::Tuning(action) => self.execute(EngineAction::Tuning(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::AudioItem(action) => self
+                .execute(EngineAction::AudioItem(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
+            Action::Tuning(action) => self
+                .execute(EngineAction::Tuning(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
             // A take heard: its notes, written down as one step; or it tuned, in a file.
             Action::Tuner(ask) => {
                 let actions = self.tuner.request(self.project.state().items, ask.clone())?;
@@ -74,20 +80,39 @@ impl Engine {
                     .collect();
                 if !actions.is_empty() {
                     let state = self.project.state();
-                    let edits = actions.iter().map(|action| action.to_item_action(&state.items).map(ProjectAction::Item)).collect::<Result<_, _>>()?;
+                    let edits = actions
+                        .iter()
+                        .map(|action| action.to_item_action(&state.items).map(ProjectAction::Item))
+                        .collect::<Result<_, _>>()?;
                     self.project.execute_all(edits).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
                 Ok(Some(serde_json::json!({ "analysed": analysed })))
             }
-            Action::TuningRead(query) => Ok(answer(serde_json::to_value(self.tuner.answer(self.project.state().items, query.clone())?))),
-            Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
-            Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
-            Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
-            Action::LightingItem(action) => self.execute(EngineAction::LightingItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::TuningRead(query) => Ok(answer(serde_json::to_value(
+                self.tuner.answer(self.project.state().items, query.clone())?,
+            ))),
+            Action::MidiItem(action) => self
+                .execute(EngineAction::MidiItem(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
+            Action::Chart(action) => self
+                .execute(EngineAction::Chart(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
+            Action::VideoItem(action) => self
+                .execute(EngineAction::VideoItem(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
+            Action::LightingItem(action) => self
+                .execute(EngineAction::LightingItem(action.clone()))
+                .map(|()| None)
+                .map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
             Action::Read(ReadAction::GetTracks) => Ok(answer(serde_json::to_value(self.project.state().track_lines()))),
-            Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => Ok(answer(serde_json::to_value(self.project.state().items_between(tracks, *from, *to, *limit)))),
+            Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => Ok(answer(serde_json::to_value(
+                self.project.state().items_between(tracks, *from, *to, *limit),
+            ))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
@@ -109,7 +134,10 @@ impl Engine {
                     person: request.by.person.0,
                     device: request.by.device.0,
                 };
-                let revision = self.history.apply(step.clone(), by, history::When(now_seconds())).map_err(Refusal::ProjectHistory)?;
+                let revision = self
+                    .history
+                    .apply(step.clone(), by, history::When(now_seconds()))
+                    .map_err(Refusal::ProjectHistory)?;
                 if matches!(step, history::HistoryAction::RestoreHistory { .. }) {
                     self.record_change(request.by, vec![action.name().to_string()], None);
                 }
@@ -127,7 +155,12 @@ impl Engine {
                 let state = self.project.state();
                 let analysed = editing_engine::EditingEngine::new(self.media.clone())
                     .with_jobs(self.jobs.clone())
-                    .analyse_comps(&self.song(), Some(analysis.group), state.comp_holds.get(&analysis.group), &analysis.action)
+                    .analyse_comps(
+                        &self.song(),
+                        Some(analysis.group),
+                        state.comp_holds.get(&analysis.group),
+                        &analysis.action,
+                    )
                     .map_err(Refusal::Edit)?;
                 let actions: Vec<serde_json::Value> = analysed
                     .actions
@@ -161,7 +194,11 @@ impl Engine {
             Action::Preview(asked) => {
                 // Read first: the log isn't held while the actions are tried.
                 let revision = self.changes().revision();
-                Ok(answer(serde_json::to_value(self.preview(self.project.state(), Some(revision), asked))))
+                Ok(answer(serde_json::to_value(self.preview(
+                    self.project.state(),
+                    Some(revision),
+                    asked,
+                ))))
             }
             _ => unreachable!("routed here by `run`"),
         }
@@ -230,7 +267,11 @@ impl Engine {
             },
             action: names.first().cloned(),
             label: label.clone().unwrap_or_else(|| names.join(", ")),
-            kind: if names.iter().any(|name| name.starts_with("history.")) { history::ChangeKind::Undo } else { history::ChangeKind::Song },
+            kind: if names.iter().any(|name| name.starts_with("history.")) {
+                history::ChangeKind::Undo
+            } else {
+                history::ChangeKind::Song
+            },
             when: history::When(now_seconds()),
             ..history::NewStep::default()
         });
@@ -391,12 +432,19 @@ pub(crate) fn document_actions(parts: &Parts<'_>, state: &ProjectState, action: 
         EngineAction::Tuning(action) => vec![action.to_item_action(&state.items)?.into()],
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
-        EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
+        EngineAction::MidiItem(action) => action
+            .to_item_actions(&state.items, &state.tempo)?
+            .into_iter()
+            .map(ProjectAction::from)
+            .collect(),
         // A chart edit is the chart part's to lay out (`chart-part`).
         EngineAction::Chart(edit) => {
             let edit = actions::Action::Chart(edit.clone());
-            let part = parts.get(engine_part::CHART).ok_or_else(|| EngineError::Refused(Box::new(engine_part::not_in_this_app(&edit, engine_part::CHART))))?;
-            part.document_actions(state, &edit).map_err(|why| EngineError::Refused(Box::new(why)))?
+            let part = parts
+                .get(engine_part::CHART)
+                .ok_or_else(|| EngineError::Refused(Box::new(engine_part::not_in_this_app(&edit, engine_part::CHART))))?;
+            part.document_actions(state, &edit)
+                .map_err(|why| EngineError::Refused(Box::new(why)))?
         }
         EngineAction::VideoItem(action) => action.to_item_actions(&state.items)?.into_iter().map(Into::into).collect(),
         // A lighting item's edit is its item's data, as its contract says.

@@ -39,20 +39,44 @@ fn a_vst3_runs_with_its_buses_as_wide_as_its_chain() {
         offline: true,
     });
     let found = host.scan(vec![Format::Vst3]).found;
-    let pro_q = found.iter().find(|plugin| plugin.name.contains("Pro-Q 4")).unwrap_or_else(|| panic!("Pro-Q 4 among {found:?}"));
+    let pro_q = found
+        .iter()
+        .find(|plugin| plugin.name.contains("Pro-Q 4"))
+        .unwrap_or_else(|| panic!("Pro-Q 4 among {found:?}"));
     let instance = host.instantiate(pro_q.id.clone()).unwrap();
     let ports = host.set_main_channels(instance, 4).unwrap();
     let main = |ports: &[plugin_host::AudioPort]| ports.iter().find(|port| port.main).map(|port| port.channels);
     assert_eq!((main(&ports.audio_in), main(&ports.audio_out)), (Some(4), Some(4)), "{ports:?}");
-    host.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 256 }).unwrap();
+    host.execute(InstanceAction::Activate {
+        instance,
+        rate: 48_000,
+        max_frames: 256,
+    })
+    .unwrap();
     host.execute(InstanceAction::StartProcessing { instance }).unwrap();
     let mut sound = host.processor(instance, 48_000.0).unwrap();
-    let named = |direction: Direction, name: &str| sound.ports().iter().filter(|p| p.direction == direction).position(|p| p.name == name);
-    let (main_in, pair_in) = (named(Direction::Input, "in").unwrap(), named(Direction::Input, "main2").expect("channels 3 and 4 in"));
+    let named = |direction: Direction, name: &str| {
+        sound
+            .ports()
+            .iter()
+            .filter(|p| p.direction == direction)
+            .position(|p| p.name == name)
+    };
+    let (main_in, pair_in) = (
+        named(Direction::Input, "in").unwrap(),
+        named(Direction::Input, "main2").expect("channels 3 and 4 in"),
+    );
     let pair_out = named(Direction::Output, "main2").expect("channels 3 and 4 out");
     let main_out = named(Direction::Output, "out").expect("channels 1 and 2 out");
     let mut main_heard = 0.0f32;
-    let mut rig = Rig::new(&sound, &Buffers { max_frames: 256, channels: 2, events: 64 });
+    let mut rig = Rig::new(
+        &sound,
+        &Buffers {
+            max_frames: 256,
+            channels: 2,
+            events: 64,
+        },
+    );
     let mut heard = (0.0f32, 0.0f32);
     for n in 0..40u64 {
         rig.clear_inputs(256);
@@ -71,5 +95,8 @@ fn a_vst3_runs_with_its_buses_as_wide_as_its_chain() {
         eprintln!("skipped: Pro-Q 4 puts out only silence here (no licence on this computer?)");
         return;
     }
-    assert!((heard.0 - 0.125).abs() < 1e-3 && (heard.1 - 0.25).abs() < 1e-3, "channels 3 and 4 through a flat Pro-Q 4: {heard:?}");
+    assert!(
+        (heard.0 - 0.125).abs() < 1e-3 && (heard.1 - 0.25).abs() < 1e-3,
+        "channels 3 and 4 through a flat Pro-Q 4: {heard:?}"
+    );
 }

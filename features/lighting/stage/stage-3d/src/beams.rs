@@ -19,20 +19,16 @@
 
 use std::collections::HashMap;
 
-use bevy::prelude::*;
 use crate::air::{
-    Beam, BeamCamera, BeamGobos, BeamHazeBanks, BeamOccluder, BeamTier, BeamsPlugin, Gobo,
-    GoboLayer, Haze, Quality, gobo_image,
+    Beam, BeamCamera, BeamGobos, BeamHazeBanks, BeamOccluder, BeamTier, BeamsPlugin, Gobo, GoboLayer, Haze, Quality, gobo_image,
 };
+use bevy::prelude::*;
 
 use crate::fixture_profile::is_hazer;
-use light_beams::Sphere;
 use crate::gobo::{GoboLibrary, GoboProjector, PRISM_FACETS};
 use crate::haze::HazeLevel;
-use crate::spawn::{
-    BeamEmitter, EmitterPhotometry, EmitterState, FOG_SCATTERING_ASYMMETRY, FixtureSpill,
-    VizSettings,
-};
+use crate::spawn::{BeamEmitter, EmitterPhotometry, EmitterState, FOG_SCATTERING_ASYMMETRY, FixtureSpill, VizSettings};
+use light_beams::Sphere;
 
 /// What draws the light in the air.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,10 +153,7 @@ impl Plugin for AirBeamsPlugin {
                     stand_people_in_beams,
                 ),
             )
-            .add_systems(
-                PostUpdate,
-                write_air_beams.after(crate::spawn::update_beams),
-            );
+            .add_systems(PostUpdate, write_air_beams.after(crate::spawn::update_beams));
     }
 }
 
@@ -216,11 +209,7 @@ fn mask_openness(mask: &crate::gobo::GoboMask, x: f32, y: f32) -> f32 {
         .saturating_add(texel(x))
         .saturating_mul(4)
         .saturating_add(3);
-    let blocked = mask
-        .rgba
-        .get(crate::num::usize_of_u32(index))
-        .copied()
-        .unwrap_or(u8::MAX);
+    let blocked = mask.rgba.get(crate::num::usize_of_u32(index)).copied().unwrap_or(u8::MAX);
     1.0 - f32::from(blocked) / 255.0
 }
 
@@ -248,12 +237,8 @@ fn pack_gobos(
             let Ok(layer) = u16::try_from(pictures.len()) else {
                 break;
             };
-            pictures.push(GoboLayer::sample(GOBO_LAYER_SIZE, |x, y| {
-                mask_openness(mask, x, y)
-            }));
-            layers
-                .by_slot
-                .insert((wheel.map(str::to_owned), slot), layer);
+            pictures.push(GoboLayer::sample(GOBO_LAYER_SIZE, |x, y| mask_openness(mask, x, y)));
+            layers.by_slot.insert((wheel.map(str::to_owned), slot), layer);
         }
     }
     if let Some(image) = gobo_image(&pictures) {
@@ -266,22 +251,11 @@ fn pack_gobos(
 /// facet's decal has, so the pattern in the air lands on the pattern on
 /// the wall.
 fn facet_rotation(facet: usize, projector: &GoboProjector) -> Quat {
-    crate::gobo::facet_transform(
-        facet,
-        1.0,
-        1.0,
-        projector.spin,
-        projector.prism_in,
-        projector.prism,
-    )
-    .rotation
+    crate::gobo::facet_transform(facet, 1.0, 1.0, projector.spin, projector.prism_in, projector.prism).rotation
 }
 
 /// Turns each fixture's facets with its gobo and its prism.
-fn turn_prism_facets(
-    projectors: Query<(&GoboProjector, &Children)>,
-    mut beams: Query<(&AirBeam, &mut Transform)>,
-) {
+fn turn_prism_facets(projectors: Query<(&GoboProjector, &Children)>, mut beams: Query<(&AirBeam, &mut Transform)>) {
     for (projector, children) in &projectors {
         for child in children.iter() {
             let Ok((beam, mut transform)) = beams.get_mut(child) else {
@@ -316,11 +290,7 @@ fn facet_beam(lit: Option<&Lit>, facet: usize, prism_in: bool, gobo: Option<Gobo
     if facet > 0 && !prism_in {
         return dark;
     }
-    let facets = if prism_in {
-        crate::num::f32_of_usize(PRISM_FACETS)
-    } else {
-        1.0
-    };
+    let facets = if prism_in { crate::num::f32_of_usize(PRISM_FACETS) } else { 1.0 };
     Beam {
         beam_angle: lit.beam_angle,
         field_angle: lit.field_angle,
@@ -342,12 +312,7 @@ fn facet_beam(lit: Option<&Lit>, facet: usize, prism_in: bool, gobo: Option<Gobo
 )]
 fn write_air_beams(
     layers: Res<GoboLayers>,
-    emitters: Query<(
-        &EmitterState,
-        &Children,
-        Option<&EmitterPhotometry>,
-        Option<&GoboProjector>,
-    )>,
+    emitters: Query<(&EmitterState, &Children, Option<&EmitterPhotometry>, Option<&GoboProjector>)>,
     spills: Query<&SpotLight, With<FixtureSpill>>,
     mut beams: Query<(&AirBeam, &mut Beam)>,
 ) {
@@ -400,9 +365,7 @@ fn person_spheres() -> Vec<Sphere> {
 /// Has every person cut the beams they stand in.
 fn stand_people_in_beams(mut commands: Commands, people: Query<Entity, Added<crate::props::Pose>>) {
     for person in &people {
-        commands.entity(person).insert(BeamOccluder {
-            spheres: person_spheres(),
-        });
+        commands.entity(person).insert(BeamOccluder { spheres: person_spheres() });
     }
 }
 
@@ -444,11 +407,7 @@ fn follow_haze_banks(
     clippy::needless_pass_by_value,
     reason = "Bevy system params are taken by value by the system signature itself; see docs/ops/clippy.md"
 )]
-fn drive_beam_haze(
-    level: Res<HazeLevel>,
-    settings: Res<VizSettings>,
-    mut cameras: Query<&mut BeamCamera>,
-) {
+fn drive_beam_haze(level: Res<HazeLevel>, settings: Res<VizSettings>, mut cameras: Query<&mut BeamCamera>) {
     let haze = haze_for(settings.haze, level.level);
     for mut camera in &mut cameras {
         if camera.haze != haze {
@@ -456,4 +415,3 @@ fn drive_beam_haze(
         }
     }
 }
-

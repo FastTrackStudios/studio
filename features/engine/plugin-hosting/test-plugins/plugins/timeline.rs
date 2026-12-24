@@ -13,7 +13,9 @@
 
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
-use clack_extensions::audio_ports::{AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts, PluginAudioPortsImpl};
+use clack_extensions::audio_ports::{
+    AudioPortFlags, AudioPortInfo, AudioPortInfoWriter, AudioPortType, PluginAudioPorts, PluginAudioPortsImpl,
+};
 use clack_plugin::prelude::*;
 use clap_extensions::plugin::{HostActionsClient, HostTimelineClient};
 

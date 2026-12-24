@@ -16,9 +16,10 @@ use std::{cell::Cell, ffi::c_void, ptr::NonNull, sync::Arc};
 use audio::Audio;
 use midi::Midi;
 use objc2_audio_toolbox::{
-    AURenderCallbackStruct, AudioUnit, AudioUnitRender, AudioUnitRenderActionFlags, AudioUnitSetParameter, AudioUnitSetProperty, HostCallbackInfo,
-    MusicDeviceMIDIEvent, kAudioUnitProperty_HostCallbacks, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitProperty_SetRenderCallback,
-    kAudioUnitProperty_StreamFormat, kAudioUnitScope_Global, kAudioUnitScope_Input, kAudioUnitScope_Output,
+    AURenderCallbackStruct, AudioUnit, AudioUnitRender, AudioUnitRenderActionFlags, AudioUnitSetParameter, AudioUnitSetProperty,
+    HostCallbackInfo, MusicDeviceMIDIEvent, kAudioUnitProperty_HostCallbacks, kAudioUnitProperty_MaximumFramesPerSlice,
+    kAudioUnitProperty_SetRenderCallback, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Global, kAudioUnitScope_Input,
+    kAudioUnitScope_Output,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp, AudioTimeStampFlags, kAudioFormatFlagIsFloat,
@@ -59,11 +60,14 @@ fn set<T>(unit: AudioUnit, id: u32, scope: u32, value: &T) -> Result<(), i32> {
 /// `rate`, in blocks of at most `max_frames`.
 pub(crate) fn prepare(unit: AudioUnit, rate: u32, max_frames: u32, input: bool) -> Result<(), String> {
     let format = stereo_float(rate);
-    set(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, &format).map_err(|said| format!("it can't play stereo float ({said})"))?;
+    set(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, &format)
+        .map_err(|said| format!("it can't play stereo float ({said})"))?;
     if input {
-        set(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, &format).map_err(|said| format!("it can't take stereo float ({said})"))?;
+        set(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, &format)
+            .map_err(|said| format!("it can't take stereo float ({said})"))?;
     }
-    set(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, &max_frames).map_err(|said| format!("it refused the block size ({said})"))
+    set(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, &max_frames)
+        .map_err(|said| format!("it refused the block size ({said})"))
 }
 
 /// What the unit's callbacks read during a render: the input, where the
@@ -93,7 +97,9 @@ unsafe extern "C-unwind" fn pull_input(
     // SAFETY: the refcon is the processor's `Shared`, alive while the
     // callback is set (it's unset before `Shared` goes).
     let shared = unsafe { refcon.cast::<Shared>().as_ref() };
-    let Some(list) = NonNull::new(data.cast::<TwoBuffers>()) else { return 0 };
+    let Some(list) = NonNull::new(data.cast::<TwoBuffers>()) else {
+        return 0;
+    };
     // SAFETY: the unit's list for this pull, laid out as `TwoBuffers` up to
     // the buffers it says it has (no more than two: the format is stereo).
     let list = unsafe { &mut *list.as_ptr() };
@@ -127,7 +133,13 @@ unsafe extern "C-unwind" fn beat_and_tempo(user: *mut c_void, beat: *mut f64, te
     0
 }
 
-unsafe extern "C-unwind" fn musical_time(user: *mut c_void, to_next_beat: *mut u32, numerator: *mut f32, denominator: *mut u32, downbeat: *mut f64) -> i32 {
+unsafe extern "C-unwind" fn musical_time(
+    user: *mut c_void,
+    to_next_beat: *mut u32,
+    numerator: *mut f32,
+    denominator: *mut u32,
+    downbeat: *mut f64,
+) -> i32 {
     // SAFETY: the user data is the processor's `Shared`.
     let song = unsafe { &*user.cast::<Shared>() }.song.get();
     let signature = song.meter.map_or(plugin_host::TimeSignature::COMMON, |meter| meter.signature);
@@ -166,7 +178,12 @@ unsafe extern "C-unwind" fn transport(
     let song = unsafe { &*user.cast::<Shared>() }.song.get();
     // SAFETY: the unit's out-parameters, or null for those it doesn't want.
     unsafe {
-        for (out, value) in [(playing, song.playing), (recording, false), (changed, false), (cycling, song.looping.is_some())] {
+        for (out, value) in [
+            (playing, song.playing),
+            (recording, false),
+            (changed, false),
+            (cycling, song.looping.is_some()),
+        ] {
             if let Some(out) = out.as_mut() {
                 *out = u8::from(value);
             }
@@ -242,7 +259,13 @@ impl AuProcessor {
                 inputProc: Some(pull_input),
                 inputProcRefCon: user,
             };
-            set(making.unit.0, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, &callback).map_err(|said| format!("it takes no input callback ({said})"))?;
+            set(
+                making.unit.0,
+                kAudioUnitProperty_SetRenderCallback,
+                kAudioUnitScope_Input,
+                &callback,
+            )
+            .map_err(|said| format!("it takes no input callback ({said})"))?;
         }
         let callbacks = HostCallbackInfo {
             hostUserData: user,
@@ -267,7 +290,12 @@ impl AuProcessor {
             midi_in: making.instrument,
             midi_out: false,
         });
-        let input = |name: &str| ports.iter().filter(|port| port.direction == Direction::Input).position(|port| port.name == name);
+        let input = |name: &str| {
+            ports
+                .iter()
+                .filter(|port| port.direction == Direction::Input)
+                .position(|port| port.name == name)
+        };
         let empty = AudioBuffer {
             mNumberChannels: 1,
             mDataByteSize: 0,
@@ -281,7 +309,11 @@ impl AuProcessor {
                 count: CHANNELS as u32,
                 buffers: [empty; CHANNELS],
             },
-            wiring: (input(plugin_audio::SOUND_IN), input(plugin_audio::NOTES), input(plugin_audio::TIMELINE)),
+            wiring: (
+                input(plugin_audio::SOUND_IN),
+                input(plugin_audio::NOTES),
+                input(plugin_audio::TIMELINE),
+            ),
             ports,
             instrument: making.instrument,
             values: making.values,
@@ -306,7 +338,9 @@ impl AuProcessor {
     fn render(&mut self, block: &Block, inputs: &Inputs<'_>, from: usize, frames: usize, run: Option<&Run>) {
         let unit = self.unit.0;
         self.shared.offset.set(from);
-        self.shared.song.set(run.map_or_else(SongPosition::default, |run| plugin_audio::song_position(run, self.rate)));
+        self.shared
+            .song
+            .set(run.map_or_else(SongPosition::default, |run| plugin_audio::song_position(run, self.rate)));
         let end = block.start + (from + frames) as u64;
         let taken = self.waiting.iter().take_while(|waiting| waiting.at < end).count();
         for waiting in &self.waiting[..taken] {
@@ -341,7 +375,16 @@ impl AuProcessor {
         // SAFETY: a live, initialised unit rendering `frames` (no more than
         // its longest) into our two buffers, pointed `from` frames in; the
         // input callback reads `Shared` meanwhile, on this thread.
-        let said = unsafe { AudioUnitRender(unit, &mut flags, NonNull::from(&mut stamp), 0, frames as u32, NonNull::from(&mut self.list).cast()) };
+        let said = unsafe {
+            AudioUnitRender(
+                unit,
+                &mut flags,
+                NonNull::from(&mut stamp),
+                0,
+                frames as u32,
+                NonNull::from(&mut self.list).cast(),
+            )
+        };
         if said != 0 {
             for channel in &mut self.output {
                 channel[from..from + frames].fill(0.0);
@@ -365,7 +408,9 @@ impl Processor for AuProcessor {
     }
 
     fn automate(&mut self, at: u64, index: u32, value: f64) {
-        let Some((id, described)) = self.parameters.get(index as usize) else { return };
+        let Some((id, described)) = self.parameters.get(index as usize) else {
+            return;
+        };
         let value = described.plain(parameters::Normalized::new(value)) as f32;
         let id = *id;
         self.wait(Waiting { at, id, value });
@@ -446,7 +491,10 @@ mod tests {
             tempo: 90.0,
             playing: true,
             meter: Some(plugin_host::Meter {
-                signature: plugin_host::TimeSignature { numerator: 6, denominator: 8 },
+                signature: plugin_host::TimeSignature {
+                    numerator: 6,
+                    denominator: 8,
+                },
                 origin: 0.0,
             }),
             looping: Some(plugin_host::LoopRange { start: 4.0, end: 8.0 }),
@@ -460,11 +508,26 @@ mod tests {
         let (mut to_next, mut numerator, mut denominator, mut downbeat) = (1, 0.0, 0, -1.0);
         // SAFETY: as above.
         unsafe { musical_time(user, &mut to_next, &mut numerator, &mut denominator, &mut downbeat) };
-        assert_eq!((to_next, numerator, denominator, downbeat), (0, 6.0, 8, 3.0), "on a beat, in bar 1 of 6/8");
+        assert_eq!(
+            (to_next, numerator, denominator, downbeat),
+            (0, 6.0, 8, 3.0),
+            "on a beat, in bar 1 of 6/8"
+        );
         let (mut playing, mut recording, mut changed, mut cycling) = (0, 1, 1, 0);
         let (mut sample, mut start, mut end) = (0.0, 0.0, 0.0);
         // SAFETY: as above.
-        unsafe { transport(user, &mut playing, &mut recording, &mut changed, &mut sample, &mut cycling, &mut start, &mut end) };
+        unsafe {
+            transport(
+                user,
+                &mut playing,
+                &mut recording,
+                &mut changed,
+                &mut sample,
+                &mut cycling,
+                &mut start,
+                &mut end,
+            )
+        };
         assert_eq!((playing, recording, changed, cycling), (1, 0, 0, 1));
         assert_eq!((sample, start, end), (96_000.0, 4.0, 8.0));
     }

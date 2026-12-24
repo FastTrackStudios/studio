@@ -247,7 +247,10 @@ pub fn by_class(song: &Song, group: &EditGroup) -> Result<BTreeMap<ClassLabel, V
     let (_, notes) = part(song, group)?;
     let map = Map::of(group, &notes, &playing(song, group));
     let classes: std::collections::BTreeSet<&ClassLabel> = map.0.values().collect();
-    Ok(classes.into_iter().map(|class| (class.clone(), map.times(&notes, Some(class)))).collect())
+    Ok(classes
+        .into_iter()
+        .map(|class| (class.clone(), map.times(&notes, Some(class))))
+        .collect())
 }
 
 /// `t` as a bar and a beat from 1 (`2.5`: half way through beat 2).

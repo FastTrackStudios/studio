@@ -13,7 +13,10 @@
 //! (its lighting engine's universes, where the song is), a Lights holder's
 //! frames (`?lights=wss://…`), or the song's show.
 
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "natively only the tests run: the page is the browser's"))]
+#![cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(dead_code, reason = "natively only the tests run: the page is the browser's")
+)]
 
 #[cfg(target_arch = "wasm32")]
 mod page;
@@ -21,7 +24,9 @@ mod page;
 fn main() {
     #[cfg(target_arch = "wasm32")]
     {
-        std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&format!("stage-page panicked: {info}").into())));
+        std::panic::set_hook(Box::new(|info| {
+            web_sys::console::error_1(&format!("stage-page panicked: {info}").into())
+        }));
         dioxus::launch(page::Root);
     }
     #[cfg(not(target_arch = "wasm32"))]

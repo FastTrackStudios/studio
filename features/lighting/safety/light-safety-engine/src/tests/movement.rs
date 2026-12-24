@@ -296,7 +296,10 @@ fn a_head_kept_dark_is_lit_again_once_its_limits_are_gone() {
     let cleared = SafetyRules::default();
     let mut now = state(&cleared, Head::default());
     now.carry_from(&was, Some);
-    assert_eq!(frame(&cleared, &mut now, (180.0, 45.0)), ((180.0, 45.0), 1.0, SafetyReading::default()));
+    assert_eq!(
+        frame(&cleared, &mut now, (180.0, 45.0)),
+        ((180.0, 45.0), 1.0, SafetyReading::default())
+    );
 }
 
 /// A place nobody can reckon with isn't a head out of everyone's way.
@@ -312,7 +315,10 @@ fn a_head_hung_at_no_real_place_is_dark() {
         (at(0.0, 0.0, 5.0), none),
     ] {
         let placement = Some(Placement { position, orientation });
-        let head = Head { placement, ..Head::default() };
+        let head = Head {
+            placement,
+            ..Head::default()
+        };
         let (_, level, reading) = frame(&rules, &mut state(&rules, head), (0.0, 0.0));
         assert_eq!((level, reading.darkened), (0.0, 1), "{position:?} {orientation:?}");
     }
@@ -330,7 +336,10 @@ fn a_head_hung_at_no_real_place_is_dark() {
 /// though later frames were worked out, and goes on from there.
 #[test]
 fn a_held_head_goes_on_from_the_frame_on_the_wire() {
-    let slow = limited(&[MovementLimit { max_deg_per_second: Some(200.0), ..free(1) }]);
+    let slow = limited(&[MovementLimit {
+        max_deg_per_second: Some(200.0),
+        ..free(1)
+    }]);
     let mut now = state(&slow, hung());
     frame(&slow, &mut now, (0.0, 0.0));
     for _ in 0..6 {
@@ -371,7 +380,11 @@ fn a_head_with_no_level_is_darkened_by_its_shutter() {
     let mut shut = state(&rules, head(Darkens::ByShutter));
     assert_eq!(sent(&mut shut, 0.0).1, 1.0);
     let way: Vec<f32> = (0..20).map(|_| sent(&mut shut, 100.0).1).collect();
-    assert_eq!(way.iter().filter(|shutter| **shutter == 0.0).count(), 10, "closed over the zone: {way:?}");
+    assert_eq!(
+        way.iter().filter(|shutter| **shutter == 0.0).count(),
+        10,
+        "closed over the zone: {way:?}"
+    );
     // Nothing darkens it: it stays on its own side of the zone, lit.
     let mut open = state(&rules, head(Darkens::Not));
     sent(&mut open, 0.0);
@@ -384,7 +397,13 @@ fn a_head_with_no_level_is_darkened_by_its_shutter() {
     // It can go back, and one nobody can keep out is counted.
     let back = (0..20).map(|_| sent(&mut open, 0.0).0).last();
     assert_eq!(back, Some(0.0));
-    let mut lost = state(&rules, Head { darkens: Darkens::Not, ..Head::default() });
+    let mut lost = state(
+        &rules,
+        Head {
+            darkens: Darkens::Not,
+            ..Head::default()
+        },
+    );
     let reading = sent(&mut lost, 0.0).2;
     assert_eq!((reading.lit, reading.darkened), (1, 0));
 }

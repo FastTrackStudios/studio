@@ -49,7 +49,11 @@ impl Part for ChartPart {
 /// MIDI sounds (`chart_heard`).
 #[must_use]
 pub fn chart(core: &dyn Core) -> chart_reader::Read {
-    let span = tracing::debug_span!("engine.chart", chart.notes_heard = tracing::field::Empty, chart.from_item = tracing::field::Empty);
+    let span = tracing::debug_span!(
+        "engine.chart",
+        chart.notes_heard = tracing::field::Empty,
+        chart.from_item = tracing::field::Empty
+    );
     let _entered = span.enter();
     let state = core.state();
     let notes = chart_heard::heard(&state);

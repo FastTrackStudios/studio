@@ -51,7 +51,10 @@ fn a_trigger_is_a_whole_token() {
 #[test]
 fn a_kit_outscores_a_folder_of_stems() {
     let p = drums();
-    let kit = score_group(&p, &[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)]);
+    let kit = score_group(
+        &p,
+        &[("Kick", true), ("K In", false), ("Snare", true), ("S Top", false), ("T1", false)],
+    );
     let stems = score_group(&p, &[("Kick", false), ("Snare", false), ("Drums", false), ("Room", false)]);
     assert!(kit > stems);
 }
@@ -101,26 +104,58 @@ fn a_material_with_no_drum_words_reads_by_its_own_preset() {
 fn a_kit_folder_is_read_into_a_group() {
     use track::{Track, TrackAction, TrackId, Tracks};
     let rows = [
-        (1, "Bass", None), (2, "Drums", None), (3, "Kick", Some(2)), (4, "In", Some(3)), (5, "Trig", Some(3)), (6, "Toms", Some(2)),
-        (7, "T1", Some(6)), (8, "Trig", Some(6)), (9, "T1 Trig", Some(8)), (10, "Cymbals", Some(2)), (11, "OHs", Some(10)),
-        (12, "Hi Hat", Some(10)), (13, "Rooms", Some(2)), (14, "Snare", Some(2)), (15, "Bottom", Some(14)), (16, "Empty", Some(2)),
+        (1, "Bass", None),
+        (2, "Drums", None),
+        (3, "Kick", Some(2)),
+        (4, "In", Some(3)),
+        (5, "Trig", Some(3)),
+        (6, "Toms", Some(2)),
+        (7, "T1", Some(6)),
+        (8, "Trig", Some(6)),
+        (9, "T1 Trig", Some(8)),
+        (10, "Cymbals", Some(2)),
+        (11, "OHs", Some(10)),
+        (12, "Hi Hat", Some(10)),
+        (13, "Rooms", Some(2)),
+        (14, "Snare", Some(2)),
+        (15, "Bottom", Some(14)),
+        (16, "Empty", Some(2)),
     ];
     let tracks = rows.iter().fold(Tracks::default(), |tracks, (id, name, parent)| {
-        tracks.apply(&TrackAction::AddTrack { track: Track { parent: parent.map(TrackId), ..Track::new(TrackId(*id), *name) } }).expect("a track")
+        tracks
+            .apply(&TrackAction::AddTrack {
+                track: Track {
+                    parent: parent.map(TrackId),
+                    ..Track::new(TrackId(*id), *name)
+                },
+            })
+            .expect("a track")
     });
     let preset = presets::drums();
     assert_eq!(kit::kit_folder(&preset, &tracks), Some(TrackId(2)));
     let made = kit::group_of_folder(editing::EditGroupId(1), preset, &tracks, TrackId(2), &|id| id != TrackId(16));
     let read: Vec<(u64, &str, bool)> = made.tracks.iter().map(|t| (t.track.0, t.classes[0].as_str(), t.key)).collect();
-    assert_eq!(read, [
-        (4, "Kick", false), (5, "Kick", true), (7, "Tom 1", false), (9, "Tom 1", true), (11, "Other", false),
-        (12, "Hi-hat", false), (13, "Other", false), (15, "Snare", false),
-    ]);
+    assert_eq!(
+        read,
+        [
+            (4, "Kick", false),
+            (5, "Kick", true),
+            (7, "Tom 1", false),
+            (9, "Tom 1", true),
+            (11, "Other", false),
+            (12, "Hi-hat", false),
+            (13, "Other", false),
+            (15, "Snare", false),
+        ]
+    );
 }
 
 #[test]
 fn percussion_is_read_by_instrument_and_a_kit_stays_a_kit() {
-    let track = |id: u64, name: &str, parent: Option<u64>| Track { parent: parent.map(TrackId), ..Track::new(TrackId(id), name) };
+    let track = |id: u64, name: &str, parent: Option<u64>| Track {
+        parent: parent.map(TrackId),
+        ..Track::new(TrackId(id), name)
+    };
     let tracks = Tracks::from_tracks([
         track(1, "Perc", None),
         track(2, "Shaker", Some(1)),
@@ -132,11 +167,31 @@ fn percussion_is_read_by_instrument_and_a_kit_stays_a_kit() {
         track(8, "Kick In", Some(7)),
         track(9, "Tambourine", Some(7)),
     ]);
-    let made = |folder: u64| kit::group_of_folder(editing::EditGroupId(1), kit::preset_of(&tracks, TrackId(folder)), &tracks, TrackId(folder), &|_| true);
-    let read = |folder: u64| made(folder).tracks.iter().map(|t| (t.track.0, t.classes[0].as_str().to_owned())).collect::<Vec<_>>();
+    let made = |folder: u64| {
+        kit::group_of_folder(
+            editing::EditGroupId(1),
+            kit::preset_of(&tracks, TrackId(folder)),
+            &tracks,
+            TrackId(folder),
+            &|_| true,
+        )
+    };
+    let read = |folder: u64| {
+        made(folder)
+            .tracks
+            .iter()
+            .map(|t| (t.track.0, t.classes[0].as_str().to_owned()))
+            .collect::<Vec<_>>()
+    };
     let expect = |of: &[(u64, &str)]| of.iter().map(|(id, class)| (*id, (*class).to_owned())).collect::<Vec<_>>();
     assert_eq!(read(1), expect(&[(2, "Shaker"), (3, "Congas"), (4, "Congas"), (5, "Hits")]));
-    assert!(made(1).tracks.iter().all(|t| made(1).preset.class(&t.classes[0]).is_some_and(|class| class.detects)), "every one is listened for");
+    assert!(
+        made(1)
+            .tracks
+            .iter()
+            .all(|t| made(1).preset.class(&t.classes[0]).is_some_and(|class| class.detects)),
+        "every one is listened for"
+    );
     assert_eq!(read(6), expect(&[(6, "Claps")]), "a track on its own");
     assert_eq!(kit::preset_of(&tracks, TrackId(7)).name, "drums");
     assert_eq!(kit::preset_of(&tracks, TrackId(8)).name, "drums", "a kick on its own too");

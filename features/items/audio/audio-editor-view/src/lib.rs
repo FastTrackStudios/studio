@@ -32,8 +32,8 @@ use editing::{EditQuery, EditRequest, EditingAction, Judged, Previewed};
 use item::{ItemAction, ItemId};
 use project::lanes::LaneAction;
 
-pub use remote::AudioRemote;
 pub use controls::{Gap, Press, icon};
+pub use remote::AudioRemote;
 pub use strip::Strip;
 pub use view::{AudioEditor, Stores, button_of, held_of, turned};
 
@@ -68,12 +68,19 @@ pub enum Edit {
     Engine(Vec<Ask>),
     /// Asked the same way, nothing changed: its answer comes back in
     /// [`Reads`] with its number.
-    Read { number: u64, query: Box<EditQuery> },
+    Read {
+        number: u64,
+        query: Box<EditQuery>,
+    },
     Select(Vec<ItemId>),
     /// Which lane each track plays, one undo step.
     Lanes(Vec<LaneAction>),
     /// Heard from `from`, playing; round to it again from `to` when `looped`.
-    Audition { from: f64, to: f64, looped: bool },
+    Audition {
+        from: f64,
+        to: f64,
+        looped: bool,
+    },
     /// Played on past the end of the loop again.
     Unloop,
     Seek(f64),

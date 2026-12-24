@@ -43,11 +43,20 @@ impl ProjectState {
             .tracks
             .all()
             .iter()
-            .map(|track| TrackLine { id: track.id, name: track.name.clone(), parent: track.parent, items: 0, from: None, to: None })
+            .map(|track| TrackLine {
+                id: track.id,
+                name: track.name.clone(),
+                parent: track.parent,
+                items: 0,
+                from: None,
+                to: None,
+            })
             .collect();
         let at: alloc::collections::BTreeMap<TrackId, usize> = lines.iter().enumerate().map(|(n, line)| (line.id, n)).collect();
         for item in self.items.all() {
-            let Some(line) = at.get(&item.track).and_then(|n| lines.get_mut(*n)) else { continue };
+            let Some(line) = at.get(&item.track).and_then(|n| lines.get_mut(*n)) else {
+                continue;
+            };
             line.items += 1;
             line.from = Some(line.from.map_or(item.position, |from| from.min(item.position)));
             line.to = Some(line.to.map_or(item.end(), |to| to.max(item.end())));
@@ -87,17 +96,38 @@ mod tests {
     fn a_song_is_read_a_track_a_line_and_a_stretch_at_a_time() {
         let item = |id: u64, track: u64, at: f64| Item::new(ItemId(id), TrackId(track), "audio", at, 2.0);
         let song = ProjectState::from_parts(
-            [Track::new(TrackId(1), "Drums"), Track { parent: Some(TrackId(1)), ..Track::new(TrackId(2), "Kick") }],
+            [
+                Track::new(TrackId(1), "Drums"),
+                Track {
+                    parent: Some(TrackId(1)),
+                    ..Track::new(TrackId(2), "Kick")
+                },
+            ],
             [item(10, 2, 4.0), item(11, 2, 0.0), item(12, 2, 2.0)],
         );
         let lines = song.track_lines();
         assert_eq!((lines[0].items, lines[0].from), (0, None), "a folder with nothing on it");
-        assert_eq!((lines[1].parent, lines[1].items, lines[1].from, lines[1].to), (Some(TrackId(1)), 3, Some(0.0), Some(6.0)));
+        assert_eq!(
+            (lines[1].parent, lines[1].items, lines[1].from, lines[1].to),
+            (Some(TrackId(1)), 3, Some(0.0), Some(6.0))
+        );
 
         let ids = |read: ItemsBetween| (read.count, read.items.iter().map(|item| item.id.0).collect::<Vec<_>>());
-        assert_eq!(ids(song.items_between(&[], None, None, None)), (3, vec![11, 12, 10]), "the earliest first");
-        assert_eq!(ids(song.items_between(&[TrackId(2)], Some(2.0), Some(4.0), None)), (1, vec![12]), "what only touches isn't in it");
-        assert_eq!(ids(song.items_between(&[TrackId(2)], None, None, Some(1))), (3, vec![11]), "counted, told or not");
+        assert_eq!(
+            ids(song.items_between(&[], None, None, None)),
+            (3, vec![11, 12, 10]),
+            "the earliest first"
+        );
+        assert_eq!(
+            ids(song.items_between(&[TrackId(2)], Some(2.0), Some(4.0), None)),
+            (1, vec![12]),
+            "what only touches isn't in it"
+        );
+        assert_eq!(
+            ids(song.items_between(&[TrackId(2)], None, None, Some(1))),
+            (3, vec![11]),
+            "counted, told or not"
+        );
         assert_eq!(song.items_between(&[TrackId(1)], None, None, None).count, 0);
     }
 }

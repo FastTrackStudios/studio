@@ -92,7 +92,8 @@ mod paint {
     /// `devicePixelRatio`, the widget painted, and the picture put into the
     /// canvas when it changed.
     pub fn start(canvas: web_sys::HtmlCanvasElement, widget: Hosted, alive: Rc<Cell<bool>>) {
-        let styles = style::properties::ComputedValues::initial_values_with_font_override(style::properties::style_structs::Font::initial_values());
+        let styles =
+            style::properties::ComputedValues::initial_values_with_font_override(style::properties::style_structs::Font::initial_values());
         let mut shown: Option<Shown> = None;
         let mut renderer: Option<(anyrender_vello_cpu::VelloCpuImageRenderer, (u32, u32))> = None;
         let mut pixels: Vec<u8> = Vec::new();
@@ -112,7 +113,10 @@ mod paint {
             let dpr = window.device_pixel_ratio().max(1.0);
             let rect = canvas.get_bounding_client_rect();
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a canvas's size in pixels")]
-            let size = ((rect.width() * dpr).round().max(1.0) as u32, (rect.height() * dpr).round().max(1.0) as u32);
+            let size = (
+                (rect.width() * dpr).round().max(1.0) as u32,
+                (rect.height() * dpr).round().max(1.0) as u32,
+            );
             if (canvas.width(), canvas.height()) != size {
                 canvas.set_width(size.0);
                 canvas.set_height(size.1);
@@ -133,7 +137,11 @@ mod paint {
             // frame draws over the last.
             cpu.reset();
             cpu.render(|painter| painter.append_scene(scene.clone(), kurbo::Affine::IDENTITY), &mut pixels);
-            if let Some(context) = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
+            if let Some(context) = canvas
+                .get_context("2d")
+                .ok()
+                .flatten()
+                .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
                 && let Ok(image) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(Clamped(&pixels), size.0, size.1)
             {
                 let _ = context.put_image_data(&image, 0.0, 0.0);

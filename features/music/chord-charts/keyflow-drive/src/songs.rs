@@ -125,7 +125,11 @@ pub async fn read<D: DriveAccess>(drive: &D, org: &OrgId, path: &DocPath) -> Res
         .into_iter()
         .find(|entry| &entry.path == path)
         .and_then(|entry| entry.hash);
-    let hash = hash.ok_or_else(|| ReadError::Drive(DriveError::NotFound { path: path.as_str().to_owned() }))?;
+    let hash = hash.ok_or_else(|| {
+        ReadError::Drive(DriveError::NotFound {
+            path: path.as_str().to_owned(),
+        })
+    })?;
     let bytes = drive.read(org, path).await.map_err(ReadError::Drive)?;
     let text = String::from_utf8(bytes).map_err(|_| ReadError::NotText)?;
     let state = session_text::from_text(&text).map_err(|why| ReadError::Unreadable(why.to_string()))?;
@@ -182,8 +186,7 @@ pub fn new_song(base: &str, chart_text: impl Fn(&str) -> String, taken: impl Fn(
             .map_err(|why| SongError::Chart(why.to_string()))?,
         _ => ProjectState::default(),
     };
-    let actions = session_chart::edit(&empty, &ChartAction::SetChartText { text })
-        .map_err(|why| SongError::Chart(why.to_string()))?;
+    let actions = session_chart::edit(&empty, &ChartAction::SetChartText { text }).map_err(|why| SongError::Chart(why.to_string()))?;
     let state = empty.apply_all(&actions).map_err(|why| SongError::Chart(why.to_string()))?;
     Ok(Created {
         title,

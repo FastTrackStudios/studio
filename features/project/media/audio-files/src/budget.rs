@@ -110,10 +110,7 @@ fn machine_ram_mb() -> Option<u64> {
     }
     #[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
     {
-        let out = std::process::Command::new("sysctl")
-            .args(["-n", "hw.memsize"])
-            .output()
-            .ok()?;
+        let out = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
         let bytes: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
         Some(bytes / (1024 * 1024))
     }

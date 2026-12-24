@@ -31,10 +31,7 @@ pub fn palette(on: bool, color: [u8; 3]) -> (Color, Color) {
     }
     let [r, g, b] = color;
     let lift = |c: u8| -> u8 { f32::from(c).mul_add(0.45, 255.0 * 0.55) as u8 };
-    (
-        Color::from_rgba8(r, g, b, 255),
-        Color::from_rgba8(lift(r), lift(g), lift(b), 255),
-    )
+    (Color::from_rgba8(r, g, b, 255), Color::from_rgba8(lift(r), lift(g), lift(b), 255))
 }
 
 /// `c` at `a` of its opacity.

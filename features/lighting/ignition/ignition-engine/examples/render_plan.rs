@@ -22,7 +22,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("usage: render_plan <plan.json> <cues.json|-> <bpm> <beats a bar> <seconds> <out.bin>".into());
     };
     let plan = std::fs::read_to_string(plan)?;
-    let cues = if cues == "-" { String::new() } else { std::fs::read_to_string(cues)? };
+    let cues = if cues == "-" {
+        String::new()
+    } else {
+        std::fs::read_to_string(cues)?
+    };
     let (bpm, bpb, seconds): (f64, f64, f64) = (bpm.parse()?, bpb.parse()?, seconds.parse()?);
     let data = lighting_data::root().join("data");
     let read = |path: &Path| light_show::show_file::read_file(&data.join(path));
@@ -38,7 +42,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for k in 0..frames {
         let at = f64::from(k) * 1000.0 / f64::from(HZ);
         let beat = at / 1000.0 * bpm / 60.0;
-        let clock = Clock { beat, bar: beat / bpb + 1.0, beats_per_bar: bpb, sections: Vec::new() };
+        let clock = Clock {
+            beat,
+            bar: beat / bpb + 1.0,
+            beats_per_bar: bpb,
+            sections: Vec::new(),
+        };
         ignition.play_plan(&mut player, &clock, at);
         let frame = ignition.frame(at);
         for universe in 1..=4u16 {

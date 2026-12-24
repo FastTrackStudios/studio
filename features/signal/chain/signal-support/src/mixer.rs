@@ -88,13 +88,7 @@ mod tests {
 
     #[test]
     fn any_solo_scans_the_set() {
-        let lanes = [
-            lane(0.0),
-            LaneMix {
-                soloed: true,
-                ..lane(0.0)
-            },
-        ];
+        let lanes = [lane(0.0), LaneMix { soloed: true, ..lane(0.0) }];
         assert!(any_solo(lanes.iter()));
         assert!(!any_solo([lane(0.0)].iter()));
     }

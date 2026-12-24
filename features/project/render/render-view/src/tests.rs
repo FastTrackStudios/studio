@@ -2,7 +2,9 @@
 //! shows of a render, drawn as markup.
 
 use dioxus::prelude::*;
-use render::{FileMark, FileReport, FileStats, Meter, Normalize, Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source};
+use render::{
+    FileMark, FileReport, FileStats, Meter, Normalize, Phase, Range, RenderMix, RenderReport, RenderRequest, Sample, Series, Source,
+};
 use track::TrackId;
 
 use crate::geometry::{labels_that_fit, loudness_line, loudness_y, meter_at, readout, slices_across, waveform};
@@ -16,20 +18,50 @@ fn file(stats: bool) -> FileReport {
         length_s: 4.0,
         series: Series {
             slice_s: 1.0,
-            peaks: vec![vec![[0.5, -0.5], [0.25, -0.25]], vec![[1.0, -1.0], [0.5, -0.5]], vec![[1.5, -0.9], [0.5, -0.5]], vec![[0.1, -0.1], [0.1, -0.1]]],
+            peaks: vec![
+                vec![[0.5, -0.5], [0.25, -0.25]],
+                vec![[1.0, -1.0], [0.5, -0.5]],
+                vec![[1.5, -0.9], [0.5, -0.5]],
+                vec![[0.1, -0.1], [0.1, -0.1]],
+            ],
             clipped: vec![2],
             momentary: vec![-20.0, -10.0, -8.0, -30.0],
             short_term: vec![-22.0, -15.0, -12.0, -18.0],
         },
-        stats: stats.then_some(FileStats { peak_dbfs: 3.52, true_peak_dbtp: 3.6, clips: 20, max_momentary_lufs: -8.0, max_short_term_lufs: -12.0, integrated_lufs: -14.0, range_lu: 6.0, range_low_lufs: -18.0 }),
-        marks: vec![FileMark { name: "Verse".into(), at_s: 1.0, end_s: Some(3.0) }, FileMark { name: "Hit".into(), at_s: 2.0, end_s: None }],
+        stats: stats.then_some(FileStats {
+            peak_dbfs: 3.52,
+            true_peak_dbtp: 3.6,
+            clips: 20,
+            max_momentary_lufs: -8.0,
+            max_short_term_lufs: -12.0,
+            integrated_lufs: -14.0,
+            range_lu: 6.0,
+            range_low_lufs: -18.0,
+        }),
+        marks: vec![
+            FileMark {
+                name: "Verse".into(),
+                at_s: 1.0,
+                end_s: Some(3.0),
+            },
+            FileMark {
+                name: "Hit".into(),
+                at_s: 2.0,
+                end_s: None,
+            },
+        ],
     }
 }
 
 fn report(phase: Phase, files: Vec<FileReport>) -> RenderReport {
     RenderReport {
         id: 3,
-        request: RenderMix { request: RenderRequest::default(), bypass_signal: false, exact: true, full: false },
+        request: RenderMix {
+            request: RenderRequest::default(),
+            bypass_signal: false,
+            exact: true,
+            full: false,
+        },
         format: "WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps".into(),
         folder: "/songs/Mix".into(),
         files,
@@ -37,7 +69,11 @@ fn report(phase: Phase, files: Vec<FileReport>) -> RenderReport {
         phase,
         elapsed_s: 35.0,
         rendered_s: 276.5,
-        meter: Meter { level_db: vec![-6.0, -7.0], hold_db: vec![0.8, -1.0], clipped: true },
+        meter: Meter {
+            level_db: vec![-6.0, -7.0],
+            hold_db: vec![0.8, -1.0],
+            clipped: true,
+        },
         saved: None,
     }
 }
@@ -46,7 +82,10 @@ fn report(phase: Phase, files: Vec<FileReport>) -> RenderReport {
 fn the_waveform_draws_each_slice_and_what_clips_apart() {
     let (plain, clipped) = waveform(&file(false), 0, 400.0, 100.0);
     assert_eq!(plain.matches('M').count(), 3, "three slices that don't clip");
-    assert_eq!(clipped, "M200.00 0.00h100.00V95.00h-100.00Z", "the third, a quarter of the way in, to the lane's top (past full scale) and down to -0.9");
+    assert_eq!(
+        clipped, "M200.00 0.00h100.00V95.00h-100.00Z",
+        "the third, a quarter of the way in, to the lane's top (past full scale) and down to -0.9"
+    );
     assert!(plain.starts_with("M0.00 25.00h100.00V75.00"), "the first, ±0.5: {plain}");
     let mut partway = file(false);
     partway.series.peaks.truncate(1);
@@ -56,8 +95,20 @@ fn the_waveform_draws_each_slice_and_what_clips_apart() {
 
 #[test]
 fn loudness_and_the_meter_sit_on_their_scales() {
-    assert_eq!((loudness_y(0.0, 180.0), loudness_y(-60.0, 180.0), loudness_y(-30.0, 180.0), loudness_y(-90.0, 180.0)), (0.0, 180.0, 90.0, 180.0));
-    assert_eq!(loudness_line(&file(false), &[-30.0, 0.0], 400.0, 180.0), "M100.00 90.00L200.00 0.00", "each reading at its slice's end");
+    assert_eq!(
+        (
+            loudness_y(0.0, 180.0),
+            loudness_y(-60.0, 180.0),
+            loudness_y(-30.0, 180.0),
+            loudness_y(-90.0, 180.0)
+        ),
+        (0.0, 180.0, 90.0, 180.0)
+    );
+    assert_eq!(
+        loudness_line(&file(false), &[-30.0, 0.0], 400.0, 180.0),
+        "M100.00 90.00L200.00 0.00",
+        "each reading at its slice's end"
+    );
     assert_eq!((meter_at(-60.0), meter_at(3.0), meter_at(-100.0)), (0.0, 1.0, 0.0));
     assert!((meter_at(0.0) - 60.0 / 63.0).abs() < 1e-9);
 }
@@ -73,12 +124,41 @@ fn the_readout_says_what_is_under_the_pointer() {
 fn the_setup_makes_the_request_it_shows() {
     let tracks = [TrackId(1), TrackId(4)];
     let plain = Setup::default().request(&tracks);
-    assert_eq!((plain.source, plain.range, plain.format.sample, plain.format.sample_rate, plain.normalize), (Source::Master, Range::WholeSong, Sample::Int24, 48_000, Normalize::Off));
+    assert_eq!(
+        (
+            plain.source,
+            plain.range,
+            plain.format.sample,
+            plain.format.sample_rate,
+            plain.normalize
+        ),
+        (Source::Master, Range::WholeSong, Sample::Int24, 48_000, Normalize::Off)
+    );
     assert_eq!(plain.naming.pattern, "$project");
-    let stems = Setup { heard: Heard::Stems, over: Over::EachRegion, level: Level::Streaming, ..Setup::default() }.request(&tracks);
-    assert_eq!(stems.source, Source::Stems { tracks: tracks.into_iter().collect() });
-    assert_eq!(stems.naming.pattern, "$project $region $tracknumber $track", "each file named apart");
-    assert_eq!(stems.normalize, Normalize::Loudness { lufs: -14.0, ceiling: Some(-1.0) });
+    let stems = Setup {
+        heard: Heard::Stems,
+        over: Over::EachRegion,
+        level: Level::Streaming,
+        ..Setup::default()
+    }
+    .request(&tracks);
+    assert_eq!(
+        stems.source,
+        Source::Stems {
+            tracks: tracks.into_iter().collect()
+        }
+    );
+    assert_eq!(
+        stems.naming.pattern, "$project $region $tracknumber $track",
+        "each file named apart"
+    );
+    assert_eq!(
+        stems.normalize,
+        Normalize::Loudness {
+            lufs: -14.0,
+            ceiling: Some(-1.0)
+        }
+    );
 }
 
 fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
@@ -99,41 +179,81 @@ fn drawn(page: Page, report: Option<RenderReport>, selected: usize) -> String {
 
 #[test]
 fn a_finished_render_shows_its_numbers_its_meter_and_what_to_do_next() {
-    let html = drawn(Page::Status, Some(report(Phase::Finished, vec![file(true), FileReport { path: "Renders/Mix 2.wav".into(), ..file(true) }])), 1);
+    let html = drawn(
+        Page::Status,
+        Some(report(
+            Phase::Finished,
+            vec![
+                file(true),
+                FileReport {
+                    path: "Renders/Mix 2.wav".into(),
+                    ..file(true)
+                },
+            ],
+        )),
+        1,
+    );
     assert!(html.contains("Finished in 0:35 (7.9x realtime)"), "the status line");
     assert!(html.contains("WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps"), "the format line");
-    assert!(html.contains("data-render-hold=\"+0.8\"") && html.contains("data-clipped=\"true\""), "the peak held, and that it clipped");
+    assert!(
+        html.contains("data-render-hold=\"+0.8\"") && html.contains("data-clipped=\"true\""),
+        "the peak held, and that it clipped"
+    );
     for cell in ["Mix.wav", "0:04.000", "+3.5", "20", "-8.0", "-12.0", "-14.0", "6.0"] {
         assert!(html.contains(&format!(">{cell}<")), "the table's {cell}");
     }
     assert!(html.contains("data-render-row=\"1\" data-lit=\"true\""), "the picked file lit");
-    assert!(html.contains("data-render-waveform=\"Renders/Mix 2.wav\""), "and its waveform shown");
+    assert!(
+        html.contains("data-render-waveform=\"Renders/Mix 2.wav\""),
+        "and its waveform shown"
+    );
     for button in ["launch", "open-folder", "media-explorer", "export", "back", "close", "charts"] {
         assert!(html.contains(&format!("data-render-button=\"{button}\"")), "{button}");
     }
     assert!(html.contains("data-render-check=\"back-when-done\" data-on=\"true\""));
-    assert!(html.contains("data-render-stepper=\"1\"") && html.contains("File 2 of 2:"), "the stepper, on the picked file");
+    assert!(
+        html.contains("data-render-stepper=\"1\"") && html.contains("File 2 of 2:"),
+        "the stepper, on the picked file"
+    );
 }
 
 #[test]
 fn a_running_render_shows_its_progress_and_can_be_cancelled() {
-    let html = drawn(Page::Status, Some(report(Phase::Running { file: 0 }, vec![file(false), file(false)])), 1);
+    let html = drawn(
+        Page::Status,
+        Some(report(Phase::Running { file: 0 }, vec![file(false), file(false)])),
+        1,
+    );
     assert!(html.contains("Rendering 1 of 2, 50%"));
     assert!(html.contains("data-render-progress=\"50\""));
-    assert!(html.contains("data-render-button=\"cancel\"") && !html.contains("data-render-button=\"launch\""), "only Cancel while it runs");
+    assert!(
+        html.contains("data-render-button=\"cancel\"") && !html.contains("data-render-button=\"launch\""),
+        "only Cancel while it runs"
+    );
     assert!(html.contains("data-render-row=\"0\" data-lit=\"true\""), "the file under way shown");
 }
 
 #[test]
 fn a_past_render_is_named_by_its_first_file_and_its_loudness() {
     let past = report(Phase::Finished, vec![file(true), file(true)]);
-    assert_eq!(crate::past_line(&past), "Mix.wav and 1 more · -14.0 LUFS-I, peak +3.5 · WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps");
+    assert_eq!(
+        crate::past_line(&past),
+        "Mix.wav and 1 more · -14.0 LUFS-I, peak +3.5 · WAV: 24bit PCM, 44100Hz, 2ch, 2116kbps"
+    );
 }
 
 #[test]
 fn the_setup_page_offers_each_choice() {
     let html = drawn(Page::Setup, None, 0);
-    for choice in ["Master mix", "Stems (each track)", "Each region", "24-bit PCM", "48 kHz", "Mono", "−14 LUFS, −1 dBTP"] {
+    for choice in [
+        "Master mix",
+        "Stems (each track)",
+        "Each region",
+        "24-bit PCM",
+        "48 kHz",
+        "Mono",
+        "−14 LUFS, −1 dBTP",
+    ] {
         assert!(html.contains(&format!("data-choice=\"{choice}\"")), "{choice}");
     }
     assert!(html.contains("data-render-button=\"render\""));
@@ -141,21 +261,38 @@ fn the_setup_page_offers_each_choice() {
 
 #[test]
 fn a_label_is_drawn_only_where_it_fits() {
-    let labels = vec![(0.0, Some(300.0), "Verse".to_owned()), (20.0, Some(400.0), "Chorus".to_owned()), (300.0, Some(310.0), "Bridge".to_owned()), (500.0, None, "Hit".to_owned())];
+    let labels = vec![
+        (0.0, Some(300.0), "Verse".to_owned()),
+        (20.0, Some(400.0), "Chorus".to_owned()),
+        (300.0, Some(310.0), "Bridge".to_owned()),
+        (500.0, None, "Hit".to_owned()),
+    ];
     let shown: Vec<String> = labels_that_fit(labels).into_iter().map(|(_, _, name)| name).collect();
-    assert_eq!(shown, ["Verse", "Hit"], "Chorus would be over Verse's label; Bridge is wider than its region");
+    assert_eq!(
+        shown,
+        ["Verse", "Hit"],
+        "Chorus would be over Verse's label; Bridge is wider than its region"
+    );
 }
 
 #[test]
 fn stepping_goes_round_the_files() {
     use crate::step;
-    assert_eq!((step(0, 18, 1), step(17, 18, 1), step(0, 18, -1), step(4, 18, -1), step(0, 0, 1)), (1, 0, 17, 3, 0));
+    assert_eq!(
+        (step(0, 18, 1), step(17, 18, 1), step(0, 18, -1), step(4, 18, -1), step(0, 0, 1)),
+        (1, 0, 17, 3, 0)
+    );
 }
 
 #[test]
 fn escape_closes_the_window_and_no_other_key_asks_anything() {
     assert_eq!(crate::key_ask(&Key::Named(NamedKey::Escape)), Some(Ask::Close));
-    for other in [Key::Character("d".into()), Key::Character(" ".into()), Key::Named(NamedKey::Enter), Key::Named(NamedKey::Backspace)] {
+    for other in [
+        Key::Character("d".into()),
+        Key::Character(" ".into()),
+        Key::Named(NamedKey::Enter),
+        Key::Named(NamedKey::Backspace),
+    ] {
         assert_eq!(crate::key_ask(&other), None, "{other:?}");
     }
 }
@@ -172,8 +309,17 @@ fn the_setup_lists_past_renders_only_when_one_was_kept() {
         dioxus_ssr::render(&dom)
     }
     let unsaved = report(Phase::Finished, vec![file(true)]);
-    assert!(!setup_with(vec![unsaved.clone()]).contains("Past renders"), "a render not kept beside its files: no heading over nothing");
-    let kept = RenderReport { saved: Some("Renders/Mix.render.json".into()), ..unsaved };
+    assert!(
+        !setup_with(vec![unsaved.clone()]).contains("Past renders"),
+        "a render not kept beside its files: no heading over nothing"
+    );
+    let kept = RenderReport {
+        saved: Some("Renders/Mix.render.json".into()),
+        ..unsaved
+    };
     let html = setup_with(vec![kept]);
-    assert!(html.contains("Past renders") && html.contains("data-render-past=\"0\""), "the one kept, listed");
+    assert!(
+        html.contains("Past renders") && html.contains("data-render-past=\"0\""),
+        "the one kept, listed"
+    );
 }

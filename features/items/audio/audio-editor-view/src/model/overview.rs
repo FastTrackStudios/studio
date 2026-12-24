@@ -48,7 +48,10 @@ pub fn crowd((start, end): (f64, f64), hits: impl IntoIterator<Item = f64>, plac
         counts[((part * BINS as f64) as usize).min(BINS - 1)] += 1;
     }
     let most = counts.iter().copied().max().unwrap_or(0).max(1);
-    Crowd { bins: counts.into_iter().map(|count| count as f32 / most as f32).collect(), places: places.into_iter().filter_map(part).collect() }
+    Crowd {
+        bins: counts.into_iter().map(|count| count as f32 / most as f32).collect(),
+        places: places.into_iter().filter_map(part).collect(),
+    }
 }
 
 /// The strip as it's laid out: how wide, over what there is to look at.
@@ -155,7 +158,10 @@ impl Grip {
     /// held; a second press soon after shows all of the song.
     pub fn press(&mut self, x: f64, now: f64, reach: f64, camera: Camera, strip: &Strip) -> Option<Camera> {
         let extent = &strip.extent;
-        let twice = self.last.take().is_some_and(|(at, when)| now - when <= TWICE && (x - at).abs() <= reach);
+        let twice = self
+            .last
+            .take()
+            .is_some_and(|(at, when)| now - when <= TWICE && (x - at).abs() <= reach);
         if twice {
             self.holding = None;
             return Some(camera.spanning(extent.start, extent.end, extent));
@@ -163,7 +169,12 @@ impl Grip {
         self.last = Some((x, now));
         let part = part_at(x, strip.window(&camera), reach);
         let gone = part.is_none().then(|| camera.centred(strip.time_at(x), extent));
-        self.holding = Some(Holding { part: part.unwrap_or(Part::Middle), x, was: gone.unwrap_or(camera), moved: false });
+        self.holding = Some(Holding {
+            part: part.unwrap_or(Part::Middle),
+            x,
+            was: gone.unwrap_or(camera),
+            moved: false,
+        });
         gone
     }
 
@@ -175,7 +186,12 @@ impl Grip {
         }
         holding.moved = true;
         self.last = None;
-        Some(carried(holding.part, holding.was, (x - holding.x) * strip.seconds_per_px(), &strip.extent))
+        Some(carried(
+            holding.part,
+            holding.was,
+            (x - holding.x) * strip.seconds_per_px(),
+            &strip.extent,
+        ))
     }
 
     /// Let go of, or taken away.
@@ -190,17 +206,35 @@ mod tests {
 
     /// A hundred seconds in 500 px: 0.2 s a pixel.
     fn strip() -> Strip {
-        Strip { wide: 500.0, extent: Extent { width: 1000.0, height: 400.0, start: 0.0, end: 100.0, lanes: 4 } }
+        Strip {
+            wide: 500.0,
+            extent: Extent {
+                width: 1000.0,
+                height: 400.0,
+                start: 0.0,
+                end: 100.0,
+                lanes: 4,
+            },
+        }
     }
 
     /// 40 to 60 s on show: 200 to 300 px of the strip.
     fn camera() -> Camera {
-        Camera { from: 40.0, zoom: 50.0, top: 0.0, lane: 100.0, gain: 2.0 }
+        Camera {
+            from: 40.0,
+            zoom: 50.0,
+            top: 0.0,
+            lane: 100.0,
+            gain: 2.0,
+        }
     }
 
     fn shows(camera: Camera, from: f64, to: f64) {
         let shown = camera.shown(1000.0);
-        assert!((shown.0 - from).abs() < 1e-6 && (shown.1 - to).abs() < 1e-6, "{shown:?}, not {from} to {to}");
+        assert!(
+            (shown.0 - from).abs() < 1e-6 && (shown.1 - to).abs() < 1e-6,
+            "{shown:?}, not {from} to {to}"
+        );
         assert_eq!((camera.lane, camera.gain), (100.0, 2.0), "the lanes stay as they are");
     }
 
@@ -247,7 +281,10 @@ mod tests {
     #[test]
     fn an_end_dragged_past_the_other_stops_at_the_closest_zoom() {
         let start = dragged(202.0, 480.0);
-        assert!((start.zoom - MAX_ZOOM).abs() < 1.0 && (start.shown(1000.0).1 - 60.0).abs() < 1e-6, "{start:?}");
+        assert!(
+            (start.zoom - MAX_ZOOM).abs() < 1.0 && (start.shown(1000.0).1 - 60.0).abs() < 1e-6,
+            "{start:?}"
+        );
         let end = dragged(297.0, 20.0);
         assert!((end.zoom - MAX_ZOOM).abs() < 1.0 && (end.from - 40.0).abs() < 1e-6, "{end:?}");
     }
@@ -292,7 +329,10 @@ mod tests {
         assert_eq!(part_at(185.0, (200.0, 300.0), FINGER), Some(Part::Start));
         assert_eq!(part_at(315.0, (200.0, 300.0), FINGER), Some(Part::End));
         // A tenth of a second on show is half a pixel.
-        let near = Camera { zoom: 10_000.0, ..camera() };
+        let near = Camera {
+            zoom: 10_000.0,
+            ..camera()
+        };
         let (a, b) = strip().window(&near);
         assert!((b - a - LEAST).abs() < 1e-9 && a < 200.0 && b > 200.0);
         for x in [a, 200.0, b] {

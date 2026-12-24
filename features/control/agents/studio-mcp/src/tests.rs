@@ -32,7 +32,11 @@ fn names(tools: &[Value]) -> Vec<String> {
 fn every_action_is_a_tool_and_every_tool_an_action_or_a_generic_one() {
     let listed = names(&tools(true, &["all"]));
     let generic = ["actions", "describe", "run", "batch", "watch", "tools"];
-    let expected: Vec<String> = generic.iter().map(|name| (*name).to_owned()).chain(CATALOG.iter().map(|entry| architect_mcp::tool_name(&entry.name.to_string()))).collect();
+    let expected: Vec<String> = generic
+        .iter()
+        .map(|name| (*name).to_owned())
+        .chain(CATALOG.iter().map(|entry| architect_mcp::tool_name(&entry.name.to_string())))
+        .collect();
     assert_eq!(listed, expected);
 }
 
@@ -49,7 +53,10 @@ fn without_a_window_its_own_actions_are_not_tools_and_everything_else_is() {
 fn every_set_names_actions_or_contracts_there_are_and_every_contract_is_in_a_set() {
     for set in SETS {
         for name in set.ops {
-            let known = crate::APP_MODULES.contains(name) || CATALOG.iter().any(|entry| entry.name.to_string() == *name || entry.name.contract == *name);
+            let known = crate::APP_MODULES.contains(name)
+                || CATALOG
+                    .iter()
+                    .any(|entry| entry.name.to_string() == *name || entry.name.contract == *name);
             assert!(known, "{} in the set {} is an action or a contract", name, set.name);
         }
     }
@@ -62,7 +69,10 @@ fn every_set_names_actions_or_contracts_there_are_and_every_contract_is_in_a_set
     }
     let listed = names(&tools(true, &[crate::MORE]));
     for module in &unsorted {
-        assert!(listed.iter().any(|tool| tool.starts_with(&format!("{module}_"))), "{module} is offered in `more`");
+        assert!(
+            listed.iter().any(|tool| tool.starts_with(&format!("{module}_"))),
+            "{module} is offered in `more`"
+        );
     }
 }
 
@@ -107,7 +117,15 @@ fn an_old_name_answers_as_the_action_it_became() {
 #[test]
 fn the_lighting_set_holds_what_the_recipe_uses() {
     let listed = names(&tools(true, &["lighting"]));
-    for tool in ["palette_add_palette", "desk_add_column", "desk_add_desk_entry", "playback_select_entry", "playback_read_desk_state", "lighting_item_read_unreachable", "lighting_item_edit_lighting"] {
+    for tool in [
+        "palette_add_palette",
+        "desk_add_column",
+        "desk_add_desk_entry",
+        "playback_select_entry",
+        "playback_read_desk_state",
+        "lighting_item_read_unreachable",
+        "lighting_item_edit_lighting",
+    ] {
         assert!(listed.contains(&tool.to_owned()), "{tool} is in the lighting set");
     }
 }
@@ -125,14 +143,27 @@ fn the_recipes_tool_list_is_small_enough_for_a_client() {
     let mut session = Session::with_sets(["core", "lighting"]);
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
     let size = serde_json::to_string(&reply[0]["result"]).unwrap().len();
-    eprintln!("core,lighting tools/list: {size} characters, {} tools", reply[0]["result"]["tools"].as_array().unwrap().len());
+    eprintln!(
+        "core,lighting tools/list: {size} characters, {} tools",
+        reply[0]["result"]["tools"].as_array().unwrap().len()
+    );
     assert!(size < 150_000, "{size} characters");
-    let names: Vec<String> = reply[0]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
-    for needed in ["lighting_place", "lighting_check", "desk_add_desk_entry", "lighting_item_edit_lighting", "palette_add_scheme"] {
+    let names: Vec<String> = reply[0]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+    for needed in [
+        "lighting_place",
+        "lighting_check",
+        "desk_add_desk_entry",
+        "lighting_item_edit_lighting",
+        "palette_add_scheme",
+    ] {
         assert!(names.contains(&needed.to_owned()), "{needed}");
     }
 }
-
 
 /// A refused call is flagged `isError` whatever refuses it: an argument
 /// the tool doesn't take, the lens's own refusal, an action's refusal.
@@ -142,11 +173,21 @@ fn every_refusal_sets_is_error() {
     let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
     let server = server(Arc::new(architect_surface::Joined::new(vec![actions, lens])), None);
     let mut session = Session::with_sets(["core", "lighting"]);
-    let mut call = |name: &str, args: Value| server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })).remove(0);
+    let mut call = |name: &str, args: Value| {
+        server
+            .handle(
+                &mut session,
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }),
+            )
+            .remove(0)
+    };
     for (name, args) in [
         ("lighting_picture", json!({ "secs": 4.0 })),
         ("lighting_picture", json!({})),
-        ("lighting_place", json!({ "item": 99, "lane": 1, "at": { "section": "Nope" }, "look": { "colour": "Red" } })),
+        (
+            "lighting_place",
+            json!({ "item": 99, "lane": 1, "at": { "section": "Nope" }, "look": { "colour": "Red" } }),
+        ),
         ("run", json!({ "name": "lighting.picture", "args": { "secs": 4.0 } })),
     ] {
         let reply = call(name, args.clone());
@@ -158,7 +199,11 @@ fn every_refusal_sets_is_error() {
 fn ignition() -> architect_mcp::Server {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(true), session::Author::LOCAL));
     let lens: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
-    crate::server_as(&crate::IGNITION, Arc::new(architect_surface::Joined::new(vec![actions, lens])), None)
+    crate::server_as(
+        &crate::IGNITION,
+        Arc::new(architect_surface::Joined::new(vec![actions, lens])),
+        None,
+    )
 }
 
 /// Ignition starts with the lights and its own few, its tool list small
@@ -168,7 +213,10 @@ fn ignition() -> architect_mcp::Server {
 fn ignition_offers_the_lights_alone_and_its_default_tool_list_fits_a_client() {
     let server = ignition();
     let mut session = Session::default();
-    let init = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
+    let init = server.handle(
+        &mut session,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+    );
     assert_eq!(init[0]["result"]["serverInfo"]["name"], "Ignition");
     assert!(init[0]["result"]["instructions"].as_str().unwrap().contains("lighting_check"));
     let offered: Vec<&str> = server.sets().iter().map(|set| set.name.as_str()).collect();
@@ -183,10 +231,32 @@ fn ignition_offers_the_lights_alone_and_its_default_tool_list_fits_a_client() {
     let listed = names(reply[0]["result"]["tools"].as_array().unwrap());
     eprintln!("ignition's default tools/list: {size} characters, {} tools", listed.len());
     assert!(size < 150_000, "{size} characters");
-    for needed in ["lighting_place", "lighting_change", "lighting_check", "lighting_picture", "lighting_show_of_song", "effect_library_create_effect_file", "palette_add_palette", "desk_add_look", "lighting_busk_look", "lighting_busk_looks", "transport_play", "transport_seek", "history_undo", "project_file_save_session", "read_get_setlist"] {
+    for needed in [
+        "lighting_place",
+        "lighting_change",
+        "lighting_check",
+        "lighting_picture",
+        "lighting_show_of_song",
+        "effect_library_create_effect_file",
+        "palette_add_palette",
+        "desk_add_look",
+        "lighting_busk_look",
+        "lighting_busk_looks",
+        "transport_play",
+        "transport_seek",
+        "history_undo",
+        "project_file_save_session",
+        "read_get_setlist",
+    ] {
         assert!(listed.contains(&needed.to_owned()), "{needed}");
     }
-    for never in ["mixer_set_volume", "track_add_track", "item_slip_item", "workspace_recall_screenset", "comping_comp_take"] {
+    for never in [
+        "mixer_set_volume",
+        "track_add_track",
+        "item_slip_item",
+        "workspace_recall_screenset",
+        "comping_comp_take",
+    ] {
         assert!(!listed.contains(&never.to_owned()), "{never} is a default tool");
     }
 }
@@ -196,15 +266,38 @@ fn ignition_has_a_prompt_for_each_of_its_four_jobs() {
     let server = ignition();
     let mut session = Session::default();
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
-    let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    for job in ["program-a-song", "make-an-effect", "make-a-look", "make-a-busk-look", "update-a-song"] {
+    let prompts: Vec<&str> = reply[0]["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    for job in [
+        "program-a-song",
+        "make-an-effect",
+        "make-a-look",
+        "make-a-busk-look",
+        "update-a-song",
+    ] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
     // Every tool a prompt names is one the server has, or one the app adds.
     let all = names(&ignition().tools(&Session::with_sets(["all"])));
     for prompt in crate::ignition_prompts() {
         for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-            let tool_like = word.contains('_') && word.chars().all(|c| c.is_ascii_lowercase() || c == '_') && ["lighting_", "palette_", "desk_", "effect_library_", "project_file_", "history_", "studio_"].iter().any(|p| word.starts_with(p));
+            let tool_like = word.contains('_')
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                && [
+                    "lighting_",
+                    "palette_",
+                    "desk_",
+                    "effect_library_",
+                    "project_file_",
+                    "history_",
+                    "studio_",
+                ]
+                .iter()
+                .any(|p| word.starts_with(p));
             if tool_like && !["studio_use_song", "lighting_setlist"].contains(&word) {
                 assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
             }
@@ -212,13 +305,16 @@ fn ignition_has_a_prompt_for_each_of_its_four_jobs() {
     }
 }
 
-
 /// Session's server over the action table with a window attached, as the
 /// app serves it.
 fn session() -> architect_mcp::Server {
     let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Nothing(true), session::Author::LOCAL));
     let notes: Arc<dyn architect_surface::Surface> = Arc::new(song_notes_lens::Notes::new(actions.clone()));
-    crate::server_as(&crate::SESSION, Arc::new(architect_surface::Joined::new(vec![actions, notes])), None)
+    crate::server_as(
+        &crate::SESSION,
+        Arc::new(architect_surface::Joined::new(vec![actions, notes])),
+        None,
+    )
 }
 
 /// Session starts with what every multitrack task needs and its tool list
@@ -231,38 +327,107 @@ fn session() -> architect_mcp::Server {
 fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     let server = session();
     let mut session = Session::default();
-    let init = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }));
+    let init = server.handle(
+        &mut session,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+    );
     assert_eq!(init[0]["result"]["serverInfo"]["name"], "Session");
     assert!(init[0]["result"]["instructions"].as_str().unwrap().contains("read_get_project"));
     let offered: Vec<&str> = server.sets().iter().map(|set| set.name.as_str()).collect();
     for never in ["lighting", "lighting_rig", "ignition", "setlist", "core", "more"] {
         assert!(!offered.contains(&never), "{never} is offered: {offered:?}");
     }
-    for set in ["multitrack", "drums", "songs", "mix", "edit", "comp", "tuning", "midi", "chart", "listen", "transport", "session", "devices", "window"] {
+    for set in [
+        "multitrack",
+        "drums",
+        "songs",
+        "mix",
+        "edit",
+        "comp",
+        "tuning",
+        "midi",
+        "chart",
+        "listen",
+        "transport",
+        "session",
+        "devices",
+        "window",
+    ] {
         assert!(offered.contains(&set), "{set} isn't offered: {offered:?}");
     }
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
     let size = serde_json::to_string(&reply[0]["result"]).unwrap().len();
     let listed = names(reply[0]["result"]["tools"].as_array().unwrap());
     eprintln!("session's start tools/list: {size} characters, {} tools", listed.len());
-    let mut heaviest: Vec<(usize, &str)> = reply[0]["result"]["tools"].as_array().unwrap().iter().map(|tool| (serde_json::to_string(tool).unwrap().len(), tool["name"].as_str().unwrap())).collect();
+    let mut heaviest: Vec<(usize, &str)> = reply[0]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| (serde_json::to_string(tool).unwrap().len(), tool["name"].as_str().unwrap()))
+        .collect();
     heaviest.sort_unstable_by(|a, b| b.cmp(a));
     eprintln!("heaviest: {:?}", &heaviest[..heaviest.len().min(14)]);
     assert!(size < SESSION_START_BUDGET, "{size} characters of {SESSION_START_BUDGET}");
     for needed in [
-        "read_get_setlist", "read_get_tracks", "read_get_items", "read_get_project", "transport_play", "mixer_set_volume", "mixer_set_trim", "mixer_set_polarity", "routing_set_send_level", "mix_snapshot_take_snapshot",
-        "mix_snapshot_recall_snapshot", "listen_measure_mix", "listen_listen", "listen_align_mics", "project_file_save_session", "history_undo", "project_history_mark_history",
-        "song_notes_read", "song_notes_write",
+        "read_get_setlist",
+        "read_get_tracks",
+        "read_get_items",
+        "read_get_project",
+        "transport_play",
+        "mixer_set_volume",
+        "mixer_set_trim",
+        "mixer_set_polarity",
+        "routing_set_send_level",
+        "mix_snapshot_take_snapshot",
+        "mix_snapshot_recall_snapshot",
+        "listen_measure_mix",
+        "listen_listen",
+        "listen_align_mics",
+        "project_file_save_session",
+        "history_undo",
+        "project_history_mark_history",
+        "song_notes_read",
+        "song_notes_write",
     ] {
         assert!(listed.contains(&needed.to_owned()), "{needed} isn't a start tool");
     }
     // Never a lighting tool, a team's or an event's, or a window's own at the start.
-    for never in ["lighting_place", "desk_add_look", "effect_library_create_effect_file", "setlist_put_event", "setlist_put_team", "setlist_put_person", "setlist_publish_setlist", "workspace_recall_screenset"] {
+    for never in [
+        "lighting_place",
+        "desk_add_look",
+        "effect_library_create_effect_file",
+        "setlist_put_event",
+        "setlist_put_team",
+        "setlist_put_person",
+        "setlist_publish_setlist",
+        "workspace_recall_screenset",
+    ] {
         assert!(!listed.contains(&never.to_owned()), "{never} is a start tool");
     }
     // The mixer, editing and comping are one `tools` away.
-    let all = names(&server.tools(&Session::with_sets(["songs", "mix", "edit", "comp", "tuning", "midi", "chart", "listen"])));
-    for later in ["setlist_add_entry", "setlist_move_entry", "setlist_set_entry_transition", "perform_open_setlist", "routing_add_send", "mix_read_compare_mixes", "effects_add_block", "effects_set_block_parameter", "item_split_item", "comping_create_comp", "edit_level", "edit_read_events", "chart_set_chart_text", "midi_item_add_notes", "mix_variants_add_mix_variant", "tuner_analyse_takes", "tuning_snap_tuned_notes", "tuning_read_propose_tuning"] {
+    let all = names(&server.tools(&Session::with_sets([
+        "songs", "mix", "edit", "comp", "tuning", "midi", "chart", "listen",
+    ])));
+    for later in [
+        "setlist_add_entry",
+        "setlist_move_entry",
+        "setlist_set_entry_transition",
+        "perform_open_setlist",
+        "routing_add_send",
+        "mix_read_compare_mixes",
+        "effects_add_block",
+        "effects_set_block_parameter",
+        "item_split_item",
+        "comping_create_comp",
+        "edit_level",
+        "edit_read_events",
+        "chart_set_chart_text",
+        "midi_item_add_notes",
+        "mix_variants_add_mix_variant",
+        "tuner_analyse_takes",
+        "tuning_snap_tuned_notes",
+        "tuning_read_propose_tuning",
+    ] {
         assert!(all.contains(&later.to_owned()), "{later} isn't offered on request");
     }
 }
@@ -285,9 +450,16 @@ fn a_kit_is_edited_with_the_start_tools_and_one_set_more() {
     assert!(size < DRUMS_BUDGET, "{size} characters");
     let offered = names(&tools);
     let all = names(&server.tools(&Session::with_sets(["all"])));
-    let prompt = crate::session_prompts().into_iter().find(|prompt| prompt.name == "edit-drums").expect("the drums' prompt");
+    let prompt = crate::session_prompts()
+        .into_iter()
+        .find(|prompt| prompt.name == "edit-drums")
+        .expect("the drums' prompt");
     assert!(prompt.text.contains(r#"tools {sets: ["drums"]}"#), "it says which set to ask for");
-    for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|word| all.contains(&(*word).to_owned())) {
+    for word in prompt
+        .text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| all.contains(&(*word).to_owned()))
+    {
         assert!(offered.contains(&word.to_owned()), "{word} isn't offered");
     }
 }
@@ -297,17 +469,41 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
     let server = session();
     let mut session = Session::default();
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
-    let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    for job in ["mix-a-song", "mix-drums", "edit-drums", "edit-and-comp", "tune-a-vocal", "prep-a-setlist", "update-chart-and-lyrics", "explain-refusal"] {
+    let prompts: Vec<&str> = reply[0]["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    for job in [
+        "mix-a-song",
+        "mix-drums",
+        "edit-drums",
+        "edit-and-comp",
+        "tune-a-vocal",
+        "prep-a-setlist",
+        "update-chart-and-lyrics",
+        "explain-refusal",
+    ] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
-    assert!(crate::session_prompts().iter().find(|prompt| prompt.name == "mix-drums").unwrap().text.contains("drum-mixing"), "mix-drums points at the workflow");
+    assert!(
+        crate::session_prompts()
+            .iter()
+            .find(|prompt| prompt.name == "mix-drums")
+            .unwrap()
+            .text
+            .contains("drum-mixing"),
+        "mix-drums points at the workflow"
+    );
     // Every tool a prompt names is a tool of an action there is (or one the app adds).
     let all = names(&server.tools(&Session::with_sets(["all"])));
     let contracts: Vec<String> = CATALOG.iter().map(|entry| entry.name.contract.to_string()).collect();
     for prompt in crate::session_prompts() {
         for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-            let tool_like = word.contains('_') && word.chars().all(|c| c.is_ascii_lowercase() || c == '_') && contracts.iter().any(|contract| word.starts_with(&format!("{contract}_")));
+            let tool_like = word.contains('_')
+                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                && contracts.iter().any(|contract| word.starts_with(&format!("{contract}_")));
             if tool_like && !word.starts_with("studio_") {
                 assert!(all.contains(&word.to_owned()), "{} names {word}, which isn't a tool", prompt.name);
             }

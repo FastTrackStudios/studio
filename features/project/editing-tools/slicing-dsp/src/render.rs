@@ -23,9 +23,23 @@ const SAME: f64 = 2e-8;
 /// the source items under it, shifted, crossfaded into the one before; the
 /// span's ends keep the fades they had, so its seams with what is outside
 /// stay as they were. New items take their ids from `new_id`, in order.
-pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), joins: Joins, new_id: &mut dyn FnMut() -> ItemId) -> Vec<ItemAction> {
-    let edge_fade_in = lanes.edit.iter().find(|s| (s.position - start).abs() < EDGE).map_or(0.0, |s| s.fade_in.seconds);
-    let edge_fade_out = lanes.edit.iter().find(|s| (s.end() - end).abs() < EDGE).map_or(0.0, |s| s.fade_out.seconds);
+pub fn render(
+    lanes: &TrackLanes,
+    pieces: &[Piece],
+    (start, end): (f64, f64),
+    joins: Joins,
+    new_id: &mut dyn FnMut() -> ItemId,
+) -> Vec<ItemAction> {
+    let edge_fade_in = lanes
+        .edit
+        .iter()
+        .find(|s| (s.position - start).abs() < EDGE)
+        .map_or(0.0, |s| s.fade_in.seconds);
+    let edge_fade_out = lanes
+        .edit
+        .iter()
+        .find(|s| (s.end() - end).abs() < EDGE)
+        .map_or(0.0, |s| s.fade_out.seconds);
     let mut out = Vec::new();
     // An item from before that only crossfades into the span, or one after
     // that crossfades in from its end, is left alone.
@@ -54,7 +68,11 @@ pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), jo
         let warp = Warp::of(piece);
         // Not one the piece only touches: a sliver of it would take the
         // piece's fade from the item that sounds there.
-        let under: Vec<&Item> = lanes.source.iter().filter(|c| c.end() > from + EDGE && c.position < to - EDGE).collect();
+        let under: Vec<&Item> = lanes
+            .source
+            .iter()
+            .filter(|c| c.end() > from + EDGE && c.position < to - EDGE)
+            .collect();
         for (n, source) in under.iter().enumerate() {
             let (a, b) = (source.position.max(from), source.end().min(to));
             let offset = source.content_time(a);
@@ -107,14 +125,26 @@ pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), jo
 /// Leaves the items an edit takes out only to put the same back: a hit
 /// settled by hand changes the slices beside it, not the song's thousands.
 fn keep_unchanged(edit: &[Item], out: &mut Vec<ItemAction>) {
-    let removed: BTreeSet<ItemId> = out.iter().filter_map(|action| if let ItemAction::RemoveItem { id } = action { Some(*id) } else { None }).collect();
+    let removed: BTreeSet<ItemId> = out
+        .iter()
+        .filter_map(|action| {
+            if let ItemAction::RemoveItem { id } = action {
+                Some(*id)
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut going: Vec<&Item> = edit.iter().filter(|item| removed.contains(&item.id)).collect();
     going.sort_by(|a, b| a.position.total_cmp(&b.position));
     let mut kept = BTreeSet::new();
     out.retain(|action| {
         let ItemAction::AddItem { item } = action else { return true };
         let near = going.partition_point(|was| was.position < item.position - EDGE);
-        let was = going[near..].iter().take_while(|was| was.position <= item.position + EDGE).find(|was| !kept.contains(&was.id) && same(was, item));
+        let was = going[near..]
+            .iter()
+            .take_while(|was| was.position <= item.position + EDGE)
+            .find(|was| !kept.contains(&was.id) && same(was, item));
         was.is_none_or(|was| !kept.insert(was.id))
     });
     out.retain(|action| !matches!(action, ItemAction::RemoveItem { id } if kept.contains(id)));
@@ -124,7 +154,8 @@ fn keep_unchanged(edit: &[Item], out: &mut Vec<ItemAction>) {
 /// places to within [`SAME`], the rest exactly.
 fn same(was: &Item, now: &Item) -> bool {
     let near = |a: f64, b: f64| (a - b).abs() < SAME;
-    let places = near(was.position, now.position) && near(was.length, now.length) && near(was.offset, now.offset) && near(was.rate, now.rate);
+    let places =
+        near(was.position, now.position) && near(was.length, now.length) && near(was.offset, now.offset) && near(was.rate, now.rate);
     let fades = near(was.fade_in.seconds, now.fade_in.seconds) && near(was.fade_out.seconds, now.fade_out.seconds);
     if !places || !fades {
         return false;

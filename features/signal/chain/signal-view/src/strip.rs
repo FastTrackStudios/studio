@@ -50,15 +50,28 @@ pub fn strip_face(fx: EmbeddedFx) -> Element {
 
 #[component]
 fn StripFace(fx: EmbeddedFx) -> Element {
-    let Some(faces) = try_use_context::<StripFaces>() else { return rsx! {} };
+    let Some(faces) = try_use_context::<StripFaces>() else {
+        return rsx! {};
+    };
     let chains = faces.chains.read().clone();
-    let Some((owner, layer, _)) = chains.block(fx.fx.slot.0) else { return rsx! {} };
+    let Some((owner, layer, _)) = chains.block(fx.fx.slot.0) else {
+        return rsx! {};
+    };
     let layer = layer.to_owned();
     let registry = faces.registry.clone();
-    let own_face = move |processor: &str, name: &str, form: FormFactor| matches!(registry.face_for(processor, name, form), face::Resolved::Own(_));
+    let own_face =
+        move |processor: &str, name: &str, form: FormFactor| matches!(registry.face_for(processor, name, form), face::Resolved::Own(_));
     let form = strip_form(fx.width);
-    let view = chain_view(chains.chain(owner).expect("its owner's chain"), owner, &own_face, &faces.catalog, form);
-    let Some(block) = view.block(&layer, &fx.fx.guid).cloned() else { return rsx! {} };
+    let view = chain_view(
+        chains.chain(owner).expect("its owner's chain"),
+        owner,
+        &own_face,
+        &faces.catalog,
+        form,
+    );
+    let Some(block) = view.block(&layer, &fx.fx.guid).cloned() else {
+        return rsx! {};
+    };
     let execute = faces.execute;
     let (change_layer, change_id, bypass_layer, bypass_id) = (layer.clone(), block.id.clone(), layer.clone(), block.id.clone());
     let on_change = use_callback(move |(parameter, value)| {

@@ -23,8 +23,16 @@ struct Sizes {
     foot: f64,
 }
 
-const BESIDE: Sizes = Sizes { row: 32.0, head: 36.0, foot: 44.0 };
-const SHEET: Sizes = Sizes { row: FINGER, head: 52.0, foot: 56.0 };
+const BESIDE: Sizes = Sizes {
+    row: 32.0,
+    head: 36.0,
+    foot: 44.0,
+};
+const SHEET: Sizes = Sizes {
+    row: FINGER,
+    head: 52.0,
+    foot: 56.0,
+};
 
 /// A place, as listed.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,14 +117,22 @@ pub fn Judging(
     let long = count as f64 * each;
     // Only the rows on screen.
     let first = (down().min(long - room).max(0.0) / each) as usize;
-    let rows: Vec<(usize, Listed)> = places.iter().cloned().enumerate().skip(first).take((room / each).ceil() as usize + 1).collect();
+    let rows: Vec<(usize, Listed)> = places
+        .iter()
+        .cloned()
+        .enumerate()
+        .skip(first)
+        .take((room / each).ceil() as usize + 1)
+        .collect();
     let said = counted(count, more, working);
     let faded = if working { "0.55" } else { "1" };
     let other = chosen.is_some_and(|place| place.other);
     let any = chosen.is_some();
     let border = chrome.border.css();
     let placed = if sheet {
-        format!("position:absolute; left:0; right:0; bottom:0; z-index:41; height:{tall}px; overflow:hidden; border-top:1px solid {border}; border-radius:12px 12px 0 0;")
+        format!(
+            "position:absolute; left:0; right:0; bottom:0; z-index:41; height:{tall}px; overflow:hidden; border-top:1px solid {border}; border-radius:12px 12px 0 0;"
+        )
     } else {
         format!("flex:none; width:{WIDE}px; border-left:1px solid {border};")
     };
@@ -180,7 +196,10 @@ pub fn JudgeLine(
     let none = places.is_empty();
     let chosen = now().and_then(|row| places.get(row)).cloned();
     let any = chosen.is_some();
-    let dot = chosen.as_ref().and_then(|place| place.ink.clone()).unwrap_or_else(|| chrome.border_strong.css());
+    let dot = chosen
+        .as_ref()
+        .and_then(|place| place.ink.clone())
+        .unwrap_or_else(|| chrome.border_strong.css());
     let said = counted(places.len(), more, working);
     rsx! {
         div {
@@ -213,7 +232,11 @@ pub fn JudgeLine(
 fn Place(row: usize, place: Listed, tall: f64, on: bool, onpick: EventHandler<usize>) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
-    let (ground, ink) = if on { (chrome.accent.css(), chrome.text_bright.css()) } else { ("transparent".to_owned(), chrome.text.css()) };
+    let (ground, ink) = if on {
+        (chrome.accent.css(), chrome.text_bright.css())
+    } else {
+        ("transparent".to_owned(), chrome.text.css())
+    };
     let top = row as f64 * tall;
     let dot = place.ink.clone().unwrap_or_else(|| chrome.border_strong.css());
     rsx! {

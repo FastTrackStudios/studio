@@ -24,7 +24,11 @@ fn pair(network: &FakeNetwork) -> (DeskHost, DeskLink) {
 }
 
 fn desk() -> PhoneDesk {
-    PhoneDesk { levels: vec!["Calm".into(), "Lift".into(), "Peak".into()], points: vec!["Vocal".into()], ..PhoneDesk::default() }
+    PhoneDesk {
+        levels: vec!["Calm".into(), "Lift".into(), "Peak".into()],
+        points: vec!["Vocal".into()],
+        ..PhoneDesk::default()
+    }
 }
 
 /// What the desk's app does with what it heard: presses pressed on its busk.
@@ -53,7 +57,15 @@ fn a_press_on_the_phone_plays_on_the_desk_and_its_state_comes_back() {
 
     phone.press(BuskPress::Hold(Hold::BlackOut)).expect("sent");
     let item = FxItem::Effect("strobe hit".into());
-    phone.press(BuskPress::Hit { item: Some(Tagged { item: item.clone(), tags: vec!["hit".into()] }), at: 1_000.0 }).expect("sent");
+    phone
+        .press(BuskPress::Hit {
+            item: Some(Tagged {
+                item: item.clone(),
+                tags: vec!["hit".into()],
+            }),
+            at: 1_000.0,
+        })
+        .expect("sent");
     let heard = apply(&mut host, &mut busk, 1_000.0);
     assert_eq!(heard.len(), 2, "both presses, in order: {heard:?}");
     assert_eq!(busk.hold, Some(Hold::BlackOut));
@@ -174,13 +186,22 @@ fn the_busk_goes_when_it_changes_no_faster_than_the_gap_and_on_a_heartbeat() {
     let quiet = phone.status(1_101.0);
     phone.poll(1_101.0);
     assert!(matches!(quiet, Status::Up { .. } | Status::Waiting | Status::Late { .. }));
-    assert!(matches!(phone.status(1_102.0), Status::Up { .. } | Status::Waiting), "the heartbeat is heard");
+    assert!(
+        matches!(phone.status(1_102.0), Status::Up { .. } | Status::Waiting),
+        "the heartbeat is heard"
+    );
 }
 
 #[test]
 fn the_chip_says_who_and_how_well() {
-    assert_eq!(chip(Status::Up { rtt_ms: 12.4 }, "voyager"), ("Lights · voyager ● 12 ms".to_owned(), Dot::Green));
-    assert_eq!(chip(Status::Lost { quiet_ms: 4_200.0 }, "voyager"), ("Lights · voyager ● lost 4 s".to_owned(), Dot::Red));
+    assert_eq!(
+        chip(Status::Up { rtt_ms: 12.4 }, "voyager"),
+        ("Lights · voyager ● 12 ms".to_owned(), Dot::Green)
+    );
+    assert_eq!(
+        chip(Status::Lost { quiet_ms: 4_200.0 }, "voyager"),
+        ("Lights · voyager ● lost 4 s".to_owned(), Dot::Red)
+    );
     assert_eq!(chip(Status::Waiting, "voyager").1, Dot::Grey);
     assert_eq!(chip(Status::Late { quiet_ms: 1_200.0 }, "voyager").1, Dot::Amber);
 }

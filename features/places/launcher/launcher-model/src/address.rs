@@ -44,7 +44,10 @@ impl PatchedFixture {
 pub enum Slot {
     Free,
     /// Taken by this fixture (its first channel when `first`).
-    Taken { chan: u32, first: bool },
+    Taken {
+        chan: u32,
+        first: bool,
+    },
     /// Taken by two or more.
     Clash,
 }
@@ -75,8 +78,17 @@ impl PhonePatch {
     /// The fixtures on `universe`, by the channel they start at.
     #[must_use]
     pub fn on(&self, universe: u16) -> Vec<(u16, &PatchedFixture)> {
-        let mut on: Vec<(u16, &PatchedFixture)> =
-            self.fixtures.iter().flat_map(|fixture| fixture.addresses.iter().filter(|(u, _)| *u == universe).map(move |(_, start)| (*start, fixture))).collect();
+        let mut on: Vec<(u16, &PatchedFixture)> = self
+            .fixtures
+            .iter()
+            .flat_map(|fixture| {
+                fixture
+                    .addresses
+                    .iter()
+                    .filter(|(u, _)| *u == universe)
+                    .map(move |(_, start)| (*start, fixture))
+            })
+            .collect();
         on.sort_by_key(|(start, fixture)| (*start, fixture.chan));
         on
     }
@@ -95,7 +107,10 @@ impl PhonePatch {
             for channel in start..=fixture.end(start).min(UNIVERSE) {
                 let slot = &mut slots[usize::from(channel - 1)];
                 *slot = match *slot {
-                    Slot::Free => Slot::Taken { chan: fixture.chan, first: channel == start },
+                    Slot::Free => Slot::Taken {
+                        chan: fixture.chan,
+                        first: channel == start,
+                    },
                     _ => Slot::Clash,
                 };
             }
@@ -186,13 +201,19 @@ impl Draft {
     /// The universe moved by `by`, from 1 up.
     #[must_use]
     pub fn universe_by(self, by: i32) -> Draft {
-        Draft { universe: (i32::from(self.universe) + by).clamp(1, i32::from(u16::MAX)) as u16, ..self }
+        Draft {
+            universe: (i32::from(self.universe) + by).clamp(1, i32::from(u16::MAX)) as u16,
+            ..self
+        }
     }
 
     /// The start moved by `by`, kept so a fixture of `footprint` fits.
     #[must_use]
     pub fn start_by(self, by: i32, footprint: u16) -> Draft {
         let last = i32::from(UNIVERSE - footprint.clamp(1, UNIVERSE) + 1);
-        Draft { start: (i32::from(self.start) + by).clamp(1, last) as u16, ..self }
+        Draft {
+            start: (i32::from(self.start) + by).clamp(1, last) as u16,
+            ..self
+        }
     }
 }

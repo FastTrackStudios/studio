@@ -2053,7 +2053,11 @@ impl SampleEngine {
             && let Some(id) = self.live_policy(&self.articulation).and_then(|p| p.transition_articulation)
             && let Some(a) = self.patch.spec.articulation(id)
         {
-            return if a.is_vibrato() { (None, Some(name(&a.id))) } else { (Some(name(&a.id)), None) };
+            return if a.is_vibrato() {
+                (None, Some(name(&a.id)))
+            } else {
+                (Some(name(&a.id)), None)
+            };
         }
         let mut nv = None;
         let mut vib = None;
@@ -2173,39 +2177,41 @@ impl SampleEngine {
         //    offset 0, the pre-`$1fvjk` behaviour.
         // The live version: entered its live length before the arrival,
         // the rest of the lead-in skipped, never held back.
-        let live_lead = self.live_policy(leg_id).map(|p| (f64::from(ms_to_frames(p.transition_ms, self.sample_rate) as u32) * rate) as u64);
+        let live_lead = self
+            .live_policy(leg_id)
+            .map(|p| (f64::from(ms_to_frames(p.transition_ms, self.sample_rate) as u32) * rate) as u64);
         let start_offset = if let Some(lead) = live_lead {
             lead_sample_frames.saturating_sub(lead) as usize
         } else {
             match sched_lead {
-            // NO-SHIFT mode fires at the tick (lead 0); play from the reactive
-            // `$1fvjk` offset (the `None` arm) so the arrival lands late, not
-            // arrival-aligned. Any lead>0 uses the document skip.
-            Some(lead) if lead > 0 && !crate::document::no_prefire() => {
-                let lead_in_sample = (lead as f64 * rate) as u64;
-                let raw = lead_sample_frames.saturating_sub(lead_in_sample);
-                // Enforce the CSS `$1fvjk` MINIMUM skip (≈60 ms) so we never play
-                // the transition sample's sharp bow-attack HEAD. When `raw` would
-                // start before that (slow/medium legato, where the measured
-                // arrival < lead), skipping deeper shortens the audible pre-bow —
-                // and the `start_hold` formula below auto-grows the SILENT gap to
-                // keep the arrival on the tick. That silent-gap + head-skip IS
-                // the CSS Overlap-Delay + `$1fvjk` structure, and it masks the
-                // audible NVLeg onset. Never skip past the arrival marker itself.
-                let cfg = self.patch.spec.legato_cfg();
-                let kbqnb_hard = cfg.velocity_range(velocity) == 3 && ioi_ms > cfg.shape.hard_ioi_ms;
-                let min_skip_ms = cfg.shape.transition_min_skip(kbqnb_hard, self.patch.spec.zones[idx].interval);
-                let min_skip = ms_to_frames(min_skip_ms, self.sample_rate) as u64;
-                raw.max(min_skip.min(lead_sample_frames.saturating_sub(1))) as usize
-            }
-            _ => {
-                // Reactive / NO-SHIFT path: the real CSS `$1fvjk` — velocity-range
-                // base + soft/fast IOI boost (falls back to the legacy IOI
-                // curve when the spec authors no bases).
-                let off_ms = self.patch.spec.legato_cfg().lt_offset_ms(ioi_ms, velocity, self.legato_expressive);
-                let off = ms_to_frames(off_ms.round() as u32, self.sample_rate) as u64;
-                off.min(lead_sample_frames) as usize
-            }
+                // NO-SHIFT mode fires at the tick (lead 0); play from the reactive
+                // `$1fvjk` offset (the `None` arm) so the arrival lands late, not
+                // arrival-aligned. Any lead>0 uses the document skip.
+                Some(lead) if lead > 0 && !crate::document::no_prefire() => {
+                    let lead_in_sample = (lead as f64 * rate) as u64;
+                    let raw = lead_sample_frames.saturating_sub(lead_in_sample);
+                    // Enforce the CSS `$1fvjk` MINIMUM skip (≈60 ms) so we never play
+                    // the transition sample's sharp bow-attack HEAD. When `raw` would
+                    // start before that (slow/medium legato, where the measured
+                    // arrival < lead), skipping deeper shortens the audible pre-bow —
+                    // and the `start_hold` formula below auto-grows the SILENT gap to
+                    // keep the arrival on the tick. That silent-gap + head-skip IS
+                    // the CSS Overlap-Delay + `$1fvjk` structure, and it masks the
+                    // audible NVLeg onset. Never skip past the arrival marker itself.
+                    let cfg = self.patch.spec.legato_cfg();
+                    let kbqnb_hard = cfg.velocity_range(velocity) == 3 && ioi_ms > cfg.shape.hard_ioi_ms;
+                    let min_skip_ms = cfg.shape.transition_min_skip(kbqnb_hard, self.patch.spec.zones[idx].interval);
+                    let min_skip = ms_to_frames(min_skip_ms, self.sample_rate) as u64;
+                    raw.max(min_skip.min(lead_sample_frames.saturating_sub(1))) as usize
+                }
+                _ => {
+                    // Reactive / NO-SHIFT path: the real CSS `$1fvjk` — velocity-range
+                    // base + soft/fast IOI boost (falls back to the legacy IOI
+                    // curve when the spec authors no bases).
+                    let off_ms = self.patch.spec.legato_cfg().lt_offset_ms(ioi_ms, velocity, self.legato_expressive);
+                    let off = ms_to_frames(off_ms.round() as u32, self.sample_rate) as u64;
+                    off.min(lead_sample_frames) as usize
+                }
             }
         };
         // CSS `%jcxqm` two-stage transition fade-in (document path): the
@@ -2251,7 +2257,11 @@ impl SampleEngine {
         // stretch plays at the level the whole transition has there (an
         // 80 ms legato attack from the entry put a 40 ms live arrival at
         // half level).
-        self.spawn_env_skip = if live_lead.is_some() { (start_offset as f64 / rate.max(1e-9)).round() as usize } else { 0 };
+        self.spawn_env_skip = if live_lead.is_some() {
+            (start_offset as f64 / rate.max(1e-9)).round() as usize
+        } else {
+            0
+        };
         let ok = self.spawn_zone_voice_at(idx, to, VoiceKind::Legato, gain, None, pitch_offset, start_offset);
         self.spawn_env_skip = 0;
         self.spawn_arrival_override_ms = None;
@@ -2729,7 +2739,8 @@ impl SampleEngine {
             | VoiceKind::Short
             | VoiceKind::Zoned => {
                 let artic = self.patch.spec.zones.get(idx).map_or("", |z| z.articulation.as_str());
-                self.live_policy(artic).map_or(0, |p| ms_to_frames(p.attack_trim_ms, self.sample_rate))
+                self.live_policy(artic)
+                    .map_or(0, |p| ms_to_frames(p.attack_trim_ms, self.sample_rate))
             }
         };
         self.spawn_zone_voice_at(idx, note, kind, gain_scale, dyn_layer, pitch_offset, trim)
@@ -3052,7 +3063,10 @@ impl SampleEngine {
         // Everything but the controller-driven `gain_scale`: what CC
         // re-levelling must keep (`Voice::level`).
         let artic = self.patch.spec.articulation(&self.patch.spec.zones[idx].articulation);
-        let artic_interp = artic.map(|a| a.interpolation.as_str()).filter(|s| !s.is_empty()).map(super::resample::Interp::parse);
+        let artic_interp = artic
+            .map(|a| a.interpolation.as_str())
+            .filter(|s| !s.is_empty())
+            .map(super::resample::Interp::parse);
         let artic_pitch_modulated = artic.is_some_and(|a| a.pitch_modulated);
         // A sustained body's level by velocity (`ArticulationSpec::
         // vel_gain_db`; shorts apply it in `trigger_zoned_short`): CSSS
@@ -3725,7 +3739,7 @@ impl SampleEngine {
                     } else {
                         voice = voice.with_forward_loop(z.loop_start as usize, z.loop_end as usize);
                     }
-                            self.voices.spawn(voice);
+                    self.voices.spawn(voice);
                 }
             }
         }
@@ -4021,4 +4035,3 @@ mod timed_tests {
         assert_eq!(timed_length_take(&spec(&[769, 2307, 5384], 70), 500_000, 7), Some((2, 153)));
     }
 }
-

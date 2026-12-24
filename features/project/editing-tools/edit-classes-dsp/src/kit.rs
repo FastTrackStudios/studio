@@ -5,7 +5,7 @@
 use editing::{ClassLabel, EditGroup, EditGroupId, GroupTrack, Preset, kit_kind_of};
 use track::{TrackId, Tracks};
 
-use crate::{presets, class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, score_group};
+use crate::{class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, presets, score_group};
 
 /// `track`'s folders, nearest first, up to `top` (left out).
 fn folders<'a>(tracks: &'a Tracks, track: TrackId, top: TrackId) -> Vec<&'a str> {
@@ -13,7 +13,9 @@ fn folders<'a>(tracks: &'a Tracks, track: TrackId, top: TrackId) -> Vec<&'a str>
     let mut at = tracks.get(track).and_then(|t| t.parent);
     // A song's tree is no deeper than its tracks are many.
     for _ in 0..tracks.all().len() {
-        let Some(parent) = at.filter(|id| *id != top).and_then(|id| tracks.get(id)) else { break };
+        let Some(parent) = at.filter(|id| *id != top).and_then(|id| tracks.get(id)) else {
+            break;
+        };
         out.push(parent.name.as_str());
         at = parent.parent;
     }
@@ -21,7 +23,10 @@ fn folders<'a>(tracks: &'a Tracks, track: TrackId, top: TrackId) -> Vec<&'a str>
 }
 
 fn is_under(tracks: &Tracks, track: TrackId, folder: TrackId) -> bool {
-    core::iter::successors(tracks.get(track), |t| tracks.get(t.parent?)).skip(1).take(tracks.all().len()).any(|t| t.id == folder)
+    core::iter::successors(tracks.get(track), |t| tracks.get(t.parent?))
+        .skip(1)
+        .take(tracks.all().len())
+        .any(|t| t.id == folder)
 }
 
 /// The class a track is a source for: the one its lane's, named by the
@@ -46,8 +51,12 @@ pub fn kit_folder(preset: &Preset, tracks: &Tracks) -> Option<TrackId> {
         .iter()
         .filter(|t| is_group_folder(preset, &t.name) && is_folder(t.id))
         .map(|folder| {
-            let under: Vec<(&str, bool)> =
-                tracks.all().iter().filter(|t| is_under(tracks, t.id, folder.id)).map(|t| (t.name.as_str(), is_folder(t.id))).collect();
+            let under: Vec<(&str, bool)> = tracks
+                .all()
+                .iter()
+                .filter(|t| is_under(tracks, t.id, folder.id))
+                .map(|t| (t.name.as_str(), is_folder(t.id)))
+                .collect();
             (folder.id, score_group(preset, &under))
         })
         .filter(|(_, score)| score.lanes > 0)
@@ -63,7 +72,8 @@ pub fn preset_of(tracks: &Tracks, folder: TrackId) -> Preset {
     let within = || tracks.all().iter().filter(|t| t.id == folder || is_under(tracks, t.id, folder));
     let named = |preset: &Preset, name: &str| class_of_name(preset, name).is_some_and(|class| class.detects);
     // A clap is a snare's in a kit, its own instrument out of one.
-    let kit = tracks.get(folder).is_some_and(|t| is_group_folder(&drums, &t.name)) || within().any(|t| named(&drums, &t.name) && !named(&percussion, &t.name));
+    let kit = tracks.get(folder).is_some_and(|t| is_group_folder(&drums, &t.name))
+        || within().any(|t| named(&drums, &t.name) && !named(&percussion, &t.name));
     if kit { drums } else { percussion }
 }
 

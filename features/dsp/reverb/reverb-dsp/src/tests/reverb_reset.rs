@@ -7,10 +7,10 @@
 //! plugin sets it up: built, `update`d, then its parameters moved and
 //! `update_params`ed — so the smoothers have somewhere to ramp to.
 
+use crate::chain::ReverbChain;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::signal::{noise, widen};
 use reverb::AlgorithmType;
-use crate::chain::ReverbChain;
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 512;

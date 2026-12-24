@@ -147,7 +147,9 @@ impl OverrideChange {
     #[must_use]
     pub fn scene(&self) -> Option<&str> {
         match self {
-            OverrideChange::Set { scene, .. } | OverrideChange::Bypass { scene, .. } | OverrideChange::Revert { scene, .. } => scene.as_deref(),
+            OverrideChange::Set { scene, .. } | OverrideChange::Bypass { scene, .. } | OverrideChange::Revert { scene, .. } => {
+                scene.as_deref()
+            }
             OverrideChange::List | OverrideChange::Profile { .. } => None,
         }
     }
@@ -159,7 +161,9 @@ impl OverrideChange {
                 named("a block", block)?;
                 named("a parameter", param)?;
                 if !value.is_finite() {
-                    return Err(LiveError::BadProfile { why: format!("{value} isn't a value") });
+                    return Err(LiveError::BadProfile {
+                        why: format!("{value} isn't a value"),
+                    });
                 }
             }
             OverrideChange::Bypass { block, .. } => {
@@ -167,7 +171,9 @@ impl OverrideChange {
             }
             OverrideChange::Revert { block, param, .. } => {
                 if param.is_some() && block.is_none() {
-                    return Err(LiveError::BadProfile { why: "a parameter is reverted on a block: give `block` too".into() });
+                    return Err(LiveError::BadProfile {
+                        why: "a parameter is reverted on a block: give `block` too".into(),
+                    });
                 }
             }
             OverrideChange::Profile { profile: Some(profile) } => {
@@ -482,17 +488,26 @@ pub enum Checked {
     /// Go to this place.
     Section(At),
     /// One section on, or back.
-    Step { back: bool },
+    Step {
+        back: bool,
+    },
     /// Play patch `0` of [`Window::patches`].
     Patch(usize),
     Load,
     Unload,
     /// Song `song`'s cues changed by `edit` (none: replaced whole), to
     /// `cues`, checked.
-    SetCues { song: usize, edit: Option<CueEdit>, cues: Vec<Cue> },
+    SetCues {
+        song: usize,
+        edit: Option<CueEdit>,
+        cues: Vec<Cue>,
+    },
     /// Auto patches turned `on` (none: read), the current section's patch
     /// played `now`.
-    Auto { on: Option<bool>, now: bool },
+    Auto {
+        on: Option<bool>,
+        now: bool,
+    },
     /// A profile read (none: the one playing).
     Profile(Option<String>),
     /// A profile changed, its names checked (the switches read).
@@ -505,7 +520,11 @@ pub enum Checked {
     Macro(usize, f64),
     /// Song `song`'s overrides changed (or read) by `change`, its scene
     /// patch `scene` of [`Window::patches`] (none: song-wide).
-    Overrides { song: usize, scene: Option<usize>, change: OverrideChange },
+    Overrides {
+        song: usize,
+        scene: Option<usize>,
+        change: OverrideChange,
+    },
 }
 
 /// Why an action of the window's isn't done.
@@ -519,7 +538,11 @@ pub enum LiveError {
     #[error("{song} has no sections on the cue sheet: signal_live.set_song_cues gives it some")]
     NoSections { song: String },
     #[error("{song} has no section {section}; its sections: {}", sections.join(", "))]
-    NoSuchSection { song: String, section: String, sections: Vec<String> },
+    NoSuchSection {
+        song: String,
+        section: String,
+        sections: Vec<String>,
+    },
     #[error("the profile has no patch {patch}; its patches: {}", patches.join(", "))]
     NoSuchPatch { patch: String, patches: Vec<String> },
     #[error("no rig is loaded: signal_live.load_rig loads it")]
@@ -557,8 +580,17 @@ impl LiveAction {
         match self {
             LiveAction::GetState => Ok(Checked::Read),
             LiveAction::GetTempo => Ok(Checked::Tempo),
-            LiveAction::GetProfile { profile } => Ok(Checked::Profile(profile.as_ref().map(|name| name.trim().to_string()).filter(|name| !name.is_empty()))),
-            LiveAction::ProfilePutPatch { profile, stack, patch, from, modules, .. } => {
+            LiveAction::GetProfile { profile } => Ok(Checked::Profile(
+                profile.as_ref().map(|name| name.trim().to_string()).filter(|name| !name.is_empty()),
+            )),
+            LiveAction::ProfilePutPatch {
+                profile,
+                stack,
+                patch,
+                from,
+                modules,
+                ..
+            } => {
                 named("a profile", profile)?;
                 named("a stack", stack)?;
                 named("a patch", patch)?;
@@ -597,13 +629,21 @@ impl LiveAction {
                 }
                 Ok(Checked::EditProfile(self.clone()))
             }
-            LiveAction::ModulePresetSave { module, preset, from, blocks, .. } => {
+            LiveAction::ModulePresetSave {
+                module,
+                preset,
+                from,
+                blocks,
+                ..
+            } => {
                 named("a module", module)?;
                 named("a preset", preset)?;
                 named("the profile it's from", &from.profile)?;
                 named("the patch it's from", &from.patch)?;
                 if blocks.is_empty() {
-                    return Err(LiveError::BadProfile { why: "a module preset needs a block".to_string() });
+                    return Err(LiveError::BadProfile {
+                        why: "a module preset needs a block".to_string(),
+                    });
                 }
                 Ok(Checked::EditProfile(self.clone()))
             }
@@ -681,7 +721,11 @@ impl LiveAction {
                 let song = song_or_here(window, song.as_ref())?;
                 change.checked()?;
                 let scene = change.scene().map(|scene| find_patch(window.patches, scene)).transpose()?;
-                Ok(Checked::Overrides { song, scene, change: change.clone() })
+                Ok(Checked::Overrides {
+                    song,
+                    scene,
+                    change: change.clone(),
+                })
             }
             LiveAction::AutoPatches { on, now } => Ok(Checked::Auto { on: *on, now: *now }),
             LiveAction::SetSongCues { song, cues } => {
@@ -697,10 +741,14 @@ impl LiveAction {
                 if !(0.0..=1.0).contains(value) {
                     return Err(LiveError::MacroValue { value: value.to_string() });
                 }
-                let at = window.macros.iter().position(|each| each.trim().eq_ignore_ascii_case(name.trim())).ok_or_else(|| LiveError::NoSuchMacro {
-                    name: name.clone(),
-                    macros: window.macros.to_vec(),
-                })?;
+                let at = window
+                    .macros
+                    .iter()
+                    .position(|each| each.trim().eq_ignore_ascii_case(name.trim()))
+                    .ok_or_else(|| LiveError::NoSuchMacro {
+                        name: name.clone(),
+                        macros: window.macros.to_vec(),
+                    })?;
                 Ok(Checked::Macro(at, *value))
             }
         }
@@ -725,30 +773,71 @@ pub enum NewProfileFrom {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "edit")]
 pub enum StackEdit {
-    RenameProfile { name: String },
+    RenameProfile {
+        name: String,
+    },
     /// A stack, last, with one empty patch.
-    NewStack { name: String, #[serde(default)] colour: Option<String> },
-    RenameStack { stack: String, name: String },
+    NewStack {
+        name: String,
+        #[serde(default)]
+        colour: Option<String>,
+    },
+    RenameStack {
+        stack: String,
+        name: String,
+    },
     /// A copy of `stack`, every patch of it, named `name`, just after it.
-    DuplicateStack { stack: String, name: String },
-    DeleteStack { stack: String },
+    DuplicateStack {
+        stack: String,
+        name: String,
+    },
+    DeleteStack {
+        stack: String,
+    },
     /// To place `to` (0 first).
-    MoveStack { stack: String, to: usize },
+    MoveStack {
+        stack: String,
+        to: usize,
+    },
     /// A patch, last in `stack`: empty, or a copy of `copy_of` (a patch of
     /// this profile, `stack/patch` or a patch's name in `stack`).
-    NewPatch { stack: String, name: String, #[serde(default)] copy_of: Option<String> },
-    RenamePatch { stack: String, patch: String, name: String },
-    DeletePatch { stack: String, patch: String },
+    NewPatch {
+        stack: String,
+        name: String,
+        #[serde(default)]
+        copy_of: Option<String>,
+    },
+    RenamePatch {
+        stack: String,
+        patch: String,
+        name: String,
+    },
+    DeletePatch {
+        stack: String,
+        patch: String,
+    },
     /// Moved (or, `copy`, copied) into stack `into` at place `to`.
-    MovePatch { stack: String, patch: String, into: String, to: usize, #[serde(default)] copy: bool },
+    MovePatch {
+        stack: String,
+        patch: String,
+        into: String,
+        to: usize,
+        #[serde(default)]
+        copy: bool,
+    },
     /// The patch stack `stack` plays when it's chosen.
-    OpensOn { stack: String, patch: String },
+    OpensOn {
+        stack: String,
+        patch: String,
+    },
 }
 
 fn named<'a>(what: &str, name: &'a str) -> Result<&'a str, LiveError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(LiveError::BadProfile { why: format!("{what} needs a name") });
+        return Err(LiveError::BadProfile {
+            why: format!("{what} needs a name"),
+        });
     }
     Ok(name)
 }
@@ -795,7 +884,11 @@ pub fn find_section(song: &str, cues: &[Cue], pick: &Pick, nth: u32) -> Result<u
             (Pick::Name(name), nth) if nth > 1 => format!("{name} {nth}"),
             _ => said(pick),
         },
-        sections: cues.iter().enumerate().map(|(at, cue)| format!("{} {}", at + 1, cue.section)).collect(),
+        sections: cues
+            .iter()
+            .enumerate()
+            .map(|(at, cue)| format!("{} {}", at + 1, cue.section))
+            .collect(),
     })
 }
 
@@ -845,7 +938,12 @@ pub fn check_cues(cues: &[Cue], patches: &[PatchName]) -> Result<Vec<Cue>, LiveE
             }
             let alternate = match &cue.alternate {
                 Some(rule) => {
-                    let with: Vec<String> = rule.with.iter().map(|each| each.trim().to_string()).filter(|each| !each.is_empty()).collect();
+                    let with: Vec<String> = rule
+                        .with
+                        .iter()
+                        .map(|each| each.trim().to_string())
+                        .filter(|each| !each.is_empty())
+                        .collect();
                     if rule.every == 0 || with.is_empty() {
                         return Err(LiveError::BadCues {
                             why: format!("cue {}'s alternation needs every ≥ 1 bar and another patch", at + 1),
@@ -878,16 +976,26 @@ pub fn check_cues(cues: &[Cue], patches: &[PatchName]) -> Result<Vec<Cue>, LiveE
 pub fn edit_cues(song: &str, cues: &[Cue], edit: &CueEdit) -> Result<Vec<Cue>, LiveError> {
     let mut cues = cues.to_vec();
     let at = |section: u32, cues: &[Cue]| {
-        (section as usize).checked_sub(1).filter(|at| *at < cues.len()).ok_or_else(|| LiveError::NoSuchSection {
-            song: song.to_string(),
-            section: section.to_string(),
-            sections: cues.iter().enumerate().map(|(at, cue)| format!("{} {}", at + 1, cue.section)).collect(),
-        })
+        (section as usize)
+            .checked_sub(1)
+            .filter(|at| *at < cues.len())
+            .ok_or_else(|| LiveError::NoSuchSection {
+                song: song.to_string(),
+                section: section.to_string(),
+                sections: cues
+                    .iter()
+                    .enumerate()
+                    .map(|(at, cue)| format!("{} {}", at + 1, cue.section))
+                    .collect(),
+            })
     };
     let place = |to: u32, most: usize| {
-        (to as usize).checked_sub(1).filter(|to| *to <= most).ok_or_else(|| LiveError::BadCues {
-            why: format!("there's no place {to}: from 1 to {}", most + 1),
-        })
+        (to as usize)
+            .checked_sub(1)
+            .filter(|to| *to <= most)
+            .ok_or_else(|| LiveError::BadCues {
+                why: format!("there's no place {to}: from 1 to {}", most + 1),
+            })
     };
     match edit {
         CueEdit::SetPatch { section, patch } => {

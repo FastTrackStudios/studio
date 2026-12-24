@@ -15,7 +15,15 @@ const KIT: [Owner; 2] = [Owner::Track(TrackId(1)), Owner::Track(TrackId(2))];
 
 /// `action` on every mic of the kit.
 fn kit(action: CompingAction) -> Vec<ProjectAction> {
-    KIT.iter().map(|owner| LaneAction { owner: *owner, action: action.clone() }.into()).collect()
+    KIT.iter()
+        .map(|owner| {
+            LaneAction {
+                owner: *owner,
+                action: action.clone(),
+            }
+            .into()
+        })
+        .collect()
 }
 
 fn hear(lane: Option<LaneId>) -> Vec<ProjectAction> {
@@ -28,8 +36,14 @@ fn recorded() -> ProjectDocument {
     let tracks = [Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare")];
     let song = ProjectState::from_parts(tracks, [Item::new(ItemId(10), TrackId(1), "audio", 1.0, 2.0)]);
     let mut build = song.building_actions();
-    build.extend(kit(CompingAction::AddLane { lane: Lane::new(RECORDED, "Take"), at: None }));
-    build.extend(kit(CompingAction::AddLane { lane: Lane::new(EDITED, "Edit"), at: None }));
+    build.extend(kit(CompingAction::AddLane {
+        lane: Lane::new(RECORDED, "Take"),
+        at: None,
+    }));
+    build.extend(kit(CompingAction::AddLane {
+        lane: Lane::new(EDITED, "Edit"),
+        at: None,
+    }));
     build.extend(kit(CompingAction::PlayLane { lane: RECORDED }));
     document.execute_all(&build).unwrap();
     document
@@ -38,7 +52,14 @@ fn recorded() -> ProjectDocument {
 /// The edit: something moved, and its lane chosen.
 fn edit(document: &ProjectDocument) {
     let mut actions = kit(CompingAction::PlayLane { lane: EDITED });
-    actions.push(ItemAction::MoveItem { id: ItemId(10), track: TrackId(1), position: 1.5 }.into());
+    actions.push(
+        ItemAction::MoveItem {
+            id: ItemId(10),
+            track: TrackId(1),
+            position: 1.5,
+        }
+        .into(),
+    );
     document.execute_all(&actions).unwrap();
 }
 
@@ -57,7 +78,12 @@ fn comparing_leaves_the_song_as_it_was_and_keeps_redo() {
     let document = recorded();
     edit(&document);
     let edited = document.state();
-    document.execute_all(&kit(CompingAction::RenameLane { id: EDITED, name: "Tight".into() })).unwrap();
+    document
+        .execute_all(&kit(CompingAction::RenameLane {
+            id: EDITED,
+            name: "Tight".into(),
+        }))
+        .unwrap();
     let renamed = document.state();
     history(&document, HistoryAction::Undo).unwrap();
 
@@ -68,12 +94,19 @@ fn comparing_leaves_the_song_as_it_was_and_keeps_redo() {
 
     history(&document, HistoryAction::Redo).unwrap();
     assert_eq!(document.state(), renamed, "what was undone before comparing is done again");
-    assert_eq!(history(&document, HistoryAction::Redo), Err(ProjectError::Project(ProjectRefusal::NothingToRedo)));
+    assert_eq!(
+        history(&document, HistoryAction::Redo),
+        Err(ProjectError::Project(ProjectRefusal::NothingToRedo))
+    );
 }
 
 #[test]
 fn undo_takes_back_the_edit_before_the_switch_whichever_side_plays() {
-    for switches in [vec![Some(RECORDED)], vec![Some(RECORDED), None], vec![Some(RECORDED), None, Some(RECORDED)]] {
+    for switches in [
+        vec![Some(RECORDED)],
+        vec![Some(RECORDED), None],
+        vec![Some(RECORDED), None, Some(RECORDED)],
+    ] {
         let document = recorded();
         let before = document.state();
         edit(&document);
@@ -101,7 +134,10 @@ fn everyone_hears_the_switch_and_nobody_can_undo_it() {
     let change = carter.execute_all(&hear(None)).unwrap();
     cody.import_all(&[change]);
     assert_eq!(heard(&cody), [Some(Choice::Lane(EDITED)); 2]);
-    assert_eq!(history(&carter, HistoryAction::Undo), Err(ProjectError::Project(ProjectRefusal::NothingToUndo)));
+    assert_eq!(
+        history(&carter, HistoryAction::Undo),
+        Err(ProjectError::Project(ProjectRefusal::NothingToUndo))
+    );
 }
 
 /// A script that listens between its edits is still one undo.
@@ -112,7 +148,12 @@ fn a_switch_inside_a_group_leaves_the_group_one_step() {
     document.begin_group();
     edit(&document);
     document.execute_all(&hear(Some(RECORDED))).unwrap();
-    document.execute_all(&kit(CompingAction::RenameLane { id: EDITED, name: "Tight".into() })).unwrap();
+    document
+        .execute_all(&kit(CompingAction::RenameLane {
+            id: EDITED,
+            name: "Tight".into(),
+        }))
+        .unwrap();
     document.end_group();
     history(&document, HistoryAction::Undo).unwrap();
     assert_eq!(document.state(), before);

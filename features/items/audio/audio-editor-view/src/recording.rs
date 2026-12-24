@@ -49,7 +49,11 @@ fn lapped((from, until): Stretch, long: f64) -> (Stretch, Option<Stretch>) {
     // One a hair before the start rounds to the very end: that's the start.
     let start = Some(from.rem_euclid(long)).filter(|start| *start < long).unwrap_or(0.0);
     let end = start + wide;
-    if end <= long { ((start, end), None) } else { ((start, long), Some((0.0, end - long))) }
+    if end <= long {
+        ((start, end), None)
+    } else {
+        ((start, long), Some((0.0, end - long)))
+    }
 }
 
 const NOWHERE: Reach = (f32::INFINITY, f32::NEG_INFINITY);
@@ -151,8 +155,16 @@ impl Recording {
         if let Some(Ok(Some(length))) = read {
             return (length, true);
         }
-        let frames = peaks.levels.iter().map(|level| level.count() as f64 * f64::from(level.samples_per_peak)).fold(f64::INFINITY, f64::min);
-        let length = if frames.is_finite() { frames / f64::from(peaks.rate.max(1)) } else { 0.0 };
+        let frames = peaks
+            .levels
+            .iter()
+            .map(|level| level.count() as f64 * f64::from(level.samples_per_peak))
+            .fold(f64::INFINITY, f64::min);
+        let length = if frames.is_finite() {
+            frames / f64::from(peaks.rate.max(1))
+        } else {
+            0.0
+        };
         // One that can't be read never says more; one on its way will.
         (length, !matches!(read, Some(Err(_))))
     }
@@ -171,7 +183,9 @@ impl Recording {
             None
         };
         // Nothing sampled there (past its end, a file that can't be read): its peaks.
-        sampled.filter(|reach| reach.0 <= reach.1).unwrap_or_else(|| self.peaked(peaks, from, until))
+        sampled
+            .filter(|reach| reach.0 <= reach.1)
+            .unwrap_or_else(|| self.peaked(peaks, from, until))
     }
 
     /// Each of `out`, over the seconds of the recording `covers` gives it,
@@ -287,12 +301,24 @@ mod tests {
     /// What each of `count` columns `step` wide covers of a recording a
     /// second long, the first at `from`.
     fn columns(from: f64, step: f64, count: usize) -> Vec<(Stretch, Option<Stretch>)> {
-        (0..count).map(|column| lapped((from + column as f64 * step, from + (column + 1) as f64 * step), 1.0)).collect()
+        (0..count)
+            .map(|column| lapped((from + column as f64 * step, from + (column + 1) as f64 * step), 1.0))
+            .collect()
     }
 
     #[test]
     fn a_looped_recordings_columns_start_again_at_its_end() {
-        assert_eq!(columns(0.5, 0.25, 6), [((0.5, 0.75), None), ((0.75, 1.0), None), ((0.0, 0.25), None), ((0.25, 0.5), None), ((0.5, 0.75), None), ((0.75, 1.0), None)]);
+        assert_eq!(
+            columns(0.5, 0.25, 6),
+            [
+                ((0.5, 0.75), None),
+                ((0.75, 1.0), None),
+                ((0.0, 0.25), None),
+                ((0.25, 0.5), None),
+                ((0.5, 0.75), None),
+                ((0.75, 1.0), None)
+            ]
+        );
         // Laps on, and before its start.
         assert_eq!(columns(7.25, 0.5, 1), [((0.25, 0.75), None)]);
         assert_eq!(columns(-0.25, 0.25, 2), [((0.75, 1.0), None), ((0.0, 0.25), None)]);
@@ -300,7 +326,10 @@ mod tests {
 
     #[test]
     fn a_column_over_the_seam_is_its_end_and_its_start() {
-        assert_eq!(columns(0.875, 0.25, 2), [((0.875, 1.0), Some((0.0, 0.125))), ((0.125, 0.375), None)]);
+        assert_eq!(
+            columns(0.875, 0.25, 2),
+            [((0.875, 1.0), Some((0.0, 0.125))), ((0.125, 0.375), None)]
+        );
         assert_eq!(columns(2.75, 0.5, 1), [((0.75, 1.0), Some((0.0, 0.25)))]);
     }
 

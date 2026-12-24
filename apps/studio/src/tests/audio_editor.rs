@@ -134,16 +134,23 @@ fn an_agents_request_does_what_the_key_does_and_says_when_nothing_is_shown() {
     room.pump();
     let mut window = Window::open_on(cody, None, "MIDI");
     let refused = window.does(|screen| screen.run_request(AudioKey::ZoomIn.into()));
-    assert!(matches!(refused, Err(actions::Refusal::AudioEditor(AudioEditorError::NotShown))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(actions::Refusal::AudioEditor(AudioEditorError::NotShown))),
+        "{refused:?}"
+    );
 
     window.does(|screen| screen.open_editor(Opens::Item(ItemId(20))));
     sized(&mut window);
     let before = wide(&mut window);
-    window.does(|screen| screen.run_request(AudioKey::ZoomIn.into())).expect("shown now");
+    window
+        .does(|screen| screen.run_request(AudioKey::ZoomIn.into()))
+        .expect("shown now");
     window.settle();
     assert!((wide(&mut window) / before - 1.5).abs() < 1e-6, "nearer, as its key does");
 
-    window.does(|screen| screen.run_request(AudioEditorAction::SetEditTool { tool: EditTool::Trim }.into())).expect("a tool");
+    window
+        .does(|screen| screen.run_request(AudioEditorAction::SetEditTool { tool: EditTool::Trim }.into()))
+        .expect("a tool");
     assert_eq!(window.does(|screen| screen.audio_shown.peek().tool), EditTool::Trim);
 }
 
@@ -153,7 +160,11 @@ fn what_it_shows_is_the_windows_own() {
     let cody = room.join(1, "Cody");
     room.pump();
     let mut window = Window::open_on(cody, None, "MIDI");
-    window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetEditTool { tool: EditTool::Slip })));
+    window.does(|screen| {
+        screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetEditTool {
+            tool: EditTool::Slip,
+        }))
+    });
     assert_eq!(window.does(|screen| screen.audio_shown.peek().tool), EditTool::Slip);
 }
 
@@ -165,18 +176,32 @@ fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
     room.pump();
     let kick = ClassLabel::new("Kick");
     let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
-    group.tracks = [(2, "Kick"), (3, "Snare")].map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)])).to_vec();
-    group.events = [("k1", 1.0), ("k2", 3.0)].map(|(id, at)| Event::new(EventId(id.into()), kick.clone(), at)).to_vec();
+    group.tracks = [(2, "Kick"), (3, "Snare")]
+        .map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)]))
+        .to_vec();
+    group.events = [("k1", 1.0), ("k2", 3.0)]
+        .map(|(id, at)| Event::new(EventId(id.into()), kick.clone(), at))
+        .to_vec();
     super::common::run(&cody, EditingAction::AddEditGroup { group }).expect("the kit");
     room.pump();
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
     window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
     sized(&mut window);
     let page = window.html();
-    assert!(page.contains(r#"data-hit-row="Kick""#) && page.contains(r#"data-hits="2""#), "the kick's row counts its hits");
+    assert!(
+        page.contains(r#"data-hit-row="Kick""#) && page.contains(r#"data-hits="2""#),
+        "the kick's row counts its hits"
+    );
     let hits = || -> Vec<(f64, Origin)> {
         let project = cody.borrow().project();
-        project.editing.group(EditGroupId(1)).expect("the kit").events.iter().map(|event| (event.at, event.origin)).collect()
+        project
+            .editing
+            .group(EditGroupId(1))
+            .expect("the kit")
+            .events
+            .iter()
+            .map(|event| (event.at, event.origin))
+            .collect()
     };
     let near = |at: f64, want: f64| (at - want).abs() < 2e-3;
 
@@ -185,7 +210,10 @@ fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
         let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
         let lane = drawn.of_kind("audio-lane").next().expect("the kick").rect;
         let item = drawn.of_kind("audio-item").next().expect("its item").rect;
-        let at = |seconds: f64| tool::Point { x: item.x + item.w * seconds / 8.0, y: lane.y + lane.h / 2.0 };
+        let at = |seconds: f64| tool::Point {
+            x: item.x + item.w * seconds / 8.0,
+            y: lane.y + lane.h / 2.0,
+        };
         (at(1.0), at(1.5))
     };
     drag(&mut window, from, to);
@@ -221,7 +249,11 @@ fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
     // Each mic's slices: where they are, and what of the recording they play.
     let slices = |track: u64| -> Vec<[f64; 3]> {
         let project = cody.borrow().project();
-        let mut on: Vec<[f64; 3]> = project.items.on(TrackId(track)).map(|item| [item.position, item.end(), item.offset].map(|at| (at * 1000.0).round() / 1000.0)).collect();
+        let mut on: Vec<[f64; 3]> = project
+            .items
+            .on(TrackId(track))
+            .map(|item| [item.position, item.end(), item.offset].map(|at| (at * 1000.0).round() / 1000.0))
+            .collect();
         on.sort_by(|a, b| a[0].total_cmp(&b[0]));
         on
     };
@@ -276,16 +308,31 @@ fn with_hits(room: &mut Room, at: &[f64]) -> (std::rc::Rc<std::cell::RefCell<cra
     cody.borrow_mut().set_recorder(room.engine.clone());
     room.pump();
     let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
-    group.tracks = [(2, "Kick"), (3, "Snare")].map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)])).to_vec();
-    group.events = at.iter().enumerate().map(|(n, at)| Event::new(EventId(format!("k{n}")), ClassLabel::new("Kick"), *at)).collect();
+    group.tracks = [(2, "Kick"), (3, "Snare")]
+        .map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)]))
+        .to_vec();
+    group.events = at
+        .iter()
+        .enumerate()
+        .map(|(n, at)| Event::new(EventId(format!("k{n}")), ClassLabel::new("Kick"), *at))
+        .collect();
     common::run(&cody, EditingAction::AddEditGroup { group }).expect("the kit");
     room.pump();
     let mut window = Window::open_on(cody.clone(), None, "MIDI");
     window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
     sized(&mut window);
-    let lanes = EditRequest::SetUpLanes { group: EditGroupId(1), reset: false };
+    let lanes = EditRequest::SetUpLanes {
+        group: EditGroupId(1),
+        reset: false,
+    };
     window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::Engine(vec![audio_editor_view::Ask::Edit(lanes)])));
-    until(&mut window, "the lanes", |_| cody.borrow().project().editing.group(EditGroupId(1)).is_some_and(|group| group.tracks.iter().all(|track| track.lanes.is_some())));
+    until(&mut window, "the lanes", |_| {
+        cody.borrow()
+            .project()
+            .editing
+            .group(EditGroupId(1))
+            .is_some_and(|group| group.tracks.iter().all(|track| track.lanes.is_some()))
+    });
     (cody, window)
 }
 
@@ -311,23 +358,39 @@ fn a_quantise_is_seen_before_its_made_and_is_one_step_to_undo() {
     let (cody, mut window) = with_hits(&mut room, &[1.02, 1.47, 2.0]);
     let plays = || -> Vec<f64> {
         let project = cody.borrow().project();
-        let song = editing::Song { editing: project.editing.clone(), items: project.items.clone(), ..editing::Song::default() };
+        let song = editing::Song {
+            editing: project.editing.clone(),
+            items: project.items.clone(),
+            ..editing::Song::default()
+        };
         let group = project.editing.group(editing::EditGroupId(1)).expect("the kit");
         let playing = editing::Playing::of(&song, group);
-        group.events.iter().filter_map(|event| playing.plays(event)).map(|at| (at * 1000.0).round() / 1000.0).collect()
+        group
+            .events
+            .iter()
+            .filter_map(|event| playing.plays(event))
+            .map(|at| (at * 1000.0).round() / 1000.0)
+            .collect()
     };
     assert_eq!(plays(), [1.02, 1.47, 2.0]);
-    let eighths = Quantise { grid: Some(8), ..Quantise::default() };
+    let eighths = Quantise {
+        grid: Some(8),
+        ..Quantise::default()
+    };
     window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetQuantise { quantise: eighths })));
     assert!(!window.html().contains("data-quantise-bar"));
     assert!(key(&mut window, "q"), "the bar");
-    until(&mut window, "what it comes to", |window| window.html().contains(r#"data-quantise-comes="16.7 0.0""#));
+    until(&mut window, "what it comes to", |window| {
+        window.html().contains(r#"data-quantise-comes="16.7 0.0""#)
+    });
     assert!(window.html().contains("Move 2 hits"));
     assert_eq!(plays(), [1.02, 1.47, 2.0], "nothing is changed by looking");
 
     assert!(key(&mut window, "<S-q>"), "done");
     until(&mut window, "the hits on their lines", |_| plays() == [1.0, 1.5, 2.0]);
-    until(&mut window, "what's left to move", |window| window.html().contains(r#"data-quantise-comes="0.0 0.0""#));
+    until(&mut window, "what's left to move", |window| {
+        window.html().contains(r#"data-quantise-comes="0.0 0.0""#)
+    });
     common::run(&cody, project::HistoryAction::Undo).expect("one step");
     assert_eq!(plays(), [1.02, 1.47, 2.0]);
 }
@@ -338,25 +401,44 @@ fn whats_left_to_hear_is_stepped_through_accepted_and_put_back() {
     let mut room = room();
     // Two eighths far from their lines (30 and 45 ms) and one on it.
     let (cody, mut window) = with_hits(&mut room, &[1.03, 1.5, 2.045]);
-    let eighths = audio_editor::Quantise { grid: Some(8), ..audio_editor::Quantise::default() };
+    let eighths = audio_editor::Quantise {
+        grid: Some(8),
+        ..audio_editor::Quantise::default()
+    };
     window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::SetQuantise { quantise: eighths })));
     let playing = |window: &mut Window| window.does(|screen| (screen.transport.peek().playing, screen.audio_shown.peek().judging));
     assert_eq!(playing(&mut window), (false, false));
     let picked = |window: &mut Window| -> Vec<f64> {
         let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
-        drawn.of_kind("audio-hit").filter(|hit| hit.flag("selected")).map(|hit| (hit.num("at") * 1000.0).round() / 1000.0).collect()
+        drawn
+            .of_kind("audio-hit")
+            .filter(|hit| hit.flag("selected"))
+            .map(|hit| (hit.num("at") * 1000.0).round() / 1000.0)
+            .collect()
     };
 
     assert!(key(&mut window, "n"), "the list, and the worst of it heard");
     until(&mut window, "the two of them", |window| window.html().contains(r#"data-judge="2""#));
-    until(&mut window, "it plays", |window| window.html().contains(r#"data-place="0" data-on="true""#) || window.html().contains(r#"data-on="true" data-place="0""#));
+    until(&mut window, "it plays", |window| {
+        window.html().contains(r#"data-place="0" data-on="true""#) || window.html().contains(r#"data-on="true" data-place="0""#)
+    });
     assert_eq!(picked(&mut window), [2.045], "the furthest off first");
 
     // Accepted, its hit is locked, and the next is heard.
     assert!(key(&mut window, "a"));
     until(&mut window, "one left", |window| window.html().contains(r#"data-judge="1""#));
     assert_eq!(picked(&mut window), [1.03]);
-    let origins = || cody.borrow().project().editing.group(EditGroupId(1)).expect("the kit").events.iter().map(|event| event.origin).collect::<Vec<_>>();
+    let origins = || {
+        cody.borrow()
+            .project()
+            .editing
+            .group(EditGroupId(1))
+            .expect("the kit")
+            .events
+            .iter()
+            .map(|event| event.origin)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(origins(), [Origin::Auto, Origin::Auto, Origin::Approved]);
 
     // Put back, that stretch is held as recorded.

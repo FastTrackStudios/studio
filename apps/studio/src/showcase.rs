@@ -14,8 +14,8 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use actions::{Action, Request};
 use dioxus::prelude::*;
-use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use headless_window::{Headless, Tree};
+use session::{Author, DeviceId, DeviceKind, PersonId, Role};
 use showcase_kit::{
     chrome::{self, Caption, Framed, Look},
     point::Vocabulary,
@@ -52,7 +52,10 @@ pub const RECORDING_SPEED: f64 = 4.0;
 pub const SIZE: (u32, u32) = (1280, 800);
 
 /// Whoever the engine is in the session.
-const ENGINE: Author = Author { person: PersonId(0), device: DeviceId(1) };
+const ENGINE: Author = Author {
+    person: PersonId(0),
+    device: DeviceId(1),
+};
 
 /// Every name a script can point at in Studio's window, gathered from the
 /// views it shows. A view added to the window adds its list here.
@@ -99,17 +102,33 @@ const SETTLE_AFTER_A_LOSS: std::time::Duration = std::time::Duration::from_milli
 /// An offline engine with the metronome off, holding `opens`'s project.
 pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
     // Offline, its input hearing what it plays (a take records the mix).
-    let engine = crate::start_engine(Config { output: Output::Offline, loopback: Some(audio_device::Latency { input_frames: 100, output_frames: 300 }), ..Config::default() })
-        .map_err(|why| format!("the engine didn't start: {why}"))?;
-    engine.transport.execute(TransportAction::SetMetronome { on: false }).map_err(|why| why.to_string())?;
+    let engine = crate::start_engine(Config {
+        output: Output::Offline,
+        loopback: Some(audio_device::Latency {
+            input_frames: 100,
+            output_frames: 300,
+        }),
+        ..Config::default()
+    })
+    .map_err(|why| format!("the engine didn't start: {why}"))?;
+    engine
+        .transport
+        .execute(TransportAction::SetMetronome { on: false })
+        .map_err(|why| why.to_string())?;
     // The golden media the project reads, in a session folder of its own, so
     // the engine has them and their peaks: no item reads "Offline".
     // Every showcase engine has a session: the golden media the project
     // reads, and a loop of each instrument to drag in from the media browser.
     let files = view_fixtures::golden::files(opens);
-    let library: Vec<String> = view_fixtures::golden::INSTRUMENTS.iter().filter(|name| **name != "Click").map(|name| format!("media/{name} loop.wav")).collect();
+    let library: Vec<String> = view_fixtures::golden::INSTRUMENTS
+        .iter()
+        .filter(|name| **name != "Click")
+        .map(|name| format!("media/{name} loop.wav"))
+        .collect();
     let folder = session_folder()?;
-    engine.new_session(&folder).map_err(|why| format!("no session in {}: {why}", folder.display()))?;
+    engine
+        .new_session(&folder)
+        .map_err(|why| format!("no session in {}: {why}", folder.display()))?;
     // One file an instrument, each of its names a link to it.
     let originals = folder.join("media/golden");
     std::fs::create_dir_all(&originals).map_err(|why| why.to_string())?;
@@ -118,13 +137,17 @@ pub fn engine(opens: &project::ProjectState) -> Result<Arc<Engine>, String> {
         let original = originals.join(format!("{instrument}.wav"));
         if !original.exists() {
             let samples = view_fixtures::golden::audio(file).expect("a golden file the fixture makes");
-            audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples]).map_err(|why| format!("{}: {why}", original.display()))?;
+            audio_files::write_wav_f32(&original, view_fixtures::golden::RATE, &[samples])
+                .map_err(|why| format!("{}: {why}", original.display()))?;
         }
         let path = folder.join(file);
         std::fs::hard_link(&original, &path).map_err(|why| format!("{}: {why}", path.display()))?;
     }
     use project::Project as _;
-    engine.project.execute_all(opens.building_actions()).map_err(|why| format!("the project didn't open: {why}"))?;
+    engine
+        .project
+        .execute_all(opens.building_actions())
+        .map_err(|why| format!("the project didn't open: {why}"))?;
     live(&engine, opens, &folder)?;
     // Its tracks coloured by their names, as the engine colours a rename.
     studio_assembly::song_template(engine.project.clone(), engine.media.clone())
@@ -153,19 +176,38 @@ fn live(engine: &Engine, opens: &project::ProjectState, folder: &std::path::Path
         return Ok(());
     };
     let rate = engine.config.rate.hz();
-    engine.play_at_inputs(view_fixtures::live::guitar(rate)).map_err(|why| why.to_string())?;
+    engine
+        .play_at_inputs(view_fixtures::live::guitar(rate))
+        .map_err(|why| why.to_string())?;
     let files = folder.join("media/live");
     std::fs::create_dir_all(&files).map_err(|why| why.to_string())?;
     let (capture, cabinet) = (files.join("clean.nam"), files.join("2x12.wav"));
     std::fs::write(&capture, view_fixtures::live::capture(rate)).map_err(|why| why.to_string())?;
     std::fs::write(&cabinet, view_fixtures::live::cabinet(rate)).map_err(|why| why.to_string())?;
     let owner = effect_chains::Owner::Track(track);
-    let replace = |chain| project::ProjectAction::Effects(effect_chains::EffectsAction { owner, action: signal::ChainAction::ReplaceChain { chain } });
+    let replace = |chain| {
+        project::ProjectAction::Effects(effect_chains::EffectsAction {
+            owner,
+            action: signal::ChainAction::ReplaceChain { chain },
+        })
+    };
     let rig = view_fixtures::live::clean_rig(&capture.display().to_string(), &cabinet.display().to_string());
     engine.project.execute(replace(rig)).map_err(|why| why.to_string())?;
-    let save = signal::PresetAction::SaveChainPreset { id: signal::PresetId::new("clean-rig"), name: "Clean rig".into(), owner: signal::Owner::Track(track.0) };
-    engine.run(Request { by: session::Author::LOCAL, action: Action::Presets(save) }).map_err(|why| format!("the rig wasn't kept: {why}"))?;
-    engine.project.execute(replace(effect_chains::new_chain(owner))).map_err(|why| why.to_string())?;
+    let save = signal::PresetAction::SaveChainPreset {
+        id: signal::PresetId::new("clean-rig"),
+        name: "Clean rig".into(),
+        owner: signal::Owner::Track(track.0),
+    };
+    engine
+        .run(Request {
+            by: session::Author::LOCAL,
+            action: Action::Presets(save),
+        })
+        .map_err(|why| format!("the rig wasn't kept: {why}"))?;
+    engine
+        .project
+        .execute(replace(effect_chains::new_chain(owner)))
+        .map_err(|why| why.to_string())?;
     Ok(())
 }
 
@@ -182,9 +224,18 @@ fn session_folder() -> Result<std::path::PathBuf, String> {
 /// The songs of Home's made-up library, each with its chart (lyrics in
 /// two): keyflow's own fixtures, made up, never anyone's real music.
 const HOME_SONGS: [(&str, &str); 3] = [
-    ("Steady Ground", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
-    ("Paper Boats", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
-    ("Harbor Lights", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+    (
+        "Steady Ground",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf"),
+    ),
+    (
+        "Paper Boats",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"),
+    ),
+    (
+        "Harbor Lights",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"),
+    ),
 ];
 
 /// Home's made-up library, in a fresh folder of this run's: a session for
@@ -204,18 +255,37 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
             studio_config::ENV_SETLISTS => Some(setlists.display().to_string()),
             _ => None,
         };
-        let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
+        let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file)
+            .map_err(|why| why.to_string())?;
         engine.open_library(&config);
-        return Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: None, presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() });
+        return Ok(crate::launcher::Places {
+            home: launcher_home::Places {
+                songs,
+                setlists,
+                recent_file: None,
+                presets: config.presets.clone(),
+                person: None,
+            },
+            locks: crate::launcher::FolderLocks::default(),
+        });
     }
     let root = session_folder()?;
     let (songs, setlists) = (root.join("Songs"), root.join("Setlists"));
     std::fs::create_dir_all(&setlists).map_err(|why| why.to_string())?;
-    let maker = crate::start_engine(Config { output: Output::Offline, ..Config::default() }).map_err(|why| format!("the engine didn't start: {why}"))?;
+    let maker = crate::start_engine(Config {
+        output: Output::Offline,
+        ..Config::default()
+    })
+    .map_err(|why| format!("the engine didn't start: {why}"))?;
     for (song, chart) in HOME_SONGS {
         maker.new_session(&songs.join(song)).map_err(|why| format!("{song}: {why}"))?;
         let text = chart::ChartAction::SetChartText { text: chart.to_owned() };
-        maker.run(Request { by: session::Author::LOCAL, action: Action::Chart(text) }).map_err(|why| format!("{song}'s chart: {why}"))?;
+        maker
+            .run(Request {
+                by: session::Author::LOCAL,
+                action: Action::Chart(text),
+            })
+            .map_err(|why| format!("{song}'s chart: {why}"))?;
         maker.save().map_err(|why| format!("{song}: {why}"))?;
     }
     let set: String = std::iter::once("# Sunday Morning\n\n# Opener\n".to_owned())
@@ -228,14 +298,20 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
         studio_config::ENV_SETLISTS => Some(setlists.display().to_string()),
         _ => None,
     };
-    let config = studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
+    let config =
+        studio_config::load(&folders, &studio_config::Platform::default(), &crate::library::read_file).map_err(|why| why.to_string())?;
     engine.open_library(&config);
     // Sunday Morning is coming up (five days on, so Home has it next up),
     // in a made-up chapel.
     {
         use setlist::SetlistStore as _;
         let store = engine.setlist_store().ok_or("the library opened no setlists")?;
-        let sunday = store.setlists().setlists().find(|set| set.name == "Sunday Morning").map(|set| set.id.clone()).ok_or("no Sunday Morning")?;
+        let sunday = store
+            .setlists()
+            .setlists()
+            .find(|set| set.name == "Sunday Morning")
+            .map(|set| set.id.clone())
+            .ok_or("no Sunday Morning")?;
         let today = launcher_model::days_of(launcher_home::today());
         let details = setlist::Details {
             kind: setlist::Kind::Service,
@@ -247,17 +323,33 @@ fn home_library(engine: &Engine) -> Result<crate::launcher::Places, String> {
             ..setlist::Details::default()
         };
         let set = setlist::SetlistAction::SetDetails { setlist: sunday, details };
-        engine.run(Request { by: session::Author::LOCAL, action: Action::Setlist(set) }).map_err(|why| format!("Sunday Morning's details: {why}"))?;
+        engine
+            .run(Request {
+                by: session::Author::LOCAL,
+                action: Action::Setlist(set),
+            })
+            .map_err(|why| format!("Sunday Morning's details: {why}"))?;
     }
     // The project open is a person's: "Untitled" in a projects folder of
     // the library's, not the run's scratch folder (named by the process).
     let scratch = engine.session_folder();
-    engine.new_session(&root.join("Projects").join("Untitled")).map_err(|why| format!("Untitled: {why}"))?;
+    engine
+        .new_session(&root.join("Projects").join("Untitled"))
+        .map_err(|why| format!("Untitled: {why}"))?;
     if let Some(scratch) = scratch {
         // Best effort: a folder left behind is only disk.
         let _ = std::fs::remove_dir_all(scratch);
     }
-    Ok(crate::launcher::Places { home: launcher_home::Places { songs, setlists, recent_file: Some(root.join(launcher_home::RECENT_FILE)), presets: config.presets.clone(), person: None }, locks: crate::launcher::FolderLocks::default() })
+    Ok(crate::launcher::Places {
+        home: launcher_home::Places {
+            songs,
+            setlists,
+            recent_file: Some(root.join(launcher_home::RECENT_FILE)),
+            presets: config.presets.clone(),
+            person: None,
+        },
+        locks: crate::launcher::FolderLocks::default(),
+    })
 }
 
 /// Where a window's caption signal is put once its root has made it.
@@ -282,18 +374,47 @@ impl ShowRoom {
         let traffic = studio_assembly::Traffic::default();
         let relay = studio_assembly::host_counted(traffic.clone()).map_err(|why| format!("no relay on 127.0.0.1: {why}"))?;
         let invite = carrier::Invite(relay.addr().to_string());
-        let hub_carrier = studio_assembly::join_counted(relay.addr(), ENGINE.peer(), traffic.clone()).map_err(|why| format!("the relay refused the engine: {why}"))?;
+        let hub_carrier = studio_assembly::join_counted(relay.addr(), ENGINE.peer(), traffic.clone())
+            .map_err(|why| format!("the relay refused the engine: {why}"))?;
         let hub = Rc::new(RefCell::new(Hub::new(engine.clone(), hub_carrier, invite.clone())));
         // A window on Home has Home's places: a made-up library of its own.
-        let places = if clients.iter().any(|client| client.screenset == crate::launcher::LAUNCHER) { Some(Rc::new(home_library(&engine)?)) } else { None };
-        let home = places.as_ref().and_then(|places| places.songs.parent().map(std::path::Path::to_path_buf));
-        let mut room = ShowRoom { engine: engine.clone(), hub: hub.clone(), _relay: relay, traffic, windows: Vec::new(), home, lost: std::cell::Cell::new(false) };
+        let places = if clients.iter().any(|client| client.screenset == crate::launcher::LAUNCHER) {
+            Some(Rc::new(home_library(&engine)?))
+        } else {
+            None
+        };
+        let home = places
+            .as_ref()
+            .and_then(|places| places.songs.parent().map(std::path::Path::to_path_buf));
+        let mut room = ShowRoom {
+            engine: engine.clone(),
+            hub: hub.clone(),
+            _relay: relay,
+            traffic,
+            windows: Vec::new(),
+            home,
+            lost: std::cell::Cell::new(false),
+        };
         let mut studios = Vec::new();
         for (n, client) in clients.iter().enumerate() {
-            let author = Author { person: PersonId(n as u64 + 1), device: DeviceId(101 + n as u64) };
+            let author = Author {
+                person: PersonId(n as u64 + 1),
+                device: DeviceId(101 + n as u64),
+            };
             let copy = studio_assembly::copy(author.peer());
-            let parts = Parts { project: copy.project, shared: copy.shared, carrier: room_carrier(&room, author.peer())?, invite: invite.clone(), transport: engine.transport.clone() };
-            let who = Who { author, name: client.name.clone(), role: Role::Member, device: DeviceKind::Desktop };
+            let parts = Parts {
+                project: copy.project,
+                shared: copy.shared,
+                carrier: room_carrier(&room, author.peer())?,
+                invite: invite.clone(),
+                transport: engine.transport.clone(),
+            };
+            let who = Who {
+                author,
+                name: client.name.clone(),
+                role: Role::Member,
+                device: DeviceKind::Desktop,
+            };
             let studio = Rc::new(RefCell::new(Studio::new(who, parts, 0.0)));
             studio.borrow_mut().set_recorder(engine.clone());
             studios.push(studio);
@@ -304,7 +425,9 @@ impl ShowRoom {
             let (addr, traffic, invite) = (room._relay.addr(), room.traffic.clone(), invite.clone());
             let mut hub = hub.borrow_mut();
             hub.rejoin_with(Box::new(move |peer| {
-                studio_assembly::join_counted(addr, peer, traffic.clone()).map(|carrier| (carrier, invite.clone())).map_err(|why| format!("rejoining the relay: {why}"))
+                studio_assembly::join_counted(addr, peer, traffic.clone())
+                    .map(|carrier| (carrier, invite.clone()))
+                    .map_err(|why| format!("rejoining the relay: {why}"))
             }));
             for studio in &studios {
                 hub.add_window(studio.clone(), studio_assembly::copy);
@@ -312,14 +435,27 @@ impl ShowRoom {
         }
         room.pump();
         for (client, studio) in clients.iter().zip(studios) {
-            let look = chrome::look(&client.theme).ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
+            let look = chrome::look(&client.theme)
+                .ok_or_else(|| format!("no theme named {} (the looks: studio, ableton, pro-tools)", client.theme))?;
             // The window opens in the workspace's theme: the client's pack's,
             // or the run stops and says the pack isn't here.
             let themes = chrome::themes_folder();
             chrome::load(&look, themes.as_deref())?;
-            let theme = workspace::ThemeChoice { pack: look.pack.into(), theme: Some(look.theme.into()) };
+            let theme = workspace::ThemeChoice {
+                pack: look.pack.into(),
+                theme: Some(look.theme.into()),
+            };
             let author = studio.borrow().who().author;
-            studio.borrow_mut().execute(Request { by: author, action: workspace::WorkspaceAction::SetTheme { theme: Some(theme) }.into() }, 0.0).map_err(|why| why.to_string())?;
+            studio
+                .borrow_mut()
+                .execute(
+                    Request {
+                        by: author,
+                        action: workspace::WorkspaceAction::SetTheme { theme: Some(theme) }.into(),
+                    },
+                    0.0,
+                )
+                .map_err(|why| why.to_string())?;
             let platform = Platform {
                 kind: "headless",
                 studio: studio.clone(),
@@ -353,7 +489,14 @@ impl ShowRoom {
             screen.settle(0.0);
             let caption = (*captions.0.borrow()).ok_or("the window didn't make its caption")?;
             let handles = slot.borrow().clone().ok_or("the window didn't build its screen")?;
-            room.windows.push(ShowWindow { screen, handles, studio, caption, look, words: vocabulary() });
+            room.windows.push(ShowWindow {
+                screen,
+                handles,
+                studio,
+                caption,
+                look,
+                words: vocabulary(),
+            });
         }
         room.pump();
         Ok(room)
@@ -432,7 +575,11 @@ impl Room for ShowRoom {
         NOW_MS.with(|clock| clock.set(now));
         // The fast recording service: while the engine records, it renders
         // RECORDING_SPEED seconds a second of the clip.
-        let speed = if self.engine.recorder_state().recording() { RECORDING_SPEED } else { 1.0 };
+        let speed = if self.engine.recorder_state().recording() {
+            RECORDING_SPEED
+        } else {
+            1.0
+        };
         self.hub.borrow_mut().set_speed(speed);
         // Everything said since the last frame arrives before anyone's frame.
         self.pump();
@@ -459,10 +606,16 @@ impl Window for ShowWindow {
         let tree = self.screen.tree();
         // What the arrangement's, the mixer's and the MIDI editor's
         // canvases draw, as anchors.
-        [self.handles.geometry.borrow().clone(), self.handles.mixer_geometry.borrow().clone(), self.handles.midi_geometry.borrow().clone()]
-            .into_iter()
-            .flatten()
-            .fold(tree, |tree, geometry| headless_window::with_anchors(tree, &geometry, self.screen.size()))
+        [
+            self.handles.geometry.borrow().clone(),
+            self.handles.mixer_geometry.borrow().clone(),
+            self.handles.midi_geometry.borrow().clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(tree, |tree, geometry| {
+            headless_window::with_anchors(tree, &geometry, self.screen.size())
+        })
     }
 
     fn vocabulary(&self) -> &Vocabulary {
@@ -479,7 +632,12 @@ impl Window for ShowWindow {
         let body: action_call::Value = serde_json::from_value(serde_json::Value::Object(call)).map_err(|why| why.to_string())?;
         let action = Action::from_value(body).map_err(|why| why.to_string())?;
         let by = self.studio.borrow().who().author;
-        let done = self.studio.borrow_mut().execute(Request { by, action }, now).map(drop).map_err(|why| why.to_string());
+        let done = self
+            .studio
+            .borrow_mut()
+            .execute(Request { by, action }, now)
+            .map(drop)
+            .map_err(|why| why.to_string());
         let handles = self.handles.clone();
         self.screen.in_runtime(|| handles.redraw());
         self.screen.settle(now);
@@ -487,7 +645,14 @@ impl Window for ShowWindow {
     }
 
     fn screensets(&self) -> Vec<(String, Option<u8>)> {
-        self.studio.borrow().workspace().screensets().iter().filter(|set| crate::screen::holds(&set.name).is_some()).map(|set| (set.name.clone(), set.slot)).collect()
+        self.studio
+            .borrow()
+            .workspace()
+            .screensets()
+            .iter()
+            .filter(|set| crate::screen::holds(&set.name).is_some())
+            .map(|set| (set.name.clone(), set.slot))
+            .collect()
     }
 
     fn screenset(&self) -> String {
@@ -517,7 +682,9 @@ impl Window for ShowWindow {
                     .elements
                     .iter()
                     .filter(|e| {
-                        (e.attr("data-selected") == Some("true") && e.attr("data-note").is_some()) || e.attr("data-tool").is_some() || e.attr("data-notation-status").is_some()
+                        (e.attr("data-selected") == Some("true") && e.attr("data-note").is_some())
+                            || e.attr("data-tool").is_some()
+                            || e.attr("data-notation-status").is_some()
                     })
                     .map(|e| (e.attrs.clone(), e.rect))
                     .collect::<Vec<_>>()
@@ -535,7 +702,11 @@ impl Window for ShowWindow {
                     .tree()
                     .elements
                     .iter()
-                    .filter_map(|e| e.attr("data-hand-cue").or_else(|| e.attr("data-signal-selected")).or_else(|| e.attr("data-preset-named")).map(str::to_owned))
+                    .filter_map(|e| e
+                        .attr("data-hand-cue")
+                        .or_else(|| e.attr("data-signal-selected"))
+                        .or_else(|| e.attr("data-preset-named"))
+                        .map(str::to_owned))
                     .collect::<Vec<_>>()
             ),
         ]

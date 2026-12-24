@@ -5,9 +5,9 @@
 //! timeline (run by hand) the transport reads as stopped and a synced
 //! tremolo stands still.
 
+use crate::{Modulation, Values};
 use audio::Audio;
 use modulation::id;
-use crate::{Modulation, Values};
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
@@ -112,7 +112,11 @@ fn a_tempo_change_mid_block_bends_the_pattern_without_a_jump() {
     let before: Vec<_> = (0..2).map(|n| 12_000 + n * 24_000..36_000 + n * 24_000).collect();
     assert!(cycles(&heard, &before).iter().all(|c| about(*c, 24_000)));
     let after: Vec<_> = (0..4).map(|n| 100_000 + n * 48_000..148_000 + n * 48_000).collect();
-    assert!(cycles(&heard, &after).iter().all(|c| about(*c, 48_000)), "{:?}", cycles(&heard, &after));
+    assert!(
+        cycles(&heard, &after).iter().all(|c| about(*c, 48_000)),
+        "{:?}",
+        cycles(&heard, &after)
+    );
     // No jump: from frame to frame across the change the level moves no
     // more than it does anywhere else.
     let steepest = |range: std::ops::Range<usize>| range.map(|k| (heard[k + 1] - heard[k]).abs()).fold(0.0, f32::max);

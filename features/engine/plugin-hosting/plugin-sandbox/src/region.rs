@@ -158,7 +158,10 @@ impl Region {
         }
         let mut region = Region {
             map: map(&file)?,
-            shape: Shape { channels: 0, max_frames: 0 },
+            shape: Shape {
+                channels: 0,
+                max_frames: 0,
+            },
             path: path.to_path_buf(),
             owner: false,
         };
@@ -309,7 +312,10 @@ impl Region {
         self.store_u64(at + 9, run.fraction.to_bits());
         self.store(at + 11, (u32::from(run.meter.numerator) << 16) | u32::from(run.meter.denominator));
         self.store(at + 12, u32::from(run.looping.is_some()));
-        let range = run.looping.unwrap_or(transport::LoopRange { start: time::Samples(0), end: time::Samples(0) });
+        let range = run.looping.unwrap_or(transport::LoopRange {
+            start: time::Samples(0),
+            end: time::Samples(0),
+        });
         self.store_u64(at + 13, range.start.0 as u64);
         self.store_u64(at + 15, range.end.0 as u64);
     }
@@ -465,14 +471,27 @@ mod tests {
             rate: 1.0,
             fraction: 0.5,
             // 7/8, looping round 1 000 to 9 000.
-            meter: transport::Meter { numerator: 7, denominator: 8 },
-            looping: Some(transport::LoopRange { start: time::Samples(1_000), end: time::Samples(9_000) }),
+            meter: transport::Meter {
+                numerator: 7,
+                denominator: 8,
+            },
+            looping: Some(transport::LoopRange {
+                start: time::Samples(1_000),
+                end: time::Samples(9_000),
+            }),
         }
     }
 
     #[test]
     fn a_child_asleep_on_posted_is_woken_by_the_post() {
-        let made = Region::create(&path("wake"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let made = Region::create(
+            &path("wake"),
+            Shape {
+                channels: 1,
+                max_frames: 4,
+            },
+        )
+        .unwrap();
         let opened = Region::open(made.path()).unwrap();
         let child = std::thread::spawn(move || {
             let started = std::time::Instant::now();
@@ -489,7 +508,14 @@ mod tests {
 
     #[test]
     fn an_engine_asleep_on_done_is_woken_by_the_finish() {
-        let made = Region::create(&path("done-wake"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let made = Region::create(
+            &path("done-wake"),
+            Shape {
+                channels: 1,
+                max_frames: 4,
+            },
+        )
+        .unwrap();
         let opened = Region::open(made.path()).unwrap();
         let engine = std::thread::spawn(move || {
             let started = std::time::Instant::now();
@@ -514,7 +540,14 @@ mod tests {
 
     #[test]
     fn an_engine_waiting_on_a_slow_child_holds_no_core() {
-        let made = Region::create(&path("done-idle"), Shape { channels: 1, max_frames: 4 }).unwrap();
+        let made = Region::create(
+            &path("done-idle"),
+            Shape {
+                channels: 1,
+                max_frames: 4,
+            },
+        )
+        .unwrap();
         let opened = Region::open(made.path()).unwrap();
         let engine = std::thread::spawn(move || {
             let before = thread_cpu();
@@ -531,7 +564,14 @@ mod tests {
 
     #[test]
     fn what_one_side_writes_the_other_reads() {
-        let made = Region::create(&path("roundtrip"), Shape { channels: 2, max_frames: 8 }).unwrap();
+        let made = Region::create(
+            &path("roundtrip"),
+            Shape {
+                channels: 2,
+                max_frames: 8,
+            },
+        )
+        .unwrap();
         let opened = Region::open(made.path()).unwrap();
         assert_eq!(opened.shape(), made.shape());
         let header = Header {
@@ -540,12 +580,19 @@ mod tests {
             start: 1 << 40,
         };
         made.write_header(&header);
-        made.write_notes([(&MidiEvent::note_on(3, 1, 60, 100), false), (&MidiEvent::note_on(9, 0, 64, 90), true)]);
+        made.write_notes([
+            (&MidiEvent::note_on(3, 1, 60, 100), false),
+            (&MidiEvent::note_on(9, 0, 64, 90), true),
+        ]);
         // A loop wrap on frame 5: two runs.
         let wrap = [run(0, 9_000, true), run(5, 1_000, true)];
         wrap.iter().enumerate().for_each(|(n, event)| made.write_run(n, event));
         made.set_runs(wrap.len());
-        made.write_values(&[Value { at: 7, index: 2, value: 0.25 }]);
+        made.write_values(&[Value {
+            at: 7,
+            index: 2,
+            value: 0.25,
+        }]);
         made.write_channel(Lane::In, 1, &[0.5; 8]);
         made.post(1);
         assert_eq!(opened.posted(), 1);
@@ -556,7 +603,14 @@ mod tests {
             "each note keeps whether it's live"
         );
         assert_eq!(opened.runs().collect::<Vec<_>>(), wrap);
-        assert_eq!(opened.values().collect::<Vec<_>>(), [Value { at: 7, index: 2, value: 0.25 }]);
+        assert_eq!(
+            opened.values().collect::<Vec<_>>(),
+            [Value {
+                at: 7,
+                index: 2,
+                value: 0.25
+            }]
+        );
         let mut read = [0.0; 8];
         opened.read_channel(Lane::In, 1, &mut read);
         assert_eq!(read, [0.5; 8]);
@@ -575,7 +629,14 @@ mod tests {
     #[test]
     fn the_engine_s_region_goes_with_it_and_a_stranger_file_is_refused() {
         let path = path("owned");
-        let made = Region::create(&path, Shape { channels: 1, max_frames: 4 }).unwrap();
+        let made = Region::create(
+            &path,
+            Shape {
+                channels: 1,
+                max_frames: 4,
+            },
+        )
+        .unwrap();
         drop(made);
         assert!(!path.exists());
         std::fs::write(&path, vec![0u8; 8192]).unwrap();

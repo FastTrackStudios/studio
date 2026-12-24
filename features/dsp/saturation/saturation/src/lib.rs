@@ -30,9 +30,9 @@ use parameters::{Parameter, Taper, Unit};
 
 pub use self::curves::{SatFreq, SaturationCurve, SideShaper};
 pub use self::multiband::{
-    BandModParam, CrossoverMode, CrossoverSlope, DEFAULT_CROSSOVER_HZ, DEFAULT_NOTE_INDEX, MAX_BANDS,
-    MAX_CROSSOVERS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, MidiSourceKind, ModSourceKind, ModTarget,
-    NOTE_VALUE_COUNT, NOTE_VALUE_LABELS, OfflineOversampling, OversamplingFactor, XlfoWave,
+    BandModParam, CrossoverMode, CrossoverSlope, DEFAULT_CROSSOVER_HZ, DEFAULT_NOTE_INDEX, MAX_BANDS, MAX_CROSSOVERS, MAX_MOD_SLOTS,
+    MAX_MOD_SOURCES, MidiSourceKind, ModSourceKind, ModTarget, NOTE_VALUE_COUNT, NOTE_VALUE_LABELS, OfflineOversampling,
+    OversamplingFactor, XlfoWave,
 };
 pub use self::styles::{DEFAULT_STYLE_ID, DEFAULT_STYLE_INDEX, STYLE_COUNT, STYLE_FAMILIES, STYLES, StyleFamily, StyleProfile};
 
@@ -74,7 +74,11 @@ pub mod id {
 /// bare, so an old session loads into it unchanged.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
@@ -138,17 +142,27 @@ pub fn parameters() -> Vec<Parameter> {
         percent(id::CHARACTER_B, "Character B", 0.5),
     ];
     for (i, default_hz) in EMPHASIS_DEFAULT_HZ.into_iter().enumerate() {
-        all.push(band(id::EMPHASIS_SHAPE, i, Parameter::choice(id::EMPHASIS_SHAPE, "Emph Shape", EMPHASIS_SHAPE_LABELS)));
+        all.push(band(
+            id::EMPHASIS_SHAPE,
+            i,
+            Parameter::choice(id::EMPHASIS_SHAPE, "Emph Shape", EMPHASIS_SHAPE_LABELS),
+        ));
         all.push(band(
             id::EMPHASIS_FREQ,
             i,
-            Parameter::new(id::EMPHASIS_FREQ, "Emph Freq", Unit::Hertz, 20.0, 20_000.0, default_hz).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+            Parameter::new(id::EMPHASIS_FREQ, "Emph Freq", Unit::Hertz, 20.0, 20_000.0, default_hz)
+                .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         ));
-        all.push(band(id::EMPHASIS_GAIN, i, Parameter::new(id::EMPHASIS_GAIN, "Emph Gain", Unit::Decibels, -12.0, 12.0, 0.0)));
+        all.push(band(
+            id::EMPHASIS_GAIN,
+            i,
+            Parameter::new(id::EMPHASIS_GAIN, "Emph Gain", Unit::Decibels, -12.0, 12.0, 0.0),
+        ));
         all.push(band(
             id::EMPHASIS_Q,
             i,
-            Parameter::new(id::EMPHASIS_Q, "Emph Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+            Parameter::new(id::EMPHASIS_Q, "Emph Q", Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707)
+                .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
         ));
     }
     all.extend(multiband::multiband_parameters());

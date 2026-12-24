@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use editing::{ClassLabel, EditGroup, Event, PlanStep, Where, RequestError, STRAIGHT, Settings, Song, Target};
+use editing::{ClassLabel, EditGroup, Event, PlanStep, RequestError, STRAIGHT, Settings, Song, Target, Where};
 use media::MediaStoreRef;
 use time::{Beats, Seconds};
 use track::TrackId;
@@ -144,7 +144,10 @@ impl Lines {
         };
         let planned = if every.iter().any(|s| s.target == Target::Planned) && !group.events.is_empty() {
             // As recorded: the same plan whatever has been edited since.
-            let settings = editing::plan::Settings { plan_fills: base.fills != editing::Fills::Skip, ..Default::default() };
+            let settings = editing::plan::Settings {
+                plan_fills: base.fills != editing::Fills::Skip,
+                ..Default::default()
+            };
             Some(written::plan(song, group, &Where::everywhere(), &settings, Base::Recorded)?.1)
         } else {
             None
@@ -153,7 +156,12 @@ impl Lines {
         for triplets in every.iter().filter(|s| s.target == Target::Pattern).map(triplets) {
             patterns.entry(triplets).or_insert_with(|| Pattern::read(song, group, triplets));
         }
-        Ok(Lines { grooves, written, planned, patterns })
+        Ok(Lines {
+            grooves,
+            written,
+            planned,
+            patterns,
+        })
     }
 
     /// The groove `settings` quantize to; none when their target is another.
