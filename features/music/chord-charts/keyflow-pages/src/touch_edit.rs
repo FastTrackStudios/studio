@@ -45,6 +45,8 @@ pub enum Choices {
     /// Small notes before it, and how its head is drawn.
     Ornaments,
     Dynamics,
+    /// What a bar is marked with: its feel, repeats and endings.
+    Bar,
 }
 
 /// Editing by finger, as the window keeps it.

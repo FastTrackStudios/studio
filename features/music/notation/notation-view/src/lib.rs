@@ -291,6 +291,14 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// The chart's text as written, where `text` is it at another pitch, bar
+    /// for bar (a transposing instrument's part): notes copied are its.
+    #[props(default)]
+    written: Option<String>,
+    /// What is drawn for `text`, bar for bar it, where the reader leaves
+    /// some of it out: what is edited is `text`.
+    #[props(default)]
+    drawn: Option<String>,
     /// Several edits done as one, undone as one. None: one at a time.
     #[props(default)]
     execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
@@ -494,15 +502,21 @@ pub fn EngravedPage(
         }))),
         (false, _) => Some(Fit::Room(room)),
     };
+    // A line laid over the page has the page start under it, whatever its
+    // layout, or the title is covered. Room for it stays while it says
+    // nothing: a selection moves no page.
+    let lies_over = line.is_some() && !reading && !quiet;
+    let top = |margin: f64| if lies_over { margin + STATUS_H } else { margin };
     let margin = match () {
-        // The line lies over the page: the page starts under it, or its title is covered.
-        () if bleed && line.is_some() && !reading && !quiet => format!("{STATUS_H}px auto 0"),
-        () if bleed => "0 auto".to_owned(),
+        () if bleed => format!("{}px auto 0", top(0.0)),
         // Under the last page, the room the start of a next would take: it
         // reaches the view's top as the others do.
-        () if column && paged.is_some() => format!("{margin}px auto {}px", engraving::COLUMN_GAP + engraving::NEXT_PAGE_SHOWS),
-        () if column => format!("{margin}px auto"),
-        () => format!("{}px auto", engraving::VIEW_MARGIN),
+        () if column && paged.is_some() => {
+            let under = engraving::COLUMN_GAP + engraving::NEXT_PAGE_SHOWS;
+            format!("{}px auto {under}px", top(margin))
+        }
+        () if column => format!("{}px auto {margin}px", top(margin)),
+        () => format!("{}px auto {}px", top(engraving::VIEW_MARGIN), engraving::VIEW_MARGIN),
     };
     // A column's edge is blank paper: a scroll bar may lie over it, and the
     // column never scrolls sideways for one.
@@ -510,14 +524,20 @@ pub fn EngravedPage(
     let whole_pages = whole_pages && column && paged.is_some();
     let snaps = if whole_pages { "y mandatory" } else { "none" };
     if let Some(fit) = fit.filter(|_| !text.trim().is_empty()) {
-        asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
+        asking
+            .borrow_mut()
+            .ask(&drawer, &song, drawn.as_ref().unwrap_or(&text), revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
+    let as_written = use_memo(use_reactive((&written,), move |(written,)| {
+        Model::read(&written?).ok().map(Rc::new)
+    }));
     // What the tool works over, kept current.
     {
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        context.written = as_written.read().clone();
         before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
     }
     // What the last edit made, heard now that the chart has it.

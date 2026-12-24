@@ -1803,6 +1803,39 @@ mod import {
     }
 
     #[test]
+    fn a_pasted_sheet_is_kept_and_opened_as_a_file_is() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| assert!(keyflow.key_down("v", true, false, false), "Ctrl+V on Home is Paste"));
+        window.settle(20.0);
+        assert!(drawn(&window, "[data-paste-input]"), "a field to paste in");
+        let cancel = window.middle("[data-paste-cancel]").expect("Cancel");
+        window.down(cancel, 50.0);
+        window.up(cancel, 80.0);
+        window.settle(100.0);
+        assert!(!drawn(&window, "[data-paste]"), "and it closes");
+        window.in_runtime(|| keyflow.paste("Paper Harbor\n\n[Verse]\nG     C\nPaper boats\n"));
+        window.settle(120.0);
+        assert_eq!(window.in_runtime(|| keyflow.chart.peek().title.clone()), "Paper Harbor");
+        window.in_runtime(|| assert_eq!(keyflow.imports.peek().came.len(), 1));
+        // What isn't a chart is said, and changes nothing.
+        window.in_runtime(|| keyflow.paste("only words"));
+        window.in_runtime(|| {
+            assert_eq!(keyflow.imports.peek().failed.len(), 1);
+            assert_eq!(keyflow.library.peek().len(), 2);
+        });
+    }
+
+    #[test]
+    fn where_nothing_can_be_kept_a_paste_says_why() {
+        let (mut window, keyflow) = window(Some("Sign in to import charts"));
+        window.in_runtime(|| {
+            keyflow.pasted("G  C\nla la");
+            assert_eq!(keyflow.imports.peek().said.as_deref(), Some("Sign in to import charts"));
+            assert_eq!(keyflow.library.peek().len(), 1);
+        });
+    }
+
+    #[test]
     fn home_says_how_many_came_in_which_failed_and_what_each_left_out() {
         let (mut window, keyflow) = window(None);
         window.in_runtime(|| {
@@ -2482,6 +2515,31 @@ mod tempo_and_meter {
         assert_eq!(chart.page().expect("reads").tempo, Some(140.0));
         assert!(chart.text.contains("140bpm"), "{}", chart.text);
         assert!(!chart.take_actions().is_empty());
+    }
+
+    #[test]
+    fn a_typed_line_that_doesnt_read_yet_is_never_put_aside_for_the_songs_text() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let had = chart.text.clone();
+        let half = format!("{had}\nCH 2 {{\n");
+        chart.type_text(half.clone());
+        assert!(chart.page().is_err(), "a line half typed: {half}");
+        assert_eq!(chart.untaken.as_deref(), Some(had.as_str()));
+
+        assert!(chart.set_tempo(Some(140.0), None).is_err(), "the page's edits wait");
+        assert!(chart.apply(&chart::ChartAction::AddBar { after: 1 }).is_err());
+        assert_eq!(chart.text, half);
+
+        // Someone else sets the tempo: both are there.
+        let mut theirs = OpenChart::of_song("Steady", song());
+        theirs.set_tempo(Some(140.0), None).expect("sets");
+        chart.follow(theirs.song.as_deref().expect("a song"));
+        assert!(chart.text.contains("140bpm") && chart.text.ends_with("CH 2 {\n"), "{}", chart.text);
+
+        // Mended, it's the song's, and the page's edits go on.
+        chart.type_text(theirs.text.clone());
+        assert_eq!(chart.untaken, None);
+        chart.set_tempo(Some(120.0), None).expect("sets");
     }
 
     #[test]

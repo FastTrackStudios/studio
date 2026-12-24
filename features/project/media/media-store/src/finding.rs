@@ -23,12 +23,13 @@ struct Search<'a> {
     names: &'a HashSet<String>,
     found: HashMap<String, Vec<Place>>,
     files: usize,
+    most: usize,
     until: Instant,
 }
 
 impl Search<'_> {
     fn over(&self) -> bool {
-        self.files >= MOST_FILES || Instant::now() >= self.until
+        self.files >= self.most || Instant::now() >= self.until
     }
 
     /// Every file of the wanted names under `folder`, but not in `skip`.
@@ -72,23 +73,36 @@ impl Search<'_> {
     }
 }
 
+/// The search ended before it had seen every folder: what it hadn't come to
+/// could be the better file, or a second as good, so it found nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutShort;
+
 /// The files called one of `names` (lowercase, `media_finding::name_of`)
 /// under `folder`; with `beside`, under the folders next to it too.
-#[must_use]
-pub fn places(folder: &Path, beside: bool, names: &HashSet<String>) -> HashMap<String, Vec<Place>> {
+///
+/// # Errors
+///
+/// [`CutShort`] past [`MOST_FILES`] or [`LONGEST`].
+pub fn places(folder: &Path, beside: bool, names: &HashSet<String>) -> Result<HashMap<String, Vec<Place>>, CutShort> {
+    within(folder, beside, names, MOST_FILES)
+}
+
+pub(crate) fn within(folder: &Path, beside: bool, names: &HashSet<String>, most: usize) -> Result<HashMap<String, Vec<Place>>, CutShort> {
     let mut search = Search {
         names,
         found: HashMap::new(),
         files: 0,
+        most,
         until: Instant::now() + LONGEST,
     };
     if names.is_empty() {
-        return search.found;
+        return Ok(search.found);
     }
     let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
     search.look(&folder, DEEP, Near::Here, None);
     if beside && let Some(parent) = folder.parent() {
         search.look(parent, DEEP_BESIDE, Near::Beside, Some(&folder));
     }
-    search.found
+    if search.over() { Err(CutShort) } else { Ok(search.found) }
 }

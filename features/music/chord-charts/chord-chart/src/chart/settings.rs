@@ -2,6 +2,7 @@
 //!
 //! Configuration options for chart parsing and display
 
+use crate::chord::fretboard::{Fretted, Shape};
 use crate::chord::{LilySyntax, PushPullBase};
 use facet::Facet;
 use std::collections::HashMap;
@@ -61,6 +62,11 @@ pub enum ChartSetting {
     Paper,
     /// What stands at the foot of every printed page; blank for nothing.
     Footer,
+    /// Whose fretboard diagrams stand under the title: `guitar` or `ukulele`.
+    Fretboards,
+    /// Shapes of the chart's own, in place of those found
+    /// ([`ChartSettings::frets`]).
+    Frets,
 }
 
 /// The sizes of staff a chart can ask for, percent of the usual.
@@ -71,6 +77,14 @@ pub const BARS_A_LINE: std::ops::RangeInclusive<i32> = 1..=16;
 
 /// The papers a chart can be printed on.
 pub const PAPERS: [&str; 2] = ["a4", "letter"];
+
+/// The shapes in `written` (`C x32010, G 320033`); None for one that isn't.
+fn own_shapes(written: &str) -> impl Iterator<Item = Option<(String, Shape)>> + '_ {
+    written.split(',').map(str::trim).filter(|one| !one.is_empty()).map(|one| {
+        let (chord, shape) = one.split_once(char::is_whitespace)?;
+        Some((chord.to_owned(), Shape::parse(shape)?))
+    })
+}
 
 /// One writable directive, described once so everything downstream can read
 /// it from here instead of keeping its own copy.
@@ -197,6 +211,18 @@ pub const DIRECTIVES: &[DirectiveSpec] = &[
         summary: "what stands at the foot of every printed page (\"\" for nothing)",
     },
     DirectiveSpec {
+        key: "fretboards",
+        label: "Fretboard diagrams",
+        example: "\\fretboards = guitar",
+        summary: "how each chord is held, under the title: guitar or ukulele",
+    },
+    DirectiveSpec {
+        key: "frets",
+        label: "Own chord shapes",
+        example: "\\frets = \"C x32010, G 320033\"",
+        summary: "how you hold a chord, a fret for each string, in place of the shape found",
+    },
+    DirectiveSpec {
         key: "downbeat",
         label: "Downbeat",
         example: "\\downbeat = 1.25",
@@ -237,6 +263,8 @@ impl ChartSetting {
             Self::BarsPerLine => "bars_per_line",
             Self::Paper => "paper",
             Self::Footer => "footer",
+            Self::Fretboards => "fretboards",
+            Self::Frets => "frets",
         }
     }
 
@@ -254,6 +282,8 @@ impl ChartSetting {
         Self::BarsPerLine,
         Self::Paper,
         Self::Footer,
+        Self::Fretboards,
+        Self::Frets,
     ];
 }
 
@@ -407,6 +437,23 @@ impl ChartSettings {
                     return Err(format!("Invalid paper: '{value}'. Expected 'a4' or 'letter'"));
                 }
                 self.set(ChartSetting::Paper, SettingValue::String(paper));
+                Ok(())
+            }
+            "FRETBOARDS" => {
+                if Fretted::parse(value).is_none() {
+                    return Err(format!("Invalid fretboards: '{value}'. Expected 'guitar' or 'ukulele'"));
+                }
+                self.set(ChartSetting::Fretboards, SettingValue::String(value.trim().to_lowercase()));
+                Ok(())
+            }
+            "FRETS" => {
+                let written = value.trim_matches('"').trim();
+                if own_shapes(written).any(|shape| shape.is_none()) {
+                    return Err(format!(
+                        "Invalid frets: '{written}'. Expected a chord and its shape: C x32010, G 320033"
+                    ));
+                }
+                self.set(ChartSetting::Frets, SettingValue::String(written.to_owned()));
                 Ok(())
             }
             "FOOTER" => {
@@ -599,6 +646,21 @@ impl ChartSettings {
         self.get_string(ChartSetting::Footer)
     }
 
+    /// The instrument whose fretboard diagrams it shows
+    /// (`\fretboards = guitar`).
+    #[must_use]
+    pub fn fretboards(&self) -> Option<Fretted> {
+        self.get_string(ChartSetting::Fretboards).and_then(|name| Fretted::parse(&name))
+    }
+
+    /// The chart's own shapes, each by the chord symbol it is for
+    /// (`\frets = "C x32010, G 320033"`).
+    #[must_use]
+    pub fn frets(&self) -> Vec<(String, Shape)> {
+        let written = self.get_string(ChartSetting::Frets).unwrap_or_default();
+        own_shapes(&written).flatten().collect()
+    }
+
     /// Whether it is played with a swing (`\swing triplet`).
     #[must_use]
     pub fn swings(&self) -> bool {
@@ -710,6 +772,8 @@ impl ChartSetting {
             ChartSetting::BarsPerLine => "BARS_PER_LINE",
             ChartSetting::Paper => "PAPER",
             ChartSetting::Footer => "FOOTER",
+            ChartSetting::Fretboards => "FRETBOARDS",
+            ChartSetting::Frets => "FRETS",
         }
     }
 }
@@ -796,6 +860,20 @@ mod tests {
         assert_eq!(settings.repeat_bar_signs(), Some(false));
         settings.parse_setting_line("\\REPEAT_BAR_SIGNS=true").unwrap();
         assert_eq!(settings.repeat_bar_signs(), Some(true));
+    }
+
+    #[test]
+    fn fretboards_and_a_chart_s_own_shapes_are_read() {
+        let mut settings = ChartSettings::new();
+        assert_eq!((settings.fretboards(), settings.frets()), (None, Vec::new()));
+        settings.parse_setting_line("\\fretboards = Guitar").unwrap();
+        settings.parse_setting_line("\\frets = \"C x32010, G/B x20033\"").unwrap();
+        assert_eq!(settings.fretboards(), Some(Fretted::Guitar));
+        let own: Vec<String> = settings.frets().into_iter().map(|(chord, _)| chord).collect();
+        assert_eq!(own, ["C", "G/B"]);
+        for refused in ["\\fretboards = kazoo", "\\frets = \"C\"", "\\frets = \"C x3\""] {
+            assert!(settings.parse_setting_line(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

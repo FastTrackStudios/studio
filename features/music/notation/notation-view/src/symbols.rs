@@ -64,7 +64,7 @@ impl Context {
         if !self.input.state.picks.is_empty() {
             return None;
         }
-        let score = &self.model.as_deref()?.score;
+        let score = &self.copied_from()?.score;
         symbols::symbol_in(score, (bar as usize).checked_sub(1)?, &beat_of(self.beat_ticks(bar), beat))
     }
 

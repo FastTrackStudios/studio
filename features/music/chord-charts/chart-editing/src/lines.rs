@@ -24,6 +24,8 @@ pub struct Header {
     pub count: String,
     /// The clef named on the header line, as written.
     pub clef: String,
+    /// `\part`'s: whose part it is.
+    pub part: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -40,6 +42,11 @@ pub fn header_of(text: &str) -> Header {
         .find_map(|line| directive(line, "\\subtitle"))
         .or(had)
         .unwrap_or_default();
+    let part = lines
+        .iter()
+        .find_map(|line| directive(line, "\\part"))
+        .unwrap_or_default()
+        .to_owned();
     let credit = lines
         .iter()
         .find(|line| line.to_lowercase().starts_with("transcribed by"))
@@ -68,6 +75,7 @@ pub fn header_of(text: &str) -> Header {
         credit,
         count,
         clef,
+        part,
     }
 }
 
@@ -403,7 +411,32 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 }
             }
         }
-        HeaderField::Swing | HeaderField::StaffSize | HeaderField::BarsPerLine | HeaderField::Paper | HeaderField::Footer => {
+        HeaderField::Part => {
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
+            let new = if value.is_empty() {
+                String::new()
+            } else {
+                format!("\\part \"{value}\"\n")
+            };
+            if let Some(line) = head.iter().find(|(_, line)| directive(line, "\\part").is_some()) {
+                return Ok(splice(text, vec![(range(line), new)]));
+            }
+            // Under the title, who wrote it down, and the title's directives.
+            let above = |line: &str| {
+                line.trim().to_lowercase().starts_with("transcribed by")
+                    || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some())
+            };
+            let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
+            Ok(splice(text, vec![((at, at), new)]))
+        }
+        HeaderField::Swing
+        | HeaderField::StaffSize
+        | HeaderField::BarsPerLine
+        | HeaderField::Paper
+        | HeaderField::Footer
+        | HeaderField::Fretboards
+        | HeaderField::Frets => {
             let key = field.directive().unwrap_or_default();
             let usual = match field {
                 HeaderField::Swing => value.eq_ignore_ascii_case("straight"),
@@ -412,6 +445,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
             };
             let new = match field {
                 _ if value.is_empty() || usual => String::new(),
+                HeaderField::Frets => format!("\\{key} = \"{}\"\n", value.replace('"', "")),
                 HeaderField::Footer => {
                     let words = if value == "-" { "" } else { value };
                     format!("\\{key} = \"{}\"\n", words.replace('"', ""))

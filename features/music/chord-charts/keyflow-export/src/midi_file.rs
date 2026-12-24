@@ -117,7 +117,8 @@ struct Played<'s, 'c> {
     bars: Vec<PlayedBar>,
     loudness: Loudness,
     /// How far into a beat its second half starts, of the beat's length.
-    swing: Option<f64>,
+    /// By section and bar; none: even.
+    swung: Vec<Vec<Option<f64>>>,
     ends: i64,
 }
 
@@ -145,12 +146,11 @@ impl<'s, 'c> Played<'s, 'c> {
                 here
             })
             .collect();
-        let swing = score.chart.settings.swing.filter(|swing| *swing > 0.5 && *swing < 1.0);
         Played {
             score,
             bars,
             loudness: Loudness::of(score.chart),
-            swing,
+            swung: score.chart.swung(),
             ends: file_ticks(at),
         }
     }
@@ -161,7 +161,8 @@ impl<'s, 'c> Played<'s, 'c> {
 
     /// Where `at` in a bar is heard: a beat's second half is late in swing.
     fn felt(&self, at: Ticks, bar: &Bar) -> Ticks {
-        match self.swing {
+        let swing = self.swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+        match swing {
             Some(swing) if beat(bar.meter) == QUARTER && at.rem_euclid(QUARTER) == QUARTER / 2 => {
                 at.div_euclid(QUARTER) * QUARTER + (swing * QUARTER as f64).round() as Ticks
             }
