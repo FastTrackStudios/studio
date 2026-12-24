@@ -24,7 +24,8 @@ use media::Decoded;
 use processor::{Format, Inputs, Outputs, PortBuffer, Processor};
 use tempo_map::TempoMap;
 use time::{Block, SampleRate, Seconds};
-use transport::{TransportAction, TransportController};
+use transport::TransportAction;
+use transport_engine::TransportController;
 
 /// The longest block a device may hand (some ignore the size asked for).
 pub const MAX_FRAMES: u32 = 4_096;

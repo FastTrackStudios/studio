@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::{Heard, heard};
+use keyflow_pages::practise::Practice;
 use keyflow_playback::{Follow, Recording};
 use media::Decoded;
 use midi_item_player::MidiItemPlayer;
@@ -296,4 +297,53 @@ fn the_piano_pack_that_isnt_one_is_refused_and_said() {
     let why = engine.install_piano(vec![1, 2, 3]).expect_err("not a pack");
     assert!(why.to_string().starts_with("the piano didn't load"), "{why}");
     assert_eq!(engine.report().piano, 2, "failed, said so");
+}
+
+/// How often a second the left side goes up through nothing, from `from` to
+/// `to` seconds: a tone's pitch.
+fn pitch(heard: &[f32], from: f64, to: f64) -> f64 {
+    let (a, b) = ((from * f64::from(RATE)) as usize * 2, (to * f64::from(RATE)) as usize * 2);
+    let left: Vec<f32> = heard[a..b].iter().step_by(2).copied().collect();
+    left.windows(2).filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0).count() as f64 / (to - from)
+}
+
+#[test]
+fn practised_at_half_speed_a_recording_lasts_twice_as_long_at_its_own_pitch() {
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    let chart = OpenChart::new("Along", "Along - Test\n#C 120bpm 4/4\n\\media = \"take.wav\"\n\nVS 2\nC\nF\n");
+    let half = heard(&chart).expect("heard").practised(Practice::default().at(0.5), None);
+    let mut follow = follow_of(&half);
+    follow.references[0].media = "take.wav".to_owned();
+    engine.follow(follow);
+    land(&mut engine, "take.wav", &[tone(2, 440.0), tone(2, 440.0)]);
+    engine.mix(0.0);
+    engine.play(0.0);
+    let out = engine.render_interleaved(u64::from(RATE) * 5, QUANTUM);
+    let tuned = pitch(&out, 1.0, 3.0);
+    assert!((tuned - 440.0).abs() < 4.0, "still an A: {tuned} Hz");
+    assert!(rms(&out, 3.0, 3.8) > 0.1, "two seconds last four: {}", rms(&out, 3.0, 3.8));
+    assert!(rms(&out, 4.3, 5.0) < 1e-3, "and no more: {}", rms(&out, 4.3, 5.0));
+}
+
+#[test]
+fn a_looped_bar_comes_round_and_the_click_goes_on_under_it() {
+    let mut engine = KeyflowEngine::new(RATE).expect("an engine");
+    let chart = OpenChart::new("Round", "Round - Test\n#C 120bpm 4/4\n\nVS 4\nC\nF\nG\nC\n");
+    let practice = Practice { looped: Some((2, 2)), click: true, ..Practice::default() };
+    let round = heard(&chart).expect("heard").practised(practice, Some((2.0, 4.0)));
+    engine.follow(follow_of(&round));
+    engine.play(2.0);
+    let out = engine.render_interleaved(u64::from(RATE) * 5, QUANTUM);
+    // Two times and a half round a bar of two seconds.
+    let at = engine.report().seconds;
+    assert!((3.0 - at).abs() < 0.01, "a beat into the loop's third time: {at}");
+    for beat in 0..10 {
+        let at = f64::from(beat) * 0.5;
+        assert!(rms(&out, at, at + 0.03) > 0.05, "beat {} clicks: {}", beat + 1, rms(&out, at, at + 0.03));
+    }
+    // Looped no more, it goes on to the end.
+    engine.follow(follow_of(&heard(&chart).expect("heard")));
+    engine.render_interleaved(u64::from(RATE) * 2, QUANTUM);
+    let at = engine.report().seconds;
+    assert!(at > 4.9, "past the loop's end: {at}");
 }
