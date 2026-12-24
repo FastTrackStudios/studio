@@ -143,6 +143,8 @@ impl<'a> ChartParser<'a> {
                 // in this line (the line parser's own `carried_measure` is
                 // the bar before the line), and then the line goes on.
                 let carried = self.carried_measure.clone();
+                let bars_before = Self::last_bars(&self.carried_bars, &measures);
+                let carried_bars = std::mem::replace(&mut self.carried_bars, bars_before);
                 if let Some(previous) = measures.last() {
                     self.carried_measure = Some(previous.clone());
                 }
@@ -157,10 +159,13 @@ impl<'a> ChartParser<'a> {
                     default_melody_octave,
                 );
                 self.carried_measure = carried;
+                self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                if let Some(measure) = parsed?.into_iter().next() {
-                    measures.push(measure);
-                }
+                // One bar, or the bars of a sign that repeats several.
+                let mut read = parsed?;
+                let bars = read.iter().take_while(|bar| bar.simile_run.is_some()).count().max(1);
+                read.truncate(bars);
+                measures.append(&mut read);
             }
             // A tempo written in this bar was placed as if the line began here.
             for change in &mut self.tempo_changes[tempos_before..] {
@@ -425,21 +430,21 @@ impl<'a> ChartParser<'a> {
         Ok(merged)
     }
 
-    /// A one-bar meter (`<< !T3/4 C ; m{ … } >>`) opening a block of one bar
-    /// is every lane's: it is put in force, and the meter to go back to after
-    /// the block is returned.
+    /// A meter opening a block of one bar is every lane's: it is put in
+    /// force. Of a one-bar meter (`<< !T3/4 C ; m{ … } >>`), the meter to go
+    /// back to after the block is returned.
     fn one_bar_meter_over_block(&mut self, inner: &str) -> Option<Option<TimeSignature>> {
         if inner.contains('|') {
             return None;
         }
         let meter = crate::edit::commit::lead(inner)
             .split_whitespace()
-            .find_map(|word| word.strip_prefix("!T"))?;
-        let (numerator, denominator) = Self::parse_time_signature(meter)?;
-        Some(
-            self.time_signature
-                .replace(TimeSignature::new(numerator.into(), denominator.into())),
-        )
+            .find(|word| word.trim_start_matches('!').starts_with('T'))?;
+        let (numerator, denominator) = Self::parse_time_signature(meter.trim_start_matches(['!', 'T']))?;
+        let before = self
+            .time_signature
+            .replace(TimeSignature::new(numerator.into(), denominator.into()));
+        meter.starts_with('!').then_some(before)
     }
 
     fn merge_parallel_branch_measure(merged: &mut Measure, branch_measure: Measure) {

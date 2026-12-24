@@ -708,9 +708,10 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
                     (had.as_ref() != Some(&chord)).then_some(ChartAction::SetChord { bar, beat, chord })
                 }
             }
-            (Entry::Key, _) => bar
-                .filter(|_| !text.is_empty())
-                .map(|bar| ChartAction::SetKey { bar, key: text.clone() }),
+            (Entry::Key, _) => bar.filter(|_| !text.is_empty()).map(|bar| ChartAction::SetKey {
+                bar,
+                key: capitals(&text, false),
+            }),
             // Nothing typed (or only the place it started with) keeps the
             // words; a lone `-` takes them away.
             (Entry::Words, _)

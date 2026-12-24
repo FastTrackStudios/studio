@@ -301,6 +301,12 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            // `%%`: the last two bars again, under one sign.
+            if let Some((bars, times)) = Self::parse_bars_repeat(token_str) {
+                self.push_bars_repeat(&mut st, bars, times);
+                continue;
+            }
+
             // `%` is the simile mark: one more measure of what the last one
             // was. `%3` is three of them — `%` on its own is `%1`.
             if let Some(repeats) = Self::parse_measure_repeat(token_str) {
@@ -811,10 +817,8 @@ impl<'a> ChartParser<'a> {
                         // Auto-created measure, not by separator
                     }
                 }
-                Err(_e) => {
-                    // Skip unparseable tokens silently
-                    // (might be a formatting token or invalid chord)
-                }
+                // No music: left off the page, and said so (`ide::analyze`).
+                Err(_) => self.skipped.push(token_str.to_string()),
             }
         }
 
@@ -954,7 +958,11 @@ fn bar_spans(
         let (s, e) = (span.start, span.start + span.len);
         if token.starts_with('%') {
             // `%N`: the last N bars it pushed are its, one text for all.
-            let n = ChartParser::parse_measure_repeat(token).unwrap_or(1).max(1);
+            let n = ChartParser::parse_bars_repeat(token)
+                .map(|(bars, times)| bars * times)
+                .or_else(|| ChartParser::parse_measure_repeat(token))
+                .unwrap_or(1)
+                .max(1);
             let first = mark.after.saturating_sub(n).max(mark.before);
             for b in first..mark.after.min(bars) {
                 range[b] = Some((s, e));

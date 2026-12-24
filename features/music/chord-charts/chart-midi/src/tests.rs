@@ -476,6 +476,16 @@ fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
     assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
 }
 
+/// One sign for the two or the four bars before it stays one.
+#[test]
+fn a_sign_for_several_bars_comes_back_as_one() {
+    for (line, sign) in [("C\nG\n%%\nF", "%%"), ("C\nG\nF\nC\n%%%%", "%%%%")] {
+        let (chart, back, written) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nCount 1\n\nVS\n{line}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{written}");
+        assert!(written.lines().any(|line| line.trim() == sign), "{written}");
+    }
+}
+
 /// A flat or sharp degree sounds where its number says, and a five of five
 /// a fifth above the five: as the same chords in letters do.
 #[test]

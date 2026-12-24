@@ -353,10 +353,7 @@ impl Keyflow {
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
-            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| {
-                let note = app_frame::song::NoteValue::counted_in(last_page.meter.0.into(), last_page.meter.1.into());
-                app_frame::song::shown_bpm(bpm, note).round() as u32
-            })),
+            tempo_mark: Signal::new(tempo_counted(&last_page)),
             agreed: Signal::new(buffer.doc.to_string()),
             text_picked: Signal::new(Vec::new()),
             editor: Signal::new(buffer),
@@ -1067,6 +1064,7 @@ impl Keyflow {
                     on,
                 }),
                 BarMark::RepeatBar
+                | BarMark::RepeatBars { .. }
                 | BarMark::Dynamic { .. }
                 | BarMark::Tempo { .. }
                 | BarMark::Meter { .. }
@@ -1568,17 +1566,21 @@ impl Keyflow {
     /// A key pressed on the keyboard ([`Keyflow::press`]), unless it's
     /// the Text panel's: while it has the keyboard, Enter, a space or a
     /// letter is text, never the page's or the transport's; only Ctrl and
-    /// Alt keys are the window's.
+    /// Alt keys are the window's, and of those none that moves the caret.
     pub fn key_down(self, name: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         if *self.text_focused.peek() && !ctrl && !alt {
             return false;
         }
-        // ⌘⇧↑ selects to the top in a Mac's text, ⌘⇧V pastes plain: the text's there.
+        // What moves the caret or deletes is the text's whatever is held:
+        // Ctrl+End, Ctrl+Backspace (a word, never a bar of the page), and
+        // ⌘⇧↑, which selects to the top there and isn't a transpose. ⌘⇧V
+        // pastes plain there.
         if *self.text_focused.peek()
-            && matches!(
-                Action::for_window_key(name, ctrl, alt, shift),
-                Some(Action::Transpose(_) | Action::TransposeTo | Action::PasteAsNewBars)
-            )
+            && (is_carets(name)
+                || matches!(
+                    Action::for_window_key(name, ctrl, alt, shift),
+                    Some(Action::TransposeTo | Action::PasteAsNewBars)
+                ))
         {
             return false;
         }
@@ -1601,6 +1603,10 @@ impl Keyflow {
         {
             self.retitle(&page.title);
             self.marks_follow(&self.last_page.peek().clone(), &page);
+            let tempo = tempo_counted(&page);
+            if tempo_counted(&self.last_page.peek()) != tempo {
+                self.tempo_mark.set(tempo);
+            }
             self.last_page.set(page);
             self.keep_beat_in_bar();
         }
@@ -2112,4 +2118,18 @@ pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
     let moved = before.input != now.input || before.selected != now.selected;
     let busy = now.selected != notation_view::gesture::Selected::Nothing || now.input.mode != keyflow_lang::edit::Mode::Normal;
     moved && busy
+}
+
+/// `page`'s tempo as it's printed, in the note its meter counts: what the
+/// palette's tempo change starts from.
+pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
+    page.tempo.map_or(120, |bpm| {
+        let note = app_frame::song::NoteValue::counted_in(page.meter.0.into(), page.meter.1.into());
+        app_frame::song::shown_bpm(bpm, note).round() as u32
+    })
+}
+
+/// Whether key `name` moves the caret of a text, or deletes at it.
+fn is_carets(name: &str) -> bool {
+    name.starts_with("Arrow") || matches!(name, "Home" | "End" | "PageUp" | "PageDown" | "Backspace" | "Delete" | "Enter")
 }

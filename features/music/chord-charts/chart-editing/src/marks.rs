@@ -4,7 +4,9 @@
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
 //!   this bar only), a break `\break` or `\pageBreak`. In a bar of notes
 //!   (`<< C ; m{ … } >>`) they open its chords: `<< \break C ; m{ … } >>`;
-//! - around it: `|:` before it, `:|` (`:|x3`) after it;
+//! - around it: `|:` before it, `:|` (`:|x3`) after it. They are barlines,
+//!   and between barlines is one bar: a line of bars written without any
+//!   (`C G D Em`) gets them all first;
 //! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3`
 //!   (from beat 1 to the end of the third bar on), `hairpin > 3..+0:4` (beats 3 and 4)
 //!   `rit 1..+1`, `accel 3..+0 ->120`, `a tempo`
@@ -13,13 +15,13 @@
 //! - in the place of its chords: `%`, the bar before it again.
 //!
 //! Whatever is written, the bars must be the bars they were: an edit that
-//! would add or lose one is refused.
+//! would add or lose one, or put other chords in one, is refused.
 
 use chart::{BarMark, Barline, ChartRefusal, Feel, Gradual, Navigation, Starts, Swell};
-use chord_chart::Chart;
 use chord_chart::chart::notations::HairpinKind;
 use chord_chart::chart::{BarlineStyle, GradualKind, LayoutBreak, Measure, Melody, Pace};
 use chord_chart::time::Tempo;
+use chord_chart::{Chart, ChordRhythm};
 use keyflow_lang::text::barlines;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
@@ -31,6 +33,14 @@ use crate::page::drawn_bars;
 pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, on: bool) -> Result<String, ChartRefusal> {
     let bars = drawn_bars(chart);
     let (start, end) = span(text, chart, bar)?;
+    let repeats = matches!(mark, BarMark::RepeatStart | BarMark::RepeatEnd { .. });
+    if on
+        && repeats
+        && let Some(text) = barred(text, &bars, start)
+    {
+        let chart = read_chart(&text).map_err(ChartRefusal::does_not_read)?;
+        return set_bar_mark(&text, &chart, bar, mark, on);
+    }
     let above =
         |old: &dyn Fn(&str) -> bool, new: Option<String>| line_above(text, start, old, new).ok_or_else(|| on_a_line_of_its_own(bar));
     if let BarMark::Meter {
@@ -97,6 +107,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             )?
         }
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
+        BarMark::RepeatBars { bars } => repeat_bars(text, chart, bar, u32::from(*bars), on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
         BarMark::Tempo { .. }
@@ -113,14 +124,16 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         }
     };
     let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
-    if drawn_bars(&after).len() != bars.len() {
+    let after_bars = drawn_bars(&after);
+    let moved = repeats && bars.iter().zip(&after_bars).any(|(was, is)| plays(was) != plays(is));
+    if after_bars.len() != bars.len() || moved {
         return Err(ChartRefusal::CannotEdit {
             bar,
             why: "written there, it would change how the bars are counted".to_owned(),
         });
     }
     if on
-        && *mark == BarMark::RepeatBar
+        && matches!(mark, BarMark::RepeatBar | BarMark::RepeatBars { .. })
         && !drawn_bars(&after)
             .get(bar.wrapping_sub(1) as usize)
             .is_some_and(|measure| measure.simile)
@@ -233,8 +246,13 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     if repeat_start_at(text, start).is_some() {
         marks.push(BarMark::RepeatStart);
     }
-    if is_repeat_sign(music(&text[start..end])) {
-        marks.push(BarMark::RepeatBar);
+    match drawn_bars(&chart)
+        .get(bar.wrapping_sub(1) as usize)
+        .and_then(|measure| measure.simile_run)
+    {
+        Some(run) => marks.extend(u8::try_from(run.bars).ok().map(|bars| BarMark::RepeatBars { bars })),
+        None if is_repeat_sign(music(&text[start..end])) => marks.push(BarMark::RepeatBar),
+        None => {}
     }
     if !first {
         marks.clear();
@@ -383,6 +401,52 @@ fn played_again(line: &str) -> bool {
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// `text` with barlines between the bars of the line that holds byte `at`,
+/// when it is written without any and has several (`C G D Em`). Alone
+/// between barlines a chord is held, a whole note: one that was played in
+/// slashes is written in them (`C ////`).
+fn barred(text: &str, bars: &[&Measure], at: usize) -> Option<String> {
+    let from = line_start(text, at);
+    let to = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    if text[from..to].contains('|') {
+        return None;
+    }
+    let mut spans: Vec<_> = bars
+        .iter()
+        .filter_map(|measure| Some((measure.source_span.as_ref()?, *measure)))
+        .map(|(span, measure)| (span.start, span.start + span.len, measure))
+        .filter(|(start, end, _)| *start >= from && *end <= to)
+        .collect();
+    spans.dedup_by_key(|(start, end, _)| (*start, *end));
+    let between: Vec<_> = spans.windows(2).map(|two| (two[0].1, two[1].0)).collect();
+    if between.is_empty() || !between.iter().all(|&(a, b)| a <= b && text[a..b].trim().is_empty()) {
+        return None;
+    }
+    let mut barred = text.to_owned();
+    for (n, &(start, end, measure)) in spans.iter().enumerate().rev() {
+        if let Some((a, b)) = between.get(n) {
+            barred.replace_range(*a..*b, " | ");
+        }
+        let (beats, unit) = measure.time_signature;
+        let bare = !text[start..end].contains(char::is_whitespace)
+            && matches!(measure.chords.as_slice(), [only] if only.rhythm == ChordRhythm::Default);
+        if beats == unit && bare && !measure.simile {
+            barred.insert_str(end, &format!(" {}", "/".repeat(beats.into())));
+        }
+    }
+    Some(barred)
+}
+
+/// What a bar plays, whatever signs stand round it.
+fn plays(measure: &Measure) -> String {
+    let mut bare = measure.clone();
+    bare.start_repeat = Default::default();
+    bare.end_repeat = Default::default();
+    bare.end_barline = Default::default();
+    bare.repeat_count = 1;
+    keyflow_lang::edit::commit::music(&bare)
+}
+
 /// Where a `|:` right before bar text `start` is (its byte range, with the
 /// space after it).
 pub(crate) fn repeat_start_at(text: &str, start: usize) -> Option<(usize, usize)> {
@@ -511,6 +575,67 @@ fn repeat_bar(text: &str, chart: &Chart, bar: u32, on: bool) -> Result<String, C
         }
     };
     Ok(format!("{}{marks}{new}{}", &text[..start], &text[end..]))
+}
+
+/// Bars `bar` to `bar + bars - 1` as one sign for as many before them, or
+/// those under the sign `bar` is in written out again.
+fn repeat_bars(text: &str, chart: &Chart, bar: u32, bars: u32, on: bool) -> Result<String, ChartRefusal> {
+    let refuse = |why: &str| ChartRefusal::CannotEdit { bar, why: why.to_owned() };
+    let sign = |at: u32| {
+        drawn_bars(chart)
+            .get(at.wrapping_sub(1) as usize)
+            .and_then(|measure| measure.simile_run)
+    };
+    let spanned = |at: u32| span(text, chart, at);
+    if !on {
+        let Some(run) = sign(bar) else { return Ok(text.to_owned()) };
+        let (start, end) = spanned(bar)?;
+        let own = music(&text[start..end]);
+        if own.trim_start_matches('%') != "" {
+            return Err(refuse("the sign is written once for several times: write them one by one first"));
+        }
+        let first = bar - u32::try_from(run.index).unwrap_or(0);
+        let bars = u32::try_from(run.bars).unwrap_or(2);
+        // What each plays: that many bars back, until it's one written out.
+        let written = (first..first + bars).map(|at| {
+            let mut played = at;
+            while let Some(run) = sign(played) {
+                played = played.saturating_sub(u32::try_from(run.bars).unwrap_or(2));
+            }
+            let (a, b) = spanned(played)?;
+            match music(&text[a..b]) {
+                music if is_repeat_sign(music) || music.contains("<<") => {
+                    Err(refuse("a bar it repeats has no chords of its own to write here"))
+                }
+                music => Ok(music.to_owned()),
+            }
+        });
+        let written = written.collect::<Result<Vec<String>, ChartRefusal>>()?;
+        let line = &text[line_start(text, start)..text[end..].find('\n').map_or(text.len(), |at| end + at)];
+        let between = if line.contains('|') { " | " } else { " " };
+        let marks = &text[start..end - own.len()];
+        return Ok(format!("{}{marks}{}{}", &text[..start], written.join(between), &text[end..]));
+    }
+    if sign(bar).is_some() {
+        return Err(refuse("it is under a sign already"));
+    }
+    if bar <= bars || bars_left(chart, bar) < bars as usize {
+        return Err(refuse("a sign needs its bars, and as many before them, in the section"));
+    }
+    let last = bar + bars - 1;
+    let ((start, first_end), (last_start, end)) = (spanned(bar)?, spanned(last)?);
+    if last_start < start || text[start..end].contains('\n') {
+        return Err(refuse("its bars are on two lines of the text: put them on one first"));
+    }
+    if text[start..end].contains("<<") || text[start..end].contains("m{") {
+        return Err(refuse("they have notes of their own: take them out first"));
+    }
+    if spanned(bar - 1).is_ok_and(|at| at.1 > start) || spanned(last + 1).is_ok_and(|at| at.0 < end) {
+        return Err(refuse("its chords are written together with the next bar's"));
+    }
+    let own = music(&text[start..first_end]);
+    let marks = &text[start..first_end - own.len()];
+    Ok(format!("{}{marks}{}{}", &text[..start], "%".repeat(bars as usize), &text[end..]))
 }
 
 /// The tokens written before a bar's first chord (byte range in `bar`, and
@@ -652,7 +777,8 @@ fn token(mark: &BarMark, meter: (u8, u8)) -> String {
         | BarMark::ATempo { .. }
         | BarMark::RepeatStart
         | BarMark::RepeatEnd { .. }
-        | BarMark::RepeatBar => {
+        | BarMark::RepeatBar
+        | BarMark::RepeatBars { .. } => {
             unreachable!("written around the bar, not in it")
         }
     }
