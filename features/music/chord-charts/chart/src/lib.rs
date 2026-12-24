@@ -819,14 +819,21 @@ impl ChartPage {
                 }
                 Ok(())
             }
-            ChartAction::SetArticulation { bar, beat: on, .. } => {
+            ChartAction::SetArticulation {
+                bar,
+                beat: on,
+                articulation,
+                ..
+            } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if found
-                    .slots
-                    .iter()
-                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
-                {
+                // A rest is held, as a chord is, and nothing else.
+                let takes = |kind: &SlotKind| match kind {
+                    SlotKind::Chord { .. } => true,
+                    SlotKind::Rest => *articulation == Articulation::Fermata,
+                    SlotKind::Hold => false,
+                };
+                if found.slots.iter().any(|slot| slot.at == at && takes(&slot.kind)) {
                     Ok(())
                 } else {
                     Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })

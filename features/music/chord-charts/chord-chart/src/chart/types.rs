@@ -218,6 +218,9 @@ pub struct RestInstance {
 
     /// Original token (e.g., "r8t", "r4", "r2")
     pub original_token: String,
+
+    /// Held: a fermata over it (`r4 \fermata`).
+    pub fermata: bool,
 }
 
 impl RestInstance {
@@ -228,6 +231,7 @@ impl RestInstance {
             duration,
             position,
             original_token,
+            fermata: false,
         }
     }
 }

@@ -126,6 +126,13 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             articulation,
             on,
         } => chord_line(text, &chart, *bar, *beat, |line, at| {
+            // A fermata over a rest is written after it, as a chord's is.
+            if *articulation == Articulation::Fermata
+                && let Some(rest) = line.written.iter_mut().find(|w| w.at == at && w.slot == Line::Rest)
+            {
+                rest.after = if *on { "\\fermata".to_owned() } else { String::new() };
+                return Ok(());
+            }
             let starts = line.starts();
             let found = starts
                 .iter()
@@ -273,7 +280,13 @@ pub fn articulations_at(text: &str, bar: u32, beat: u32) -> Vec<Articulation> {
         Line::Chord(token) if *start == at => Some(token.clone()),
         _ => None,
     });
-    let Some(token) = token else { return Vec::new() };
+    let Some(token) = token else {
+        let held = line
+            .written
+            .iter()
+            .any(|w| w.at == at && w.slot == Line::Rest && !w.after.is_empty());
+        return if held { vec![Articulation::Fermata] } else { Vec::new() };
+    };
     let marks: String = token.chars().take_while(|c| matches!(c, '>' | '.' | '\'')).collect();
     let commands = line
         .written

@@ -268,8 +268,20 @@ impl<'a> ChartParser<'a> {
     }
 
     /// A `\command` applies to the previous chord: the last one in this bar,
-    /// or the previous bar's last when this bar has none yet.
+    /// or the previous bar's last when this bar has none yet. A fermata right
+    /// after a rest is the rest's.
     pub(super) fn apply_command(st: &mut LineState, cmd: Command) {
+        if cmd == Command::Fermata {
+            let bar = if st.current_measure.rhythm_elements.is_empty() {
+                st.measures.last_mut()
+            } else {
+                Some(&mut st.current_measure)
+            };
+            if let Some(RhythmElement::Rest(rest)) = bar.and_then(|bar| bar.rhythm_elements.last_mut()) {
+                rest.fermata = true;
+                return;
+            }
+        }
         // Apply command to the last chord in rhythm_elements (source of truth)
         // and also to chords for backward compatibility during parsing
         let applied = if let Some(RhythmElement::Chord(c)) = st.current_measure.rhythm_elements.last_mut() {

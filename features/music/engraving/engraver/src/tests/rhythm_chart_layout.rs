@@ -862,3 +862,12 @@ fn a_fermata_stands_over_a_written_rest() {
     let result = render("F - x\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C:44 r4-fermata E:44 F:44 } >>\n");
     assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1);
 }
+
+#[test]
+fn a_fermata_after_a_rest_is_the_rests() {
+    // One over the rest, none over the chord before it; a bar of rest too.
+    for bar in ["C_2 r2 \\fermata", "r1 \\fermata"] {
+        let result = render(&format!("F - x\n#C 90bpm 4/4\n\nVS 2\nC\n{bar}\n"));
+        assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1, "{bar}");
+    }
+}
