@@ -90,15 +90,24 @@ pub fn today_days() -> i64 {
 
 /// The window's width, logical px, kept as it's resized.
 pub fn use_width() -> Signal<f64> {
-    let mut width = use_signal(inner_width);
+    use_side(inner_width)
+}
+
+/// Its height, the same way.
+pub fn use_height() -> Signal<f64> {
+    use_side(inner_height)
+}
+
+fn use_side(read: fn() -> f64) -> Signal<f64> {
+    let mut side = use_signal(read);
     use_hook(move || {
         #[cfg(target_arch = "wasm32")]
         {
             use wasm_bindgen::JsCast as _;
             // Its component may be gone by the next resize (the listener stays): then nothing to set.
             let resized = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
-                if let Ok(mut now) = width.try_write() {
-                    *now = inner_width();
+                if let Ok(mut now) = side.try_write() {
+                    *now = read();
                 }
             });
             if let Some(window) = web_sys::window() {
@@ -108,9 +117,9 @@ pub fn use_width() -> Signal<f64> {
             resized.forget();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let _ = &mut width;
+        let _ = &mut side;
     });
-    width
+    side
 }
 
 fn inner_width() -> f64 {
@@ -120,6 +129,15 @@ fn inner_width() -> f64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     1440.0
+}
+
+fn inner_height() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64()).unwrap_or(900.0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    900.0
 }
 
 /// `ms` milliseconds, on the page's own timer.

@@ -413,7 +413,13 @@ impl LoroProject {
                     HistoryAction::Undo => self.undo.undo(),
                     HistoryAction::Redo => self.undo.redo(),
                 };
-                if !done.unwrap_or(false) {
+                // A step Loro couldn't take back isn't silence: it's said,
+                // and nothing has changed.
+                let done = done.unwrap_or_else(|error| {
+                    tracing::error!(%error, ?history, "a step couldn't be taken back or done again");
+                    false
+                });
+                if !done {
                     return Err(nothing_to(*history));
                 }
             }

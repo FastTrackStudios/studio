@@ -277,7 +277,7 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
     let mut session = Session::default();
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
     let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    for job in ["mix-a-song", "mix-drums", "edit-and-comp", "tune-a-vocal", "prep-a-setlist", "update-chart-and-lyrics", "explain-refusal"] {
+    for job in ["mix-a-song", "mix-drums", "edit-drums", "edit-and-comp", "tune-a-vocal", "prep-a-setlist", "update-chart-and-lyrics", "explain-refusal"] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
     assert!(crate::session_prompts().iter().find(|prompt| prompt.name == "mix-drums").unwrap().text.contains("drum-mixing"), "mix-drums points at the workflow");

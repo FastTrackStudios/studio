@@ -30,6 +30,8 @@ use crate::trigger::{Health, health, spikes};
 pub struct Piece<'a> {
     pub mic: &'a [f32],
     pub trigger: Option<&'a [f32]>,
+    /// Its own settings, in place of the kit's.
+    pub settings: Option<Settings>,
 }
 
 /// How a kit is detected.
@@ -45,6 +47,17 @@ pub struct Settings {
     /// The crest a mic with no trigger is read at, dB.
     pub crest_db: f64,
     pub trust: Trust,
+    /// How much quieter a stroke may be and still be a hit, dB (over 0
+    /// finds more, under 0 fewer): what one knob on a mic turns.
+    pub sensitivity_db: f64,
+}
+
+impl Settings {
+    /// How far under its loudest a trigger spike still counts, with the
+    /// sensitivity in it.
+    fn spike_under_db(&self) -> f64 {
+        (self.trigger_under_db + self.sensitivity_db).max(1.0)
+    }
 }
 
 impl Default for Settings {
@@ -55,6 +68,7 @@ impl Default for Settings {
             gate: None,
             crest_db: 5.0,
             trust: Trust::Auto,
+            sensitivity_db: 0.0,
         }
     }
 }
@@ -99,6 +113,23 @@ fn gate_on(scan: &Scan, mic: &[f32], g: &Gate) -> Vec<usize> {
     scan.gate_at(g).unwrap_or_else(|| gate(mic, scan.rate(), g))
 }
 
+/// `hits` without the quiet ones only the mic heard: those under the
+/// quiet end (a tenth) of what both heard, brought up by `less_db` from
+/// 12 dB below it.
+fn surer(mut hits: Vec<Hit>, less_db: f64, rate: f64) -> Vec<Hit> {
+    let mut both: Vec<f64> = hits.iter().filter(|h| h.from_trigger && h.from_mic).map(|h| crate::db(f64::from(h.peak))).collect();
+    both.sort_by(f64::total_cmp);
+    let Some(quiet) = both.get(both.len() / 10).copied() else {
+        return hits;
+    };
+    let floor = quiet - 12.0 + less_db;
+    hits.retain(|h| h.from_trigger || crate::db(f64::from(h.peak)) >= floor);
+    // A pair names its other by place: paired again now some are gone.
+    hits.iter_mut().for_each(|h| h.flam_with = None);
+    crate::fuse::pair_flams(&mut hits, rate);
+    hits
+}
+
 /// Round one for one piece.
 fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
     let scan = Scan::of(piece.mic, rate);
@@ -113,7 +144,7 @@ fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
     let truth = spikes(
         trigger,
         rate,
-        settings.trigger_under_db,
+        settings.spike_under_db(),
         settings.retrig_secs,
     );
     let calibration = settings.gate.map_or_else(
@@ -140,6 +171,9 @@ fn with_trigger(piece: &Piece<'_>, rate: f64, settings: &Settings) -> RoundOne {
                 calibration.map_or_else(Vec::new, |c| gate_on(&scan, piece.mic, &c.gate));
             let mut hits = fuse(piece.mic, rate, &truth, &mic_hits);
             corroborate(&mut hits, trigger, rate);
+            if settings.sensitivity_db < 0.0 {
+                hits = surer(hits, -settings.sensitivity_db, rate);
+            }
             Some(hits)
         }
         Health::MicSilent(_) => Some(fuse(piece.mic, rate, &truth, &[])),
@@ -164,7 +198,7 @@ pub fn detect_kit(
 ) -> Vec<Found> {
     let first: Vec<RoundOne> = pieces
         .par_iter()
-        .map(|p| with_trigger(p, rate, settings))
+        .map(|p| with_trigger(p, rate, p.settings.as_ref().unwrap_or(settings)))
         .collect();
 
     // Round two: only when some piece needs its mic alone.
@@ -191,7 +225,10 @@ pub fn detect_kit(
             .enumerate()
             .map(|(i, (mic, scan))| {
                 first.get(i).and_then(|r| r.hits.as_ref()).map_or_else(
-                    || confident(mic, scan, settings.crest_db).0,
+                    || {
+                        let own = pieces.get(i).and_then(|p| p.settings).unwrap_or(*settings);
+                        confident(mic, scan, own.crest_db, 0.0).0
+                    },
                     |hits| hits.iter().map(|h| h.at).collect(),
                 )
             })
@@ -210,7 +247,10 @@ pub fn detect_kit(
                     .collect();
                 Some((
                     i,
-                    without_trigger(own.mic, scan, &others, settings.crest_db),
+                    {
+                        let own_settings = own.settings.unwrap_or(*settings);
+                        without_trigger(own.mic, scan, &others, own_settings.crest_db, own_settings.sensitivity_db)
+                    },
                 ))
             })
             .collect()

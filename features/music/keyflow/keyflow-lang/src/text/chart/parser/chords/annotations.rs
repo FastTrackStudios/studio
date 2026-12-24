@@ -220,10 +220,9 @@ pub(super) fn unescape_quoted(s: &str) -> String {
 
 pub(super) fn split_chord_attached_quote(token: &str) -> Option<(&str, &str)> {
     let quote_start = token.find('"')?;
-    if quote_start == 0 || !token.ends_with('"') {
-        return None;
-    }
-    Some((&token[..quote_start], &token[quote_start + 1..token.len() - 1]))
+    // One quote alone (`C"`, the cue still being typed) closes nothing.
+    let quoted = token[quote_start + 1..].strip_suffix('"')?;
+    (quote_start > 0).then(|| (&token[..quote_start], quoted))
 }
 
 fn split_chord_attached_alias(token: &str) -> Option<(&str, &str)> {

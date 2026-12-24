@@ -179,6 +179,8 @@ fn first_kick(engine: &Engine) -> String {
 /// as waiting in `editing_engine::WAITING`.
 fn sample(name: &str, kick: &str) -> Option<Value> {
     Some(match name {
+        // The kit `another_kit` puts beside the first.
+        "edit.set_up_kit" => json!({"group": 9, "folder": 20}),
         "edit.set_up_lanes" => json!({"reset": true}),
         "edit.mark_kinds" | "edit.detect" | "edit.requantize" | "edit.level" | "edit.key_from_events" | "edit.renew_ids" => json!({}),
         // Where nothing was struck (on a found attack it would be that event again, refused).
@@ -201,10 +203,25 @@ fn sample(name: &str, kick: &str) -> Option<Value> {
         "edit_read.bars" => json!({"from_bar": 1, "to_bar": 4}),
         "edit_read.compare" => json!({"class": "Kick"}),
         "edit_read.fundamental" => json!({"class": "Kick", "key": 1, "sources": [1]}),
+        "edit_read.judge" => json!({"settings": {"grid": 16}}),
+        "edit_read.preview" => json!({"request": {"action": "quantize_events", "group": GROUP.0, "settings": {"grid": 16, "target": "Grid"}}}),
         "edit_read.scope" => json!({"scope": {"tracks": [1]}}),
         "edit_read.written_notes" => json!({"written": {"class": "Kick"}}),
         _ => return None,
     })
+}
+
+/// Another kit beside the first: a folder of one kick mic, in no group.
+fn another_kit(engine: &Engine) {
+    let mic = Track { parent: Some(TrackId(20)), ..Track::new(TrackId(21), "Kick") };
+    let item = AudioItem::new("kick.wav").item(item::ItemId(900), TrackId(21), 0.0, 9.0);
+    for action in [
+        ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(20), "Second Kit") }),
+        ProjectAction::Track(TrackAction::AddTrack { track: mic }),
+        ProjectAction::Item(ItemAction::AddItem { item }),
+    ] {
+        engine.execute(EngineAction::Project(action)).unwrap();
+    }
 }
 
 #[test]
@@ -225,6 +242,9 @@ fn every_editing_name_is_served_or_waits_with_its_reason() {
             problems.push(format!("{name}: no sample here: serve it and give it one, or list it in editing_engine::WAITING"));
             continue;
         };
+        if name == "edit.set_up_kit" {
+            another_kit(&engine);
+        }
         let ran = run(&engine, name, value);
         match (editing_engine::waiting(name), ran) {
             (Some(why), Err(Refusal::Action(ActionError::NotServed { .. }))) => {

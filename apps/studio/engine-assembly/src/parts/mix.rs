@@ -114,6 +114,8 @@ pub(crate) struct Mix {
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
+    /// What its safety rules had held at the last report.
+    pub(crate) safety_told: show_cook::tick::SafetyTotals,
     /// The lighting outlet whose universes are sent, once the graph has one.
     pub(crate) lights: dmx_outlet::Source,
     /// Each track's video outlet, as a display reads it.
@@ -357,6 +359,24 @@ impl Mix {
                 (seconds >= silence_watch::SAY_AFTER_SECONDS).then(|| silent_plugin(project, *id, node, seconds))
             })
             .collect()
+    }
+
+    /// What the lighting safety rules held since the last report, as
+    /// metrics; nothing when they held nothing.
+    pub(crate) fn report_light_safety(&mut self) {
+        let (_, ever) = self.lighting.safety();
+        let was = std::mem::replace(&mut self.safety_told, ever);
+        // A player gone takes its count with it: never less than none.
+        let since = |now: u64, was: u64| now.saturating_sub(was);
+        let (flashes, stopped, dark) = (since(ever.strobe_limited, was.strobe_limited), since(ever.stopped, was.stopped), since(ever.darkened, was.darkened));
+        if flashes + stopped + dark > 0 {
+            tracing::info!(
+                { telemetry::metric::LIGHT_FLASHES_HELD } = flashes,
+                { telemetry::metric::LIGHT_HEADS_STOPPED } = stopped,
+                { telemetry::metric::LIGHT_HEADS_DARK } = dark,
+                "lighting safety report"
+            );
+        }
     }
 
     /// Say each hosted plug-in newly found silent while it hears sound, once.
@@ -825,6 +845,9 @@ impl Mix {
                 self.lighting.set_music(music);
             }
             self.lighting.set_safety(&rig.safety);
+            // What an on-stop leaves where it is: nothing, unless the rules
+            // ask it to keep heads or limit where they point.
+            self.lights.set_steady(super::lighting::steady_channels(&rig));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

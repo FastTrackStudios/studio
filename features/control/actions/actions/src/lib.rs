@@ -1437,6 +1437,7 @@ actions! {
         Gang "gang" Changes,
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
+        SetUpKit "set_up_kit" Changes,
         SetUpLanes "set_up_lanes" Changes,
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
@@ -1477,6 +1478,8 @@ actions! {
         ChangeList "change_list" Reads,
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
+        Judge "judge" Reads,
+        Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
@@ -1906,7 +1909,9 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2274,6 +2279,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,

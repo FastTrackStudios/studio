@@ -452,6 +452,8 @@ pub struct Screen {
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
+    /// How many of those it's still at.
+    pub engine_busy: Signal<usize>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -643,6 +645,7 @@ impl Screen {
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             engine_asks: Rc::default(),
+            engine_busy: Signal::new(0),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -1069,6 +1072,16 @@ impl Screen {
         // A divider, a stack's tabs, a panel shown: this window's layout.
         if let Action::Dock(dock) = &action {
             return self.run_dock(dock).map(|()| None);
+        }
+        // An edit the engine works out (from a key, a menu): off this
+        // thread, then this window's own step. A refusal is said when it's
+        // known.
+        if let Action::Edit(_) = &action
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.platform.studio.borrow().may(action.needs())?;
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, None);
+            return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
         // and the dock on show follows it.
@@ -1683,6 +1696,7 @@ impl Screen {
                 }
             }
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(
                 asks.into_iter()
                     .map(|ask| match ask {
@@ -2002,13 +2016,15 @@ impl Screen {
     /// Asks of the engine, in order, each with what its answer is for; false
     /// when there's no engine here to ask.
     fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
-        let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to listen to the audio".into()));
             return false;
         };
         let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
+        let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
+        let mut busy = self.engine_busy;
+        *busy.write() += asks.len();
         for (action, asked_for) in asks {
             asking.ask(action, asked_for);
         }
@@ -2031,18 +2047,26 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        for (answer, asked_for) in answers {
+        if !answers.is_empty() {
+            let mut busy = self.engine_busy;
+            let left = busy.peek().saturating_sub(answers.len());
+            busy.set(left);
+        }
+        for (ran, asked_for) in answers {
+            if let Some(before) = ran.stepped_from {
+                self.platform.studio.borrow_mut().stepped_apart(before);
+            }
             if asked_for == AskedFor::Notes {
                 let mut hearing = self.tuning_hearing;
                 let left = hearing.peek().saturating_sub(1);
                 hearing.set(left);
             }
-            match answer {
+            match ran.answer {
                 Ok(Some(value)) => self.take_engine_answer(value, asked_for),
                 Ok(None) => {}
                 Err(why) => {
                     let mut refused = self.refused;
-                    refused.set(Some(why));
+                    refused.set(Some(why.to_string()));
                 }
             }
             self.redraw();
@@ -3879,7 +3903,7 @@ enum AskedFor {
 }
 
 /// What an engine ask comes back with, and what it was for.
-type EngineAnswer = (Result<Option<serde_json::Value>, String>, AskedFor);
+type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
@@ -3890,14 +3914,13 @@ struct EngineAsks {
 }
 
 impl EngineAsks {
-    fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
+    fn start(apart: crate::studio::Apart) -> EngineAsks {
         let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
             for (action, asked_for) in asked {
-                let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((answered, asked_for));
+                let _ = answer.send((apart.run(action), asked_for));
             }
         });
         if let Err(why) = started {
@@ -4882,6 +4905,7 @@ fn AudioEditorPanel() -> Element {
     let (timeline, transport) = (screen.timeline, screen.transport);
     let selected = use_memo(move || timeline.read().presence.items.clone());
     let playing = use_memo(move || transport.read().playing);
+    let listening = use_memo(move || (screen.engine_busy)() > 0);
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
@@ -4900,6 +4924,7 @@ fn AudioEditorPanel() -> Element {
                 view: screen.audio_shown,
                 playhead: screen.playhead,
                 playing_now: playing,
+                busy: listening(),
                 stores,
                 execute,
                 meter: screen.audio.clone(),

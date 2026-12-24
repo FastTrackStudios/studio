@@ -48,6 +48,7 @@ mod taps;
 mod parts;
 
 pub use parts::hosting::{EffectReport};
+pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
 pub use parts::media::{kinds, kinds_with};
 pub use parts::health::{ProcessorMeter};
@@ -93,7 +94,7 @@ use graph::{Changes, Description, GraphError, NodeId};
 use graph_engine::GraphController;
 use video_item::{VideoItemAction, VideoItemError, keep_linked};
 use item::{ItemKinds, ItemPlayer, Song};
-use editing::{EditOutcome, Editor, service::EditorRef};
+use editing::{EditOutcome, service::EditorRef};
 use media::{MediaStore, MediaStoreRef};
 use vocal_tuning::{Tuner as _, TunerRef, TuningAction};
 use click_instrument::ClickInstrument;
@@ -361,6 +362,9 @@ pub struct Engine {
     song_listening: Mutex<BTreeMap<PathBuf, (SessionHistory, render::ListeningRef)>>,
     /// Where relative media is found now, for the copies.
     media_folder: Arc<Mutex<String>>,
+    /// The REAPER project the song came in from, until it has a session of
+    /// its own.
+    imported: Mutex<Option<std::path::PathBuf>>,
     pub config: Config,
     /// How many workers the graph runs on beside the real-time thread.
     workers: usize,
@@ -749,6 +753,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         monitor: audio_device::ReferenceMonitor::default(),
         chasing: false,
         lighting,
+        safety_told: show_cook::tick::SafetyTotals::default(),
         lights: lights.clone(),
         pictures: pictures.clone(),
         applied: project_graph::fixed(),
@@ -914,6 +919,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         mixdown,
         song_listening: Mutex::default(),
         media_folder,
+        imported: Mutex::default(),
         media,
         loading: feed,
         streamed,
