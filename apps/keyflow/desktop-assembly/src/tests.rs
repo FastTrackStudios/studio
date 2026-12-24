@@ -230,7 +230,7 @@ mod live {
     use project::{HistoryAction, Project as _, ProjectAction};
     use song_chart::SongChartAction;
 
-    use crate::live::{Person, live};
+    use crate::live::{Person, live, live_here};
 
     fn set(text: &str) -> ProjectAction {
         ProjectAction::SongChart(SongChartAction::SetChart { text: text.into() })
@@ -276,5 +276,26 @@ mod live {
         bob.project.execute(ProjectAction::History(HistoryAction::Undo)).expect("Bob's own step");
         let undone = "VS 2\nG D\nC\n";
         assert_eq!(text_once(&ann, |text| text == undone), undone, "Bob's undo takes back his edit only");
+    }
+
+    #[test]
+    fn a_chart_opened_again_while_its_open_here_is_the_same_document_and_still_saves() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let chart = dir.path().join("song.kf");
+        let folder = dir.path().join("host");
+        let me = Person { name: "Ann".into() };
+        let first = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("hosted");
+        assert!(first.saves && !first.open_already);
+        first.project.execute(set("VS 2\nG D\n")).expect("typed");
+        let again = live_here(&chart, &folder, || vec![set("VS 2\nG\n")], &me).expect("the same");
+        assert!(again.saves && again.joined.is_none() && again.open_already, "not its own guest: {:?}", again.joined);
+        assert_eq!(text_once(&again, |text| text == "VS 2\nG D\n"), "VS 2\nG D\n", "as it was edited");
+        drop(first);
+        again.project.execute(set("VS 2\nG D Em\n")).expect("typed");
+        assert!(again.changed() > 0);
+        drop(again);
+        let afresh = live_here(&chart, &folder, || vec![set("VS 2\nC\n")], &me).expect("hosted afresh");
+        assert!(!afresh.open_already, "closed, it's kept no longer");
+        assert_eq!(text_once(&afresh, |text| text == "VS 2\nC\n"), "VS 2\nC\n");
     }
 }

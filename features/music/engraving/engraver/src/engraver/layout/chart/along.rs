@@ -8,11 +8,13 @@
 
 use std::collections::HashMap;
 
-use super::bar_body::{BarFrame, BarRun};
+use super::bar_body::{BarFrame, BarRun, Line};
 use super::section_plan::{MeterRun, SectionBreaking, SectionPlan, system_prefix};
-use super::{ChartLayoutEngine, chord_renderer, notation_renderer, prefix_renderer};
+use super::spanners::{Carried, LineSpan};
+use super::{ChartLayoutEngine, chord_renderer, prefix_renderer};
 use crate::Chart;
 use crate::engraver::layout::context::LayoutContextOwned;
+use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::layout::tlayout::BarlineType;
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
@@ -110,6 +112,9 @@ impl ChartLayoutEngine {
         let mut meter_run = MeterRun::new(time_signature);
         let mut previous_chord_symbol = None;
         let mut before: Option<(usize, usize)> = None;
+        // The run of bars being drawn, each following the one before it in
+        // the chart; what ties reach out of it goes no further.
+        let mut run: Option<(Line, usize, f64)> = None;
         for (k, along) in bars.iter().enumerate() {
             let (x, width) = if k == 0 { (along.x + prefix_width, (along.width - prefix_width).max(spatium)) } else { (along.x, along.width) };
             let found = along.bar.and_then(|(section, measure)| {
@@ -120,6 +125,7 @@ impl ChartLayoutEngine {
                 // A bar the chart doesn't write: its staff, and its barline.
                 root.add_child(self.draw_barline(along.x + along.width, staff_y, staff_height, BarlineType::Single));
                 before = None;
+                self.finish_run(chart, run.take(), staff_y, &text_metrics, &mut id_counter, &mut root);
                 continue;
             };
             // A bar after the one written before it carries on its line (a
@@ -127,6 +133,7 @@ impl ChartLayoutEngine {
             let follows = measure_idx > 0 && before == Some((section, measure_idx - 1));
             if !follows {
                 previous_chord_symbol = None;
+                self.finish_run(chart, run.take(), staff_y, &text_metrics, &mut id_counter, &mut root);
             }
             // A section's label at its first bar, as wide as the chart's
             // margin and above its staff (on a page it's in the margin, left
@@ -140,7 +147,7 @@ impl ChartLayoutEngine {
                 root.add_child(label);
             }
             let local_measure_idx = usize::from(follows);
-            let mut system_skyline = notation_renderer::MeasureSkyline::new();
+            let (line, _, _) = run.get_or_insert_with(|| (Line::new(None, 1, staff_y + staff_height), section, x));
             self.lay_bar(
                 BarFrame {
                     chart,
@@ -160,6 +167,7 @@ impl ChartLayoutEngine {
                     content_x: x,
                     content_width: width,
                     clef_width: 0.0,
+                    is_final: false,
                     system_artic_lift: chord_renderer::system_articulation_lift(std::iter::once(measure), spatium),
                     section_start_dynamic_stack: None,
                     chart_measurements: &chart_measurements,
@@ -172,13 +180,34 @@ impl ChartLayoutEngine {
                     meter_run: &mut meter_run,
                     previous_chord_symbol: &mut previous_chord_symbol,
                     id_counter: &mut id_counter,
-                    system_skyline: &mut system_skyline,
                 },
+                line,
                 &mut root,
             );
             before = Some((section, measure_idx));
         }
+        self.finish_run(chart, run.take(), staff_y, &text_metrics, &mut id_counter, &mut root);
         ChartAlong { scene: root, prefix_width }
+    }
+
+    /// A run of bars that follow one another in section `run.1`, from x
+    /// `run.2`, finished as a line of a page is.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_run(
+        &self,
+        chart: &Chart,
+        run: Option<(Line, usize, f64)>,
+        staff_y: f64,
+        text_metrics: &TextFontMetrics,
+        id_counter: &mut u64,
+        root: &mut SceneNode,
+    ) {
+        if let Some((mut line, section, start_x)) = run
+            && let Some(section) = chart.sections.get(section)
+        {
+            let span = LineSpan { start_x, staff_y, spatium: self.config.spatium };
+            self.finish_line(&mut line, section, span, false, &mut Carried::default(), text_metrics, id_counter, root);
+        }
     }
 
     /// `chart`'s `bars` as its form, for a zoom too far out for its bars

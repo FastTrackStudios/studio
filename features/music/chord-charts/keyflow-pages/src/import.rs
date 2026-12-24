@@ -14,7 +14,7 @@ use dioxus::prelude::*;
 use keyflow_import::{ACCEPT, Format};
 
 use crate::chart::OpenChart;
-use crate::parts::ACCENT;
+use crate::parts::{ACCENT, ON_ACCENT};
 use crate::state::{Entry, Keyflow};
 use crate::supply::{Brought, Taken};
 
@@ -313,7 +313,7 @@ pub fn ImportButton(
     } else {
         "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
     };
-    let look = format!("position:relative; {size} border:1px solid {RIM}; background:#171016; color:{INK}; cursor:pointer;");
+    let look = format!("position:relative; {size} border:1px solid {RIM}; background:#1D1E22; color:{INK}; cursor:pointer;");
     let title = "Import .kf, ChordPro or MusicXML files: or drop them on this page";
     match blocked {
         Some(why) => rsx! {
@@ -368,7 +368,7 @@ pub fn ImportReport() -> Element {
         div {
             "data-import-report": if blocked { "blocked" } else if imports.waiting > 0 { "working" } else { "done" },
             role: "status",
-            style: "display:flex; flex-direction:column; gap:10px; padding:12px 16px; border-radius:10px; border:1px solid {RIM}; background:#171016; color:{INK};",
+            style: "display:flex; flex-direction:column; gap:10px; padding:12px 16px; border-radius:10px; border:1px solid {RIM}; background:#1D1E22; color:{INK};",
             div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                 span { style: "flex:1 1 220px; min-width:0; font-weight:700;",
                     if let Some(said) = &imports.said { "{said}" } else { "{headline}" }
@@ -376,7 +376,7 @@ pub fn ImportReport() -> Element {
                 if blocked && let Some(offer) = offer {
                     button {
                         "data-action": "import.offer",
-                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:#0B0B0F; font:700 12px system-ui, sans-serif; cursor:pointer;",
+                        style: "padding:6px 14px; border-radius:999px; border:0; background:{ACCENT}; color:{ON_ACCENT}; font:700 12px system-ui, sans-serif; cursor:pointer;",
                         onclick: move |_| (offer.press)(),
                         "{offer.label}"
                     }

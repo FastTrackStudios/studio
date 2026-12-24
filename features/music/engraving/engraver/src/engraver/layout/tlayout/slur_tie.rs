@@ -214,7 +214,8 @@ pub struct SlurTieConfig {
     pub max_shoulder_height: f64,
     /// Shoulder width as fraction of total length (0.0-1.0)
     pub shoulder_width: f64,
-    /// Line thickness as fraction of spatium
+    /// How far apart its two edges are bent, as a fraction of spatium: the
+    /// curve is three quarters of it thick at its middle, a point at its ends.
     pub thickness: f64,
     /// Distance from notehead to curve endpoint
     pub endpoint_offset: f64,
@@ -240,7 +241,7 @@ impl Default for SlurTieConfig {
             min_shoulder_height: 0.4,
             max_shoulder_height: 1.5,
             shoulder_width: 0.6,
-            thickness: 0.12,
+            thickness: 0.27,
             endpoint_offset: 0.4,
             style: SlurStyle::Solid,
             avoid_collisions: true,

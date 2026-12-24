@@ -124,10 +124,6 @@ pub struct ChordRenderContext<'a> {
     /// Maps (rhythm_index, chord_symbol) for chords from next measure pushing back.
     /// Used to place spillback chords at correct triplet positions.
     pub spillback_positions: &'a [(usize, String)],
-    /// Per-rhythm-entry notehead stack bounds `(min_line, max_line)`.
-    /// Used to lift chord symbols just enough to clear the music at the
-    /// same beat position.
-    pub note_line_stacks: &'a [Option<(i32, i32)>],
 }
 
 /// Result of chord symbol rendering.
@@ -417,10 +413,13 @@ fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderCo
         *id_counter += 1;
         id
     };
-    if has(|c| matches!(c, Command::Accent)) {
+    // A marcato is already an accent, and a stronger one: `>` with it says
+    // nothing more, and the two marks share one place.
+    let marcato = has(|c| matches!(c, Command::Marcato));
+    if has(|c| matches!(c, Command::Accent)) && !marcato {
         nodes.push(create_accent_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
-    if has(|c| matches!(c, Command::Marcato)) {
+    if marcato {
         nodes.push(create_marcato_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
     if staccato {
@@ -906,62 +905,6 @@ pub fn should_hide_chord(
     previous_symbol == Some(current_symbol)
 }
 
-fn chord_lift_for_note_stack(note_stack: Option<(i32, i32)>, spatium: f64) -> f64 {
-    let Some((_, max_line)) = note_stack else {
-        return 0.0;
-    };
-
-    // Top staff line is +4. Notes above it need ledger space; notes within
-    // the staff still get a graded lift so ascending melodies visibly nudge
-    // chord symbols upward without returning to the old oversized offsets.
-    let staff_lift = (max_line + 4).max(0) as f64 * spatium * 0.025;
-    let ledger_lift = (max_line - 4).max(0) as f64 * spatium * 0.12;
-    staff_lift + ledger_lift
-}
-
-fn normalize_chord_lifts(lifts: &[f64]) -> f64 {
-    if lifts.len() < 2 || lifts.iter().any(|lift| *lift <= 0.0) {
-        return 0.0;
-    }
-
-    lifts.iter().copied().fold(f64::INFINITY, f64::min)
-}
-
-fn chord_lift_bias_for_measure(ctx: &ChordRenderContext<'_>, measure: &Measure, is_boundary: bool) -> f64 {
-    let lifts = measure
-        .chords
-        .iter()
-        .enumerate()
-        .filter_map(|(chord_idx, chord)| {
-            if is_placeholder_chord(&chord.full_symbol) {
-                return None;
-            }
-
-            let is_first_real = is_first_real_chord(&measure.chords, chord_idx);
-            if chord.push_pull.as_ref().is_some_and(|(is_push, _)| *is_push) && is_first_real && !is_boundary {
-                return None;
-            }
-
-            let segment_idx = calculate_segment_index(
-                measure,
-                chord_idx,
-                chord,
-                ctx.segment_positions,
-                ctx.internal_push_positions,
-                is_first_real,
-                is_boundary,
-                ctx.time_signature,
-            );
-            Some(chord_lift_for_note_stack(
-                ctx.note_line_stacks.get(segment_idx).copied().flatten(),
-                ctx.spatium,
-            ))
-        })
-        .collect::<Vec<_>>();
-
-    normalize_chord_lifts(&lifts)
-}
-
 fn chord_local_onset_beat(measure: &Measure, chord_idx: usize, time_signature: (u8, u8)) -> f64 {
     super::symbol_spacing::chord_onset_beat(measure, chord_idx, time_signature)
 }
@@ -1044,7 +987,6 @@ pub fn render_chord_symbols(
     let bar_changes = bar_has_chord_changes(measure);
     let is_hits = ctx.section_name.eq_ignore_ascii_case("hits");
     let mut hits_chord_shown = false;
-    let note_lift_bias = chord_lift_bias_for_measure(ctx, measure, is_boundary);
 
     if ctx.measure_idx == 0 {
         tracing::debug!(
@@ -1250,8 +1192,6 @@ pub fn render_chord_symbols(
             );
         }
 
-        let note_lift =
-            (chord_lift_for_note_stack(ctx.note_line_stacks.get(segment_idx).copied().flatten(), ctx.spatium) - note_lift_bias).max(0.0);
         // Every symbol in a system shares one baseline; room for
         // articulations is made by raising the whole line's
         // (`articulation_lift`), not one symbol.
@@ -1279,14 +1219,12 @@ pub fn render_chord_symbols(
             chord_idx,
             symbol = current_symbol,
             beat_x = chord_x,
-            note_lift,
-            note_lift_bias,
             vertical_bass_lift,
             "[chord-placement] anchor adjustment"
         );
         params.position = kurbo::Point::new(
             chord_x + chord_x_offset,
-            ctx.chord_y + chord_y_offset - vertical_bass_lift - note_lift,
+            ctx.chord_y + chord_y_offset - vertical_bass_lift,
         );
         params.id = id_counter;
         id_counter += 1;
@@ -1472,7 +1410,14 @@ fn fold_crowded_slash_chords(
 
     let pad = ctx.spatium * super::symbol_spacing::COLLISION_PADDING_SPATIUMS;
     let comfort = ctx.spatium * SLASH_COMFORT_SPATIUMS;
-    let bar_end = ctx.measure_x + ctx.measure_width;
+    // The bar's last symbol has room up to the barline, or to the chord the
+    // next bar pushes into this one.
+    let bar_end = ctx
+        .spillback_positions
+        .iter()
+        .filter_map(|(segment, _)| ctx.segment_positions.get(*segment))
+        .map(|x| ctx.measure_x + x - ctx.min_chord_symbol_gap)
+        .fold(ctx.measure_x + ctx.measure_width, f64::min);
     let mut stacks = vec![0.0; chord_bounds_info.len()];
     for i in 0..chord_bounds_info.len() {
         let Some(params) = stackable.get(i).and_then(Option::as_ref) else {
@@ -1744,74 +1689,6 @@ mod tests {
     }
 
     #[test]
-    fn chord_lift_increases_with_ascending_note_stack() {
-        let spatium = 5.0;
-        let first = chord_lift_for_note_stack(Some((-5, 6)), spatium);
-        let second = chord_lift_for_note_stack(Some((-4, 8)), spatium);
-        let third = chord_lift_for_note_stack(Some((-3, 10)), spatium);
-        let fourth = chord_lift_for_note_stack(Some((-2, 12)), spatium);
-
-        assert!(second > first, "second chord should lift above first");
-        assert!(third > second, "third chord should lift above second");
-        assert!(fourth > third, "fourth chord should lift above third");
-
-        let minimum_visible_step = spatium * 0.25;
-        assert!(
-            second - first >= minimum_visible_step,
-            "second chord lift should be visibly higher than first; got delta {}",
-            second - first
-        );
-        assert!(
-            third - second >= minimum_visible_step,
-            "third chord lift should be visibly higher than second; got delta {}",
-            third - second
-        );
-        assert!(
-            fourth - third >= minimum_visible_step,
-            "fourth chord lift should be visibly higher than third; got delta {}",
-            fourth - third
-        );
-        assert!(
-            fourth - first >= spatium * 0.8,
-            "ascending LOTF chord run should have a visible total staircase; got spread {}",
-            fourth - first
-        );
-        assert!(fourth < spatium * 1.4, "note-driven chord lift should stay subtle; got {fourth}");
-    }
-
-    #[test]
-    fn chord_lift_normalization_keeps_first_ascending_chord_low() {
-        let spatium = 5.0;
-        let raw_lifts = [
-            chord_lift_for_note_stack(Some((-5, 6)), spatium),
-            chord_lift_for_note_stack(Some((-4, 8)), spatium),
-            chord_lift_for_note_stack(Some((-3, 10)), spatium),
-            chord_lift_for_note_stack(Some((-2, 12)), spatium),
-        ];
-
-        let bias = normalize_chord_lifts(&raw_lifts);
-        let normalized = raw_lifts.map(|lift| (lift - bias).max(0.0));
-
-        assert_eq!(
-            normalized[0], 0.0,
-            "first chord in an ascending run should remain at the default height"
-        );
-        assert!(
-            normalized[1] < raw_lifts[1],
-            "second chord should be stair-stepped relative to the run, not globally raised"
-        );
-        assert!(
-            normalized[1] > normalized[0] && normalized[2] > normalized[1] && normalized[3] > normalized[2],
-            "normalized lifts should preserve the ascending staircase"
-        );
-        assert!(
-            normalized[3] - normalized[0] >= spatium * 0.8,
-            "normalized staircase should remain visible; got spread {}",
-            normalized[3] - normalized[0]
-        );
-    }
-
-    #[test]
     fn lotf_measure_7_chords_use_musical_beat_positions() {
         let segment_positions = vec![0.0, 120.0];
         let measure = Measure {
@@ -1872,7 +1749,6 @@ mod tests {
             prev_bar_held_one_chord: false,
             measure_measurements: None,
             spillback_positions: &[],
-            note_line_stacks: &[],
         };
 
         // Beat 1 → local onset 0; beat 4 in 6/8 → local onset 3 (half the bar).
