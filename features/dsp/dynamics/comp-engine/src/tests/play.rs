@@ -227,8 +227,7 @@ fn external_key_port_drives_ducking_and_publishes_live_meters() {
     let panel = meters.readings();
     assert_eq!(panel.gr_db, snap.reduction_db[0] as f32);
     assert_eq!(panel.history.last().unwrap().gr_db, panel.gr_db);
-    let hist = meters.history();
-    assert!(hist[crate::METER_HISTORY_LEN - 1].reduction_db > 14.0);
+    assert_eq!(panel.history.len(), crate::METER_HISTORY_LEN);
 }
 
 #[test]

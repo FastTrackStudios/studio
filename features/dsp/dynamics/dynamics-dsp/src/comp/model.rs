@@ -209,6 +209,20 @@ impl Default for MeterSnapshot {
     }
 }
 
+impl MeterSnapshot {
+    /// This and `other` as one block's: the louder levels, the larger gain
+    /// change.
+    pub fn raise(&mut self, other: &Self) {
+        for ch in 0..2 {
+            self.input_db[ch] = self.input_db[ch].max(other.input_db[ch]);
+            self.output_db[ch] = self.output_db[ch].max(other.output_db[ch]);
+            if other.reduction_db[ch].abs() >= self.reduction_db[ch].abs() {
+                self.reduction_db[ch] = other.reduction_db[ch];
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GenericControls {
     pub threshold_db: f64,
@@ -1327,6 +1341,12 @@ impl CompressorProcessor {
         self.meter
     }
 
+    /// Say `meter` until the next frame: a block played frame by frame has
+    /// its peaks gathered by whoever plays it.
+    pub(super) const fn set_meter(&mut self, meter: MeterSnapshot) {
+        self.meter = meter;
+    }
+
     /// Process one stereo frame using internal sidechain.
     pub fn process_frame(&mut self, input: [f64; 2]) -> [f64; 2] {
         let [mut left, mut right] = input;
@@ -1646,9 +1666,14 @@ impl CompressorProcessor {
     fn process_stereo_internal(&mut self, left: &mut [f64], right: &mut [f64], ext_key: Option<(&[f64], &[f64])>) {
         match self.config.model {
             Model::Generic(_) | Model::La2aGray(_) => {
+                let mut heard = MeterSnapshot::default();
                 for i in 0..left.len() {
                     let key = ext_key.map_or([left[i], right[i]], |(kl, kr)| [kl[i], kr[i]]);
                     [left[i], right[i]] = self.process_simple_frame([left[i], right[i]], key);
+                    heard.raise(&self.meter);
+                }
+                if !left.is_empty() {
+                    self.meter = heard;
                 }
             }
             Model::ProC(c) => {

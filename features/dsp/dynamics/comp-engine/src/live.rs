@@ -5,6 +5,7 @@
 //! somebody reads.
 
 use super::{CompController, CompMeters, METER_HISTORY_LEN, Values};
+use dynamics_dsp::history::NO_LEVEL_DB;
 use dsp_core::audio::loudness::KWeightingFilter;
 use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dsp_core::audio::watched::Watched;
@@ -16,7 +17,6 @@ pub const SPECTRUM_BINS: usize = 128;
 /// How long one look keeps the audio thread measuring.
 const LOOK_SECONDS: f64 = 0.7;
 const SILENT_DB: f32 = spectrum::SILENT_DB;
-const NO_HISTORY_DB: f32 = -96.0;
 
 /// Shared between the audio thread and a reader.
 pub(crate) struct Live {
@@ -56,8 +56,8 @@ impl Live {
             output_loudness: at(SILENT_DB),
             key_peak: at(SILENT_DB),
             threshold: at(0.0),
-            input_mean: std::array::from_fn(|_| at(NO_HISTORY_DB)),
-            output_mean: std::array::from_fn(|_| at(NO_HISTORY_DB)),
+            input_mean: std::array::from_fn(|_| at(NO_LEVEL_DB)),
+            output_mean: std::array::from_fn(|_| at(NO_LEVEL_DB)),
             since: AtomicUsize::new(0),
             banded: AtomicBool::new(false),
         }
@@ -143,15 +143,34 @@ impl Loudness {
     }
 }
 
+/// Each side's energy in the history's newest point so far.
+#[derive(Default)]
+struct Energy {
+    sums: [f64; 2],
+    frames: usize,
+}
+
+impl Energy {
+    fn hear(&mut self, left: &[f64], right: &[f64]) {
+        for (sum, side) in self.sums.iter_mut().zip([left, right]) {
+            *sum += side.iter().map(|x| x * x).sum::<f64>();
+        }
+        self.frames += left.len();
+    }
+
+    /// The louder side's mean (RMS) level.
+    fn mean_db(&self) -> f64 {
+        let mean = self.sums[0].max(self.sums[1]) / self.frames.max(1) as f64;
+        (10.0 * mean.max(1e-12).log10()).max(f64::from(NO_LEVEL_DB))
+    }
+}
+
 /// The audio thread's own part of the measuring.
 pub(crate) struct Measuring {
     input: Loudness,
     output: Loudness,
-}
-
-fn mean_db(left: &[f64], right: &[f64]) -> f64 {
-    let square = |side: &[f64]| side.iter().map(|x| x * x).sum::<f64>() / side.len().max(1) as f64;
-    (10.0 * square(left).max(square(right)).max(1e-12).log10()).max(f64::from(NO_HISTORY_DB))
+    input_energy: Energy,
+    output_energy: Energy,
 }
 
 fn middle<'a>(left: &'a [f64], right: &'a [f64]) -> impl Iterator<Item = f32> + 'a {
@@ -163,6 +182,8 @@ impl Measuring {
         Self {
             input: Loudness::new(rate),
             output: Loudness::new(rate),
+            input_energy: Energy::default(),
+            output_energy: Energy::default(),
         }
     }
 
@@ -171,11 +192,17 @@ impl Measuring {
         meters.live.current.store(false, Ordering::Relaxed);
     }
 
-    /// What's about to be compressed.
-    pub fn enter(&mut self, meters: &CompMeters, left: &[f64], right: &[f64]) {
+    /// What's about to be compressed, in a block that begins `begun`
+    /// points of the history.
+    pub fn enter(&mut self, meters: &CompMeters, begun: usize, left: &[f64], right: &[f64]) {
         let live = &meters.live;
-        let at = meters.write_pos.load(Ordering::Relaxed);
-        if !live.current.load(Ordering::Relaxed) {
+        let places = meters.history.places(begun);
+        let starts = !live.current.load(Ordering::Relaxed);
+        if starts || begun > 0 {
+            self.input_energy = Energy::default();
+            self.output_energy = Energy::default();
+        }
+        if starts {
             self.input.reset();
             self.output.reset();
             for ring in [&live.input, &live.output, &live.key] {
@@ -184,22 +211,27 @@ impl Measuring {
             for level in [&live.input_loudness, &live.output_loudness] {
                 store(level, f64::from(SILENT_DB));
             }
-            live.since.store(at, Ordering::Relaxed);
+            live.since.store(*places.start(), Ordering::Relaxed);
         }
         live.input.keep(middle(left, right));
         self.input.hear(left, right, &live.input_loudness);
-        store(&live.input_mean[at % METER_HISTORY_LEN], mean_db(left, right));
+        self.input_energy.hear(left, right);
+        for place in places {
+            store(&live.input_mean[place % METER_HISTORY_LEN], self.input_energy.mean_db());
+        }
     }
 
     /// What left, before the meters move on in their history; what the
     /// detector heard (nothing where the bands have their own), and the
     /// threshold it was held against.
-    pub fn leave(&mut self, meters: &CompMeters, left: &[f64], right: &[f64], key: &[f32], threshold_db: f64) {
+    pub fn leave(&mut self, meters: &CompMeters, begun: usize, left: &[f64], right: &[f64], key: &[f32], threshold_db: f64) {
         let live = &meters.live;
-        let at = meters.write_pos.load(Ordering::Relaxed);
         live.output.keep(middle(left, right));
         self.output.hear(left, right, &live.output_loudness);
-        store(&live.output_mean[at % METER_HISTORY_LEN], mean_db(left, right));
+        self.output_energy.hear(left, right);
+        for place in meters.history.places(begun) {
+            store(&live.output_mean[place % METER_HISTORY_LEN], self.output_energy.mean_db());
+        }
         let unheard = left.len().saturating_sub(key.len());
         live.key.keep(key.iter().copied().chain(std::iter::repeat_n(0.0, unheard)));
         let peak = key.iter().fold(1e-6_f32, |peak, x| peak.max(x.abs()));
@@ -227,7 +259,7 @@ pub struct Readings {
     /// The threshold in force: as set, or where the program has put it.
     /// Bands put each its own; this is the one set.
     pub threshold: f32,
-    /// The mean (RMS) level of each block of the meters' history, the
+    /// The mean (RMS) level over each point of the meters' history, the
     /// oldest first.
     pub input_mean: Vec<f32>,
     pub output_mean: Vec<f32>,
@@ -239,7 +271,7 @@ impl Readings {
     /// Before anything is measured, with the threshold as set.
     fn nothing(threshold: f32) -> Self {
         let silent = || vec![SILENT_DB; SPECTRUM_BINS];
-        let empty = || vec![NO_HISTORY_DB; METER_HISTORY_LEN];
+        let empty = || vec![NO_LEVEL_DB; METER_HISTORY_LEN];
         Self {
             output: silent(),
             input: silent(),
@@ -298,14 +330,14 @@ impl Reader {
             return Readings::nothing((self.values)().0[super::THRESHOLD] as f32);
         }
         let spectrum = |ring: &Ring| self.levels.of(ring, SPECTRUM_BINS);
-        let next = self.meters.write_pos.load(Ordering::Acquire);
+        let next = self.meters.history.newest() + 1;
         let since = live.since.load(Ordering::Relaxed);
         let history = |of: &[AtomicU32; METER_HISTORY_LEN]| {
             (1..=METER_HISTORY_LEN)
                 .rev()
                 .map(|back| match next.checked_sub(back) {
                     Some(at) if at >= since => load(&of[at % METER_HISTORY_LEN]),
-                    _ => NO_HISTORY_DB,
+                    _ => NO_LEVEL_DB,
                 })
                 .collect()
         };

@@ -18,7 +18,7 @@
 //! when the stage is constructed.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 mod bands;
 mod levels;
@@ -33,6 +33,7 @@ use dynamics_dsp::comp::{
     CharacterMode, CompChain, CompressorConfig, DynamicsMode, La2aControls, MeterSnapshot, Model, OversampleFactor, Parallel, ProCControls,
     ProcessSpec, SidechainBand, SidechainSource, StereoLinkMode,
 };
+use dynamics_dsp::history::{self, History, Pace};
 pub use live::{Reader, Readings, SPECTRUM_BINS};
 use multiband_dsp::LINEAR_DELAY;
 use parameters::{Normalized, Parameter, ParameterId};
@@ -40,27 +41,8 @@ use processor::{Inputs, Outputs, Port, Processor};
 use time::{Block, SampleRate};
 use transport::{Follow, Run, Timeline};
 
-/// Number of historical frames retained for rolling GR / I/O trace displays.
-pub const METER_HISTORY_LEN: usize = 128;
-
-/// One point in the rolling meter history (all in dB).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MeterHistoryPoint {
-    pub input_db: f32,
-    pub output_db: f32,
-    /// Positive = attenuation, negative = upward boost.
-    pub reduction_db: f32,
-}
-
-impl Default for MeterHistoryPoint {
-    fn default() -> Self {
-        Self {
-            input_db: -96.0,
-            output_db: -96.0,
-            reduction_db: 0.0,
-        }
-    }
-}
+/// Points in the rolling history ([`dynamics_dsp::history`]).
+pub const METER_HISTORY_LEN: usize = history::POINTS;
 
 /// Lock-free, wait-free metering bridge published on every audio block.
 pub struct CompMeters {
@@ -73,10 +55,7 @@ pub struct CompMeters {
     output_r: AtomicU32,
     gr_l: AtomicU32,
     gr_r: AtomicU32,
-    history_in: [AtomicU32; METER_HISTORY_LEN],
-    history_out: [AtomicU32; METER_HISTORY_LEN],
-    history_gr: [AtomicU32; METER_HISTORY_LEN],
-    write_pos: AtomicUsize,
+    history: History,
 }
 
 impl Default for CompMeters {
@@ -105,15 +84,13 @@ impl CompMeters {
             output_r: AtomicU32::new(floor),
             gr_l: AtomicU32::new(zero),
             gr_r: AtomicU32::new(zero),
-            history_in: core::array::from_fn(|_| AtomicU32::new((-96.0_f32).to_bits())),
-            history_out: core::array::from_fn(|_| AtomicU32::new((-96.0_f32).to_bits())),
-            history_gr: core::array::from_fn(|_| AtomicU32::new(zero)),
-            write_pos: AtomicUsize::new(0),
+            history: History::default(),
         }
     }
 
-    /// Publish one block's metering snapshot from the audio thread (wait-free).
-    pub fn publish(&self, snap: MeterSnapshot) {
+    /// Publish one block's metering snapshot, which began `begun` points of
+    /// the history, from the audio thread (wait-free).
+    fn publish(&self, snap: MeterSnapshot, begun: usize) {
         let in_l = snap.input_db[0] as f32;
         let in_r = snap.input_db[1] as f32;
         let out_l = snap.output_db[0] as f32;
@@ -128,15 +105,14 @@ impl CompMeters {
         self.gr_l.store(gr_l.to_bits(), Ordering::Relaxed);
         self.gr_r.store(gr_r.to_bits(), Ordering::Relaxed);
 
-        let idx = self.write_pos.load(Ordering::Relaxed) % METER_HISTORY_LEN;
-        let in_max = in_l.max(in_r);
-        let out_max = out_l.max(out_r);
-        let gr_ext = if gr_l.abs() >= gr_r.abs() { gr_l } else { gr_r };
-        self.history_in[idx].store(in_max.to_bits(), Ordering::Relaxed);
-        self.history_out[idx].store(out_max.to_bits(), Ordering::Relaxed);
-        self.history_gr[idx].store(gr_ext.to_bits(), Ordering::Relaxed);
-        self.write_pos
-            .store(self.write_pos.load(Ordering::Relaxed).wrapping_add(1), Ordering::Release);
+        self.history.play(
+            begun,
+            history::Point {
+                input_db: in_l.max(in_r),
+                output_db: out_l.max(out_r),
+                reduction_db: if gr_l.abs() >= gr_r.abs() { gr_l } else { gr_r },
+            },
+        );
     }
 
     /// Copy the trace on the control side, preserving the sign of the largest gain change.
@@ -151,7 +127,8 @@ impl CompMeters {
             output_peak_db: snap.output_db.map(|v| v as f32),
             gr_db: if left.abs() >= right.abs() { left } else { right } as f32,
             history: self
-                .history()
+                .history
+                .read()
                 .into_iter()
                 .map(|p| comp::TracePoint {
                     input_db: p.input_db,
@@ -179,21 +156,6 @@ impl CompMeters {
                 f64::from(f32::from_bits(self.gr_r.load(Ordering::Relaxed))),
             ],
         }
-    }
-
-    /// Copy the rolling history in chronological order (oldest -> newest).
-    #[must_use]
-    pub fn history(&self) -> [MeterHistoryPoint; METER_HISTORY_LEN] {
-        let pos = self.write_pos.load(Ordering::Acquire);
-        let start = pos % METER_HISTORY_LEN;
-        core::array::from_fn(|i| {
-            let idx = (start + i) % METER_HISTORY_LEN;
-            MeterHistoryPoint {
-                input_db: f32::from_bits(self.history_in[idx].load(Ordering::Relaxed)),
-                output_db: f32::from_bits(self.history_out[idx].load(Ordering::Relaxed)),
-                reduction_db: f32::from_bits(self.history_gr[idx].load(Ordering::Relaxed)),
-            }
-        })
     }
 }
 
@@ -512,6 +474,9 @@ pub struct Stage {
     wanted_os: OversampleFactor,
     playing_os: OversampleFactor,
     synced: bool,
+    /// What the block being played has metered so far, however many runs it
+    /// is played in.
+    heard: MeterSnapshot,
 }
 
 impl Stage {
@@ -551,6 +516,7 @@ impl Stage {
             wanted_os: playing_os,
             playing_os,
             synced: false,
+            heard: MeterSnapshot::default(),
         }
     }
 
@@ -690,6 +656,7 @@ pub struct Comp {
     meters: Arc<CompMeters>,
     stage: Box<Stage>,
     levels: levels::Levels,
+    pace: Pace,
     measuring: Box<live::Measuring>,
     playing: Values,
     tempo: Option<f64>,
@@ -733,6 +700,7 @@ impl Comp {
             meters,
             Box::new(stage),
             levels::Levels::new(&values, f64::from(rate.hz())),
+            Pace::new(f64::from(rate.hz())),
             Box::new(live::Measuring::new(f64::from(rate.hz()))),
             values,
             None,
@@ -758,6 +726,7 @@ impl Comp {
             meters,
             Box::new(stage),
             levels::Levels::new(&Values::default(), rate),
+            Pace::new(rate),
             Box::new(live::Measuring::new(rate)),
             Values::default(),
             None,
@@ -890,11 +859,13 @@ impl Processor for CompProcessor {
             }
         }
 
+        let begun = self.pace.begun(frames);
+        self.stage.heard = MeterSnapshot::default();
         let watched = self.meters.live.is_watched();
         self.stage.chain.listen_to_key(watched && !self.stage.multi);
         self.levels.enter(&mut self.left[..frames], &mut self.right[..frames]);
         if watched {
-            self.measuring.enter(&self.meters, &self.left[..frames], &self.right[..frames]);
+            self.measuring.enter(&self.meters, begun, &self.left[..frames], &self.right[..frames]);
         } else {
             self.measuring.rest(&self.meters);
         }
@@ -975,11 +946,7 @@ impl Processor for CompProcessor {
             }
         }
 
-        let mut snapshot = if self.stage.multi {
-            self.stage.bank.meter
-        } else {
-            self.stage.chain.meter()
-        };
+        let mut snapshot = self.stage.heard;
         if let Some(peaks) = peaks {
             snapshot.output_db = peaks;
         }
@@ -991,7 +958,7 @@ impl Processor for CompProcessor {
                 (self.stage.chain.key_heard(), self.stage.chain.threshold_db())
             };
             self.measuring
-                .leave(&self.meters, &self.left[..frames], &self.right[..frames], key, threshold);
+                .leave(&self.meters, begun, &self.left[..frames], &self.right[..frames], key, threshold);
         }
         if self.stage.multi {
             self.meters.bands.publish(
@@ -1002,7 +969,7 @@ impl Processor for CompProcessor {
             );
         }
         self.meters.live.went_through_bands(self.stage.multi);
-        self.meters.publish(snapshot);
+        self.meters.publish(snapshot, begun);
     }
 }
 

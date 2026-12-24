@@ -1,9 +1,10 @@
 //! Parameter translation and lock-free spectrum handoff. The control side
 //! computes the spectrum from a rolling window, outside the audio callback.
-use super::{AUTO_THRESHOLD, AtomicU32, AtomicUsize, MAKEUP, Ordering, SC_LEVEL, Stage, Values};
+use super::{AUTO_THRESHOLD, AtomicU32, MAKEUP, Ordering, SC_LEVEL, Stage, Values};
 use comp::{BAND_PARAMS, BAND_START, CompressionStyle, WIDEBAND};
 use dynamics_dsp::comp::{CompressionBand, DynamicsMode, ProCControls, SidechainSource, multiband::MultibandConfig};
 use multiband_dsp::Phase;
+use std::sync::atomic::AtomicUsize;
 
 #[must_use]
 pub fn multiband_config(values: &Values) -> MultibandConfig {
@@ -54,11 +55,15 @@ impl Stage {
     pub fn process_block(&mut self, l: &mut [f64], r: &mut [f64], key: Option<(&[f64], &[f64])>) {
         if !self.multi {
             self.chain.process_block(l, r, key);
+            if !l.is_empty() {
+                self.heard.raise(&self.chain.meter());
+            }
             return;
         }
         for (i, (left, right)) in l.iter_mut().zip(r).enumerate() {
             let side = key.map_or([0.; 2], |(a, b)| [a.get(i).copied().unwrap_or(0.), b.get(i).copied().unwrap_or(0.)]);
             [*left, *right] = self.bank.process_frame([*left, *right], side);
+            self.heard.raise(&self.bank.meter);
         }
     }
 }
