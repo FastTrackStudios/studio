@@ -41,6 +41,15 @@ pub trait Runner: Send + Sync {
     fn has_window(&self) -> bool {
         false
     }
+
+    /// Whether nobody but this caller edits the document, so a group in a
+    /// step it opened may join that step: one that's refused part way is
+    /// taken back by bringing the document to where it was, which would
+    /// take anybody else's edits with it. `false`: a group in an open step
+    /// is refused, as a conflict.
+    fn edits_alone(&self) -> bool {
+        false
+    }
 }
 
 impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
@@ -49,6 +58,9 @@ impl<R: Runner + ?Sized> Runner for std::sync::Arc<R> {
     }
     fn has_window(&self) -> bool {
         (**self).has_window()
+    }
+    fn edits_alone(&self) -> bool {
+        (**self).edits_alone()
     }
 }
 
@@ -113,9 +125,27 @@ pub struct ActionSurface<R> {
     /// it, never listed.
     aliases: &'static [Alias],
     renamed: Vec<Op>,
-    /// The open group: its label, and the revision the document was at.
-    group: Mutex<Option<(String, Value)>>,
+    /// The open group.
+    group: Mutex<Option<Group>>,
+    /// The history step a caller opened itself through this surface
+    /// (`project_history.begin_history_step`), by name: a group in it joins
+    /// it.
+    step: Mutex<Option<String>>,
 }
+
+/// A group open on the document.
+struct Group {
+    label: String,
+    /// The project as it was when it opened.
+    before: Value,
+    /// In a step the caller had open: the revision it opened at, to go back
+    /// to if it is discarded. `None`: a step of its own.
+    joined: Option<Value>,
+}
+
+/// How long a group's history step stays open with nothing joining it: a
+/// script or a batch that's still going makes edits far more often.
+const GROUP_TIMEOUT_S: f64 = 300.0;
 
 impl<R: Runner + 'static> ActionSurface<R> {
     /// Every action of the table, run by `runner` as `by`.
@@ -139,6 +169,7 @@ impl<R: Runner + 'static> ActionSurface<R> {
             renamed,
             ops,
             group: Mutex::new(None),
+            step: Mutex::new(None),
         }
     }
 
@@ -384,38 +415,72 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
         // called `by` of its own (`item.slip_item`), which a request read
         // whole would take for its author.
         let action = actions::Action::from_value(value).map_err(|why| fault_of(&Refusal::Action(why)))?;
+        let step = match &action {
+            actions::Action::ProjectHistory(step) => Some(step.clone()),
+            _ => None,
+        };
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
-            Ok(answer) => Ok(noticed(answer.unwrap_or(Value::Null), alias)),
+            Ok(answer) => {
+                let mut open = self.step.lock().unwrap_or_else(PoisonError::into_inner);
+                match step {
+                    Some(history::HistoryAction::BeginHistoryStep { name, .. }) => *open = Some(name),
+                    Some(history::HistoryAction::EndHistoryStep { .. }) => *open = None,
+                    _ => {}
+                }
+                Ok(noticed(answer.unwrap_or(Value::Null), alias))
+            }
             Err(refusal) => Err(fault_of(&refusal)),
         }
     }
 
+    /// A step of its own, or, in one the caller has open
+    /// (`project_history.begin_history_step`), part of that one: many
+    /// batches, with reads and listening between, are one undo.
     fn begin_group(&self, label: &str) -> Result<(), Fault> {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((open, _)) = &*group {
+        if let Some(Group { label: open, .. }) = &*group {
             return Err(Fault::new(Class::Conflict, format!("the step {open} is open: end it first")));
         }
         // The project as the runner holds it (a window's own copy, or the
         // engine's): what a discarded group is compared with.
         let before = self.call("read.get_project", json!({}))?;
-        self.call("project_history.begin_history_step", json!({ "name": label }))?;
-        *group = Some((label.to_owned(), before));
+        let step = self.step.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let joined = if let Some(name) = step.filter(|_| self.runner.edits_alone()) {
+            // Beginning the one open again changes nothing; one closed since
+            // (left too long, another song) is begun anew.
+            self.call("project_history.begin_history_step", json!({ "name": name }))?;
+            Some(self.call("project_history_read.list_changes", json!({ "limit": 1 }))?["changes"]["revision"].clone())
+        } else {
+            self.call("project_history.begin_history_step", json!({ "name": label, "timeout_s": GROUP_TIMEOUT_S }))?;
+            // The group's, not one the caller opened.
+            *self.step.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            None
+        };
+        *group = Some(Group { label: label.to_owned(), before, joined });
         Ok(())
     }
 
     fn end_group(&self, label: &str, keep: bool) -> Result<(), Fault> {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((open, before)) = group.take() else {
+        let Some(Group { label: open, before, joined }) = group.take() else {
             return Err(Fault::new(Class::Conflict, format!("no step {label} is open")));
         };
-        self.call("project_history.end_history_step", json!({ "name": open }))?;
-        if !keep {
-            // Taken back only if the group changed the project: undoing a
-            // group that did nothing would undo the step before it.
-            if self.call("read.get_project", json!({}))? != before {
-                self.call("history.undo", json!({}))?;
-            }
+        if joined.is_none()
+            && let Err(fault) = self.call("project_history.end_history_step", json!({ "name": open }))
+            // Closed for having been left too long: it is still the one step.
+            && fault.detail["error"] != "no_open_step"
+        {
+            return Err(fault);
+        }
+        // Taken back only if the group changed the project: undoing a
+        // group that did nothing would undo the step before it.
+        if !keep && self.call("read.get_project", json!({}))? != before {
+            match joined {
+                None => self.call("history.undo", json!({}))?,
+                // The caller's step stays open, as it was before this group.
+                Some(revision) => self.call("project_history.restore_history", json!({ "to": { "step": { "revision": revision } } }))?,
+            };
         }
         Ok(())
     }

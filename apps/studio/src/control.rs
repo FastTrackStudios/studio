@@ -505,14 +505,34 @@ fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
     }
 }
 
+impl Host {
+    /// The project as `window` holds it.
+    fn held_by(&self, window: usize, by: session::Author) -> Option<project::ProjectState> {
+        let read = Request { by, action: actions::read::ReadAction::GetProject.into() };
+        match self.ask(window, Ask::Run(read))? {
+            Answer::Ran(Ok(Some(held))) => serde_json::from_value(held).ok(),
+            _ => None,
+        }
+    }
+}
+
 impl agent_socket::Host for Host {
     fn run(&self, window: Option<usize>, request: Request) -> Result<Option<Value>, Refusal> {
         // An effect or a parameter nothing here has, refused before a window takes it.
-        self.engine.check_from_outside(&request.action)?;
+        let checked = self.engine.check_from_outside(&request.action);
         if self.windows == 0 {
+            checked?;
             return self.engine.run(request);
         }
         let window = window.unwrap_or(0).min(self.windows - 1);
+        if checked.is_err() {
+            // The window may hold edits the engine hasn't yet (a step still
+            // open): its own copy has the last word.
+            match self.held_by(window, request.by) {
+                Some(state) => self.engine.check_from_outside_on(&state, &request.action)?,
+                None => checked?,
+            }
+        }
         let unanswered = || {
             Err(Refusal::Action(ActionError::BadArguments {
                 name: request.action.name().to_string(),

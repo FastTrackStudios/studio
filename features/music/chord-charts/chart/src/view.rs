@@ -80,8 +80,9 @@ pub enum ChartViewAction {
     /// The selected note or chord again at the cursor, as long; the notes
     /// selected again after themselves (R).
     RepeatNote,
-    /// The notes selected kept to paste (Ctrl+C), and made rests (Ctrl+X).
+    /// The notes selected kept to paste (Ctrl+C).
     ChartCopy,
+    /// The notes selected kept to paste, and made rests (Ctrl+X).
     ChartCut,
     /// The notes kept written from the note or beat selected (Ctrl+V).
     ChartPaste,

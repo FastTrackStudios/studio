@@ -997,6 +997,9 @@ impl Engine {
         // A document step is numbered for whoever follows the document.
         let steps = action.is_document_edit() || matches!(action, Action::History(_));
         let asked = Asked { by: request.by };
+        // A step someone opened and left: closed before this could join it
+        // (more than document actions record: an edit, an import, a take).
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         // A paired session's rig edit, or the undo of one: the venue's.
         if let Some(ran) = self.run_venue_rig(&action) {
             if ran.is_ok() {
