@@ -264,6 +264,7 @@ impl ChartLayoutEngine {
 /// the auto-revert after `!T2/4`): that revert is drawn but NOT highlighted,
 /// since the return-to-normal is adjacent and obvious. A revert that is
 /// several measures after the change is highlighted like any other change.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct MeterRun {
     prevailing: (u8, u8),
     previous: Option<(u8, u8)>,

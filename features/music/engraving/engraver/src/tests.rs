@@ -13,6 +13,7 @@ mod melody_pitch;
 #[path = "tests/030_compound_meter.rs"]
 mod compound_meter;
 mod chart_paint_bench;
+mod kept_lines;
 mod long_chart_bench;
 mod chart_theme;
 mod chordsheet_engraving;

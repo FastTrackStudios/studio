@@ -2,8 +2,8 @@
 //! it, with the same bars, symbols and annotations the paginated loop draws.
 
 use super::paginated::last_drawn_bar;
-use super::bar_body::{BarFrame, BarRun, Line};
-use super::spanners::{Carried, LineSpan};
+use super::line::{KeptLines, LineFrame, LineRun};
+use super::spanners::Carried;
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
@@ -41,7 +41,7 @@ impl ChartLayoutEngine {
     }
 
     /// Layout chart in continuous scroll mode.
-    pub(super) fn layout_continuous(&self, chart: &Chart, width: f64) -> ChartLayoutResult {
+    pub(super) fn layout_continuous(&self, chart: &Chart, width: f64, mut kept: Option<&mut KeptLines>) -> ChartLayoutResult {
         let ctx_owned = LayoutContextOwned::new_minimal(self.styled_for_config());
         let ctx = ctx_owned.as_context();
         let (text_metrics, harmony_style) = self.measured_fonts();
@@ -158,10 +158,6 @@ impl ChartLayoutEngine {
                 (&plan.melody_data_map, &plan.key_changes_in_section, plan.section_folded, &plan.systems);
 
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
-                // Reset chord tracking at line breaks (new systems)
-                // so repeated chords are always visible at the start of each line
-                previous_chord_symbol = None;
-
                 let (melody_extra_above, melody_extra_below) =
                     self.system_melody_extent(chart, chart_section, melody_data_map, measure_indices);
 
@@ -320,90 +316,48 @@ impl ChartLayoutEngine {
                     id_counter = prefix_result.next_id;
                 }
 
-                // Start measures after prefix
-                let mut measure_x = content_x + prefix_width;
-                let time_signature = chart
-                    .initial_time_signature
-                    .or(chart.time_signature)
-                    .map(|ts| (ts.numerator as u8, ts.denominator as u8))
-                    .unwrap_or((4u8, 4u8));
-
-                // Count-in is now rendered in the header (via add_title_header_with_count_in),
-                // so we no longer render count-in measures inline on the first system.
-                // Measures now start directly at measure 1.
-
-                let mut line = Line::new(None, global_system_index, staff_y + staff_height);
-                for (local_measure_idx, &measure_idx) in measure_indices.iter().enumerate() {
-                    if let Some(measure) = chart_section.measures().get(measure_idx) {
-                        let this_measure_width = distributed_widths.get(local_measure_idx).copied().unwrap_or(base_measure_width);
-                        let measure_ts = measure.time_signature;
-                        let segments = self.lay_bar(
-                            BarFrame {
-                                chart,
-                                chart_section,
-                                plan: &plan,
-                                measure,
-                                measure_idx,
-                                local_measure_idx,
-                                sys_idx,
-                                global_system_index,
-                                global_measure_index,
-                                measure_x,
-                                this_measure_width,
-                                distributed_widths: &distributed_widths,
-                                staff_y,
-                                content_x,
-                                content_width,
-                                clef_width,
-                                is_final: final_bar == Some((section_idx, measure_idx)),
-                                system_artic_lift,
-                                section_start_dynamic_stack: section_start_dynamic_stack.clone(),
-                                chart_measurements: &chart_measurements,
-                                global_section_measure_offset,
-                                harmony_style: &harmony_style,
-                                text_metrics: &text_metrics,
-                                ctx: &ctx,
-                            },
-                            BarRun {
-                                meter_run: &mut meter_run,
-                                previous_chord_symbol: &mut previous_chord_symbol,
-                                id_counter: &mut id_counter,
-                            },
-                            &mut line,
-                            &mut root,
-                        );
-                        // Collect beat positions from actual segment data (mirrors paginated path).
-                        // Required for DAW transport sync and cursor highlighting in scroll mode.
-                        beat_positions.extend(bar_beat_positions(
-                            &segments,
-                            &BarOnTimeline {
-                                page: 1, // continuous mode has no real pages
-                                system: global_system_index,
-                                measure: global_measure_index,
-                                measure_x,
-                                measure_width: this_measure_width,
-                                staff_y,
-                                staff_height,
-                                spatium: self.config.spatium,
-                                time_start: cumulative_time,
-                                tick_start: cumulative_ticks,
-                                seconds_per_tick,
-                                time_signature: measure_ts,
-                            },
-                        ));
-
-                        // Advance song-time cursor by the measure's full duration,
-                        // at its own meter (as the paginated path does).
-                        let measure_duration_ticks = measure_ts.0 as i32 * (1920 / measure_ts.1 as i32);
-                        cumulative_time += measure_duration_ticks as f64 * seconds_per_tick;
-                        cumulative_ticks += measure_duration_ticks as i64;
-                        measure_x += this_measure_width;
-                        global_measure_index += 1;
-                    }
-                }
-
-                let span = LineSpan { start_x: content_x + prefix_width, staff_y, spatium: self.config.spatium };
-                self.finish_line(&mut line, chart_section, span, system_lyrics, &mut carried, &text_metrics, &mut id_counter, &mut root);
+                // Count-in is rendered in the header (via add_title_header), so
+                // the first system starts directly at measure 1.
+                let line = self.lay_line(
+                    &LineFrame {
+                        chart,
+                        chart_section,
+                        section_idx,
+                        plan: &plan,
+                        measure_indices,
+                        sys_idx,
+                        page: None,
+                        global_system_index,
+                        staff_y,
+                        content_x,
+                        content_width,
+                        clef_width,
+                        prefix_width,
+                        base_measure_width,
+                        distributed_widths: &distributed_widths,
+                        final_bar,
+                        system_artic_lift,
+                        section_start_dynamic_stack,
+                        chart_measurements: &chart_measurements,
+                        global_section_measure_offset,
+                        harmony_style: &harmony_style,
+                        text_metrics: &text_metrics,
+                        ctx: &ctx,
+                        lyrics: system_lyrics,
+                        seconds_per_tick,
+                    },
+                    LineRun {
+                        meter: &mut meter_run,
+                        carried: &mut carried,
+                        id_counter: &mut id_counter,
+                        time: &mut cumulative_time,
+                        ticks: &mut cumulative_ticks,
+                        bar: &mut global_measure_index,
+                    },
+                    kept.as_deref_mut(),
+                    &mut beat_positions,
+                    &mut root,
+                );
 
                 let spacing = self.gap_after_system(&SystemOnPage {
                     chart,
