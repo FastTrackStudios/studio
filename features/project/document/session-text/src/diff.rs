@@ -789,6 +789,15 @@ impl Plan {
                     steps: group.plan.clone(),
                 });
             }
+            let (had, kept) = (&now.accepted, &group.accepted);
+            let gone: Vec<editing::Accepted> = had.iter().filter(|place| !kept.contains(place)).copied().collect();
+            if !gone.is_empty() {
+                edits.push(E::AcceptPlaces { id, places: gone, again: true });
+            }
+            let new: Vec<editing::Accepted> = kept.iter().filter(|place| !had.contains(place)).copied().collect();
+            if !new.is_empty() {
+                edits.push(E::AcceptPlaces { id, places: new, again: false });
+            }
             // Events: the gone ones in one removal, each changed one by its
             // move, mark and placing, new ones added.
             let gone: Vec<editing::EventId> = now

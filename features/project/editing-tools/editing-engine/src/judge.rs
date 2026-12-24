@@ -175,6 +175,7 @@ fn spots(song: &Song, group: &EditGroup, playing: &Playing, measured: &[Measured
             }
         }
     }
+    out.retain(|spot| !group.accepted.iter().any(|place| place.is(spot)));
     out.sort_by(|a, b| b.weight.total_cmp(&a.weight).then(a.at.total_cmp(&b.at)));
     Ok(out)
 }

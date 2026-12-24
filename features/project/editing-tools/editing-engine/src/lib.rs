@@ -368,6 +368,12 @@ impl EditingEngine {
                 };
                 cut::cut(song, &group, &group.settings, &edit, Base::Now, &mut ids)?
             }
+            EditRequest::FillGaps { place, .. } => {
+                let (items, filled) = cut::fill_gaps(song, &group, &song.spans(place)?, &mut ids);
+                let mut outcome = EditOutcome { items, ..EditOutcome::default() };
+                outcome.report.notes.push(format!("{filled} gaps filled"));
+                outcome
+            }
             EditRequest::RemoveSpan { span, tracks, .. } => EditOutcome {
                 items: cut::remove_span(song, &group, *span, tracks, &mut ids),
                 ..EditOutcome::default()
