@@ -100,7 +100,10 @@ pub struct ProView {
 /// `families` (the shader's order), by the category's id.
 #[must_use]
 pub fn family_law<'a>(profiles: impl Iterator<Item = &'a str>, categories: &[(&str, &[&str])], families: &[&str]) -> String {
-    let values: Vec<String> = marks::family_of(profiles, categories, families).iter().map(ToString::to_string).collect();
+    let values: Vec<String> = marks::family_of(profiles, categories, families)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     format!("@lookup{{values ({})}}", values.join(" "))
 }
 
@@ -274,20 +277,43 @@ pub fn manifest(pro: &Pro) -> String {
     if !pro.views.is_empty() {
         let _ = writeln!(out, "}}\n\nviews {{");
         for view in &pro.views {
-            let param = if view.param.starts_with('@') { quoted(&view.param) } else { view.param.clone() };
+            let param = if view.param.starts_with('@') {
+                quoted(&view.param)
+            } else {
+                view.param.clone()
+            };
             let synced = view.synced.as_ref().map_or_else(String::new, |(when, is, note)| {
-                let is = if (*is - 1.0).abs() < f64::EPSILON { String::new() } else { format!(", is {}", number(*is)) };
+                let is = if (*is - 1.0).abs() < f64::EPSILON {
+                    String::new()
+                } else {
+                    format!(", is {}", number(*is))
+                };
                 format!(", synced {{when {when}{is}, note {note}}}")
             });
-            let _ = writeln!(out, "    {} {{ param {param}, law {}, range ({} {}){synced} }}", quoted(&view.address), view.law, number(view.range.0), number(view.range.1));
+            let _ = writeln!(
+                out,
+                "    {} {{ param {param}, law {}, range ({} {}){synced} }}",
+                quoted(&view.address),
+                view.law,
+                number(view.range.0),
+                number(view.range.1)
+            );
         }
     }
     if !pro.files.is_empty() {
         let _ = writeln!(out, "}}\n\nfiles {{");
         for file in &pro.files {
             let accepts: Vec<&str> = file.accepts.to_vec();
-            let into = file.state.map_or_else(|| "asset true".to_string(), |field| format!("state {field}"));
-            let _ = writeln!(out, "    {} {{ label {}, accepts ({}), {into} }}", quoted(&file.key), quoted(file.label), accepts.join(" "));
+            let into = file
+                .state
+                .map_or_else(|| "asset true".to_string(), |field| format!("state {field}"));
+            let _ = writeln!(
+                out,
+                "    {} {{ label {}, accepts ({}), {into} }}",
+                quoted(&file.key),
+                quoted(file.label),
+                accepts.join(" ")
+            );
         }
     }
     let _ = writeln!(out, "}}\n\nmeters {{");

@@ -55,21 +55,11 @@ pub enum RazorHit {
 /// The razor area at time `t` and row `row`, and whether screen `x` is on
 /// one of its edges (`x_of` puts a time on screen).
 #[must_use]
-pub fn razor_hit(
-    set: &RazorSet,
-    t: f64,
-    row: i32,
-    x: f64,
-    x_of: impl Fn(f64) -> f64,
-    edge_px: f64,
-) -> Option<RazorHit> {
+pub fn razor_hit(set: &RazorSet, t: f64, row: i32, x: f64, x_of: impl Fn(f64) -> f64, edge_px: f64) -> Option<RazorHit> {
     let (index, area) = set.at(t, row)?;
     Some(match part(x, x_of(area.t0), x_of(area.t1), edge_px) {
         Some(Part::Start) => RazorHit::Edge { index, start: true },
-        Some(Part::End) => RazorHit::Edge {
-            index,
-            start: false,
-        },
+        Some(Part::End) => RazorHit::Edge { index, start: false },
         _ => RazorHit::Area(index),
     })
 }
@@ -94,23 +84,14 @@ mod tests {
         let mut set = RazorSet::default();
         set.add(RazorArea::new(1.0, 3.0, 0, 0));
         let x_of = |t: f64| t * 100.0;
-        assert_eq!(
-            razor_hit(&set, 2.0, 0, 200.0, x_of, RAZOR_EDGE_PX),
-            Some(RazorHit::Area(0))
-        );
+        assert_eq!(razor_hit(&set, 2.0, 0, 200.0, x_of, RAZOR_EDGE_PX), Some(RazorHit::Area(0)));
         assert_eq!(
             razor_hit(&set, 1.02, 0, 102.0, x_of, RAZOR_EDGE_PX),
-            Some(RazorHit::Edge {
-                index: 0,
-                start: true
-            })
+            Some(RazorHit::Edge { index: 0, start: true })
         );
         assert_eq!(
             razor_hit(&set, 2.97, 0, 297.0, x_of, RAZOR_EDGE_PX),
-            Some(RazorHit::Edge {
-                index: 0,
-                start: false
-            })
+            Some(RazorHit::Edge { index: 0, start: false })
         );
         assert_eq!(razor_hit(&set, 5.0, 0, 500.0, x_of, RAZOR_EDGE_PX), None);
     }

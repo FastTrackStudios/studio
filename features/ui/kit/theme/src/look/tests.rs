@@ -10,7 +10,10 @@ fn theme(vars: &str) -> Theme {
 #[test]
 fn the_default_is_the_built_in_fts_pack_read_with_nothing_to_fall_back_on() {
     let fts = Look::fts();
-    assert_eq!((fts.pack.as_str(), fts.name.as_str(), fts.brightness), ("fts", "console", Brightness::Dark));
+    assert_eq!(
+        (fts.pack.as_str(), fts.name.as_str(), fts.brightness),
+        ("fts", "console", Brightness::Dark)
+    );
     assert_eq!(fts.chrome.accent, Color::hex("#38bdf8").unwrap());
     assert_eq!(fts.hues.drums[0], Color::hex("#ef4444").unwrap(), "the kick");
     assert_eq!(fts.type_.ui, "Inter");
@@ -35,10 +38,27 @@ fn a_pack_that_leaves_tokens_out_keeps_its_own_colours_through_the_spec_and_the_
 fn a_token_of_the_wrong_kind_or_out_of_range_or_unset_is_named_and_nothing_panics() {
     let fts = Look::fts();
     let t = theme(r##"<Var name="accent" value="12" /><Var name="clip.alpha" value="4" /><Var name="font.ui" value="#ffffff" />"##);
-    let Err(LookError::Tokens(errors)) = Look::read(&t, Some(&fts)) else { panic!("refused") };
-    assert!(errors.contains(&TokenError::WrongKind { token: "accent", wants: Kind::Color, found: "the number 12".into() }), "{errors:?}");
-    assert!(errors.iter().any(|e| matches!(e, TokenError::OutOfRange { token: "clip.alpha", .. })), "{errors:?}");
-    assert!(errors.iter().any(|e| matches!(e, TokenError::WrongKind { token: "font.ui", .. })), "{errors:?}");
+    let Err(LookError::Tokens(errors)) = Look::read(&t, Some(&fts)) else {
+        panic!("refused")
+    };
+    assert!(
+        errors.contains(&TokenError::WrongKind {
+            token: "accent",
+            wants: Kind::Color,
+            found: "the number 12".into()
+        }),
+        "{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|e| matches!(e, TokenError::OutOfRange { token: "clip.alpha", .. })),
+        "{errors:?}"
+    );
+    assert!(
+        errors.iter().any(|e| matches!(e, TokenError::WrongKind { token: "font.ui", .. })),
+        "{errors:?}"
+    );
     // With no base, everything the pack doesn't reach is missing.
     let err = Look::read(&theme(r##"<Var name="text" value="#ffffff" />"##), None).expect_err("incomplete");
     assert!(err.tokens().contains(&"mute") && !err.tokens().contains(&"text"), "{err}");
@@ -48,7 +68,12 @@ fn a_token_of_the_wrong_kind_or_out_of_range_or_unset_is_named_and_nothing_panic
 fn a_pack_that_wont_read_is_an_error_not_a_panic() {
     let missing = Look::open(Path::new("/nowhere/at/all"), None, Some(&Look::fts()));
     assert!(matches!(missing, Err(LookError::Pack(_))));
-    let broken = Look::from_sources("name x\nspec 2\nthemes {\n  a { layers (themes/a) }\n}\n", &[("themes/a/t.frame", "<Document><Oops")], None, None);
+    let broken = Look::from_sources(
+        "name x\nspec 2\nthemes {\n  a { layers (themes/a) }\n}\n",
+        &[("themes/a/t.frame", "<Document><Oops")],
+        None,
+        None,
+    );
     assert!(matches!(broken, Err(LookError::Pack(pack::Error::Compile(_)))), "{broken:?}");
     let newer = Look::from_sources("name x\nspec 99\n", &[], None, None);
     assert!(matches!(newer, Err(LookError::Pack(pack::Error::Spec { wants: 99, .. }))));
@@ -91,13 +116,20 @@ fn a_window_finds_the_built_in_pack_or_one_added_to_its_themes_folder() {
     // The built-in pack, or (a development build) the same pack read from its folder.
     let found = Look::find(None, "fts", None).unwrap();
     assert!(Arc::ptr_eq(&found, &Look::fts()) || Look::fts_here().is_some_and(|here| Arc::ptr_eq(&found, &here)));
-    assert!(matches!(Look::find(None, "fts", Some("neon")), Err(LookError::Pack(pack::Error::NoTheme(..)))));
+    assert!(matches!(
+        Look::find(None, "fts", Some("neon")),
+        Err(LookError::Pack(pack::Error::NoTheme(..)))
+    ));
     assert!(matches!(Look::find(None, "ableton", None), Err(LookError::NoPack { .. })));
     // A pack a person added: a folder in the themes folder.
     let themes = std::env::temp_dir().join(format!("look-find-{}", std::process::id()));
     let folder = themes.join("studio-mine-theme");
     std::fs::create_dir_all(folder.join("themes")).unwrap();
-    std::fs::write(folder.join("pack.styx"), "name mine\nspec 2\nthemes {\n  night { title Night, layers (themes/night.frame), mode dark }\n}\n").unwrap();
+    std::fs::write(
+        folder.join("pack.styx"),
+        "name mine\nspec 2\nthemes {\n  night { title Night, layers (themes/night.frame), mode dark }\n}\n",
+    )
+    .unwrap();
     std::fs::write(
         folder.join("themes/night.frame"),
         r##"<Document><Variables modes="dark"><Var name="accent" value="#ff00ff" /></Variables></Document>"##,
@@ -106,7 +138,10 @@ fn a_window_finds_the_built_in_pack_or_one_added_to_its_themes_folder() {
     let mine = Look::find(Some(&themes), "mine", None);
     std::fs::remove_dir_all(&themes).unwrap();
     let mine = mine.expect("found and read");
-    assert_eq!((mine.pack.as_str(), mine.name.as_str(), mine.chrome.accent), ("mine", "night", Color::rgb(255, 0, 255)));
+    assert_eq!(
+        (mine.pack.as_str(), mine.name.as_str(), mine.chrome.accent),
+        ("mine", "night", Color::rgb(255, 0, 255))
+    );
     assert_eq!(mine.states.mute, Look::fts().states.mute, "the rest from the default");
 }
 
@@ -124,5 +159,8 @@ fn fts_in_development_is_read_from_its_folder_as_the_built_in_one() {
     assert!(!layers.is_empty());
     let built_in = Look::fts();
     assert_eq!(here.colors(), built_in.colors(), "the same look as the one built in");
-    assert_eq!((here.pack.as_str(), here.name.as_str()), (built_in.pack.as_str(), built_in.name.as_str()));
+    assert_eq!(
+        (here.pack.as_str(), here.name.as_str()),
+        (built_in.pack.as_str(), built_in.name.as_str())
+    );
 }

@@ -17,10 +17,16 @@ impl Luau {
         #[cfg(target_arch = "wasm32")]
         luau_web::ready();
         let lua = Lua::new();
-        lua.set_memory_limit(LUAU_MEMORY).map_err(|why| ScriptError::Load(why.to_string()))?;
+        lua.set_memory_limit(LUAU_MEMORY)
+            .map_err(|why| ScriptError::Load(why.to_string()))?;
         lua.sandbox(true).map_err(|why| ScriptError::Load(why.to_string()))?;
-        lua.load(source).set_name(name).exec().map_err(|why| ScriptError::Load(why.to_string()))?;
-        lua.globals().get::<Function>("input").map_err(|_| ScriptError::Load(format!("{name} defines no `input(event)` function")))?;
+        lua.load(source)
+            .set_name(name)
+            .exec()
+            .map_err(|why| ScriptError::Load(why.to_string()))?;
+        lua.globals()
+            .get::<Function>("input")
+            .map_err(|_| ScriptError::Load(format!("{name} defines no `input(event)` function")))?;
         Ok(Luau { lua })
     }
 
