@@ -489,6 +489,17 @@ impl SampleData {
         }
     }
 
+    /// Decoded floats rounded to 16-bit PCM; what is held any other way
+    /// (compressed, mapped, 16-bit already) as it is.
+    #[must_use]
+    pub fn into_16_bit(self) -> Self {
+        let pcm = match self.pcm {
+            Pcm::F32(samples) => Pcm::I16(Arc::new(samples.iter().map(|sample| (sample / I16_SCALE).round() as i16).collect())),
+            pcm => pcm,
+        };
+        Self { pcm, ..self }
+    }
+
     /// Anonymous bytes this sample costs; see [`Pcm::resident_bytes`].
     pub fn decoded_bytes(&self) -> usize {
         self.pcm.resident_bytes()
@@ -1267,6 +1278,23 @@ impl SampleCache {
         let arc = Arc::new(data);
         self.insert_loaded(path.to_owned(), Arc::clone(&arc), true);
         Ok(arc)
+    }
+
+    /// `path` decoded, if it isn't yet, and held as 16-bit PCM: half of what
+    /// floats take, for a place short of memory. How many bytes that added;
+    /// `None` if it was in already, as whatever it was.
+    ///
+    /// # Errors
+    ///
+    /// The sample doesn't decode.
+    pub fn hold_16_bit(&self, path: &Path) -> Result<Option<usize>, SamplerError> {
+        if self.get_loaded(path).is_some() {
+            return Ok(None);
+        }
+        let data = decode_path(&self.inner, path)?.into_16_bit();
+        let bytes = data.decoded_bytes();
+        self.insert_loaded(path.to_owned(), Arc::new(data), true);
+        Ok(Some(bytes))
     }
 
     /// Decode many paths in parallel via rayon, **inserting each sample
@@ -3439,6 +3467,19 @@ mod wav_bulk_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floats_held_as_16_bit_take_half_and_stay_within_half_a_step() {
+        let samples: Vec<f32> = (-1100..=1100).map(|n| n as f32 / 1000.0).collect();
+        let floats = SampleData::from_f32(samples.clone(), 1, 48_000, samples.len());
+        let took = floats.decoded_bytes();
+        let held = floats.into_16_bit();
+        assert_eq!(held.decoded_bytes() * 2, took);
+        for (one, other) in samples.iter().zip(held.to_f32().iter()) {
+            // Past full scale a sample is held at full scale.
+            assert!((one.clamp(-1.0, 1.0) - other).abs() <= 1.01 / 32_768.0, "{one} held as {other}");
+        }
+    }
 
     fn sample(frames: usize) -> Arc<SampleData> {
         Arc::new(SampleData::from_f32(vec![0.0; frames], 1, 48_000, frames))

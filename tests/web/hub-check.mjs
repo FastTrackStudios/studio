@@ -69,12 +69,20 @@ export function serve(dir, before) {
   return new Promise((ok) => server.listen(0, "127.0.0.1", () => ok(server)));
 }
 
-export async function browser() {
+// The browsers still open: killed with this process, also when it is stopped (a timeout, Ctrl+C).
+const running = new Set();
+process.on("exit", () => running.forEach((chrome) => chrome.kill("SIGKILL")));
+for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129]]) process.on(signal, () => process.exit(code));
+
+// `flags`: more of Chrome's own.
+export async function browser(flags = []) {
   const profile = await mkdtemp(join(tmpdir(), "hub-web-chrome-"));
   const chrome = spawn(await chromePath(), [
     "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
-    "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader",
+    "--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", ...flags,
   ], { stdio: ["ignore", "ignore", "pipe"] });
+  running.add(chrome);
+  chrome.once("exit", () => running.delete(chrome));
   const url = await new Promise((ok, fail) => {
     let text = "";
     const timer = setTimeout(() => fail(new Error("Chrome didn't start")), 20000);

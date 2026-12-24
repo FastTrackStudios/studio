@@ -409,6 +409,16 @@ impl SamplerBank {
         self.default_instrument = Some(id.into());
     }
 
+    /// Load a sampler pack and decode none of it: that is the caller's, by
+    /// the notes it knows are coming ([`note_samples`](Self::note_samples)).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pack file cannot be read or parsed.
+    pub fn open_pack(&mut self, id: impl Into<InstrumentId>, pack_path: &Path) -> eyre::Result<()> {
+        self.register_pack(id.into(), pack_path).map(drop)
+    }
+
     /// Load a sampler pack and stream it in the background.
     ///
     /// # Errors
@@ -1315,6 +1325,14 @@ impl SamplerBank {
             return Ok(preset.engines[idx].block.preload_samples());
         }
         Err(eyre::eyre!("instrument not loaded: {id}"))
+    }
+
+    /// The samples of instrument `id`, to decode as its notes are known, also
+    /// once the bank has gone to the real-time side. `None` if it isn't
+    /// loaded, or its library isn't zoned.
+    #[must_use]
+    pub fn note_samples(&self, id: &str) -> Option<sampler_dsp::engine::NoteSamples> {
+        self.instruments.get(id)?.engine.block.note_samples()
     }
 
     pub fn warm_note_samples(&mut self, id: &str, note: u8, velocity: u8) -> PreloadStats {

@@ -10,6 +10,7 @@ mod arranging;
 mod automation;
 mod chains;
 mod chart;
+mod chart_piano;
 mod connect_ableton;
 mod device;
 mod device_hosts;

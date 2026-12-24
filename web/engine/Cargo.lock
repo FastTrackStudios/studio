@@ -152,6 +152,7 @@ dependencies = [
  "stretch-dsp",
  "time",
  "transport",
+ "vocal-tuning",
 ]
 
 [[package]]
@@ -1138,6 +1139,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jobs"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "schemars",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1171,6 +1182,7 @@ dependencies = [
  "keyflow-playback",
  "media",
  "metronome",
+ "midi",
  "midi-item-player",
  "processor",
  "sampler-bank",
@@ -1626,6 +1638,14 @@ name = "pitch"
 version = "26.12.3"
 dependencies = [
  "parameters",
+ "serde",
+]
+
+[[package]]
+name = "pitch-detection-dsp"
+version = "26.12.3"
+dependencies = [
+ "realfft",
  "serde",
 ]
 
@@ -2460,6 +2480,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "transport-sync",
+ "vocal-tuning-engine",
 ]
 
 [[package]]
@@ -2982,6 +3003,43 @@ dependencies = [
  "serde",
  "thiserror",
  "track",
+]
+
+[[package]]
+name = "vocal-tuning"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "item",
+ "media",
+ "schemars",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "vocal-tuning-dsp"
+version = "26.12.3"
+dependencies = [
+ "pitch-detection-dsp",
+ "realfft",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "vocal-tuning-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "hound",
+ "item",
+ "jobs",
+ "media",
+ "tracing",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
 ]
 
 [[package]]

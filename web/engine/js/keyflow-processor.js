@@ -15,7 +15,8 @@
 //   in   {type: 'play', ref, seconds} {type: 'stop'} {type: 'mix', piano}
 //   out  {type: 'ready'}                         the engine started
 //   out  {type: 'piano', ok, why}                why: UTF-8 bytes
-//   out  {type: 'followed', ref, ok, bytes}      the media still to come (JSON), or why
+//   out  {type: 'followed', ref, ok, bytes, decoded}   the media still to come (JSON), or
+//        why; how many of the piano's samples were decoded for it (some ms each)
 //   out  {type: 'media', id, ok, why}
 //   out  {type: 'report', numbers, acked}        every `reportEvery` blocks:
 //        [seconds, playing, frames, piano peak, recording peak, piano state, recordings]
@@ -36,6 +37,12 @@ function browserless(module) {
   return imports;
 }
 
+// The piano is decoded as its notes are needed. The keys often played are
+// decoded ahead while nothing sounds, one sample every so many quanta, from
+// this many after a chart or the piano came: Play may be waiting for the clock.
+const AHEAD_EVERY = 32;
+const AHEAD_AFTER = 400;
+
 class KeyflowProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -43,6 +50,7 @@ class KeyflowProcessor extends AudioWorkletProcessor {
     this.wasm = new WebAssembly.Instance(module, browserless(module)).exports;
     this.reportEvery = reportEvery;
     this.blocks = 0;
+    this.ahead = Infinity;
     this.playing = { ref: 0, from: 0 };
     this.acked = 0;
     this.memory = null;
@@ -70,13 +78,15 @@ class KeyflowProcessor extends AudioWorkletProcessor {
       case 'piano': {
         this.write(new Uint8Array(m.bytes));
         const ok = this.wasm.piano() === 0;
+        this.ahead = this.blocks + AHEAD_AFTER;
         this.port.postMessage({ type: 'piano', ok, why: ok ? null : this.read() });
         break;
       }
       case 'follow': {
         this.write(m.json);
         const ok = this.wasm.follow() === 0;
-        this.port.postMessage({ type: 'followed', ref: m.ref, ok, bytes: this.read() });
+        this.port.postMessage({ type: 'followed', ref: m.ref, ok, bytes: this.read(), decoded: ok ? this.wasm.decoded() : 0 });
+        this.ahead = this.blocks + AHEAD_AFTER;
         break;
       }
       case 'media-begin':
@@ -132,6 +142,7 @@ class KeyflowProcessor extends AudioWorkletProcessor {
     out[0].set(left.subarray(0, frames));
     if (out[1]) out[1].set(right.subarray(0, frames));
     this.blocks += 1;
+    if (this.blocks >= this.ahead) this.ahead = this.wasm.decode_ahead() ? this.blocks + AHEAD_EVERY : Infinity;
     // Two blocks after a play or stop, the transport has taken it.
     if (this.playing.ref > this.acked && this.blocks >= this.playing.at + 2) this.acked = this.playing.ref;
     if (this.blocks % this.reportEvery === 0) {

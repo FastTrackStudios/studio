@@ -5,7 +5,7 @@
 # built in `device` mode, signed as the record's bundle id with its App
 # Store profile, its own icons compiled in, then validated or uploaded.
 #
-#   APP=ignition|session|signal scripts/bundle/testflight.sh
+#   APP=ignition|session|signal|keyflow scripts/bundle/testflight.sh
 #
 #   MARKETING_VER    the version shown (default: lib.sh `app_version`, the
 #                    family's CalVer, e.g. 26.12.0); never set per app
@@ -21,12 +21,13 @@
 # On a Mac with Xcode. Writes only under target/testflight/<app>.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-APP="${APP:?APP is ignition, session or signal}"
+APP="${APP:?APP is ignition, session, signal or keyflow}"
 case "$APP" in
     ignition) Name=Ignition; bundle=app.fasttrackstudio.ignition ;;
     session) Name=Session; bundle=app.fasttrackstudio.session ;;
     signal) Name=Signal; bundle=app.fasttrackstudio.signal ;;
-    *) echo "APP is ignition, session or signal, not $APP" >&2; exit 2 ;;
+    keyflow) Name=Keyflow; bundle=app.fasttrackstudio.keyflow ;;
+    *) echo "APP is ignition, session, signal or keyflow, not $APP" >&2; exit 2 ;;
 esac
 # shellcheck source=lib.sh
 source "$ROOT/scripts/bundle/lib.sh"

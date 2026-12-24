@@ -366,6 +366,16 @@ fn a_chord_may_be_typed_with_its_marks() {
 }
 
 #[test]
+fn two_chords_run_together_are_none() {
+    for not in ["CDm", "DmDm", "1Dm", "DmG", "C/DG", "F#A"] {
+        assert!(!crate::is_chord(not), "{not}");
+    }
+    for chord in ["CM7", "CmMaj7", "CAdd9", "BbDim7", "F#m7/C#", "b7/B"] {
+        assert!(crate::is_chord(chord), "{chord}");
+    }
+}
+
+#[test]
 fn a_degree_may_be_flat_or_sharp() {
     for chord in ["b7", "#4dim", "'b3maj7", "4/b7"] {
         assert!(crate::is_chord(chord), "{chord}");

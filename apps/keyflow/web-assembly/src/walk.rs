@@ -21,7 +21,9 @@ use std::time::{Duration, Instant};
 use dioxus::prelude::*;
 use headless_window::{Headless, Modifiers};
 use keyflow_pages::actions::Action;
-use keyflow_pages::state::{Keyflow, Opener};
+use keyflow_pages::playback::{Heard, Playback, Player};
+use keyflow_pages::state::{Entry, Keyflow, Opener};
+use keyflow_pages::supply::{Placer, Supply};
 use keyflow_pages::window::KeyflowWindow;
 
 /// A step that takes longer has hung, as far as a person can tell.
@@ -145,6 +147,8 @@ enum Step {
         lines: i32,
         held: Held,
     },
+    /// Pressed by finger from here on, or by mouse.
+    Finger(bool),
     /// Left alone, so what waits comes due.
     Wait(u64),
 }
@@ -160,6 +164,7 @@ impl fmt::Display for Step {
             Step::Do(action) => write!(f, "do {action}"),
             Step::Size(width, height) => write!(f, "size {width} {height}"),
             Step::Wheel { at, lines, held } => write!(f, "wheel {at} {lines} {held}"),
+            Step::Finger(finger) => write!(f, "finger {finger}"),
             Step::Wait(ms) => write!(f, "wait {ms}"),
         }
     }
@@ -205,6 +210,7 @@ impl Step {
                 lines: word()?.parse().ok()?,
                 held: word()?.parse().ok()?,
             },
+            "finger" => Step::Finger(rest.parse().ok()?),
             "wait" => Step::Wait(rest.parse().ok()?),
             _ => return None,
         })
@@ -306,6 +312,7 @@ fn steps(seed: u64, count: usize) -> Vec<Step> {
             92..=93 => {
                 let (width, height) = *dice.one(&SIZES);
                 steps.push(Step::Size(width, height));
+                steps.push(Step::Finger(width < 1000));
             }
             94..=95 => steps.push(Step::Wheel {
                 at: dice.below(60),
@@ -372,10 +379,67 @@ fn hear_panics() {
     });
 }
 
+/// A piano that keeps time and makes no sound.
+#[derive(Default)]
+struct Silent(Cell<Option<(f64, Instant)>>);
+
+impl Playback for Silent {
+    fn follow(&self, _heard: &Heard) {}
+    fn play(&self, seconds: f64) {
+        self.0.set(Some((seconds, Instant::now())));
+    }
+    fn stop(&self) {
+        self.0.set(None);
+    }
+    fn position(&self) -> Option<f64> {
+        // Ten times as fast: a walk gets through the chart.
+        self.0.get().map(|(from, since)| from + since.elapsed().as_secs_f64() * 10.0)
+    }
+    fn silent(&self) -> Option<String> {
+        None
+    }
+    fn mix(&self, _piano: f32) {}
+}
+
+/// The made-up charts, each as a song's too, one empty and one of odd meters and marks.
+fn library() -> Vec<Entry> {
+    let mut library = super::made_up();
+    let bare = |title: &str, text: &str| Entry {
+        title: title.to_owned(),
+        from: format!("{title}.kf"),
+        text: text.to_owned(),
+        song: None,
+        snippet: false,
+        unread: false,
+    };
+    library.push(bare("Empty", ""));
+    library.push(bare("New", &format!("New\n{}", keyflow_pages::state::new_chart_text())));
+    library.push(bare("Odd", ODD));
+    library
+}
+
+const ODD: &str = "Odd\n#Ebm 132bpm 7/8\n\nIN 1\nEbm\n\nVS 4\n|: Ebm7b5/Db // Cb :| x3\n!T5/8 'Gb. .Abm r8\n<< Bbm7 ; m{ Bb:48 Db:4 Eb:4. } >>\n% \\fermata\n\nCH 2 #F\ndyn ff\nF#maj7 % \n";
+
 #[component]
 fn Root(chart: usize) -> Element {
-    let library = super::made_up();
+    let library = use_hook(library);
     let open = library[chart % library.len()].clone();
+    let player = use_hook(|| Player(Rc::<Silent>::default()));
+    // As a browser keeps a new chart: beside the others, numbered when its name is taken.
+    let supply = use_hook(|| Supply {
+        place: Some(Placer(Rc::new(|library: &[Entry], name: &str| {
+            let title = format!("{name} {}", library.len());
+            Ok(Entry {
+                text: format!("{title}\n{}", keyflow_pages::state::new_chart_text()),
+                from: format!("{title}.kf"),
+                title,
+                song: None,
+                snippet: false,
+                unread: false,
+            })
+        }))),
+        ..Supply::default()
+    });
     let opener = use_hook(|| Opener(Rc::new(super::live::live)));
     rsx! {
         KeyflowWindow {
@@ -383,6 +447,8 @@ fn Root(chart: usize) -> Element {
             library,
             open: Some(open),
             opener,
+            player,
+            supply,
             saved: |_| {},
             ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))),
         }
@@ -421,10 +487,17 @@ impl Walker {
     /// The middle of the `at`th thing of `kind` to be seen, round the end.
     fn spot(&self, kind: &str, at: usize) -> Option<(f32, f32)> {
         let tree = self.window.tree();
+        let (width, height) = self.window.size();
+        let middle = |(x, y, w, h): (f32, f32, f32, f32)| (x + w / 2.0, y + h / 2.0);
         let seen: Vec<_> = tree
             .elements
             .iter()
             .filter(|element| element.shown.2 >= 1.0 && element.shown.3 >= 1.0)
+            // Scrolled out of the window, nobody can press it.
+            .filter(|element| {
+                let (x, y) = middle(element.shown);
+                (0.0..width as f32).contains(&x) && (0.0..height as f32).contains(&y)
+            })
             .filter(|element| {
                 if kind == "any" {
                     !element.attrs.is_empty()
@@ -435,8 +508,7 @@ impl Walker {
             .collect();
         let on = seen.get(at.checked_rem(seen.len())?)?;
         self.on.borrow_mut().push(format!("{:?} {}", on.attrs, on.text));
-        let (x, y, w, h) = on.shown;
-        Some((x + w / 2.0, y + h / 2.0))
+        Some(middle(on.shown))
     }
 
     fn tick(&mut self) -> f64 {
@@ -510,6 +582,7 @@ impl Walker {
                 self.window.wheel(at, f64::from(*lines), now);
                 self.window.hold(Modifiers::empty());
             }
+            Step::Finger(finger) => self.window.by_finger(*finger),
             Step::Wait(ms) => std::thread::sleep(Duration::from_millis(*ms)),
         }
         // The page drawn on its own thread comes in, and the frame is made.
@@ -517,6 +590,25 @@ impl Walker {
         let now = self.tick();
         self.window.settle(now);
         self.window.frame_cost(now);
+    }
+
+    /// What has the keyboard, outwards.
+    fn keyboard(&self) -> String {
+        let document = self.window.document();
+        let document = document.borrow();
+        let mut at = document.get_focussed_node_id();
+        let mut said = Vec::new();
+        while let Some(node) = at.and_then(|at| document.get_node(at)) {
+            let data = node
+                .attrs()
+                .into_iter()
+                .flatten()
+                .filter(|attr| attr.name.local.starts_with("data-"));
+            said.extend(data.map(|attr| format!("{}={}", attr.name.local, attr.value)));
+            at = node.parent;
+        }
+        said.truncate(4);
+        said.join(" < ")
     }
 
     /// Whether keys go to something in the window.
@@ -548,6 +640,7 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
     let doing: Arc<Mutex<(usize, Instant)>> = Arc::new(Mutex::new((0, Instant::now())));
     let (steps_there, doing_there) = (steps.to_vec(), doing.clone());
     panics();
+    let say = std::env::var_os("KEYFLOW_WALK_REPLAY").is_some();
     let walked = std::thread::Builder::new()
         .name("walk".to_owned())
         .stack_size(16 << 20)
@@ -559,6 +652,9 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 *doing_there.lock().unwrap_or_else(PoisonError::into_inner) = (at, began);
                 walker.take(step);
                 let took = began.elapsed();
+                if say {
+                    println!("{step}: {took:?}, the keyboard on: {}", walker.keyboard());
+                }
                 let fault = |key: String, said: String| Some(Fault { key, said, at });
                 let fault = if let Some((place, said)) = panics().into_iter().next() {
                     fault(place, said)
@@ -572,6 +668,15 @@ fn walk(chart: usize, steps: &[Step]) -> Option<Fault> {
                 {
                     fault("slow".to_owned(), format!("{step} took {took:?}"))
                 } else {
+                    // What gives it back may take a frame or two.
+                    for _ in 0..20 {
+                        if walker.focused() || !focused {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                        let now = walker.tick();
+                        walker.window.settle(now);
+                    }
                     let now = walker.focused();
                     let lost = std::mem::replace(&mut focused, now) && !now;
                     lost.then(|| {
@@ -723,13 +828,17 @@ fn a_note_of_the_count_in_pressed_then_typed_on() {
     replay(0, "press note 3 0 1\ntype D/");
 }
 
-/// What had the keyboard went with the page, or with the field a phone types in.
+/// What had the keyboard went with the page, its panel, or the field a phone types in.
 #[test]
 fn the_window_keeps_the_keyboard() {
     replay(0, "do space.home\nkey 0 ArrowDown\ndo space.chart");
     replay(0, "size 320 480\nkey 1 ArrowLeft\ntype cresc.\nkey 4 Escape");
     replay(2, "size 844 390\ntype mf\nkey 1 k\nkey 0 Enter");
     replay(0, "do window.help\npress section 33 0 1");
+    // The meter, typed in the control bar; the text, as the window is made another size.
+    replay(0, "press any 15 0 1\nrepeat 12 Enter");
+    replay(0, "key 0 Tab\nsize 1024 768");
+    replay(0, "size 700 500\nkey 0 ArrowRight\ndo note.eighth\ndo chart.copy\nkey 0 Escape");
 }
 
 /// Any letter a keyboard has is typed where a chord goes.

@@ -68,14 +68,17 @@ mode="${1:-sim}"
 # ignition (apps/ignition's `ignition-ios`; app.fasttrackstudio.ignition),
 # session (apps/session's `session-ios`; app.fasttrackstudio.session) or
 # signal (apps/signal's `signal-ios`; app.fasttrackstudio.signal: no stage,
-# no lighting data, no LIBRARY; it gives itself the made-up set).
+# no lighting data, no LIBRARY; it gives itself the made-up set) or
+# keyflow (apps/keyflow's `keyflow-ios`; app.fasttrackstudio.keyflow: none
+# of those either, and the piano, KEYFLOW_PIANO or the content folder's).
 APP="${APP:-studio}"
 case "$APP" in
     studio) bundle_id_default=app.fasttrackstudio.studio.rewrite ;;
     ignition) bundle_id_default=app.fasttrackstudio.ignition ;;
     session) bundle_id_default=app.fasttrackstudio.session ;;
     signal) bundle_id_default=app.fasttrackstudio.signal ;;
-    *) echo "APP is studio, ignition, session or signal, not $APP" >&2; exit 2 ;;
+    keyflow) bundle_id_default=app.fasttrackstudio.keyflow ;;
+    *) echo "APP is studio, ignition, session, signal or keyflow, not $APP" >&2; exit 2 ;;
 esac
 # Ignition plays no audio: no reference proxies unless asked.
 proxies="${PROXIES:-1}"
@@ -120,8 +123,23 @@ out="$ROOT/target/dx/$APP-ios/$profile/ios"
 app="$(find "$out" -maxdepth 1 -name '*.app' -type d | head -1)"
 [ -n "$app" ] || { echo "no .app under $out" >&2; exit 1; }
 
-# Signal has no stage, no lights and no bundled show: done once signed.
-if [ "$APP" != signal ]; then
+# Keyflow plays on the Salamander Grand, which is content and not in git
+# (THIRD_PARTY.md): beside the program, with its CC-BY credit.
+if [ "$APP" = keyflow ]; then
+    pack="${KEYFLOW_PIANO:-}"
+    for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/Library/Application Support"; do
+        [ -n "$pack" ] || [ ! -f "$dir/FastTrackStudio/content/Salamander Grand.signalpack" ] || pack="$dir/FastTrackStudio/content/Salamander Grand.signalpack"
+    done
+    [ -f "$pack" ] || { echo "no piano: set KEYFLOW_PIANO to the 'Salamander Grand.signalpack' file (THIRD_PARTY.md says how it's made)" >&2; exit 1; }
+    rm -rf "$app/piano"
+    mkdir -p "$app/piano"
+    cp "$pack" "$app/piano/Salamander Grand.signalpack"
+    cp "$ROOT/apps/keyflow/web-engine-assembly/piano/NOTICE.txt" "$ROOT/licenses/CC-BY-3.0-Salamander-Grand-Piano.txt" "$app/piano/"
+    echo "piano: $(shasum -a 256 "$app/piano/Salamander Grand.signalpack" | cut -c1-16)" >&2
+fi
+
+# Signal and Keyflow have no stage, no lights and no bundled show: done once signed.
+if [ "$APP" != signal ] && [ "$APP" != keyflow ]; then
 # The stage's files, beside the program: the venue, the fixture profiles,
 # the stage's meshes and the recording.
 data="$ROOT/features/lighting/shared/lighting-data/data"

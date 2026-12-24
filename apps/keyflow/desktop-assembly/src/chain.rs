@@ -79,7 +79,7 @@ const STRUCK: usize = 8;
 /// How long they are held, seconds.
 const HELD_FOR: f64 = 0.5;
 /// How hard they are struck: a chord's loudness with no dynamic written.
-const STRUCK_VELOCITY: u8 = 80;
+pub const STRUCK_VELOCITY: u8 = 80;
 
 /// Notes asked to be heard for a moment, beside the chart: the latest only,
 /// so no two asked at once pile up. A value, not a command queue: a byte a

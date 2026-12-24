@@ -1,6 +1,6 @@
 // Keyflow's web build in headless Chrome (docs/apps.md, "Web"): the bundle
 // served at the root of its own origin, as keyflow.fasttrackstudio.app is
-// (`/` is the app), opened on the made-up charts at a phone's size (portrait
+// (the app at `/editor`; `/`, its landing page, is tests/web/landing-check.mjs's), opened on the made-up charts at a phone's size (portrait
 // and turned), a tablet's and a desktop's. What it holds it to:
 //
 //  - the console stays free of errors, and nothing is wider than the page;
@@ -35,7 +35,9 @@
 // desktop) opens it, says "The piano is loading" meanwhile, and then the
 // engine's own meter hears the piano (real samples, from the AudioWorklet),
 // its playhead moves and the transport shows it; Stop stops it and the meter
-// goes quiet. The chart's count-in is clicked first. The time from the press to the first sound is printed.
+// goes quiet. The chart's count-in is clicked first.
+// Keys of the piano are struck one by one and the pitch of what comes out of
+// the page is measured, at 44100 and 48000 Hz (`keyflow-pitch.mjs`). The time from the press to the first sound is printed.
 //
 // Screenshots go to the shots folder.
 //
@@ -61,6 +63,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { browser, check, results, serve } from "./hub-check.mjs";
+import { pitches } from "./keyflow-pitch.mjs";
 
 const root = process.argv[2];
 const shots = process.argv[3] ?? join(tmpdir(), "keyflow-web-shots");
@@ -279,7 +282,7 @@ async function walk(origin, size) {
   try {
     if (size.mobile) await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     const phone = isPhone(size.width, size.height);
     const iw = await evaluate("innerWidth"), ih = await evaluate("innerHeight");
@@ -514,17 +517,22 @@ async function walk(origin, size) {
       await tapOn(tab("Home"));
       check(at("Home closes the sheet"), !(await present("[data-sheet]")) && (await windowState()) === "home");
 
-      // New chart, the round button, calls the existing action: a chart opens, or it says why.
+      // New chart, the round button: an empty chart at once, nothing asked, and not kept until something is in it.
       const charts = await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`);
       await tapOn('.as-round[aria-label="New chart"]');
-      check(at("New chart asks its name"), await until(`document.querySelector("[data-name-input]")`));
-      check(at("the name's field is ready to type in"), await until(`document.activeElement === document.querySelector("[data-name-input]")`));
+      check(at("New chart opens an empty chart at once"), await until(`document.querySelector("[data-untitled]") && document.querySelectorAll('[data-anchor][data-kind="bar"]').length === 4`), `${await windowState()} ${await said()}`);
+      check(at("nothing is asked first"), (await windowState()) === "chart" && !(await present("[data-name-chart]")));
       await shot("new-chart");
-      await tapOn("[data-name-make]");
-      await wait(400);
-      const opened = (await windowState()) === "chart" || (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) > charts || (await present("[data-name-refused]"));
-      check(at("New chart, the round button, runs the action"), opened, `${await windowState()} ${await said()}`);
-      if (await present("[data-name-cancel]")) await tapOn("[data-name-cancel]");
+      // It opens ready for its chords: done with them, then the foot back.
+      if (await until(`document.querySelector('[data-touch-key="done"]')`, 3000)) await tapOn('[data-touch-key="done"]');
+      await tapOn('[data-opening="title"]');
+      check(at("its title pressed is Chart setup, the field ready to type in"), await until(`document.activeElement === document.querySelector("[data-name-input]")`));
+      await shot("chart-setup");
+      await tapOn("[data-name-cancel]");
+      check(at("Cancel leaves the chart as it was"), (await until(`!document.querySelector("[data-name-chart]")`)) && (await present("[data-untitled]")));
+      if (await until(`document.querySelector("[data-phone=bars]")`, 3000)) await tapOn("[data-phone=bars]");
+      await tapOn(tab("Home"));
+      check(at("an empty new chart isn't in the list"), (await until(`document.querySelector("[data-home]")`)) && (await evaluate(`document.querySelectorAll('[data-library-kind="chart"]').length`)) === charts);
       await tapOn(tab("Home"));
 
       // Safe areas: a notch and a home indicator are cleared by the foot and the top bar.
@@ -646,7 +654,7 @@ async function stops(origin) {
   // A module whose one function is `unreachable`, called where nothing catches it.
   const fault = `window.__before = true; WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,97,0,0,10,5,1,3,0,0,11])).then(({ instance }) => setTimeout(() => instance.exports.a())); 1`;
   try {
-    await page("Page.navigate", { url: origin });
+    await page("Page.navigate", { url: `${origin}/editor` });
     check(at("the window opens"), await until(opened));
     await evaluate(fault);
     check(at("in its first seconds the page starts again by itself"), await until(opened));
@@ -655,6 +663,13 @@ async function stops(origin) {
     check(at("the next one is said, with a button"), await until(said, 5000));
     await evaluate(`${said}?.click()`);
     check(at("and the button starts it again"), await until(opened));
+    // The stack run out, as Safari and Chrome report it; and a panic, told by its own hook.
+    for (const [what, how] of [["the stack run out", `const deep = () => deep() + 1; deep()`], ["a panic", `dispatchEvent(new Event("keyflow-panicked"))`]]) {
+      await evaluate(`window.__before = true; sessionStorage.setItem("keyflow-started-again", "1"); setTimeout(() => { ${how} }); 1`);
+      check(at(`${what} is said too`), await until(said, 5000));
+      await evaluate(`${said}?.click()`);
+      check(at(`${what}: the button starts it again`), await until(opened));
+    }
   } finally {
     await close();
   }
@@ -691,7 +706,7 @@ async function plays(origin, size) {
   const phone = isPhone(size.width, size.height);
   try {
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     if (phone) {
       await until(`document.querySelector("[data-library-chart]")`);
@@ -712,7 +727,7 @@ async function plays(origin, size) {
       await wait(500);
       check(at("a chord pressed before the first Play fetches nothing of the sound"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null);
       // As it opened: a bar selected is where Play would start.
-      await page("Page.navigate", { url: `${origin}/?fixture` });
+      await page("Page.navigate", { url: `${origin}/editor?fixture` });
       check(at("the chart is engraved again"), await until(`document.querySelector("[data-anchor]")`, 40000));
     }
     check(at("Play is pressed"), await press(playButton));
@@ -762,6 +777,11 @@ async function plays(origin, size) {
       check(at("a chord symbol is pressed, stopped"), await press('[data-kind="chord"][data-bar="1"]'));
       check(at("the chord pressed is heard, and nothing plays"), (await until(`globalThis.keyflowEngine.levels().piano > 0.01`, 3000)) && (await evaluate(`globalThis.keyflowEngine.position() === null`)), JSON.stringify((await engineState(evaluate))?.levels));
     }
+    // The pitch of what comes out, at the rates a phone or a computer runs at.
+    for (const rate of phone ? [48000] : [44100, 48000]) {
+      const out = await evaluate(`(${pitches})({ rate: ${rate}, keys: [38, 48, 57, 59, 60, 61, 64, 67, 72] }).catch((why) => ({ why: String(why) }))`);
+      check(at(`each key of the piano sounds its own pitch at ${rate} Hz`), out?.rate === rate && out.heard.every(({ off, loud }) => Math.abs(off ?? 9) <= 0.3 && loud > 0.001), JSON.stringify(out));
+    }
     // Again: it plays on, with no second start.
     check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
     await press(stopButton);
@@ -777,7 +797,7 @@ const SPACE = "fixture";
 const SONG = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 const nowait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// The site as keyflow.fasttrackstudio.app serves it: `/` is the app, its
+// The site as keyflow.fasttrackstudio.app serves it: `/editor` is the app, its
 // config.json names Drive at /api, and /api (and its /sync socket) go to the node.
 // `reads` collects the files the page asked the node for.
 async function accountSite(root, node, { signedOut = false } = {}) {
@@ -900,7 +920,7 @@ async function person(origin, size, tag) {
       await page("Page.navigate", { url: "about:blank" });
       await until(`location.href === "about:blank"`);
     }
-    await page("Page.navigate", { url: `${origin}/${tag === "written" ? "?fixture" : ""}` });
+    await page("Page.navigate", { url: `${origin}/editor${tag === "written" ? "?fixture" : ""}` });
     return until(`document.querySelector("[data-keyflow-window]")`, 40000);
   };
   const engraved = `[...document.querySelectorAll('[data-slot-centre="chart"] svg, [data-slot-centre="chart"] canvas')].some((e) => e.getBoundingClientRect().height > 100)`;
@@ -1054,29 +1074,40 @@ async function account(root, node, put, elsewhere) {
     // A new chart is a song.
     await ben.home();
     check(at("Home again"), await ben.until(`document.querySelector("[data-home]")`));
-    const create = async (name) => {
+    const create = async () => {
       await ben.click('[data-action="chart.new"]');
-      await ben.until(`document.activeElement === document.querySelector("[data-name-input]")`);
-      if (name) await ben.page("Input.insertText", { text: name });
-      await pressed(ben, "Enter", "Enter", 0);
+      await ben.until(`document.querySelector("[data-untitled]")`);
     };
-    await create("");
+    const nameIt = async (name) => {
+      await ben.click('[data-opening="title"]');
+      await ben.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+      await ben.page("Input.insertText", { text: name });
+      await pressed(ben, "Enter", "Enter", 0);
+      await ben.until(`!document.querySelector("[data-name-input]")`);
+    };
+    await create();
     check(at("a new chart opens"), await ben.until(ben.engraved));
+    await nowait(1500);
+    check(at("empty, it isn't kept"), (await stored(node, "Studio/Songs/Untitled/Untitled.session")) === null);
+    await ben.edit("G");
     check(at("it is saved by itself"), await ben.saved());
     const made = await stored(node, "Studio/Songs/Untitled/Untitled.session");
     check(at("it is Studio/Songs/Untitled/Untitled.session, with its chart as the typed document"), made?.includes("chart-sections") === true);
     await ben.home();
-    await create("");
+    await create();
     check(at("a second new chart"), await ben.until(ben.engraved));
+    await ben.edit("D");
     check(at("a name taken gets a number, never an overwrite"), await ben.until(`true`) && (await (async () => { await ben.saved(); return stored(node, "Studio/Songs/Untitled 2/Untitled 2.session"); })()) !== null);
     check(at("the first is as it was"), (await stored(node, "Studio/Songs/Untitled/Untitled.session")) === made);
     await ben.home();
-    await create("Quiet Harbor");
-    check(at("a chart named as it's made opens"), await ben.until(ben.engraved));
+    await create();
+    await nameIt("Quiet Harbor");
+    check(at("a new chart named on its page is still open, its placeholder gone"), await ben.until(`!document.querySelector("[data-untitled]")`));
     await ben.saved();
-    check(at("it is filed under its name"), (await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session")) !== null);
+    const QUIET = "Studio/Songs/Untitled 3/Untitled 3.session";
+    check(at("it is kept, with its name in it"), (await stored(node, QUIET))?.includes("Quiet Harbor") === true);
     // A copy of it: a song of its own, the first as it was.
-    const original = await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session");
+    const original = await stored(node, QUIET);
     await ben.click('[data-anchor][data-kind="bar"][data-bar="1"]');
     await pressed(ben, "d", "KeyD", 2 | 1);
     check(at("Make a copy asks its name, one offered"), await ben.until(`document.activeElement === document.querySelector("[data-name-input]") && document.activeElement?.value === "Quiet Harbor copy"`));
@@ -1085,7 +1116,7 @@ async function account(root, node, put, elsewhere) {
     check(at("the copy opens"), (await ben.until(`!document.querySelector("[data-name-input]")`)) && (await ben.until(ben.engraved)) && (await ben.saved()));
     const copied = await stored(node, "Studio/Songs/Quiet Harbor copy/Quiet Harbor copy.session");
     check(at("the copy is a song of its own on Drive, with its own title"), copied?.includes("Quiet Harbor copy") === true && copied.includes("chart-sections"));
-    check(at("the chart it was copied from is as it was"), (await stored(node, "Studio/Songs/Quiet Harbor/Quiet Harbor.session")) === original);
+    check(at("the chart it was copied from is as it was"), (await stored(node, QUIET)) === original);
     // Reload: the edit is there.
     check(at("the page opens again"), await ben.open());
     check(at("Home lists the songs it made"), await ben.until(`document.querySelector('[data-library-chart="Untitled 2"]') && document.querySelector('[data-library-chart="Quiet Harbor"]') && document.querySelector('[data-library-chart="Untitled"]')`));
@@ -1447,10 +1478,8 @@ async function editing(root, node, put, elsewhere) {
     await second("3", "Digit3");
     await grab();
     await second("N", "KeyN");
-    check(at("keys: Alt+Shift+N asks the new chart's name"), await ben.until(`document.activeElement === document.querySelector("[data-name-input]")`));
+    check(at("keys: Alt+Shift+N is a new chart, at once"), await ben.until(`document.querySelector("[data-untitled]") && !document.querySelector("[data-name-chart]")`));
     await ben.shot("new-chart");
-    await pressed(ben, "Enter", "Enter", 0);
-    check(at("keys: Alt+Shift+N is a new chart"), await ben.until(ben.engraved) && (await ben.saved()));
     check(at("keys: a chart just opened has the keyboard on its page"), await ben.until(`document.activeElement?.hasAttribute("data-engraved-page")`), await ben.evaluate(`document.activeElement?.className`));
     await ben.shot("new-by-key");
     await ben.click(bar);
@@ -1646,7 +1675,7 @@ async function signedOut(root, node) {
     check(at("opened again"), (await ben.open()) && (await ben.until(`document.querySelector('[data-library-chart="Paper Boats"]')`)));
     await ben.click('[data-library-chart="Paper Boats"]');
     check(at("the change is still there"), (await ben.until(ben.engraved, 30000)) && mine !== was && (await ben.firstChord()) === mine, `${was} -> ${mine} -> ${await ben.firstChord()}`);
-    await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
+    await ben.page("Page.navigate", { url: `${site.origin}/editor?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
     // Nothing of an account here, and no network: said so, in a line.
@@ -1676,7 +1705,7 @@ async function marks(origin, size) {
   const drawn = (n) => until(`document.querySelector("[data-overlay=ink]")?.dataset.marks === "${n}"`, 4000);
   const shot = async (name) => writeFile(join(shots, `${size.name}-${name}.png`), Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   const open = async () => {
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     if (!(await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 40000))) return false;
     if (isPhone(size.width, size.height)) await press('[data-library-kind="chart"]');
     return until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 20000);
@@ -1814,14 +1843,11 @@ async function newChartsText(origin) {
     check(at("New chart is on Home"), await ann.until(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "New chart")`, 5000), await ann.evaluate(`[...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter(Boolean).slice(0, 30).join(" | ")`));
     await button("New chart");
     await ann.click('[data-checked="New chart"]');
-    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
-    await ann.page("Input.insertText", { text: "Newer" });
-    await ann.click("[data-name-make]");
-    await ann.until(ann.engraved);
+    await ann.until(`document.querySelector("[data-untitled]")`);
     await ann.until(`document.querySelector("[data-editor-id] .cm-line")`);
     await nowait(700);
     const all = await lines();
-    check(at("its title, key and section are in it"), all[0] === "Newer" && all.some((line) => line.includes("4/4")) && all.some((line) => /^VS\b/.test(line)), JSON.stringify(all));
+    check(at("its key and section are in it, and no title nobody gave it"), all[0].includes("4/4") && all.some((line) => /^VS\b/.test(line)), JSON.stringify(all));
     await ann.shot("opened");
     await ann.evaluate(`[...document.querySelectorAll("[data-editor-id] .cm-line")].at(-1).dataset.checked = "last"`);
     // One press: the caret goes where it lands, not to the bar selected on the page.
@@ -1892,12 +1918,87 @@ async function reloads(origin, size) {
   }
 }
 
+// A chord selected on a phone and another typed over it with the phone's keyboard: the field there has
+// the old one selected as the page does, so the new one is in its place; two run together aren't a chord.
+async function typedOver(origin) {
+  const at = (what) => `phone, a chord typed over another: ${what}`;
+  const ann = await person(origin, sized("phone"), "over");
+  const field = `document.querySelector("[data-touch-typing] input")`;
+  const held = () => ann.evaluate(`(() => { const f = ${field}; return f && { text: f.value, over: f.value.slice(f.selectionStart, f.selectionEnd), capitals: f.autocapitalize }; })()`);
+  const first = `document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')?.getAttribute("aria-label") ?? ""`;
+  const type = async (letters) => {
+    for (const letter of letters) {
+      await ann.page("Input.insertText", { text: letter });
+      await nowait(120);
+    }
+  };
+  const opens = async () => {
+    await ann.click('[data-anchor][data-kind="beat"][data-bar="1"][data-beat="1"]');
+    await nowait(400);
+    await ann.click('[data-touch-key="more"]');
+    await ann.until(`document.querySelector('[data-menu-row="chord.type"]')`, 3000);
+    await ann.click('[data-menu-row="chord.type"]');
+    return (await ann.until(`document.activeElement === ${field}`, 5000)) && (await ann.until(`${field}.selectionEnd > ${field}.selectionStart`, 2000));
+  };
+  try {
+    await ann.open();
+    await ann.until(`document.querySelector('[data-library-kind="chart"]')`);
+    await ann.click('[data-library-kind="chart"]');
+    check(at("a chart opens"), await ann.until(`document.querySelector('[data-anchor][data-kind="chord"][data-bar="1"]')`));
+    await nowait(500);
+    await ann.click('[data-phone="edit"]');
+    await ann.until(`document.querySelector('[data-touch-key="more"]')`, 5000);
+    for (const chord of ["C", "Dm", "F#m7"]) {
+      const opened = await opens(), was = await held();
+      check(at(`the chord there is selected in the field, before ${chord}`), opened && was?.text !== "" && was?.over === was?.text, JSON.stringify(was));
+      await type(chord);
+      const typed = await held();
+      check(at(`${chord} is what the field holds`), typed?.text === chord, JSON.stringify(typed));
+      await ann.key("Enter");
+      check(at(`${chord} is on the chart`), await ann.until(`(${first}).startsWith("Chord ${chord},")`, 5000), await ann.evaluate(first));
+    }
+    await opens();
+    check(at("the keyboard's capitals end with the root"), ["words", "none"].includes((await held())?.capitals), JSON.stringify(await held()));
+    await type("CDm");
+    await ann.key("Enter");
+    await nowait(500);
+    check(at("two chords run together stay in the field"), (await held())?.text === "CDm" && (await ann.evaluate(first)).startsWith("Chord F#m7,"), `${JSON.stringify(await held())} ${await ann.evaluate(first)}`);
+    check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
+    await ann.shot("refused");
+    // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
+    await ann.open();
+    await ann.until(`document.querySelector('.as-round[aria-label="New chart"]')`);
+    await ann.click('.as-round[aria-label="New chart"]');
+    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+    await ann.page("Input.insertText", { text: "Resting" });
+    await ann.click("[data-name-make]");
+    const rest = '[data-anchor][data-kind="rest"][data-bar="1"]';
+    await ann.until(`document.querySelector('${rest}')`);
+    await ann.click('[data-phone="edit"]');
+    await ann.until(`document.querySelector('[data-touch-key="pane-Chords"]')`, 5000);
+    await nowait(400);
+    await ann.click(rest);
+    check(at("a rest is selected"), await ann.until(`document.querySelector("[data-notation-status]")?.dataset.notationStatus.includes("Rest")`, 3000));
+    await ann.click('[data-touch-key="pane-Chords"]');
+    await ann.until(`document.querySelector('[data-touch-key="root-C"]')`, 3000);
+    await ann.click('[data-touch-key="root-C"]');
+    check(at("a chord key puts a chord on it"), await ann.until(`(${first}).startsWith("Chord C,")`, 5000), await ann.evaluate(first));
+    await ann.click('[data-touch-key="root-D"]');
+    await ann.click('[data-touch-key="quality-m"]');
+    check(at("and another in its place"), await ann.until(`(${first}).startsWith("Chord Dm,")`, 5000), await ann.evaluate(first));
+    check(at("and the app goes on"), !(await ann.evaluate(`!!document.querySelector("#keyflow-stopped")`)));
+    check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+  } finally {
+    await ann.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,written,new-text,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,written,new-text,typed-over,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1908,6 +2009,7 @@ await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only 
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 if (part("written")) await written(origin).catch((why) => check("written: it went through", false, String(why?.stack ?? why)));
 if (part("new-text")) await newChartsText(origin).catch((why) => check("new chart's text: it went through", false, String(why?.stack ?? why)));
+if (part("typed-over")) await typedOver(origin).catch((why) => check("a chord typed over another: it went through", false, String(why?.stack ?? why)));
 for (const name of ["phone", "desktop"]) if (part("reload")) await reloads(origin, sized(name)).catch((why) => check(`${name}, a reload: it went through`, false, String(why?.stack ?? why)));
 if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
