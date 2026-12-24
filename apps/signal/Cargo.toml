@@ -137,6 +137,7 @@ saturation.workspace = true
 modulation.workspace = true
 pitch.workspace = true
 unison.workspace = true
+pitch-correction.workspace = true
 transient.workspace = true
 drum-trigger.workspace = true
 nam.workspace = true
