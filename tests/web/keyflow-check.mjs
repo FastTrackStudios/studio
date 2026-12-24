@@ -1,6 +1,6 @@
 // Keyflow's web build in headless Chrome (docs/apps.md, "Web"): the bundle
 // served at the root of its own origin, as keyflow.fasttrackstudio.app is
-// (`/` is the app), opened on the made-up charts at a phone's size (portrait
+// (the app at `/editor`; `/`, its landing page, is tests/web/landing-check.mjs's), opened on the made-up charts at a phone's size (portrait
 // and turned), a tablet's and a desktop's. What it holds it to:
 //
 //  - the console stays free of errors, and nothing is wider than the page;
@@ -282,7 +282,7 @@ async function walk(origin, size) {
   try {
     if (size.mobile) await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     const phone = isPhone(size.width, size.height);
     const iw = await evaluate("innerWidth"), ih = await evaluate("innerHeight");
@@ -649,7 +649,7 @@ async function stops(origin) {
   // A module whose one function is `unreachable`, called where nothing catches it.
   const fault = `window.__before = true; WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,97,0,0,10,5,1,3,0,0,11])).then(({ instance }) => setTimeout(() => instance.exports.a())); 1`;
   try {
-    await page("Page.navigate", { url: origin });
+    await page("Page.navigate", { url: `${origin}/editor` });
     check(at("the window opens"), await until(opened));
     await evaluate(fault);
     check(at("in its first seconds the page starts again by itself"), await until(opened));
@@ -694,7 +694,7 @@ async function plays(origin, size) {
   const phone = isPhone(size.width, size.height);
   try {
     await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     check(at("the window opens"), await until(`document.querySelector("[data-keyflow-window]")`, 40000));
     if (phone) {
       await until(`document.querySelector("[data-library-chart]")`);
@@ -715,7 +715,7 @@ async function plays(origin, size) {
       await wait(500);
       check(at("a chord pressed before the first Play fetches nothing of the sound"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null);
       // As it opened: a bar selected is where Play would start.
-      await page("Page.navigate", { url: `${origin}/?fixture` });
+      await page("Page.navigate", { url: `${origin}/editor?fixture` });
       check(at("the chart is engraved again"), await until(`document.querySelector("[data-anchor]")`, 40000));
     }
     check(at("Play is pressed"), await press(playButton));
@@ -785,7 +785,7 @@ const SPACE = "fixture";
 const SONG = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 const nowait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-// The site as keyflow.fasttrackstudio.app serves it: `/` is the app, its
+// The site as keyflow.fasttrackstudio.app serves it: `/editor` is the app, its
 // config.json names Drive at /api, and /api (and its /sync socket) go to the node.
 // `reads` collects the files the page asked the node for.
 async function accountSite(root, node, { signedOut = false } = {}) {
@@ -908,7 +908,7 @@ async function person(origin, size, tag) {
       await page("Page.navigate", { url: "about:blank" });
       await until(`location.href === "about:blank"`);
     }
-    await page("Page.navigate", { url: `${origin}/${tag === "written" ? "?fixture" : ""}` });
+    await page("Page.navigate", { url: `${origin}/editor${tag === "written" ? "?fixture" : ""}` });
     return until(`document.querySelector("[data-keyflow-window]")`, 40000);
   };
   const engraved = `[...document.querySelectorAll('[data-slot-centre="chart"] svg, [data-slot-centre="chart"] canvas')].some((e) => e.getBoundingClientRect().height > 100)`;
@@ -1654,7 +1654,7 @@ async function signedOut(root, node) {
     check(at("opened again"), (await ben.open()) && (await ben.until(`document.querySelector('[data-library-chart="Paper Boats"]')`)));
     await ben.click('[data-library-chart="Paper Boats"]');
     check(at("the change is still there"), (await ben.until(ben.engraved, 30000)) && mine !== was && (await ben.firstChord()) === mine, `${was} -> ${mine} -> ${await ben.firstChord()}`);
-    await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
+    await ben.page("Page.navigate", { url: `${site.origin}/editor?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
     // Nothing of an account here, and no network: said so, in a line.
@@ -1684,7 +1684,7 @@ async function marks(origin, size) {
   const drawn = (n) => until(`document.querySelector("[data-overlay=ink]")?.dataset.marks === "${n}"`, 4000);
   const shot = async (name) => writeFile(join(shots, `${size.name}-${name}.png`), Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   const open = async () => {
-    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await page("Page.navigate", { url: `${origin}/editor?fixture` });
     if (!(await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 40000))) return false;
     if (isPhone(size.width, size.height)) await press('[data-library-kind="chart"]');
     return until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 20000);
