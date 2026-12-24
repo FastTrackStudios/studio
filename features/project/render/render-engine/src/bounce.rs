@@ -288,12 +288,12 @@ impl Run {
         }
         std::fs::create_dir_all(folder).map_err(|why| failed(folder, why))?;
         let parts = Parts::in_folder(folder)?;
-        let passed = self.play(mix, &buses, request, &parts.0)?;
+        let passed = self.play(mix, &buses, request, &parts.path)?;
         let name = free_name(folder, name);
         let mut wanted: Vec<(PathBuf, PathBuf, Holds)> = Vec::new();
         let mut silent = Vec::new();
         if request.mix {
-            wanted.push((parts.0.join("mix.wav"), folder.join(format!("{name}.wav")), Holds::Mix));
+            wanted.push((parts.path.join("mix.wav"), folder.join(format!("{name}.wav")), Holds::Mix));
         }
         let mut taken: Vec<String> = Vec::new();
         for (n, (_, bus)) in buses.iter().enumerate() {
@@ -311,7 +311,7 @@ impl Run {
             }
             taken.push(file.to_lowercase());
             let path = folder.join(format!("{name}{STEMS}")).join(format!("{file}.wav"));
-            wanted.push((parts.0.join(format!("{n}.wav")), path, Holds::Stem { bus: bus.clone() }));
+            wanted.push((parts.path.join(format!("{n}.wav")), path, Holds::Stem { bus: bus.clone() }));
         }
         let format = request.format(mix.rate());
         let mut written = Vec::with_capacity(wanted.len());
@@ -505,23 +505,48 @@ fn free_name(folder: &Path, name: &str) -> String {
         .expect("some number is free")
 }
 
+/// What a parts' folder is called, before its process and number.
+const PARTS: &str = ".bouncing-";
+
 /// The parts' folder, gone when the song is done.
-struct Parts(PathBuf);
+struct Parts {
+    path: PathBuf,
+    /// Locked while the song is bounced: the app closed or crashed part way
+    /// leaves the folder and lets go of this, which says it's nobody's.
+    lock: Option<std::fs::File>,
+}
 
 impl Parts {
     fn in_folder(folder: &Path) -> Result<Parts, ListenError> {
+        remove_left_parts(folder);
         let path = (1..)
-            .map(|n| folder.join(format!(".bouncing-{}-{n}", std::process::id())))
+            .map(|n| folder.join(format!("{PARTS}{}-{n}", std::process::id())))
             .find(|path| !path.exists())
             .expect("some number is free");
         std::fs::create_dir(&path).map_err(|why| failed(&path, why))?;
-        Ok(Parts(path))
+        // A disk that can't lock: never taken for one left behind.
+        let lock = std::fs::File::create(path.join("lock")).ok().filter(|file| file.try_lock().is_ok());
+        Ok(Parts { path, lock })
     }
 }
 
 impl Drop for Parts {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        drop(self.lock.take());
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The parts bounces before left in `folder` when their app went, taken
+/// away: only a folder of our own whose lock nobody holds.
+fn remove_left_parts(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let named = entry.file_name().to_string_lossy().starts_with(PARTS);
+        let left = named && std::fs::File::open(entry.path().join("lock")).is_ok_and(|lock| lock.try_lock().is_ok());
+        if left {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 

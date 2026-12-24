@@ -139,3 +139,21 @@ fn nothing_to_bounce_is_refused_and_no_bounce_has_no_report() {
     let refused = bounces.start(vec![], asked(), ".".into());
     assert_eq!(refused, Err(ListenError::Render(render::RenderError::NothingToRender)));
 }
+
+#[test]
+fn parts_left_by_an_app_that_went_are_taken_away_and_nothing_else_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let parts = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::File::create(path.join("lock")).unwrap()
+    };
+    drop(parts(".bouncing-1-1"));
+    let held = parts(".bouncing-2-1");
+    held.try_lock().unwrap();
+    std::fs::create_dir(dir.path().join(".bouncing-no-lock")).unwrap();
+    let bounces = bounces();
+    bounces.start(vec![song("One")], asked(), dir.path().to_path_buf()).unwrap();
+    bounces.wait();
+    assert_eq!(names(dir.path()), [".bouncing-2-1", ".bouncing-no-lock", "One - Stems", "One.wav"]);
+}
