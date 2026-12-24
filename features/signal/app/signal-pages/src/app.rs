@@ -80,8 +80,11 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     // The window has the keyboard: from its start, and back again when a
     // field that had it is gone.
     let mut ground = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    // The rig's page while it's up, for its keys (undo, a new patch); else
+    // the window's ground.
+    let page = use_context_provider(|| signal_live_view::PageGround(Signal::new(None))).0;
     use_effect(move || {
-        if let (Some(ground), None) = (ground(), naming()) {
+        if let (Some(ground), None) = (page().or_else(|| ground()), naming()) {
             spawn(async move {
                 let _ = ground.set_focus(true).await;
             });
@@ -347,7 +350,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 move |()| if has_home { on_home.set(true) } else { choosing.set(true) }
             }))),
             narrow,
-            setlist: Some(rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
+            setlist: (order.read().is_some() || !home.read().setlists.is_empty()).then(|| rsx! { SetlistSide { order: order(), playing: playing(), place: place(), sections: sections(), sets: home.read().setlists.clone(),
                 rigs: host.0.rigs(),
                 song_profiles: song_profiles(&host, order.read().as_ref(), edits()),
                 actions: SetlistActions {
@@ -387,7 +390,8 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                     }),
                 },
             } }),
-            strip: Some(strip),
+            // No song to step through without a set.
+            strip: order.read().is_some().then_some(strip),
             chart: Some((
                 rsx! {
                     ChartView {

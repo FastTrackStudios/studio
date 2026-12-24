@@ -518,9 +518,16 @@ fn TabletRemote(around: Option<Around>) -> Element {
         None => (None, None),
     };
     // The sidebar's tab: the profile (the switches' own), or the set.
-    // On the set when there is one: a show is played from it.
+    // On the set when one is open: a show is played from it.
     let has_setlist = setlist.is_some();
-    let mut side_mode = use_signal(|| if has_setlist { 2_u32 } else { 1 });
+    let mut side_mode = use_signal(|| if has_strip { 2_u32 } else { 1 });
+    let mut set_open = use_signal(|| has_strip);
+    if *set_open.peek() != has_strip {
+        set_open.set(has_strip);
+        if has_strip {
+            side_mode.set(2);
+        }
+    }
     let setlist_shown = has_setlist && side_mode() == 2;
     rsx! {
         Frame {
