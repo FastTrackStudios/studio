@@ -33,7 +33,7 @@ pub fn range_of(places: &[Place], page: &ChartPage, selected: Selected) -> Optio
     match selected {
         Selected::Nothing => None,
         Selected::Beat { bar, beat } => {
-            let ticks = page.bar(bar).map_or(96, |b| b.beat_ticks()) * beat.saturating_sub(1);
+            let ticks = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, |b| b.beat_ticks()) * beat.saturating_sub(1);
             let chord = chords_of(page, bar).iter().rposition(|(at, _)| *at <= ticks);
             chord
                 .and_then(|chord| find(Placed::Chord { bar, chord }))
@@ -65,7 +65,7 @@ pub fn selected_at(places: &[Place], page: &ChartPage, at: usize) -> Selected {
         .min_by_key(|place| (place.end - place.start, rank(place.what)));
     match holding.map(|place| place.what) {
         Some(Placed::Chord { bar, chord }) => {
-            let beat_ticks = page.bar(bar).map_or(96, |b| b.beat_ticks()).max(1);
+            let beat_ticks = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, |b| b.beat_ticks()).max(1);
             match chords_of(page, bar).get(chord) {
                 Some((start, _)) => Selected::Beat {
                     bar,

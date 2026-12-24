@@ -6,7 +6,7 @@
 
 use chord_chart::chart::ChartClef;
 use engraver::engraver::fonts::bundle::ChartFontBundle;
-use keyflow_lang::edit::{Duration, Pitch, Pos, Value};
+use keyflow_lang::edit::{Duration, Pitch, Pos, Score, Value};
 use kurbo::{Affine, BezPath, Shape as _};
 use tool::{Anchor, Geometry, Point, Rect};
 
@@ -55,7 +55,7 @@ pub fn under(geometry: &Geometry, model: &Model, input: &Input, at: Point) -> Op
     }
     let index = number.checked_sub(1)? as usize;
     let length = model.score.bars.get(index)?.length;
-    let (tick, x) = snapped(&places(geometry, bar, length, grid(state.duration, bar)), rect.x + rect.w, at.x)?;
+    let (tick, x) = snapped(&places(geometry, &model.score, bar, length, grid(state.duration, bar)), rect.x + rect.w, at.x)?;
     Some(Shadow {
         at: Pos { bar: index, tick },
         line,
@@ -93,11 +93,11 @@ fn grid(duration: Duration, bar: &Anchor) -> u32 {
 /// Where in `bar` a note may go: each thing drawn in it, and between two of
 /// them every `grid` ticks of the bar (an empty bar is one rest, and takes
 /// a quarter on each beat). Each place's tick and x.
-fn places(geometry: &Geometry, bar: &Anchor, length: u32, grid: u32) -> Vec<(u32, f64)> {
+fn places(geometry: &Geometry, score: &Score, bar: &Anchor, length: u32, grid: u32) -> Vec<(u32, f64)> {
     let mut slots: Vec<(u32, f64)> = geometry
         .of_kind("beat")
         .filter(|slot| slot.parent.as_deref() == Some(bar.id.as_str()))
-        .map(|slot| (modes::pos(1, slot.num("tick") as i32).tick, slot.rect.x))
+        .map(|slot| (modes::pos(score, bar.num("number") as u32, slot.num("tick") as i32).tick, slot.rect.x))
         .filter(|(tick, _)| *tick < length)
         .collect();
     slots.sort_by_key(|(tick, _)| *tick);

@@ -186,7 +186,7 @@ const MATRIX: &[Row] = &[
         Yes,
     ),
     row("beat slashes, note values, dots", Some(Feature::Rhythm), Yes, Yes, Yes, No, Yes),
-    row("tuplets", None, Yes, Yes, Partly("triplets"), No, Yes),
+    row("tuplets", None, Yes, Yes, Yes, No, Yes),
     row("rests", Some(Feature::Rest), Yes, Yes, Yes, No, Yes),
     row("spaces", Some(Feature::Space), Yes, Yes, Yes, No, Yes),
     row("simile `%`, `.`, `x2`", Some(Feature::Simile), Yes, Yes, Yes, No, Yes),

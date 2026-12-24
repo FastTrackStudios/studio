@@ -15,7 +15,7 @@
 
 use std::borrow::Cow;
 
-use chart::{ChartViewAction as A, Push};
+use chart::{Articulation, ChartViewAction as A, Push};
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -102,10 +102,17 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+I is the window's.
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),
+        ('c', true, false) => Some(A::ChartCopy),
+        ('x', true, false) => Some(A::ChartCut),
+        ('v', true, false) => Some(A::ChartPaste),
+        ('s', false, false) => Some(A::ToggleSlur),
+        ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
+        ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
+        ('O', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Marcato }),
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
-        ('3', true, false) => Some(A::ToggleTriplet),
+        ('2'..='9', true, false) => digit.map(|notes| A::MakeTuplet { notes }),
         ('1'..='4', true, true) => digit.map(|voice| A::SetVoice { voice }),
         ('0'..='9', false, true) => interval(c).map(|interval| A::AddInterval { interval }),
         ('1'..='7', false, false) => digit.map(|digit| A::ChartDigit { digit }),
@@ -185,7 +192,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
-        A::ToggleTriplet => Some(Op::Triplet),
+        A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),
         A::ToggleDot => Some(Op::Dot),
         A::DoubleDuration => Some(Op::Double),
         A::HalveDuration => Some(Op::Halve),
@@ -199,7 +206,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
+        A::ChartCopy | A::ChartCut | A::ChartPaste | A::ToggleSlur | A::ToggleTenuto | A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush { .. } | A::InsertBar | A::RenameSection => None,
     }
 }
 
@@ -250,7 +257,7 @@ mod tests {
         assert_eq!(op("0", NONE, Mode::NoteName), Some(Op::Rest));
         assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
-        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Triplet));
+        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Tuplet(3)));
         assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
         assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }

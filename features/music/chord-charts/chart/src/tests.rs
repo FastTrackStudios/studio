@@ -16,8 +16,8 @@ fn page() -> ChartPage {
         title: "Song".into(),
         meter: (4, 4),
         sections: vec![
-            PageSection { name: "Verse 1".into(), bars: vec![bar(1, vec![chord(0, 384, "G")]), bar(2, vec![chord(0, 192, "C"), chord(192, 192, "D")])] },
-            PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![chord(0, 384, "Em")])] },
+            PageSection { name: "Verse 1".into(), bars: vec![bar(1, vec![chord(0, TICKS_PER_WHOLE, "G")]), bar(2, vec![chord(0, TICKS_PER_WHOLE / 2, "C"), chord(TICKS_PER_WHOLE / 2, TICKS_PER_WHOLE / 2, "D")])] },
+            PageSection { name: "Chorus".into(), bars: vec![bar(3, vec![chord(0, TICKS_PER_WHOLE, "Em")])] },
         ],
         ..ChartPage::default()
     }

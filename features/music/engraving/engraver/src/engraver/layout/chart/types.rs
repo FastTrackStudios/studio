@@ -9,7 +9,7 @@ use crate::engraver::layout::orchestrator::{PageLayout, PageMargins};
 use crate::engraver::layout::tlayout::Accidental;
 use crate::engraver::model::{DurationKind, NoteHead};
 use crate::engraver::model::{Octave, Pitch, PitchClass};
-use crate::engraver::notation::Duration;
+use crate::engraver::notation::{Duration, TupletRatio};
 use crate::engraver::scene::node::SceneNode;
 
 // ============================================================================
@@ -660,9 +660,10 @@ pub struct MelodyNoteSegment {
     /// Relative octave modifiers for `extra_pitches`; parallel to
     /// `extra_pitches`, defaulting to none when omitted.
     pub extra_pitch_modifiers: Vec<crate::chart::melody::OctaveModifier>,
-    /// A triplet value (`C:48t`): two thirds of its written value, drawn
-    /// under a `3` bracket with the others of its group.
-    pub triplet: bool,
+    /// The tuplet it is in (`C:48t`, `C:416t5`): its beats are its written
+    /// value's in this ratio, and it is drawn under a bracket with the
+    /// others of its group.
+    pub tuplet: Option<TupletRatio>,
 }
 
 impl MelodyNoteSegment {
@@ -674,20 +675,10 @@ impl MelodyNoteSegment {
 
     /// Convert beats to a Duration enum value
     pub fn to_duration(&self) -> Duration {
-        if self.triplet {
-            // Its written value: three of them in the time of two.
-            return match self.beats * 1.5 {
-                b if b >= 3.5 => Duration::TripletWhole,
-                b if b >= 1.75 => Duration::TripletHalf,
-                b if b >= 0.875 => Duration::TripletQuarter,
-                b if b >= 0.4375 => Duration::TripletEighth,
-                b if b >= 0.21875 => Duration::TripletSixteenth,
-                _ => Duration::TripletThirtySecond,
-            };
-        }
         // Map beats to duration (approximating to nearest standard duration)
         // For dotted notes, divide by 1.5 to get the base duration
-        let base_beats = if self.dotted { self.beats / 1.5 } else { self.beats };
+        let written = self.tuplet.map_or(self.beats, |ratio| self.beats * f64::from(ratio.numerator) / f64::from(ratio.denominator));
+        let base_beats = if self.dotted { written / 1.5 } else { written };
 
         let base_duration = match base_beats {
             b if b >= 3.5 => Duration::Whole,
@@ -698,6 +689,9 @@ impl MelodyNoteSegment {
             _ => Duration::ThirtySecond,
         };
 
+        if let Some(ratio) = self.tuplet {
+            return Duration { dots: u8::from(self.dotted), ..Duration::with_tuplet(base_duration.kind, ratio) };
+        }
         // Return dotted version if appropriate
         if self.dotted {
             match base_duration {
@@ -1189,8 +1183,11 @@ fn expand_voice(
                         } else {
                             Vec::new()
                         },
-                        // A triplet split at a barline is not one any more.
-                        triplet: note.triplet && is_first_segment && is_last_segment,
+                        // A tuplet split at a barline is not one any more.
+                        tuplet: note
+                            .tuplet
+                            .filter(|_| is_first_segment && is_last_segment)
+                            .map(|ratio| TupletRatio::new(ratio.numerator, ratio.denominator)),
                     };
 
                     measure_data.segments.push(segment);
