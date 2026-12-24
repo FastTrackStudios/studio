@@ -150,6 +150,7 @@ impl FxBuilder {
             param_envelopes: vec![],
             params_on_tcp: vec![],
             js_serialized: Vec::new(),
+            modulations: Vec::new(),
             header_extra: None,
         }
     }
