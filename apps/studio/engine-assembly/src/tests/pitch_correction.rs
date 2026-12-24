@@ -64,7 +64,7 @@ fn a_voice_goes_to_the_key_and_to_the_songs_chords() {
     let block = signal::Block::signal("7", "pitch-correction");
     run(&engine, "effects.add_block", json!({ "owner": { "track": 1 }, "layer": "Main", "block": block }));
     let set = |parameter: &str, value: f64| {
-        let position = pitch_correction::parameters().iter().find(|p| p.id.as_str() == parameter).unwrap().normalize(value).get();
+        let position = pitch_correction::parameters().iter().find(|p| p.id == parameter.into()).unwrap().normalize(value).get();
         run(&engine, "effects.set_block_parameter", json!({ "owner": { "track": 1 }, "layer": "Main", "block": "7", "parameter": parameter, "value": position }));
     };
     set("speed", 0.0);

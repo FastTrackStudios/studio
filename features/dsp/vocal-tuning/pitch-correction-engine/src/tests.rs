@@ -52,7 +52,9 @@ impl Bench {
                 }
             }
             let keys = self.rig.input::<Midi>(1).unwrap();
-            self.midi.drain(..).for_each(|event| keys.push(event));
+            self.midi.drain(..).for_each(|event| {
+                keys.push(event);
+            });
             if let Some(place) = self.place.take() {
                 self.rig.input::<Timeline>(2).unwrap().push(place);
             }
@@ -68,7 +70,7 @@ impl Bench {
 fn slot(id: &str) -> u32 {
     pitch_correction::parameters()
         .iter()
-        .position(|parameter| parameter.id.as_str() == id)
+        .position(|parameter| parameter.id == id.into())
         .unwrap() as u32
 }
 

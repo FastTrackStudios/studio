@@ -44,7 +44,7 @@ pub const VOICES: [(&str, f64); 4] = [("Soprano", 170.0), ("Alto, tenor", 100.0)
 const VOICE_NAMES: [&str; VOICES.len()] = [VOICES[0].0, VOICES[1].0, VOICES[2].0, VOICES[3].0];
 
 /// The notes' own switches, C first.
-const SWITCH_IDS: [&str; 12] = [
+pub const SWITCH_IDS: [&str; 12] = [
     "note-c", "note-cs", "note-d", "note-ds", "note-e", "note-f", "note-fs", "note-g", "note-gs", "note-a", "note-as", "note-b",
 ];
 
@@ -189,13 +189,13 @@ mod tests {
             assert!(
                 (parameter.plain(parameter.default_position()) - parameter.default).abs() < 0.01,
                 "{}",
-                parameter.id.as_str()
+                parameter.name
             );
             assert_eq!(
                 parameter.parse(&parameter.text(parameter.default)),
                 Ok(parameter.default),
                 "{}",
-                parameter.id.as_str()
+                parameter.name
             );
         }
     }

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
+use architect::rt::{self, Collector, GiveBack};
 use audio::Audio;
 use parameters::{Normalized, Parameter};
 use midi::{Midi, MidiEvent};
@@ -33,7 +34,7 @@ struct Wanted {
     gain: f32,
 }
 
-fn wanted(plain: [f64; COUNT]) -> Wanted {
+fn worked_out(plain: [f64; COUNT]) -> Wanted {
     let [
         key,
         scale,
@@ -157,7 +158,7 @@ fn load(value: &AtomicU32) -> f64 {
 #[architect::processor(name = "pitch-correction")]
 pub struct PitchCorrection {
     #[value]
-    #[init(wanted(defaults()))]
+    #[init(worked_out(defaults()))]
     settings: Wanted,
     /// The song's chords, in order, from the next block on.
     #[command(capacity = 4)]
@@ -203,7 +204,7 @@ impl PitchCorrection {
     #[expect(clippy::new_ret_no_self, reason = "architect returns a controller and processor")]
     pub fn new(rate: SampleRate) -> (PitchCorrectionController, PitchCorrectionProcessor) {
         let hz = f64::from(rate.hz());
-        let first = wanted(defaults());
+        let first = worked_out(defaults());
         let heard = Arc::new(Heard::new());
         let (collector, returns) = rt::give_back(IN_FLIGHT);
         let point = (hz * SECONDS / POINTS as f64) as usize;
@@ -234,7 +235,7 @@ fn most_latency(rate: f64) -> u32 {
     Settings {
         lowest: LOWEST,
         low_latency: false,
-        ..wanted(defaults()).settings
+        ..worked_out(defaults()).settings
     }
     .latency(rate)
 }
@@ -248,7 +249,7 @@ impl PitchCorrectionController {
                 plain[slot as usize] = parameter.plain(value);
             }
         }
-        let next = wanted(plain);
+        let next = worked_out(plain);
         if next != held.0 {
             held.0 = next;
             self.set_settings(next);

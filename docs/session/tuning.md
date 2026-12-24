@@ -40,3 +40,13 @@ A note is **doubtful** when the listener wasn't sure of its pitch, it was sung n
 A program can't hear whether it sounds right. Measure, list what moved, and have a person listen.
 
 How it's heard and played, with the measurements: [`features/dsp/vocal-tuning/README.md`](../../features/dsp/vocal-tuning/README.md).
+
+## Live: the pitch correction effect
+
+`pitch-correction` tunes a voice as it's sung or played back, on a track in Session or in a Signal rig. It's an effect like any other: add it with `effects.add_block`, set it with `effects.set_block_parameter`, automate any of its parameters, save it as a preset (Signal has five to start from).
+
+- **Where to go:** `key` and `scale`; `note-c` to `note-b` put one note on or off whatever the key says; `target` takes the notes from the key, from MIDI held on the track (any octave, the key while none is held), or from the song's chords (the key, bent by the chord: over A major in C, C♯ for C).
+- **How:** `speed` (0 ms is the hard-tuned sound, with `vibrato` at 0), `humanise` (long notes slower), `vibrato` (how much of the singer's stays), `amount`, `formant`, `mix`.
+- **`latency`:** Playback is exact, a few milliseconds late by `voice`, and the graph makes up for it. Live is half a millisecond late, the correction following a period behind.
+
+A Signal rig passes its blocks no MIDI and no song, so there the notes are always the key's.

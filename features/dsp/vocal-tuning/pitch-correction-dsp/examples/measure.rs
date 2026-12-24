@@ -10,7 +10,7 @@
 use std::time::Instant;
 
 use pitch_correction_dsp::{Aim, Corrector, Settings};
-use vocal_tuning_dsp::Heard;
+use vocal_tuning_dsp::{Heard, to_hz};
 use voice::{Part, RATE, Sung, hold, sing};
 
 #[path = "../../vocal-tuning-dsp/src/tests/voice.rs"]

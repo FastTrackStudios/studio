@@ -15,6 +15,9 @@ const TURN: usize = 72;
 /// A vibrato is kept from this long into a note, and all of it after as long
 /// again: before, a slide into the note would be taken for one. Seconds.
 const SETTLED: f64 = 0.15;
+/// The furthest a vibrato swings from its middle, in semitones: further is
+/// another note.
+const SWINGS: f64 = 0.5;
 
 /// What the singer is brought to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,14 +51,16 @@ pub struct Retune {
     note: Option<i32>,
     held: f64,
     by: f64,
-    /// The last places the voice was heard at on this note, round and round.
+    /// Seconds the voice has stayed about one place, whatever note is meant,
+    /// and the last places it was heard at in them, round and round.
+    around: f64,
     places: [f64; TURN],
     heard: usize,
 }
 
 impl Default for Retune {
     fn default() -> Retune {
-        Retune { note: None, held: 0.0, by: 0.0, places: [0.0; TURN], heard: 0 }
+        Retune { note: None, held: 0.0, by: 0.0, around: 0.0, places: [0.0; TURN], heard: 0 }
     }
 }
 
@@ -65,29 +70,38 @@ impl Retune {
         *self = Retune::default();
     }
 
+    /// Where the voice is on the whole: its middle over the last turn of a vibrato.
+    fn middle(&self) -> Option<f64> {
+        let count = self.heard.min(TURN);
+        (count > 0).then(|| self.places[..count].iter().sum::<f64>() / count as f64)
+    }
+
     /// The voice was heard at `hz`, `seconds` after the last time.
     pub fn hear(&mut self, hz: f64, seconds: f64, aim: &Aim) -> Bent {
         let sung = 69.0 + 12.0 * (hz / aim.reference).log2();
-        let Some(near) = nearest(sung, &aim.notes) else {
+        if self.middle().is_some_and(|middle| (sung - middle).abs() < SWINGS) {
+            self.around += seconds;
+        } else {
+            (self.around, self.heard) = (0.0, 0);
+        }
+        self.places[self.heard % TURN] = sung;
+        self.heard += 1;
+        let middle = self.middle().unwrap_or(sung);
+        // A vibrato that crosses halfway to another note is still on its own:
+        // a voice that has settled is judged by its middle.
+        let judged = if self.around > SETTLED { middle } else { sung };
+        let Some(near) = nearest(judged, &aim.notes) else {
             self.rest();
             return Bent { sung, note: sung.round() as i32, by: 0.0 };
         };
-        let away = |note: i32| (sung - f64::from(note)).abs();
+        let away = |note: i32| (judged - f64::from(note)).abs();
         let allowed = |note: i32| aim.notes[note.rem_euclid(12) as usize];
         let note = self.note.filter(|&note| allowed(note) && away(note) < away(near) + STAYS).unwrap_or(near);
-        if self.note == Some(note) {
-            self.held += seconds;
-        } else {
-            (self.held, self.heard) = (0.0, 0);
-        }
+        self.held = if self.note == Some(note) { self.held + seconds } else { 0.0 };
         self.note = Some(note);
         let slower = aim.humanise * SLOWEST * ((self.held - HELD) / HELD).clamp(0.0, 1.0);
         let speed = aim.speed + slower;
-        self.places[self.heard % TURN] = sung;
-        self.heard += 1;
-        let count = self.heard.min(TURN);
-        let middle = self.places[..count].iter().sum::<f64>() / count as f64;
-        let kept = aim.vibrato * ((self.held - SETTLED) / SETTLED).clamp(0.0, 1.0);
+        let kept = aim.vibrato * ((self.around - SETTLED) / SETTLED).clamp(0.0, 1.0);
         let wanted = (f64::from(note) - sung - (middle - sung) * kept) * aim.amount;
         let part = if speed <= 0.0 { 1.0 } else { 1.0 - (-seconds / speed).exp() };
         self.by += (wanted - self.by) * part;

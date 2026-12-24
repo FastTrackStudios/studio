@@ -147,7 +147,7 @@ fn keys(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, (x, y, w, h): (f
         b.controls.insert(on, control);
     }
     for (at, switch) in switches.iter().enumerate() {
-        let id = switch.id.as_str();
+        let id = pitch_correction::SWITCH_IDS[at];
         sheet.take(id);
         let press = b.add(row, draw::frame(id, at as f64 * each + 2.0, 0.0, each - 4.0, h));
         b.add(press, draw::text("name", &switch.name, 0.0, 16.0, each - 4.0, 22.0, TEXT, TextAlign::Center));
