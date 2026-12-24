@@ -404,6 +404,9 @@ impl Own {
     /// headless, or in a window of `size`; `starting`'s program, on the
     /// session it opens if any. Attached to once its control socket answers.
     fn start(mode: Mode, follow: &Path, size: (u32, u32), starting: &Starting, log: &Path) -> Result<Own, String> {
+        // Its last set its own as well, none as it starts.
+        let last_set = log.with_file_name("last-setlist.json");
+        let _ = std::fs::remove_file(&last_set);
         let log = std::fs::File::create(log).map_err(|why| format!("{}: {why}", log.display()))?;
         let mut command = std::process::Command::new(&starting.program);
         if let Some(session) = &starting.opened {
@@ -417,6 +420,7 @@ impl Own {
             // Its recent projects its own: the next Session you start
             // opens your latest song, not the gallery's copy.
             .env("STUDIO_RECENT", &starting.recent)
+            .env(crate::launch::last_set::FILE_ENV, &last_set)
             .env("STUDIO_LAUNCHER_FOLLOW", follow)
             .env("STUDIO_WINDOW_SIZE", format!("{}x{}", size.0, size.1))
             .env("STUDIO_CONTROL", format!("studio-gallery-{}", std::process::id()))
