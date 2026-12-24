@@ -163,6 +163,27 @@ impl Duration {
         self.within(None).ticks()
     }
 
+    /// It twice as long, or half (not `up`), its dots kept. None past the
+    /// longest value or the shortest.
+    #[must_use]
+    pub fn doubled(self, up: bool) -> Option<Self> {
+        let index = self.value.index() as usize;
+        let to = if up { index + 1 } else { index.checked_sub(1)? };
+        Value::ALL.get(to).map(|value| Self { value: *value, ..self })
+    }
+
+    /// The next one longer (`up`) or shorter, dotted values between: a
+    /// quarter, a dotted quarter, a half.
+    #[must_use]
+    pub fn by_dot(self, up: bool) -> Option<Self> {
+        match (up, self.dots) {
+            (true, 0) if self.value != Value::Whole => Some(Self { dots: 1, ..self }),
+            (false, 0) => self.doubled(false).map(|shorter| Self { dots: 1, ..shorter }),
+            (true, _) => self.doubled(true).map(|longer| Self { dots: 0, ..longer }),
+            (false, _) => Some(Self { dots: 0, ..self }),
+        }
+    }
+
     /// `notes` in its time, as MuseScore makes them: the value each is
     /// written with and their ratio. A quarter is three eighths in the time
     /// of two, or five sixteenths of four; a dotted quarter two eighths, or
@@ -697,8 +718,8 @@ impl Bar {
     }
 
     /// `kind` written over `[at, at + len)` (within the bar), as
-    /// MuseScore's note input overwrites: what was there is cut, and what
-    /// is left of a cut event becomes rest. The new event is written as as
+    /// MuseScore's note input overwrites: a note it starts inside is made
+    /// shorter, and what is left after it becomes rest. The new event is written as as
     /// many tied values as `len` needs; `tie_last` ties its last into the
     /// next bar. Returns the index of its first value.
     pub fn overwrite(&mut self, at: u32, len: u32, kind: EventKind, tie_last: bool) -> usize {
@@ -760,8 +781,8 @@ impl Bar {
         self.regroup_rests();
     }
 
-    /// `new` written over `[at, at + len)`: what was there cut, and what is
-    /// left of a cut event made rest.
+    /// `new` written over `[at, at + len)`: an event it starts inside made
+    /// as long as what comes before `at`, and what is left after it rest.
     fn splice(&mut self, at: u32, len: u32, new: Vec<Event>) {
         self.clear_tuplets(at, len, &new);
         let end = at + len;
@@ -782,7 +803,7 @@ impl Bar {
                 continue;
             }
             if s < at {
-                out.extend(rests(at - s, event));
+                out.extend(head(event, at - s));
             }
             if let Some(n) = new.take() {
                 out.extend(n);
@@ -842,6 +863,26 @@ fn rests(at: u32, ticks: u32, beat: u32, length: u32) -> Vec<Event> {
     let whole = grouped.iter().map(|d| d.ticks()).sum::<u32>() == ticks;
     let durations = if whole { grouped } else { Duration::split(ticks) };
     durations.into_iter().map(Event::rest).collect()
+}
+
+/// The first `ticks` of `event`, what comes after written over: tied values
+/// where no one value is as long, its marks on the first, its own tie gone.
+fn head(event: &Event, ticks: u32) -> Vec<Event> {
+    let values = Duration::split_in(ticks, event.duration.tuplet);
+    let last = values.len().saturating_sub(1);
+    values
+        .into_iter()
+        .enumerate()
+        .map(|(i, duration)| Event {
+            duration,
+            tie: event.pitch().is_some() && i < last,
+            marks: if i == 0 { event.marks } else { 0 },
+            slur_start: i == 0 && event.slur_start,
+            slur_stop: i == last && event.slur_stop,
+            beam: (i == 0 && event.beam.0, i == last && event.beam.1),
+            ..*event
+        })
+        .collect()
 }
 
 /// The new event `kind` over `len` ticks: one value if one fits, else
@@ -1176,5 +1217,26 @@ mod tests {
         bar.overwrite(q, 3 * q, EventKind::Note(Pitch::new('E', 0, 4)), false);
         assert_eq!(bar.events.len(), 2);
         assert_eq!(bar.events[1].duration, Duration::dotted(Value::Half));
+    }
+
+    #[test]
+    fn an_entry_inside_a_held_note_makes_it_shorter() {
+        let mut bar = Bar::empty((4, 4));
+        let (half, eighth) = (Value::Half.ticks(), Value::Eighth.ticks());
+        bar.overwrite(0, 2 * half, EventKind::Note(Pitch::new('C', 0, 4)), true);
+        bar.events[0].marks = 1;
+        bar.overwrite(half + eighth, eighth, EventKind::Note(Pitch::new('D', 0, 4)), false);
+        let line: Vec<_> = bar.events.iter().map(|e| (e.duration.value, e.tie, e.marks)).collect();
+        assert_eq!(
+            line,
+            [
+                (Value::Half, true, 1),
+                (Value::Eighth, false, 0),
+                (Value::Eighth, false, 0),
+                (Value::Quarter, false, 0),
+            ]
+        );
+        assert_eq!(bar.events[1].pitch(), bar.events[0].pitch(), "the C held up to the D");
+        assert_eq!(bar.events[3].kind, EventKind::Rest);
     }
 }
