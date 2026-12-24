@@ -246,8 +246,15 @@ fn feedback_recirculates_and_stays_stable() {
         ..Default::default()
     };
     let out = render_fb(&extreme, 10.0);
-    let peak = out.iter().fold(0.0f64, |m, s| m.max(s.abs()));
-    assert!(peak.is_finite() && peak < 10.0, "fb=1.0 ran away: {peak}");
+    let peaks: Vec<f64> = out
+        .chunks(num::f64_to_index(SR))
+        .map(|second| second.iter().fold(0.0f64, |m, s| m.max(s.abs())))
+        .collect();
+    // It overshoots, then rings at one level that the soft clamp in the
+    // loop holds, and doesn't grow.
+    assert!(peaks.iter().all(|peak| *peak < 10.0), "fb=1.0 ran away: {peaks:?}");
+    assert!(peaks[4..].iter().all(|peak| *peak < 6.0), "fb=1.0 doesn't settle: {peaks:?}");
+    assert!(peaks[9] <= peaks[4] * 1.001, "fb=1.0 grows: {peaks:?}");
 }
 
 #[test]

@@ -23,6 +23,19 @@ pub const FFT_LEN: usize = BLOCK * 2;
 /// Number of complex bins in each real FFT result.
 pub const SPECTRUM_LEN: usize = FFT_LEN / 2 + 1;
 
+/// Lay one partition of an IR out for its transform: the taps, then
+/// silence. The convolver transforms the block before and the block with
+/// it, and keeps the second half of the product, which is the half that
+/// hasn't wrapped round. With the taps in the second half instead, what is
+/// kept is the wrapped half: some of the output 1024 samples later than the
+/// rest (#1670).
+pub(crate) fn write_partition(padded: &mut [f64; FFT_LEN], taps: &[f64]) {
+    padded.fill(0.0);
+    for (to, tap) in padded.iter_mut().zip(taps.iter().take(BLOCK)) {
+        *to = *tap;
+    }
+}
+
 /// Single-channel pre-FFT'd IR.
 #[derive(Clone)]
 pub struct PreparedIr {
@@ -73,26 +86,17 @@ impl PreparedIr {
         let num_partitions = ir.len().div_ceil(BLOCK);
 
         let mut partitions = Vec::with_capacity(num_partitions);
-        let mut padded = vec![0.0_f64; FFT_LEN];
+        let mut padded = [0.0_f64; FFT_LEN];
 
         for p in 0..num_partitions {
             let start = p.saturating_mul(BLOCK);
             let end = start.saturating_add(BLOCK).min(ir.len());
 
-            padded.fill(0.0);
-            // Overlap-save convention: IR data lives in the second half.
-            // `end - start <= BLOCK`, so the destination ends at or before
-            // `2 * BLOCK == FFT_LEN`; a partition that somehow fell outside
-            // stays zero rather than panicking.
-            let end_pos = BLOCK.saturating_add(end.saturating_sub(start));
-            if let (Some(dst), Some(src)) = (padded.get_mut(BLOCK..end_pos), ir.get(start..end)) {
-                dst.copy_from_slice(src);
-            }
+            write_partition(&mut padded, ir.get(start..end).unwrap_or_default());
 
             let mut spec = vec![Complex::new(0.0, 0.0); SPECTRUM_LEN];
-            // process() consumes the input buffer in place; we hand it
-            // a clone so `padded` survives for the next iteration.
-            let mut input = padded.clone();
+            // process() uses its input as scratch: hand it a copy.
+            let mut input = padded;
             #[expect(
                 clippy::expect_used,
                 reason = "IR preparation, not the render path; buffer lengths are \
