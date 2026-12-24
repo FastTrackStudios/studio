@@ -665,8 +665,7 @@ fn anchors(
                     (false, None) => None,
                 };
                 let (bar, tick, pushed) = by_chart.unwrap_or_else(|| written_place(&bars, drawn_in, tick_under(&slots, drawn_in, rect.x), &written));
-                let named = format!("bar:{bar}");
-                let unit = bars.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit"));
+                let unit = unit_of(&bars, bar);
                 (
                     format!("chord:{bar}.{tick}"),
                     vec![
@@ -735,8 +734,7 @@ fn anchors(
         if !made.insert(id.clone()) {
             continue;
         }
-        let named = format!("bar:{bar}");
-        let unit = bars.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit"));
+        let unit = unit_of(&bars, bar);
         let mut fields = vec![
             ("bar".into(), Value::Num(bar as f64)),
             ("tick".into(), Value::Num(f64::from(tick))),
@@ -849,7 +847,7 @@ fn first_bar_right_of(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     anchors
         .iter()
-        .filter(|a| a.kind == "bar" && a.rect.x + 1.0 >= cx - rect.w && (a.rect.y - 64.0..a.rect.y + a.rect.h + 40.0).contains(&cy))
+        .filter(|a| (a.rect.y - 64.0..a.rect.y + a.rect.h + 40.0).contains(&cy) && a.rect.x + 1.0 >= cx - rect.w && a.kind == "bar")
         .min_by(|a, b| {
             let away = |r: &Rect| (r.y + r.h / 2.0 - cy).abs() * 4.0 + (r.x - cx).abs() + if r.y + r.h < rect.y { 60.0 } else { 0.0 };
             away(&a.rect).total_cmp(&away(&b.rect))
@@ -913,6 +911,13 @@ fn beat_of(tick: i32, unit: u8) -> f64 {
     f64::from(tick) / f64::from(per_beat) + 1.0
 }
 
+/// The note value bar `bar` of `bars` counts in: a quarter when it isn't there.
+fn unit_of(bars: &[Anchor], bar: usize) -> f64 {
+    let is = |a: &&Anchor| a.num("number") as usize == bar;
+    // Drawn in order from the first, so nearly always just there.
+    bars.get(bar.wrapping_sub(1)).filter(is).or_else(|| bars.iter().find(is)).map_or(4.0, |a| a.num("unit"))
+}
+
 /// The bar whose box the middle of `rect` is over, else the nearest bar of
 /// the same system (a chord symbol sits above its staff).
 fn bar_under(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
@@ -920,11 +925,11 @@ fn bar_under(anchors: &[Anchor], rect: &Rect) -> Option<usize> {
     let gap = |r: &Rect| if cy < r.y { r.y - cy } else if cy > r.y + r.h { cy - r.y - r.h } else { 0.0 };
     anchors
         .iter()
-        .filter(|a| a.kind == "bar" && cx >= a.rect.x && cx < a.rect.x + a.rect.w)
+        .filter(|a| cx >= a.rect.x && cx < a.rect.x + a.rect.w)
         // Its own line's bar: not one a system away (the next line's bar
         // under a line's opening meter), nor any for the count-in above
         // the first line.
-        .filter(|a| gap(&a.rect) <= LINE_REACH)
+        .filter(|a| gap(&a.rect) <= LINE_REACH && a.kind == "bar")
         .min_by(|a, b| gap(&a.rect).total_cmp(&gap(&b.rect)))
         .map(|a| a.num("number") as usize)
         // Left of its line's first bar (the line's clef, key and meter):
