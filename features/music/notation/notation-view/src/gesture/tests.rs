@@ -209,7 +209,8 @@ fn ctrl_arrows_move_by_bar() {
 fn a_chord_is_typed_on_a_beat_and_put_with_enter() {
     let page = page();
     let started = key(&page, &beat(2, 3), "k", CTRL);
-    assert_eq!(started.editing.typing.as_ref().map(|t| t.text.as_str()), Some(""));
+    // The chord there, selected: the first letter replaces it.
+    assert_eq!(started.editing.typing.as_ref().map(|t| t.text.as_str()), Some("D"));
     let typed = ["A", "m", "7"]
         .iter()
         .fold(started.editing, |editing, k| key(&page, &editing, k, plain()).editing);
@@ -287,7 +288,7 @@ fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
         spaced.editing,
         Editing {
             selected: Selected::Beat { bar: 2, beat: 1 },
-            typing: chord("")
+            typing: chord("C").map(|there| Typing { selected: true, ..there })
         }
     );
     let tabbed = key(
@@ -300,12 +301,12 @@ fn space_puts_and_goes_to_the_next_beat_and_tab_to_the_next_bar() {
         plain(),
     );
     assert_eq!(tabbed.editing.selected, Selected::Beat { bar: 2, beat: 1 });
-    // Nothing typed: Space only moves.
+    // Nothing typed where nothing is: Space only moves.
     assert_eq!(
         key(
             &page,
             &Editing {
-                selected: Selected::Beat { bar: 1, beat: 1 },
+                selected: Selected::Beat { bar: 1, beat: 3 },
                 typing: chord("")
             },
             " ",

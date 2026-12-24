@@ -864,6 +864,21 @@ fn anchors(
                 }
                 (format!("{kind}:{n}"), fields)
             }
+            // A change of key stands before the barline of the bar it's from.
+            (Kind::Key, _) => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                let after = Rect {
+                    x: rect.x + rect.w + BEFORE_BARLINE,
+                    w: 0.0,
+                    ..rect
+                };
+                let bar = bar_under(&bars, &after).or(bar);
+                (
+                    format!("{kind}:{n}"),
+                    bar.map(|bar| ("bar".into(), Value::Num(bar as f64))).into_iter().collect(),
+                )
+            }
             // A chord's mark (an accent, a fermata, a push): which it is, and
             // the beat it's over.
             (Kind::Mark, Some(bar)) => {
@@ -1203,6 +1218,10 @@ fn unit_of(bars: &[Anchor], bar: usize) -> f64 {
         .or_else(|| bars.iter().find(is))
         .map_or(4.0, |a| a.num("unit"))
 }
+
+/// How far a change of key's signature is from the barline after it, at most
+/// (half a staff space as drawn, and a little).
+const BEFORE_BARLINE: f64 = 6.0;
 
 /// The bar whose box the middle of `rect` is over, else the nearest bar of
 /// the same system (a chord symbol sits above its staff).

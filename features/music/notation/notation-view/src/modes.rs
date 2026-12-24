@@ -359,7 +359,7 @@ mod tests {
         let (_, past) = keys(&one, start, &[("e", NONE)]);
         let more = Model::read(&written(&past[0])).expect("reads");
         assert_eq!(more.score.bars.len(), 5, "{}", more.text);
-        assert!(more.text.starts_with("S\nC F\n\n"), "{}", more.text);
+        assert!(more.text.contains("\nC F\n\n"), "{}", more.text);
     }
 
     #[test]

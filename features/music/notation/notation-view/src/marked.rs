@@ -150,7 +150,13 @@ impl Marked {
             .anchors
             .iter()
             .filter(|anchor| KINDS.contains(&anchor.kind.as_ref()) && of(anchor, page, model).as_ref() == Some(self))
-            .collect()
+            .fold(Vec::new(), |mut drawn: Vec<&Anchor>, anchor| {
+                // A meter is drawn as a sign in a sign: one of the two.
+                if drawn.iter().all(|had| had.rect != anchor.rect) {
+                    drawn.push(anchor);
+                }
+                drawn
+            })
     }
 
     /// The edit that takes it off its bar.

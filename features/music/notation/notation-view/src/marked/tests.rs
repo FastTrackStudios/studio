@@ -11,7 +11,7 @@ use super::*;
 use crate::engraving::{Room, engrave};
 use crate::tools::{ChartTool, Shared};
 
-const SONG: &str = "Try\n#C 120bpm 4/4\n\nVS 8\ndyn mf\nhairpin < 1..+1:2\n\"Tracks only\" ^\"Lift\" C | F | G | C\n@drums \"Fill\"\n->96 C | >F_4 F_4 F_2 | T3/4 G | bEb T4/4 C\n";
+const SONG: &str = "Try\n#C 120bpm 4/4\n\nVS 8\ndyn mf\nhairpin < 1..+1:2\n\"Tracks only\" ^\"Lift\" C | F | G | C\n@drums \"Fill\"\n->96 C | >F_4 F_4 F_2 | T3/4 G\nbEb T4/4 C\n";
 
 struct Try {
     text: String,
@@ -54,7 +54,7 @@ impl Try {
             .geometry
             .of_kind(kind)
             .find(|a| a.num("bar") as u32 == bar)
-            .unwrap_or_else(|| panic!("no {kind} in bar {bar}"));
+            .unwrap_or_else(|| panic!("no {kind} in bar {bar}: {:?}", self.geometry.of_kind(kind).collect::<Vec<_>>()));
         let at = Point {
             x: found.rect.x + found.rect.w / 2.0,
             y: found.rect.y + found.rect.h / 2.0,
@@ -101,7 +101,7 @@ fn a_mark_pressed_is_selected_alone_and_delete_takes_only_it_off() {
         ("hairpin", 1, "hairpin < 1..+1:2\n", "Crescendo from bar 1"),
         ("cue", 5, "@drums \"Fill\"\n", "drums: “Fill” at bar 5"),
         ("tempo", 5, "->96 ", "Tempo 96 at bar 5"),
-        ("mark", 6, ">", "Accent on beat 1 of bar 6"),
+        ("mark", 6, ">F_4", "Accent on beat 1 of bar 6"),
         ("time", 7, "T3/4 ", "3/4 at bar 7"),
         ("key", 8, "bEb ", "Key of Eb from bar 8"),
     ] {
@@ -111,12 +111,47 @@ fn a_mark_pressed_is_selected_alone_and_delete_takes_only_it_off() {
         assert_eq!(
             song.context.borrow().marked_at(&song.geometry).len(),
             1,
-            "{kind}: it alone is drawn selected"
+            "{kind}: it alone is drawn selected, {:?}",
+            song.geometry.of_kind(kind).collect::<Vec<_>>()
         );
         let action = song.key("Delete", false);
-        assert_eq!(song.after(action), SONG.replacen(gone, "", 1), "{kind}");
+        assert_eq!(
+            song.after(action),
+            SONG.replacen(gone, if kind == "mark" { "F_4" } else { "" }, 1),
+            "{kind}"
+        );
         assert_eq!(song.context.borrow().marked(), None);
     }
+}
+
+#[test]
+fn a_change_of_key_is_drawn_wherever_its_bar_is_written() {
+    for bars in [
+        "C | F | #A G | D",
+        "C | F\n#A G | D",
+        "C | F\n#A T3/4 G | D",
+        "C | F\nT3/4 #A G | D",
+        "C | T3/4 F\n#A T4/4 G | D",
+        "C_2 r2 | T3/4 F\n#A T4/4 G",
+        "->96 C | T3/4 F\n#A T4/4 G",
+        "C | F_4 F_4 F_2\n#A G",
+    ] {
+        let song = Try::new(&format!("Try\n#C 120bpm 4/4\n\nVS 4\n{bars}\n"));
+        let keys: Vec<_> = song.geometry.of_kind("key").map(|key| key.num("bar")).collect();
+        let read = song.context.borrow().page.bar(3).and_then(|bar| bar.key.clone());
+        assert_eq!((keys, read.as_deref()), (vec![3.0], Some("A")), "{bars}");
+    }
+}
+
+#[test]
+fn a_change_to_a_flat_key_is_drawn_too() {
+    let song = Try::new("Try\n#C 120bpm 4/4\n\nVS 3\nC | F\nbEb G\n");
+    assert_eq!(
+        song.geometry.of_kind("key").count(),
+        1,
+        "{:?}",
+        song.context.borrow().model.as_ref().map(|m| m.chart.key_changes.clone())
+    );
 }
 
 #[test]
@@ -152,7 +187,7 @@ fn words_over_and_under_a_bar_go_one_at_a_time() {
 #[test]
 fn a_mark_pressed_twice_is_typed_again() {
     for (kind, bar, typed, from, to) in [
-        ("dynamic", 1, "ff", "dyn mf", "dyn ff"),
+        ("dynamic", 1, "ff", "dyn mf\nhairpin < 1..+1:2", "hairpin < 1..+1:2\ndyn ff"),
         ("tempo", 5, "104", "->96", "->104"),
         ("time", 7, "6/8", "T3/4", "T6/8"),
         ("cue", 5, "@drums Build", "\"Fill\"", "\"Build\""),

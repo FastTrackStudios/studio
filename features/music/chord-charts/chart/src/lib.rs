@@ -712,7 +712,8 @@ impl ChartPage {
             ChartAction::SetChartText { .. } => unreachable!("passed above"),
             ChartAction::SetCue { bar: number, cue } => {
                 bar(*number)?;
-                if cue.contains(['\n', '"', ';']) {
+                // `""` takes off only the words under the bar.
+                if cue != "\"\"" && cue.contains(['\n', '"', ';']) {
                     return Err(ChartRefusal::NotAMark {
                         why: String::from("a cue is one line, with no quote or ;"),
                     });
