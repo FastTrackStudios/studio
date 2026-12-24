@@ -1,5 +1,5 @@
 {
-"version": "1.2",
+"version": "1.3",
 "contracts": {
 "account": {
  "actions": {
@@ -281,7 +281,10 @@
   "chart_digit": {"effect":"changes","input":{"properties":{"digit":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["digit"],"type":"object"},"since":"1.0"},
   "chart_letter": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.0"},
   "chart_paste": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "chart_paste_double": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
+  "chart_paste_half": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
   "chart_remove_bar": {"effect":"destroys","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "chart_swap": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.3"},
   "chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "double_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -313,6 +316,7 @@
   "step_pitch": {"effect":"changes","input":{"properties":{"up":{"type":"boolean"}},"required":["up"],"type":"object"},"since":"1.0"},
   "step_quality": {"effect":"changes","input":{"properties":{"up":{"type":"boolean"}},"required":["up"],"type":"object"},"since":"1.0"},
   "switch_note_target": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "toggle_beam": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_chord_mark": {"effect":"changes","input":{"properties":{"articulation":{"$ref":"#/$defs/Articulation"}},"required":["articulation"],"type":"object"},"since":"1.0"},
   "toggle_dot": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "toggle_push": {"effect":"changes","input":{"properties":{"by":{"$ref":"#/$defs/Push","default":"eighth"}},"required":[],"type":"object"},"since":"1.0"},
