@@ -552,6 +552,7 @@ mod tests {
         resolve(
             command,
             &Now {
+                held: &[],
                 project,
                 timeline,
                 playing: false,
@@ -657,6 +658,7 @@ mod tests {
     fn play_stop_depends_on_whether_it_plays_and_repeat_loops_the_time_selection() {
         let (project, none) = (project(), Timeline::default());
         let now = |playing, looping| Now {
+            held: &[],
             project: &project,
             timeline: &none,
             playing,
@@ -686,6 +688,7 @@ mod tests {
             resolve(
                 Command::ToggleRepeat,
                 &Now {
+                    held: &[],
                     timeline: &selected,
                     ..now(false, false)
                 }
@@ -1237,6 +1240,7 @@ mod tests {
     fn play_pause_stops_where_it_is_heard_and_plays_from_there() {
         let (project, none) = (project(), Timeline::default());
         let now = |playing| Now {
+            held: &[],
             project: &project,
             timeline: &none,
             playing,
@@ -1271,6 +1275,7 @@ mod tests {
             resolve(
                 Command::GoToLoopEnd,
                 &Now {
+                    held: &[],
                     loop_range: None,
                     ..now(false)
                 }

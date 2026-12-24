@@ -16,7 +16,7 @@ use item_editing::{
 use media::MediaStoreRef;
 use part_tightening_dsp as tightening;
 use project::ProjectState;
-use tempo_map::{Beats, Seconds};
+use time::{Beats, Seconds};
 use track::TrackId;
 use vocal_cleanup_dsp::{self as cleanup, Found, Kind};
 
@@ -81,10 +81,6 @@ fn listen(media: &MediaStoreRef, items: &[Item], span: (f64, f64)) -> Result<Hea
 
 fn whole(media: &MediaStoreRef, item: &Item) -> Result<Heard, ArrangeError> {
     listen(media, &[as_recorded(item)], (item.position, item.end()))
-}
-
-fn db(level: f64) -> f64 {
-    if level > 0.0 { 20.0 * level.log10() } else { -120.0 }
 }
 
 fn spot(track: TrackId, what: &str, (start, end): (f64, f64), sure: f64) -> Spot {

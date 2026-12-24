@@ -397,7 +397,8 @@ fn reversing_twice_is_as_it_was_and_an_edit_that_listens_says_so() {
 
 /// A volume envelope on `track` with points at these seconds.
 fn volume(id: u32, track: TrackId, at: &[f64]) -> ProjectAction {
-    use automation::{AutomationAction, Envelope, EnvelopeId, Point, Target};
+    use automation::{AutomationAction, Envelope, EnvelopeId, Target};
+    use curve::Point;
     let mut envelope = Envelope::new(EnvelopeId(id.into()), Target::Volume(track));
     envelope.points = at.iter().map(|at| Point::new(*at, 1.0)).collect();
     AutomationAction::AddEnvelope { envelope }.into()

@@ -167,7 +167,12 @@ pub fn land(project: &ProjectState, timeline: &Timeline, grab: Grab, at: Pointer
             }
         }
         Grab::Roll { join, from } => rolled(&joins::pairs(project, timeline, &join), &join, at.seconds - from),
-        Grab::Range { .. } | Grab::Swipe { .. } | Grab::Marquee { .. } | Grab::Razor { .. } | Grab::MoveRazor { .. } => Vec::new(),
+        Grab::Range { .. }
+        | Grab::Swipe { .. }
+        | Grab::Seam { .. }
+        | Grab::Marquee { .. }
+        | Grab::Razor { .. }
+        | Grab::MoveRazor { .. } => Vec::new(),
     }
 }
 

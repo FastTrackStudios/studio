@@ -11710,13 +11710,18 @@ name = "item-editing"
 version = "26.12.3"
 dependencies = [
  "audio-item",
+ "automation",
  "comping",
+ "effect-chains",
  "item",
+ "marker",
+ "parameters",
  "project",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time 26.12.3",
  "track",
 ]
 

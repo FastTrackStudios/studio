@@ -31,8 +31,7 @@ use editing::{EditQuery, EditRequest, EditingAction, Judged, Previewed};
 use item::{ItemAction, ItemId};
 use project::lanes::LaneAction;
 
-pub use controls::{Gap, Press, icon};
-pub use controls::{Number, Press};
+pub use controls::{Gap, Number, Press, icon};
 pub use remote::AudioRemote;
 pub use strip::Strip;
 pub use view::{AudioEditor, Stores, button_of, held_of, turned};

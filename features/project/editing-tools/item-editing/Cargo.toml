@@ -25,4 +25,5 @@ track.workspace = true
 
 [dev-dependencies]
 audio-item.workspace = true
+curve.workspace = true
 serde_json.workspace = true
