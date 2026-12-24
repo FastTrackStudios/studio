@@ -238,6 +238,8 @@ pub struct EnvelopePreview {
 pub struct EnvelopeLaneView {
     pub id: automation::EnvelopeId,
     pub envelope: EnvelopePreview,
+    /// The value under the hand while the lane is dragged; else empty.
+    pub readout: String,
     /// The lane's height, in pixels.
     pub height: f32,
     /// The automation items on it, each with its curve as it plays
@@ -515,7 +517,8 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
 
 /// Each track's envelopes shown in their own lanes, by the track's key:
 /// what the arrangement interleaves under each track.
-pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
+/// The one being dragged is drawn as `draft` has it.
+pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -> HashMap<String, Vec<EnvelopeLaneView>> {
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
         let track = match Target::from_address(&envelope.target) {
@@ -526,9 +529,12 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             _ => automation::track_of(&envelope.target),
         };
         let Some(track) = track else { continue };
+        let drafted = draft.filter(|draft| draft.envelope.id == envelope.id);
+        let envelope = drafted.map_or(envelope, |draft| &draft.envelope);
         lanes.entry(mixer_view_model::guid_of(track.into())).or_default().push(EnvelopeLaneView {
             id: envelope.id,
             envelope: envelope_preview(project, envelope),
+            readout: drafted.map(|draft| draft.readout.clone()).unwrap_or_default(),
             height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
             automation_items: automation_item_views(project, envelope),
         });
@@ -570,13 +576,18 @@ pub enum Edit {
     Engine(Vec<editing_ui::EngineAsk>),
     Timeline(TimelineAction),
     Transport(TransportAction),
+    /// An effect's or a chain's settings saved as a preset, or loaded: the
+    /// engine's, which keeps them.
+    Preset(signal::PresetAction),
 }
 
 impl From<mixer_view_model::Edit> for Edit {
     fn from(edit: mixer_view_model::Edit) -> Edit {
         match edit {
             mixer_view_model::Edit::Project(action) => Edit::Project(action),
+            mixer_view_model::Edit::Together(actions) => Edit::Together(actions),
             mixer_view_model::Edit::Timeline(action) => Edit::Timeline(action),
+            mixer_view_model::Edit::Preset(action) => Edit::Preset(action),
         }
     }
 }
