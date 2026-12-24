@@ -19,7 +19,8 @@ const plain = (html: string) =>
 test("Keyflow's page is static, with local files that exist and the app at /editor", () => {
   const html = keyflow(film);
   expect(html.match(/<h1/g)).toHaveLength(1);
-  expect(html.match(/href="\/editor"/g)).toHaveLength(2);
+  expect(html.match(/href="\/editor"/g)).toHaveLength(1);
+  expect(html.match(/href="\/editor#new" data-open/g)).toHaveLength(1);
   expect(html).not.toMatch(/\/assets\/|\/wasm\/|\.wasm|config\.json/);
   for (const [, file] of html.matchAll(/(?:href|src)="\/_site\/([^"]+)"/g))
     if (file !== "site.js")

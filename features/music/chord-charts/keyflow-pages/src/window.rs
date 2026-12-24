@@ -199,6 +199,16 @@ pub fn KeyflowWindow(
         }
     });
     crate::tabs::use_chart_after_reload(keyflow);
+    // Asked to open on a new chart: once it's known whether this is a phone,
+    // which has gone Home by then, and the chart of before a reload is back.
+    let mut new_first = use_signal(|| keyflow.supply.peek().as_ref().is_some_and(|supply| supply.new_first));
+    use_effect(move || {
+        let measured = keyflow.viewport.read().is_some();
+        if measured && *new_first.peek() {
+            new_first.set(false);
+            keyflow.run(Action::NewChart);
+        }
+    });
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
