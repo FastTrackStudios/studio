@@ -480,6 +480,8 @@ pub struct Engine {
     /// that offers them.
     dmx: dmx_outlet::Target,
     lights: dmx_outlet::Source,
+    /// The mix's own, to read without waiting for the mix.
+    lighting: LightingSource,
     _forwarding: dmx_outlet::Forwarding,
     /// Each track's video outlet, as a display reads it.
     pictures: Pictures,
@@ -800,6 +802,7 @@ fn start_shared(
     } else {
         effect_making::Rendering::Live
     };
+    let lighting_read = lighting.clone();
     let mix = Arc::new(Mutex::new(Mix {
         graph,
         claimed: Default::default(),
@@ -1050,6 +1053,7 @@ fn start_shared(
         applied: tokio::sync::broadcast::Sender::new(1024),
         dmx,
         lights,
+        lighting: lighting_read,
         _forwarding: forwarding,
         pictures,
         recorder,

@@ -492,3 +492,60 @@ fn the_next_songs_lights_on_another_track_go_on_from_where_the_heads_are() {
     drop(wire);
     assert_eq!(head(starting(&stage, &[0.0], &rules).evaluate(0)).2, 0);
 }
+
+/// A par strobing by an effect, its shutter's speed said by its type or not,
+/// in a venue that allows 3 flashes a second: the bytes it's sent.
+#[test]
+fn a_ceiling_slows_a_shutter_in_the_bytes_or_strobes_the_dimmer() {
+    use light_show::recipe::RecipeApply;
+    let map = ChannelMap::new(2, vec![(0, Attribute::Dimmer), (1, Attribute::Strobe)]);
+    let (_, mut par) = patched(1, 1, map);
+    let mut sent = |hz: Option<(f32, f32)>| -> Vec<[u8; 2]> {
+        par.profile.strobes = vec![fixture::StrobeRange {
+            from: 4,
+            to: 255,
+            hz,
+            falling: false,
+        }];
+        let table = PatchTable::from_entries([(1, par.clone())]);
+        let mut stage = Stage {
+            defaults: table.defaults(),
+            table,
+            ..Stage::default()
+        };
+        let values = vec![(Attribute::Dimmer, 1.0), (Attribute::Strobe, 0.9)];
+        let strobe = light_show::Recipe {
+            target: patch::Selection::Chans(vec![1]),
+            steps: vec![light_show::Step::new(vec![RecipeApply::Raw(values)])],
+            ..light_show::Recipe::default()
+        };
+        stage.profile.effects.insert("flash".into(), strobe);
+        let items = playing(1, ClipContent::effect("flash", None));
+        let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
+        let rules = SafetyRules {
+            venue_ceiling_hz: BROADCAST_MAX_HZ,
+            ..SafetyRules::default()
+        };
+        let mut lights = ItemLights::build(&PlayingItems {
+            stage: Arc::new(stage),
+            lists: &Lists::default(),
+            items: &items,
+            tempo: &tempo,
+            rate: SampleRate::constant(48_000),
+            hz: HZ,
+            hand: None,
+        })
+        .with_safety(&rules);
+        (0..u64::from(HZ) * 4)
+            .map(|k| lights.evaluate(k).universe(1).unwrap()[..2].try_into().unwrap())
+            .collect()
+    };
+    let known = sent(Some((1.0, 20.0)));
+    let settled = usize::try_from(HZ).unwrap() * 2;
+    assert!(known[settled..].iter().all(|bytes| *bytes == [255, 30]), "30 is 2.97 Hz, 31 over 3");
+    let unknown = sent(None);
+    assert!(unknown.iter().all(|[_, shutter]| *shutter == 0), "open");
+    let lit = |bytes: &[u8; 2]| bytes[0] == 255;
+    let rises = unknown[settled..].windows(2).filter(|w| !lit(&w[0]) && lit(&w[1])).count();
+    assert!((5..=6).contains(&rises), "3 a second: {rises} in 2 s");
+}

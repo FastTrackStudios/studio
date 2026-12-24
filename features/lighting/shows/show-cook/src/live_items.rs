@@ -300,6 +300,8 @@ pub struct ItemLights {
     /// Where each head with movement limits is on the wire: what a
     /// crossfade leaves alone.
     limited: Vec<LimitedHead>,
+    /// The strobe channels under a ceiling, as a universe's slot and a byte.
+    strobes: Vec<(usize, usize)>,
     arena: Arena,
     frame: Frame,
     /// What a crossfade back to the show starts from: the frame sent
@@ -354,6 +356,7 @@ impl Clone for ItemLights {
             reading: self.reading,
             byte_safety: self.byte_safety.clone(),
             limited: self.limited.clone(),
+            strobes: self.strobes.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
             from: self.from.clone(),
@@ -569,6 +572,7 @@ impl ItemLights {
             safety: None,
             byte_safety: Vec::new(),
             limited: Vec::new(),
+            strobes: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -648,6 +652,7 @@ impl ItemLights {
             safety: None,
             byte_safety: Vec::new(),
             limited: Vec::new(),
+            strobes: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -693,13 +698,10 @@ impl ItemLights {
         });
         let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), resolve)
             .with_movement(rules, heads, resolve)
-            .with_shutters(
-                stage
-                    .defaults
-                    .iter()
-                    .filter(|((_, attribute), _)| *attribute == Attribute::Strobe)
-                    .map(|((chan, _), open)| (*chan, *open)),
-            )
+            .with_shutters(stage.table.iter().filter_map(|(chan, patched)| {
+                let open = stage.defaults.get(&(chan, Attribute::Strobe)).copied();
+                Some((chan, shutter(patched, open)?))
+            }))
             .taking_back();
         let slot_of = |universe: u16| self.frame.numbers.iter().position(|n| *n == universe && universe != 0);
         self.limited = state
@@ -729,6 +731,21 @@ impl ItemLights {
                     })
                 })
             })
+            .collect();
+        let ceiling = rules.strobe.max_hz.min(rules.venue_ceiling_hz) < light_safety::DMX_MAX_FLASH_HZ;
+        self.strobes = stage
+            .table
+            .iter()
+            .filter(|_| ceiling)
+            .flat_map(|(_, patched)| {
+                let offsets = patched.map.channels.iter().filter(|(_, a)| *a == Attribute::Strobe);
+                offsets.flat_map(move |(offset, _)| {
+                    patched
+                        .addresses()
+                        .map(move |a| (a.universe, usize::from(a.start_channel.saturating_sub(1).saturating_add(*offset))))
+                })
+            })
+            .filter_map(|(universe, at)| Some((slot_of(universe)?, at)).filter(|_| at < CHANNELS))
             .collect();
         self.safety = Some((rules.clone(), state));
         let mut dimmers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
@@ -1289,6 +1306,10 @@ impl ItemLights {
                     from[head.channels.clone()].copy_from_slice(&now[head.channels.clone()]);
                 }
             }
+            // Nor is a strobe between two speeds as slow as either.
+            for (slot, at) in &self.strobes {
+                self.from.levels[*slot][*at] = frame.levels[*slot][*at];
+            }
             let t = t.clamp(0.0, 1.0);
             for (levels, old) in frame.levels.iter_mut().zip(self.from.levels.iter()) {
                 for (byte, was) in levels.iter_mut().zip(old.iter()) {
@@ -1369,6 +1390,29 @@ pub fn dark(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<(u16, u16, 
         .filter(|(at, _)| !lit.contains(at))
         .map(|((universe, channel), byte)| (universe, channel, byte))
         .collect()
+}
+
+/// `patched`'s shutter as the strobe ceiling slows it, `open` where it rests;
+/// `None` with no strobe channel.
+fn shutter(patched: &dmx_encode::Patched, open: Option<f32>) -> Option<light_safety_engine::strobe::Shutter> {
+    use light_safety_engine::strobe::{Shutter, Speed};
+    let map = &patched.map;
+    map.offset_of(&Attribute::Strobe)?;
+    let sent = |byte: u8| dmx_encode::attribute_value_of_byte(map, &Attribute::Strobe, byte);
+    let speed = |range: &fixture::StrobeRange| {
+        let guessed = || Speed::guessed(sent(range.from), sent(range.to), range.falling);
+        let Some((from, to)) = range.hz else { return guessed() };
+        let span = f32::from(range.to.saturating_sub(range.from)).max(1.0);
+        let hz = |byte: u8| (to - from).mul_add(f32::from(byte.saturating_sub(range.from)) / span, from);
+        let steps: Vec<(f32, f32)> = (range.from..=range.to).map(|byte| (sent(byte), hz(byte))).collect();
+        Speed::known(&steps).unwrap_or_else(guessed)
+    };
+    let dims = |(_, attr): &(u16, Attribute)| matches!(attr, Attribute::Dimmer | Attribute::ColorAdd { .. });
+    Some(Shutter {
+        open: open.unwrap_or(0.0).clamp(0.0, 1.0),
+        speeds: patched.profile.strobes.iter().map(speed).collect(),
+        dims: map.channels.iter().any(dims),
+    })
 }
 
 /// What takes `patched`'s light away: its dimmer or emitters, else its
