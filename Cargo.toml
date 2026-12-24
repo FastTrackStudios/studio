@@ -94,6 +94,7 @@ deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-walk = { path = "features/session/drive/drive-walk" }
+ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 kept-drive-access = { path = "features/session/drive/kept-drive-access" }
 effect-face = { path = "features/ui/plugin-ui/effect-face" }
 effect-panel = { path = "features/ui/plugin-ui/effect-panel" }

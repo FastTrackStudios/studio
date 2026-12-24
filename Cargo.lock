@@ -11356,6 +11356,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-pages"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "app-shell",
+ "dioxus",
+ "fixture-test",
+ "futures-timer",
+ "headless-window",
+ "ignition-library",
+ "launcher-model",
+ "launcher-view",
+ "playback",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
