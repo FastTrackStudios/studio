@@ -144,7 +144,7 @@ pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
                 div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px;",
                     if let Some(song) = super::song_now() {
                         span { "data-stage": "song", style: "min-width: 0; overflow: hidden; white-space: nowrap; font-size: 20px; font-weight: 700;", {song.title.clone().unwrap_or_default()} }
-                        button { "data-stage": "next-song", "aria-label": "The next song", style: "{button}", onclick: move |_| song.next.call(()), super::preset_bar::Chevron { left: false } }
+                        button { "data-stage": "next-song", "aria-label": "The next song", style: "{button} flex-shrink: 0; min-width: 56px;", onclick: move |_| song.next.call(()), super::preset_bar::Chevron { left: false } }
                     }
                 }
                 Tools { height: head, wide: false }
