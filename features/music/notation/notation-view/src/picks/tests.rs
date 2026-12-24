@@ -618,6 +618,47 @@ fn a_slur_and_an_accent_go_on_the_notes_selected() {
 }
 
 #[test]
+fn a_drum_note_s_marks_go_on_the_notes_selected_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    let line = |page: &Page| page.model().score.bars[0].to_melody();
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    for mark in [NoteMark::Cross, NoteMark::Ghost, NoteMark::Tremolo] {
+        assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+    }
+    assert_eq!(line(&page), "m{ C:44-x-ghost-trem1 D:44-x-ghost-trem1 E:44 F:44 }");
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Ghost });
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Tremolo });
+    assert_eq!(line(&page), "m{ C:44-x-trem2 D:44-x-trem2 E:44 F:44 }");
+}
+
+#[test]
+fn a_fall_and_a_staccatissimo_go_on_a_note_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.96.0", PLAIN);
+    for (mark, written) in [(NoteMark::Fall, "D:44-fall"), (NoteMark::Staccatissimo, "D:44-!")] {
+        for on in [true, false] {
+            assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+            let line = page.model().score.bars[0].to_melody();
+            assert_eq!(line.contains(written), on, "{line}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_delete_on_part_of_a_bar_closes_up_and_on_a_whole_one_removes_it() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::ChartRemoveBar), 1);
+    assert_eq!(page.bar(1), "C4:96 E4:96 F4:96 G4:96");
+    assert_eq!(page.picked(), ["1.96"], "the note now there");
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    let out = tools::run(&mut page.context.borrow_mut(), ChartViewAction::ChartRemoveBar);
+    assert_eq!(out, Some(ChartAction::RemoveBar { bar: 1 }));
+}
+
+#[test]
 fn a_note_is_divided_in_place_and_its_notes_picked_one_by_one() {
     let mut page = Page::new(&["C:44 D:44 r2"]);
     page.click("note:1.0.0.0", PLAIN);
