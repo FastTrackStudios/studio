@@ -351,6 +351,8 @@
 .gn-paint .gn-palettes.k-word.one { height: 97px; }
 .gn-fx-pick > .gn-palettes, .gn-looks .gn-scroll .gn-palettes.k-colour { flex: 1 1 0px; padding: 0 8px 6px; }
 .gn-palettes.k-level { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 46px; }
+.gn-palettes.k-level.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.gn-paint .gn-fader { flex: none; }
 .gn-palettes.k-colour { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 46px; }
 .gn-looks .gn-scroll .gn-palettes.k-colour { grid-auto-rows: 62px; }
 .gn-palettes.k-word { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 46px; }
@@ -501,7 +503,7 @@
 .gn-pages.is-side .gn-shape { border-top: none; }
 .gn-pages.is-side .gn-looks .gn-program { flex-direction: row; }
 .gn-pages.is-side .gn-looks .gn-pick { flex: 1 1 0px; min-width: 0; }
-.gn-pages.is-side .gn-looks .gn-paint { flex: 0 0 320px; border-top: none; border-left: 1px solid var(--rule); }
+.gn-pages.is-side .gn-looks .gn-paint { flex: 0 0 320px; border-top: none; border-left: 1px solid var(--rule); overflow-y: scroll; scrollbar-width: none; }
 
 /* A desk's big display: the page takes more of it, its tiles more across. */
 @media (min-width: 1900px) {

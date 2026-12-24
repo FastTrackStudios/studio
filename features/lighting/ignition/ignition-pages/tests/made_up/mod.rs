@@ -46,7 +46,7 @@ pub fn desk() -> PhoneDesk {
         .map(|(g, name)| {
             let base = (g as u32 + 1) * 1000;
             let movers = name.contains("spots") || name.contains("Movers") || name.contains("beams");
-            let levels = [("Out", 0.0), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("Full", 1.0)];
+            let levels = [("Out", 0.0), ("25", 0.25), ("50", 0.5), ("75", 0.75), ("Full", 1.0), ("Soft", 0.6)];
             let mut all = vec![
                 column(base, "Level", Family::Level, levels.iter().enumerate().map(|(n, (word, at))| DeskEntry { level: Some(*at), off: n == 0, live: n == (g * 3 + 2) % 5, ..entry(n as u32, word) }).collect()),
                 column(base + 1, "Colour", Family::Colour, COLOURS.iter().enumerate().map(|(n, (word, css))| DeskEntry { swatch: vec![(*css).to_owned()], live: n == (g / 4 + 1) % 10, ..entry(n as u32, word) }).collect()),

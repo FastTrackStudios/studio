@@ -344,19 +344,10 @@
 [data-home-width="phone"] .ln-setbtn > .ln-setbtn-name, [data-home-width="phone"] .ln-setbtn > svg:last-child { display: none; }
 [data-home-width="phone"] .ln-setbtn > svg { width: 22px; height: 22px; }
 /* Where a set's arrangement would be with none loaded (Realtime, `NoSetPanel`). */
-.ln-noset { flex: 1 1 0px; min-height: 212px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 28px; border: 1px dashed #3a3a3e; border-radius: 6px; background: #111113; }
-.ln-noset-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ln-noset-words b { color: #ece6da; font-size: 16px; font-weight: 650; }
-.ln-noset-words span { color: #9b958a; font-size: 13px; line-height: 1.4; }
-.ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 4px; border: 1px solid #ffb02e; background: #ffb02e; color: #16110a; font-size: 14px; font-weight: 700; cursor: pointer; }
-.ln-noset-load:hover { background: #ffc45c; }
-/* In a page's flow (the Cues tab's "No cue list"): as tall as what it says. */
-.ln-noset.compact { flex: none; min-height: 0; padding: 16px 20px; }
-/* A short window (a phone held sideways): the no-set panel down to its
-   name and its button, in the slim room under the stage. */
+.ln-noset { flex: 1 1 0px; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px; color: var(--ink-2); font-size: 17px; }
+.ln-noset > b { font-weight: 500; }
+.ln-noset-load { flex: none; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-radius: 8px; border: 0; background: #2b2d31; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+/* A short window (a phone held sideways): on one line. */
 @media (max-height: 559px) {
-  .ln-noset { min-height: 0; padding: 6px 12px; gap: 12px; }
-  .ln-noset-words span { display: none; }
-  .ln-noset-words b { font-size: 14px; }
-  .ln-noset-load { height: 36px; padding: 0 14px; font-size: 13px; }
+  .ln-noset { flex-direction: row; padding: 4px 12px; }
 }

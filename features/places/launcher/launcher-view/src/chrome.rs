@@ -597,10 +597,7 @@ pub fn NoSetPanel() -> Element {
     let choosing = try_use_context::<ChoosingSet>();
     rsx! {
         div { class: "ln-noset", "data-home-noset": "",
-            div { class: "ln-noset-words",
-                b { "No setlist loaded" }
-                span { "Busk live now, or load a setlist to play its songs' shows." }
-            }
+            b { "No setlist" }
             button {
                 class: "ln-noset-load",
                 "data-home-press": "load-set",

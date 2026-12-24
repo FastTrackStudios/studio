@@ -865,8 +865,9 @@ pub fn LauncherPanel() -> Element {
         let stage = crate::stage_pane::venue_named(&realtime_venue(&screen.project.read()));
         let here = stage.is_some();
         rsx! {
-            // Ignition busks as it opens; elsewhere the open project's venue and desk are left as they are.
-            if alone && here {
+            // Ignition busks as it opens, on a show of its own: a song that's
+            // open keeps its venue and desk as they are, in every app.
+            if alone && here && shown.is_none() {
                 RealtimeDefaults {}
             }
             IgnitionHere {
@@ -1095,7 +1096,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {
-                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading {read.sheet.title}…" } else { "No venue for {read.sheet.title}" } }
+                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading…" } else { "No venue" } }
                     },
                     wide,
                 }

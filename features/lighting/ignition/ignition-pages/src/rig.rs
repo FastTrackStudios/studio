@@ -226,6 +226,9 @@ fn Addresses(patch: PhonePatch, press: Callback<AddressPress>) -> Element {
                 button { class: "gn-chip", "aria-pressed": "{now.is_none()}", "data-address-universe": "off", onclick: move |_| { showing.set(None); picked.set(None); }, "No address  ·  {off}" }
             }
         }
+        if patch.fixtures.is_empty() {
+            div { class: "gn-empty", b { "No fixtures" } }
+        }
         if let Some(universe) = now {
             Channels { patch: patch.clone(), universe, picked }
         }
