@@ -234,8 +234,8 @@ pub fn ShownForChoice() -> Element {
         div { style: row,
             span { style: "{label}", "On the page" }
             div { style: cells,
-                {part("Lyrics", !left.words, Action::Words)}
-                {part("Cues", !left.cues, Action::Cues)}
+                {part("Lyrics", !left.words, Action::ShowLyrics)}
+                {part("Cues", !left.cues, Action::ShowCues)}
             }
         }
         if shown() != ShownFor::Written {

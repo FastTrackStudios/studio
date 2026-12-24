@@ -554,9 +554,13 @@ impl Keyflow {
                     self.show_for(who);
                     None
                 }
-                Action::Words | Action::Cues => {
+                Action::ShowLyrics | Action::ShowCues => {
                     let mut left = *self.left_out.peek();
-                    let which = if action == Action::Words { &mut left.words } else { &mut left.cues };
+                    let which = if action == Action::ShowLyrics {
+                        &mut left.words
+                    } else {
+                        &mut left.cues
+                    };
                     *which = !*which;
                     self.leave_out(left);
                     None
