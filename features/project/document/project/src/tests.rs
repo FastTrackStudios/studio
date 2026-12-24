@@ -884,6 +884,47 @@ mod lane_rules {
         assert_eq!(back, exploded);
     }
 
+    /// Across lanes, a comp of an item that plays backwards is heard as it was.
+    #[test]
+    fn exploding_a_backwards_item_keeps_each_part_of_its_comp_where_it_is_heard() {
+        let (item, lane) = (ItemId(10), Owner::Item(ItemId(10)));
+        let best = Area {
+            fade_in: 0.1,
+            ..Area::new(1.0, 3.0, l(7))
+        };
+        let start = with_takes()
+            .apply_all(&[
+                on(
+                    lane,
+                    C::CreateComp {
+                        id: CompId(3),
+                        name: "best".to_string(),
+                    },
+                ),
+                on(
+                    lane,
+                    C::AddCompArea {
+                        comp: CompId(3),
+                        area: best,
+                    },
+                ),
+                ItemAction::SetReverse { id: item, reversed: true }.into(),
+            ])
+            .unwrap();
+        let exploded = start
+            .apply(
+                &TakesAction::ExplodeTakes {
+                    item,
+                    new_ids: vec![ItemId(11), ItemId(12)],
+                }
+                .into(),
+            )
+            .unwrap();
+        // 1 to 3 s of the content of an item that ends at 10 s.
+        let area = exploded.comping(TRACK).comp(CompId(3)).unwrap().areas[0];
+        assert_eq!((area.start, area.end, area.fade_in, area.fade_out), (7.0, 9.0, 0.0, 0.1));
+    }
+
     #[test]
     fn explode_turns_a_comp_of_takes_into_a_comp_across_lanes() {
         let comped = with_takes()
@@ -2510,4 +2551,145 @@ fn a_run_of_removals_is_each_of_them() {
     assert_eq!(full().apply_all(&run).unwrap(), one_by_one);
     let twice = [ItemId(10), ItemId(10)].map(|id| ProjectAction::from(ItemAction::RemoveItem { id }));
     assert_eq!(full().apply_all(&twice), Err(item::ItemError::NoSuchItem { id: ItemId(10) }.into()));
+}
+
+/// An item's envelopes count from its start: cut there, each part keeps the
+/// ride that was under its sound.
+mod rides {
+    use automation::{AutomationAction, AutomationItem, AutomationItemAction, AutomationItemId, EnvelopeTime, Pool, PoolId, Target};
+    use comping::LaneId;
+    use curve::Point;
+    use item::{Item, ItemAction, ItemId, Take};
+    use std::{vec, vec::Vec};
+    use tempo_map::{TempoAction, TempoPoint};
+    use track::{Track, TrackId};
+
+    use super::*;
+
+    /// 8 s at 2 s, its volume, its pan in beats (the tempo changing under
+    /// it), and one of its takes' volume.
+    fn ridden() -> ProjectState {
+        let id = ItemId(10);
+        let envelope = |n: u32, target: Target, points: &[(f64, f64)]| automation::Envelope {
+            points: points.iter().map(|(at, value)| Point::new(*at, *value)).collect(),
+            ..automation::Envelope::new(EnvelopeId(n), target)
+        };
+        let lane = lanes::Owner::Item(id);
+        let mut actions: Vec<ProjectAction> = vec![
+            TempoAction::AddTempoPoint {
+                point: TempoPoint::new(2.5, 90.0),
+            }
+            .into(),
+            ProjectAction::Lanes(lanes::LaneAction {
+                owner: lane,
+                action: comping::CompingAction::AddLane {
+                    lane: comping::Lane::new(LaneId(3), "1"),
+                    at: None,
+                },
+            }),
+        ];
+        let rides = [
+            envelope(1, Target::ItemVolume(id), &[(0.0, 0.0), (8.0, 1.0)]),
+            automation::Envelope {
+                time: EnvelopeTime::Beats,
+                ..envelope(2, Target::ItemPan(id), &[(0.0, -1.0), (4.0, 0.0), (12.0, 1.0)])
+            },
+            envelope(3, Target::TakeVolume { item: id, lane: LaneId(3) }, &[(2.0, 1.0), (6.0, 0.5)]),
+        ];
+        actions.extend(rides.map(|envelope| AutomationAction::AddEnvelope { envelope }.into()));
+        let item = Item {
+            takes: vec![Take::new(LaneId(3), 0.0, item::KindData::new())],
+            ..Item::new(id, TrackId(1), "audio", 2.0, 8.0)
+        };
+        ProjectState::from_parts([Track::new(TrackId(1), "Vox")], [item])
+            .apply_all(&actions)
+            .unwrap()
+    }
+
+    /// Every ride of `id` as heard at `t` in the song.
+    fn heard(project: &ProjectState, id: u64, t: f64) -> Vec<f64> {
+        let id = ItemId(id);
+        let into = t - project.items.get(id).unwrap().position;
+        [
+            Target::ItemVolume(id),
+            Target::ItemPan(id),
+            Target::TakeVolume { item: id, lane: LaneId(3) },
+        ]
+        .iter()
+        .map(|target| {
+            let envelope = project.automation.on(&target.address()).unwrap_or_else(|| panic!("no {target:?}"));
+            let points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
+            curve::value_at(&points, into).unwrap()
+        })
+        .collect()
+    }
+
+    fn alike(now: &ProjectState, id: u64, before: &ProjectState, at: &[f64]) {
+        for t in at {
+            for (is, was) in heard(now, id, *t).into_iter().zip(heard(before, 10, *t)) {
+                assert!((is - was).abs() < 1e-9, "item {id} at {t}: {is}, was {was}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_halves_of_a_split_keep_the_rides_under_them() {
+        let before = ridden();
+        let split = ItemAction::SplitItem {
+            id: ItemId(10),
+            at: 5.5,
+            new_id: ItemId(11),
+        };
+        let after = before.apply(&split.into()).unwrap();
+        alike(&after, 10, &before, &[2.0, 3.0, 4.4, 5.5]);
+        alike(&after, 11, &before, &[5.5, 6.0, 7.3, 10.0]);
+    }
+
+    #[test]
+    fn a_trim_leaves_the_rides_where_they_were_and_pulled_back_out_they_are_all_there() {
+        let before = ridden();
+        let trim = |state: &ProjectState, start: f64, end: f64| {
+            state.apply(
+                &ItemAction::TrimItem {
+                    id: ItemId(10),
+                    start,
+                    end,
+                }
+                .into(),
+            )
+        };
+        // Its end alone moves nothing.
+        assert_eq!(trim(&before, 2.0, 7.0).unwrap().automation, before.automation);
+        let inside = trim(&before, 4.5, 9.0).unwrap();
+        alike(&inside, 10, &before, &[4.5, 5.0, 8.2, 9.0]);
+        alike(&trim(&inside, 2.0, 10.0).unwrap(), 10, &before, &[2.0, 2.2, 3.7, 10.0]);
+    }
+
+    #[test]
+    fn automation_items_on_a_ride_go_with_it() {
+        let pool = Pool {
+            id: PoolId(1),
+            length: 1.0,
+            points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.2)],
+        };
+        let before = ridden()
+            .apply_all(&[
+                AutomationItemAction::AddPool { pool }.into(),
+                AutomationItemAction::AddAutomationItem {
+                    item: AutomationItem::new(AutomationItemId(1), EnvelopeId(1), PoolId(1), 4.0, 1.0),
+                }
+                .into(),
+            ])
+            .unwrap();
+        let id = ItemId(10);
+        let trimmed = before.apply(&ItemAction::TrimItem { id, start: 4.0, end: 10.0 }.into()).unwrap();
+        alike(&trimmed, 10, &before, &[4.0, 6.1, 6.9, 8.0]);
+        assert_eq!(trimmed.automation_items.items()[0].at, 2.0);
+        let split = ItemAction::SplitItem {
+            id,
+            at: 6.5,
+            new_id: ItemId(11),
+        };
+        alike(&before.apply(&split.into()).unwrap(), 11, &before, &[6.5, 6.9, 7.5]);
+    }
 }

@@ -722,9 +722,10 @@ fn sliced(
                 *groups.entry(n).or_insert_with(|| to.fresh_group())
             }
         });
-        let offset = whole.content_time(piece.from.0);
-        let (offset, late) = (offset.max(0.0), (-offset).max(0.0) / whole.rate);
-        let length = piece.from.1 - piece.from.0 - late;
+        // No further than its recording goes.
+        let (before, after) = whole.room();
+        let (from, till) = (piece.from.0.max(whole.position - before), piece.from.1.min(whole.end() + after));
+        let length = till - from;
         if length < 0.001 {
             continue;
         }
@@ -733,17 +734,18 @@ fn sliced(
             shape: FadeShape::EqualPower,
             curve: 0.0,
         };
+        let mut cut = whole.clone();
+        cut.cut_to(from, till);
         let made = Item {
             id,
             group,
-            position: piece.to.0 + late,
-            length,
-            offset,
+            position: piece.to.0 + (from - piece.from.0),
+            offset: cut.offset.max(0.0),
             fade_in: if n == 0 { whole.fade_in } else { fade(piece.fade_in) },
             fade_out: if n == last { whole.fade_out } else { fade(piece.fade_out) },
             snap_offset: 0.0,
             beats: None,
-            ..whole.clone()
+            ..cut
         };
         to.make(ItemAction::AddItem { item: made })?;
         if n > 0 {
@@ -767,7 +769,12 @@ fn stretched(to: &mut Edited, item: &Item, markers: &[tightening::Marker], span:
     to.split(middle, span.1)?;
     let Some(whole) = to.item(middle) else { return Ok(()) };
     for marker in markers {
-        let position = (marker.position - whole.position) * whole.rate;
+        let into = if whole.backwards() {
+            whole.end() - marker.position
+        } else {
+            marker.position - whole.position
+        };
+        let position = into * whole.rate;
         to.make(ItemAction::AddStretchMarker {
             id: middle,
             marker: StretchMarker::new(position, whole.content_time(marker.source)),

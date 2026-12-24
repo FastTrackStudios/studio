@@ -172,9 +172,9 @@ impl Edited {
         let (Some(a), Some(b)) = (self.item(earlier), self.item(later)) else {
             return Ok(());
         };
-        let back = (seconds / 2.0).min(room_before(&b) + b.position - at).max(0.0);
+        let back = (seconds / 2.0).min(b.room().0 + b.position - at).max(0.0);
         let (start, end) = ((at - back).max(0.0), at - back + seconds);
-        let (start, end) = (start.max(a.position), end.min(b.end()));
+        let (start, end) = (start.max(a.position), end.min(b.end()).min(a.end() + a.room().1));
         if end - start < SHORTEST {
             return Ok(());
         }
@@ -236,12 +236,6 @@ fn marked(action: &ItemAction) -> Option<ItemId> {
         ItemAction::SetItemData { id, .. } => Some(*id),
         _ => None,
     }
-}
-
-/// How much recording there is before an item's start, on the timeline.
-#[must_use]
-pub fn room_before(item: &Item) -> f64 {
-    item.takes.iter().map(|take| take.offset).fold(item.offset, f64::min) / item.rate
 }
 
 /// An item's own gain.

@@ -6,7 +6,7 @@
 //! ends; overlapping items (a crossfade) add.
 
 use audio_item::warp::Warp;
-use editing::{RequestError, service::source_of};
+use editing::{RequestError, Song, service::source_of};
 use item::{Item, KindValue};
 use media::{MediaId, MediaStore as _, MediaStoreRef};
 
@@ -43,6 +43,15 @@ fn gain_of(item: &Item) -> f32 {
         Some(KindValue::Number(gain)) => *gain as f32,
         _ => 1.0,
     }
+}
+
+/// `items` as they sound: each through the take or comp chosen in it.
+#[must_use]
+pub fn chosen(song: &Song, items: &[Item]) -> Vec<Item> {
+    items
+        .iter()
+        .flat_map(|item| audio_item::comp::take_pieces(item, song.takes.get(&item.id)))
+        .collect()
 }
 
 /// How loud an item plays at timeline time `t`, its fades considered.

@@ -24,7 +24,7 @@
 //! comp chosen in each laid out first ([`set_up_lanes`]), and which older
 //! item each new one plays on from ([`carried`]).
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use comping::{
     AUTO_COMP, Area, BestCompChoice, Choice, CompAnalysisAction, CompAnalysisAnswer, CompHolds, CompId, Comping, CompingAction, Edge, Hit,
@@ -176,6 +176,21 @@ pub fn set_up_lanes(
     out.items.extend(made.items);
     out.editing.extend(made.editing);
     Ok(out)
+}
+
+/// `song` with the lanes of `group` set up, for listening to: what a group
+/// with none yet plays is what its lanes would be cut from (the take or
+/// comp chosen, the track's lane that plays), so a hit found before they are
+/// set up is one that is there after. As it is when its lanes are there, or
+/// can't be made.
+#[must_use]
+pub fn as_cut<'s>(song: &'s Song, group: &EditGroup) -> Cow<'s, Song> {
+    if group.tracks.iter().all(|track| track.lanes.is_some()) {
+        return Cow::Borrowed(song);
+    }
+    set_up_lanes(song, &song.takes, group, false, &mut Ids::of(song))
+        .and_then(|made| song.after(&made))
+        .map_or(Cow::Borrowed(song), Cow::Owned)
 }
 
 /// Every item the lanes will be cut from that plays another take than its
@@ -339,7 +354,7 @@ impl EditingEngine {
             let mut sounds = false;
             for member in members {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let items = song.on_lane(member.track, Some(*lane));
+                let items = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
                 sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
                 let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
                 hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
@@ -640,8 +655,8 @@ impl EditingEngine {
                         let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else {
                             continue;
                         };
-                        let out = audio::hear(&self.media, &song.on_lane(member.track, Some(*b)), window)?;
-                        let incoming = audio::hear(&self.media, &song.on_lane(member.track, Some(*a)), window)?;
+                        let out = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*b))), window)?;
+                        let incoming = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*a))), window)?;
                         heard_tracks.push((out, incoming));
                     }
                     let sources: Vec<quantize_dsp::seam::Source<'_>> = heard_tracks
@@ -703,7 +718,7 @@ impl EditingEngine {
         for member in members {
             for take in [&before, &after] {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let heard = audio::hear(&self.media, &song.on_lane(member.track, Some(*lane)), window)?;
+                let heard = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*lane))), window)?;
                 for found in gate(&heard.samples, heard.rate, &GATE) {
                     let t = heard.time(found);
                     attack = Some(attack.map_or(t, |a| a.min(t)));

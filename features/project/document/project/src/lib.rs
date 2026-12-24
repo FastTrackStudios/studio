@@ -53,6 +53,7 @@ mod building;
 pub mod lanes;
 mod outline;
 mod parts;
+mod rides;
 mod seek_preroll;
 mod undo;
 

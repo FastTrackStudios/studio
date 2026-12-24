@@ -483,3 +483,15 @@ fn an_edge_near_a_neighbours_or_the_edit_cursor_goes_to_it_before_the_grid() {
     timeline.presence.edit_cursor = 3.17;
     assert_eq!(start(&timeline, 3.7, 3.75), 3.17, "the edit cursor, nearer than the grid");
 }
+
+#[test]
+fn a_reversed_item_is_pulled_out_at_its_end_as_far_as_its_content_goes() {
+    let song = song([Item {
+        offset: 0.5,
+        reversed: true,
+        ..audio(A, VOX, 2.0, 2.0)
+    }]);
+    let none = selecting(&[]);
+    assert_eq!(span(&after(&song, &none, (at(4.0, VOX), at(9.0, VOX)), Held::NONE), A), (2.0, 4.5));
+    assert_eq!(span(&after(&song, &none, (at(2.0, VOX), at(0.5, VOX)), Held::NONE), A), (0.5, 4.0));
+}

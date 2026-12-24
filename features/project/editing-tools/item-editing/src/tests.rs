@@ -437,3 +437,21 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
     );
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
 }
+
+#[test]
+fn a_reversed_item_is_trimmed_no_further_than_its_content_and_only_recordings_are_reversed() {
+    let project = with([Item {
+        reversed: true,
+        ..piece(1, AMP, 5.0, 1.0, 0.5)
+    }]);
+    let trimmed = |start, end| {
+        let asked = R::TrimItems { on: on(&[1]), start, end };
+        places(&after(&project, &asked).0)[0]
+    };
+    // Its recording starts at its end: half a second is left there.
+    assert_eq!(trimmed(None, Some(9.0)), (1, 5.0, 1.5, 0.0));
+    assert_eq!(trimmed(Some(5.25), None), (1, 5.25, 0.75, 0.5));
+    let notes = with([Item::new(ItemId(1), AMP, "midi", 0.0, 1.0)]);
+    let refused = plan(&notes, &R::ReverseItems { on: on(&[1]) });
+    assert!(matches!(refused, Err(ArrangeError::NothingToDo { .. })), "{refused:?}");
+}

@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 
 use comping::{Area, Choice, Comp, CompId, Comping, Lane, LaneId};
 use editing::{
-    EditGroup, EditGroupId, EditLanes, EditOutcome, EditRequest, Editing, EditingAction, Editor, GroupTrack, Preset, RequestError, Song,
-    Span,
+    ClassLabel, DetectPatch, EditGroup, EditGroupId, EditLanes, EditOutcome, EditRequest, Editing, EditingAction, Editor, GroupTrack,
+    Preset, RequestError, Song, Span, Where,
 };
 use item::{Item, ItemAction, ItemId, Items, KindData, KindValue, Take};
 use track::{Track, TrackId, Tracks};
 
-use super::support::Memory;
+use super::support::{Memory, silence, strike};
 use crate::{
     EditingEngine,
     comps::{Carried, carried, set_up_lanes},
@@ -163,4 +163,70 @@ fn each_new_item_is_said_to_carry_on_the_one_it_is_cut_from() {
     let added = outcome.items.iter().filter(|action| matches!(action, ItemAction::AddItem { .. }));
     assert_eq!(added.count(), 1);
     assert_eq!(carries(&laned, &outcome), [(ItemId(1), 5.0, 5.0, 1.0)]);
+}
+
+/// Hits found before the lanes are set up are the ones that are there after:
+/// in the take or comp chosen, not in the item's own recording under it.
+#[test]
+fn hits_are_found_in_the_take_that_plays_before_there_are_lanes_and_after() {
+    let struck = |at: &[f64]| {
+        let mut samples = silence(20.0, 7);
+        for (n, at) in at.iter().enumerate() {
+            strike(&mut samples, *at, 60.0, 0.7, 0.2, n as u64 + 1);
+        }
+        samples
+    };
+    // The item is at 2 s; its own recording from 1 s in, the other from 5.
+    let media = Memory::with([("a.wav", struck(&[2.0, 3.0, 5.0, 8.0])), ("b.wav", struck(&[6.5, 10.25, 12.5]))]);
+    let kick = ClassLabel::new("Kick");
+    let found = |song: &Song| -> Vec<f64> {
+        let ask = EditRequest::Detect {
+            group: GROUP,
+            span: None,
+            classes: vec![kick.clone()],
+            settings: DetectPatch::default(),
+            all_takes: false,
+        };
+        let outcome = EditingEngine::new(media.clone()).edit(song.clone(), ask).unwrap();
+        let after = song.after(&outcome).unwrap();
+        let events = &after.group(GROUP).unwrap().events;
+        events.iter().map(|event| (event.at * 100.0).round() / 100.0).collect()
+    };
+    for (takes, expected) in [
+        (BTreeMap::new(), vec![3.0, 4.0, 6.0, 9.0]),
+        (takes(Choice::Lane(OTHER), Vec::new()), vec![3.5, 7.25, 9.5]),
+        // The first 3 s its own, then the other.
+        (comped(), vec![3.0, 4.0, 7.25, 9.5]),
+    ] {
+        let mut song = song(item(), None);
+        song.takes = takes;
+        let mut group = song.group(GROUP).unwrap().clone();
+        group.tracks[0].classes = [kick.clone()].into();
+        song.editing = Editing::default().apply(&EditingAction::AddEditGroup { group }).unwrap();
+        assert_eq!(found(&song), expected, "before");
+        let (laned, _) = set_up(&song, &song.takes, false);
+        assert_eq!(found(&laned), expected, "after");
+    }
+}
+
+#[test]
+fn a_stretch_of_a_backwards_recording_is_not_put_back() {
+    let lanes = EditLanes {
+        source: LaneId(1),
+        edit: LaneId(2),
+    };
+    let laned = Item {
+        lane: Some(lanes.source),
+        reversed: true,
+        ..item()
+    };
+    let song = song(laned, Some(lanes));
+    let revert = EditRequest::Revert {
+        group: GROUP,
+        place: Where::everywhere(),
+        hold: false,
+        keep_manual: false,
+    };
+    let refused = EditingEngine::new(Memory::with([])).edit(song, revert);
+    assert!(matches!(refused, Err(RequestError::Refused { .. })), "{refused:?}");
 }

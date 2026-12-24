@@ -179,7 +179,8 @@ impl EditingEngine {
         classes: &[ClassLabel],
         patch: &editing::DetectPatch,
     ) -> Result<EditOutcome, RequestError> {
-        let found = detect::detect(&self.media, song, group, span, classes, patch)?;
+        let song = comps::as_cut(song, group);
+        let found = detect::detect(&self.media, &song, song.group(group.id)?, span, classes, patch)?;
         let mut outcome = editing_only(vec![found]);
         if let Some(EditingAction::ReplaceFound { events, .. }) = outcome.editing.first() {
             outcome.report.events = events.len() as u32;
@@ -301,7 +302,8 @@ impl EditingEngine {
                 ..
             } => {
                 let recorded = if *now { detect::recorded_at(song, &group, class, *at) } else { *at };
-                let at = detect::snapped(&self.media, song, &group, class, recorded, *snap)?;
+                let heard = comps::as_cut(song, &group);
+                let at = detect::snapped(&self.media, &heard, heard.group(group.id)?, class, recorded, *snap)?;
                 editing_only(vec![EditingAction::AddEvent {
                     id: group.id,
                     event: detect::by_hand(class, at, note),
@@ -362,6 +364,7 @@ impl EditingEngine {
                 place, hold, keep_manual, ..
             } => {
                 let spans = song.spans(place)?;
+                cut::forwards(song, &group)?;
                 let mut outcome = EditOutcome {
                     items: cut::revert(song, &group, &spans, group.settings.xfade_ms / 1000.0, &mut ids),
                     ..EditOutcome::default()
@@ -724,10 +727,11 @@ impl Editor for EditingEngine {
                     (None, Some(at)) => class.as_ref().map_or(at, |c| detect::recorded_at(&song, &group, c, at)),
                     (None, None) => return Err(RequestError::NothingNamed),
                 };
+                let heard = comps::as_cut(&song, &group);
                 Ok(EditAnswer::Explain(detect::explain(
                     &self.media,
-                    &song,
-                    &group,
+                    &heard,
+                    heard.group(id)?,
                     event,
                     at,
                     window_ms.unwrap_or(40.0),
@@ -740,14 +744,17 @@ impl Editor for EditingEngine {
                 sources,
                 band_hz,
                 ..
-            } => Ok(EditAnswer::Fundamental(detect::fundamental(
-                &self.media,
-                &song,
-                &group(id)?,
-                &class,
-                &sources,
-                band_hz,
-            )?)),
+            } => {
+                let heard = comps::as_cut(&song, &group(id)?);
+                Ok(EditAnswer::Fundamental(detect::fundamental(
+                    &self.media,
+                    &heard,
+                    heard.group(id)?,
+                    &class,
+                    &sources,
+                    band_hz,
+                )?))
+            }
             EditQuery::Judge {
                 group: id,
                 place,
