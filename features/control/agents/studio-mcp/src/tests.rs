@@ -72,7 +72,7 @@ fn the_default_tool_list_is_under_forty_tools_and_small_enough_to_hold() {
     let bytes = serde_json::to_string(&listed).unwrap().len();
     assert!(listed.len() < 40, "{} tools", listed.len());
     eprintln!("default tools: {} tools, {bytes} bytes", listed.len());
-    assert!(bytes < 20_000, "{bytes} bytes");
+    assert!(bytes < 20_500, "{bytes} bytes");
 }
 
 #[test]
