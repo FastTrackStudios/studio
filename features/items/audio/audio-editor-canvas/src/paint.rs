@@ -353,16 +353,15 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
     let crowd = (width / (hits.len().max(1) as f64) / 6.0).clamp(0.12, 1.0) as f32;
     for (n, class) in sheet.classes.iter().enumerate() {
         for standing in [Standing::Ghost, Standing::Unsure, Standing::Found, Standing::Locked] {
-            let (mut faint, mut strong, mut picked) = (BezPath::new(), BezPath::new(), BezPath::new());
+            // Those picked in the text's ink, the rest in the drum's.
+            let mut plain = (BezPath::new(), BezPath::new());
+            let mut picked = (BezPath::new(), BezPath::new());
             let mut ink = 0.0;
             for hit in hits.iter().filter(|hit| hit.class == n && hit.standing == standing) {
                 let x = camera.x_of(hit.at).round();
                 ink = strength(hit);
-                if hit.selected {
-                    add(&mut picked, Rect::new(x - 1.0, 0.0, x + 2.0, height));
-                    continue;
-                }
-                add(&mut faint, Rect::new(x, 0.0, x + 1.0, height));
+                let (faint, strong) = if hit.selected { &mut picked } else { &mut plain };
+                add(faint, Rect::new(x, 0.0, x + 1.0, height));
                 for lane in &class.lanes {
                     let y = camera.y_of(*lane);
                     if y > height || y + camera.lane < 0.0 {
@@ -371,12 +370,12 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
                     if standing == Standing::Unsure {
                         let mut dash = y;
                         while dash < y + camera.lane - 1.0 {
-                            add(&mut strong, Rect::new(x, dash, x + 2.0, (dash + 5.0).min(y + camera.lane - 1.0)));
+                            add(strong, Rect::new(x, dash, x + 2.0, (dash + 5.0).min(y + camera.lane - 1.0)));
                             dash += 9.0;
                         }
                     } else {
                         add(
-                            &mut strong,
+                            strong,
                             Rect::new(
                                 x,
                                 y,
@@ -387,9 +386,10 @@ fn hit_lines(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Af
                     }
                 }
             }
-            fill(canvas, at, class.ink.multiply_alpha(0.28 * ink * crowd), &faint);
-            fill(canvas, at, class.ink.multiply_alpha(ink * crowd.max(0.35)), &strong);
-            fill(canvas, at, sheet.inks.text, &picked);
+            fill(canvas, at, class.ink.multiply_alpha(0.28 * ink * crowd), &plain.0);
+            fill(canvas, at, class.ink.multiply_alpha(ink * crowd.max(0.35)), &plain.1);
+            fill(canvas, at, sheet.inks.text.multiply_alpha(0.55 * crowd), &picked.0);
+            fill(canvas, at, sheet.inks.text.multiply_alpha(crowd.max(0.6)), &picked.1);
         }
     }
     hits.len()

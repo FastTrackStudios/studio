@@ -57,6 +57,9 @@ impl PartialEq for Made {
     }
 }
 
+/// What a finger down, moved or lifted there comes to.
+type Told = Box<dyn Fn(&mut Fingers, i32, (f64, f64)) -> Touched>;
+
 /// The small menu: where in the lanes' box, and what's in it.
 #[derive(Clone, PartialEq)]
 struct Opened {
@@ -628,7 +631,7 @@ pub fn AudioEditor(
             }
         })
     };
-    let finger = |then: Box<dyn Fn(&mut Fingers, i32, (f64, f64)) -> Touched>| {
+    let finger = |then: Told| {
         let (fingers, touched, fingered) = (fingers.clone(), touched.clone(), fingered.clone());
         move |event: PointerEvent| {
             if event.pointer_type() != "touch" {
