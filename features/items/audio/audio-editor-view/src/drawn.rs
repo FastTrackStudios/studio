@@ -74,7 +74,7 @@ fn rank(name: &str) -> usize {
         .unwrap_or(6)
 }
 
-fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Piece {
+pub(crate) fn piece(item: &Item, sounds: Option<&Sounds>, selected: bool) -> Piece {
     let audio = AudioItem::from_data(&item.data);
     let warp = Warp::of(item);
     let recording = audio.as_ref().zip(sounds).map(|(audio, sounds)| {

@@ -61,6 +61,26 @@ impl Engine {
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::Tuning(action) => self.execute(EngineAction::Tuning(action.clone())).map(|()| None).map_err(Refusal::from),
+            // A take heard: its notes, written down as one step; or it tuned, in a file.
+            Action::Tuner(ask) => {
+                let actions = self.tuner.request(self.project.state().items, ask.clone())?;
+                let analysed: Vec<_> = actions
+                    .iter()
+                    .filter_map(|action| match action {
+                        TuningAction::SetTunedNotes { id, notes } => Some(serde_json::json!({ "item": id, "notes": notes.len() })),
+                        _ => None,
+                    })
+                    .collect();
+                if !actions.is_empty() {
+                    let state = self.project.state();
+                    let edits = actions.iter().map(|action| action.to_item_action(&state.items).map(ProjectAction::Item)).collect::<Result<_, _>>()?;
+                    self.project.execute_all(edits).map_err(Refusal::from)?;
+                    self.record(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(Some(serde_json::json!({ "analysed": analysed })))
+            }
+            Action::TuningRead(query) => Ok(answer(serde_json::to_value(self.tuner.answer(self.project.state().items, query.clone())?))),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -135,6 +155,12 @@ impl Engine {
             Action::EditRead(query) => self.read_edit(self.project.state(), query).map(Some),
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
+            // What some actions would do, tried on a copy (`parts::preview`).
+            Action::Preview(asked) => {
+                // Read first: the log isn't held while the actions are tried.
+                let revision = self.changes().revision();
+                Ok(answer(serde_json::to_value(self.preview(self.project.state(), Some(revision), asked))))
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -160,6 +186,7 @@ impl Engine {
     pub fn run_batch(&self, batch: actions::Batch) -> Result<u64, actions::BatchError> {
         use actions::{BatchError, Refusal};
         batch.check()?;
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         let now = self.changes().revision();
         if let Some(expected) = batch.if_revision
             && expected != now
@@ -174,6 +201,8 @@ impl Engine {
                 step,
                 name: action.name().to_string(),
             })?;
+            // A batch comes from outside the app only (`parts::outside`).
+            self.check_effects(&state, action).map_err(|why| refused(step, why))?;
             let mine = document_actions(&self.parts(), &state, &engine_action).map_err(|why| refused(step, why.into()))?;
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);
@@ -324,6 +353,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Transport(why) => why.into(),
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
+            EngineError::Tuning(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
             EngineError::Refused(why) => *why,
             EngineError::VideoItem(why) => why.into(),
@@ -356,6 +386,7 @@ pub(crate) fn document_actions(parts: &Parts<'_>, state: &ProjectState, action: 
         EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
         EngineAction::Project(action) => vec![action.clone()],
         EngineAction::AudioItem(action) => action.to_item_actions(&state.items)?.into_iter().map(ProjectAction::from).collect(),
+        EngineAction::Tuning(action) => vec![action.to_item_action(&state.items)?.into()],
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
@@ -376,6 +407,7 @@ pub(crate) fn engine_action_of(action: &actions::Action) -> Option<EngineAction>
     use actions::Action;
     Some(match action {
         Action::AudioItem(action) => EngineAction::AudioItem(action.clone()),
+        Action::Tuning(action) => EngineAction::Tuning(action.clone()),
         Action::MidiItem(action) => EngineAction::MidiItem(action.clone()),
         Action::Chart(action) => EngineAction::Chart(action.clone()),
         Action::VideoItem(action) => EngineAction::VideoItem(action.clone()),

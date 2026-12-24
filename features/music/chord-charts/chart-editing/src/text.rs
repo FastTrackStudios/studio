@@ -297,10 +297,17 @@ fn line_of(text: &str, at: usize) -> (usize, usize) {
     (start, end)
 }
 
-/// Section `s`'s header line (byte range), from its span.
+/// Section `s`'s header line (byte range), from its span. Bars written
+/// under no header (`C F G C` and nothing else) have an empty one, where
+/// it would be written: before the first of them.
 pub(crate) fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
-    let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
-    Ok(line_of(text, span.start))
+    let section = &chart.sections[s];
+    if let Some(span) = &section.source_span {
+        return Ok(line_of(text, span.start));
+    }
+    let first = section.measures().iter().find_map(|m| m.source_span).filter(|_| section.implicit);
+    let (start, _) = line_of(text, first.ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?.start);
+    Ok((start, start))
 }
 
 /// The drawn sections, as indexes into `chart.sections`.
@@ -540,7 +547,8 @@ fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<S
     let drawn = sections(chart);
     let s = *drawn.get(section.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchSection { section })?;
     let (start, end) = header(text, chart, s)?;
-    let line = &text[start..end];
+    // Bars with no header yet get one, over them.
+    let line = if start == end { "\n" } else { &text[start..end] };
     let old_name_end = if line.starts_with('[') { line.find(']').map_or(0, |n| n + 1) } else { line.find([' ', '\n']).unwrap_or(line.len()) };
     let rest = &line[old_name_end..];
     // `Chorus (down)`: the name, and a note after the bar count (the old
@@ -630,19 +638,23 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
             let words: Vec<&str> = line.trim_end_matches('\n').split(' ').collect();
             if !line.trim_start().starts_with(';') && words.iter().any(|word| is_key_token(word)) {
                 let written: Vec<&str> = words.iter().map(|word| if is_key_token(word) { token.as_str() } else { word }).collect();
+                let line_edit = ((at, at + line.len()), format!("{}\n", written.join(" ")));
+                if start == end {
+                    return Ok(splice(text, vec![line_edit]));
+                }
                 let section = text[start..end].trim_end_matches('\n');
                 let kept: Vec<&str> = section.split(' ').filter(|word| !is_key_token(word)).collect();
                 return Ok(splice(
                     text,
-                    vec![((at, at + line.len()), format!("{}\n", written.join(" "))), ((start, end), format!("{}\n", kept.join(" ")))],
+                    vec![line_edit, ((start, end), format!("{}\n", kept.join(" ")))],
                 ));
             }
             at += line.len();
         }
     }
-    if place.index == 0 {
+    let (start, end) = header(text, chart, place.section)?;
+    if place.index == 0 && start != end {
         // A section's first bar: the key goes on its header, last.
-        let (start, end) = header(text, chart, place.section)?;
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
         return Ok(splice(text, vec![((start, end), format!("{} {token}\n", kept.join(" ")))]));

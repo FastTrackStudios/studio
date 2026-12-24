@@ -232,10 +232,14 @@ dependencies = [
  "actions",
  "architect-surface",
  "changes",
+ "effect-chains",
+ "history",
  "mixer",
  "serde_json",
  "session",
+ "signal",
  "track",
+ "transport",
 ]
 
 [[package]]
@@ -251,6 +255,7 @@ dependencies = [
  "carrier",
  "changes",
  "chart",
+ "chart-document",
  "comping",
  "control-surface",
  "dmx-out",
@@ -312,6 +317,7 @@ dependencies = [
  "video-decoder",
  "video-item",
  "vocal-leveling",
+ "vocal-tuning",
  "workspace",
 ]
 
@@ -384,6 +390,7 @@ dependencies = [
  "actions",
  "architect-surface",
  "getrandom 0.3.4",
+ "history",
  "libc",
  "mixer",
  "serde",
@@ -1825,6 +1832,7 @@ dependencies = [
  "peniko 0.6.1",
  "project",
  "slicing-dsp",
+ "tempo-map",
  "theme",
  "timeline-editing",
  "tool",
@@ -1900,6 +1908,8 @@ dependencies = [
  "timebase",
  "track",
  "transport",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
 ]
 
 [[package]]
@@ -8023,6 +8033,7 @@ name = "effect-making"
 version = "26.12.3"
 dependencies = [
  "comp",
+ "effect-chains",
  "parameters",
  "plugin-host",
  "processor",
@@ -8833,6 +8844,7 @@ dependencies = [
  "audio-editor",
  "key-bindings",
  "key-profiles",
+ "tuning-editor",
 ]
 
 [[package]]
@@ -22764,9 +22776,13 @@ dependencies = [
  "transport",
  "transport-bar",
  "transport-link",
+ "tuning-editor",
+ "tuning-editor-view",
  "value-drag",
  "video-view",
  "view-fixtures",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
  "wgpu 30.0.2",
  "wgpu_context",
  "which-key",
@@ -23156,6 +23172,9 @@ dependencies = [
  "video-outlet",
  "video-recorder",
  "view-fixtures",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+ "vocal-tuning-engine",
  "vst3-host",
 ]
 
@@ -23350,6 +23369,7 @@ dependencies = [
  "transport",
  "transport-engine",
  "transport-sync",
+ "vocal-tuning-engine",
 ]
 
 [[package]]
@@ -25626,6 +25646,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuning-editor"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "item",
+ "media",
+ "tool",
+ "tool-conformance",
+ "track",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+]
+
+[[package]]
+name = "tuning-editor-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-editor-view",
+ "audio-item",
+ "components",
+ "dioxus",
+ "frame",
+ "item",
+ "keyboard-focus",
+ "kurbo 0.13.1",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "tempo-map",
+ "theme",
+ "tool",
+ "tool-host",
+ "track",
+ "tuning-editor",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
+ "web-time",
+]
+
+[[package]]
 name = "turso"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -26811,6 +26873,48 @@ dependencies = [
  "dsp-core",
  "dynamics-dsp",
  "facet",
+]
+
+[[package]]
+name = "vocal-tuning"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "item",
+ "media",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "vocal-tuning-dsp"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "pitch-detection-dsp",
+ "realfft",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "vocal-tuning-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio-item",
+ "hound",
+ "item",
+ "jobs",
+ "media",
+ "tempfile",
+ "tracing",
+ "track",
+ "vocal-tuning",
+ "vocal-tuning-dsp",
 ]
 
 [[package]]

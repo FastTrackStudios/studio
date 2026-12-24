@@ -21,6 +21,7 @@ pub mod model;
 mod recording;
 mod remote;
 mod samples;
+mod strip;
 mod view;
 
 use std::rc::Rc;
@@ -31,7 +32,9 @@ use item::{ItemAction, ItemId};
 use project::lanes::LaneAction;
 
 pub use remote::AudioRemote;
-pub use view::{AudioEditor, Stores};
+pub use controls::{Gap, Press, icon};
+pub use strip::Strip;
+pub use view::{AudioEditor, Stores, button_of, held_of, turned};
 
 /// The keymap's context for its keys.
 pub const CONTEXT: &str = "audio";

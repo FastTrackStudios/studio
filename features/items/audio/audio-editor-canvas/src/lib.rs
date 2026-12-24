@@ -20,7 +20,7 @@ mod tests;
 mod trace;
 mod widget;
 
-pub use paint::{HIT_ROW, Painted, RULER, head_height, paint, paint_over};
+pub use paint::{Beat, HIT_ROW, Painted, RULER, beats, head_height, paint, paint_over};
 pub use sheet::{Class, Hit, Inks, Lane, Live, Marquee, Move, Piece, Sheet, Standing};
 pub use trace::{Read, Trace, Traces};
-pub use widget::{Aim, Arrived, EditorReport, Held, Lanes, Meter, Over};
+pub use widget::{Aim, Arrived, EditorReport, Held, Lanes, Layered, Meter, Over, Painter};

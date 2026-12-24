@@ -95,6 +95,7 @@ shows. [`render.md`](render.md).
 | `mix-drums {song, bus}` | the `drum-mixing` skill (`~/.claude/skills/drum-mixing`) is the workflow: open the song, snapshot → polarity and alignment (`mixer_set_polarity`, `item_slip_item`, `listen_align_mics`, variants) → leveling (`editing_add_edit_group`, `edit_mark_kinds`, `edit_detect`, `edit_level`, `edit_read_events`) → the -23 LUFS lock (`listen_measure_mix`, `mixer_set_volume` on the folder) → balance → gates (`effects_*`, `effects_set_block_key`) → tone |
 | `edit-drums {song, feel}` | open the song → `edit_set_up_kit` → `edit_detect`, `editing_set_detect_settings` per drum → `edit_read_judge` (timing before) → `edit_read_preview` (what it would do, nothing changed) → `edit_quantize_events` (all mics cut alike, one undo step) → `edit_read_judge` (timing after, the places to listen to, worst first), `edit_place`, `edit_fix`, `editing_mark_events` → `project_file_save_session` or `project_export_export_project` |
 | `edit-and-comp {song, change}` | `read_get_project` → `project_history_mark_history` → `item_split_item`, `item_move_item`, `item_slip_item`, `item_set_fades`, `edit_*` → `takes_explode_takes`, `comping_add_lane`, `comping_create_comp`, `comping_comp_whole_lane`, `comp_analysis_*` → `history_undo` / `project_history_restore_history` → save |
+| `tune-a-vocal {song, track, brief}` | `tuner_analyse_takes {items}` → `tuning_read_list_tuned_notes`, `tuning_read_propose_tuning {id, snap}` → `tuning_snap_tuned_notes` (the doubtful notes stay), `tuning_set_tuned_pitch`, `_drift`, `_vibrato` → `tuning_read_measure_tuning` → `tuning_bypass_tuning`, `tuner_render_tuned_take` → save. [`tuning.md`](tuning.md) |
 | `prep-a-setlist {setlist, brief}` | `read_get_setlist`, `read_get_setlist_problems` → `setlist_add_entry`, `_move_entry`, `_remove_entry` → `setlist_set_entry_key` (a `{root, minor, sharps}`), `_arrangement`, `_notes`, `_transition` (`segue` / `stop`) → per song the guide (`read_get_project`: Guide, Click and Cues tracks, `tempo`, `marks`; `transport_set_metronome`) → `perform_open_setlist` |
 | `update-chart-and-lyrics {song, setlist, change}` | open the song (`perform_open_setlist {from}`) → `read_get_chart`, `read_get_chart_at` → `chart_set_lyric {bar, words}`, `chart_name_section {section, name}` (from 1), `chart_set_key`, `chart_set_chord`…, or the whole Keyflow text `chart_set_chart_text` / `song_chart_set_chart` → `history_undo` → save |
 
@@ -247,10 +248,9 @@ so and pass.
   copied by the tests.
 - **`perform_go_to_song` on a headless server** answers after a minute that no
   window took it in; `perform_open_setlist {from}` opens a song at an entry.
-- **Effects refusals don't read.** `effects_*` answers some refusals
-  (`no_such_layer`, `layer_exists`) as `a refusal that doesn't read: unknown
-  variant …`: the actions crate's decoder doesn't know them. The layer is
-  addressed by name and a block's id is a number.
+- **A chain's layer is addressed by name, and a block's id is a number.** An
+  effect or a parameter that doesn't exist is refused, naming what there is
+  ([`docs/signal/mcp.md`](../signal/mcp.md), "What an agent can't put in a chain").
 - **The guide isn't an action.** A song's click, count-in and cues are tracks
   and items; changing the structure doesn't regenerate them from the tools yet:
   edit the guide's items, or open the song in the app.

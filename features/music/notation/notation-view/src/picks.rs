@@ -9,7 +9,7 @@
 //! a bar pressed, that bar, whose notes are then the picks.
 
 use chart::{Articulation, ChartAction, ChartPage, ChartViewAction};
-use keyflow_lang::edit::music::MARKS;
+use keyflow_lang::edit::music::{Event, MARKS};
 use keyflow_lang::edit::notes::{self, Change, Phrase, Pick};
 use keyflow_lang::edit::{Duration, EventKind, Outcome, Pos, Score, Target, Value};
 use tool::{Anchor, Geometry, Point, Rect};
@@ -42,8 +42,15 @@ fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     if bar == 0 {
         return None;
     }
-    let pick = notes::drawn(score, modes::pos(score, bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
-    is_note(score, pick).then_some(pick)
+    let at = modes::pos(score, bar, anchor.num("tick") as i32);
+    let pick = notes::drawn(score, at, anchor.num("voice") as u8, nth)?;
+    // Under a bar of chords with no line written is a bar's rest: what's
+    // drawn there is the chords' slashes and rests, not it.
+    let chords_own = match nth {
+        Some(_) => !is_pitched(score, pick),
+        None => pick.tick != at.tick && score.voice_bars(pick.voice).get(pick.bar).is_some_and(|bar| !bar.written),
+    };
+    (!chords_own && is_note(score, pick)).then_some(pick)
 }
 
 /// Whether `pick` is a note or a rest, not a slash.
@@ -110,7 +117,7 @@ pub fn drawn<'a>(geometry: &'a Geometry, score: &Score, picks: &[Pick]) -> Vec<&
 /// The beat `pick` is on, as Normal mode selects it.
 fn beat_of(page: &ChartPage, pick: Pick) -> Selected {
     let bar = pick.bar as u32 + 1;
-    let beat = page.bar(bar).map_or(96, chart::PageBar::beat_ticks).max(1);
+    let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
     Selected::Beat { bar, beat: pick.tick / beat + 1 }
 }
 
@@ -125,6 +132,20 @@ impl Context {
     #[must_use]
     pub fn has_notes(&self) -> bool {
         !self.input.mode().is_input() && !self.input.state.picks.is_empty() && matches!(self.editing.selected, Selected::Beat { .. })
+    }
+
+    /// A step of the input's taken: what it is now, and what it says. In an
+    /// input mode what was just entered is what a mark or a palette goes on,
+    /// or the cursor's place with nothing entered. Returns the edit it makes.
+    pub fn take(&mut self, step: modes::Step) -> Option<ChartAction> {
+        self.input = step.input;
+        self.said = step.said;
+        if self.input.mode().is_input() {
+            let state = &self.input.state;
+            let Pos { bar, tick } = state.selected.unwrap_or(state.cursor);
+            self.editing.selected = beat_of(&self.page, Pick { bar, tick, voice: state.voice, head: None });
+        }
+        step.action
     }
 
     /// `picks` selected, and nothing else.
@@ -426,7 +447,9 @@ fn end(score: &Score, voice: u8, first: bool) -> Option<Pick> {
 #[must_use]
 pub fn entering(input: &modes::Input, model: Option<&Model>, at: Pick) -> modes::Input {
     let mut input = input.clone();
-    if let Some(event) = model.and_then(|model| notes::event_of(&model.score, at)) {
+    // A bar's whole rest is no length to go on with (MuseScore's neither).
+    let whole_bar = |event: &Event| matches!(event.kind, EventKind::Rest) && model.is_some_and(|m| m.score.bars.get(at.bar).is_some_and(|bar| event.duration.ticks() == bar.length));
+    if let Some(event) = model.and_then(|model| notes::event_of(&model.score, at)).filter(|event| !whole_bar(event)) {
         input.state.duration = Duration { dots: event.duration.dots, ..Duration::new(event.duration.value) };
     }
     input.state.voice = at.voice;
@@ -439,9 +462,7 @@ pub fn entering(input: &modes::Input, model: Option<&Model>, at: Pick) -> modes:
 fn enter(context: &mut Context, model: &Model, at: Pick, action: ChartViewAction) -> Option<ChartAction> {
     let entered = modes::run(model, &entering(&context.input, Some(model), at), ChartViewAction::NoteInputByName)?;
     let step = modes::run(model, &entered.input, action)?;
-    context.input = step.input;
-    context.said = step.said;
-    step.action
+    context.take(step)
 }
 
 #[cfg(test)]
