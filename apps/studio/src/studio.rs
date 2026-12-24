@@ -221,10 +221,11 @@ pub trait Recording {
     fn input_names(&self) -> Vec<String>;
     /// The devices a track can record from, each with whether it's open.
     fn input_devices(&self) -> Vec<(String, bool)>;
-    /// The computer's MIDI inputs by name, listed again, in device order
-    /// (a track's `mixer::Input::Midi` device): the hardware, the virtual
-    /// keyboard aside.
-    fn midi_inputs(&self) -> Vec<String>;
+    /// The computer's MIDI ports in device order (a track's
+    /// `mixer::Input::Midi` device, its `mixer::MidiOutput`'s): the
+    /// hardware, the virtual keyboard aside. Listed `again`, or as last
+    /// listed; none before they open.
+    fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts>;
 }
 
 impl Recording for studio_engine::Engine {
@@ -264,11 +265,11 @@ impl Recording for studio_engine::Engine {
         studio_engine::Engine::input_devices(self)
     }
 
-    fn midi_inputs(&self) -> Vec<String> {
-        self.midi_state()
-            .devices(midi_device::Direction::Input)
-            .map(|port| port.name.clone())
-            .collect()
+    fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts> {
+        if again {
+            self.midi_state();
+        }
+        self.listed_midi_ports()
     }
 }
 
@@ -639,10 +640,23 @@ impl Studio {
         self.recorder.as_ref().map(|recorder| recorder.input_devices()).unwrap_or_default()
     }
 
-    /// The computer's MIDI inputs in device order: none without the
-    /// engine's recorder here.
-    pub fn midi_inputs(&self) -> Vec<String> {
-        self.recorder.as_ref().map(|recorder| recorder.midi_inputs()).unwrap_or_default()
+    /// The computer's MIDI ports in device order, listed `again` or as
+    /// last listed: none before they open, or without the engine's
+    /// recorder here.
+    pub fn midi_ports(&self, again: bool) -> Option<mixer::ListedPorts> {
+        self.recorder.as_ref().and_then(|recorder| recorder.midi_ports(again))
+    }
+
+    /// `action`, a MIDI input or output set by its number alone with the
+    /// port at that number beside it: the engine's rule
+    /// (`studio_engine::Engine::run`), for what this copy does itself.
+    fn name_ports(&self, action: Action) -> Action {
+        match action {
+            Action::Mixer(
+                change @ (mixer::MixerAction::SetInput { port: None, .. } | mixer::MixerAction::SetMidiOutput { port: None, .. }),
+            ) => Action::Mixer(self.midi_ports(false).unwrap_or_default().named(change)),
+            other => other,
+        }
     }
 
     /// Whether the engine's recorder is recording.
@@ -698,6 +712,7 @@ impl Studio {
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
+        let action = self.name_ports(action);
         if let Some(project) = action.project() {
             self.project.execute(project)?;
             self.stepped(before);
@@ -856,6 +871,7 @@ impl Studio {
                 session.check(by, needed)?;
             }
             let name = action.name().to_string();
+            let action = self.name_ports(action);
             project.push(action.project().ok_or(ActionError::NotServed { name })?);
         }
         if project.is_empty() {

@@ -47,9 +47,52 @@ impl Engine {
 
     /// The MIDI ports and every port's settings, plugged in or not: what
     /// the Settings window's MIDI page lists (asked before the ports open,
-    /// the settings waiting for them).
+    /// the settings waiting for them). The ports are listed again, and when
+    /// one has come or gone since the tracks were last routed, they're
+    /// routed again: a track finds its own port back wherever it's listed.
     pub fn midi_state(&self) -> midi_device::MidiState {
-        self.midi.lock().unwrap_or_else(PoisonError::into_inner).state()
+        let (state, moved) = {
+            let mut midi = self.midi.lock().unwrap_or_else(PoisonError::into_inner);
+            let state = midi.state();
+            let moved = midi.ports.is_some() && midi.routed != state.ports;
+            if moved {
+                midi.routed.clone_from(&state.ports);
+            }
+            (state, moved)
+        };
+        if moved {
+            self.route_midi();
+        }
+        state
+    }
+
+    /// The MIDI ports a track can listen to and play into, as last listed
+    /// (by [`midi_state`](Self::midi_state)); none before they open. What a
+    /// track's port is found in, and missed from.
+    pub fn listed_midi_ports(&self) -> Option<mixer::ListedPorts> {
+        self.midi_ports().map(|ports| listed_ports(&ports.listed()))
+    }
+
+    /// `action`, a MIDI input or output set by number alone with the port
+    /// at that number now beside it, so the track keeps the device whoever
+    /// asked meant (`mixer::ListedPorts::named`).
+    pub(crate) fn name_ports(&self, action: actions::Action) -> actions::Action {
+        match action {
+            actions::Action::Mixer(
+                change @ (mixer::MixerAction::SetInput { port: None, .. } | mixer::MixerAction::SetMidiOutput { port: None, .. }),
+            ) => actions::Action::Mixer(self.listed_midi_ports().unwrap_or_default().named(change)),
+            other => other,
+        }
+    }
+
+    /// Every track's MIDI input and output routed again, by the ports there
+    /// are now.
+    fn route_midi(&self) {
+        self.mix
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .live
+            .follow(&self.project.state());
     }
 
     /// MIDI coming in from `ports` from now on: the audio thread reads
@@ -63,6 +106,7 @@ impl Engine {
                 // the rest go on.
                 let _ = ports.execute(action);
             }
+            midi.routed = ports.listed().ports;
             midi.ports = Some(ports.clone());
         }
         {
@@ -126,11 +170,7 @@ impl Engine {
             }
             midi.state()
         };
-        self.mix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .live
-            .follow(&self.project.state());
+        self.route_midi();
         Ok(state)
     }
 
@@ -274,6 +314,8 @@ impl Engine {
 pub(crate) struct MidiHost {
     pub(crate) ports: Option<Arc<midi_ports::MidiPorts>>,
     pub(crate) pending: midi_device::MidiState,
+    /// The ports there were when the tracks were last routed.
+    routed: Vec<midi_device::PortInfo>,
 }
 
 impl MidiHost {
@@ -283,20 +325,34 @@ impl MidiHost {
     }
 }
 
-/// The input slot a track's MIDI device number (`mixer::Input::Midi`'s)
-/// comes in on, once it has been on: the n-th hardware input
-/// ([`midi_device::MidiState::device`]) or the virtual keyboard.
-pub(crate) fn input_slot(ports: &midi_ports::MidiPorts, device: u8) -> Option<usize> {
-    let port = if device == mixer::VIRTUAL_KEYBOARD {
-        midi_device::PortId(midi_device::VIRTUAL_KEYBOARD.into())
+/// The input slot a track's MIDI input device comes in on, once it has
+/// been on: the port the track keeps, wherever it's listed, or where it
+/// keeps none (`port`) the hardware input at its number
+/// (`mixer::Input::Midi`'s); or the virtual keyboard. A port unplugged
+/// still has the slot it had, which nothing else is ever given.
+pub(crate) fn input_slot(ports: &midi_ports::MidiPorts, device: u8, port: Option<&mixer::MidiPort>) -> Option<usize> {
+    let id = if device == mixer::VIRTUAL_KEYBOARD {
+        midi_device::VIRTUAL_KEYBOARD.into()
     } else {
-        ports
-            .listed()
-            .device(midi_device::Direction::Input, usize::from(device))?
-            .id
-            .clone()
+        let listed = listed_ports(&ports.listed());
+        listed.input(device, port).or(port)?.id.clone()
     };
-    ports.input_slot(&port)
+    ports.input_slot(&midi_device::PortId(id))
+}
+
+/// The hardware in `state` as the mixer finds a track's ports in it: each
+/// way in the order devices are numbered ([`midi_device::MidiState::device`]).
+pub(crate) fn listed_ports(state: &midi_device::MidiState) -> mixer::ListedPorts {
+    let ports = |direction| {
+        state
+            .devices(direction)
+            .map(|port| mixer::MidiPort::new(port.id.0.clone(), port.name.clone()))
+            .collect()
+    };
+    mixer::ListedPorts {
+        inputs: ports(midi_device::Direction::Input),
+        outputs: ports(midi_device::Direction::Output),
+    }
 }
 
 /// Every setting in `state` as the actions that make it.

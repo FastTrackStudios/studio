@@ -4646,7 +4646,7 @@ mod input_menu_tests {
             device: Some(mixer::VIRTUAL_KEYBOARD),
             channel: Some(1),
         });
-        assert_eq!(named(input_select::Choice::Input(keyboard)), "mixer.set_input");
+        assert_eq!(named(input_select::Choice::Input(keyboard, None)), "mixer.set_input");
         assert_eq!(
             named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)),
             "mixer.set_monitoring"
@@ -5554,18 +5554,43 @@ fn ArrangementPanel() -> Element {
     rsx! { ArrangementHere { tcp } }
 }
 
+/// How often a window looks at the MIDI ports there are, ms.
+const MIDI_PORTS_MS: u64 = 1000;
+
 /// What a track's input menu (the track panel's, the mixer strip's)
 /// offers, asked as it opens (the card's open inputs, the computer's MIDI
 /// inputs, the devices to record from), and where each choice's action
 /// runs: this window, as a press runs it.
+///
+/// And the computer's MIDI ports, looked at once a second, so a track
+/// whose port isn't there says so (`mixer_store::MidiPortsHere`): once for
+/// the window, whichever of its panels asks first.
 pub fn use_input_sources(screen: &Screen) {
+    let looking = screen.clone();
+    use_hook(|| {
+        if try_consume_context::<mixer_store::MidiPortsHere>().is_some() {
+            return;
+        }
+        let look = move || looking.platform.studio.borrow().midi_ports(false);
+        let mut listed = Signal::new(look());
+        provide_context(mixer_store::MidiPortsHere(listed));
+        spawn(async move {
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(MIDI_PORTS_MS)).await;
+                let now = look();
+                if *listed.peek() != now {
+                    listed.set(now);
+                }
+            }
+        });
+    });
     let (asking, running) = (screen.clone(), screen.clone());
     use_context_provider(|| input_select::Sources {
         offered: Callback::new(move |()| {
             let studio = asking.platform.studio.borrow();
             input_select::Offered {
                 channels: studio.input_names(),
-                midi: studio.midi_inputs(),
+                midi: studio.midi_ports(true).unwrap_or_default().inputs,
                 devices: studio.input_devices(),
             }
         }),

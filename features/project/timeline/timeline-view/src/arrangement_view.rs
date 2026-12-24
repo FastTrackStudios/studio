@@ -479,7 +479,8 @@ pub fn ArrangementView(
         }))
     });
     let store = use_track_store();
-    let strips = mixer_view_model::strips(&project, Some(&timeline));
+    let mut strips = mixer_view_model::strips(&project, Some(&timeline));
+    mixer_store::use_missing_ports(&mut strips);
     use_strips(store, strips.clone());
 
     let mut size = use_signal(|| Option::<(f32, f32)>::None);

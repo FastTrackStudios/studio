@@ -95,6 +95,7 @@ fn notes_played_on_a_port_while_recording_become_a_midi_take_on_their_stamped_fr
                     device: Some(device),
                     channel: None,
                 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetMonitoring {
                 id: TrackId(1),

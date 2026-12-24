@@ -37,6 +37,7 @@ mod midi;
 mod midi_in;
 mod midi_out;
 mod midi_record;
+mod midi_replug;
 mod missing_media;
 mod no_allocation;
 mod offline;

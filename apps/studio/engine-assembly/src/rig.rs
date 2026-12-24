@@ -441,6 +441,7 @@ impl crate::Engine {
             ProjectAction::Mixer(mixer::MixerAction::SetInput {
                 id: track,
                 input: Some(mixer::Input::Audio { channel }),
+                port: None,
             }),
             ProjectAction::Mixer(mixer::MixerAction::SetRecord {
                 id: track,

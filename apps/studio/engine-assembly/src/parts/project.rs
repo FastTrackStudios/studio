@@ -248,6 +248,7 @@ impl Engine {
         let mut all: Vec<ProjectAction> = Vec::new();
         let refused = |step: usize, why: Refusal| BatchError::Refused { step, why: Box::new(why) };
         for (step, action) in batch.actions.iter().enumerate() {
+            let action = &self.name_ports(action.clone());
             let engine_action = engine_action_of(action).ok_or(BatchError::NotADocumentEdit {
                 step,
                 name: action.name().to_string(),
