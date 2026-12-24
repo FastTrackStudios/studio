@@ -372,6 +372,53 @@ pub fn Studio(ready: Ready) -> Element {
         let mut go = go.clone();
         move || go(start.clone())
     });
+    // The address bar follows the page, and the browser's Back goes back one.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use crate::address::{Trail, bar};
+        let trail = use_hook(|| Rc::new(std::cell::RefCell::new(Trail::new(bar::step(), at.peek().clone()))));
+        // A share link and the demo are how the page is reached: their address stays.
+        let kept = use_hook(|| {
+            let opening = Opening::from_page();
+            opening.share.is_some() || opening.demo
+        });
+        use_effect({
+            let trail = trail.clone();
+            move || {
+                let now = at();
+                let step = trail.borrow_mut().moved(&now);
+                if let Some(step) = step {
+                    bar::show(step, &now, kept);
+                }
+            }
+        });
+        let gone = use_callback({
+            let (mut go, store) = (go.clone(), store.clone());
+            move |n: usize| {
+                let been = trail.borrow_mut().gone_to(n);
+                let to = been.unwrap_or_else(|| {
+                    // From before a reload.
+                    let opening = Opening::from_page();
+                    let setlist = opening.setlist.as_ref().and_then(|name| library::setlist_named(&store, name));
+                    let to = opening.in_app(at.peek().app, setlist);
+                    trail.borrow_mut().found(to.clone());
+                    to
+                });
+                go(Where {
+                    sheet: false,
+                    drawer: false,
+                    ..to
+                });
+            }
+        });
+        let runtime = dioxus::core::Runtime::current();
+        use_hook(move || {
+            bar::on_gone(move |n| {
+                let _inside = dioxus::core::RuntimeGuard::new(runtime.clone());
+                gone.call(n);
+            });
+        });
+    }
     // What another device changes on Drive, read again and shown.
     // Drive's changes and saves land in drive-client's callbacks, outside
     // Dioxus: each enters the page's runtime before it touches a signal.

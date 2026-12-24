@@ -258,6 +258,24 @@ async function run() {
   const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+  // The browser's Back goes back a page, a reload stays on it, and Back still
+  // works after one. `shows(tab)`: `tab` is the page showing; the view's tabs
+  // have just been pressed in order.
+  const historyWalk = async (app, tag, shows) => {
+    const [first, second] = app.view.slice(-3);
+    const here = (tab) => until(`(${shows(tab)}) && location.pathname`, 30000);
+    await js(`history.back()`);
+    const back = await here(second);
+    check(`${tag}: the browser's Back goes from ${app.view.at(-1)} to ${second}`, !!back, back ?? (await js(`location.href`)));
+    await page("Page.reload", {});
+    await wait(500);
+    const again = await here(second);
+    check(`${tag}: a reload stays on ${second}`, !!again, again ?? (await js(`location.href`)));
+    await js(`history.back()`);
+    const further = await here(first);
+    check(`${tag}: Back after a reload goes on to ${first}`, !!further, further ?? (await js(`location.href`)));
+  };
+
   // An app that is its view alone (Ignition): its own window, on the busk
   // page at once, the set loaded; each page opens from the phone's foot or
   // the desktop's bar; Home lists the set and loads another; no Overview,
@@ -311,6 +329,7 @@ async function run() {
       }
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
+    await historyWalk(app, tag, app.shows);
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
     const foreign = await until(app.shows(app.view[0]), 60000);
     check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);
@@ -495,6 +514,8 @@ async function run() {
           await press("[data-signal-unload]");
           check(`${tag}: Unload stops it`, (await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "controller"`, 5000)) === true);
         }
+
+        await historyWalk(app, tag, (tab) => `document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}`);
 
         await press("[data-home-press=back]");
         const back = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab); return t.includes("Overview") && !!document.querySelector("[data-home-press=open-view]"); })()`, 10000);
