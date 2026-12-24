@@ -67,10 +67,14 @@ pub struct MeasureFrame<'a> {
     /// Source MusicXML measure width, in tenths, when available.
     pub source_measure_width: Option<f64>,
     /// Per-beat segment x-positions (measure-local, in points) emitted by
-    /// the chord-rest layout pass. When present, beat_x() snaps to the
-    /// closest segment so figured-bass numerals / dynamics line up under
-    /// their chord symbol instead of a uniform grid approximation.
+    /// the chord-rest layout pass. When present, beat_x() follows them, so
+    /// figured-bass numerals / dynamics line up under what sounds on their
+    /// beat instead of a uniform grid approximation.
     pub segment_positions: Option<&'a [f64]>,
+    /// The tick each segment starts at, from the bar's start. Empty reads
+    /// the segments as one a beat.
+    pub segment_ticks: &'a [i32],
+    pub ticks_per_beat: f64,
     /// Optional x-position for beat-1 dynamics at the start of a system.
     /// This keeps line-opening dynamics in the prefix column under the clef
     /// instead of pushing them into the first measure's rhythmic content.
@@ -91,16 +95,28 @@ impl<'a> MeasureFrame<'a> {
             return x;
         }
 
-        let beat_idx = beat.saturating_sub(1) as usize;
-        if let Some(segments) = self.segment_positions
-            && !segments.is_empty()
-        {
-            // Segment positions are points from the bar start (the chord
-            // renderer adds them to `measure_x` as they are). Scaling them by
-            // the staff space put a beat-1 cue under beat 2 and sent a
-            // hairpin off the page.
-            let idx = beat_idx.min(segments.len() - 1);
-            return self.measure_x + segments[idx];
+        // Segment positions are points from the bar start (the chord
+        // renderer adds them to `measure_x` as they are).
+        if let Some(segments) = self.segment_positions.filter(|s| !s.is_empty()) {
+            let tick = f64::from(beat.max(1) - 1) * self.ticks_per_beat;
+            let at = |i: usize| self.segment_ticks.get(i).map_or(i as f64 * self.ticks_per_beat, |&t| f64::from(t));
+            let next = (0..segments.len()).find(|&i| at(i) >= tick - 0.5);
+            return self.measure_x
+                + match next {
+                    Some(0) => segments[0],
+                    // Between two attacks: as far along as the beat is.
+                    Some(i) => {
+                        let (from, to) = (at(i - 1), at(i));
+                        segments[i - 1] + (segments[i] - segments[i - 1]) * ((tick - from) / (to - from)).clamp(0.0, 1.0)
+                    }
+                    // Past the last attack: on the way to the barline.
+                    None => {
+                        let last = segments.len() - 1;
+                        let end = f64::from(self.beats_per_measure) * self.ticks_per_beat;
+                        let along = ((tick - at(last)) / (end - at(last)).max(1.0)).clamp(0.0, 1.0);
+                        segments[last] + (self.measure_width - segments[last]).max(0.0) * along
+                    }
+                };
         }
         let beats = self.beats_per_measure.max(1) as f64;
         let beat_clamped = (beat.max(1) as f64 - 1.0).min(beats - 1.0);
@@ -339,25 +355,9 @@ fn cue_width(words: &str) -> f64 {
 /// A tempo change over the bar it lands on: the beat's note and `= 120`,
 /// above the staff at the bar's start, as the header writes the opening
 /// tempo (MuseScore's tempo text).
-pub fn render_tempo_mark(bpm: u32, frame: &MeasureFrame<'_>, id_counter: &mut u64) -> SceneNode {
-    let text_size = frame.spatium * 1.8;
-    let glyph_size = 3.0;
-    let baseline = frame.staff_top() - frame.spatium * 2.8;
-    let x = frame.measure_x + frame.spatium * 0.4;
-    let note_width = glyph_size * frame.spatium * 0.45;
-    let paints = vec![
-        PaintCommand::glyph('\u{eca5}', Point::new(x, baseline), glyph_size, Color::BLACK), // metNoteQuarterUp
-        PaintCommand::Text {
-            text: format!("= {bpm}"),
-            font_family: "FreeSans".to_string(),
-            font_size: text_size,
-            position: Point::new(x + note_width + frame.spatium * 0.4, baseline),
-            color: Color::BLACK,
-            anchor: crate::engraver::scene::paint::TextAnchor::Start,
-            weight: crate::engraver::scene::paint::FontWeight::Bold,
-            style: crate::engraver::scene::paint::FontStyle::Normal,
-        },
-    ];
+pub fn render_tempo_mark(bpm: f64, time_signature: (u8, u8), frame: &MeasureFrame<'_>, id_counter: &mut u64) -> SceneNode {
+    let at = Point::new(frame.measure_x + frame.spatium * 0.4, frame.staff_top() - frame.spatium * 2.8);
+    let (paints, _) = super::tempo_mark::TempoMark::of(bpm, time_signature).paints(at, frame.spatium * 1.8);
     let mut node = SceneNode::leaf(SemanticId::new(ElementType::Tempo, *id_counter), paints);
     node.set_element_type("tempo_change");
     *id_counter += 1;
@@ -819,7 +819,7 @@ pub fn scene_ink_bounds(node: &SceneNode, transform: Affine) -> Option<Rect> {
     bounds
 }
 
-fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
+pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
     use crate::engraver::scene::paint::PaintCommand;
     match cmd {
         PaintCommand::Text {
@@ -827,12 +827,19 @@ fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
             font_size,
             position,
             anchor,
+            font_family,
+            weight,
+            style,
             ..
         } => {
-            // Font metrics are not available this late in the notation pass,
-            // so keep this conservative. Boxed staff text contributes its
-            // exact frame rect separately.
-            let w = text.chars().count() as f64 * font_size * 0.48;
+            // The width it prints at. The bundle carries no bold face: a
+            // bold line runs about a twelfth wider than its upright one.
+            let italic = matches!(style, crate::engraver::scene::paint::FontStyle::Italic);
+            let bold = if matches!(weight, crate::engraver::scene::paint::FontWeight::Bold) { 1.08 } else { 1.0 };
+            let w = crate::engraver::fonts::ChartFontBundle::shared().map_or_else(
+                |_| text.chars().count() as f64 * font_size * 0.48,
+                |fonts| fonts.text_outline(text, font_family, *font_size, italic).1 * bold,
+            );
             let h = font_size;
             let (x0, x1) = match anchor {
                 crate::engraver::scene::paint::TextAnchor::Start => (position.x, position.x + w),
@@ -841,7 +848,11 @@ fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
             };
             Some(Rect::new(x0, position.y - h * 0.65, x1, position.y + h * 0.1))
         }
-        PaintCommand::Glyph { position, size, .. } => {
+        PaintCommand::Glyph { codepoint, position, size, .. } => {
+            let ink = crate::engraver::fonts::ChartFontBundle::shared().ok().and_then(|fonts| fonts.glyph_ink(*codepoint));
+            if let Some(ink) = ink {
+                return Some(ink.scale_from_origin(*size) + position.to_vec2());
+            }
             let half = size * 0.6;
             Some(Rect::new(
                 position.x - half,
@@ -1244,6 +1255,8 @@ mod tests {
             beats_per_measure: 4,
             source_measure_width: None,
             segment_positions: None,
+            segment_ticks: &[],
+            ticks_per_beat: 480.0,
             system_start_dynamic_x: None,
             section_start_dynamic_stack: None,
         }
@@ -1429,6 +1442,8 @@ mod tests {
             beats_per_measure: 4,
             source_measure_width: None,
             segment_positions: None,
+            segment_ticks: &[],
+            ticks_per_beat: 480.0,
             system_start_dynamic_x: Some(40.0),
             section_start_dynamic_stack: Some(DynamicStackAnchor {
                 x: 24.0,
@@ -1474,6 +1489,8 @@ mod tests {
             beats_per_measure: 6,
             source_measure_width: Some(272.0),
             segment_positions: None,
+            segment_ticks: &[],
+            ticks_per_beat: 480.0,
             system_start_dynamic_x: None,
             section_start_dynamic_stack: None,
         };

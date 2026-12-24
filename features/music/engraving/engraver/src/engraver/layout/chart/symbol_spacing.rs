@@ -19,7 +19,7 @@
 //! what made a bar of eight chord changes ask for a whole line.
 
 use crate::chart::types::{ChordInstance, Measure, RhythmElement};
-use crate::engraver::layout::tlayout::{HarmonyStyle, harmony_layout};
+use crate::engraver::layout::tlayout::{HarmonyParams, HarmonyStyle, harmony_layout, parse_chord};
 use crate::time::{MusicalPositionExt as _, TimeSignature};
 
 use super::{chord_layout, chord_renderer, constants, spacing};
@@ -37,8 +37,9 @@ pub struct SymbolExtent {
 /// A chord symbol that prints in its bar, and where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PrintedSymbol {
-    /// Index into `measure.chords`.
-    pub chord_idx: usize,
+    /// Index into `measure.chords`; `None` for a chord the next bar pushes
+    /// into this one.
+    pub chord_idx: Option<usize>,
     /// Onset within the bar, in ticks (quarter = 480).
     pub onset: i32,
     /// Printed extent.
@@ -154,8 +155,19 @@ pub fn symbol_extent(chord: &ChordInstance, style: &HarmonyStyle) -> SymbolExten
 /// vertical fraction. Symbols without a bass ignore `stack`.
 #[must_use]
 pub fn stacked_symbol_extent(chord: &ChordInstance, style: &HarmonyStyle, stack: f64) -> SymbolExtent {
-    let params = chord_layout::chord_to_harmony_params(chord, style).with_bass_stack(stack);
-    let (layout, _) = harmony_layout(&params);
+    params_extent(&chord_layout::chord_to_harmony_params(chord, style).with_bass_stack(stack))
+}
+
+/// The printed extent of a chord the next bar pushes into this one, laid out
+/// as [`chord_renderer::render_spillback_chords`] draws it.
+fn spilled_extent(symbol: &str, style: &HarmonyStyle) -> SymbolExtent {
+    let mut params = parse_chord(symbol);
+    params.style = style.clone();
+    params_extent(&params)
+}
+
+fn params_extent(params: &HarmonyParams) -> SymbolExtent {
+    let (layout, _) = harmony_layout(params);
     SymbolExtent {
         left: (params.position.x - layout.bounds.x0).max(0.0),
         right: (layout.bounds.x1 - params.position.x).max(0.0),
@@ -175,6 +187,10 @@ pub fn stacked_symbol_extent(chord: &ChordInstance, style: &HarmonyStyle, stack:
 /// renderer prints that chord over its anticipation, so the bar is spaced
 /// for it there and not on its written beat. Pass `&[]` when only widths
 /// matter.
+///
+/// `spilled` (`(tick, symbol)`, from
+/// [`RhythmBuildResult::spillback_onsets`](super::rhythm_builder::RhythmBuildResult::spillback_onsets))
+/// are the chords the next bar pushes into this one: they print here too.
 #[must_use]
 pub fn printed_symbols(
     measure: &Measure,
@@ -182,6 +198,7 @@ pub fn printed_symbols(
     time_signature: (u8, u8),
     is_boundary: bool,
     push_onsets: &[(usize, i32)],
+    spilled: &[(i32, String)],
 ) -> Vec<PrintedSymbol> {
     let mut printed = Vec::new();
     let mut last_in_bar: Option<&str> = None;
@@ -208,38 +225,44 @@ pub fn printed_symbols(
             chord_onset_tick(measure, chord_idx, time_signature)
         };
         printed.push(PrintedSymbol {
-            chord_idx,
+            chord_idx: Some(chord_idx),
             onset,
             extent: symbol_extent(chord, style),
             stack: 0.0,
         });
     }
+    printed.extend(spilled.iter().map(|(onset, symbol)| PrintedSymbol {
+        chord_idx: None,
+        onset: *onset,
+        extent: spilled_extent(symbol, style),
+        stack: 0.0,
+    }));
     printed.sort_by_key(|s| s.onset);
 
     // A slash chord crowded by the next symbol folds toward a fraction, and
     // takes the narrower width it will print at.
     let bar_ticks = (f64::from(time_signature.0) * ticks_per_beat(time_signature)).round() as i32;
     let onsets: Vec<i32> = printed.iter().map(|p| p.onset).collect();
+    // A spilled chord is drawn inline whatever its bass: only the bar's own
+    // slash chords fold.
+    let is_slash: Vec<bool> = printed
+        .iter()
+        .map(|p| p.chord_idx.is_some_and(|i| measure.chords[i].full_symbol.contains('/')))
+        .collect();
     for (i, symbol) in printed.iter_mut().enumerate() {
-        let chord = &measure.chords[symbol.chord_idx];
-        if !chord.full_symbol.contains('/') {
+        if !is_slash[i] {
             continue;
         }
         let next = onsets.get(i + 1).copied().unwrap_or(bar_ticks);
         symbol.stack = slash_stack_for_span(next - symbol.onset);
     }
-    let is_slash: Vec<bool> = printed
-        .iter()
-        .map(|p| measure.chords[p.chord_idx].full_symbol.contains('/'))
-        .collect();
     let mut stacks: Vec<f64> = printed.iter().map(|p| p.stack).collect();
     stack_adjacent_slash_chords(&onsets, &is_slash, &mut stacks);
     spread_stacking(&onsets, &is_slash, &mut stacks);
     for (symbol, stack) in printed.iter_mut().zip(stacks) {
         symbol.stack = stack;
-        if stack > 0.0 {
-            let chord = &measure.chords[symbol.chord_idx];
-            symbol.extent = stacked_symbol_extent(chord, style, stack);
+        if let Some(chord_idx) = symbol.chord_idx.filter(|_| stack > 0.0) {
+            symbol.extent = stacked_symbol_extent(&measure.chords[chord_idx], style, stack);
         }
     }
     printed
@@ -403,7 +426,7 @@ mod tests {
 
     fn symbol(onset: i32, right: f64) -> PrintedSymbol {
         PrintedSymbol {
-            chord_idx: 0,
+            chord_idx: Some(0),
             onset,
             extent: SymbolExtent { left: 0.0, right },
             stack: 0.0,

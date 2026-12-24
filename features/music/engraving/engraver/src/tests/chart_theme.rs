@@ -1,21 +1,14 @@
 #![allow(clippy::chunks_exact_to_as_chunks, clippy::field_reassign_with_default)] // ported as it was
-//! Chart themes, rendered: the default look against a golden captured
-//! before themes existed, and two themes that differ from it — and from
-//! each other — in geometry, type, colour and artwork.
-//!
-//! Goldens live in `tests/golden/chart_theme/`. To regenerate after an
-//! intended change, run with `KEYFLOW_UPDATE_GOLDEN=1` and review the PNGs.
-//! `default.png` is the one that matters most: it was rendered by the
-//! pre-theme `ChartView` (keyflow `fd88851`), so matching it is the proof
-//! that the default look did not regress — and the switch never rewrites
-//! it.
+//! Chart themes, rendered: the default look and two themes that differ
+//! from it, and from each other, in geometry, type, colour and artwork,
+//! against goldens in `tests/golden/chart_theme/` (see `golden`).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyrender::{ImageRenderer as _, PaintScene as _};
 use anyrender_vello_cpu::VelloCpuImageRenderer;
+use super::golden::{Picture, assert_golden, page_one};
 use crate::api::pipeline::Paper;
 use crate::layout::PageMargins;
 use crate::renderer::{
@@ -119,81 +112,13 @@ fn blueprint() -> ChartTheme {
     }
 }
 
-/// Page 1 of `chart` under `view`'s theme, as `(width, height, rgba8)`.
-fn render_page_one(view: &mut ChartView, chart: &chord_chart::Chart) -> (u32, u32, Vec<u8>) {
-    // Lay out (into a throwaway scene) to learn the page box.
-    view.paint(&mut anyrender::Scene::new(), chart, KEY, 816.0, SCALE, 1.0, (0.0, 0.0), None);
-    let (x, y, w, h) = view.page(1).expect("a page");
-    let k = crate::renderer::points_to_px(SCALE);
-    let (pw, ph) = ((w * k).ceil() as u32, (h * k).ceil() as u32);
-    let mut renderer = VelloCpuImageRenderer::new(pw, ph);
-    let mut buf = Vec::new();
-    renderer.render_to_vec(
-        |scene| {
-            view.paint(scene, chart, KEY, f64::from(pw), SCALE, 1.0, (x, y), None);
-        },
-        &mut buf,
-    );
-    (pw, ph, buf)
-}
-
-fn golden_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden/chart_theme")
-        .join(format!("{name}.png"))
-}
-
-fn write_png(path: &PathBuf, w: u32, h: u32, rgba: &[u8]) {
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("golden dir");
-    let file = std::fs::File::create(path).expect("create golden");
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().expect("png header").write_image_data(rgba).expect("png data");
-}
-
-fn read_png(path: &PathBuf) -> (u32, u32, Vec<u8>) {
-    let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e} (run with KEYFLOW_UPDATE_GOLDEN=1)", path.display()));
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().expect("png info");
-    let mut buf = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).expect("png frame");
-    buf.truncate(info.buffer_size());
-    (info.width, info.height, buf)
-}
-
-/// Compare against the golden, allowing anti-aliasing noise: a pixel
-/// "differs" when any channel is off by more than 8, and at most 0.2% of
-/// pixels may differ.
-fn assert_golden(name: &str, (w, h, rgba): &(u32, u32, Vec<u8>)) {
-    let path = golden_path(name);
-    // `default` is the pre-theme capture; regenerating it from this code
-    // would prove nothing, so the switch never touches it.
-    if name != "default" && std::env::var_os("KEYFLOW_UPDATE_GOLDEN").is_some() {
-        write_png(&path, *w, *h, rgba);
-        return;
-    }
-    let (gw, gh, golden) = read_png(&path);
-    assert_eq!((gw, gh), (*w, *h), "{name}: page size changed");
-    let differing = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(golden.chunks_exact(4))
-        .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
-        .count();
-    let total = (*w * *h) as usize;
-    if differing * 500 > total {
-        let actual = path.with_extension("actual.png");
-        write_png(&actual, *w, *h, rgba);
-        panic!(
-            "{name}: {differing} of {total} pixels differ from the golden; wrote {}",
-            actual.display()
-        );
-    }
+/// Page 1 of `chart` under `view`'s theme.
+fn render_page_one(view: &mut ChartView, chart: &chord_chart::Chart) -> Picture {
+    page_one(view, chart, KEY, SCALE, 1.0)
 }
 
 /// Mean luminance over the page, 0..1.
-fn luminance((_, _, rgba): &(u32, u32, Vec<u8>)) -> f64 {
+fn luminance((_, _, rgba): &Picture) -> f64 {
     let sum: f64 = rgba
         .as_chunks::<4>()
         .0
@@ -204,11 +129,11 @@ fn luminance((_, _, rgba): &(u32, u32, Vec<u8>)) -> f64 {
 }
 
 #[test]
-fn default_theme_matches_the_pre_theme_golden() {
+fn default_theme_matches_its_golden() {
     let chart = chart();
     let mut view = ChartView::new().expect("view");
     let page = render_page_one(&mut view, &chart);
-    assert_golden("default", &page);
+    assert_golden("chart_theme/default", &page);
 
     // An explicit default theme is the same thing.
     let mut themed = ChartView::new().expect("view").with_theme(ChartTheme::default());
@@ -221,8 +146,8 @@ fn two_themes_render_materially_differently() {
     let default = render_page_one(&mut ChartView::new().expect("view"), &chart);
     let night = render_page_one(&mut ChartView::new().expect("view").with_theme(night()), &chart);
     let blueprint = render_page_one(&mut ChartView::new().expect("view").with_theme(blueprint()), &chart);
-    assert_golden("night", &night);
-    assert_golden("blueprint", &blueprint);
+    assert_golden("chart_theme/night", &night);
+    assert_golden("chart_theme/blueprint", &blueprint);
 
     // Geometry: A4 is narrower and taller than Letter.
     assert_eq!((default.0, default.1), (816, 1056));

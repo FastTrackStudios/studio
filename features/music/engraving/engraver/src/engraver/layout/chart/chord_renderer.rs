@@ -413,10 +413,13 @@ fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderCo
         *id_counter += 1;
         id
     };
-    if has(|c| matches!(c, Command::Accent)) {
+    // A marcato is already an accent, and a stronger one: `>` with it says
+    // nothing more, and the two marks share one place.
+    let marcato = has(|c| matches!(c, Command::Marcato));
+    if has(|c| matches!(c, Command::Accent)) && !marcato {
         nodes.push(create_accent_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
-    if has(|c| matches!(c, Command::Marcato)) {
+    if marcato {
         nodes.push(create_marcato_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
     if staccato {
@@ -1407,7 +1410,14 @@ fn fold_crowded_slash_chords(
 
     let pad = ctx.spatium * super::symbol_spacing::COLLISION_PADDING_SPATIUMS;
     let comfort = ctx.spatium * SLASH_COMFORT_SPATIUMS;
-    let bar_end = ctx.measure_x + ctx.measure_width;
+    // The bar's last symbol has room up to the barline, or to the chord the
+    // next bar pushes into this one.
+    let bar_end = ctx
+        .spillback_positions
+        .iter()
+        .filter_map(|(segment, _)| ctx.segment_positions.get(*segment))
+        .map(|x| ctx.measure_x + x - ctx.min_chord_symbol_gap)
+        .fold(ctx.measure_x + ctx.measure_width, f64::min);
     let mut stacks = vec![0.0; chord_bounds_info.len()];
     for i in 0..chord_bounds_info.len() {
         let Some(params) = stackable.get(i).and_then(Option::as_ref) else {

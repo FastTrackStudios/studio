@@ -109,6 +109,11 @@ impl Line {
     }
 }
 
+/// Whether `node` is the accent, marcato or staccato over a chord's slash.
+fn is_attack_mark(node: &SceneNode) -> bool {
+    matches!(node.metadata.get("element_type").map(String::as_str), Some("accent" | "marcato" | "staccato"))
+}
+
 impl ChartLayoutEngine {
     /// Bar `frame` drawn onto `line`, but for what waits until the line's
     /// bars are all there ([`Self::finish_line`]). Returns its segments,
@@ -258,6 +263,8 @@ impl ChartLayoutEngine {
             beats_per_measure: measure_ts.0,
             source_measure_width: measure.source_measure_width,
             segment_positions: Some(&segment_positions),
+            segment_ticks: &segment_ticks,
+            ticks_per_beat: super::symbol_spacing::ticks_per_beat(measure_ts),
             system_start_dynamic_x: (local_measure_idx == 0).then_some(content_x + clef_width * 0.5),
             section_start_dynamic_stack: (sys_idx == 0 && local_measure_idx == 0)
                 .then_some(section_start_dynamic_stack)
@@ -379,6 +386,13 @@ impl ChartLayoutEngine {
         // the most room over its notes.
         let mut chords = std::mem::take(&mut line.chords);
         if line.bars.iter().any(|bar| bar.notes) {
+            // An attack's mark belongs to its slash, not to the symbol over
+            // it: it stays down, and the symbols clear it too.
+            let marks = chords.extract_if(.., |(node, _)| is_attack_mark(node)).collect::<Vec<_>>();
+            for (node, what) in marks {
+                notation_renderer::add_scene_obstacles(&mut line.skyline, &node, Affine::IDENTITY, true, true);
+                line.draw(root, node, what);
+            }
             let nodes: Vec<&SceneNode> = chords.iter().map(|(node, _)| node).collect();
             let lift = notation_renderer::lift_over(&line.skyline, &nodes, spatium * 0.6);
             for (node, _) in &mut chords {

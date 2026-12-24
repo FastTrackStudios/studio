@@ -24,18 +24,18 @@ pub(super) struct BarNotations<'a> {
     pub(super) bar_end: f64,
     pub(super) line_end: f64,
     /// The tempo the bar changes to (`->120` on it), if it does.
-    pub(super) tempo: Option<u32>,
+    pub(super) tempo: Option<f64>,
 }
 
 /// The tempo bar `measure_idx` of `section` changes to, if one is written
 /// on it: a change counts its bar within its section.
-pub(super) fn tempo_change_at(chart: &Chart, section: &crate::chart::types::ChartSection, measure_idx: usize) -> Option<u32> {
+pub(super) fn tempo_change_at(chart: &Chart, section: &crate::chart::types::ChartSection, measure_idx: usize) -> Option<f64> {
     let section_idx = chart.sections.iter().position(|each| core::ptr::eq(each, section))?;
     chart
         .tempo_changes
         .iter()
         .rfind(|change| change.section_index == section_idx && usize::try_from(change.position.total_duration.measure).ok() == Some(measure_idx))
-        .map(|change| change.to_tempo.bpm.round() as u32)
+        .map(|change| change.to_tempo.bpm)
 }
 
 /// A notation waiting for the system's skyline: the node, whether it sits
@@ -68,7 +68,7 @@ impl ChartLayoutEngine {
         let autoplace_gap = self.config.spatium * 0.1;
         let mut pending_notation: Vec<PendingNotation> = Vec::new();
         if let Some(bpm) = tempo {
-            let mut node = notation_renderer::render_tempo_mark(bpm, notation_frame, id_counter);
+            let mut node = notation_renderer::render_tempo_mark(bpm, measure.time_signature, notation_frame, id_counter);
             if let Some(page) = page_number {
                 node.set_page(page);
             }

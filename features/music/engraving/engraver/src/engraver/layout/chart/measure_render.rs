@@ -170,6 +170,7 @@ impl ChartLayoutEngine {
 
         // Capture spillback positions and note pitches from rhythm result
         let spillback_positions = rhythm_result.spillback_positions.clone();
+        let spillback_onsets = rhythm_result.spillback_onsets();
         let note_pitches = rhythm_result.note_pitches.clone();
         let note_pitch_stacks = rhythm_result.note_pitch_stacks.clone();
         // Where pushed chords are drawn, before the entries are re-split
@@ -249,7 +250,7 @@ impl ChartLayoutEngine {
         // one while sitting on its own slash: the beats widen, the symbols
         // stay put.
         let symbol_spacing = super::symbol_spacing::SymbolSpacing::new(self.config.spatium, self.config.min_chord_symbol_gap);
-        let symbols = super::symbol_spacing::printed_symbols(measure, harmony_style, time_signature, is_boundary, &push_onsets);
+        let symbols = super::symbol_spacing::printed_symbols(measure, harmony_style, time_signature, is_boundary, &push_onsets, &spillback_onsets);
         let mut chord_min_widths = super::symbol_spacing::symbol_segment_minimums(&segments, &symbols, symbol_spacing);
         // Equal beats, equal space — as far as the bar has room for it. The
         // room past the symbols' own minimums goes first to evening the

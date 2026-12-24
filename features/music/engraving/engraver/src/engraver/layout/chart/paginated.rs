@@ -240,7 +240,7 @@ impl ChartLayoutEngine {
                             page_x,
                             page_offset_y,
                             page_width,
-                            &chart.metadata,
+                            &engine_helpers::header_metadata(chart),
                             chart.opening_tempo().as_ref(),
                             count_in_measures,
                             time_signature,
