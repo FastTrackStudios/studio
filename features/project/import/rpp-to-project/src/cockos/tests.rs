@@ -652,3 +652,16 @@ fn one_of_reapers_that_nothing_plays_is_said() {
         "{said:?}"
     );
 }
+
+#[test]
+fn an_effect_on_a_take_is_said() {
+    let file = rpp::parse_project_text(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n<TRACK\nNAME Vox\n<ITEM\nPOSITION 0\nLENGTH 1\nNAME lead\n<SOURCE WAVE\nFILE \"lead.wav\"\n>\n<TAKEFX\nSHOW 0\nBYPASS 0 0 0\n<VST \"VST: ReaTune (Cockos)\" reatune.vst.dylib 0 \"\" 1919251566<5653547265746E7265617475> \"\"\n>\nWAK 0 0\n>\n>\n>\n>\n",
+    )
+    .unwrap();
+    let said: Vec<String> = crate::open(&file).not_carried.iter().map(ToString::to_string).collect();
+    assert!(
+        said.iter().any(|note| note.contains("effects on a take (VST: ReaTune (Cockos))")),
+        "{said:?}"
+    );
+}
