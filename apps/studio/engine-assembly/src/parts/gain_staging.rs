@@ -7,20 +7,27 @@ use crate::*;
 use gain_staging::{GainStagingAction, Heard, MatchLoudness, Refused, Staged, Where, moves};
 use render::{Listening as _, Tap};
 
+/// What makes `staged`'s moves: each track's trim or fader set.
+#[must_use]
+pub fn gain_staged(staged: &Staged) -> Vec<project::ProjectAction> {
+    let moved = staged.moves.iter().filter(|moved| moved.by_db != 0.0);
+    moved
+        .map(|moved| {
+            project::ProjectAction::Mixer(match staged.control {
+                Where::Trim => mixer::MixerAction::SetTrim { id: moved.track, db: moved.to_db },
+                Where::Fader => mixer::MixerAction::SetVolume { id: mixer::StripId::Track(moved.track), gain: 10_f64.powf(moved.to_db / 20.0) },
+            })
+        })
+        .collect()
+}
+
 impl Engine {
     /// [`run`](Self::run)'s gain-staging actions.
     pub(crate) fn run_gain_staging(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let actions::Action::GainStaging(GainStagingAction::MatchLoudness(asked)) = action else { unreachable!("routed here by `run`") };
         let staged = self.match_loudness(asked).map_err(actions::Refusal::GainStaging)?;
         if staged.done {
-            let made = staged.moves.iter().filter(|moved| moved.by_db != 0.0).map(|moved| {
-                let id = mixer::StripId::Track(moved.track);
-                project::ProjectAction::Mixer(match staged.control {
-                    Where::Trim => mixer::MixerAction::SetTrim { id, db: moved.to_db },
-                    Where::Fader => mixer::MixerAction::SetVolume { id, gain: 10_f64.powf(moved.to_db / 20.0) },
-                })
-            });
-            let made: Vec<_> = made.collect();
+            let made = gain_staged(&staged);
             if !made.is_empty() {
                 self.project.execute_all(made)?;
             }

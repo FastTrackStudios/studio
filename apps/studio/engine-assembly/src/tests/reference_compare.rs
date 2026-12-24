@@ -3,6 +3,7 @@
 //! at the level that matches it to the mix, then the mix again, with
 //! nothing of the song changed.
 
+use project::Project as _;
 use super::studio_parts;
 
 use reference_compare::{Compared, ReferenceAction};

@@ -31,7 +31,7 @@ fn song() -> ProjectState {
     ];
     let mut song = ProjectState::from_parts(tracks, []).apply_all(&set).expect("the song builds");
     let ride = |id, address| Envelope { armed: true, ..Envelope::new(EnvelopeId(id), address) };
-    song.automation = Automation::from_envelopes([ride(1, automation::Target::MasterVolume), ride(2, automation::Target::TrackVolume(ROUGH))]);
+    song.automation = Automation::from_envelopes([ride(1, automation::Target::MasterVolume), ride(2, automation::Target::Volume(ROUGH))]);
     song
 }
 

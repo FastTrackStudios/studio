@@ -29,12 +29,16 @@ impl Measurable for Pair {
     }
 }
 
+/// Asks a meter to measure from nothing.
+#[derive(Clone, Copy, Debug)]
+struct Afresh;
+
 /// A strip's meter.
 #[architect::processor(name = "strip meter")]
 pub struct StripMeter {
-    /// Counts up to measure loudness afresh, taken at a block's start.
-    #[value]
-    afresh: u64,
+    /// Asks to measure loudness afresh, taken at a block's start.
+    #[command(capacity = 4)]
+    afresh: Afresh,
     /// What's heard isn't the mix (a reference in its place): measured on
     /// a loudness meter of its own, the mix's left where it was.
     #[value]
@@ -70,8 +74,6 @@ pub struct StripMeter {
     /// in its place's. Made with it, off the audio thread; fed each block
     /// without allocating (`LoudnessMeter::live`).
     loudness: Option<Box<[LoudnessMeter; 2]>>,
-    /// The last `afresh` taken.
-    begun: u64,
     /// Whether the last block was measured aside.
     was_aside: bool,
 }
@@ -86,7 +88,7 @@ impl StripMeter {
         reason = "an architect processor is made as its controller and its processor"
     )]
     pub fn new() -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(0, false, Pair::default(), 0, None, 0, false)
+        StripMeter::pair(false, Pair::default(), 0, None, false)
     }
 
     /// A meter at rest that measures loudness too (LUFS and true peak) at
@@ -94,7 +96,7 @@ impl StripMeter {
     /// The loudness meter is made here, not on the audio thread.
     #[must_use]
     pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(0, false, Pair::default(), 0, Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])), 0, false)
+        StripMeter::pair(false, Pair::default(), 0, Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])), false)
     }
 }
 
@@ -102,7 +104,8 @@ impl StripMeterController {
     /// Measure the loudness, the true peak and the clips afresh from the
     /// next block on. Never waits.
     pub fn measure_afresh(&self) {
-        self.set_afresh(self.afresh() + 1);
+        // A full queue already holds one that hasn't been taken: it does.
+        let _ = self.send_afresh(Afresh);
     }
 
     /// What's heard from the next block on is something else in the mix's
@@ -190,9 +193,11 @@ impl Processor for StripMeterProcessor {
         let input = inputs.get::<Audio>(0);
         let frames = block.frames as usize;
         let (peak, rms) = input.map_or((Pair::default(), Pair::default()), |input| measure(input, frames));
-        let afresh = *self.afresh.read();
-        if afresh != self.begun {
-            self.begun = afresh;
+        let mut asked = false;
+        while self.afresh.pop().is_some() {
+            asked = true;
+        }
+        if asked {
             self.clipped = 0;
             if let Some(meters) = self.loudness.as_mut() {
                 meters.iter_mut().for_each(LoudnessMeter::reset);

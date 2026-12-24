@@ -1,6 +1,7 @@
 //! Gain staging through the engine, offline: two sines of known loudness
 //! brought to a target by their trims, each or together, as one undo step.
 
+use project::Project as _;
 use super::studio_parts;
 
 use gain_staging::{GainStagingAction, Held, MatchLoudness, Staged, Target, Where};

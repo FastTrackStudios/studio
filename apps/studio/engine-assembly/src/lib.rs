@@ -50,6 +50,7 @@ mod parts;
 pub use parts::hosting::{EffectReport};
 pub use parts::project::WorkedOut;
 pub use parts::render::{RenderError};
+pub use parts::gain_staging::gain_staged;
 pub use parts::media::{kinds, kinds_with};
 pub use parts::media_finding::relinked;
 pub use parts::health::{ProcessorMeter};

@@ -76,7 +76,7 @@ pub fn MasterLoudness(
     });
     let quiet = Loudness { momentary: -200.0, short_term: -200.0, integrated: -200.0, true_peak: -200.0 };
     let read = now().unwrap_or(quiet);
-    let (ink, faint, accent, danger) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css(), look.chrome.meter_danger.css());
+    let (ink, faint, accent, danger) = (look.chrome.text.css(), look.chrome.text_faint.css(), look.chrome.accent.css(), look.meters.danger.css());
     let peak_ink = if read.true_peak > CEILING { danger } else { ink.clone() };
     let integrated_y = (read.integrated > GATE).then(|| TALL * (1.0 - height(read.integrated, RANGE.0, RANGE.1)));
     let rows = [("M", "momentary", read.momentary, ink.clone()), ("S", "short-term", read.short_term, ink.clone()), ("TP", "true-peak", read.true_peak, peak_ink)];
