@@ -158,7 +158,7 @@ impl EditingEngine {
     fn ranking(&self, song: &Song, members: &[Member], holds: Option<&CompHolds>, stretch: Stretch) -> Result<StretchRanking, RequestError> {
         let candidates = self.candidates(song, members, stretch)?;
         let plain: Vec<Candidate> = candidates.iter().map(|(c, _)| c.clone()).collect();
-        let line_of = |t: f64| crate::quantize::line(song, 16, t);
+        let line_of = |t: f64| crate::lines::straight(song, 16, t);
         let mid = (stretch.start + stretch.end) / 2.0;
         let now = members
             .first()

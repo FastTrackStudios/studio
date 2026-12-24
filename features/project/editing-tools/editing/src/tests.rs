@@ -162,12 +162,14 @@ fn detector_settings_are_patched() {
         .apply(&EditingAction::SetDetectSettings {
             id: G,
             patch: DetectPatch { trust: Some(Trust::Key), threshold_db: Some(-30.0), ..DetectPatch::default() },
+            classes: vec![],
+            reset: false,
         })
         .expect("patched");
     assert_eq!(g(&e).detect.trust, Trust::Key);
     assert_eq!(g(&e).detect.threshold_db, Some(-30.0));
     // 0 or above goes back to fitting.
-    let e = e.apply(&EditingAction::SetDetectSettings { id: G, patch: DetectPatch { threshold_db: Some(0.0), ..DetectPatch::default() } }).expect("fitted");
+    let e = e.apply(&EditingAction::SetDetectSettings { id: G, patch: DetectPatch { threshold_db: Some(0.0), ..DetectPatch::default() }, classes: vec![], reset: false }).expect("fitted");
     assert_eq!(g(&e).detect.threshold_db, None);
     assert!((g(&e).detect.retrig_ms - 40.0).abs() < 1e-12);
 }
@@ -312,6 +314,54 @@ fn a_detection_replaces_only_found_events_of_its_classes_inside_its_span() {
         e.apply(&EditingAction::ReplaceFound { id: G, span: None, classes: vec![], events: vec![ev("z", "A", 1.0), ev("z", "A", 2.0)] }),
         Err(EditingError::EventExists { id: id("z") })
     );
+}
+
+#[test]
+fn a_class_is_detected_with_its_own_settings_over_the_groups() {
+    let (a, b) = (ClassLabel::new("A"), ClassLabel::new("B"));
+    let more = |db: f64| DetectPatch { sensitivity_db: Some(db), ..DetectPatch::default() };
+    let set = |e: &Editing, patch: DetectPatch, classes: Vec<ClassLabel>, reset: bool| {
+        e.apply(&EditingAction::SetDetectSettings { id: G, patch, classes, reset }).expect("set")
+    };
+    let e = set(&set(&editing(), more(-3.0), vec![], false), more(6.0), vec![a.clone()], false);
+    let sensitivity = |e: &Editing, class: &ClassLabel| g(e).detect_for(class, &DetectPatch::default()).sensitivity_db;
+    assert_eq!((sensitivity(&e, &a), sensitivity(&e, &b)), (6.0, -3.0));
+    let back = set(&e, DetectPatch::default(), vec![a.clone()], true);
+    assert_eq!(sensitivity(&back, &a), -3.0);
+}
+
+#[test]
+fn a_stroke_moved_or_taken_out_by_hand_is_not_found_again() {
+    let e = with_events(vec![ev("a@1000.0", "A", 1.0), ev("a@2000.0", "A", 2.0)]);
+    let e = e
+        .apply(&EditingAction::MoveEvent { id: G, event: id("a@1000.0"), to: Shift::By { ms: 30.0 } })
+        .and_then(|e| e.apply(&EditingAction::RemoveEditEvents { id: G, ids: vec![id("a@2000.0")] }))
+        .expect("moved and taken out");
+    // The detector hears both where it did, the second 2 ms off.
+    let again = EditingAction::ReplaceFound { id: G, span: None, classes: vec![], events: vec![ev("a@1000.0", "A", 1.0), ev("a@2002.0", "A", 2.002), ev("a@3000.0", "A", 3.0)] };
+    let found = e.apply(&again).expect("found again");
+    let ids: Vec<&str> = g(&found).events.iter().map(|e| e.id.0.as_str()).collect();
+    assert_eq!(ids, ["a@1000.0", "a@3000.0"]);
+    assert!((g(&found).events[0].at - 1.03).abs() < 1e-9, "where the hand put it");
+    // Put back by hand, it is found from then on.
+    let hand = Event { origin: Origin::Manual, ..ev("h", "A", 2.0) };
+    let back = found.apply(&EditingAction::AddEvent { id: G, event: hand }).expect("put back");
+    assert!(g(&back).refused.is_empty());
+}
+
+#[test]
+fn a_kit_is_set_up_only_under_a_free_id() {
+    let kit = |id| EditRequest::SetUpKit { group: id, folder: None };
+    assert_eq!(kit(EditGroupId(99)).check(&editing()), Ok(()));
+    assert_eq!(kit(G).check(&editing()), Err(EditingError::GroupExists { id: G }.into()));
+}
+
+#[test]
+fn a_timing_is_read_off_the_distances() {
+    let t = Timing::of(&[1.0, -2.0, 12.0, -4.0]);
+    assert_eq!((t.events, t.on_line, t.near_line), (4, 2, 3));
+    assert_eq!((t.worst_ms, t.average_ms), (12.0, 4.75));
+    assert_eq!(Timing::of(&[]), Timing::default());
 }
 
 #[test]
