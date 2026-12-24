@@ -67,7 +67,7 @@ const KINDS: [&[(&str, f64)]; 4] = [
 ];
 
 #[test]
-fn a_click_is_kept_and_moves_at_the_same_pace_at_any_block_size_and_rate() {
+fn a_click_keeps_its_pace_at_any_block_size_and_rate_and_allocates_nothing() {
     assert_eq!(comp::profiles::profile_index(comp::profiles::LA2A), Some(2));
     for (frames, hz) in [(64, 48_000), (256, 48_000), (2_048, 48_000), (256, 44_100), (512, 96_000)] {
         for set in KINDS {
