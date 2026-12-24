@@ -77,7 +77,17 @@ pub fn Hosted(props: HostedProps) -> Element {
                 crate::screen::key_down(&keyed, &e);
             },
             onkeyup: move |e: KeyboardEvent| crate::screen::key_up(&released, &e),
-            app_frame::frame::Frame { title: props.title.clone(), window: props.window.clone(), phone,
+            if crate::launch::product() == crate::launch::Product::Ignition {
+                // Ignition's own frame: amber, its live strip, its pages at
+                // a phone's foot and on a desktop's control bar.
+                crate::ignition_window::IgnitionWindow { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), window: props.window.clone(),
+                    tabs: rsx! {
+                        WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
+                        TabsInTitleBar { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone() }
+                    },
+                    over: rsx! { crate::tab_strip::TopMenus { screen: crate::screen::ScreenHandle(screen.clone()) } },
+                }
+            } else { app_frame::frame::Frame { title: props.title.clone(), window: props.window.clone(), phone,
                 inside: rsx! {
                     WindowFit { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone(), starts: props.platform.screenset.clone() }
                     TabsInTitleBar { screen: crate::screen::ScreenHandle(screen.clone()), title: props.title.clone() }
@@ -92,7 +102,7 @@ pub fn Hosted(props: HostedProps) -> Element {
                     crate::tab_strip::TopMenus { screen: crate::screen::ScreenHandle(screen.clone()) }
                 },
                 App {}
-            }
+            } }
         }
     }
 }
