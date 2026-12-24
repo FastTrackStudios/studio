@@ -58,6 +58,7 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
     std::fs::write(&file, b"RIFF").unwrap();
     let mut room = Room::new(engine(), 0);
     let studio = room.join(1, "Someone");
+    studio.borrow_mut().set_recorder(room.engine.clone());
     room.pump();
     let mut window = Window::open_on(studio, Some(room.hub.clone()), "Session");
     let mut item = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 1.0);

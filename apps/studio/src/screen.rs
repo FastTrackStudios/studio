@@ -347,6 +347,9 @@ pub struct Screen {
     pub missing_media: Signal<Option<media_finding::Finding>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
+    /// What the open song is called: its folder's name, or the project
+    /// file's it was opened from. None until it has one.
+    pub song_name: Signal<Option<String>>,
     /// The folder chooser, while it's open.
     pub picking: Signal<Option<crate::folder_pick::Pick>>,
     pub renders: Rc<Renders>,
@@ -601,6 +604,7 @@ impl Screen {
             refused: Signal::new(None),
             missing_media: Signal::new(None),
             media_look: Rc::default(),
+            song_name: Signal::new(None),
             picking: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
@@ -2031,6 +2035,19 @@ impl Screen {
         shown.set((!finding.is_empty()).then_some(finding));
     }
 
+    /// The open song's name, as its tab shows it.
+    fn follow_song_name(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let file = { let hub = hub.borrow(); hub.session_folder().or_else(|| hub.engine().imported_from()) };
+        // A folder may have a dot in its name; a project file ends in its kind.
+        let name = file.and_then(|file| if file.is_dir() { file.file_name().map(std::ffi::OsStr::to_owned) } else { file.file_stem().map(std::ffi::OsStr::to_owned) });
+        let name = name.map(|name| name.to_string_lossy().into_owned());
+        let mut shown = self.song_name;
+        if *shown.peek() != name {
+            shown.set(name);
+        }
+    }
+
     /// The song's missing files looked for, in `folder` or beside the song,
     /// off this thread: what is found is played as this window's own step
     /// ([`media_looked_for`](Self::media_looked_for)), so it undoes here.
@@ -2317,6 +2334,7 @@ impl Screen {
             self.platform.studio.borrow_mut().send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+            self.follow_song_name();
             let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
