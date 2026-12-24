@@ -15,7 +15,7 @@
 
 use std::borrow::Cow;
 
-use chart::{ChartViewAction as A, Push};
+use chart::{Articulation, ChartViewAction as A, Push};
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -106,6 +106,9 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('x', true, false) => Some(A::ChartCut),
         ('v', true, false) => Some(A::ChartPaste),
         ('s', false, false) => Some(A::ToggleSlur),
+        ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
+        ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
+        ('O', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Marcato }),
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),

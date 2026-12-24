@@ -18,6 +18,9 @@ bindings (
     {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}
+    {keys "S", action "chart_view.toggle_chord_mark articulation=staccato", context @Custom"chart", desc "Staccato"}
+    {keys "V", action "chart_view.toggle_chord_mark articulation=accent", context @Custom"chart", desc "Accent"}
+    {keys "O", action "chart_view.toggle_chord_mark articulation=marcato", context @Custom"chart", desc "Marcato"}
     {keys "<C-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}
     {keys "<D-t>", action "chart_view.note_input_via_syntax", context @Custom"chart", desc "Type Keyflow at the cursor"}
     {keys "<escape>", action "chart_view.leave_chart_input", context @Custom"chart", desc "Leave note input / select nothing"}

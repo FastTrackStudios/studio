@@ -251,8 +251,8 @@ interactions (
         {at 2.8, does key, key "ctrl+v", says "pasted, and selected there (Ctrl V)"}
     )}
     {name "repeat notes", binding "R with notes picked", seconds 3.0, fixture paper-boats, steps (
-        {at 0.3, does click, on "the note on beat 1 of bar 2", says "click a note"}
-        {at 0.9, does click, on "the note on beat 2 of bar 2", hold shift, says "Shift+click the next"}
+        {at 0.3, does click, on "the note on beat 1 of bar 1", says "click a note"}
+        {at 0.9, does click, on "the note on beat 2 of bar 1", hold shift, says "Shift+click the next"}
         {at 1.6, does key, key "r", says "both again, right after (R)"}
     )}
     {name "slur and accent notes", binding "S, Shift V with notes picked", seconds 3.5, fixture paper-boats, steps (
