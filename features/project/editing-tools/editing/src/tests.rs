@@ -940,3 +940,16 @@ fn a_kit_tracks_kind_is_set_and_named_by_the_template() {
     assert_eq!(named, [KitKind::Piece, KitKind::Sum, KitKind::Mic, KitKind::Trigger, KitKind::Sub, KitKind::Sample, KitKind::Reverb]);
     assert_eq!(serde_json::to_value(KitKind::Trigger).unwrap(), "trigger");
 }
+
+#[test]
+fn a_place_accepted_stays_accepted_until_its_listed_again() {
+    let place = |at| crate::Accepted { kind: crate::SpotKind::Gap, at };
+    let accept = |places: Vec<crate::Accepted>, again| EditingAction::AcceptPlaces { id: G, places, again };
+    let e = editing().apply(&accept(vec![place(4.0), place(2.0)], false)).expect("kept");
+    // The same place again is the one place.
+    let e = e.apply(&accept(vec![place(2.001)], false)).expect("kept");
+    assert_eq!(e.group(G).unwrap().accepted, [place(2.001), place(4.0)]);
+    let e = e.apply(&accept(vec![place(4.0)], true)).expect("listed again");
+    assert_eq!(e.group(G).unwrap().accepted, [place(2.001)]);
+    assert!(matches!(e.apply(&accept(vec![place(f64::NAN)], false)), Err(EditingError::NotATime { .. })));
+}
