@@ -29,9 +29,9 @@ pub fn resample(samples: &[f32], from: f64, to: f64) -> Vec<f32> {
     let count = (samples.len() as f64 * to / from).ceil() as usize;
     (0..count)
         .map(|n| {
-            let (below, weights) = if places > 0 {
-                let at = n as u64 * step;
-                ((at / places) as i64, &known[(at % places) as usize])
+            let at = n as u64 * step;
+            let (below, weights) = if let Some(below) = at.checked_div(places) {
+                (below as i64, &known[(at % places) as usize])
             } else {
                 let at = n as f64 * from / to;
                 own = weights(at.fract());
@@ -62,10 +62,10 @@ fn whole_ratio(from: f64, to: f64) -> (u64, u64) {
 /// The sum of the two multiplied, as long as the shorter, eight at a time.
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let count = a.len().min(b.len());
-    let (a, b) = (a[..count].chunks_exact(8), b[..count].chunks_exact(8));
-    let rest: f32 = a.remainder().iter().zip(b.remainder()).map(|(a, b)| a * b).sum();
+    let ((a, a_rest), (b, b_rest)) = (a[..count].as_chunks::<8>(), b[..count].as_chunks::<8>());
+    let rest: f32 = a_rest.iter().zip(b_rest).map(|(a, b)| a * b).sum();
     let mut sums = [0.0f32; 8];
-    for (a, b) in a.zip(b) {
+    for (a, b) in a.iter().zip(b) {
         for k in 0..8 {
             sums[k] += a[k] * b[k];
         }

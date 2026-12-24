@@ -168,16 +168,11 @@ pub(super) struct Network {
 }
 
 /// Reads the weights in order.
-struct Reader(core::slice::ChunksExact<'static, u8>);
+struct Reader(core::slice::Iter<'static, [u8; 4]>);
 
 impl Reader {
     fn take(&mut self, count: usize) -> Vec<f32> {
-        let values: Vec<f32> = self
-            .0
-            .by_ref()
-            .take(count)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect();
+        let values: Vec<f32> = self.0.by_ref().take(count).map(|bytes| f32::from_le_bytes(*bytes)).collect();
         assert_eq!(values.len(), count, "weights.bin is the size the network was written for");
         values
     }
@@ -216,7 +211,7 @@ impl Reader {
 
 impl Network {
     pub(super) fn new() -> Self {
-        let mut read = Reader(WEIGHTS.chunks_exact(4));
+        let mut read = Reader(WEIGHTS.as_chunks::<4>().0.iter());
         let mut planner = RealFftPlanner::new();
         let spectra = [1024, 2048, 512].map(|size| read.spectrum(&mut planner, size));
         let first = read.conv((12, 3), (3, 3), 1);

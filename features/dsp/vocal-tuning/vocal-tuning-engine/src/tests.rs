@@ -54,7 +54,9 @@ impl Frames for Take {
     }
     fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
         let samples = self.0.get(from as usize..).unwrap_or(&[]);
-        into.chunks_exact_mut(2)
+        into.as_chunks_mut::<2>()
+            .0
+            .iter_mut()
             .zip(samples)
             .map(|(frame, sample)| frame.fill(*sample))
             .count()
