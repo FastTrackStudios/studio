@@ -147,8 +147,14 @@ fn Asked(what: Naming) -> Element {
     // 16 px on a phone, or Safari zooms the page to the field.
     let (height, font) = if keyflow.phone() { (TOUCH, 16) } else { (32.0, 14) };
     let width = if new { 480 } else { 420 };
-    // Taller than a short window, its answers are scrolled to.
+    // Taller than a short window, its fields scroll between the heading and
+    // the buttons, which are always in view.
     let scrolls = if new { "scroll" } else { "hidden" };
+    // Near the top: a phone's keyboard covers the lower half. A phone on
+    // its side has no height to leave over it.
+    let short = keyflow.viewport.read().is_some_and(|(_, height)| height < SHORT);
+    let (over, under) = if short { ("8px", 8) } else { ("12vh", 16) };
+    let (pad, gap) = if short { (10, 8) } else { (18, 12) };
     let button = format!("height:{height}px; padding:0 18px; border-radius:10px; font-size:{font}px; font-weight:600; cursor:pointer;");
     let field = format!("width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; border-radius:10px; outline:none; background:#0D0E10; color:inherit; font-size:{font}px;");
     let label = format!("font-size:12px; font-weight:600; color:{DIM}; margin:12px 0 5px;");
@@ -164,90 +170,91 @@ fn Asked(what: Naming) -> Element {
     rsx! {
         div {
             "data-name-chart": "",
-            // Near the top: a phone's keyboard covers the lower half.
-            style: "position:absolute; inset:0; z-index:50; display:flex; align-items:flex-start; justify-content:center; box-sizing:border-box; padding:max(12vh, env(safe-area-inset-top)) 16px 16px; background:rgba(0,0,0,0.55);",
+            style: "position:absolute; inset:0; z-index:50; display:flex; align-items:flex-start; justify-content:center; box-sizing:border-box; padding:max({over}, env(safe-area-inset-top)) 16px {under}px; background:rgba(0,0,0,0.55);",
             onclick: move |_| naming.set(None),
             div {
                 role: "dialog",
                 aria_label: heading,
-                style: "width:100%; max-width:{width}px; max-height:100%; overflow-y:{scrolls}; box-sizing:border-box; padding:18px; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK};",
+                style: "width:100%; max-width:{width}px; max-height:100%; display:flex; flex-direction:column; overflow:hidden; box-sizing:border-box; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK};",
                 onclick: move |event| event.stop_propagation(),
-                div { style: "font-size:17px; font-weight:700; margin-bottom:12px;", "{heading}" }
-                if new {
-                    div { style: "{label} margin-top:0;", "Name" }
-                }
-                input {
-                    "data-name-input": "",
-                    r#type: "text",
-                    aria_label: "What the chart is called",
-                    placeholder: "What is it called?",
-                    autocomplete: "off",
-                    value: "{typed}",
-                    style: "{field} border:1px solid {rim(Field::Name)};",
-                    onfocus: move |_| typing_in.set(Field::Name),
-                    onmounted: move |event: MountedEvent| async move {
-                        let _ = event.set_focus(true).await;
-                    },
-                    oninput: move |event| {
-                        typed.set(event.value());
-                        refused.set(None);
-                    },
-                    onkeydown: move |event| keys(event),
-                }
-                if new {
-                    div { style: "{label}", "Artist" }
+                div { style: "flex:none; padding:{pad}px 18px {gap}px; font-size:17px; font-weight:700;", "{heading}" }
+                div { "data-name-fields": "", style: "flex:0 1 auto; min-height:0; overflow-y:{scrolls}; padding:0 18px 2px;",
+                    if new {
+                        div { style: "{label} margin-top:0;", "Name" }
+                    }
                     input {
-                        "data-new-artist": "",
+                        "data-name-input": "",
                         r#type: "text",
-                        aria_label: "Who the song is by",
-                        placeholder: "Optional",
+                        aria_label: "What the chart is called",
+                        placeholder: "What is it called?",
                         autocomplete: "off",
-                        value: "{artist}",
-                        style: "{field} border:1px solid {rim(Field::Artist)};",
-                        onfocus: move |_| typing_in.set(Field::Artist),
-                        oninput: move |event| artist.set(event.value()),
+                        value: "{typed}",
+                        style: "{field} border:1px solid {rim(Field::Name)};",
+                        onfocus: move |_| typing_in.set(Field::Name),
+                        onmounted: move |event: MountedEvent| async move {
+                            let _ = event.set_focus(true).await;
+                        },
+                        oninput: move |event| {
+                            typed.set(event.value());
+                            refused.set(None);
+                        },
                         onkeydown: move |event| keys(event),
                     }
-                    div { style: "{label}", "Key" }
-                    div { style: "display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px;",
-                        for each in ROOTS {
-                            Choice { key: "{each}", hook: "key-{each}", words: crate::theory::shown(each), on: root() == each, height, onpress: move |()| root.set(each) }
-                        }
-                    }
-                    div { style: "display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:5px; margin-top:5px;",
-                        Choice { hook: "major", words: "Major", on: !minor(), height, onpress: move |()| minor.set(false) }
-                        Choice { hook: "minor", words: "Minor", on: minor(), height, onpress: move |()| minor.set(true) }
-                    }
-                    div { style: "{label}", "Meter" }
-                    div { style: "display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px;",
-                        for each in METERS {
-                            Choice { key: "{each:?}", hook: "meter-{each.0}-{each.1}", words: "{each.0}/{each.1}", on: meter() == each, height, onpress: move |()| meter.set(each) }
-                        }
-                    }
-                    div { style: "{label}", "Tempo" }
-                    div { style: "display:flex; align-items:center; gap:8px;",
+                    if new {
+                        div { style: "{label}", "Artist" }
                         input {
-                            "data-new-tempo": "",
+                            "data-new-artist": "",
                             r#type: "text",
-                            inputmode: "decimal",
-                            aria_label: "Beats a minute",
+                            aria_label: "Who the song is by",
+                            placeholder: "Optional",
                             autocomplete: "off",
-                            value: "{tempo}",
-                            style: "{field} width:96px; border:1px solid {rim(Field::Tempo)};",
-                            onfocus: move |_| typing_in.set(Field::Tempo),
-                            oninput: move |event| {
-                                tempo.set(event.value());
-                                refused.set(None);
-                            },
+                            value: "{artist}",
+                            style: "{field} border:1px solid {rim(Field::Artist)};",
+                            onfocus: move |_| typing_in.set(Field::Artist),
+                            oninput: move |event| artist.set(event.value()),
                             onkeydown: move |event| keys(event),
                         }
-                        span { style: "font-size:13px; color:{DIM};", "beats a minute" }
+                        div { style: "{label}", "Key" }
+                        div { style: "display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:5px;",
+                            for each in ROOTS {
+                                Choice { key: "{each}", hook: "key-{each}", words: crate::theory::shown(each), on: root() == each, height, onpress: move |()| root.set(each) }
+                            }
+                        }
+                        div { style: "display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:5px; margin-top:5px;",
+                            Choice { hook: "major", words: "Major", on: !minor(), height, onpress: move |()| minor.set(false) }
+                            Choice { hook: "minor", words: "Minor", on: minor(), height, onpress: move |()| minor.set(true) }
+                        }
+                        div { style: "{label}", "Meter" }
+                        div { style: "display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px;",
+                            for each in METERS {
+                                Choice { key: "{each:?}", hook: "meter-{each.0}-{each.1}", words: "{each.0}/{each.1}", on: meter() == each, height, onpress: move |()| meter.set(each) }
+                            }
+                        }
+                        div { style: "{label}", "Tempo" }
+                        div { style: "display:flex; align-items:center; gap:8px;",
+                            input {
+                                "data-new-tempo": "",
+                                r#type: "text",
+                                inputmode: "decimal",
+                                aria_label: "Beats a minute",
+                                autocomplete: "off",
+                                value: "{tempo}",
+                                style: "{field} width:96px; border:1px solid {rim(Field::Tempo)};",
+                                onfocus: move |_| typing_in.set(Field::Tempo),
+                                oninput: move |event| {
+                                    tempo.set(event.value());
+                                    refused.set(None);
+                                },
+                                onkeydown: move |event| keys(event),
+                            }
+                            span { style: "font-size:13px; color:{DIM};", "beats a minute" }
+                        }
                     }
                 }
                 if let Some(why) = refused() {
-                    div { "data-name-refused": "", style: "margin-top:8px; font-size:13px; color:{DIM};", "{why}" }
+                    div { "data-name-refused": "", style: "flex:none; padding:8px 18px 0; font-size:13px; color:{DIM};", "{why}" }
                 }
-                div { style: "display:flex; justify-content:flex-end; gap:10px; margin-top:14px;",
+                div { style: "flex:none; display:flex; justify-content:flex-end; gap:10px; padding:{gap}px 18px {pad}px;",
                     button {
                         "data-name-cancel": "",
                         style: "{button} border:1px solid {RIM}; background:transparent; color:{INK};",
@@ -265,6 +272,9 @@ fn Asked(what: Naming) -> Element {
         }
     }
 }
+
+/// A window shorter than this, px, is all the naming window's to fill.
+const SHORT: f64 = 480.0;
 
 /// A field of the window that is typed in.
 #[derive(Clone, Copy, PartialEq, Eq)]
