@@ -1,13 +1,13 @@
 //! A strip's list, drawn: the view model's rows (`mixer_view_model::list`)
-//! in the kit's menu (or the platform's own), a pick handed on as the edit
-//! it is. The input menu's twin, for what the project alone decides.
+//! in the kit's menu (or the platform's own), a pick handed on as what it
+//! asks for. The input menu's twin, for what the project alone decides.
 
 use crate::prelude::*;
-use mixer_view_model::Edit;
+use mixer_view_model::inserts::Ask;
 use mixer_view_model::list::{Row, edits};
 
 /// The rows as the kit's menu has them.
-fn menu_rows(rows: &[Row]) -> Vec<::components::MenuRow> {
+fn menu_rows<E>(rows: &[Row<E>]) -> Vec<::components::MenuRow> {
     use ::components::MenuRow;
     rows.iter()
         .map(|row| match row {
@@ -26,16 +26,16 @@ fn menu_rows(rows: &[Row]) -> Vec<::components::MenuRow> {
 
 /// `rows` in a menu at `left`, `top`, called `named` to a script
 /// (`data-strip-list`), every list of it whole inside `room` (the box it's
-/// drawn in, which cuts off what's past it): a pick is told as its edit, then
+/// drawn in, which cuts off what's past it): a pick is told as what it asks, then
 /// `onchosen` that the menu shut (picked or not).
 #[component]
-pub fn StripList(
+pub fn AskList(
     named: &'static str,
-    rows: Vec<Row>,
+    rows: Vec<Row<Ask>>,
     left: f64,
     top: f64,
     room: (f64, f64),
-    onpick: EventHandler<Edit>,
+    onpick: EventHandler<Ask>,
     onchosen: EventHandler<()>,
 ) -> Element {
     let drawn = menu_rows(&rows);
@@ -48,8 +48,8 @@ pub fn StripList(
                 width: 280.0,
                 room,
                 on_pick: move |n: usize| {
-                    if let Some(Some(edit)) = edits(&rows).get(n) {
-                        onpick.call((*edit).clone());
+                    if let Some(Some(ask)) = edits(&rows).get(n) {
+                        onpick.call((*ask).clone());
                     }
                 },
                 on_close: move |()| onchosen.call(()),

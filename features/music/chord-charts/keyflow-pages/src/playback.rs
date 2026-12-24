@@ -62,6 +62,10 @@ pub struct Heard {
     pub references: Vec<Reference>,
     /// The count-in, clicked on its beats: from and to, seconds.
     pub count_in: Option<(f64, f64)>,
+    /// A click on every beat of the song, not only the count-in's.
+    pub click: bool,
+    /// What is played round and round: from and to, seconds.
+    pub looped: Option<(f64, f64)>,
 }
 
 /// The song `chart` is of: its session's, else the chart laid out as one,
@@ -109,6 +113,8 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
         tempo: project.tempo.clone(),
         references,
         count_in: count_in(project),
+        click: false,
+        looped: None,
     })
 }
 

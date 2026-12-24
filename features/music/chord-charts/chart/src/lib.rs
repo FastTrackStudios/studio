@@ -337,7 +337,8 @@ pub enum BarMark {
         #[serde(default = "first_beat")]
         beat: u8,
     },
-    /// The tempo from this bar, in beats a minute.
+    /// The tempo from this bar, in the beats its meter counts a minute:
+    /// dotted quarters in 6/8, 9/8 and 12/8, quarters in the others.
     Tempo { bpm: u32 },
     /// The meter from this bar on, or this bar only (`once`).
     Meter { numerator: u8, denominator: u8, once: bool },
@@ -354,6 +355,9 @@ pub enum BarMark {
     /// Louder or softer little by little, from this bar's start to the end
     /// of the last of `bars` bars, all in its section.
     Hairpin { swell: Swell, bars: u8 },
+    /// The bar plays the one before it again, and is drawn as the sign that
+    /// says so (`%`). Off: its chords are written out.
+    RepeatBar,
 }
 
 fn first_beat() -> u8 {
@@ -706,7 +710,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
         | BarMark::Break { .. }
-        | BarMark::Hairpin { .. } => Ok(()),
+        | BarMark::Hairpin { .. }
+        | BarMark::RepeatBar => Ok(()),
     }
 }
 

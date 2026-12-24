@@ -593,3 +593,46 @@ fn a_recording_beside_the_song_is_signed_by_the_hash_its_folder_lists() {
     assert!(matches!(folder, Err(DriveError::NotFound { .. })), "{folder:?}");
     drop(held);
 }
+
+mod marks {
+    use annotations::{Anchor, AnnotationAction, Annotations, Colour, Kind, Mark, Point};
+
+    use super::*;
+
+    fn drawn(on: &Annotations, id: u64) -> Annotations {
+        let kind = Kind::Ink { points: vec![Point { across: 0.5, down: 0.0 }] };
+        let mark = Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind };
+        on.apply(&AnnotationAction::Draw { mark }).expect("drawn").annotations
+    }
+
+    #[test]
+    fn a_persons_marks_are_beside_the_song_and_two_devices_come_together() {
+        let drive = drive();
+        let song = put_song(&drive, "Harbor Lights").path;
+        let (phone, tablet) = (Account::new(drive.clone(), org()), Account::new(drive.clone(), org()));
+        let keep = |on: &Account<FakeDrive>, who: &str, mine: &Annotations| pollster::block_on(on.keep_marks(&song, who, mine)).expect("kept");
+        let none = Annotations::default();
+        assert_eq!(keep(&phone, "ann", &none), none);
+        let file = marks_path(&song, "ann").expect("a place");
+        assert_eq!(file.as_str(), "Studio/Songs/Harbor Lights/Harbor Lights.ann.annotations.json");
+        assert!(matches!(pollster::block_on(drive.read(&org(), &file)), Err(DriveError::NotFound { .. })), "nothing marked: no file");
+        keep(&phone, "ann", &drawn(&none, 1));
+        assert_eq!(keep(&tablet, "ann", &drawn(&none, 2)).marks().len(), 2);
+        assert_eq!(keep(&phone, "ann", &none).marks().len(), 2, "the phone reads the tablet's");
+        assert_eq!(keep(&phone, "ben", &none), none, "nobody else's");
+        // The song is as it was, and still the only one listed.
+        let listed = pollster::block_on(list(&drive, &org(), |_| {})).expect("listed");
+        assert_eq!(listed.len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_isnt_marks_is_never_written_over() {
+        let drive = drive();
+        let song = put_song(&drive, "Harbor Lights").path;
+        let file = marks_path(&song, "ann").expect("a place");
+        drive.put(&org(), &file, "not marks".to_owned());
+        let account = Account::new(drive.clone(), org());
+        assert!(pollster::block_on(account.keep_marks(&song, "ann", &drawn(&Annotations::default(), 1))).is_err());
+        assert_eq!(pollster::block_on(drive.read(&org(), &file)).expect("there"), b"not marks");
+    }
+}

@@ -19,7 +19,7 @@ use crate::chart::track::TrackType;
 use crate::chart::types::ChartSection;
 use crate::engraver::layout::text_metrics::TextFontMetrics;
 use crate::engraver::scene::id::{ElementType, SemanticId};
-use crate::engraver::scene::node::SceneNode;
+use crate::engraver::scene::node::{SceneNode, metadata_keys};
 use crate::engraver::scene::paint::PaintCommand;
 use crate::engraver::style::{MStyle, Sid};
 
@@ -99,12 +99,32 @@ impl LyricFont {
     }
 }
 
+/// A word of a line of lyrics as drawn, in the line's own space: what lights
+/// as it is sung.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SungWord {
+    /// Which of its section's lines of lyrics it is on, from 0 (a repeat's
+    /// passes sing them in turn).
+    pub line: usize,
+    /// Where its beat is across the page: in the bar it is sung in, though
+    /// the word may start before the bar does.
+    pub sung_x: f64,
+    /// Its beat in the bar, from 0.
+    pub beat: f64,
+    /// Whether it is held on past the next bar line until another word.
+    pub held: bool,
+    /// Its box: left, top, right, bottom.
+    pub at: [f64; 4],
+}
+
 /// One syllable to draw, with where its beat is.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Placed {
     text: String,
     /// Where its beat is.
     target_x: f64,
+    /// Its beat in its bar, from 0.
+    beat: f64,
     /// The head it is sung on is there, this wide: the word goes under its
     /// middle. None over slashes, where a word starts at its beat.
     head: Option<f64>,
@@ -170,7 +190,7 @@ pub(super) fn place_system_lyrics(
     };
 
     let mut nodes = Vec::new();
-    for line in timed_lines(system.section) {
+    for (nth, line) in timed_lines(system.section).enumerate() {
         let row = place_row(line, system);
         if row.words.is_empty() && !row.leading_extender {
             continue;
@@ -204,6 +224,14 @@ pub(super) fn place_system_lyrics(
         }
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Lyrics, *id_counter), paints);
         node.set_element_type("lyric_lane");
+        let words = row.words.iter().zip(&xs).zip(&widths).map(|((word, x), width)| SungWord {
+            line: nth,
+            sung_x: word.target_x,
+            beat: word.beat,
+            held: word.extender_after || word.hyphen_after,
+            at: [*x, baseline - font_size * 0.8, x + width, baseline + font_size * 0.25],
+        });
+        node.set_json_metadata(metadata_keys::SUNG, &words.collect::<Vec<_>>());
         *id_counter += 1;
         nodes.push(node);
     }
@@ -254,6 +282,7 @@ fn place_row(line: &crate::chart::lyrics::LyricLine, system: &LyricSystem<'_>) -
         row.words.push(Placed {
             text: syl.text.clone(),
             target_x: bar.x_at_beat(f64::from(syl.beat)),
+            beat: f64::from(syl.beat),
             head: bar.notes.then_some(1.2 * system.span.spatium),
             glued,
             hyphen_after: syl.hyphen_after,

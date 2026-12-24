@@ -7,7 +7,9 @@
 //! Each argument is a chart, or a folder whose `.kf` charts Home lists; the
 //! first chart named opens. Edits are written back to the chart's file as
 //! they're made. With none named, `KEYFLOW_CHARTS` (paths, `:` between, as
-//! `just keyflow-dev` gives them under dx). `KEYFLOW_CONTROL` names the window's control socket
+//! `just keyflow-dev` gives them under dx). Still none (the app's icon
+//! pressed): the charts in `<Documents>/Keyflow`, made when it isn't there,
+//! where New chart and Import keep theirs. `KEYFLOW_CONTROL` names the window's control socket
 //! (`shot <path.png>`) and its command socket, else `keyflow-<pid>`.
 //!
 //! ```text
@@ -26,6 +28,7 @@ use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::Player;
 use keyflow_pages::state::Entry;
+use keyflow_pages::supply::Supply;
 use keyflow_pages::window::KeyflowWindow;
 
 /// The desktop's `main`.
@@ -48,9 +51,11 @@ pub fn main() -> ExitCode {
     {
         asked = std::env::split_paths(&charts).collect();
     }
+    let home = if asked.is_empty() { own_folder(dirs::document_dir(), dirs::home_dir()) } else { None };
+    asked.extend(home.clone());
     let (library, open) = library(&asked);
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
-    *LAUNCH.lock().expect("main sets it before the window opens") = Some((library, open, control.clone()));
+    *LAUNCH.lock().expect("main sets it before the window opens") = Some((library, open, control.clone(), home));
     tracing::info!(keyflow.control = %app_shell_native::shot::socket_path(&control).display(), "keyflow: window");
     let config = app_shell_native::Config {
         title: "Keyflow".into(),
@@ -70,8 +75,9 @@ fn app_frame_strip() -> f64 {
     28.0
 }
 
-/// What the window opens with: the library, the chart to open, its control name.
-type Launch = (Vec<Entry>, Option<Entry>, String);
+/// What the window opens with: the library, the chart to open, its control
+/// name, and the app's own folder when nothing was named.
+type Launch = (Vec<Entry>, Option<Entry>, String, Option<PathBuf>);
 
 /// What `main` hands the window app-shell builds (its root takes no
 /// arguments). A plain static, not a thread-local: dx's hot-patches link
@@ -81,6 +87,21 @@ type Launch = (Vec<Entry>, Option<Entry>, String);
 static SAVER: Saver = Saver::new();
 // layout:allow(static) the library and the chart to open, handed from `main` to the window, taken once
 static LAUNCH: std::sync::Mutex<Option<Launch>> = std::sync::Mutex::new(None);
+
+/// The folder of charts Keyflow keeps when it's opened with nothing named:
+/// `Keyflow` in the Documents folder (`Documents` in the home folder where
+/// the desktop names none), made when it isn't there. None: it can't be had,
+/// said in the log.
+fn own_folder(documents: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let folder = documents.or_else(|| home.map(|home| home.join("Documents")))?.join("Keyflow");
+    match std::fs::create_dir_all(&folder) {
+        Ok(()) => Some(folder),
+        Err(why) => {
+            tracing::warn!(keyflow.path = %folder.display(), %why, "keyflow: no folder for charts");
+            None
+        }
+    }
+}
 
 /// The charts `asked` names: each file, and each folder's `.kf` files in
 /// name order. The first file named is the one to open.
@@ -168,7 +189,7 @@ fn title_of(text: &str) -> Option<String> {
 
 /// The main window: Keyflow's, saving each edit to the chart's file.
 fn window() -> Element {
-    let (library, open, control) = use_hook(|| {
+    let (library, open, control, folder) = use_hook(|| {
         LAUNCH
             .lock()
             .expect("no one holds it while the window opens")
@@ -228,8 +249,19 @@ fn window() -> Element {
         let person = keyflow_desktop_assembly::live::Person::here();
         keyflow_pages::state::Opener(std::rc::Rc::new(move |entry: &Entry| live(entry, &person)))
     });
+    // The person's own marks, in a file beside each chart: read and written off the window's thread.
+    let supply = use_hook(move || {
+        let who = keyflow_desktop_assembly::live::Person::here().name;
+        let marks = keyflow_pages::supply::MarksKept(std::rc::Rc::new(move |from: &str, mine| {
+            let (chart, who) = (PathBuf::from(from), who.clone());
+            let (tell, told) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
+            Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
+        }));
+        Supply { marks: Some(marks), folder, ..Default::default() }
+    });
     rsx! {
-        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, ready: move |keyflow| state.set(Some(keyflow)) }
+        KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
     }
 }
 
@@ -260,4 +292,23 @@ fn live(entry: &Entry, person: &keyflow_desktop_assembly::live::Person) -> Optio
 
 fn popout(_: app_shell::WindowId) -> Element {
     rsx! {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{library, own_folder};
+
+    #[test]
+    fn opened_with_nothing_named_it_keeps_a_folder_in_documents() {
+        let home = tempfile::tempdir().expect("a folder");
+        let folder = own_folder(None, Some(home.path().to_path_buf())).expect("made");
+        assert_eq!(folder, home.path().join("Documents/Keyflow"));
+        assert!(library(std::slice::from_ref(&folder)).0.is_empty(), "nothing in it yet");
+        std::fs::write(folder.join("a.kf"), "A Song - Nobody\n").expect("written");
+        let (charts, _) = library(std::slice::from_ref(&folder));
+        assert_eq!(charts.len(), 1, "what was made there is listed the next time");
+        let documents = home.path().join("Papers");
+        assert_eq!(own_folder(Some(documents.clone()), None), Some(documents.join("Keyflow")));
+        assert_eq!(own_folder(None, None), None);
+    }
 }

@@ -18,6 +18,14 @@ group.workspace = true
 routing.workspace = true
 effect-chains.workspace = true
 timeline.workspace = true
+# A strip's automation mode.
+automation.workspace = true
+# What its fader shows while an envelope plays it.
+curve.workspace = true
+parameters.workspace = true
+# An insert: the block added, its effect's id, its presets.
+signal.workspace = true
+plugin-host.workspace = true
 thiserror.workspace = true
 # The pointer is a tool the tool host runs; its gestures are the value controls' mouse map's.
 tool.workspace = true
@@ -26,5 +34,3 @@ value-drag.workspace = true
 [dev-dependencies]
 key-bindings.workspace = true
 tool-conformance.workspace = true
-signal.workspace = true
-plugin-host.workspace = true

@@ -63,6 +63,7 @@ amp-sim-engine = { path = "features/instruments/amp-sim/amp-sim-engine" }
 amp-sim-view = { path = "features/instruments/amp-sim/amp-sim-view" }
 analysis = { path = "features/dsp/analysis/analysis" }
 analysis-dsp = { path = "features/dsp/analysis/analysis-dsp" }
+annotations = { path = "features/music/notation/annotations" }
 app-frame = { path = "features/ui/app-shell/app-frame" }
 arrangement-canvas = { path = "features/project/timeline/arrangement-canvas" }
 arrangement-table = { path = "features/session/transport-link/arrangement-table" }
@@ -633,6 +634,8 @@ ruzstd = "0.8"
 # system's randomness, and the user a socket's peer runs as.
 getrandom = "0.3"
 libc = "0.2"
+# What a plug-in's reading leaves running, ended (plugin-scan, Linux).
+rustix = { version = "1", features = ["process"] }
 base64 = "0.22"
 sha2 = "0.10"
 crc32fast = "1"
