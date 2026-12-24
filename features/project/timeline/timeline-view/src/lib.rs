@@ -24,7 +24,9 @@ mod agent_pointer;
 pub mod arrangement_view;
 pub mod builder;
 mod canvas;
+mod found;
 mod geometry;
+mod levelled;
 mod meter;
 mod presence;
 mod score;
@@ -42,6 +44,7 @@ mod prelude {
 pub use agent_pointer::{AgentPointer, Pointed, PointerInput};
 pub use arrangement_view::{ArrangementView, ItemPictures, PictureMaker, ProjectProp, Renders, Waves};
 pub use arrangement_view::{Driver, lanes_for};
+pub use found::Found;
 pub use meter::{ArrangementMeter, ArrangementReport};
 pub use tcp::{EnvcpRow, TrackPanel, TrackRow};
 

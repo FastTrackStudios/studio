@@ -1,0 +1,20 @@
+[package]
+name = "part-tightening-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Tightening a recorded part: bass or guitar to the drums, a double to its lead, as slices or stretch markers"
+
+[package.metadata.style]
+kind = "library"
+
+[dependencies]
+# The material (what the two takes are), and the warp between them.
+alignment.workspace = true
+alignment-dsp.workspace = true
+
+[dev-dependencies]
+# examples/song.rs reads recorded takes.
+hits-dsp.workspace = true
+hound.workspace = true

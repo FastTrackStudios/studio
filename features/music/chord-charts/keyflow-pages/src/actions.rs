@@ -215,6 +215,8 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// A bar or a section typed, and gone to.
+    GoTo,
     /// Notes and chords heard as they are entered, changed or pressed, or not;
     /// heard at first.
     HearNotes,
@@ -629,6 +631,7 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::GoTo,
             Action::HearNotes,
             Action::Help,
             Action::Play,
@@ -727,6 +730,7 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::GoTo => "chart.go-to".into(),
             Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
@@ -835,6 +839,7 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::GoTo => "Go to a bar or section".into(),
             Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
@@ -867,6 +872,8 @@ impl Action {
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
+            Action::Mark(Mark::Break(Starts::Line)) => "Ctrl+Enter",
+            Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
             Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
@@ -924,6 +931,7 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::GoTo => "Ctrl+F",
             Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
@@ -1047,6 +1055,7 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::GoTo
             | Action::HearNotes
             | Action::Play
             | Action::Stop
@@ -1131,6 +1140,9 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("f", true, false, false) => Some(Action::GoTo),
+            ("enter", true, false, false) => Some(Action::Mark(Mark::Break(Starts::Line))),
+            ("enter", true, false, true) => Some(Action::Mark(Mark::Break(Starts::Page))),
             ("e", true, true, _) => Some(Action::HearNotes),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
