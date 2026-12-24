@@ -1312,6 +1312,21 @@ impl ItemLights {
     }
 }
 
+/// The heads `rules` keep out of a zone, and how fast each turns at most,
+/// degrees a second.
+#[must_use]
+pub fn kept_out(stage: &Stage, rules: &light_safety::SafetyRules) -> std::collections::BTreeMap<ChanId, f32> {
+    let mut heads = std::collections::BTreeMap::new();
+    for limit in rules.movement.iter().filter(|limit| !limit.keep_out.is_empty()) {
+        let Some(speed) = limit.max_deg_per_second else { continue };
+        for chan in light_patch::selection::resolve_with(&limit.target, &stage.groups, &stage.rig, &stage.roles) {
+            let slowest = heads.entry(chan).or_insert(speed);
+            *slowest = speed.min(*slowest);
+        }
+    }
+    heads
+}
+
 /// What takes `patched`'s light away: its dimmer or emitters, else its
 /// shutter, where the type says it closes at 0: it rests (`rest`) lifted off
 /// 0, "the byte a shutter wants in order to be open", and 0 is the byte sent.

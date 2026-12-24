@@ -118,7 +118,8 @@ What's being held shows in `lights_read.safety`: panic, strobes off, and how
 many flashes, levels and heads were held in the last frame and since the
 engine started. Nothing is limited until someone says so. A fixture under test
 (`playback.test_fixture`) and a frozen stage are above all of this, as they
-are above the strobe ceiling. (Wired.)
+are above the strobe ceiling. Let go, and back from blind, a head with a zone
+is dark until it has had the time to turn back at its speed. (Wired.)
 
 ## Unmapped findings
 
