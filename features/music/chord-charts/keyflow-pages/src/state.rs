@@ -1256,11 +1256,13 @@ impl Keyflow {
         page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
-    /// The bars selected as bars or as a section, not a chord or note in one.
+    /// The bars selected as bars or as a section, or the one a beat with
+    /// nothing on it is in; not a chord or note in one.
     fn whole_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
         match self.page.peek().selected {
             Selected::Bar(_) | Selected::Bars { .. } | Selected::Section(_) => self.bars_or_section(),
+            Selected::Beat { .. } if !self.on_notes() && !self.on_symbol() => self.selected_bars(),
             Selected::Beat { .. } | Selected::Nothing => None,
         }
     }

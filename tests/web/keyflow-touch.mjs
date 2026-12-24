@@ -134,6 +134,23 @@ const run = async ([name, width, height]) => {
       await ev(`document.querySelector('[data-menu-row="notes.voice-2"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="notes.voice-2"]'); await drawn(); await wait(200);
       check("a row does it and closes", !(await rect("[data-chart-menu]")) && /voice 2/.test(await ev("document.body.innerText")));
     });
+    await step("marks and bars", async () => {
+      const b = await bar(17), dyn = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]');
+      check("there is a dynamic", !!dyn && !!b); await ev(`document.querySelector('[data-anchor][data-kind="dynamic"][data-bar="17"]').scrollIntoView({ block: "center" })`); await wait(300);
+      const d = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]'); await tap(d.cx, d.y + d.h + 6); await wait(200); await shot("17-mark");
+      check("a tap by a dynamic selects it", /on beat 1 of bar 17/.test(await ev("document.body.innerText"))); check("it can be changed", !!(await rect('[data-touch-key="mark-change"]')));
+      await key("mark-change"); await wait(400); await ev(`document.querySelector("[data-touch-typing] input").select()`); await page("Input.insertText", { text: "p" }); await wait(100); await key("typing-write"); await drawn(); await wait(300);
+      const p = await rect('[data-anchor][data-kind="dynamic"][data-bar="17"]'), left = await count("dynamic"); await tap(p.cx, p.cy); await wait(200);
+      check("typed again", /\bp on beat 1 of bar 17/.test(await ev("document.body.innerText"))); await key("erase"); await drawn(); await wait(300);
+      check("and taken off, its bar left", (await count("dynamic")) < left && !!(await bar(17)), `${left} ${await count("dynamic")}`);
+      const bars = await count("bar"), c = await bar(18); await tap(c.x + c.w * 0.7, c.cy); await wait(200); await key("bars.copy"); await key("more"); await wait(200); await shot("18-more-bar");
+      await ev(`document.querySelector('[data-menu-row="bars.paste-new"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="bars.paste-new"]'); await drawn(); await wait(300);
+      check("a bar is put in", (await count("bar")) === bars + 1, `${bars} ${await count("bar")}`); await key("notes.cut"); await drawn(); await wait(300); check("and cut again", (await count("bar")) === bars, `${bars} ${await count("bar")}`);
+      await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.go-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.go-to"]'); await wait(300); await shot("19-go-to");
+      check("the field to go to a bar has the keyboard", await ev(`document.activeElement?.matches("[data-go-to-field]") ?? false`)); await page("Input.insertText", { text: "3" }); await page("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await page("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await wait(700);
+      const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
+      const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
+    });
     await step("typing", async () => {
       await key("more"); await wait(200); await on('[data-menu-row="chord.type"]'); await wait(400);
       const field = "[data-touch-typing] input"; check("a chord typed has a field with the keyboard's focus", await ev(`document.activeElement === document.querySelector("${field}") && document.activeElement !== null`));
