@@ -75,6 +75,9 @@ pub struct Keyflow {
     pub help: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// Where the chart's right-click menu is open, the window's px
+    /// ([`crate::menu`]); none: it isn't.
+    pub(crate) menu: Signal<Option<(f64, f64)>>,
     /// The window's size as last measured, logical px; none before the
     /// first measure. How it's arranged follows it ([`crate::arrangement`]).
     pub viewport: Signal<Option<(f64, f64)>>,
@@ -281,6 +284,7 @@ impl Keyflow {
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
             naming: Signal::new(None),
+            menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),

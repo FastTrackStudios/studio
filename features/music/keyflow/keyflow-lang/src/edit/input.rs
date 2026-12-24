@@ -417,6 +417,10 @@ pub enum Op {
     Target(Target),
     /// Shift+A–G: a note added above the selected note's chord.
     AddToChord(char),
+    /// A key of a MIDI keyboard: its pitch, spelled by the key signature,
+    /// entered at the cursor; `add` (another key still held), added to the
+    /// chord just entered (MuseScore's step input).
+    Midi { note: u8, add: bool },
     /// Ctrl+Shift+I: MuseScore's re-pitch method, on or off: letters change
     /// the pitches of the notes from the cursor, their rhythm kept.
     Repitch,
@@ -530,6 +534,8 @@ impl Op {
             // A duration key enters a note only in input by duration; ↑ ↓
             // there move the pitch cursor, elsewhere the selected note.
             Self::Duration(_) => matches!(mode, Mode::Duration),
+            // One added goes on the note selected, wherever the cursor is.
+            Self::Midi { add, .. } => matches!(mode, Mode::NoteName) && !add,
             Self::Semitone(_) | Self::Octave(_) | Self::Diatonic(_) => !matches!(mode, Mode::Duration),
             _ => false,
         }
@@ -888,6 +894,7 @@ impl InputState {
                 Outcome::default()
             }
             Op::AddToChord(letter) => self.add_to_chord(score, letter),
+            Op::Midi { note, add } => self.enter_midi(score, note, add),
             Op::Interval(n) => self.add_interval(score, n),
             Op::Repitch => {
                 self.repitch = !self.repitch;
@@ -1257,6 +1264,42 @@ impl InputState {
         self.stack(score, new)
     }
 
+    /// A MIDI keyboard's key `note`: its pitch entered as a note (never a
+    /// chord symbol), or with `add` on the chord just entered. By duration it
+    /// is the pitch the duration key enters, as a letter's is.
+    fn enter_midi(&mut self, score: &mut Score, note: u8, add: bool) -> Outcome {
+        if !matches!(self.mode, Mode::NoteName | Mode::Duration) {
+            return Outcome::default();
+        }
+        let pitch = Pitch::spelled(note, &score.key);
+        if pitch.octave < 0 {
+            return Outcome::refuse("That key is lower than a chart writes");
+        }
+        self.target = Target::Notes;
+        // The key pressed says the pitch: an accidental armed isn't for it.
+        self.accidental = None;
+        if self.mode == Mode::Duration {
+            self.pitch = pitch;
+            return Outcome::default();
+        }
+        if self.repitch && !self.rest {
+            return if add {
+                Outcome::refuse("Re-pitch takes one key at a time: let go of the last one first")
+            } else {
+                self.repitch_next(score, pitch)
+            };
+        }
+        if add && let Some(pick) = self.pick(score) {
+            return self.stack_on(score, pick, pitch);
+        }
+        let out = self.enter(score, if self.rest { EventKind::Rest } else { EventKind::Note(pitch) });
+        if out.changed.is_empty() {
+            // Not entered: the keys held with it don't go on the note before.
+            self.selected = None;
+        }
+        out
+    }
+
     /// The note on the staff line or space of `natural` added to the chord
     /// selected, all it is tied through; it is what ↑ ↓ act on then.
     fn stack(&mut self, score: &mut Score, natural: Pitch) -> Outcome {
@@ -1264,7 +1307,11 @@ impl InputState {
             return Outcome::refuse("Enter a note to add to first");
         };
         let alter = self.accidental.unwrap_or_else(|| self.carried(score, pick.pos(), natural.letter, natural.octave));
-        let new = Pitch::new(natural.letter, alter, natural.octave);
+        self.stack_on(score, pick, Pitch::new(natural.letter, alter, natural.octave))
+    }
+
+    /// `new` added to the chord at `pick`, all it is tied through.
+    fn stack_on(&mut self, score: &mut Score, pick: Pick, new: Pitch) -> Outcome {
         match notes::add_note(score, pick, new) {
             Ok(changed) => {
                 self.accidental = None;
@@ -2737,6 +2784,35 @@ mod tests {
         assert_eq!(melody(&s.bars[0]).split(" r").next(), Some("<C:5 E:5 G#:5>4"));
         let (s, ..) = after(1, Mode::NoteName, &[Op::Letter('C'), Op::AddToChord('E'), Op::Double]);
         assert_eq!(melody(&s.bars[0]), "<C:5 E:5>2 r2", "longer, the chord whole");
+    }
+
+    #[test]
+    fn a_midi_key_enters_its_pitch_and_those_held_with_it_join_its_chord() {
+        let key = |note, add| Op::Midi { note, add };
+        let (s, ..) = after(1, Mode::NoteName, &[key(60, false), key(64, true), key(67, true), key(62, false)]);
+        assert_eq!(melody(&s.bars[0]), "<C:4 E:4 G:4>4 D:44 r2");
+        // On chord symbols it is still a note that goes in, spelled by the key.
+        let (mut s, mut i) = (score(1), input(Mode::NoteName));
+        s.key[6] = -1;
+        i.target = Target::Chords;
+        i.apply(&mut s, key(70, false));
+        assert_eq!(notes(&s.bars[0])[0], "B♭44");
+        // In Normal mode it does nothing.
+        let (s, _, out) = after(1, Mode::Normal, &[key(60, false)]);
+        assert_eq!((s, out), (score(1), Outcome::default()));
+    }
+
+    #[test]
+    fn a_midi_chord_a_bar_refuses_does_not_go_on_the_note_before() {
+        let (mut s, mut i) = (score(2), input(Mode::NoteName));
+        s.read_only[1] = Some("it is a repeat".into());
+        i.apply(&mut s, Op::Duration(Whole));
+        i.apply(&mut s, Op::Midi { note: 60, add: false });
+        let before = s.clone();
+        for (note, add) in [(64, false), (67, true)] {
+            assert!(i.apply(&mut s, Op::Midi { note, add }).refused.is_some());
+        }
+        assert_eq!(s, before);
     }
 
     #[test]

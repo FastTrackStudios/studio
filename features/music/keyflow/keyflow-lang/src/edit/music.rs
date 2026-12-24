@@ -340,6 +340,27 @@ impl Pitch {
         }
     }
 
+    /// The key `note` of a MIDI keyboard (60 is C4) as the key signature
+    /// `key` spells it ([`Score::key`](super::input::Score::key)), as
+    /// MuseScore does: the nearest on the circle of fifths, from three flat
+    /// of the key to eight sharp of it. C major has E♭ and F♯, D minor C♯.
+    #[must_use]
+    pub fn spelled(note: u8, key: &[i8; 7]) -> Self {
+        let midi = i32::from(note);
+        let tonic: i32 = key.iter().map(|alter| i32::from(*alter)).sum();
+        "FCGDAEB"
+            .chars()
+            .zip(-1..)
+            .flat_map(|(letter, fifths)| (-2_i8..=2).map(move |alter| (letter, alter, fifths + 7 * i32::from(alter))))
+            .filter(|(.., fifths)| (tonic - 3..=tonic + 8).contains(fifths))
+            .map(|(letter, alter, _)| {
+                let octave = (midi - letter_semitone(letter) - i32::from(alter)).div_euclid(12) - 1;
+                Self::new(letter, alter, octave as i8)
+            })
+            .find(|p| p.midi() == midi)
+            .expect("twelve fifths in a row are every key of a keyboard")
+    }
+
     /// It with a natural sign written on it.
     #[must_use]
     pub const fn with_natural(mut self, natural: bool) -> Self {
@@ -1024,6 +1045,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_midi_key_is_spelled_as_the_key_signature_has_it() {
+        let names = |key: [i8; 7], notes: &[u8]| notes.iter().map(|&n| Pitch::spelled(n, &key).name()).collect::<Vec<_>>();
+        // F major: its B♭, and flats for what it hasn't.
+        assert_eq!(names([0, 0, 0, 0, 0, 0, -1], &[70, 61, 71]), ["B♭4", "D♭4", "B4"]);
+        // D major: its F♯ and C♯, and sharps for what it hasn't.
+        assert_eq!(names([1, 0, 0, 1, 0, 0, 0], &[66, 61, 70, 65]), ["F♯4", "C♯4", "A♯4", "F4"]);
+        // G♭ major's C♭ and C♯ major's B♯ are over the octave's edge.
+        assert_eq!(names([-1, -1, -1, 0, -1, -1, -1], &[71]), ["C♭5"]);
+        assert_eq!(names([1; 7], &[60]), ["B♯3"]);
     }
 
     #[test]

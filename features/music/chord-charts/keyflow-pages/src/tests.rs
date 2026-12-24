@@ -218,6 +218,29 @@ fn a_section_whose_bars_dont_match_its_header_is_an_error_at_its_header() {
     assert_eq!(error.line, 4, "the VS 4 header: {problems:?}");
 }
 
+#[test]
+fn the_right_click_menu_has_only_what_fits_the_selection() {
+    use keyflow_lang::edit::notes::Common;
+    use notation_view::{PageState, gesture::Selected};
+    let labels = |selected: Selected, notes: Option<Common>| -> Vec<&str> {
+        let page = PageState { selected, notes, ..PageState::default() };
+        crate::menu::rows(&page).into_iter().flatten().map(|row| row.label).collect()
+    };
+    const PASTES: [&str; 4] = ["Copy", "Paste", "Paste at half length", "Paste at double length"];
+    const ON_A_BAR: [&str; 5] = ["Add chord", "Words", "Add a bar after", "Remove the bar", "Select whole chart"];
+    let beat = Selected::Beat { bar: 2, beat: 1 };
+    let all = [&["Cut"][..], &PASTES, &["Swap with copied", "Delete", "Tie", "Slur", "Accent", "Staccato", "Respell"], &ON_A_BAR].concat();
+    assert_eq!(labels(beat, Some(Common::default())), all, "a note has them all");
+    let rest = Common { rests: true, ..Common::default() };
+    assert_eq!(labels(beat, Some(rest)), [&["Cut"][..], &PASTES, &["Swap with copied", "Delete"], &ON_A_BAR].concat(), "a rest has no tie");
+    let bar = [&PASTES[..], &["Delete"], &ON_A_BAR].concat();
+    assert_eq!(labels(beat, None), bar, "a beat with no note picked");
+    assert_eq!(labels(Selected::Bar(2), None), bar);
+    let bars = Selected::Bars { from: 1, to: 2 };
+    assert_eq!(labels(bars, None), [&PASTES[..], &["Add a bar after", "Select whole chart"]].concat(), "several bars have no one beat");
+    assert_eq!(labels(Selected::Nothing, None), ["Select whole chart"]);
+}
+
 mod window {
     use dioxus::prelude::*;
     use headless_window::Headless;
@@ -632,6 +655,36 @@ mod window {
         window.key("Enter", at);
         settled(&mut window, &mut at);
         assert!(text_of(&mut window).contains("\\marcato"), "{}", text_of(&mut window));
+        n_is_the_pages(&mut window, &mut at);
+    }
+
+    /// The menu opened by its state: `Headless` has no right button to press.
+    #[test]
+    fn the_right_click_menu_stays_in_the_window_and_gives_the_page_the_keyboard() {
+        const MENU: &str = "[data-chart-menu]";
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        let selected = window.in_runtime(|| state().page.peek().selected);
+        let corner = (f64::from(SIZE.0) - 4.0, f64::from(SIZE.1) - 4.0);
+        window.in_runtime(|| crate::menu::open(state(), corner));
+        settled(&mut window, &mut at);
+        let (x, y, w, h) = window.find(MENU).expect("the menu is open");
+        assert!(x + w <= SIZE.0 as f32 && y + h <= SIZE.1 as f32, "whole in the window: {x} {y} {w} {h}");
+        at += 50.0;
+        window.key("Escape", at);
+        settled(&mut window, &mut at);
+        assert!(window.find(MENU).is_none(), "Escape closes it");
+        assert_eq!(window.in_runtime(|| state().page.peek().selected), selected, "and only that");
+        window.in_runtime(|| crate::menu::open(state(), (300.0, 200.0)));
+        settled(&mut window, &mut at);
+        let bars = |window: &mut Headless| window.in_runtime(|| state().last_page.peek().bars().count());
+        let before = bars(&mut window);
+        click(&mut window, "[data-menu-row=chart.add-bar]", &mut at);
+        settled(&mut window, &mut at);
+        assert!(window.find(MENU).is_none(), "a row pressed closes it");
+        assert_eq!(bars(&mut window), before + 1, "{}", text_of(&mut window));
         n_is_the_pages(&mut window, &mut at);
     }
 

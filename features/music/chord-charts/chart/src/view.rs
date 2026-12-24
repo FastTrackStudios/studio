@@ -151,6 +151,14 @@ pub enum ChartViewAction {
     AddToChord {
         letter: char,
     },
+    /// In note input, the key `note` of a MIDI keyboard (60 is middle C)
+    /// entered at the cursor, spelled by the key signature; with `add`,
+    /// added to the chord just entered (a key pressed while another is held).
+    EnterPitch {
+        note: u8,
+        #[serde(default)]
+        add: bool,
+    },
     /// Note input onto notes instead of chord symbols, or back (Y).
     SwitchNoteTarget,
     /// A chord symbol typed on the selected beat (Ctrl+K).

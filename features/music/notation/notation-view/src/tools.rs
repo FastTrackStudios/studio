@@ -106,6 +106,10 @@ struct Pressed {
 /// shaking hand moves nothing.
 const DRAG_FROM: f64 = 4.0;
 
+/// How far across it goes before notes are carried to another place: less is
+/// a note dragged up or down by a hand that isn't straight.
+const SIDEWAYS_FROM: f64 = 12.0;
+
 impl ChartTool {
     pub fn new(context: Shared) -> ChartTool {
         ChartTool { context, label: None, pressed: None }
@@ -126,6 +130,11 @@ impl ChartTool {
                 // Dragged: what the notes would be let go here.
                 let now = match context.dragging {
                     Some(Drag::Notes { by, .. }) => context.dragged(by),
+                    Some(Drag::Carry { to, copy, .. }) => {
+                        let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
+                        let does = if copy { "Copy" } else { "Move" };
+                        Some(format!("{does} to bar {}, beat {}", to.bar + 1, to.tick / beats + 1))
+                    }
                     _ => context.described(),
                 };
                 format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
@@ -146,7 +155,7 @@ impl ChartTool {
     /// The pointer at `at` with the button down: once it has gone far
     /// enough, the notes moved with it, a staff step at a time, or a box
     /// drawn to it and what's in it selected.
-    fn drag(&mut self, geometry: &Geometry, at: Point) {
+    fn drag(&mut self, geometry: &Geometry, at: Point, held: Held) {
         let Some(pressed) = &self.pressed else { return };
         let (across, up) = (at.x - pressed.at.x, pressed.at.y - at.y);
         let mut context = self.context.borrow_mut();
@@ -154,6 +163,13 @@ impl ChartTool {
             return;
         }
         match pressed.note {
+            // Sideways, to another place in the music: the phrase goes there.
+            Some((note, _))
+                if across.abs() > SIDEWAYS_FROM.max(up.abs())
+                    && let Some((to, line)) = context.place_under(geometry, note, at).filter(|(to, _)| *to != note.pos()) =>
+            {
+                context.dragging = Some(Drag::Carry { from: note.pos(), to, copy: held.ctrl, line });
+            }
             Some((_, step)) if step > 0.0 => context.dragging = Some(Drag::Notes { by: (up / step).round() as i32, step }),
             Some(_) => {}
             None => {
@@ -393,6 +409,7 @@ impl Tool for ChartTool {
                     let mut context = self.context.borrow_mut();
                     let action = match (context.dragging.take(), pressed.note) {
                         (Some(Drag::Notes { by, .. }), _) if by != 0 => context.change(Change::Steps(by)),
+                        (Some(Drag::Carry { from, to, copy, .. }), _) => context.carry(from, to, copy),
                         // Let go undragged: the one pressed alone.
                         (None, Some((pick, _))) if pressed.one_of_many => {
                             context.input.state.pivot = Some(pick);
@@ -452,8 +469,8 @@ impl Tool for ChartTool {
                     Out::Nothing
                 }
             }
-            Input::Move { at, .. } => {
-                self.drag(geometry, *at);
+            Input::Move { at, held } => {
+                self.drag(geometry, *at, held_of(*held));
                 Out::Nothing
             }
             Input::Wheel { .. } => Out::Nothing,

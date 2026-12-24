@@ -258,7 +258,7 @@ fn window() -> Element {
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
-        Supply { marks: Some(marks), folder, ..Default::default() }
+        Supply { marks: Some(marks), folder, keyboard: Some(keyflow_desktop_assembly::keyboards()), ..Default::default() }
     });
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }

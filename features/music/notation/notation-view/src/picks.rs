@@ -26,6 +26,9 @@ const NEAR: f64 = 4.0;
 pub enum Drag {
     /// The notes moved this many staff steps up, each `step` pixels.
     Notes { by: i32, step: f64 },
+    /// The notes selected carried so that the one pressed, at `from`, is at
+    /// `to`: copied there with Ctrl held. `line` is where that is drawn.
+    Carry { from: Pos, to: Pos, copy: bool, line: Rect },
     /// A box drawn, and what's in it selected.
     Box(Rect),
 }
@@ -262,6 +265,26 @@ impl Context {
         let mut picks = self.input.state.picks.clone();
         let out = notes::change(&mut score, &mut picks, Change::Steps(by));
         out.refused.or_else(|| notes::describe(&score, &picks))
+    }
+
+    /// The notes selected carried to another place, or copied there, as one
+    /// edit ([`Drag::Carry`]).
+    pub fn carry(&mut self, from: Pos, to: Pos, copy: bool) -> Option<ChartAction> {
+        let out = self.edit(|picks, score| notes::carry(score, picks, from, to, copy));
+        if out.is_some() {
+            let picks = self.input.state.picks.clone();
+            self.choose(picks);
+        }
+        out
+    }
+
+    /// Where the pointer at `at` would put the note pressed, by the grid of
+    /// its own length, and a line over the staff there: note input's shadow,
+    /// asked in Normal mode, and at any height.
+    pub fn place_under(&self, geometry: &Geometry, note: Pick, at: Point) -> Option<(Pos, Rect)> {
+        let model = self.model.as_deref()?;
+        let (to, x, staff) = crate::shadow::place(geometry, model, &entering(&self.input, Some(model), note), at)?;
+        Some((to, Rect { x: x - 1.0, y: staff.y - staff.h / 2.0, w: 2.0, h: 2.0 * staff.h }))
     }
 
     /// `change` done to the notes selected, as one edit.
