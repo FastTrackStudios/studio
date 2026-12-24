@@ -1779,12 +1779,54 @@ async function written(origin) {
   }
 }
 
+// A new chart opens with its first bar selected, before its text is on the page: all its lines are
+// there, and typing in one leaves the others.
+async function newChartsText(origin) {
+  const at = (what) => `new chart's text: ${what}`;
+  const ann = await person(origin, sized("desktop"), "new-text");
+  const lines = () => ann.evaluate(`[...document.querySelectorAll("[data-editor-id] .cm-line")].map((line) => line.innerText.trim())`);
+  const button = (label) => ann.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === ${JSON.stringify(label)} && b.getBoundingClientRect().width > 0); if (b) b.dataset.checked = ${JSON.stringify(label)}; return !!b; })()`);
+  try {
+    await ann.open();
+    await ann.until(ann.engraved);
+    await ann.home();
+    check(at("New chart is on Home"), await ann.until(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "New chart")`, 5000), await ann.evaluate(`[...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter(Boolean).slice(0, 30).join(" | ")`));
+    await button("New chart");
+    await ann.click('[data-checked="New chart"]');
+    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
+    await ann.page("Input.insertText", { text: "Newer" });
+    await ann.click("[data-name-make]");
+    await ann.until(ann.engraved);
+    await ann.until(`document.querySelector("[data-editor-id] .cm-line")`);
+    await nowait(700);
+    const all = await lines();
+    check(at("its title, key and section are in it"), all[0] === "Newer" && all.some((line) => line.includes("4/4")) && all.some((line) => /^VS\b/.test(line)), JSON.stringify(all));
+    await ann.shot("opened");
+    await ann.evaluate(`[...document.querySelectorAll("[data-editor-id] .cm-line")].at(-1).dataset.checked = "last"`);
+    await ann.click('[data-checked="last"]');
+    await nowait(300);
+    await ann.click('[data-checked="last"]');
+    await ann.page("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+    for (const letter of " G C") {
+      await ann.page("Input.insertText", { text: letter });
+      await nowait(60);
+    }
+    await nowait(900);
+    const typed = await lines();
+    check(at("typing at its end leaves the lines above"), typed.length === all.length && typed.slice(0, -1).join() === all.slice(0, -1).join() && typed.at(-1) === `${all.at(-1)} G C`.trim(), JSON.stringify(typed));
+    await ann.shot("typed");
+    check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+  } finally {
+    await ann.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,written,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,written,new-text,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1794,6 +1836,7 @@ await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only 
 // Writing on a chart, the same.
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 if (part("written")) await written(origin).catch((why) => check("written: it went through", false, String(why?.stack ?? why)));
+if (part("new-text")) await newChartsText(origin).catch((why) => check("new chart's text: it went through", false, String(why?.stack ?? why)));
 if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
 if (process.env.DRIVE_NODE) {
