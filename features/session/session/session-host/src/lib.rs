@@ -55,6 +55,10 @@ enum Document {
     Of(Arc<dyn Fn() -> Option<u64> + Send + Sync>),
 }
 
+/// Puts updates in the document they're of, whether it's the one open now
+/// or another kept here (a song just left); `false` when it isn't here.
+type Take = Arc<dyn Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync>;
+
 /// One device's part in a session: a handle, cloned to share it (the
 /// engine's dispatch and the frame loop drive the same host).
 #[derive(Clone)]
@@ -84,6 +88,11 @@ struct Inner {
     now_ms: f64,
     /// Which document our copy is: what our frames are tagged with.
     document: Document,
+    /// Where updates go by the document they're of, when several are kept.
+    take: Option<Take>,
+    /// The document each update held while locked is of, arrived and made:
+    /// a song switched to meanwhile gets neither.
+    held_of: (Vec<Option<u64>>, Vec<Option<u64>>),
 }
 
 impl Host {
@@ -107,6 +116,8 @@ impl Host {
             sharing: None,
             now_ms,
             document: Document::Known(None),
+            take: None,
+            held_of: Default::default(),
         };
         inner.join_me(now_ms);
         Host {
@@ -131,6 +142,16 @@ impl Host {
     #[must_use]
     pub fn with_document(self, document: impl Fn() -> Option<u64> + Send + Sync + 'static) -> Host {
         self.inner().document = Document::Of(Arc::new(document));
+        self
+    }
+
+    /// Updates put in the document they're of by `take`, the one open or
+    /// another it keeps: an edit that arrives just as the song is switched
+    /// goes in the song it was made in. `take` says `false` when that
+    /// document isn't here.
+    #[must_use]
+    pub fn with_documents(self, take: impl Fn(u64, Vec<Update>) -> Result<bool, SyncError> + Send + Sync + 'static) -> Host {
+        self.inner().take = Some(Arc::new(take));
         self
     }
 
@@ -314,8 +335,33 @@ impl Inner {
         let Ok(Some(update)) = self.shared.updates_since(before) else {
             return;
         };
-        if let Some(update) = self.hold.made(update) {
-            self.send(To::Everyone, &Frame::Update(update));
+        self.made(update);
+    }
+
+    /// An update made here: sent, or held while locked.
+    fn made(&mut self, update: Update) {
+        match self.hold.made(update) {
+            Some(update) => self.send(To::Everyone, &Frame::Update(update)),
+            None => {
+                let document = self.document_now();
+                self.held_of.1.push(document);
+            }
+        }
+    }
+
+    /// `updates`, of `document`, taken in there: ours, or another kept here.
+    fn take_in(&self, document: Option<u64>, updates: Vec<Update>) {
+        let taken = match (&self.take, document) {
+            (Some(take), Some(document)) => take(document, updates).map(|here| {
+                if !here {
+                    tracing::warn!(document, "edits of a song that isn't open here any more, not taken in");
+                }
+            }),
+            _ if document.is_none() || document == self.document_now() => self.shared.receive(updates),
+            _ => Ok(()),
+        };
+        if let Err(why) = taken {
+            tracing::debug!(error = %why, "an update that isn't one, dropped");
         }
     }
 
@@ -328,9 +374,7 @@ impl Inner {
         let Ok(Some(update)) = self.shared.updates_since(before) else {
             return;
         };
-        if let Some(update) = self.hold.made(update) {
-            self.send(To::Everyone, &Frame::Update(update));
-        }
+        self.made(update);
     }
 
     /// `session-link`'s taking in, with the lock: updates that arrive while
@@ -345,6 +389,7 @@ impl Inner {
         self.tag();
         let events = carrier::Carrier::receive(&*carrier);
         let mut updates: Vec<Update> = Vec::new();
+        let mut elsewhere: std::collections::BTreeMap<u64, Vec<Update>> = std::collections::BTreeMap::new();
         let mut answers: Vec<(PeerId, Frame)> = Vec::new();
         for event in events {
             self.status = self.status.on(&event);
@@ -365,8 +410,11 @@ impl Inner {
             let Some(bytes) = self.link.as_mut().and_then(|link| link.whole(from, bytes)) else {
                 continue;
             };
-            // Another document's (a copy still on another song): dropped.
-            let Some(frame) = self.link.as_mut().and_then(|link| link.accept(&bytes)) else {
+            // Another document's (a copy still on another song): put there,
+            // where that song is kept.
+            let Some(frame) = self.link.as_mut().and_then(|link| {
+                link.accept_or(&bytes, |document, update| elsewhere.entry(document).or_default().push(update))
+            }) else {
                 continue;
             };
             arrived.frames += 1;
@@ -374,6 +422,8 @@ impl Inner {
                 Frame::Update(update) => {
                     if let Some(update) = self.hold.arrived(update) {
                         updates.push(update);
+                    } else {
+                        self.held_of.0.push(self.link.as_ref().and_then(|link| link.document));
                     }
                 }
                 Frame::Version(theirs) if !self.hold.locked => match self.shared.updates_since(theirs) {
@@ -394,11 +444,17 @@ impl Inner {
         for (to, frame) in answers {
             self.send(To::Peer(to), &frame);
         }
+        for (document, updates) in elsewhere {
+            if self.take.is_some() {
+                self.take_in(Some(document), updates);
+            }
+        }
         if !updates.is_empty() {
             let before = self.shared.version();
-            if let Err(why) = self.shared.receive(updates) {
-                tracing::debug!(error = %why, "an update that isn't one, dropped");
-            }
+            // Of the document the link had as they came: the song open may
+            // be another by now.
+            let document = self.link.as_ref().and_then(|link| link.document);
+            self.take_in(document, updates);
             let now = self.shared.version();
             arrived.changed = now != before;
             // What arrived came from the others: nobody needs it again.
@@ -484,12 +540,22 @@ impl SessionHost for Host {
         inner.hold = hold;
         // Unlocked: ours go out first, then theirs come in, and everyone
         // hears what we have.
-        for update in held.outgoing {
+        let (arrived_in, made_in) = std::mem::take(&mut inner.held_of);
+        let document = inner.document_now();
+        // What was made in a song since left is in that song: whoever opens
+        // it has it from there.
+        for (update, _) in held.outgoing.into_iter().zip(made_in).filter(|(_, of)| *of == document) {
             inner.send(To::Everyone, &Frame::Update(update));
         }
         if !held.incoming.is_empty() {
             let before = inner.shared.version();
-            inner.shared.receive(held.incoming)?;
+            let mut by_document: std::collections::BTreeMap<Option<u64>, Vec<Update>> = std::collections::BTreeMap::new();
+            for (update, of) in held.incoming.into_iter().zip(arrived_in) {
+                by_document.entry(of).or_default().push(update);
+            }
+            for (of, updates) in by_document {
+                inner.take_in(of, updates);
+            }
             if inner.announced == before {
                 inner.announced = inner.shared.version();
             }

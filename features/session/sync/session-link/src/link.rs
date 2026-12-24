@@ -111,6 +111,13 @@ impl Link {
     /// document yet takes the first tagged update's. Untagged frames are
     /// taken (a copy that doesn't know its document sends them).
     pub fn accept(&mut self, bytes: &[u8]) -> Option<Frame> {
+        self.accept_or(bytes, |_, _| {})
+    }
+
+    /// [`Link::accept`], another document's update handed to `elsewhere`
+    /// with the document it's of: whoever keeps several (the engine, its
+    /// setlist's songs) puts it there.
+    pub fn accept_or(&mut self, bytes: &[u8], elsewhere: impl FnOnce(u64, Update)) -> Option<Frame> {
         let (theirs, frame) = decode_tagged(bytes)?;
         if matches!(frame, Frame::Session(_)) {
             return Some(frame);
@@ -118,7 +125,10 @@ impl Link {
         match (self.document, theirs) {
             (Some(mine), Some(theirs)) if mine != theirs => {
                 self.foreign += 1;
-                tracing::debug!(mine, theirs, "a frame of another document (another song), dropped");
+                tracing::debug!(mine, theirs, "a frame of another document (another song), not taken in here");
+                if let Frame::Update(update) = frame {
+                    elsewhere(theirs, update);
+                }
                 return None;
             }
             (None, Some(theirs)) if matches!(frame, Frame::Update(_)) => self.document = Some(theirs),

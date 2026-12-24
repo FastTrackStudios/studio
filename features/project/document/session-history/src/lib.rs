@@ -622,6 +622,39 @@ impl SessionHistory {
         self.inner().id
     }
 
+    /// Take in `updates` of `document`: the open one's, or a song's kept
+    /// ready (one just left). `false` when that document isn't here. Which
+    /// it is, is looked at as they're taken in: a switch meanwhile never
+    /// puts one song's edits in another.
+    ///
+    /// # Errors
+    ///
+    /// One that isn't an update; the others were taken in.
+    pub fn receive_of(&self, document: u64, updates: Vec<Update>) -> Result<bool, SyncError> {
+        let updates = {
+            let mut inner = self.inner();
+            if inner.id == document {
+                let taken = inner.take_in(updates);
+                drop(inner);
+                self.changed();
+                return taken.map(|()| true);
+            }
+            updates
+        };
+        let kept = self
+            .prepared()
+            .values()
+            .find(|song| song.doc.document() == document)
+            .map(|song| song.doc.clone());
+        // Opened again just now, it's the open one after all.
+        let here = kept.is_some() || self.document() == document;
+        match kept {
+            Some(song) => sync::SharedDocument::receive(&song, updates).map(|()| true),
+            None if here => self.receive_of(document, updates),
+            None => Ok(false),
+        }
+    }
+
     /// [`SessionHistory::document`] when the session is a folder's (a song
     /// opened): a blank one, or one joining another's, is anyone's.
     pub fn document_of_folder(&self) -> Option<u64> {
@@ -1070,24 +1103,9 @@ impl sync::SharedDocument for SessionHistory {
     }
 
     fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
-        let changes: Vec<Vec<u8>> = updates.into_iter().map(|update| update.0).collect();
-        let taken = {
-            let mut inner = self.inner();
-            let taken = {
-                let _span = tracing::info_span!(
-                    "history.import",
-                    changes = changes.len(),
-                    bytes = changes.iter().map(Vec::len).sum::<usize>()
-                )
-                .entered();
-                inner.doc.receive(&changes)
-            };
-            let _span = tracing::info_span!("history.keep").entered();
-            inner.keep();
-            taken
-        };
+        let taken = self.inner().take_in(updates);
         self.changed();
-        taken.map_err(|refused| SyncError::NotAnUpdate { index: refused.index })
+        taken
     }
 }
 
