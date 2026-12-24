@@ -146,7 +146,15 @@ fn kit_song_on(name: &str, kits: usize, stages: usize, seconds: f64, block: u32,
 }
 
 /// [`kit_song_on`], the workers made real-time for the block if `realtime`.
-fn kit_song_with(name: &str, kits: usize, stages: usize, seconds: f64, block: u32, workers: Option<usize>, realtime: bool) -> (Song, Arc<InProcess>) {
+fn kit_song_with(
+    name: &str,
+    kits: usize,
+    stages: usize,
+    seconds: f64,
+    block: u32,
+    workers: Option<usize>,
+    realtime: bool,
+) -> (Song, Arc<InProcess>) {
     let mut plugs = vec![
         work(stages, 0),
         work(stages, 64),
@@ -165,7 +173,14 @@ fn kit_song_with(name: &str, kits: usize, stages: usize, seconds: f64, block: u3
     };
     // Already playing, so `play_from`'s stop and play land on one block and
     // nothing fades in: playback is the song from its first frame, as a render is.
-    let song = Song::configured(&format!("parallel-{name}"), Some(&host), crate::Config { transport: super::already_playing(&config), ..config });
+    let song = Song::configured(
+        &format!("parallel-{name}"),
+        Some(&host),
+        crate::Config {
+            transport: super::already_playing(&config),
+            ..config
+        },
+    );
     let mut next = 0;
     let mut add = |name: String, parent: Option<u64>| {
         next += 1;
@@ -344,7 +359,11 @@ fn render_scheduler_bench() {
             seconds * 1e3 / ms,
             health.worker_waits,
             health.worker_wait_max_ms,
-            if t == 0 { "no workers".to_string() } else { health.worker_priority.clone() },
+            if t == 0 {
+                "no workers".to_string()
+            } else {
+                health.worker_priority.clone()
+            },
             print(&master)
         ));
     }

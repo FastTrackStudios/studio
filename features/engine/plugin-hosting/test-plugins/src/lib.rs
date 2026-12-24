@@ -110,7 +110,8 @@ fn build_bundles() -> Result<Bundles, String> {
     let made = ["gain_delay", "synth", "crash", "latency", "timeline", "sidechain"].map(|name| format!("fts_test_{name}"));
     let made = made.each_ref().map(|name| Made::Example(name));
     let found = built::find(&made, &["-p", env!("CARGO_PKG_NAME"), "--examples"])?;
-    let [gain_delay, synth, crash, latency, timeline, sidechain] = <[PathBuf; 6]>::try_from(found).map_err(|_| "not every plug-in was found")?;
+    let [gain_delay, synth, crash, latency, timeline, sidechain] =
+        <[PathBuf; 6]>::try_from(found).map_err(|_| "not every plug-in was found")?;
     // Beside cargo's own output: `target/<profile>/test-plugins`.
     let root = gain_delay
         .parent()
@@ -162,9 +163,14 @@ fn lay_out(library: &Path, folder: &Path, name: &str, id: &str) -> Result<PathBu
     }
     // Already laid out from this very library: left alone, so a test in
     // another process loading it never finds it half replaced.
-    let laid = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.clone() };
+    let laid = if cfg!(target_os = "macos") {
+        bundle.join("Contents").join("MacOS").join(name)
+    } else {
+        bundle.clone()
+    };
     let same = |a: &Path, b: &Path| matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b);
-    let plist_same = !cfg!(target_os = "macos") || std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).is_ok_and(|text| text == info_plist(name, id));
+    let plist_same = !cfg!(target_os = "macos")
+        || std::fs::read_to_string(bundle.join("Contents").join("Info.plist")).is_ok_and(|text| text == info_plist(name, id));
     if same(library, &laid) && plist_same {
         return Ok(bundle);
     }
@@ -218,7 +224,11 @@ pub fn signal() -> &'static Path {
 
 fn build_signal() -> Result<PathBuf, String> {
     let library = built::find(&[Made::Library("signal_clap")], &["-p", "signal-clap", "--lib"])?.remove(0);
-    let folder = library.parent().ok_or("the library has no folder")?.join("test-plugins").join("signal");
+    let folder = library
+        .parent()
+        .ok_or("the library has no folder")?
+        .join("test-plugins")
+        .join("signal");
     std::fs::create_dir_all(&folder).map_err(|why| format!("making {}: {why}", folder.display()))?;
     let lock = std::fs::File::create(folder.join(".lock")).map_err(|why| format!("the bundle's lock: {why}"))?;
     lock.lock().map_err(|why| format!("taking the bundle's lock: {why}"))?;
@@ -305,7 +315,10 @@ fn lay_out_vst3(library: &Path, folder: &Path, name: &str) -> Result<PathBuf, St
     let fail = |why: std::io::Error| format!("laying out {name}: {why}");
     let bundle = folder.join(format!("{name}.vst3"));
     let inside = Path::new("Contents").join(vst3_binary(name));
-    if std::fs::read(library).ok().is_some_and(|built| std::fs::read(bundle.join(&inside)).is_ok_and(|laid| laid == built)) {
+    if std::fs::read(library)
+        .ok()
+        .is_some_and(|built| std::fs::read(bundle.join(&inside)).is_ok_and(|laid| laid == built))
+    {
         return Ok(bundle);
     }
     let staging = folder.join(format!(".{name}.{}.staging", std::process::id()));
@@ -314,7 +327,11 @@ fn lay_out_vst3(library: &Path, folder: &Path, name: &str) -> Result<PathBuf, St
     std::fs::create_dir_all(binary.parent().ok_or("no folder")?).map_err(fail)?;
     std::fs::copy(library, &binary).map_err(fail)?;
     if cfg!(target_os = "macos") {
-        std::fs::write(staging.join("Contents").join("Info.plist"), info_plist(name, "com.fasttrackstudio.test.vst3-gain-delay")).map_err(fail)?;
+        std::fs::write(
+            staging.join("Contents").join("Info.plist"),
+            info_plist(name, "com.fasttrackstudio.test.vst3-gain-delay"),
+        )
+        .map_err(fail)?;
     }
     if bundle.exists() {
         let old = folder.join(format!(".{name}.{}.old", std::process::id()));

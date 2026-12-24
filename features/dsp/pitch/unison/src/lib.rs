@@ -60,8 +60,15 @@ pub fn position(id: &str) -> Option<usize> {
 #[must_use]
 pub fn parameters() -> Vec<Parameter> {
     alloc::vec![
-        Parameter::new(id::VOICES, "Voices", Unit::Number { decimals: 0 }, f64::from(MIN_VOICES), f64::from(MAX_VOICES), 2.0)
-            .with_steps(MAX_VOICES - MIN_VOICES + 1),
+        Parameter::new(
+            id::VOICES,
+            "Voices",
+            Unit::Number { decimals: 0 },
+            f64::from(MIN_VOICES),
+            f64::from(MAX_VOICES),
+            2.0
+        )
+        .with_steps(MAX_VOICES - MIN_VOICES + 1),
         Parameter::new(id::DETUNE, "Detune", Unit::Number { decimals: 0 }, 0.0, 50.0, 12.0),
         Parameter::new(id::SPREAD, "Spread", Unit::Percent, 0.0, 1.0, 1.0),
         Parameter::new(id::DELAY, "Delay", Unit::Milliseconds, 0.0, 40.0, 18.0),

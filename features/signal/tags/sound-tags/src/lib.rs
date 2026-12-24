@@ -597,7 +597,6 @@ impl From<String> for RigType {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

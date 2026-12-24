@@ -1,8 +1,8 @@
 //! Who a set is sent to, and what each link opens.
 
+use crate::model::{self, Sent};
 use people::PersonKey;
 use setlist::{Date, Details, Lineup, Position, Setlist, SetlistId, Setlists};
-use crate::model::{self, Sent};
 
 fn set() -> Setlist {
     let mut acoustic = Position::held("acoustic-guitar", "lee");

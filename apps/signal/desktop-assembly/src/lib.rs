@@ -28,14 +28,14 @@ mod rig;
 
 mod agents;
 mod card;
+#[cfg(unix)]
+pub mod device;
 mod host;
 mod pedal;
 mod relay;
-pub mod song;
 #[cfg(unix)]
 mod served;
-#[cfg(unix)]
-pub mod device;
+pub mod song;
 
 pub use agents::{ANSWER_WITHIN, Agents};
 pub use card::{Made, MakeRig, SharedCard, choose_interface};

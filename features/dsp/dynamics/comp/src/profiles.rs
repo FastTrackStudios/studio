@@ -22,19 +22,52 @@ pub struct ProfileName {
 /// hosts persist the parameter, and reordering silently repoints a saved
 /// session at a different unit.
 pub static PROFILES: &[ProfileName] = &[
-    ProfileName { id: "control", label: "Control" },
-    ProfileName { id: "urei_1176", label: "1176" },
-    ProfileName { id: "la2a", label: "LA-2A" },
-    ProfileName { id: "cl1b", label: "CL 1B" },
-    ProfileName { id: "fairchild670", label: "Fairchild 670" },
-    ProfileName { id: "manley_vari_mu", label: "Manley Vari-Mu" },
-    ProfileName { id: "ssl_bus", label: "SSL Bus" },
-    ProfileName { id: "dbx160", label: "dbx 160" },
-    ProfileName { id: "distressor", label: "Distressor" },
+    ProfileName {
+        id: "control",
+        label: "Control",
+    },
+    ProfileName {
+        id: "urei_1176",
+        label: "1176",
+    },
+    ProfileName {
+        id: "la2a",
+        label: "LA-2A",
+    },
+    ProfileName {
+        id: "cl1b",
+        label: "CL 1B",
+    },
+    ProfileName {
+        id: "fairchild670",
+        label: "Fairchild 670",
+    },
+    ProfileName {
+        id: "manley_vari_mu",
+        label: "Manley Vari-Mu",
+    },
+    ProfileName {
+        id: "ssl_bus",
+        label: "SSL Bus",
+    },
+    ProfileName {
+        id: "dbx160",
+        label: "dbx 160",
+    },
+    ProfileName {
+        id: "distressor",
+        label: "Distressor",
+    },
     // Appended: the parameter's value order is this order, and the id is
     // what a session restores from either way.
-    ProfileName { id: "urei_1176_silver", label: "1176 Silver" },
-    ProfileName { id: "urei_1176_ln", label: "1176 LN" },
+    ProfileName {
+        id: "urei_1176_silver",
+        label: "1176 Silver",
+    },
+    ProfileName {
+        id: "urei_1176_ln",
+        label: "1176 LN",
+    },
 ];
 
 /// The profile whose model is the measured LA-2A Gray (the engine selects

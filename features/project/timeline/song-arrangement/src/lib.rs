@@ -73,13 +73,18 @@ pub enum Ask {
     Play,
     Pause,
     /// Loop `start..end` and play inside it.
-    Loop { start: f64, end: f64 },
+    Loop {
+        start: f64,
+        end: f64,
+    },
     /// Stop looping.
     Unloop,
     /// Move the lights `ms` later (negative: earlier) against what's heard:
     /// following an outside player, its follow offset; on the app's own
     /// clock, a seek by as much. For syncing by hand.
-    Nudge { ms: f64 },
+    Nudge {
+        ms: f64,
+    },
 }
 
 /// The nudge's amounts, ms: the amount button steps through them.
@@ -91,7 +96,11 @@ pub const NUDGE_FIRST: f64 = 20.0;
 /// The nudge amount after `now` (the next of [`NUDGE_STEPS`], round to the first).
 #[must_use]
 pub fn next_nudge(now: f64) -> f64 {
-    NUDGE_STEPS.iter().copied().find(|step| *step > now + 1e-9).unwrap_or(NUDGE_STEPS[0])
+    NUDGE_STEPS
+        .iter()
+        .copied()
+        .find(|step| *step > now + 1e-9)
+        .unwrap_or(NUDGE_STEPS[0])
 }
 
 /// How far into a section the section-back button goes to its start
@@ -120,7 +129,10 @@ pub fn section_step(song: &Song, at: f64, by: isize) -> Option<f64> {
 /// The section (its start and end) `at` falls in, if any.
 #[must_use]
 pub fn section_at(song: &Song, at: f64) -> Option<(f64, f64)> {
-    song.regions.iter().find(|region| region.start <= at && at < region.end).map(|region| (region.start, region.end))
+    song.regions
+        .iter()
+        .find(|region| region.start <= at && at < region.end)
+        .map(|region| (region.start, region.end))
 }
 
 /// What the Loop button asks with the playhead `at`: looping already, stop;
@@ -138,7 +150,10 @@ pub fn loop_press(song: &Song, at: f64, looping: bool) -> Option<Ask> {
 /// `width` pixels.
 #[must_use]
 pub fn zoomed(view: Option<&View>, end: f64, width: f64, factor: f64, about: f64) -> View {
-    let now = view.cloned().unwrap_or_else(|| View { zoom: timeline_lanes::gesture::fit(end, width), ..View::default() });
+    let now = view.cloned().unwrap_or_else(|| View {
+        zoom: timeline_lanes::gesture::fit(end, width),
+        ..View::default()
+    });
     let zoom = (now.zoom * factor).clamp(timeline::MIN_ZOOM, timeline::MAX_ZOOM);
     let x = (about - now.scroll) * now.zoom;
     let scroll = (about - x / zoom).max(0.0);
@@ -155,7 +170,10 @@ pub fn followed(view: Option<&View>, width: f64, at: f64) -> Option<View> {
     if width <= 0.0 || (view.scroll..view.scroll + seen).contains(&at) {
         return None;
     }
-    Some(View { scroll: (at - seen * 0.1).max(0.0), ..view.clone() })
+    Some(View {
+        scroll: (at - seen * 0.1).max(0.0),
+        ..view.clone()
+    })
 }
 
 /// `seconds` as `m:ss.t`.

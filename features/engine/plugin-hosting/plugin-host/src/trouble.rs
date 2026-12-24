@@ -31,7 +31,9 @@ impl Trouble {
         match error {
             PluginError::NoSuchPlugin { .. } | PluginError::NotAPluginId { .. } => Trouble::NotInstalled,
             PluginError::Crashed { why } => Trouble::Crashed { why: why.clone() },
-            other => Trouble::CouldNotStart { why: alloc::string::ToString::to_string(other) },
+            other => Trouble::CouldNotStart {
+                why: alloc::string::ToString::to_string(other),
+            },
         }
     }
 }

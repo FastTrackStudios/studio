@@ -139,7 +139,13 @@ fn every_choice_on_a_send_is_its_one_action_and_the_one_it_has_is_ticked() {
     assert_eq!(send(&after(&project, &pick(pans, "50 left")), 9).pan, -0.5);
     // The same send from where it lands.
     let receives = sends::menu(&project, DRUMS);
-    assert!(send(&after(&project, &pick(inside(inside(&receives, "Receives: 1"), "Bass"), "Muted")), 9).muted);
+    assert!(
+        send(
+            &after(&project, &pick(inside(inside(&receives, "Receives: 1"), "Bass"), "Muted")),
+            9
+        )
+        .muted
+    );
 }
 
 #[test]
@@ -148,7 +154,10 @@ fn a_new_send_goes_post_fader_at_unity_and_one_for_a_sidechain_before_the_fader_
     let list = sends::menu(&project, KICK);
     let plain = after(&project, &pick(inside(inside(&list, "Send to"), "Drums"), "Snare"));
     assert_eq!(send(&plain, 10), Send::to_track(SendId(10), KICK, SNARE));
-    let keyed = send(&after(&project, &pick(inside(&list, "Send to channels 3/4, for a sidechain"), "Bass")), 10);
+    let keyed = send(
+        &after(&project, &pick(inside(&list, "Send to channels 3/4, for a sidechain"), "Bass")),
+        10,
+    );
     assert_eq!(
         (keyed.from, keyed.to, keyed.tap),
         (
@@ -204,7 +213,14 @@ fn a_midi_send_is_muted_or_taken_off_and_nothing_else() {
     let only = Send {
         audio: None,
         midi: Some(routing::MidiRoute::default()),
-        ..Send::new(SendId(10), KICK, Destination::Track { track: BASS, channels: ASIDE })
+        ..Send::new(
+            SendId(10),
+            KICK,
+            Destination::Track {
+                track: BASS,
+                channels: ASIDE,
+            },
+        )
     };
     let project = after(&project(), &RoutingAction::AddSend { send: only }.into());
     let row = &sends::out_of(&project, KICK)[0];
@@ -219,7 +235,13 @@ fn a_midi_send_is_muted_or_taken_off_and_nothing_else() {
 #[test]
 fn a_long_song_is_folded_into_lists_that_fit_and_every_track_is_in_one() {
     fn longest(rows: &[Row]) -> usize {
-        let inside = rows.iter().filter_map(|row| if let Row::Sub(_, inside) = row { Some(longest(inside)) } else { None });
+        let inside = rows.iter().filter_map(|row| {
+            if let Row::Sub(_, inside) = row {
+                Some(longest(inside))
+            } else {
+                None
+            }
+        });
         inside.max().unwrap_or(0).max(rows.len())
     }
     let tracks = (1..=40).map(|n| track::Track::new(TrackId(n), format!("Track {n}")));
@@ -240,8 +262,14 @@ fn a_long_song_is_folded_into_lists_that_fit_and_every_track_is_in_one() {
 
 #[test]
 fn the_highest_id_taken_leaves_a_gap_to_use() {
-    let song = [Send::to_track(SendId(0), BASS, KICK), Send::to_track(SendId(1), BASS, SNARE), Send::to_track(SendId(u64::MAX), BASS, DRUMS)];
-    let project = song.into_iter().fold(super::project(), |project, send| after(&project, &RoutingAction::AddSend { send }.into()));
+    let song = [
+        Send::to_track(SendId(0), BASS, KICK),
+        Send::to_track(SendId(1), BASS, SNARE),
+        Send::to_track(SendId(u64::MAX), BASS, DRUMS),
+    ];
+    let project = song.into_iter().fold(super::project(), |project, send| {
+        after(&project, &RoutingAction::AddSend { send }.into())
+    });
     let list = sends::menu(&project, KICK);
     let sent = after(&project, &pick(inside(inside(&list, "Send to"), "Drums"), "Snare"));
     assert_eq!(send(&sent, 2).from, KICK);

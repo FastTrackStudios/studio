@@ -22,7 +22,10 @@ pub fn LibraryNotes() -> Element {
     let opening = keyflow.opening.read().clone();
     let mut opening_signal = keyflow.opening;
     let size = if keyflow.phone() {
-        format!("height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;", crate::arrangement::TOUCH)
+        format!(
+            "height:{}px; padding:0 18px; font:700 14px system-ui, sans-serif;",
+            crate::arrangement::TOUCH
+        )
     } else {
         "padding:6px 14px; font:700 12px system-ui, sans-serif;".to_owned()
     };
@@ -68,11 +71,7 @@ pub fn SaveMark() -> Element {
     let keyflow: Keyflow = use_context();
     let saving = keyflow.saving.read().clone();
     let Some(said) = saving.said() else { return rsx! {} };
-    let ink = if matches!(saving, Saving::Failed(_)) {
-        "#FD7273"
-    } else {
-        FAINT
-    };
+    let ink = if matches!(saving, Saving::Failed(_)) { "#FD7273" } else { FAINT };
     let said_in_full = said.clone();
     let kind = kind_of(&saving);
     rsx! {
@@ -113,7 +112,11 @@ pub fn PhoneSaveNote() -> Element {
     if !matches!(saving, Saving::Merged | Saving::KeptAs(_) | Saving::Failed(_)) {
         return rsx! {};
     }
-    let ink = if matches!(saving, Saving::Failed(_)) { "#FD7273" } else { "var(--as-text)" };
+    let ink = if matches!(saving, Saving::Failed(_)) {
+        "#FD7273"
+    } else {
+        "var(--as-text)"
+    };
     rsx! {
         div {
             "data-save": kind_of(&saving),

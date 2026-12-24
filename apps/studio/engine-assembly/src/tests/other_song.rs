@@ -8,11 +8,11 @@
 use super::studio_parts;
 use std::path::{Path, PathBuf};
 
+use crate::{Config, Engine, EngineAction, Output};
 use project::Project as _;
 use setlist::{Details, EntryId, PerformAction, Piece, SetPerformer, SetlistAction, SetlistId, SetlistStore};
 use setlist_files::Folders;
 use song::SongId;
-use crate::{Config, Engine, EngineAction, Output};
 use time::SampleRate;
 use transport::{Transport, TransportAction};
 
@@ -188,7 +188,11 @@ fn a_song_not_open_is_edited_undone_and_saved_while_another_plays() {
     // The effect library is the app's: asked on a song not open, the app
     // answers (the engine here has none open, and says so as the open song
     // would).
-    let library = |song: &str| engine.run_on(song, request(serde_json::json!({ "action": "effect_library.list_effect_files" }))).map_err(|why| why.to_string());
+    let library = |song: &str| {
+        engine
+            .run_on(song, request(serde_json::json!({ "action": "effect_library.list_effect_files" })))
+            .map_err(|why| why.to_string())
+    };
     assert_eq!(library("Song 2"), library("Song 1"), "song 2's effect library is the app's");
     // An unknown song, said so.
     let unknown = engine.run_on("No Such Song", set_rate(1.0)).expect_err("no such song");

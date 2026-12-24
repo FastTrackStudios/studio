@@ -70,12 +70,32 @@ impl Crowd {
             .spawn(move || {
                 let mut people: Vec<Person> = (0..count)
                     .filter_map(|n| {
-                        let author = Author { person: PersonId(seed.wrapping_add(900 + n as u64)), device: DeviceId(seed.wrapping_add(950 + n as u64)) };
+                        let author = Author {
+                            person: PersonId(seed.wrapping_add(900 + n as u64)),
+                            device: DeviceId(seed.wrapping_add(950 + n as u64)),
+                        };
                         let copy = studio_assembly::copy(author.peer());
                         let carrier = network.connect(&invite, PeerId(author.peer())).ok()?;
-                        let parts = Parts { project: copy.project, shared: copy.shared, carrier, invite: invite.clone(), transport: transport.clone() };
-                        let who = Who { author, name: NAMES[n].to_owned(), role: Role::Member, device: DeviceKind::Desktop };
-                        Some(Person { n, studio: Studio::new(who, parts, now_ms()), edits: 0, next_edit: f64::INFINITY, started: None })
+                        let parts = Parts {
+                            project: copy.project,
+                            shared: copy.shared,
+                            carrier,
+                            invite: invite.clone(),
+                            transport: transport.clone(),
+                        };
+                        let who = Who {
+                            author,
+                            name: NAMES[n].to_owned(),
+                            role: Role::Member,
+                            device: DeviceKind::Desktop,
+                        };
+                        Some(Person {
+                            n,
+                            studio: Studio::new(who, parts, now_ms()),
+                            edits: 0,
+                            next_edit: f64::INFINITY,
+                            started: None,
+                        })
                     })
                     .collect();
                 while !stopping.load(Ordering::Acquire) {
@@ -118,7 +138,13 @@ impl Person {
         }
         // Their own place in the song: a few seconds' span that drifts
         // slowly through it, wherever this window looks.
-        let song = project.items.all().iter().map(|item| item.position + item.length).fold(0.0, f64::max).max(10.0);
+        let song = project
+            .items
+            .all()
+            .iter()
+            .map(|item| item.position + item.length)
+            .fold(0.0, f64::max)
+            .max(10.0);
         let phase = self.n as f64 * 1.7;
         let wave = |rate: f64, at: f64| 0.5 + 0.5 * (t * rate + at).sin();
         let centre = song * (0.1 + 0.8 * wave(0.004 + 0.002 * self.n as f64, phase));
@@ -126,18 +152,46 @@ impl Person {
         let track = tracks[((wave(0.05, phase) * tracks.len() as f64) as usize).min(tracks.len() - 1)];
         let tools = [Tool::Pointer, Tool::Razor, Tool::Move];
         let tool = tools[((t / 9.0) as usize + self.n) % tools.len()];
-        self.studio.point(Some(Pointer { seconds, track: Some(track), tool, down: wave(0.9, phase) }));
+        self.studio.point(Some(Pointer {
+            seconds,
+            track: Some(track),
+            tool,
+            down: wave(0.9, phase),
+        }));
         // In the middle of something now and then: a marquee, an item carried.
         let ten = (t + 4.0 * self.n as f64) % 10.0;
-        let near: Vec<&item::Item> = project.items.on(track).filter(|item| item.position <= seconds + 2.0 && item.position + item.length >= seconds - 2.0).collect();
+        let near: Vec<&item::Item> = project
+            .items
+            .on(track)
+            .filter(|item| item.position <= seconds + 2.0 && item.position + item.length >= seconds - 2.0)
+            .collect();
         let gesture = if ten < 1.5 {
-            let from = Spot { seconds: seconds - 3.0, track: Some(track), down: 0.0 };
-            Some(Gesture::Marquee { from, to: Spot { seconds, track: Some(track), down: 1.0 } })
+            let from = Spot {
+                seconds: seconds - 3.0,
+                track: Some(track),
+                down: 0.0,
+            };
+            Some(Gesture::Marquee {
+                from,
+                to: Spot {
+                    seconds,
+                    track: Some(track),
+                    down: 1.0,
+                },
+            })
         } else if (5.0..6.5).contains(&ten)
             && let Some(item) = near.first()
         {
             let by = (ten - 5.0) * 0.6;
-            Some(Gesture::Item { item: item.id, how: timeline::Reshape::Move, track, start: item.position + by, end: item.position + item.length + by, fade_in: item.fade_in.seconds, fade_out: item.fade_out.seconds })
+            Some(Gesture::Item {
+                item: item.id,
+                how: timeline::Reshape::Move,
+                track,
+                start: item.position + by,
+                end: item.position + item.length + by,
+                fade_in: item.fade_in.seconds,
+                fade_out: item.fade_out.seconds,
+            })
         } else {
             None
         };
@@ -149,14 +203,33 @@ impl Person {
             let _ = self.studio.execute(Request { by, action: action.into() }, now);
         };
         if (now as u64 / STEP_MS) % 6 == self.n as u64 % 6 {
-            view(TimelineAction::SetEditCursor { at: (centre - 3.0).max(0.0) + cycle.min(12.0) });
+            view(TimelineAction::SetEditCursor {
+                at: (centre - 3.0).max(0.0) + cycle.min(12.0),
+            });
         }
         // What they have selected, now and then.
         if (t * 10.0) as u64 % 30 == (self.n as u64 * 10) % 30 {
             match ((t / 3.0) as usize + self.n) % 3 {
-                0 => view(TimelineAction::SelectItems { items: near.iter().map(|item| item.id).collect(), how: Pick::Only }),
-                1 => view(TimelineAction::SetRazor { areas: vec![RazorArea { track, range: Range { start: seconds - 1.0, end: seconds + 1.0 } }], how: Pick::Only }),
-                _ => view(TimelineAction::SetTimeSelection { range: Some(Range { start: seconds - 1.5, end: seconds + 1.5 }) }),
+                0 => view(TimelineAction::SelectItems {
+                    items: near.iter().map(|item| item.id).collect(),
+                    how: Pick::Only,
+                }),
+                1 => view(TimelineAction::SetRazor {
+                    areas: vec![RazorArea {
+                        track,
+                        range: Range {
+                            start: seconds - 1.0,
+                            end: seconds + 1.0,
+                        },
+                    }],
+                    how: Pick::Only,
+                }),
+                _ => view(TimelineAction::SetTimeSelection {
+                    range: Some(Range {
+                        start: seconds - 1.5,
+                        end: seconds + 1.5,
+                    }),
+                }),
             }
         }
         if t >= self.next_edit {
@@ -187,37 +260,91 @@ fn edit(kind: usize, project: &ProjectState, track: TrackId, seconds: f64, n: u6
     match kind {
         // A group of items moved together, half a second.
         0 => {
-            let group: Vec<&item::Item> = project.items.all().iter().filter(|item| item.position < seconds + 4.0 && item.position + item.length > seconds - 4.0).take(6).collect();
-            group.iter().map(|item| ProjectAction::Item(ItemAction::MoveItem { id: item.id, track: item.track, position: (item.position + 0.5 * back).max(0.0) })).collect()
+            let group: Vec<&item::Item> = project
+                .items
+                .all()
+                .iter()
+                .filter(|item| item.position < seconds + 4.0 && item.position + item.length > seconds - 4.0)
+                .take(6)
+                .collect();
+            group
+                .iter()
+                .map(|item| {
+                    ProjectAction::Item(ItemAction::MoveItem {
+                        id: item.id,
+                        track: item.track,
+                        position: (item.position + 0.5 * back).max(0.0),
+                    })
+                })
+                .collect()
         }
         // A note written into a MIDI item.
         1 => {
-            let Some(item) = project.items.all().iter().filter(|item| item.kind == "midi").min_by(|a, b| (a.position - seconds).abs().total_cmp(&(b.position - seconds).abs())) else { return Vec::new() };
-            let Some(mut content) = MidiItem::from_data(&item.data) else { return Vec::new() };
+            let Some(item) = project
+                .items
+                .all()
+                .iter()
+                .filter(|item| item.kind == "midi")
+                .min_by(|a, b| (a.position - seconds).abs().total_cmp(&(b.position - seconds).abs()))
+            else {
+                return Vec::new();
+            };
+            let Some(mut content) = MidiItem::from_data(&item.data) else {
+                return Vec::new();
+            };
             let id = NoteId(content.notes.keys().map(|id| id.0).max().unwrap_or(0) + 1);
             let at = (n as i64 * 240) % content.length.max(960);
             content.notes.insert(id, Note::new(at, 240, 60 + (n % 12) as u8, 96));
-            vec![ProjectAction::Item(ItemAction::SetItemData { id: item.id, data: content.write_into(&item.data) })]
+            vec![ProjectAction::Item(ItemAction::SetItemData {
+                id: item.id,
+                data: content.write_into(&item.data),
+            })]
         }
         // A volume turned.
-        2 => vec![ProjectAction::Mixer(MixerAction::SetVolume { id: strip, gain: if back > 0.0 { 1.4 } else { 0.7 } })],
+        2 => vec![ProjectAction::Mixer(MixerAction::SetVolume {
+            id: strip,
+            gain: if back > 0.0 { 1.4 } else { 0.7 },
+        })],
         // A track renamed, and named back the next time.
         3 => {
-            let Some(own) = tracks.iter().find(|own| own.id == track) else { return Vec::new() };
-            let name = own.name.strip_suffix(" (edited)").map_or_else(|| format!("{} (edited)", own.name), str::to_owned);
+            let Some(own) = tracks.iter().find(|own| own.id == track) else {
+                return Vec::new();
+            };
+            let name = own
+                .name
+                .strip_suffix(" (edited)")
+                .map_or_else(|| format!("{} (edited)", own.name), str::to_owned);
             vec![ProjectAction::Track(TrackAction::RenameTrack { id: track, name })]
         }
         // A track recoloured.
-        4 => vec![ProjectAction::Mixer(MixerAction::SetColor { id: track, color: Some(0x40_80_ff_u32.rotate_left((n % 24) as u32) & 0xff_ff_ff) })],
+        4 => vec![ProjectAction::Mixer(MixerAction::SetColor {
+            id: track,
+            color: Some(0x40_80_ff_u32.rotate_left((n % 24) as u32) & 0xff_ff_ff),
+        })],
         // A track moved among its siblings, one place.
         5 => {
-            let Some(at) = tracks.iter().position(|own| own.id == track) else { return Vec::new() };
+            let Some(at) = tracks.iter().position(|own| own.id == track) else {
+                return Vec::new();
+            };
             let parent = tracks[at].parent;
-            let sibling = tracks.iter().enumerate().skip(at + 1).find(|(_, other)| other.parent == parent && !project.tracks.is_within(other.id, track)).map(|(at, _)| at);
-            sibling.map_or_else(Vec::new, |to| vec![ProjectAction::Track(TrackAction::MoveTrack { id: track, to: to as u32, parent })])
+            let sibling = tracks
+                .iter()
+                .enumerate()
+                .skip(at + 1)
+                .find(|(_, other)| other.parent == parent && !project.tracks.is_within(other.id, track))
+                .map(|(at, _)| at);
+            sibling.map_or_else(Vec::new, |to| {
+                vec![ProjectAction::Track(TrackAction::MoveTrack {
+                    id: track,
+                    to: to as u32,
+                    parent,
+                })]
+            })
         }
         // An action: a mute pressed (and let go the next time).
-        _ => vec![ProjectAction::Mixer(MixerAction::SetMute { id: strip, muted: back > 0.0 })],
+        _ => vec![ProjectAction::Mixer(MixerAction::SetMute {
+            id: strip,
+            muted: back > 0.0,
+        })],
     }
 }
-

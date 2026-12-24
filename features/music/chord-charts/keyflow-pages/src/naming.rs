@@ -34,7 +34,11 @@ pub fn named(typed: &str) -> String {
 #[must_use]
 pub fn filed(name: &str) -> String {
     let safe = name.replace(['/', '\\'], "-");
-    if safe.trim_matches('.').is_empty() { UNNAMED.to_owned() } else { safe }
+    if safe.trim_matches('.').is_empty() {
+        UNNAMED.to_owned()
+    } else {
+        safe
+    }
 }
 
 /// The roots a new chart's key can have, as a player calls them.
@@ -63,7 +67,13 @@ impl Fresh {
     /// One called `name`, the rest as [`crate::state::new_chart_text`] has it.
     #[must_use]
     pub fn named(name: &str) -> Fresh {
-        Fresh { name: name.to_owned(), artist: String::new(), tempo: 120.0, key: "C".to_owned(), meter: (4, 4) }
+        Fresh {
+            name: name.to_owned(),
+            artist: String::new(),
+            tempo: 120.0,
+            key: "C".to_owned(),
+            meter: (4, 4),
+        }
     }
 
     /// `entry`, just placed, given what differs from how every chart starts.
@@ -76,10 +86,20 @@ impl Fresh {
         let artist = self.artist.split_whitespace().collect::<Vec<_>>().join(" ");
         if !artist.is_empty() {
             let value = format!("{} - {artist}", entry.title);
-            chart.apply(&chart::ChartAction::SetHeader { field: chart::HeaderField::Title, value }).map_err(|why| why.to_string())?;
+            chart
+                .apply(&chart::ChartAction::SetHeader {
+                    field: chart::HeaderField::Title,
+                    value,
+                })
+                .map_err(|why| why.to_string())?;
         }
         if self.key != start.key {
-            chart.apply(&chart::ChartAction::SetKey { bar: 1, key: self.key.clone() }).map_err(|why| why.to_string())?;
+            chart
+                .apply(&chart::ChartAction::SetKey {
+                    bar: 1,
+                    key: self.key.clone(),
+                })
+                .map_err(|why| why.to_string())?;
         }
         if self.tempo != start.tempo || self.meter != start.meter {
             // As typed: the note its meter counts, a dotted quarter in 6/8.
@@ -98,7 +118,11 @@ fn tempo_of(typed: &str) -> Result<f64, String> {
     if typed.is_empty() {
         return Ok(Fresh::named("").tempo);
     }
-    typed.parse::<f64>().ok().filter(|bpm| TEMPOS.contains(bpm)).ok_or_else(|| format!("A tempo is a number from {} to {}", TEMPOS.start(), TEMPOS.end()))
+    typed
+        .parse::<f64>()
+        .ok()
+        .filter(|bpm| TEMPOS.contains(bpm))
+        .ok_or_else(|| format!("A tempo is a number from {} to {}", TEMPOS.start(), TEMPOS.end()))
 }
 
 /// The question, over the window while it's asked.
@@ -138,7 +162,13 @@ fn Asked(what: Naming) -> Element {
         let made = match what {
             Naming::New => tempo_of(&tempo.peek()).and_then(|tempo| {
                 let key = format!("{}{}", root.peek(), if *minor.peek() { "m" } else { "" });
-                keyflow.start_chart(&Fresh { name, artist: artist.peek().clone(), tempo, key, meter: *meter.peek() })
+                keyflow.start_chart(&Fresh {
+                    name,
+                    artist: artist.peek().clone(),
+                    tempo,
+                    key,
+                    meter: *meter.peek(),
+                })
             }),
             Naming::Copy => keyflow.copy_chart(&name),
         };
@@ -164,7 +194,9 @@ fn Asked(what: Naming) -> Element {
     let (over, under) = if short { ("8px", 8) } else { ("12vh", 16) };
     let (pad, gap) = if short { (10, 8) } else { (18, 12) };
     let button = format!("height:{height}px; padding:0 18px; border-radius:10px; font-size:{font}px; font-weight:600; cursor:pointer;");
-    let field = format!("width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; border-radius:10px; outline:none; background:#0D0E10; color:inherit; font-size:{font}px;");
+    let field = format!(
+        "width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; border-radius:10px; outline:none; background:#0D0E10; color:inherit; font-size:{font}px;"
+    );
     let label = format!("font-size:12px; font-weight:600; color:{DIM}; margin:12px 0 5px;");
     // A field's keys are its own, never the window's.
     let mut keys = move |event: KeyboardEvent| {
@@ -295,7 +327,11 @@ enum Field {
 /// One answer of a few, lit when it's the one.
 #[component]
 fn Choice(hook: String, words: String, on: bool, height: f64, onpress: EventHandler<()>) -> Element {
-    let (bg, ink, rim) = if on { (ACCENT, "#ffffff", ACCENT) } else { ("transparent", INK, RIM) };
+    let (bg, ink, rim) = if on {
+        (ACCENT, "#ffffff", ACCENT)
+    } else {
+        ("transparent", INK, RIM)
+    };
     rsx! {
         div {
             "data-new-choice": "{hook}",
@@ -314,7 +350,14 @@ mod tests {
     use super::*;
 
     fn placed() -> Entry {
-        Entry { title: "Harbor Lights".into(), from: "harbor-lights.kf".into(), text: crate::state::new_chart_text("Harbor Lights"), song: None, snippet: false, unread: false }
+        Entry {
+            title: "Harbor Lights".into(),
+            from: "harbor-lights.kf".into(),
+            text: crate::state::new_chart_text("Harbor Lights"),
+            song: None,
+            snippet: false,
+            unread: false,
+        }
     }
 
     #[test]
@@ -323,7 +366,13 @@ mod tests {
             for root in ROOTS {
                 for key in [root.to_owned(), format!("{root}m")] {
                     let mut entry = placed();
-                    let fresh = Fresh { artist: " The  Tides ".into(), tempo: 87.0, key: key.clone(), meter, ..Fresh::named("Harbor Lights") };
+                    let fresh = Fresh {
+                        artist: " The  Tides ".into(),
+                        tempo: 87.0,
+                        key: key.clone(),
+                        meter,
+                        ..Fresh::named("Harbor Lights")
+                    };
                     fresh.write_on(&mut entry).expect("written");
                     let page = entry.opened().page().unwrap_or_else(|why| panic!("{why:?}: {}", entry.text));
                     assert!(entry.text.starts_with("Harbor Lights - The Tides\n"), "{}", entry.text);
@@ -331,7 +380,11 @@ mod tests {
                     assert_eq!(page.bars().count(), 4, "{meter:?} {key}: {}", entry.text);
                     let read = page.key.as_deref().and_then(crate::theory::Key::read);
                     assert_eq!(read, crate::theory::Key::read(&key), "{}", entry.text);
-                    assert!(entry.text.contains("87bpm") && entry.text.contains(&format!("{}/{}", meter.0, meter.1)), "{}", entry.text);
+                    assert!(
+                        entry.text.contains("87bpm") && entry.text.contains(&format!("{}/{}", meter.0, meter.1)),
+                        "{}",
+                        entry.text
+                    );
                 }
             }
         }

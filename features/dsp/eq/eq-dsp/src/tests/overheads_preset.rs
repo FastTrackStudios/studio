@@ -15,8 +15,8 @@
 //! (it needs a private field the engine's own module can see; this file only
 //! has the public surface).
 
-use dsp_core::num::count_to_f64;
 use crate::engine::{BandConfig, BandDynamics, FtsEq};
+use dsp_core::num::count_to_f64;
 
 const SAMPLE_RATE: f64 = 48_000.0;
 const BLOCK: u32 = 512;

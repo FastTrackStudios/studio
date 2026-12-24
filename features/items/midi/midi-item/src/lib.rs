@@ -67,8 +67,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use track::TrackId;
 
-pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
 pub use filter::{EventFilter, NoteFilter, Target};
+pub use notation::{Notation, NotationKind, decode_list as decode_notation, encode_list as encode_notation};
 pub use rule::{LanePoint, MidiItemAction, MidiItemError, NewEvent, NewNote, action_schema};
 
 /// What the MIDI kind's items say they are.
@@ -297,7 +297,10 @@ impl CurveShape {
 
     /// REAPER's number for it, 0 to 5.
     pub fn number(self) -> u8 {
-        CurveShape::ALL.iter().position(|shape| *shape == self).expect("every shape is listed") as u8
+        CurveShape::ALL
+            .iter()
+            .position(|shape| *shape == self)
+            .expect("every shape is listed") as u8
     }
 
     pub fn from_number(number: u8) -> Option<CurveShape> {
@@ -347,7 +350,10 @@ impl Dimension {
     }
 
     fn number(self) -> u8 {
-        Dimension::ALL.iter().position(|dimension| *dimension == self).expect("every dimension is listed") as u8
+        Dimension::ALL
+            .iter()
+            .position(|dimension| *dimension == self)
+            .expect("every dimension is listed") as u8
     }
 }
 
@@ -380,7 +386,11 @@ impl TextKind {
 
     /// Its meta event type: `FF <type>`.
     pub fn meta_type(self) -> u8 {
-        TextKind::ALL.iter().find(|(kind, _)| *kind == self).expect("every kind is listed").1
+        TextKind::ALL
+            .iter()
+            .find(|(kind, _)| *kind == self)
+            .expect("every kind is listed")
+            .1
     }
 
     pub fn from_meta_type(meta: u8) -> Option<TextKind> {
@@ -456,7 +466,10 @@ impl Event {
             let kind = TextKind::from_meta_type(meta.parse().ok()?)?;
             return Some(Event {
                 at,
-                body: Body::Text { kind, text: text.to_string() },
+                body: Body::Text {
+                    kind,
+                    text: text.to_string(),
+                },
             });
         }
         if kind == "notation" {
@@ -478,11 +491,28 @@ impl Event {
             })
         };
         let (body, fields) = match kind {
-            "cc" => (channel(Message::Controller { controller: byte(2)?, value: byte(3)? })?, 4),
-            "bend" => (channel(Message::PitchBend { value: i16::try_from(number(2)?).ok()? })?, 3),
+            "cc" => (
+                channel(Message::Controller {
+                    controller: byte(2)?,
+                    value: byte(3)?,
+                })?,
+                4,
+            ),
+            "bend" => (
+                channel(Message::PitchBend {
+                    value: i16::try_from(number(2)?).ok()?,
+                })?,
+                3,
+            ),
             "program" => (channel(Message::Program { program: byte(2)? })?, 3),
             "pressure" => (channel(Message::ChannelPressure { pressure: byte(2)? })?, 3),
-            "poly" => (channel(Message::PolyPressure { note: byte(2)?, pressure: byte(3)? })?, 4),
+            "poly" => (
+                channel(Message::PolyPressure {
+                    note: byte(2)?,
+                    pressure: byte(3)?,
+                })?,
+                4,
+            ),
             "expression" => (
                 Body::Expression {
                     note: NoteId(words.first()?.parse().ok()?),
@@ -656,10 +686,10 @@ impl MidiItem {
 }
 
 #[cfg(test)]
-mod tests;
+mod filter_tests;
 #[cfg(test)]
 mod notation_tests;
 #[cfg(test)]
-mod tools_tests;
+mod tests;
 #[cfg(test)]
-mod filter_tests;
+mod tools_tests;

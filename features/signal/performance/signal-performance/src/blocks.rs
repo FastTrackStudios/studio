@@ -3,7 +3,10 @@
 //! what macros, switches and the rig address, so an edit keeps the ids of
 //! the blocks it isn't about; a macro lets go of a block that's gone.
 
-use alloc::{format, string::{String, ToString}};
+use alloc::{
+    format,
+    string::{String, ToString},
+};
 
 use serde::{Deserialize, Serialize};
 use signal::{Block, Chain, Layer};
@@ -15,16 +18,29 @@ use crate::{guitar::profile, presets::rank};
 #[serde(rename_all = "snake_case", tag = "block_edit")]
 pub enum BlockEdit {
     /// `block`, just after block `after` and in its module; none: first.
-    Add { block: Block, after: Option<String> },
+    Add {
+        block: Block,
+        after: Option<String>,
+    },
     /// Block `block` just after block `after` (none: first), in the module
     /// it lands in.
-    Move { block: String, after: Option<String> },
+    Move {
+        block: String,
+        after: Option<String>,
+    },
     /// A copy of `block` just after it: a second drive into the first.
-    Stack { block: String },
+    Stack {
+        block: String,
+    },
     /// `with` where `block` is, under its id: what it was set to goes, and
     /// what macros moved on it, unless they are of one kind.
-    Replace { block: String, with: Block },
-    Delete { block: String },
+    Replace {
+        block: String,
+        with: Block,
+    },
+    Delete {
+        block: String,
+    },
 }
 
 /// Why an edit of a chain's blocks was refused.
@@ -135,13 +151,28 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
         "trem" => ("modulation", &[("profile", profile::MOD_OPTO), ("depth", 0.5)]),
         "delay" => (
             "delay",
-            &[("profile", profile::DELAY_DIGITAL), ("mix", 0.3), ("feedback", 0.35), ("link", 1.0), ("time_sync", 1.0), ("div_l", EIGHTH), ("div_r", EIGHTH)],
+            &[
+                ("profile", profile::DELAY_DIGITAL),
+                ("mix", 0.3),
+                ("feedback", 0.35),
+                ("link", 1.0),
+                ("time_sync", 1.0),
+                ("div_l", EIGHTH),
+                ("div_r", EIGHTH),
+            ],
         ),
-        "reverb" => ("reverb", &[("profile", profile::VERB_PLATE), ("mix", 0.25), ("decay", 0.4), ("width", 1.0)]),
+        "reverb" => (
+            "reverb",
+            &[("profile", profile::VERB_PLATE), ("mix", 0.25), ("decay", 0.4), ("width", 1.0)],
+        ),
         _ => return None,
     };
     let params = values.iter().map(|(key, value)| ((*key).to_string(), *value)).collect();
-    Some(Block { name: name.to_string(), params, ..Block::signal(id, processor) })
+    Some(Block {
+        name: name.to_string(),
+        params,
+        ..Block::signal(id, processor)
+    })
 }
 
 /// The block a new block `id` goes after in `chain`: the last one that
@@ -150,7 +181,11 @@ pub fn starting(kind: &str, id: &str, name: &str) -> Option<Block> {
 pub fn comes_after(chain: &Chain, id: &str) -> Option<String> {
     let new = rank(id);
     let blocks = chain.lanes.first().map(|lane| lane.blocks.as_slice()).unwrap_or_default();
-    blocks.iter().rev().find(|block| rank(&block.id) <= new).map(|block| block.id.clone())
+    blocks
+        .iter()
+        .rev()
+        .find(|block| rank(&block.id) <= new)
+        .map(|block| block.id.clone())
 }
 
 /// Where block `id` is: its layer and its place there.
@@ -175,7 +210,10 @@ fn place(chain: &Chain, after: Option<&str>) -> Result<(usize, usize), BlockErro
 /// `block` in `layer` at `at`, in the module of the one before it (the one
 /// after, when it's first).
 fn join(layer: &mut Layer, at: usize, mut block: Block) {
-    let beside = at.checked_sub(1).and_then(|before| layer.blocks.get(before)).or(layer.blocks.get(at));
+    let beside = at
+        .checked_sub(1)
+        .and_then(|before| layer.blocks.get(before))
+        .or(layer.blocks.get(at));
     if let Some(beside) = beside {
         block.module.clone_from(&beside.module);
         block.phase = beside.phase;
@@ -207,7 +245,12 @@ fn free_id(layer: &Layer, base: &str) -> String {
 /// The blocks of `chain`, by id, in order.
 #[cfg(test)]
 fn ids(chain: &Chain) -> alloc::vec::Vec<&str> {
-    chain.lanes.iter().flat_map(|layer| &layer.blocks).map(|block| block.id.as_str()).collect()
+    chain
+        .lanes
+        .iter()
+        .flat_map(|layer| &layer.blocks)
+        .map(|block| block.id.as_str())
+        .collect()
 }
 
 #[cfg(test)]
@@ -219,26 +262,54 @@ mod tests {
         let mut chain = Chain::serial("Lead", ["drive-1", "amp", "verb"].map(|id| Block::signal(id, id)).into());
         chain.lanes[0].blocks[1].module = Some("amp".into());
         let lane = chain.lanes[0].name.clone();
-        let target = |block: &str| MacroTarget { lane: lane.clone(), block: block.into(), param: "mix".into(), mode: signal::MacroMode::default(), min: 0.0, max: 1.0 };
-        chain.macros = alloc::vec![Macro { name: "Space".into(), targets: alloc::vec![target("verb"), target("amp")], value: parameters::Normalized::new(0.0) }];
+        let target = |block: &str| MacroTarget {
+            lane: lane.clone(),
+            block: block.into(),
+            param: "mix".into(),
+            mode: signal::MacroMode::default(),
+            min: 0.0,
+            max: 1.0,
+        };
+        chain.macros = alloc::vec![Macro {
+            name: "Space".into(),
+            targets: alloc::vec![target("verb"), target("amp")],
+            value: parameters::Normalized::new(0.0)
+        }];
         chain
     }
 
     #[test]
     fn a_block_is_added_after_another_in_its_module() {
         let mut chain = chain();
-        let id = edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("amp", "nam"), after: Some("amp".into()) }).expect("added");
+        let id = edit_blocks(
+            &mut chain,
+            BlockEdit::Add {
+                block: Block::signal("amp", "nam"),
+                after: Some("amp".into()),
+            },
+        )
+        .expect("added");
         assert_eq!(id.as_deref(), Some("amp-2"), "an id of its own");
         assert_eq!(ids(&chain), ["drive-1", "amp", "amp-2", "verb"]);
         assert_eq!(chain.lanes[0].blocks[2].module.as_deref(), Some("amp"));
-        edit_blocks(&mut chain, BlockEdit::Add { block: Block::signal("comp", "comp"), after: None }).expect("added");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Add {
+                block: Block::signal("comp", "comp"),
+                after: None,
+            },
+        )
+        .expect("added");
         assert_eq!(ids(&chain)[0], "comp");
     }
 
     #[test]
     fn a_new_delay_is_on_the_tempo_at_an_eighth_and_goes_where_a_delay_goes() {
         let delay = starting("delay", "delay", "DLY 1").expect("a delay");
-        assert_eq!((delay.params["time_sync"], delay.params["div_l"], delay.params["div_r"]), (1.0, 9.0, 9.0));
+        assert_eq!(
+            (delay.params["time_sync"], delay.params["div_l"], delay.params["div_r"]),
+            (1.0, 9.0, 9.0)
+        );
         let chain = chain();
         assert_eq!(comes_after(&chain, "delay").as_deref(), Some("verb"));
         assert_eq!(comes_after(&chain, "drive-2").as_deref(), Some("drive-1"));
@@ -249,27 +320,65 @@ mod tests {
     #[test]
     fn a_block_moves_either_way_and_onto_itself_stays() {
         let mut chain = chain();
-        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: Some("verb".into()) }).expect("moved");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "drive-1".into(),
+                after: Some("verb".into()),
+            },
+        )
+        .expect("moved");
         assert_eq!(ids(&chain), ["amp", "verb", "drive-1"]);
-        edit_blocks(&mut chain, BlockEdit::Move { block: "drive-1".into(), after: None }).expect("moved");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "drive-1".into(),
+                after: None,
+            },
+        )
+        .expect("moved");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
-        edit_blocks(&mut chain, BlockEdit::Move { block: "amp".into(), after: Some("amp".into()) }).expect("stays");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Move {
+                block: "amp".into(),
+                after: Some("amp".into()),
+            },
+        )
+        .expect("stays");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
     }
 
     #[test]
     fn a_stacked_copy_counts_on() {
         let mut chain = chain();
-        assert_eq!(edit_blocks(&mut chain, BlockEdit::Stack { block: "drive-1".into() }), Ok(Some("drive-2".into())));
+        assert_eq!(
+            edit_blocks(&mut chain, BlockEdit::Stack { block: "drive-1".into() }),
+            Ok(Some("drive-2".into()))
+        );
         assert_eq!(ids(&chain), ["drive-1", "drive-2", "amp", "verb"]);
     }
 
     #[test]
     fn a_replaced_block_keeps_its_place_and_macros_only_of_its_kind() {
         let mut chain = chain();
-        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "verb") }).expect("replaced");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Replace {
+                block: "verb".into(),
+                with: Block::signal("x", "verb"),
+            },
+        )
+        .expect("replaced");
         assert_eq!(chain.macros[0].targets.len(), 2, "one of its kind keeps its macros");
-        edit_blocks(&mut chain, BlockEdit::Replace { block: "verb".into(), with: Block::signal("x", "delay") }).expect("replaced");
+        edit_blocks(
+            &mut chain,
+            BlockEdit::Replace {
+                block: "verb".into(),
+                with: Block::signal("x", "delay"),
+            },
+        )
+        .expect("replaced");
         assert_eq!(ids(&chain), ["drive-1", "amp", "verb"]);
         assert_eq!(chain.macros[0].targets.len(), 1);
     }
@@ -277,7 +386,10 @@ mod tests {
     #[test]
     fn a_deleted_block_leaves_its_macros_and_picks_a_neighbour() {
         let mut chain = chain();
-        assert_eq!(edit_blocks(&mut chain, BlockEdit::Delete { block: "verb".into() }), Ok(Some("amp".into())));
+        assert_eq!(
+            edit_blocks(&mut chain, BlockEdit::Delete { block: "verb".into() }),
+            Ok(Some("amp".into()))
+        );
         assert_eq!(chain.macros[0].targets.len(), 1);
     }
 
@@ -286,8 +398,14 @@ mod tests {
         let mut chain = chain();
         let before = chain.clone();
         for edit in [
-            BlockEdit::Move { block: "amp".into(), after: Some("gone".into()) },
-            BlockEdit::Move { block: "gone".into(), after: None },
+            BlockEdit::Move {
+                block: "amp".into(),
+                after: Some("gone".into()),
+            },
+            BlockEdit::Move {
+                block: "gone".into(),
+                after: None,
+            },
             BlockEdit::Stack { block: "gone".into() },
             BlockEdit::Delete { block: "gone".into() },
         ] {

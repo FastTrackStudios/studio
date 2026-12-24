@@ -35,7 +35,9 @@ fn walk(size: (u32, u32), wide: bool) {
         assert!(!run.has("[data-home-tab=Switches]"), "no pill: the foot bar has the switches");
 
         run.step = "the sidebar opens on the set";
-        run.until("the set in the sidebar", Duration::from_secs(10), |run| run.has("[data-signal-setlist=set]"));
+        run.until("the set in the sidebar", Duration::from_secs(10), |run| {
+            run.has("[data-signal-setlist=set]")
+        });
         for (_, title, _) in &library.entries {
             assert!(run.has_value("data-signal-setlist-song", title), "the set's song {title} is listed");
         }
@@ -46,18 +48,29 @@ fn walk(size: (u32, u32), wide: bool) {
         run.step = "Load";
         run.tap("[data-signal-load-badge]");
         // The rig's pages are made again on the rig, on the set's tab.
-        run.until("the pages made again", Duration::from_secs(10), |run| run.has("[data-signal-setlist=set]"));
+        run.until("the pages made again", Duration::from_secs(10), |run| {
+            run.has("[data-signal-setlist=set]")
+        });
         run.tap("[data-side-tab=Profile]");
-        run.until("the rig playing", Duration::from_secs(10), |run| run.has("[data-signal-rig-row=loaded]"));
+        run.until("the rig playing", Duration::from_secs(10), |run| {
+            run.has("[data-signal-rig-row=loaded]")
+        });
         assert_eq!(*rigs.borrow(), ["Worship Guitar"], "Load made the library's rig, once");
         assert!(run.has("[data-signal-page=signal]"), "the page made again on the rig");
 
         run.step = "Rigs";
         run.tap("[data-tab=Home]");
         run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
-        assert!(run.values("data-signal-rig-choice").iter().any(|(name, text)| name == "Worship Guitar" && text.contains("Playing")), "the rig playing is marked");
+        assert!(
+            run.values("data-signal-rig-choice")
+                .iter()
+                .any(|(name, text)| name == "Worship Guitar" && text.contains("Playing")),
+            "the rig playing is marked"
+        );
         run.tap("[data-signal-rig-choice=Worship\u{a0}Guitar]");
-        run.until("back in the rig", Duration::from_secs(10), |run| run.has("[data-signal-page=signal]"));
+        run.until("back in the rig", Duration::from_secs(10), |run| {
+            run.has("[data-signal-page=signal]")
+        });
         run.step = "Unload";
         run.tap("[data-side-tab=Profile]");
         run.until("the profile", Duration::from_secs(10), |run| run.has("[data-signal-unload]"));
@@ -69,15 +82,22 @@ fn walk(size: (u32, u32), wide: bool) {
     for tab in ["Switches", "Macros", "Browser"] {
         assert!(run.has(&format!("[data-home-tab={tab}]")), "Signal's view has {tab}");
     }
-    assert!(!run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"), "one set of tabs, no dots");
+    assert!(
+        !run.has("[data-home-tab=Overview]") && !run.has("[data-home-sets]"),
+        "one set of tabs, no dots"
+    );
 
     run.step = "Switches";
     run.tap("[data-home-tab=Switches]");
-    run.until("Switches", Duration::from_secs(10), |run| run.showing("Switches") && run.has("[data-signal-page=switches]"));
+    run.until("Switches", Duration::from_secs(10), |run| {
+        run.showing("Switches") && run.has("[data-signal-page=switches]")
+    });
 
     run.step = "Load";
     run.tap("[data-signal-press=load]");
-    run.until("the rig playing", Duration::from_secs(10), |run| run.has("[data-signal-rig=playing]"));
+    run.until("the rig playing", Duration::from_secs(10), |run| {
+        run.has("[data-signal-rig=playing]")
+    });
     assert_eq!(*rigs.borrow(), ["Worship Guitar"], "Load made the library's rig, once");
     assert!(run.has("[data-signal-page=switches]"), "the page made again on the rig");
 
@@ -92,12 +112,22 @@ fn walk(size: (u32, u32), wide: bool) {
     }
     assert!(!run.has("[data-home-press=play-the-set]"), "no Listen: Signal plays no tracks");
     assert!(run.has("[data-home-press=open-view]"), "Open Signal, beside the pill");
-    run.until("each song's rig", Duration::from_secs(10), |run| run.has("[data-home-song] [data-song-rig]"));
+    run.until("each song's rig", Duration::from_secs(10), |run| {
+        run.has("[data-home-song] [data-song-rig]")
+    });
     let chips = run.values("data-song-rig");
     let rigged: Vec<&(String, String)> = chips.iter().filter(|(kind, _)| kind == "rig").collect();
     assert_eq!(rigged.len(), 1, "song two's session alone holds a rig: {chips:?}");
-    assert!(rigged[0].1.contains(SONG_RIG), "its chip names the rig and its patches: {:?}", rigged[0].1);
-    assert_eq!(chips.iter().filter(|(kind, _)| kind == "none").count(), library.entries.len() - 1, "every other song's has none");
+    assert!(
+        rigged[0].1.contains(SONG_RIG),
+        "its chip names the rig and its patches: {:?}",
+        rigged[0].1
+    );
+    assert_eq!(
+        chips.iter().filter(|(kind, _)| kind == "none").count(),
+        library.entries.len() - 1,
+        "every other song's has none"
+    );
 
     run.step = "Unload";
     run.tap("[data-signal-press=unload]");

@@ -18,8 +18,7 @@
 use std::net::{Ipv4Addr, UdpSocket};
 
 use dmx_out::{
-    Artnet, CHANNELS, Destination, DmxOut, Frame, Levels, Output, OutputAction, OutputError, OutputKind, Protocol, Sacn, Usb,
-    UsbDevice,
+    Artnet, CHANNELS, Destination, DmxOut, Frame, Levels, Output, OutputAction, OutputError, OutputKind, Protocol, Sacn, Usb, UsbDevice,
 };
 
 /// A loopback socket for outputs to send to (private: the promises
@@ -132,7 +131,10 @@ pub fn a_refused_action_changes_nothing<S: DmxOut>(new: impl Fn() -> S) {
         out.execute(OutputAction::AddOutput { output: rx.sacn(1) }),
         Err(OutputError::UniverseTaken { universe: 1 })
     );
-    assert_eq!(out.execute(OutputAction::AddOutput { output: rx.sacn(0) }), Err(OutputError::BadUniverse { universe: 0 }));
+    assert_eq!(
+        out.execute(OutputAction::AddOutput { output: rx.sacn(0) }),
+        Err(OutputError::BadUniverse { universe: 0 })
+    );
     assert_eq!(
         out.execute(OutputAction::RemoveOutput { universe: 7 }),
         Err(OutputError::NoSuchUniverse { universe: 7 })
@@ -197,7 +199,11 @@ pub fn a_disabled_universe_sends_nothing<S: DmxOut>(new: impl Fn() -> S) {
     let (out, rx) = (new(), Receiver::new());
     add(&out, rx.sacn(1));
     add(&out, rx.artnet(2));
-    out.execute(OutputAction::SetUniverseEnabled { universe: 1, enabled: false }).expect("it's there");
+    out.execute(OutputAction::SetUniverseEnabled {
+        universe: 1,
+        enabled: false,
+    })
+    .expect("it's there");
     out.send(frame(0.0, &[(1, 5), (2, 6)]));
     assert_eq!(out.last_sent(1), None);
     assert_eq!(out.last_sent(2), Some(levels(6)));

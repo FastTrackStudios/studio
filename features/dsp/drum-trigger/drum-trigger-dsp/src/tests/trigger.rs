@@ -14,10 +14,10 @@
 )]
 
 use crate::chain::TriggerChain;
-use drum_trigger::{DetectAlgorithm, VelocityCurve};
 use crate::detector::{DetectMode, TriggerDetector};
 use crate::sampler::{MixMode, Sample, Sampler, VelocityLayer};
 use crate::velocity::VelocityMapper;
+use drum_trigger::{DetectAlgorithm, VelocityCurve};
 use dsp_core::audio::{AudioConfig, Processor};
 
 const SAMPLE_RATE: f64 = 48000.0;

@@ -7,10 +7,7 @@
 
 use facet::Facet;
 
-use crate::midi_number::{
-    Channel, ControllerNumber, ControllerValue, KeyNumber, PitchBend, Pressure, ProgramNumber,
-    Velocity, U7,
-};
+use crate::midi_number::{Channel, ControllerNumber, ControllerValue, KeyNumber, PitchBend, Pressure, ProgramNumber, U7, Velocity};
 
 /// A parsed MIDI event.
 ///
@@ -44,15 +41,9 @@ pub enum MidiEvent {
         value: ControllerValue,
     },
     /// Program (patch) change.
-    ProgramChange {
-        channel: Channel,
-        program: ProgramNumber,
-    },
+    ProgramChange { channel: Channel, program: ProgramNumber },
     /// Channel-wide aftertouch.
-    ChannelPressure {
-        channel: Channel,
-        pressure: Pressure,
-    },
+    ChannelPressure { channel: Channel, pressure: Pressure },
     /// Pitch bend.
     PitchBend { channel: Channel, bend: PitchBend },
     /// System-realtime: timing clock (24 per quarter note).
@@ -117,10 +108,7 @@ impl MidiEvent {
                 0xFF => Ok((MidiEvent::Reset, 1)),
                 0xF0 => {
                     // SysEx runs until the 0xF7 terminator.
-                    let end = bytes
-                        .iter()
-                        .position(|&b| b == 0xF7)
-                        .ok_or(DecodeError::Truncated)?;
+                    let end = bytes.iter().position(|&b| b == 0xF7).ok_or(DecodeError::Truncated)?;
                     Ok((MidiEvent::SysEx(bytes[1..end].to_vec()), end + 1))
                 }
                 other => Err(DecodeError::Unsupported(other)),
@@ -213,32 +201,16 @@ impl MidiEvent {
         }
         let ch = |c: &Channel| c.index();
         match self {
-            MidiEvent::NoteOff {
-                channel,
-                key,
-                velocity,
-            } => put(out, &[0x80 | ch(channel), key.get(), velocity.get()]),
-            MidiEvent::NoteOn {
-                channel,
-                key,
-                velocity,
-            } => put(out, &[0x90 | ch(channel), key.get(), velocity.get()]),
-            MidiEvent::PolyAftertouch {
-                channel,
-                key,
-                pressure,
-            } => put(out, &[0xA0 | ch(channel), key.get(), pressure.get()]),
+            MidiEvent::NoteOff { channel, key, velocity } => put(out, &[0x80 | ch(channel), key.get(), velocity.get()]),
+            MidiEvent::NoteOn { channel, key, velocity } => put(out, &[0x90 | ch(channel), key.get(), velocity.get()]),
+            MidiEvent::PolyAftertouch { channel, key, pressure } => put(out, &[0xA0 | ch(channel), key.get(), pressure.get()]),
             MidiEvent::ControlChange {
                 channel,
                 controller,
                 value,
             } => put(out, &[0xB0 | ch(channel), controller.get(), value.get()]),
-            MidiEvent::ProgramChange { channel, program } => {
-                put(out, &[0xC0 | ch(channel), program.get()])
-            }
-            MidiEvent::ChannelPressure { channel, pressure } => {
-                put(out, &[0xD0 | ch(channel), pressure.get()])
-            }
+            MidiEvent::ProgramChange { channel, program } => put(out, &[0xC0 | ch(channel), program.get()]),
+            MidiEvent::ChannelPressure { channel, pressure } => put(out, &[0xD0 | ch(channel), pressure.get()]),
             MidiEvent::PitchBend { channel, bend } => {
                 let (lsb, msb) = bend.to_halves();
                 put(out, &[0xE0 | ch(channel), lsb.get(), msb.get()])
@@ -269,17 +241,9 @@ impl MidiEvent {
 impl core::fmt::Display for MidiEvent {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            MidiEvent::NoteOn {
-                channel,
-                key,
-                velocity,
-            } => write!(
-                f,
-                "ch{:<2} note-on  {:>3} vel {}",
-                channel.number(),
-                key.get(),
-                velocity.get()
-            ),
+            MidiEvent::NoteOn { channel, key, velocity } => {
+                write!(f, "ch{:<2} note-on  {:>3} vel {}", channel.number(), key.get(), velocity.get())
+            }
             MidiEvent::NoteOff { channel, key, .. } => {
                 write!(f, "ch{:<2} note-off {:>3}", channel.number(), key.get())
             }
@@ -287,30 +251,16 @@ impl core::fmt::Display for MidiEvent {
                 channel,
                 controller,
                 value,
-            } => write!(
-                f,
-                "ch{:<2} cc {:>3} = {}",
-                channel.number(),
-                controller.get(),
-                value.get()
-            ),
+            } => write!(f, "ch{:<2} cc {:>3} = {}", channel.number(), controller.get(), value.get()),
             MidiEvent::ProgramChange { channel, program } => {
                 write!(f, "ch{:<2} program {}", channel.number(), program.get())
             }
             MidiEvent::ChannelPressure { channel, pressure } => {
                 write!(f, "ch{:<2} aftertouch {}", channel.number(), pressure.get())
             }
-            MidiEvent::PolyAftertouch {
-                channel,
-                key,
-                pressure,
-            } => write!(
-                f,
-                "ch{:<2} poly-at {} = {}",
-                channel.number(),
-                key.get(),
-                pressure.get()
-            ),
+            MidiEvent::PolyAftertouch { channel, key, pressure } => {
+                write!(f, "ch{:<2} poly-at {} = {}", channel.number(), key.get(), pressure.get())
+            }
             MidiEvent::PitchBend { channel, bend } => {
                 write!(f, "ch{:<2} pitch-bend {}", channel.number(), bend.offset())
             }
@@ -346,9 +296,7 @@ impl MidiEvent {
             MidiEvent::NoteOn { .. } => MidiKind::NoteOn,
             MidiEvent::NoteOff { .. } => MidiKind::NoteOff,
             MidiEvent::ControlChange { .. } => MidiKind::ControlChange,
-            MidiEvent::ChannelPressure { .. } | MidiEvent::PolyAftertouch { .. } => {
-                MidiKind::Aftertouch
-            }
+            MidiEvent::ChannelPressure { .. } | MidiEvent::PolyAftertouch { .. } => MidiKind::Aftertouch,
             MidiEvent::PitchBend { .. } => MidiKind::PitchBend,
             MidiEvent::ProgramChange { .. } => MidiKind::Program,
             _ => MidiKind::System,

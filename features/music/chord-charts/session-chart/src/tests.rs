@@ -188,11 +188,29 @@ fn an_edited_song_saves_with_its_typed_chart_and_opens_as_it_was() {
 fn a_kept_songs_chord_is_pushed_changed_and_put_back() {
     use chart::Push::{Eighth, LateEighth, LateSixteenth, Sixteenth};
     // Each meter with bar 2's two chords filling it, and the second's beat.
-    let meters = [("4/4", "C_2 D_2", 3), ("3/4", "C_2 D_4", 3), ("7/8", "C_2 D_4.", 5), ("6/8", "C_4. D_4.", 4), ("12/8", "C_2. D_2.", 7)];
-    for (meter, two, (bar, beat)) in meters.iter().flat_map(|(meter, two, second)| [(2, 1), (2, *second), (3, 1), (5, 1), (1, 1)].map(|place| (*meter, *two, place))) {
+    let meters = [
+        ("4/4", "C_2 D_2", 3),
+        ("3/4", "C_2 D_4", 3),
+        ("7/8", "C_2 D_4.", 5),
+        ("6/8", "C_4. D_4.", 4),
+        ("12/8", "C_2. D_2.", 7),
+    ];
+    for (meter, two, (bar, beat)) in meters
+        .iter()
+        .flat_map(|(meter, two, second)| [(2, 1), (2, *second), (3, 1), (5, 1), (1, 1)].map(|place| (*meter, *two, place)))
+    {
         let mut song = charted(&CHART.replace("4/4", meter).replace("C // D //", two));
         let was = chart_editing::page(&song, "Steady");
-        for (pushed, by) in [(true, Sixteenth), (true, Eighth), (true, Sixteenth), (false, Sixteenth), (true, LateEighth), (true, LateSixteenth), (true, Eighth), (false, Eighth)] {
+        for (pushed, by) in [
+            (true, Sixteenth),
+            (true, Eighth),
+            (true, Sixteenth),
+            (false, Sixteenth),
+            (true, LateEighth),
+            (true, LateSixteenth),
+            (true, Eighth),
+            (false, Eighth),
+        ] {
             let action = ChartAction::SetPush { bar, beat, pushed, by };
             let text = |song: &ProjectState| text_of(song, &open(song).expect("a chart"));
             let actions = edit(&song, &action).unwrap_or_else(|why| panic!("{action:?}: {why}\n{}", text(&song)));
@@ -203,7 +221,11 @@ fn a_kept_songs_chord_is_pushed_changed_and_put_back() {
             let pushes = at.chords().filter(|(_, chord)| chord.push.is_some()).count();
             let page = chart_editing::page(&song, "Steady");
             let mut off_beat = page.bars().flat_map(|bar| bar.slots.iter().map(|slot| slot.at % bar.beat_ticks()));
-            assert!(off_beat.all(|off| off == 0), "{meter} {action:?}: every chord on the beat it is written on\n{}", text(&song));
+            assert!(
+                off_beat.all(|off| off == 0),
+                "{meter} {action:?}: every chord on the beat it is written on\n{}",
+                text(&song)
+            );
             assert_eq!(pushes, usize::from(pushed), "{action:?}\n{}", text(&song));
         }
         assert_eq!(chart_editing::page(&song, "Steady"), was, "{meter} bar {bar} beat {beat}");
@@ -292,10 +314,7 @@ mod structure {
         let done = edit(song, change).expect("it can be done");
         let applied = song.apply_all(&done.actions).expect("one batch");
         assert!(applied == done.song, "the song it gives is its actions applied");
-        (
-            applied,
-            done.needs_a_look.into_iter().map(|look| look.why).collect(),
-        )
+        (applied, done.needs_a_look.into_iter().map(|look| look.why).collect())
     }
 
     #[test]
@@ -422,7 +441,21 @@ mod structure {
         let text = crate::text_of(&written, &chart);
         assert!(text.contains("= CH"), "{text}");
         assert!(text.contains("bar 2: Am"), "the override, as written: {text}");
-        let symbols = |n: usize| chart.bars_of(&chart.sections[n]).iter().flat_map(|bar| bar.events.iter().filter_map(|event| match event { chart_document::Event::Chord(chord) => Some(chord.symbol.clone()), _ => None }).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let symbols = |n: usize| {
+            chart
+                .bars_of(&chart.sections[n])
+                .iter()
+                .flat_map(|bar| {
+                    bar.events
+                        .iter()
+                        .filter_map(|event| match event {
+                            chart_document::Event::Chord(chord) => Some(chord.symbol.clone()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(symbols(1), ["D", "Em"], "the first chorus is the content, untouched");
         assert_eq!(symbols(2), ["D", "Am"], "this time its own second bar");
     }
@@ -480,25 +513,54 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
     use chart::{BarMark, Navigation, Starts};
     let mut song = song();
     let marks = [
-        (1, BarMark::Dynamic { level: "mf".into(), beat: 1 }),
+        (
+            1,
+            BarMark::Dynamic {
+                level: "mf".into(),
+                beat: 1,
+            },
+        ),
         (2, BarMark::RepeatStart),
         (3, BarMark::Ending { number: 1 }),
         (3, BarMark::RepeatEnd { times: 2 }),
         (4, BarMark::Ending { number: 2 }),
         (4, BarMark::Tempo { bpm: 120 }),
-        (5, BarMark::Meter { numerator: 3, denominator: 4, once: true }),
-        (6, BarMark::Navigation { sign: Navigation::DalSegnoAlCoda }),
+        (
+            5,
+            BarMark::Meter {
+                numerator: 3,
+                denominator: 4,
+                once: true,
+            },
+        ),
+        (
+            6,
+            BarMark::Navigation {
+                sign: Navigation::DalSegnoAlCoda,
+            },
+        ),
         (2, BarMark::Break { starts: Starts::Line }),
         (5, BarMark::Break { starts: Starts::Page }),
     ];
     for (bar, mark) in &marks {
-        let actions = edit(&song, &ChartAction::SetBarMark { bar: *bar, mark: mark.clone(), on: true }).unwrap_or_else(|why| panic!("{mark:?}: {why}"));
+        let actions = edit(
+            &song,
+            &ChartAction::SetBarMark {
+                bar: *bar,
+                mark: mark.clone(),
+                on: true,
+            },
+        )
+        .unwrap_or_else(|why| panic!("{mark:?}: {why}"));
         song = song.apply_all(&actions).expect("the actions run");
     }
     let document = song.chart.document.clone().expect("typed");
     let text = text_of(&song, &document);
     for (bar, mark) in &marks {
-        assert!(chart_editing::bar_marks(&text, *bar).contains(mark), "bar {bar} lost {mark:?}:\n{text}");
+        assert!(
+            chart_editing::bar_marks(&text, *bar).contains(mark),
+            "bar {bar} lost {mark:?}:\n{text}"
+        );
     }
     assert_eq!(document.chords().count(), 7, "the chords are the chords they were");
 }

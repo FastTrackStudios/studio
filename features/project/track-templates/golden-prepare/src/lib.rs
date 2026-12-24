@@ -74,13 +74,19 @@ fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNo
         ChartSource::Text(text) => return Ok((text.clone(), None)),
         ChartSource::Beside(opened) => Path::new(opened),
     };
-    let folder = if opened.is_dir() { opened } else { opened.parent().unwrap_or(Path::new(".")) };
+    let folder = if opened.is_dir() {
+        opened
+    } else {
+        opened.parent().unwrap_or(Path::new("."))
+    };
     match only_one(folder, "kf") {
         Ok(None) => Err(ChartNote::NoChart),
-        Ok(Some(one)) => std::fs::read_to_string(&one).map(|text| (text, Some(one.clone()))).map_err(|why| ChartNote::NotApplied {
-            file: Some(one.display().to_string()),
-            why: why.to_string(),
-        }),
+        Ok(Some(one)) => std::fs::read_to_string(&one)
+            .map(|text| (text, Some(one.clone())))
+            .map_err(|why| ChartNote::NotApplied {
+                file: Some(one.display().to_string()),
+                why: why.to_string(),
+            }),
         Err(several) => Err(ChartNote::SeveralCharts {
             files: several.iter().map(|path| path.display().to_string()).collect(),
         }),
@@ -89,7 +95,12 @@ fn chart_text(source: &ChartSource) -> Result<(String, Option<PathBuf>), ChartNo
 
 /// The chart laid over `state`: its actions (none when there's no chart to
 /// lay) and the note saying what became of it.
-fn lay_chart(state: &ProjectState, source: &ChartSource, title: &str, fresh: &mut dyn FnMut() -> u64) -> (Vec<project::ProjectAction>, ChartNote) {
+fn lay_chart(
+    state: &ProjectState,
+    source: &ChartSource,
+    title: &str,
+    fresh: &mut dyn FnMut() -> u64,
+) -> (Vec<project::ProjectAction>, ChartNote) {
     let (text, file) = match chart_text(source) {
         Ok(found) => found,
         Err(note) => return (Vec::new(), note),
@@ -121,7 +132,13 @@ fn lay_chart(state: &ProjectState, source: &ChartSource, title: &str, fresh: &mu
                 lyrics: lrc.map(|(path, _)| path.display().to_string()),
             },
         ),
-        Err(why) => (Vec::new(), ChartNote::NotApplied { file: shown, why: why.to_string() }),
+        Err(why) => (
+            Vec::new(),
+            ChartNote::NotApplied {
+                file: shown,
+                why: why.to_string(),
+            },
+        ),
     }
 }
 
@@ -161,11 +178,20 @@ pub struct Prepared {
 /// Studio's `prepare::steps`, `rebuild_from_chart` before the guide), then
 /// the golden template's on the song as the chart leaves it. `title` is
 /// the song's, for its region when the chart has no title.
-pub fn actions(state: &ProjectState, golden: &Golden, media: &MediaStoreRef, options: &PrepareOptions, title: &str) -> Result<Prepared, golden_template::PrepareError> {
+pub fn actions(
+    state: &ProjectState,
+    golden: &Golden,
+    media: &MediaStoreRef,
+    options: &PrepareOptions,
+    title: &str,
+) -> Result<Prepared, golden_template::PrepareError> {
     let mut fresh = fresh(state);
     let (mut actions, chart) = lay_chart(state, &options.chart, title, &mut fresh);
     let charted = state.apply_all(&actions)?;
-    let heard = Media { media, items: &charted.items };
+    let heard = Media {
+        media,
+        items: &charted.items,
+    };
     let prepared = golden_template::prepare_with(&charted, golden, &heard, &mut fresh, guide_options(options))?;
     actions.extend(prepared.actions);
     Ok(Prepared {
@@ -185,8 +211,15 @@ fn guide_options(options: &PrepareOptions) -> guide::Options {
 }
 
 /// The guide's actions alone, for the song as it is now.
-pub fn regenerate_guide(state: &ProjectState, golden: &Golden, media: &MediaStoreRef) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
-    let heard = Media { media, items: &state.items };
+pub fn regenerate_guide(
+    state: &ProjectState,
+    golden: &Golden,
+    media: &MediaStoreRef,
+) -> Result<Vec<project::ProjectAction>, golden_template::PrepareError> {
+    let heard = Media {
+        media,
+        items: &state.items,
+    };
     let mut fresh = fresh(state);
     golden_template::guide::regenerate(state, &mut fresh, golden, &heard)
 }

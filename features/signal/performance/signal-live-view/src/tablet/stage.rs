@@ -28,9 +28,17 @@ fn along(profile: &Profile, by: isize) -> Option<At> {
     let all: Vec<At> = profile
         .stacks
         .iter()
-        .flat_map(|stack| stack.patches.iter().map(|patch| At { stack: stack.id.clone(), patch: patch.id.clone(), name: patch.name.clone() }))
+        .flat_map(|stack| {
+            stack.patches.iter().map(|patch| At {
+                stack: stack.id.clone(),
+                patch: patch.id.clone(),
+                name: patch.name.clone(),
+            })
+        })
         .collect();
-    let on = all.iter().position(|at| at.stack == profile.playing.stack && at.patch == profile.playing.patch)?;
+    let on = all
+        .iter()
+        .position(|at| at.stack == profile.playing.stack && at.patch == profile.playing.patch)?;
     all.into_iter().nth(on.checked_add_signed(by)?)
 }
 
@@ -49,7 +57,9 @@ fn go(rig: &Rig, by: isize) {
 
 /// A button of the Stage's head, `height` pt high.
 fn button(height: u32) -> String {
-    format!("height: {height}px; padding: 0 16px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-family: {FONT}; font-size: 17px; font-weight: 650; white-space: nowrap; cursor: pointer;")
+    format!(
+        "height: {height}px; padding: 0 16px; border: none; border-radius: {R_MD}; background: {FILL_ON}; color: {INK}; font-family: {FONT}; font-size: 17px; font-weight: 650; white-space: nowrap; cursor: pointer;"
+    )
 }
 
 /// The patch playing, its name `name_px` high, between the arrows to the
@@ -60,9 +70,13 @@ fn Name(name_px: u32, arrow: u32, alone: bool) -> Element {
     let rig = use_context::<Rig>();
     let profile = rig.profile.read().clone();
     let mut from = use_signal(|| None::<(f64, f64)>);
-    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack) else { return rsx! {} };
+    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack) else {
+        return rsx! {};
+    };
     let (before, next) = (along(&profile, -1), along(&profile, 1));
-    let step = format!("flex: 0 0 auto; width: {arrow}px; align-self: stretch; box-sizing: border-box; padding: 0; border: none; border-radius: {R_MD}; background: {FILL}; cursor: pointer; display: flex; align-items: center; justify-content: center;");
+    let step = format!(
+        "flex: 0 0 auto; width: {arrow}px; align-self: stretch; box-sizing: border-box; padding: 0; border: none; border-radius: {R_MD}; background: {FILL}; cursor: pointer; display: flex; align-items: center; justify-content: center;"
+    );
     let small = if alone { 15 } else { 20 };
     let (swipes, back, on) = (rig.clone(), rig.clone(), rig.clone());
     rsx! {
@@ -95,7 +109,11 @@ fn Name(name_px: u32, arrow: u32, alone: bool) -> Element {
 fn Tools(height: u32, wide: bool) -> Element {
     let rig = use_context::<Rig>();
     let bpm = rig.profile.read().tempo_bpm.round();
-    let each = format!("{} {}", button(height), if wide { "flex: 1; min-width: 0;" } else { "flex-shrink: 0;" });
+    let each = format!(
+        "{} {}",
+        button(height),
+        if wide { "flex: 1; min-width: 0;" } else { "flex-shrink: 0;" }
+    );
     let (tuner, tap, panic) = (rig.clone(), rig.clone(), rig.clone());
     rsx! {
         button { "data-stage": "tap", "aria-label": "Tap the tempo", style: "{each}", onpointerdown: move |_| tap.tap_tempo(), "{bpm} BPM" }
@@ -130,11 +148,19 @@ pub(super) fn Stage(on_close: EventHandler<()>) -> Element {
     let (width, height) = try_consume_context::<super::shell::WindowSize>().map_or((f64::MAX, f64::MAX), |size| *size.0.read());
     // A phone on its side; a window not measured yet (0) is a whole one.
     let short = height > 0.0 && height < SHORT;
-    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack).cloned() else { return rsx! {} };
+    let Some(stack) = profile.stacks.iter().find(|stack| stack.id == profile.playing.stack).cloned() else {
+        return rsx! {};
+    };
     let playing = profile.playing_patch().name.clone();
     let columns = if width < NARROW { 2 } else { stack.patches.len().clamp(1, 6) };
     let (gap, head, patch_h) = if short { (6, 44, 44) } else { (10, 56, 64) };
-    let name_px = if short { 38 } else if width < NARROW { 44 } else { 84 };
+    let name_px = if short {
+        38
+    } else if width < NARROW {
+        44
+    } else {
+        84
+    };
     let button = button(head);
     rsx! {
         div { "data-signal-stage": "{playing}",
@@ -186,11 +212,25 @@ mod tests {
         assert_eq!(along(&profile, -1), None, "the first");
         let mut walked = 1;
         while let Some(next) = along(&profile, 1) {
-            assert_eq!(profile.stacks.iter().find(|stack| stack.id == next.stack).map(|stack| stack.patches.iter().any(|patch| patch.id == next.patch)), Some(true));
-            profile.playing = signal_performance::Playing { stack: next.stack, patch: next.patch };
+            assert_eq!(
+                profile
+                    .stacks
+                    .iter()
+                    .find(|stack| stack.id == next.stack)
+                    .map(|stack| stack.patches.iter().any(|patch| patch.id == next.patch)),
+                Some(true)
+            );
+            profile.playing = signal_performance::Playing {
+                stack: next.stack,
+                patch: next.patch,
+            };
             walked += 1;
         }
-        assert_eq!(walked, profile.stacks.iter().map(|stack| stack.patches.len()).sum::<usize>(), "every patch, once");
+        assert_eq!(
+            walked,
+            profile.stacks.iter().map(|stack| stack.patches.len()).sum::<usize>(),
+            "every patch, once"
+        );
     }
 
     #[test]

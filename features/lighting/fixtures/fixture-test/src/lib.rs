@@ -97,7 +97,9 @@ impl TestedFixture {
             (Some(_), Some(first)) => {
                 let mut siblings: Vec<&patch::Patched> = patch
                     .fixtures()
-                    .filter(|p| p.cell.is_some() && p.addresses.first() == Some(first) && p.fixture.fixture_type == patched.fixture.fixture_type)
+                    .filter(|p| {
+                        p.cell.is_some() && p.addresses.first() == Some(first) && p.fixture.fixture_type == patched.fixture.fixture_type
+                    })
                     .collect();
                 siblings.sort_by_key(|p| (p.cell, p.fixture.chan));
                 siblings
@@ -127,7 +129,12 @@ impl TestedFixture {
             }
         };
         let name = match siblings.as_slice() {
-            [first, second, ..] => siblings.iter().skip(2).fold(shared_words(&named(first), &named(second)), |name, p| shared_words(&name, &named(p))),
+            [first, second, ..] => siblings
+                .iter()
+                .skip(2)
+                .fold(shared_words(&named(first), &named(second)), |name, p| {
+                    shared_words(&name, &named(p))
+                }),
             _ => named(patched),
         };
         let lamp_name = |cell: u8| {
@@ -135,15 +142,28 @@ impl TestedFixture {
                 .iter()
                 .find(|p| p.cell == Some(cell))
                 .map(|p| named(p))
-                .and_then(|lamp| lamp.strip_prefix(name.as_str()).map(str::trim).filter(|rest| !rest.is_empty()).map(str::to_owned))
+                .and_then(|lamp| {
+                    lamp.strip_prefix(name.as_str())
+                        .map(str::trim)
+                        .filter(|rest| !rest.is_empty())
+                        .map(str::to_owned)
+                })
                 .unwrap_or_else(|| if cell == 0 { "Shared".to_owned() } else { format!("Lamp {cell}") })
         };
         // Lamps only where the venue patched it lamp by lamp: a mode that
         // repeats a channel for its own reasons is one fixture.
-        let lamps = if siblings.is_empty() { Vec::new() } else { lamps_of(&mode.channels) };
+        let lamps = if siblings.is_empty() {
+            Vec::new()
+        } else {
+            lamps_of(&mode.channels)
+        };
         let lamps = lamps
             .into_iter()
-            .map(|(cell, channels)| Lamp { cell, name: lamp_name(cell), channels })
+            .map(|(cell, channels)| Lamp {
+                cell,
+                name: lamp_name(cell),
+                channels,
+            })
             .collect();
         Some(TestedFixture {
             chan: siblings.first().map_or(chan, |p| p.fixture.chan),
@@ -416,7 +436,11 @@ impl Tester {
             .filter(|(_, attr)| matches!(attr, Attribute::Custom(_)))
             .map(|(offset, _)| (*offset, fixture.rest.iter().find(|(o, _)| o == offset).map_or(0, |(_, byte)| *byte)))
             .collect();
-        Tester { values, raw, at: BTreeMap::new() }
+        Tester {
+            values,
+            raw,
+            at: BTreeMap::new(),
+        }
     }
 
     /// `attr`'s value now (0 when it isn't held).
@@ -537,7 +561,12 @@ pub fn strobes_closed(map: &ChannelMap) -> Vec<(u16, u8)> {
 /// mode has naming the slot it lands on (or one of its own), in value
 /// order. Empty for a mode with no gobo wheel.
 fn gobo_slots(palettes: &[Palette], map: &ChannelMap) -> Vec<Slot> {
-    let Some(wheel) = map.channels.iter().map(|(_, attr)| attr).find(|attr| matches!(attr, Attribute::GoboWheel { .. })) else {
+    let Some(wheel) = map
+        .channels
+        .iter()
+        .map(|(_, attr)| attr)
+        .find(|attr| matches!(attr, Attribute::GoboWheel { .. }))
+    else {
         return Vec::new();
     };
     let mut slots: Vec<Slot> = (0..GOBO_SLOTS)
@@ -609,7 +638,12 @@ fn lamps_of(map: &ChannelMap) -> Vec<(u8, Vec<(u16, Attribute)>)> {
 /// "Cell" left off ("Tower 1 Light 1" and "Tower 1 Light 2": "Tower 1"); the
 /// first name when they share none.
 fn shared_words(one: &str, other: &str) -> String {
-    let shared: Vec<&str> = one.split_whitespace().zip(other.split_whitespace()).take_while(|(a, b)| a == b).map(|(a, _)| a).collect();
+    let shared: Vec<&str> = one
+        .split_whitespace()
+        .zip(other.split_whitespace())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a)
+        .collect();
     let words = match shared.split_last() {
         Some((last, rest)) if ["Light", "Lamp", "Cell"].contains(last) => rest,
         _ => &shared[..],

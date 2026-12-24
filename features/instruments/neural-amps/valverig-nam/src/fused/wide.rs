@@ -26,11 +26,9 @@
 //! path to the generic one, run this path on any machine that has it.
 
 use core::arch::x86_64::{
-    __m256, __m512, _mm256_add_ps, _mm256_broadcast_ss, _mm256_castps_pd, _mm256_fmadd_ps,
-    _mm256_loadu_ps, _mm256_set1_ps, _mm256_setzero_ps, _mm256_storeu_ps, _mm512_add_ps,
-    _mm512_broadcast_f32x8, _mm512_castpd_ps, _mm512_castps_pd, _mm512_castps256_ps512,
-    _mm512_fmadd_ps, _mm512_insertf64x4, _mm512_loadu_ps, _mm512_set1_ps, _mm512_setzero_ps,
-    _mm512_storeu_ps,
+    __m256, __m512, _mm256_add_ps, _mm256_broadcast_ss, _mm256_castps_pd, _mm256_fmadd_ps, _mm256_loadu_ps, _mm256_set1_ps,
+    _mm256_setzero_ps, _mm256_storeu_ps, _mm512_add_ps, _mm512_broadcast_f32x8, _mm512_castpd_ps, _mm512_castps_pd, _mm512_castps256_ps512,
+    _mm512_fmadd_ps, _mm512_insertf64x4, _mm512_loadu_ps, _mm512_set1_ps, _mm512_setzero_ps, _mm512_storeu_ps,
 };
 
 use super::{FusedLayers, Layer, Sink};
@@ -156,9 +154,7 @@ pub(super) fn path(width: usize) -> Option<Path> {
     if !width.is_multiple_of(8) {
         return None;
     }
-    [Path::Avx512, Path::Avx2]
-        .into_iter()
-        .find(|&p| available(p))
+    [Path::Avx512, Path::Avx2].into_iter().find(|&p| available(p))
 }
 
 /// One tap's (or the 1x1's) contribution to a tile of `T` frames: for each
@@ -168,12 +164,7 @@ pub(super) fn path(width: usize) -> Option<Path> {
 /// `w` is `channels` columns of `R * W::N` floats; `x[t]` the start of the
 /// tile's frame `t`, at least `channels` floats.
 #[inline(always)]
-unsafe fn chain<W: Wide, const R: usize, const T: usize>(
-    acc: &mut [[W; R]; T],
-    w: &[f32],
-    channels: usize,
-    x: [*const f32; T],
-) {
+unsafe fn chain<W: Wide, const R: usize, const T: usize>(acc: &mut [[W; R]; T], w: &[f32], channels: usize, x: [*const f32; T]) {
     let width = R * W::N;
     debug_assert!(w.len() >= channels * width);
     let w = w.as_ptr();
@@ -271,9 +262,7 @@ unsafe fn mix_tiles<W: Wide, const R: usize, const T: usize>(
                 let xp = xt[t * width..].as_ptr();
                 for r in 0..R {
                     let residual = zero.add(a[r]).add(bias[r]);
-                    W::load(xp.add(r * W::N))
-                        .add(residual)
-                        .store(o.add(r * W::N));
+                    W::load(xp.add(r * W::N)).add(residual).store(o.add(r * W::N));
                 }
             }
             at += T;
@@ -330,13 +319,7 @@ unsafe fn chain_pair<const P: usize>(acc: &mut [Z; P], w: &[f32], x: &[*const f3
 
 /// [`conv_tiles`] at eight channels, `2 * P` frames at a time.
 #[inline(always)]
-unsafe fn conv_tiles_pair<const P: usize>(
-    layer: &Layer,
-    starts: &[usize],
-    cond: &[f32],
-    z: &mut [f32],
-    mut at: usize,
-) -> usize {
+unsafe fn conv_tiles_pair<const P: usize>(layer: &Layer, starts: &[usize], cond: &[f32], z: &mut [f32], mut at: usize) -> usize {
     const C: usize = 8;
     unsafe {
         let zero = Z::zero();
@@ -348,8 +331,7 @@ unsafe fn conv_tiles_pair<const P: usize>(
             for (k, &start) in starts.iter().enumerate() {
                 let w = &layer.conv_w[k * C * C..(k + 1) * C * C];
                 let tile = &layer.ring[(start + at) * C..(start + at + 2 * P) * C];
-                let x: [*const f32; 16] =
-                    core::array::from_fn(|t| tile[(t % (2 * P)) * C..].as_ptr());
+                let x: [*const f32; 16] = core::array::from_fn(|t| tile[(t % (2 * P)) * C..].as_ptr());
                 let mut acc = [zero; P];
                 chain_pair::<P>(&mut acc, w, &x);
                 for (s, a) in sum.iter_mut().zip(&acc) {
@@ -372,13 +354,7 @@ unsafe fn conv_tiles_pair<const P: usize>(
 /// [`mix_tiles`] at eight channels, `2 * P` frames at a time. `out_stride`
 /// is eight.
 #[inline(always)]
-unsafe fn mix_tiles_pair<const P: usize>(
-    layer: &Layer,
-    z: &[f32],
-    x: &[f32],
-    out: &mut [f32],
-    mut at: usize,
-) -> usize {
+unsafe fn mix_tiles_pair<const P: usize>(layer: &Layer, z: &[f32], x: &[f32], out: &mut [f32], mut at: usize) -> usize {
     const C: usize = 8;
     let frames = x.len() / C;
     unsafe {
@@ -430,11 +406,7 @@ impl Layer {
             let cond = &cond[done..done + len];
             let z = &mut z[done * channels..];
             unsafe {
-                let at = if P > 0 {
-                    conv_tiles_pair::<P>(self, starts, cond, z, 0)
-                } else {
-                    0
-                };
+                let at = if P > 0 { conv_tiles_pair::<P>(self, starts, cond, z, 0) } else { 0 };
                 let at = conv_tiles::<W, R, T>(self, channels, starts, cond, z, at);
                 conv_tiles::<W, R, 1>(self, channels, starts, cond, z, at);
             }
@@ -450,13 +422,7 @@ impl Layer {
 
     /// The parent's `mix`, in wide registers.
     #[inline(always)]
-    unsafe fn mix_wide<W: Wide, const R: usize, const T: usize, const P: usize>(
-        &self,
-        channels: usize,
-        z: &[f32],
-        to: Sink<'_>,
-        n: usize,
-    ) {
+    unsafe fn mix_wide<W: Wide, const R: usize, const T: usize, const P: usize>(&self, channels: usize, z: &[f32], to: Sink<'_>, n: usize) {
         let width = R * W::N;
         let (mut src, mut dst) = (self.write, to.at);
         let mut done = 0;
@@ -466,11 +432,7 @@ impl Layer {
             let z = &z[done * channels..];
             let out = &mut to.frames[dst * to.stride..];
             unsafe {
-                let at = if P > 0 {
-                    mix_tiles_pair::<P>(self, z, x, out, 0)
-                } else {
-                    0
-                };
+                let at = if P > 0 { mix_tiles_pair::<P>(self, z, x, out, 0) } else { 0 };
                 let at = mix_tiles::<W, R, T>(self, channels, z, x, out, to.stride, at);
                 mix_tiles::<W, R, 1>(self, channels, z, x, out, to.stride, at);
             }
@@ -503,9 +465,7 @@ impl FusedLayers {
         unsafe {
             match (path, width, self.channels) {
                 (Path::Avx512, 16, _) => self.wide_avx512::<Z, 1, 8, 0>(input, condition, head, n),
-                (Path::Avx512, _, 8) => {
-                    self.wide_avx512::<Y, 1, 8, PAIRS>(input, condition, head, n)
-                }
+                (Path::Avx512, _, 8) => self.wide_avx512::<Y, 1, 8, PAIRS>(input, condition, head, n),
                 (Path::Avx512, _, _) => self.wide_avx512::<Y, 1, 8, 0>(input, condition, head, n),
                 (Path::Avx2, 16, _) => self.wide_avx2::<Y, 2, 4, 0>(input, condition, head, n),
                 (Path::Avx2, _, _) => self.wide_avx2::<Y, 1, 6, 0>(input, condition, head, n),

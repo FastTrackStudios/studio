@@ -8,17 +8,46 @@ use std::process::Command;
 
 /// The crates that must be absent, by the handoff's pattern:
 /// `chart|chord|keyflow|engrav|notation|lyric|score-items|midi-editor|timeline-view|lrc`.
-const ABSENT: &[&str] = &["chart", "chord", "keyflow", "engrav", "notation", "lyric", "score-items", "midi-editor", "timeline-view", "lrc"];
+const ABSENT: &[&str] = &[
+    "chart",
+    "chord",
+    "keyflow",
+    "engrav",
+    "notation",
+    "lyric",
+    "score-items",
+    "midi-editor",
+    "timeline-view",
+    "lrc",
+];
 
 /// Every crate in `package`'s tree of normal dependencies, by name.
 fn tree(package: &str) -> Vec<String> {
     let out = Command::new(env!("CARGO"))
-        .args(["tree", "--offline", "-p", package, "-e", "normal", "--prefix", "none", "--format", "{p}"])
+        .args([
+            "tree",
+            "--offline",
+            "-p",
+            package,
+            "-e",
+            "normal",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .expect("cargo tree runs");
-    assert!(out.status.success(), "cargo tree -p {package}: {}", String::from_utf8_lossy(&out.stderr));
-    let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| line.split_whitespace().next().map(str::to_owned)).collect();
+    assert!(
+        out.status.success(),
+        "cargo tree -p {package}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+        .collect();
     names.sort();
     names.dedup();
     names
@@ -29,7 +58,10 @@ fn the_shared_timeline_and_ignitions_lanes_hold_no_chart_notation_or_lyrics_crat
     for package in ["timeline-lanes", "reference-lane", "lighting-lane"] {
         let names = tree(package);
         assert!(names.iter().any(|name| name == package), "{package} is in its own tree: {names:?}");
-        let found: Vec<&String> = names.iter().filter(|name| ABSENT.iter().any(|absent| name.contains(absent))).collect();
+        let found: Vec<&String> = names
+            .iter()
+            .filter(|name| ABSENT.iter().any(|absent| name.contains(absent)))
+            .collect();
         assert!(found.is_empty(), "{package} links {found:?}");
     }
 }

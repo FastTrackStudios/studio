@@ -6,11 +6,11 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
@@ -28,7 +28,10 @@ impl Engine {
                     Asked::ReadStreamQuality => Ok(answer(serde_json::to_value(streaming.quality()))),
                     Asked::SetStreamQuality { quality } => Ok(answer(serde_json::to_value(streaming.set_quality(*quality)))),
                     Asked::LoadMultitracks => Ok(answer(serde_json::to_value(streaming.load_multitracks()))),
-                    Asked::PrepareForSharing(prepare) => streaming.prepare(prepare.clone()).map(|prepared| answer(serde_json::to_value(prepared))).map_err(Refusal::Streaming),
+                    Asked::PrepareForSharing(prepare) => streaming
+                        .prepare(prepare.clone())
+                        .map(|prepared| answer(serde_json::to_value(prepared)))
+                        .map_err(Refusal::Streaming),
                 }
             }
             _ => unreachable!("routed here by `run`"),
@@ -87,14 +90,33 @@ pub fn kinds(media: &MediaStoreRef, rate: SampleRate, video: Option<&dyn video_m
 
 /// [`kinds`], the lighting players finding what they play against in
 /// `lighting` (the engine sets it from the project before they follow).
-pub fn kinds_with(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: Option<&dyn video_making::Video>) -> ItemKinds {
-    kinds_keeping(media, rate, lighting, video, &audio_item_player::KeepPitch::default(), &(Arc::new(vocal_tuning_engine::TakeTuner::new(media.clone())) as TunerRef))
+pub fn kinds_with(
+    media: &MediaStoreRef,
+    rate: SampleRate,
+    lighting: &LightingSource,
+    video: Option<&dyn video_making::Video>,
+) -> ItemKinds {
+    kinds_keeping(
+        media,
+        rate,
+        lighting,
+        video,
+        &audio_item_player::KeepPitch::default(),
+        &(Arc::new(vocal_tuning_engine::TakeTuner::new(media.clone())) as TunerRef),
+    )
 }
 
 /// [`kinds_with`], the audio players keeping pitch at a play rate other
 /// than 1 while `keep_pitch` is on (the engine's: on while following), and
 /// playing tuned takes through `tuner`.
-pub(crate) fn kinds_keeping(media: &MediaStoreRef, rate: SampleRate, lighting: &LightingSource, video: Option<&dyn video_making::Video>, keep_pitch: &audio_item_player::KeepPitch, tuner: &TunerRef) -> ItemKinds {
+pub(crate) fn kinds_keeping(
+    media: &MediaStoreRef,
+    rate: SampleRate,
+    lighting: &LightingSource,
+    video: Option<&dyn video_making::Video>,
+    keep_pitch: &audio_item_player::KeepPitch,
+    tuner: &TunerRef,
+) -> ItemKinds {
     let kinds = ItemKinds::default()
         .with_document(AudioItemDocument)
         .with_player(AudioItems {
@@ -137,7 +159,9 @@ impl Engine {
             // following it is what counts it in the load. Asked in this
             // order: a load that isn't pending any more has been counted as ended.
             let pending = media.loads_pending();
-            let ended = media.loads_ended().saturating_sub(counted.load(std::sync::atomic::Ordering::Acquire));
+            let ended = media
+                .loads_ended()
+                .saturating_sub(counted.load(std::sync::atomic::Ordering::Acquire));
             pending + usize::try_from(ended).unwrap_or(usize::MAX)
         }));
         // Weakly, the mix and the project: the store holds this wake, and
@@ -154,7 +178,11 @@ impl Engine {
             while again.load(std::sync::atomic::Ordering::Acquire) {
                 let Ok(_following) = busy.try_lock() else { return };
                 while again.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                    let (Some(mix), Some(project), Some(media), Some(tuner)) = (mix.upgrade(), project.upgrade(), media.upgrade(), tuner.upgrade()) else { return };
+                    let (Some(mix), Some(project), Some(media), Some(tuner)) =
+                        (mix.upgrade(), project.upgrade(), media.upgrade(), tuner.upgrade())
+                    else {
+                        return;
+                    };
                     // Taken before the follow: a load ending during it is followed next time.
                     let (ended, heard) = (media.loads_ended(), tuner.ended());
                     // The state read under the mix's lock: an edit's own follow
@@ -188,10 +216,16 @@ impl Engine {
             return;
         }
         if !self.media.wait_loaded(MEDIA_WAIT) {
-            tracing::warn!(pending = self.media.loads_pending(), "media still loading after the render's wait: rendered without it");
+            tracing::warn!(
+                pending = self.media.loads_pending(),
+                "media still loading after the render's wait: rendered without it"
+            );
         }
         if !self.tuner.wait_heard(MEDIA_WAIT) {
-            tracing::warn!(pending = self.tuner.pending(), "takes still being heard after the render's wait: rendered as recorded");
+            tracing::warn!(
+                pending = self.tuner.pending(),
+                "takes still being heard after the render's wait: rendered as recorded"
+            );
         }
         // Taken before the follow: a load ending during it is followed next time.
         let (ended, heard) = (self.media.loads_ended(), self.tuner.ended());

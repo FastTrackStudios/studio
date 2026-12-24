@@ -18,8 +18,8 @@ mod account {
     use drive_access::{DocPath, OrgId};
     use drive_access_fake::{FakeDrive, Network};
     use keyflow_drive::Account;
-    use project::Project as _;
     use keyflow_pages::state::Entry;
+    use project::Project as _;
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -58,14 +58,25 @@ mod account {
     }
 
     fn banner() -> Banner {
-        Banner { text: "Your songs".to_owned(), offer: None }
+        Banner {
+            text: "Your songs".to_owned(),
+            offer: None,
+        }
     }
 
     #[test]
     fn home_lists_the_songs_unread_and_opening_one_reads_it() {
         let (_drive, account, entries) = account();
-        assert_eq!(entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["Anchor", "Harbor Lights"]);
-        assert!(entries.iter().all(|entry| entry.unread && entry.text.is_empty() && entry.song.is_none()), "listed, not read");
+        assert_eq!(
+            entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(),
+            ["Anchor", "Harbor Lights"]
+        );
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry.unread && entry.text.is_empty() && entry.song.is_none()),
+            "listed, not read"
+        );
         let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
         let reader = supply.read.expect("it can read a listed song");
         let read = pollster::block_on((reader.0)(&entries[1])).expect("it reads");
@@ -82,7 +93,9 @@ mod account {
         let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
         let entries = super::super::library::entries(&listed);
         let broken = entries.iter().find(|entry| entry.title == "Broken").expect("listed all the same");
-        let reader = super::super::library::supply(&account, &Unsaved::default(), banner()).read.expect("a reader");
+        let reader = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .read
+            .expect("a reader");
         let why = pollster::block_on((reader.0)(broken)).expect_err("it doesn't read");
         assert!(why.contains("doesn't read as a song"), "{why}");
     }
@@ -93,9 +106,15 @@ mod account {
         let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
         let place = supply.place.expect("it says where a new chart goes");
         let first = (place.0)(&library, "Untitled").expect("placed");
-        assert_eq!((first.title.as_str(), first.from.as_str()), ("Untitled", "Studio/Songs/Untitled/Untitled.session"));
+        assert_eq!(
+            (first.title.as_str(), first.from.as_str()),
+            ("Untitled", "Studio/Songs/Untitled/Untitled.session")
+        );
         let song = first.song.as_ref().expect("a song, never `.kf` text alone");
-        assert!(session_text::to_text(song).contains("chart-sections"), "the chart is the typed document");
+        assert!(
+            session_text::to_text(song).contains("chart-sections"),
+            "the chart is the typed document"
+        );
         assert!(first.text.starts_with("Untitled\n"));
         library.push(first);
         let second = (place.0)(&library, "Untitled").expect("placed");
@@ -106,30 +125,44 @@ mod account {
         assert!(named.text.starts_with("North/South\n"), "{}", named.text);
     }
 
-    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/chord-charts/keyflow-import/fixtures/");
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../features/music/chord-charts/keyflow-import/fixtures/"
+    );
 
     /// `file` of the import fixtures, as bytes, read the way the page reads it.
     fn brought(name: &str) -> keyflow_pages::supply::Brought {
         let bytes = std::fs::read(format!("{FIXTURES}{name}")).expect("the fixture");
         let imported = keyflow_import::import(name, &bytes).unwrap_or_else(|why| panic!("{name}: {why}"));
-        keyflow_pages::supply::Brought { title: imported.title, text: imported.text }
+        keyflow_pages::supply::Brought {
+            title: imported.title,
+            text: imported.text,
+        }
     }
 
     #[test]
     fn each_format_taken_is_a_song_of_its_own_and_a_name_taken_gets_a_number() {
         let (_drive, account, library) = account();
-        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .take
+            .expect("it keeps imports");
         let mut library = library;
         for name in ["lantern-road.cho", "paper-lanterns.musicxml", "paper-lanterns.mxl"] {
             let taken = (take.0)(&library, &brought(name)).unwrap_or_else(|why| panic!("{name}: {why}"));
             let at = &taken.entry.from;
             assert!(at.starts_with("Studio/Songs/") && at.ends_with(".session"), "{name}: {at}");
             assert!(taken.entry.song.is_some() && !taken.entry.unread, "{name}: a song, kept");
-            assert!(taken.entry.opened().page().is_ok_and(|page| !page.sections.is_empty()), "{name}: it engraves");
+            assert!(
+                taken.entry.opened().page().is_ok_and(|page| !page.sections.is_empty()),
+                "{name}: it engraves"
+            );
             library.push(taken.entry);
         }
         let titles: Vec<_> = library.iter().map(|entry| entry.title.as_str()).collect();
-        assert!(titles.iter().filter(|title| title.starts_with("Paper Lanterns")).count() == 2, "the same title twice: {titles:?}");
+        assert!(
+            titles.iter().filter(|title| title.starts_with("Paper Lanterns")).count() == 2,
+            "the same title twice: {titles:?}"
+        );
         let mut at: Vec<_> = library.iter().map(|entry| entry.from.clone()).collect();
         at.sort();
         at.dedup();
@@ -139,12 +172,24 @@ mod account {
     #[test]
     fn a_kf_file_taken_is_unchanged_on_the_page() {
         let (_drive, account, library) = account();
-        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
-        let kf = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/keyflow/keyflow-lang/fixtures/charts/");
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .take
+            .expect("it keeps imports");
+        let kf = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../features/music/keyflow/keyflow-lang/fixtures/charts/"
+        );
         for name in ["harbor-lights", "paper-boats", "steady-ground", "two-roads"] {
             let bytes = std::fs::read(format!("{kf}{name}.kf")).expect("the fixture");
             let imported = keyflow_import::import(&format!("{name}.kf"), &bytes).expect("it reads");
-            let taken = (take.0)(&library, &keyflow_pages::supply::Brought { title: imported.title, text: imported.text }).expect("kept");
+            let taken = (take.0)(
+                &library,
+                &keyflow_pages::supply::Brought {
+                    title: imported.title,
+                    text: imported.text,
+                },
+            )
+            .expect("kept");
             assert!(taken.lost.is_empty(), "{name}: {:?}", taken.lost);
         }
     }
@@ -152,13 +197,27 @@ mod account {
     #[test]
     fn a_song_taken_is_on_drive_and_listed_again() {
         let (drive, account, library) = account();
-        let take = super::super::library::supply(&account, &Unsaved::default(), banner()).take.expect("it keeps imports");
+        let take = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .take
+            .expect("it keeps imports");
         let taken = (take.0)(&library, &brought("lantern-road.cho")).expect("kept");
-        drive.put(&org(), &DocPath::new(&taken.entry.from).unwrap(), session_text::to_text(taken.entry.song.as_ref().unwrap()));
+        drive.put(
+            &org(),
+            &DocPath::new(&taken.entry.from).unwrap(),
+            session_text::to_text(taken.entry.song.as_ref().unwrap()),
+        );
         let listed = pollster::block_on(account.songs(|_| {})).expect("listed");
         let entries = super::super::library::entries(&listed);
-        assert!(entries.iter().any(|entry| entry.from == taken.entry.from), "listed after a reload: {:?}", entries.iter().map(|e| &e.from).collect::<Vec<_>>());
-        let read = read(&account, &Unsaved::default(), entries.iter().find(|entry| entry.from == taken.entry.from).unwrap());
+        assert!(
+            entries.iter().any(|entry| entry.from == taken.entry.from),
+            "listed after a reload: {:?}",
+            entries.iter().map(|e| &e.from).collect::<Vec<_>>()
+        );
+        let read = read(
+            &account,
+            &Unsaved::default(),
+            entries.iter().find(|entry| entry.from == taken.entry.from).unwrap(),
+        );
         assert_eq!(read.text, taken.entry.text);
     }
 
@@ -194,7 +253,11 @@ mod account {
     fn edited(entry: &Entry, symbol: &str) -> OpenChart {
         let mut chart = entry.opened();
         chart
-            .apply(&chart::ChartAction::SetChord { bar: 1, beat: 1, chord: symbol.to_owned() })
+            .apply(&chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: symbol.to_owned(),
+            })
             .expect("the chart takes it");
         chart
     }
@@ -210,8 +273,10 @@ mod account {
     }
 
     fn with_a_track(song: &project::ProjectState) -> project::ProjectState {
-        song.apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(7), "Keys") })])
-            .expect("a track")
+        song.apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(7), "Keys"),
+        })])
+        .expect("a track")
     }
 
     #[test]
@@ -229,7 +294,10 @@ mod account {
         in_a_window(entries.clone(), move |keyflow| {
             let unsaved = Unsaved::default();
             let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
-            let (anchor, harbor) = (edited(&read(&account, &unsaved, &entries[0]), "Am"), edited(&read(&account, &unsaved, &entries[1]), "Dm"));
+            let (anchor, harbor) = (
+                edited(&read(&account, &unsaved, &entries[0]), "Am"),
+                edited(&read(&account, &unsaved, &entries[1]), "Dm"),
+            );
             unsaved.changed(ANCHOR, anchor.clone());
             unsaved.changed(HARBOR, harbor.clone());
             pollster::block_on(keeper.flush());
@@ -249,7 +317,11 @@ mod account {
             let keeper = Keeper::new(account, keyflow, unsaved.clone(), unwritten(&device));
             unsaved.changed(HARBOR, left);
             pollster::block_on(keeper.flush());
-            assert!(matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")), "{:?}", keyflow.saving.peek());
+            assert!(
+                matches!(&*keyflow.saving.peek(), Saving::Failed(why) if why.starts_with("no connection")),
+                "{:?}",
+                keyflow.saving.peek()
+            );
         });
         chart
     }
@@ -261,10 +333,20 @@ mod account {
         let chart = left_unwritten(&drive, &account, &entries, &device);
         // The next page: another account object, holding nothing; theirs has a track meanwhile.
         drive.network(Network::Up);
-        drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&with_a_track(&stored(&drive, HARBOR))));
+        drive.put(
+            &org(),
+            &DocPath::new(HARBOR).unwrap(),
+            session_text::to_text(&with_a_track(&stored(&drive, HARBOR))),
+        );
         let next = Account::new(drive.clone(), org());
         let resumed = pollster::block_on(unwritten(&device).resume(&next));
-        assert_eq!(resumed.iter().map(|chart| (chart.from.as_str(), chart.text.as_str())).collect::<Vec<_>>(), [(HARBOR, chart.text.as_str())]);
+        assert_eq!(
+            resumed
+                .iter()
+                .map(|chart| (chart.from.as_str(), chart.text.as_str()))
+                .collect::<Vec<_>>(),
+            [(HARBOR, chart.text.as_str())]
+        );
         let written = device.clone();
         in_a_window(entries, move |keyflow| {
             let unsaved = Unsaved::default();
@@ -278,7 +360,10 @@ mod account {
         let both = with_a_track(chart.song.as_ref().unwrap());
         assert_eq!((text_of(&kept), kept.tracks.len()), (chart.text, both.tracks.len()), "both changes");
         let after = Account::new(drive, org());
-        assert!(pollster::block_on(unwritten(&device).resume(&after)).is_empty(), "nothing is left to write");
+        assert!(
+            pollster::block_on(unwritten(&device).resume(&after)).is_empty(),
+            "nothing is left to write"
+        );
     }
 
     #[test]
@@ -299,14 +384,26 @@ mod account {
             let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
             let anchor = read(&account, &unsaved, &entries[0]);
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
-            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(&with_a_track(&stored(&drive, HARBOR))));
+            drive.put(
+                &org(),
+                &DocPath::new(HARBOR).unwrap(),
+                session_text::to_text(&with_a_track(&stored(&drive, HARBOR))),
+            );
             keyflow.open(&anchor);
             unsaved.changed(HARBOR, left.clone());
             pollster::block_on(keeper.flush());
             let kept = stored(&drive, HARBOR);
-            assert_eq!((kept.tracks.len(), text_of(&kept)), (with_a_track(left.song.as_ref().unwrap()).tracks.len(), left.text.clone()), "both changes");
+            assert_eq!(
+                (kept.tracks.len(), text_of(&kept)),
+                (with_a_track(left.song.as_ref().unwrap()).tracks.len(), left.text.clone()),
+                "both changes"
+            );
             let open = keyflow.live.peek().clone().expect("a document").project.latest();
-            assert_eq!(open.project.tracks.len(), anchor.song.as_ref().unwrap().tracks.len(), "Anchor has no track of Harbor's");
+            assert_eq!(
+                open.project.tracks.len(),
+                anchor.song.as_ref().unwrap().tracks.len(),
+                "Anchor has no track of Harbor's"
+            );
             assert_eq!(keyflow.chart.peek().from, ANCHOR);
         });
     }
@@ -319,7 +416,11 @@ mod account {
             let keeper = Keeper::new(account.clone(), keyflow, unsaved.clone(), unwritten(&Memory::default()));
             let left = edited(&read(&account, &unsaved, &entries[1]), "Am");
             let theirs = edited(&entry_at(&drive, HARBOR), "F");
-            drive.put(&org(), &DocPath::new(HARBOR).unwrap(), session_text::to_text(theirs.song.as_ref().unwrap()));
+            drive.put(
+                &org(),
+                &DocPath::new(HARBOR).unwrap(),
+                session_text::to_text(theirs.song.as_ref().unwrap()),
+            );
             keyflow.open(&read(&account, &unsaved, &entries[0]));
             unsaved.changed(HARBOR, left.clone());
             pollster::block_on(keeper.flush());
@@ -337,7 +438,14 @@ mod account {
 
     fn entry_at(drive: &FakeDrive, at: &str) -> Entry {
         let song = stored(drive, at);
-        Entry { title: "Harbor Lights".to_owned(), from: at.to_owned(), text: text_of(&song), song: Some(Box::new(song)), snippet: false, unread: false }
+        Entry {
+            title: "Harbor Lights".to_owned(),
+            from: at.to_owned(),
+            text: text_of(&song),
+            song: Some(Box::new(song)),
+            snippet: false,
+            unread: false,
+        }
     }
 
     /// Real sessions, with tracks, media, lights and envelopes: opened as a
@@ -352,9 +460,19 @@ mod account {
         ] {
             let text = std::fs::read_to_string(format!("{root}{file}")).expect("the fixture");
             let song = session_text::from_text(&text).unwrap_or_else(|why| panic!("{file}: {why}"));
-            let entry = Entry { title: file.to_owned(), from: file.to_owned(), text: String::new(), song: Some(Box::new(song.clone())), snippet: false, unread: false };
+            let entry = Entry {
+                title: file.to_owned(),
+                from: file.to_owned(),
+                text: String::new(),
+                song: Some(Box::new(song.clone())),
+                snippet: false,
+                unread: false,
+            };
             let live = super::super::live::live(&entry).unwrap_or_else(|| panic!("{file}: no document"));
-            assert!(session_text::to_text(&live.project.latest().project) == session_text::to_text(&song), "{file}");
+            assert!(
+                session_text::to_text(&live.project.latest().project) == session_text::to_text(&song),
+                "{file}"
+            );
         }
     }
 }
@@ -366,9 +484,15 @@ mod account {
 #[test]
 #[ignore = "writes the browser check's songs: tests/web/keyflow-drive.sh runs it"]
 fn write_the_browser_checks_songs_out() {
-    let Some(out) = std::env::var_os("KEYFLOW_FIXTURE_OUT") else { return };
+    let Some(out) = std::env::var_os("KEYFLOW_FIXTURE_OUT") else {
+        return;
+    };
     let created = keyflow_drive::Account::new(drive_access_fake::FakeDrive::new(), drive_access::OrgId("fixture".into()))
-        .create("Harbor Lights", |_| "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n".to_owned(), |_| false)
+        .create(
+            "Harbor Lights",
+            |_| "Harbor Lights\n#G 92bpm 4/4\n\nVS 2\nG\nC // D //\n\nCH 1\nEm\n".to_owned(),
+            |_| false,
+        )
         .expect("a song");
     let out = std::path::PathBuf::from(out);
     std::fs::create_dir_all(&out).expect("the folder");
@@ -376,7 +500,9 @@ fn write_the_browser_checks_songs_out() {
     let with_a_track = created
         .held
         .state
-        .apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(7), "Keys") })])
+        .apply_all(&[project::ProjectAction::Track(track::TrackAction::AddTrack {
+            track: track::Track::new(track::TrackId(7), "Keys"),
+        })])
         .expect("a track");
     std::fs::write(out.join("Harbor Lights.elsewhere.session"), session_text::to_text(&with_a_track)).expect("written");
     // Songs with a recording: a Reference track holding an audio item. Tide Table's is
@@ -390,7 +516,9 @@ fn write_the_browser_checks_songs_out() {
             .held
             .state
             .apply_all(&[
-                project::ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(track::TrackId(9_001), "Reference") }),
+                project::ProjectAction::Track(track::TrackAction::AddTrack {
+                    track: track::Track::new(track::TrackId(9_001), "Reference"),
+                }),
                 project::ProjectAction::Item(item::ItemAction::AddItem { item: reference }),
             ])
             .expect("a reference track");
@@ -410,9 +538,16 @@ mod playback {
 
     #[test]
     fn a_recordings_id_is_its_path_in_the_tree() {
-        assert_eq!(media_id(Path::new("Studio/Songs/Tide Table/Media/take.mp3")), "Studio/Songs/Tide Table/Media/take.mp3");
+        assert_eq!(
+            media_id(Path::new("Studio/Songs/Tide Table/Media/take.mp3")),
+            "Studio/Songs/Tide Table/Media/take.mp3"
+        );
         assert_eq!(media_id(Path::new("./Media/take.mp3")), "Media/take.mp3", "a dot is no folder");
-        assert_eq!(media_id(Path::new("Studio/Songs/Tide Table/../Shared/click.wav")), "Studio/Songs/Shared/click.wav", "a `..` goes up one");
+        assert_eq!(
+            media_id(Path::new("Studio/Songs/Tide Table/../Shared/click.wav")),
+            "Studio/Songs/Shared/click.wav",
+            "a `..` goes up one"
+        );
         assert_eq!(media_id(Path::new("../../x.wav")), "x.wav", "past the root there is nowhere to go");
         assert_eq!(media_id(Path::new("/Studio/a.wav")), "Studio/a.wav", "a root is no folder either");
     }
@@ -424,14 +559,24 @@ mod playback {
             file: PathBuf::from(file),
         };
         let midi = audio_item::AudioItem::new("x").item(ItemId(1), TrackId(1), 0.0, 8.0);
-        let heard = Heard { item: midi.clone(), tempo: tempo_map::TempoMap::default(), references: vec![reference("Studio/Songs/A/./Media/take.mp3")], count_in: Some((0.0, 2.4)), click: false, looped: None };
+        let heard = Heard {
+            item: midi.clone(),
+            tempo: tempo_map::TempoMap::default(),
+            references: vec![reference("Studio/Songs/A/./Media/take.mp3")],
+            count_in: Some((0.0, 2.4)),
+            click: false,
+            looped: None,
+        };
         let told = follow_of(&heard);
         assert_eq!(told.item, midi);
         assert_eq!(told.count_in, Some((0.0, 2.4)), "the count-in is told as it is");
         assert_eq!(told.references.len(), 1);
         assert_eq!(told.references[0].media, "Studio/Songs/A/Media/take.mp3");
         assert_eq!(told.references[0].item, heard.references[0].item, "the item is told as it is");
-        let none = follow_of(&Heard { references: Vec::new(), ..heard });
+        let none = follow_of(&Heard {
+            references: Vec::new(),
+            ..heard
+        });
         assert!(none.references.is_empty(), "a chart with no recording names none");
     }
 }
@@ -449,8 +594,18 @@ mod marks {
     const SONG: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
 
     fn drawn(on: &Annotations, id: u64) -> Annotations {
-        let kind = Kind::Ink { points: vec![Point { across: 0.5, down: 0.0 }] };
-        let mark = Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind };
+        let kind = Kind::Ink {
+            points: vec![Point { across: 0.5, down: 0.0 }],
+        };
+        let mark = Mark {
+            id,
+            on: Anchor {
+                section: "Verse".into(),
+                bar: 1,
+            },
+            colour: Colour::Red,
+            kind,
+        };
         on.apply(&AnnotationAction::Draw { mark }).expect("drawn").annotations
     }
 
@@ -481,7 +636,12 @@ mod marks {
         let device = Memory::default();
         let here = kept::<FakeDrive, Memory>(device.clone(), None);
         keep(&here, &drawn(&Annotations::default(), 1));
-        assert_eq!(keep(&kept::<FakeDrive, Memory>(device, None), &Annotations::default()).marks().len(), 1);
+        assert_eq!(
+            keep(&kept::<FakeDrive, Memory>(device, None), &Annotations::default())
+                .marks()
+                .len(),
+            1
+        );
     }
 }
 
@@ -508,8 +668,15 @@ mod here {
             assert!(here.put(&chart("tide.kf", "Tide", "VS 4\nG | C")).await);
             assert!(here.put(&chart("ebb.kf", "Ebb", "CH 4\nD")).await);
             let charts = Here::new(device).charts().await;
-            let kept: Vec<_> = charts.iter().map(|chart| (chart.from.as_str(), chart.title.as_str(), chart.text.as_str())).collect();
-            assert_eq!(kept, [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")], "each once, as last changed");
+            let kept: Vec<_> = charts
+                .iter()
+                .map(|chart| (chart.from.as_str(), chart.title.as_str(), chart.text.as_str()))
+                .collect();
+            assert_eq!(
+                kept,
+                [("tide.kf", "Tide", "VS 4\nG | C"), ("ebb.kf", "Ebb", "CH 4\nD")],
+                "each once, as last changed"
+            );
         });
     }
 
@@ -528,7 +695,10 @@ mod here {
             joined(examples.clone(), here.charts().await)
         });
         let froms: Vec<_> = listed.iter().map(|entry| entry.from.clone()).collect();
-        let expected: Vec<_> = ["ebb.kf".to_owned(), "tide.kf".to_owned()].into_iter().chain(examples.iter().map(|entry| entry.from.clone())).collect();
+        let expected: Vec<_> = ["ebb.kf".to_owned(), "tide.kf".to_owned()]
+            .into_iter()
+            .chain(examples.iter().map(|entry| entry.from.clone()))
+            .collect();
         assert_eq!(froms, expected);
         assert_eq!(listed[3].text, "VS 4\nG");
         assert_eq!(listed[2].text, examples[0].text);

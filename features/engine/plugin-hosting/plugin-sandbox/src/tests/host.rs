@@ -13,16 +13,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use audio::Audio;
-use plugin_audio::PluginSound;
-use parameters::Normalized;
-use plugin_host::{Descriptor, Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost};
-use plugin_host_fake::FakeHost;
 use crate::{
     SandboxHost, Setup,
     child::{self, Opened},
     launch::{Launch, Launched, Process},
 };
+use audio::Audio;
+use parameters::Normalized;
+use plugin_audio::PluginSound;
+use plugin_host::{Descriptor, Health, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost};
+use plugin_host_fake::FakeHost;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 
@@ -46,7 +46,10 @@ impl Process for Threaded {
         if self.killed {
             return Some("it was killed".into());
         }
-        self.thread.as_ref().is_some_and(JoinHandle::is_finished).then(|| "its thread ended".into())
+        self.thread
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+            .then(|| "its thread ended".into())
     }
 
     fn kill(&mut self) {
@@ -128,7 +131,10 @@ impl Launch for ThreadLaunch {
                     feed: None,
                 })
             };
-            let to = Hanging { to: child_writes, hang: hanging };
+            let to = Hanging {
+                to: child_writes,
+                hang: hanging,
+            };
             // A broken pipe ends the child, as it would end a process.
             let _ = child::run(&open, Box::new(BufReader::new(child_reads)), Box::new(to));
         });
@@ -299,7 +305,10 @@ fn a_child_that_hangs_is_killed_and_reported() {
     let instance = active(&host);
     children.hang.store(true, Ordering::Release);
     let refused = host.parameters(instance).unwrap_err();
-    assert!(matches!(refused, PluginError::Crashed { ref why } if why.contains("didn't answer")), "{refused:?}");
+    assert!(
+        matches!(refused, PluginError::Crashed { ref why } if why.contains("didn't answer")),
+        "{refused:?}"
+    );
     until("the hung child ending", || {
         matches!(host.instance(instance).map(|it| it.lifecycle), Ok(Lifecycle::Crashed { .. }))
     });
@@ -369,7 +378,11 @@ fn every_instance_of_a_plug_in_shares_one_process() {
     assert_eq!((children.launched(), host.processes()), (1, 1), "one process for twenty instances");
     let gain = host.parameters(instances[0]).unwrap()[0].id.clone();
     for (n, instance) in instances.iter().enumerate() {
-        assert_eq!(host.value(*instance, gain.clone()).unwrap(), Normalized::new(n as f64 / 32.0), "each its own");
+        assert_eq!(
+            host.value(*instance, gain.clone()).unwrap(),
+            Normalized::new(n as f64 / 32.0),
+            "each its own"
+        );
     }
     // The render's copy goes; the mix keeps its process.
     for instance in &instances[10..] {
@@ -390,7 +403,10 @@ fn a_plug_in_past_the_most_processes_is_refused_until_one_ends() {
     let (host, children) = sandbox_of_at_most(1);
     let gains = twenty_gains(&host);
     let refused = host.instantiate(plugin_host_fake::tone()).unwrap_err();
-    assert!(matches!(refused, PluginError::LoadFailed { ref why, .. } if why.contains("most plug-in processes (1)")), "{refused:?}");
+    assert!(
+        matches!(refused, PluginError::LoadFailed { ref why, .. } if why.contains("most plug-in processes (1)")),
+        "{refused:?}"
+    );
     assert_eq!((children.launched(), host.processes()), (1, 1), "nothing launched past the most");
     for instance in gains {
         host.release(instance).unwrap();

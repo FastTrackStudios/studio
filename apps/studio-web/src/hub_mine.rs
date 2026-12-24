@@ -20,7 +20,13 @@ fn doc_of(path: &song::RelativePath) -> Option<DocPath> {
 /// `source` in `key` (none: as written), as chord-chart spells it.
 fn in_key(source: &str, key: Option<song_key::Key>) -> String {
     let target_key = key.and_then(|key| chord_chart::key::Key::parse(&setlist_planner::model::key_name(key)).ok());
-    transpose_source(source, &ChartView { target_key, ..ChartView::default() })
+    transpose_source(
+        source,
+        &ChartView {
+            target_key,
+            ..ChartView::default()
+        },
+    )
 }
 
 /// The chart's text as written: its `.kf` file, or the song's session's
@@ -42,12 +48,24 @@ async fn source_of(library: &Library, setlist: &SetlistId, n: usize, chart: &Min
 
 /// One chart (song `n` of `setlist`'s), engraved in the key its reader reads.
 #[component]
-pub fn Sheet(library: Library, setlist: SetlistId, n: usize, song: String, chart: MineChart, width: f64, on_back: EventHandler<()>) -> Element {
+pub fn Sheet(
+    library: Library,
+    setlist: SetlistId,
+    n: usize,
+    song: String,
+    chart: MineChart,
+    width: f64,
+    on_back: EventHandler<()>,
+) -> Element {
     let read = use_resource({
         let (library, chart, setlist) = (library.clone(), chart.clone(), setlist.clone());
         move || {
             let (library, chart, setlist) = (library.clone(), chart.clone(), setlist.clone());
-            async move { source_of(&library, &setlist, n, &chart).await.map(|source| in_key(&source, chart.written)) }
+            async move {
+                source_of(&library, &setlist, n, &chart)
+                    .await
+                    .map(|source| in_key(&source, chart.written))
+            }
         }
     });
     let reads_in = chart.reads_in.clone().map(|key| format!("in {key}")).unwrap_or_default();
@@ -108,7 +126,11 @@ mod tests {
     #[test]
     fn a_chart_is_moved_to_the_key_it_is_read_in() {
         let source = "#D\n\nVS\nD G A D\n";
-        let key = song_key::Key { root: 4, minor: false, sharps: true };
+        let key = song_key::Key {
+            root: 4,
+            minor: false,
+            sharps: true,
+        };
         let moved = in_key(source, Some(key));
         assert!(moved.contains('E'), "{moved}");
         assert_eq!(in_key(source, None), source);

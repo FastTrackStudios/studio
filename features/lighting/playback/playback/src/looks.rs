@@ -200,7 +200,13 @@ impl Look {
     /// A look of this name with nothing recorded.
     #[must_use]
     pub fn new(id: LookId, name: impl Into<String>) -> Look {
-        Look { id, name: name.into(), cells: Vec::new(), fx: Vec::new(), steps: Vec::new() }
+        Look {
+            id,
+            name: name.into(),
+            cells: Vec::new(),
+            fx: Vec::new(),
+            steps: Vec::new(),
+        }
     }
 
     /// The cell recorded at exactly `energy` and `focus`.
@@ -208,41 +214,55 @@ impl Look {
     pub fn recorded(&self, energy: u8, focus: Focus) -> Option<&LookCell> {
         self.cells.iter().find(|cell| cell.energy == energy && cell.focus == focus)
     }
-
 }
 
 impl Desk {
     /// Its energy levels, calmest first: its own, else [`ENERGIES`].
     #[must_use]
     pub fn energy_levels(&self) -> Vec<String> {
-        if self.energies.is_empty() { ENERGIES.iter().map(|name| String::from(*name)).collect() } else { self.energies.clone() }
+        if self.energies.is_empty() {
+            ENERGIES.iter().map(|name| String::from(*name)).collect()
+        } else {
+            self.energies.clone()
+        }
     }
 
     /// The tags the desk's palette of `kind` selects: its own, else the
     /// kind's name.
     #[must_use]
     pub fn fx_palette(&self, kind: FxKind) -> Vec<String> {
-        self.live_fx.iter().find(|each| each.kind == kind).map_or_else(|| alloc::vec![String::from(kind.tag())], |each| each.tags.clone())
+        self.live_fx
+            .iter()
+            .find(|each| each.kind == kind)
+            .map_or_else(|| alloc::vec![String::from(kind.tag())], |each| each.tags.clone())
     }
 
     /// The palette of `kind` while `look` plays, as tags: the desk's, with
     /// the look's own added, less what carries a tag the look leaves out.
     #[must_use]
     pub fn fx_tags(&self, look: Option<LookId>, kind: FxKind) -> FxTags {
-        let over = look.and_then(|id| self.look(id)).and_then(|look| look.fx.iter().find(|each| each.kind == kind));
+        let over = look
+            .and_then(|id| self.look(id))
+            .and_then(|look| look.fx.iter().find(|each| each.kind == kind));
         let mut any = self.fx_palette(kind);
         for tag in over.map_or(&[][..], |o| o.include.as_slice()) {
             if !any.contains(tag) {
                 any.push(tag.clone());
             }
         }
-        FxTags { any, not: over.map(|o| o.exclude.clone()).unwrap_or_default() }
+        FxTags {
+            any,
+            not: over.map(|o| o.exclude.clone()).unwrap_or_default(),
+        }
     }
 
     /// A library effect's tags, as the show keeps them.
     #[must_use]
     pub fn tags_of_effect(&self, effect: &str) -> &[String] {
-        self.effect_tags.iter().find(|each| each.effect == effect).map_or(&[], |each| each.tags.as_slice())
+        self.effect_tags
+            .iter()
+            .find(|each| each.effect == effect)
+            .map_or(&[], |each| each.tags.as_slice())
     }
 
     #[must_use]
@@ -257,7 +277,10 @@ impl Desk {
     }
 
     fn look_at(&self, id: LookId) -> Result<usize, PlaybackError> {
-        self.looks.iter().position(|look| look.id == id).ok_or(PlaybackError::UnknownLook { look: id.0 })
+        self.looks
+            .iter()
+            .position(|look| look.id == id)
+            .ok_or(PlaybackError::UnknownLook { look: id.0 })
     }
 
     fn check_look_name(&self, name: &str, id: LookId) -> Result<(), PlaybackError> {
@@ -275,14 +298,25 @@ impl Desk {
     fn check_cell(&self, look: &Look, cell: &LookCell) -> Result<(), PlaybackError> {
         let steps = self.look_steps(look);
         if !steps.iter().any(|step| step.id == cell.energy) {
-            return Err(PlaybackError::EnergyOutOfRange { energy: cell.energy, levels: steps.len() as u32 });
+            return Err(PlaybackError::EnergyOutOfRange {
+                energy: cell.energy,
+                levels: steps.len() as u32,
+            });
         }
         for each in &cell.columns {
-            let column = self.column(each.column).ok_or(PlaybackError::UnknownColumn { column: each.column.0 })?;
+            let column = self
+                .column(each.column)
+                .ok_or(PlaybackError::UnknownColumn { column: each.column.0 })?;
             for id in &each.live {
-                let entry = column.entry(*id).ok_or(PlaybackError::UnknownEntry { column: column.id.0, entry: id.0 })?;
+                let entry = column.entry(*id).ok_or(PlaybackError::UnknownEntry {
+                    column: column.id.0,
+                    entry: id.0,
+                })?;
                 if entry.mode == Mode::Flash {
-                    return Err(PlaybackError::FlashSelected { column: column.id.0, entry: id.0 });
+                    return Err(PlaybackError::FlashSelected {
+                        column: column.id.0,
+                        entry: id.0,
+                    });
                 }
             }
         }
@@ -323,7 +357,10 @@ impl Desk {
             DeskAction::SetLiveFx { kind, tags } => {
                 next.live_fx.retain(|each| each.kind != *kind);
                 if tags.as_slice() != [String::from(kind.tag())] {
-                    next.live_fx.push(LiveFx { kind: *kind, tags: tags.clone() });
+                    next.live_fx.push(LiveFx {
+                        kind: *kind,
+                        tags: tags.clone(),
+                    });
                     next.live_fx.sort_by_key(|each| each.kind);
                 }
             }
@@ -333,16 +370,28 @@ impl Desk {
                 }
                 next.effect_tags.retain(|each| each.effect != *effect);
                 if !tags.is_empty() {
-                    next.effect_tags.push(EffectTags { effect: effect.clone(), tags: tags.clone() });
+                    next.effect_tags.push(EffectTags {
+                        effect: effect.clone(),
+                        tags: tags.clone(),
+                    });
                     next.effect_tags.sort_by(|a, b| a.effect.cmp(&b.effect));
                 }
             }
-            DeskAction::SetLookFx { look, kind, include, exclude } => {
+            DeskAction::SetLookFx {
+                look,
+                kind,
+                include,
+                exclude,
+            } => {
                 let at = self.look_at(*look)?;
                 let fx = &mut next.looks[at].fx;
                 fx.retain(|each| each.kind != *kind);
                 if !include.is_empty() || !exclude.is_empty() {
-                    fx.push(FxOverride { kind: *kind, include: include.clone(), exclude: exclude.clone() });
+                    fx.push(FxOverride {
+                        kind: *kind,
+                        include: include.clone(),
+                        exclude: exclude.clone(),
+                    });
                     fx.sort_by_key(|each| each.kind);
                 }
             }
@@ -352,10 +401,20 @@ impl Desk {
                     return Err(PlaybackError::NoName);
                 }
                 if let Some(step) = steps.iter().find(|step| !(0.0..=1.0).contains(&step.at)) {
-                    return Err(PlaybackError::ParamOutOfRange { param: crate::Param::Level, value: step.at });
+                    return Err(PlaybackError::ParamOutOfRange {
+                        param: crate::Param::Level,
+                        value: step.at,
+                    });
                 }
-                if let Some((n, step)) = steps.iter().enumerate().find(|(n, step)| steps[..*n].iter().any(|other| other.id == step.id)) {
-                    return Err(PlaybackError::EnergyOutOfRange { energy: step.id, levels: n as u32 });
+                if let Some((n, step)) = steps
+                    .iter()
+                    .enumerate()
+                    .find(|(n, step)| steps[..*n].iter().any(|other| other.id == step.id))
+                {
+                    return Err(PlaybackError::EnergyOutOfRange {
+                        energy: step.id,
+                        levels: n as u32,
+                    });
                 }
                 let edited = &mut next.looks[at];
                 edited.steps = steps.clone();
@@ -372,7 +431,11 @@ impl Desk {
                 if names.iter().any(|name| name.trim().is_empty()) {
                     return Err(PlaybackError::NoName);
                 }
-                next.energies = if names.iter().map(String::as_str).eq(ENERGIES) { Vec::new() } else { names.clone() };
+                next.energies = if names.iter().map(String::as_str).eq(ENERGIES) {
+                    Vec::new()
+                } else {
+                    names.clone()
+                };
             }
             _ => {}
         }
@@ -384,10 +447,14 @@ impl Desk {
     pub(crate) fn look_actions_to(&self, to: &Desk) -> Vec<DeskAction> {
         let mut out = Vec::new();
         if self.energies != to.energies {
-            out.push(DeskAction::SetEnergies { names: to.energies.clone() });
+            out.push(DeskAction::SetEnergies {
+                names: to.energies.clone(),
+            });
         }
         if self.presets != to.presets {
-            out.push(DeskAction::SetColourPresets { presets: to.presets.clone() });
+            out.push(DeskAction::SetColourPresets {
+                presets: to.presets.clone(),
+            });
         }
         if self.plan != to.plan {
             out.push(DeskAction::SetIgnitionPlan { plan: to.plan.clone() });
@@ -397,15 +464,35 @@ impl Desk {
         }
         for kind in FxKind::ALL {
             if self.fx_palette(kind) != to.fx_palette(kind) {
-                out.push(DeskAction::SetLiveFx { kind, tags: to.fx_palette(kind) });
+                out.push(DeskAction::SetLiveFx {
+                    kind,
+                    tags: to.fx_palette(kind),
+                });
             }
         }
-        let gone = self.effect_tags.iter().filter(|each| !to.effect_tags.iter().any(|t| t.effect == each.effect));
-        out.extend(gone.map(|each| DeskAction::SetEffectTags { effect: each.effect.clone(), tags: Vec::new() }));
-        out.extend(to.effect_tags.iter().filter(|each| !self.effect_tags.contains(each)).map(|each| DeskAction::SetEffectTags { effect: each.effect.clone(), tags: each.tags.clone() }));
+        let gone = self
+            .effect_tags
+            .iter()
+            .filter(|each| !to.effect_tags.iter().any(|t| t.effect == each.effect));
+        out.extend(gone.map(|each| DeskAction::SetEffectTags {
+            effect: each.effect.clone(),
+            tags: Vec::new(),
+        }));
+        out.extend(
+            to.effect_tags
+                .iter()
+                .filter(|each| !self.effect_tags.contains(each))
+                .map(|each| DeskAction::SetEffectTags {
+                    effect: each.effect.clone(),
+                    tags: each.tags.clone(),
+                }),
+        );
         let keep = self.looks.iter().zip(&to.looks).take_while(|(a, b)| a == b).count();
         out.extend(self.looks[keep..].iter().map(|look| DeskAction::RemoveLook { look: look.id }));
-        out.extend(to.looks[keep..].iter().enumerate().map(|(n, look)| DeskAction::AddLook { look: look.clone(), index: keep + n }));
+        out.extend(to.looks[keep..].iter().enumerate().map(|(n, look)| DeskAction::AddLook {
+            look: look.clone(),
+            index: keep + n,
+        }));
         out
     }
 }
@@ -419,7 +506,11 @@ impl Live {
             .iter()
             .filter_map(|column| {
                 let state = self.columns.get(&column.id)?;
-                (!state.live.is_empty()).then(|| CellColumn { column: column.id, live: state.live.clone(), params: state.params })
+                (!state.live.is_empty()).then(|| CellColumn {
+                    column: column.id,
+                    live: state.live.clone(),
+                    params: state.params,
+                })
             })
             .collect()
     }

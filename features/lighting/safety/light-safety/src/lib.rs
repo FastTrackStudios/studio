@@ -70,7 +70,10 @@ pub struct StrobeRules {
 
 impl Default for StrobeRules {
     fn default() -> StrobeRules {
-        StrobeRules { max_hz: DEFAULT_MAX_HZ, enabled: true }
+        StrobeRules {
+            max_hz: DEFAULT_MAX_HZ,
+            enabled: true,
+        }
     }
 }
 
@@ -256,7 +259,10 @@ impl SafetyRules {
             SafetyAction::SetStrobe { max_hz, enabled } => {
                 let max_hz = rate(*max_hz)?;
                 if max_hz > self.venue_ceiling_hz {
-                    return Err(SafetyError::AboveVenueCeiling { max_hz, ceiling: self.venue_ceiling_hz });
+                    return Err(SafetyError::AboveVenueCeiling {
+                        max_hz,
+                        ceiling: self.venue_ceiling_hz,
+                    });
                 }
                 next.strobe = StrobeRules { max_hz, enabled: *enabled };
             }
@@ -305,7 +311,8 @@ impl SafetyRules {
     #[must_use]
     pub fn actions_to(&self, to: &SafetyRules) -> Vec<SafetyAction> {
         let mut out = Vec::new();
-        let venue = (to.venue_ceiling_hz.to_bits() != self.venue_ceiling_hz.to_bits()).then_some(SafetyAction::SetVenueCeiling { hz: to.venue_ceiling_hz });
+        let venue = (to.venue_ceiling_hz.to_bits() != self.venue_ceiling_hz.to_bits())
+            .then_some(SafetyAction::SetVenueCeiling { hz: to.venue_ceiling_hz });
         let raising = to.venue_ceiling_hz > self.venue_ceiling_hz;
         if raising {
             out.extend(venue.clone());
@@ -320,16 +327,22 @@ impl SafetyRules {
             out.extend(venue);
         }
         if to.protected != self.protected {
-            out.push(SafetyAction::SetProtected { protected: to.protected.clone() });
+            out.push(SafetyAction::SetProtected {
+                protected: to.protected.clone(),
+            });
         }
         if to.movement != self.movement {
-            out.push(SafetyAction::SetMovement { movement: to.movement.clone() });
+            out.push(SafetyAction::SetMovement {
+                movement: to.movement.clone(),
+            });
         }
         if to.on_stop != self.on_stop {
             out.push(SafetyAction::SetOnStop { on_stop: to.on_stop });
         }
         if to.on_stop_keeps_heads != self.on_stop_keeps_heads {
-            out.push(SafetyAction::SetOnStopKeepsHeads { keep: to.on_stop_keeps_heads });
+            out.push(SafetyAction::SetOnStopKeepsHeads {
+                keep: to.on_stop_keeps_heads,
+            });
         }
         if to.panic != self.panic {
             out.push(if to.panic { SafetyAction::Panic } else { SafetyAction::ClearPanic });
@@ -370,20 +383,42 @@ fn check_protected(p: &Protected) -> Result<(), SafetyError> {
 /// `limit` with every -0 a 0: they're the same place, and a session's text
 /// has only one of them.
 fn one_zero(limit: &MovementLimit) -> MovementLimit {
-    let turn = |turn: Turn| Turn { from_deg: turn.from_deg + 0.0, to_deg: turn.to_deg + 0.0 };
-    let place = |v: Vec3| Vec3 { x: v.x + 0.0, y: v.y + 0.0, z: v.z + 0.0 };
+    let turn = |turn: Turn| Turn {
+        from_deg: turn.from_deg + 0.0,
+        to_deg: turn.to_deg + 0.0,
+    };
+    let place = |v: Vec3| Vec3 {
+        x: v.x + 0.0,
+        y: v.y + 0.0,
+        z: v.z + 0.0,
+    };
     MovementLimit {
         target: limit.target.clone(),
         pan: limit.pan.map(turn),
         tilt: limit.tilt.map(turn),
         max_deg_per_second: limit.max_deg_per_second,
-        keep_out: limit.keep_out.iter().map(|zone| KeepOut { name: zone.name.clone(), from: place(zone.from), to: place(zone.to), margin_deg: zone.margin_deg + 0.0 }).collect(),
+        keep_out: limit
+            .keep_out
+            .iter()
+            .map(|zone| KeepOut {
+                name: zone.name.clone(),
+                from: place(zone.from),
+                to: place(zone.to),
+                margin_deg: zone.margin_deg + 0.0,
+            })
+            .collect(),
     }
 }
 
 fn check_movement(limit: &MovementLimit) -> Result<(), SafetyError> {
     for (turn, reach) in [(limit.pan, PAN_REACH_DEG), (limit.tilt, TILT_REACH_DEG)] {
-        let Some(Turn { from_deg: from, to_deg: to }) = turn else { continue };
+        let Some(Turn {
+            from_deg: from,
+            to_deg: to,
+        }) = turn
+        else {
+            continue;
+        };
         for deg in [from, to] {
             if !deg.is_finite() {
                 return Err(SafetyError::NotFinite);
@@ -402,7 +437,10 @@ fn check_movement(limit: &MovementLimit) -> Result<(), SafetyError> {
         _ => {}
     }
     for zone in &limit.keep_out {
-        if [zone.from, zone.to].iter().any(|v| !(v.x.is_finite() && v.y.is_finite() && v.z.is_finite())) {
+        if [zone.from, zone.to]
+            .iter()
+            .any(|v| !(v.x.is_finite() && v.y.is_finite() && v.z.is_finite()))
+        {
             return Err(SafetyError::NotFinite);
         }
         let margin = rate(zone.margin_deg)?;

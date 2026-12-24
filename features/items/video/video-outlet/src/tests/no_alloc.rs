@@ -7,10 +7,10 @@ architect::rt::count_allocations!();
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::VideoOutlet;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 use video::{FrameEvent, FrameHandle, Video};
-use crate::VideoOutlet;
 
 /// Says the display is to stop, even when the test panics.
 struct Over<'a>(&'a AtomicBool);
@@ -24,7 +24,14 @@ impl Drop for Over<'_> {
 #[test]
 fn a_block_allocates_nothing_while_a_display_asks_which_frame_shows() {
     let (showing, mut outlet) = VideoOutlet::pair();
-    let mut rig = Rig::new(&outlet, &Format { max_frames: 512, channels: 0, events: 8 });
+    let mut rig = Rig::new(
+        &outlet,
+        &Format {
+            max_frames: 512,
+            channels: 0,
+            events: 8,
+        },
+    );
     let (done, asked) = (AtomicBool::new(false), AtomicU64::new(0));
     let blocks = std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -45,7 +52,10 @@ fn a_block_allocates_nothing_while_a_display_asks_which_frame_shows() {
                 let frames = rig.input::<Video>(0).expect("a video input");
                 // One to three frames a block, so the ring turns over many times.
                 for k in 0..=(blocks % 3) as u32 {
-                    frames.push(FrameEvent { offset: 100 * k, frame: FrameHandle((blocks as u32).wrapping_mul(3).wrapping_add(k)) });
+                    frames.push(FrameEvent {
+                        offset: 100 * k,
+                        frame: FrameHandle((blocks as u32).wrapping_mul(3).wrapping_add(k)),
+                    });
                 }
                 rig.run(&mut outlet, &block);
                 block = block.next();

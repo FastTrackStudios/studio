@@ -1,7 +1,7 @@
 //! Studio's built-in effects, as the assembly gives them.
 
-use effect_making::{BuiltIns as _, Making, Unmade};
 use crate::effects::*;
+use effect_making::{BuiltIns as _, Making, Unmade};
 
 #[test]
 fn eq_and_saturation_listen_to_midi_without_taking_the_instrument_slot() {
@@ -30,16 +30,24 @@ fn the_built_ins_that_follow_the_transport_are_the_ones_with_a_timeline() {
         let block = signal::Block::signal("1", *name);
         // One that needs files it hasn't (a capture, a model) says so: nothing to look at.
         let Ok(made) = effects.make(name, &block, making) else { continue };
-        let timeline = made.processor.ports().iter().any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
+        let timeline = made
+            .processor
+            .ports()
+            .iter()
+            .any(|port| port.name == "timeline" && port.kind.is::<transport::Timeline>());
         assert_eq!(timeline, FOLLOW_THE_TRANSPORT.contains(name), "{name}");
-        let midi_out = made.processor.ports().iter().any(|port| {
-            port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>()
-        });
+        let midi_out = made
+            .processor
+            .ports()
+            .iter()
+            .any(|port| port.name == "midi" && port.direction == processor::Direction::Output && port.kind.is::<midi::Midi>());
         assert_eq!(midi_out, PUT_OUT_MIDI.contains(name), "{name}");
         assert_eq!(midi_out, effects.midi_out(name), "{name}");
-        let key = made.processor.ports().iter().any(|port| {
-            port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>()
-        });
+        let key = made
+            .processor
+            .ports()
+            .iter()
+            .any(|port| port.name == "key" && port.direction == processor::Direction::Input && port.kind.is::<audio::Audio>());
         assert_eq!(key, TAKE_A_KEY.contains(name), "{name}");
         assert_eq!(key, effects.key_in(name), "{name}");
     }
@@ -54,5 +62,17 @@ fn every_name_is_one_this_makes() {
         assert!(effects.parameters(name).is_some(), "{name}");
     }
     assert!(effects.takes("signal").is_none(), "a chain is the engine's");
-    assert!(matches!(effects.make("nothing", &signal::Block::signal("1", "nothing"), Making { rate: time::SampleRate::constant(48_000), max_frames: 64, channels: 2, rendering: effect_making::Rendering::Live }), Err(Unmade::NoSuchBuiltIn { .. })));
+    assert!(matches!(
+        effects.make(
+            "nothing",
+            &signal::Block::signal("1", "nothing"),
+            Making {
+                rate: time::SampleRate::constant(48_000),
+                max_frames: 64,
+                channels: 2,
+                rendering: effect_making::Rendering::Live
+            }
+        ),
+        Err(Unmade::NoSuchBuiltIn { .. })
+    ));
 }

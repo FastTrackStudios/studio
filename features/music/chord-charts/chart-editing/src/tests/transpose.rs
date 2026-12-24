@@ -87,7 +87,10 @@ fn written_notes_move_with_their_octave() {
     );
     assert_eq!(moved(&text("C:52 D:52", "C", "#C"), -1), text("B:42 C#:52", "B", "#B"));
     // A cue line is still one, and its notes move too.
-    assert_eq!(moved(&text("cue B:44 C:54 B:44 A:44", "C", "#C"), 2), text("cue C#:54 D:54 C#:54 B:44", "D", "#D"));
+    assert_eq!(
+        moved(&text("cue B:44 C:54 B:44 A:44", "C", "#C"), 2),
+        text("cue C#:54 D:54 C#:54 B:44", "D", "#D")
+    );
     // Notes with no octave of their own: the first says where it now is.
     let made = moved(&text("F_4 G_4 A_4 B_4", "C", "#C"), 3);
     assert_eq!(

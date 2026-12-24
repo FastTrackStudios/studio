@@ -15,7 +15,9 @@ const LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 /// What the outputs' status says of the room, in the strip's one word.
 #[must_use]
 pub fn output_of(status: Option<&dmx_out::OutputStatus>, blind: bool) -> Output {
-    let Some(status) = status else { return if blind { Output::Blind } else { Output::Off } };
+    let Some(status) = status else {
+        return if blind { Output::Blind } else { Output::Off };
+    };
     if let Some(why) = status.errors.first() {
         return Output::Fault(why.clone());
     }
@@ -29,7 +31,9 @@ pub fn output_of(status: Option<&dmx_out::OutputStatus>, blind: bool) -> Output 
 }
 
 fn output_now(screen: &Screen) -> (Output, Option<dmx_out::OutputStatus>) {
-    let status = screen.read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::OutputStatus)).and_then(|value| serde_json::from_value(value).ok());
+    let status = screen
+        .read_action(actions::Action::DmxOutputRead(dmx_out::OutputRead::OutputStatus))
+        .and_then(|value| serde_json::from_value(value).ok());
     (output_of(status.as_ref(), screen.dmx_blind()), status)
 }
 
@@ -89,7 +93,17 @@ mod tests {
     use super::*;
 
     fn status(enabled: bool, protocols: Vec<dmx_out::Protocol>, errors: Vec<String>) -> dmx_out::OutputStatus {
-        dmx_out::OutputStatus { enabled, blind: false, universes: vec![dmx_out::UniverseStatus { universe: 1, protocols, sent: 0, usb: None }], errors }
+        dmx_out::OutputStatus {
+            enabled,
+            blind: false,
+            universes: vec![dmx_out::UniverseStatus {
+                universe: 1,
+                protocols,
+                sent: 0,
+                usb: None,
+            }],
+            errors,
+        }
     }
 
     #[test]
@@ -102,7 +116,11 @@ mod tests {
     fn nothing_going_out_is_not_called_live() {
         assert_eq!(output_of(None, false), Output::Off);
         assert_eq!(output_of(Some(&status(false, Vec::new(), Vec::new())), false), Output::Off);
-        assert_eq!(output_of(Some(&status(true, Vec::new(), Vec::new())), false), Output::Off, "no universe has a way out");
+        assert_eq!(
+            output_of(Some(&status(true, Vec::new(), Vec::new())), false),
+            Output::Off,
+            "no universe has a way out"
+        );
         assert_eq!(output_of(Some(&dmx_out::OutputStatus::default()), true), Output::Blind);
     }
 }

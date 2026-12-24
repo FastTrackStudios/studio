@@ -196,12 +196,7 @@ impl DelayUniforms {
             if view.on { 1.0 } else { 0.0 },
             view.beat.max(1e-3),
         ];
-        u.color = [
-            f32::from(r) / 255.0,
-            f32::from(g) / 255.0,
-            f32::from(b) / 255.0,
-            1.0,
-        ];
+        u.color = [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0];
         u.style = [family_index(view.family), 0.0, 0.0, 0.0];
         let n = view.taps.len().min(MAX_TAPS);
         for (slot, tap) in u.taps.iter_mut().zip(&view.taps[..n]) {
@@ -243,23 +238,13 @@ impl DelayWidget {
     /// Take a GPU device and build the shader surface — the
     /// host-agnostic half of `Widget::can_create_surfaces`.
     pub fn create_surfaces(&mut self, render_ctx: &mut dyn RenderContext) {
-        self.gpu = render_ctx.renderer_specific_context().and_then(|ctx| {
-            ShaderSurface::with_uniform_size(
-                ctx,
-                SHADER,
-                std::mem::size_of::<DelayUniforms>() as u64,
-            )
-        });
+        self.gpu = render_ctx
+            .renderer_specific_context()
+            .and_then(|ctx| ShaderSurface::with_uniform_size(ctx, SHADER, std::mem::size_of::<DelayUniforms>() as u64));
     }
 
     /// Record a frame — the host-agnostic half of `Widget::paint`.
-    pub fn paint_frame(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    pub fn paint_frame(&mut self, render_ctx: &mut dyn RenderContext, width: u32, height: u32, scale: f64) -> Scene {
         let mut scene = Scene::new();
         let (w, h) = (f64::from(width), f64::from(height));
         self.size.set((w / scale.max(f64::EPSILON), h / scale.max(f64::EPSILON)));
@@ -283,14 +268,7 @@ impl DelayWidget {
                 // The grid is geometry on purpose: a 1 px line is the one
                 // thing a shader is worse at than the vector pass, and the
                 // grid is the ruler everything else is read against.
-                lane::beats(
-                    &mut scene,
-                    w,
-                    h,
-                    f64::from(view.window.max(0.05)),
-                    f64::from(view.beat),
-                    view.on,
-                );
+                lane::beats(&mut scene, w, h, f64::from(view.window.max(0.05)), f64::from(view.beat), view.on);
                 return scene;
             }
         }
@@ -307,14 +285,7 @@ impl Widget for DelayWidget {
         self.create_surfaces(render_ctx);
     }
 
-    fn paint(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        _styles: &ComputedStyles,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    fn paint(&mut self, render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
 
@@ -337,22 +308,46 @@ pub fn accessible(view: &DelayView, (w, h): (f64, f64)) -> Vec<blitz_dom::Access
     let whole = AccessibleChild {
         key: 0,
         role: "group",
-        label: format!("{:?} delay, {} taps, mix {:.0}%{state}", view.family, view.taps.len(), view.mix * 100.0),
-        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        label: format!(
+            "{:?} delay, {} taps, mix {:.0}%{state}",
+            view.family,
+            view.taps.len(),
+            view.mix * 100.0
+        ),
+        bounds: AccessibleBounds {
+            x: 0.0,
+            y: 0.0,
+            width: w,
+            height: h,
+        },
         ..AccessibleChild::default()
     };
-    let taps = view.taps.iter().enumerate().filter(|(_, tap)| f64::from(tap.at) <= window).map(|(n, tap)| {
-        let (x, reach) = (f64::from(tap.at) / window * w, (f64::from(tap.level) * h * 0.42).max(2.0));
-        let db = if tap.level > 0.0 { format!("{:.1} dB", 20.0 * tap.level.log10()) } else { "-inf dB".to_owned() };
-        AccessibleChild {
-            key: n as u64 + 1,
-            parent: Some(0),
-            role: "gridcell",
-            label: format!("Tap {}, {:.0} ms, {db}, {}", n + 1, tap.at * 1000.0, pan_words(tap.pan)),
-            bounds: AccessibleBounds { x: (x - 3.0).clamp(0.0, w - 1.0), y: mid - reach, width: 6.0_f64.min(w), height: reach * 2.0 },
-            ..AccessibleChild::default()
-        }
-    });
+    let taps = view
+        .taps
+        .iter()
+        .enumerate()
+        .filter(|(_, tap)| f64::from(tap.at) <= window)
+        .map(|(n, tap)| {
+            let (x, reach) = (f64::from(tap.at) / window * w, (f64::from(tap.level) * h * 0.42).max(2.0));
+            let db = if tap.level > 0.0 {
+                format!("{:.1} dB", 20.0 * tap.level.log10())
+            } else {
+                "-inf dB".to_owned()
+            };
+            AccessibleChild {
+                key: n as u64 + 1,
+                parent: Some(0),
+                role: "gridcell",
+                label: format!("Tap {}, {:.0} ms, {db}, {}", n + 1, tap.at * 1000.0, pan_words(tap.pan)),
+                bounds: AccessibleBounds {
+                    x: (x - 3.0).clamp(0.0, w - 1.0),
+                    y: mid - reach,
+                    width: 6.0_f64.min(w),
+                    height: reach * 2.0,
+                },
+                ..AccessibleChild::default()
+            }
+        });
     std::iter::once(whole).chain(taps).collect()
 }
 
@@ -487,11 +482,7 @@ pub fn paint_delay(scene: &mut Scene, view: &DelayView, w: f64, h: f64) {
             // A bloom that dies within a beat, so two taps a beat apart never
             // glow at once and the eye follows one moving highlight.
             let over = beat / cycle;
-            if since < over {
-                (1.0 - since / over).powi(3)
-            } else {
-                0.0
-            }
+            if since < over { (1.0 - since / over).powi(3) } else { 0.0 }
         };
 
         // Up is left, down is right — the same read as the shader, with the
@@ -543,12 +534,10 @@ pub fn paint_delay(scene: &mut Scene, view: &DelayView, w: f64, h: f64) {
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
-            &Gradient::new_linear(Point::new(hx - w * 0.08, 0.0), Point::new(hx, 0.0)).with_stops(
-                [
-                    ColorStop::from((0.0, faded(signal, 0.0))),
-                    ColorStop::from((1.0, faded(signal, 0.16))),
-                ],
-            ),
+            &Gradient::new_linear(Point::new(hx - w * 0.08, 0.0), Point::new(hx, 0.0)).with_stops([
+                ColorStop::from((0.0, faded(signal, 0.0))),
+                ColorStop::from((1.0, faded(signal, 0.16))),
+            ]),
             None,
             &Rect::new((hx - w * 0.08).max(0.0), 0.0, hx.max(0.0), h),
         );
@@ -613,9 +602,10 @@ pub fn DelayViz(
     let fresh = use_hook(fts_audio_ui::widget::Fresh::default);
     #[cfg(not(target_arch = "wasm32"))]
     let attr = use_hook(|| {
-        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(
-            fts_audio_ui::widget::Freshened::new(DelayWidget::new(Rc::clone(&view)), fresh.clone()),
-        ))
+        dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(fts_audio_ui::widget::Freshened::new(
+            DelayWidget::new(Rc::clone(&view)),
+            fresh.clone(),
+        )))
     });
 
     *view.borrow_mut() = view_of(&taps, win_ms, on, beat_ms, division, family, color);
@@ -639,8 +629,7 @@ pub fn DelayViz(
         // The same widget, on a canvas: vello on WebGPU gives it a real
         // device, so it builds its shader surface and paints the lit
         // picture — not the vector fallback.
-        let panel =
-            use_hook(|| fts_audio_ui::scene_canvas::Panel::new(DelayWidget::new(Rc::clone(&view))));
+        let panel = use_hook(|| fts_audio_ui::scene_canvas::Panel::new(DelayWidget::new(Rc::clone(&view))));
         rsx! {
             fts_audio_ui::scene_canvas::SceneCanvas {
                 panel,
@@ -681,15 +670,7 @@ fn window_for(taps: &[Tap], ceiling: f32, beat: f32) -> f32 {
 /// its decay is invisible. What the picture is for is the PATTERN — where the
 /// taps land and how fast they give up — and both survive normalising; the
 /// absolute level is on the MIX knob two inches away.
-fn view_of(
-    taps: &[(f32, f32, bool)],
-    win_ms: f32,
-    on: bool,
-    beat_ms: f32,
-    division: String,
-    family: Family,
-    color: [u8; 3],
-) -> DelayView {
+fn view_of(taps: &[(f32, f32, bool)], win_ms: f32, on: bool, beat_ms: f32, division: String, family: Family, color: [u8; 3]) -> DelayView {
     let peak = taps.iter().map(|(_, a, _)| *a).fold(0.0f32, f32::max);
     let scale = if peak > f32::EPSILON { 1.0 / peak } else { 1.0 };
     let taps: Vec<Tap> = taps

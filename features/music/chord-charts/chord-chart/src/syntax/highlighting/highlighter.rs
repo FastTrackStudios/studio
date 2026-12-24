@@ -230,7 +230,10 @@ impl Highlighter {
         let first_word_lower = first_word.to_lowercase();
         // A letter alone is a chord (`C`, a bar of C) unless a bar count
         // follows it (`C 8`): the parser reads it so.
-        let counted = trimmed.split_whitespace().nth(1).is_some_and(|next| next.chars().all(|c| c.is_ascii_digit()));
+        let counted = trimmed
+            .split_whitespace()
+            .nth(1)
+            .is_some_and(|next| next.chars().all(|c| c.is_ascii_digit()));
         if first_word_lower.len() == 1 && !counted {
             return None;
         }
@@ -1121,8 +1124,13 @@ fn is_repeat_token(word: &str, last: bool) -> bool {
     let times = |rest: &str| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
     word == "|:"
         || word == "%"
-        || word.strip_prefix(":|").is_some_and(|rest| rest.is_empty() || rest.strip_prefix('x').is_some_and(times))
-        || (word.starts_with('[') && word.ends_with(']') && word.len() > 2 && word[1..word.len() - 1].chars().all(|c| c.is_ascii_digit() || c == ',' || c == ':'))
+        || word
+            .strip_prefix(":|")
+            .is_some_and(|rest| rest.is_empty() || rest.strip_prefix('x').is_some_and(times))
+        || (word.starts_with('[')
+            && word.ends_with(']')
+            && word.len() > 2
+            && word[1..word.len() - 1].chars().all(|c| c.is_ascii_digit() || c == ',' || c == ':'))
         || (last && word.strip_prefix('x').is_some_and(times))
 }
 
@@ -1226,7 +1234,11 @@ mod tests {
             let at = line.find(word).expect("the word");
             for (i, c) in word.char_indices() {
                 let byte = at + i;
-                assert!(spans.iter().any(|s| s.span.start <= byte && byte < s.span.start + s.span.len), "{c:?} of {word} unmarked: {:?}", read(line));
+                assert!(
+                    spans.iter().any(|s| s.span.start <= byte && byte < s.span.start + s.span.len),
+                    "{c:?} of {word} unmarked: {:?}",
+                    read(line)
+                );
             }
         }
     }
@@ -1235,21 +1247,31 @@ mod tests {
     fn a_bars_marks_are_their_own_kinds_and_its_chords_stay_chords() {
         let line = "|: Em | [1] D :|x3 [2] C | T3/4 ->132 G %";
         assert!(has(line, "|:", HighlightKind::Repeat), "{:?}", read(line));
-        assert!(has(line, "[1]", HighlightKind::Repeat) && has(line, ":|x3", HighlightKind::Repeat) && has(line, "%", HighlightKind::Repeat));
+        assert!(
+            has(line, "[1]", HighlightKind::Repeat) && has(line, ":|x3", HighlightKind::Repeat) && has(line, "%", HighlightKind::Repeat)
+        );
         assert!(has(line, "|", HighlightKind::MeasureSeparator));
         assert!(has(line, "T3/4", HighlightKind::TimeSignature));
         assert!(has(line, "->", HighlightKind::TempoArrow) && has(line, "132", HighlightKind::Tempo));
         for root in ["E", "D", "C", "G"] {
             assert!(has(line, root, HighlightKind::Root), "{root}: {:?}", read(line));
         }
-        assert!(!read(line).iter().any(|(_, k)| *k == HighlightKind::Unknown), "nothing unknown: {:?}", read(line));
+        assert!(
+            !read(line).iter().any(|(_, k)| *k == HighlightKind::Unknown),
+            "nothing unknown: {:?}",
+            read(line)
+        );
     }
 
     #[test]
     fn a_bar_of_layers_is_no_comment_and_what_follows_it_is_music() {
         let line = "<< C ; m{ C:44 G:44 } >> | F ; the end";
         assert!(has(line, "m{ C:44 G:44 }", HighlightKind::MelodyBlock), "{:?}", read(line));
-        assert!(has(line, "F", HighlightKind::Root) && has(line, "<<", HighlightKind::MeasureSeparator) && has(line, ">>", HighlightKind::MeasureSeparator));
+        assert!(
+            has(line, "F", HighlightKind::Root)
+                && has(line, "<<", HighlightKind::MeasureSeparator)
+                && has(line, ">>", HighlightKind::MeasureSeparator)
+        );
         assert!(has(line, " the end", HighlightKind::Comment), "{:?}", read(line));
         // Not closed on its line: what's after the `;` may still be a comment.
         assert!(has("<< C ; not yet", " not yet", HighlightKind::Comment));
@@ -1259,7 +1281,11 @@ mod tests {
     fn every_section_the_palette_adds_is_one() {
         for word in ["IN", "VS", "PRE", "CH", "BR", "INST", "SOLO", "OUT", "Pre-Chorus"] {
             let line = format!("{word} 8");
-            assert!(has(&line, word, HighlightKind::Section) && has(&line, "8", HighlightKind::MeasureCount), "{:?}", read(&line));
+            assert!(
+                has(&line, word, HighlightKind::Section) && has(&line, "8", HighlightKind::MeasureCount),
+                "{:?}",
+                read(&line)
+            );
         }
     }
 
@@ -1267,7 +1293,11 @@ mod tests {
     fn a_letter_alone_is_a_chord_and_an_ending_opens_a_bar() {
         assert!(has("C", "C", HighlightKind::Root), "{:?}", read("C"));
         assert!(has("B 8", "B", HighlightKind::Section), "{:?}", read("B 8"));
-        assert!(has("[1] C :|", "[1]", HighlightKind::Repeat) && has("[1] C :|", "C", HighlightKind::Root), "{:?}", read("[1] C :|"));
+        assert!(
+            has("[1] C :|", "[1]", HighlightKind::Repeat) && has("[1] C :|", "C", HighlightKind::Root),
+            "{:?}",
+            read("[1] C :|")
+        );
         assert!(has("[Tag] 4", "[", HighlightKind::SectionBracket) || read("[Tag] 4").iter().any(|(_, k)| *k == HighlightKind::Section));
     }
 
@@ -1275,7 +1305,11 @@ mod tests {
     fn a_cue_a_key_a_comment_and_a_repeated_line_are_read() {
         assert!(has("^\"D.S. al Coda\" Am", "^\"D.S. al Coda\"", HighlightKind::TextCue));
         assert!(has("^\"D.S. al Coda\" Am", "A", HighlightKind::Root));
-        assert!(has("\"Band in\" G", "\"Band in\"", HighlightKind::TextCue), "a cue line isn't a title: {:?}", read("\"Band in\" G"));
+        assert!(
+            has("\"Band in\" G", "\"Band in\"", HighlightKind::TextCue),
+            "a cue line isn't a title: {:?}",
+            read("\"Band in\" G")
+        );
         assert!(has("E | #A D", "#A", HighlightKind::Key), "{:?}", read("E | #A D"));
         assert!(has("G C ; back to the top", " back to the top", HighlightKind::Comment));
         assert!(has("Am F x2", "x2", HighlightKind::Repeat));

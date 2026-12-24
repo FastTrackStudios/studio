@@ -7,9 +7,7 @@
 use bevy::{
     asset::RenderAssetUsages,
     image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    render::render_resource::{
-        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
-    },
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension},
 };
 
 /// One gobo's picture: `size` × `size` coverage values, row by row, 0
@@ -47,9 +45,7 @@ impl GoboLayer {
             .map(|(row, column)| {
                 let total: f32 = (0..GRID)
                     .flat_map(|sy| (0..GRID).map(move |sx| (sx, sy)))
-                    .map(|(sx, sy)| {
-                        open(coordinate(column, sx), coordinate(row, sy)).clamp(0.0, 1.0)
-                    })
+                    .map(|(sx, sy)| open(coordinate(column, sx), coordinate(row, sy)).clamp(0.0, 1.0))
                     .sum();
                 coverage_byte(total / POINTS)
             })
@@ -102,9 +98,7 @@ impl GoboLayer {
 /// A coverage of 0 to 1 as a byte.
 fn coverage_byte(coverage: f32) -> u8 {
     let scaled = (coverage.clamp(0.0, 1.0) * 255.0).round();
-    (0..=u8::MAX)
-        .find(|&byte| f32::from(byte) >= scaled)
-        .unwrap_or(u8::MAX)
+    (0..=u8::MAX).find(|&byte| f32::from(byte) >= scaled).unwrap_or(u8::MAX)
 }
 
 /// The gobo texture for `layers`, which must all be the same size: an
@@ -141,4 +135,3 @@ pub fn gobo_image(layers: &[GoboLayer]) -> Option<Image> {
     });
     Some(image)
 }
-

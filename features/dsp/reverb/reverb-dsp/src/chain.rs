@@ -8,15 +8,15 @@ use dsp_core::audio::biquad::{Biquad, FilterType};
 use dsp_core::audio::delay_line::DelayLine;
 use dsp_core::audio::{AudioConfig, Processor};
 
+use crate::algorithm::EngineTraits;
 use crate::algorithm::{
     AlgorithmParams, AlgorithmType, BloomParams, ChamberParams, ChoraleParams, CloudParams, ConvolutionModParams, HallParams,
     ImpulseParams, IrSlot, MagnetoParams, NonLinearParams, ReverbAlgorithm, ReverbVoice, ShimmerParams, SpringParams, SwellType,
 };
 use crate::algorithms;
-use crate::ir::engine::{ProcessedIr, ReshapeJob};
-use crate::algorithm::EngineTraits;
-use crate::ir::prepared::PreparedIrPair;
 use crate::gate::Gate;
+use crate::ir::engine::{ProcessedIr, ReshapeJob};
+use crate::ir::prepared::PreparedIrPair;
 use crate::post_eq::PostEq;
 use crate::spectra::SpectraTap;
 use crate::tail::Tail;
@@ -950,7 +950,8 @@ impl ReverbChain {
         } else if self.decay_rate != 1.0 {
             // The engines whose decay is a time of their own; the loops that
             // take a feedback take the rate with it (`decay_rate`).
-            let scaled = |(shortest, span): (f64, f64)| ((p.decay.mul_add(span, shortest) * self.decay_rate - shortest) / span).clamp(0.0, 1.0);
+            let scaled =
+                |(shortest, span): (f64, f64)| ((p.decay.mul_add(span, shortest) * self.decay_rate - shortest) / span).clamp(0.0, 1.0);
             match self.algorithm_type {
                 AlgorithmType::NonLinear => p.decay = scaled(crate::algorithms::nonlinear::WINDOW_S),
                 AlgorithmType::Velvet => p.decay = scaled(crate::algorithms::velvet::length_span(p.size)),
@@ -1063,7 +1064,8 @@ impl ReverbChain {
         } else {
             self.predelay_ms
         };
-        self.gate_running.set(self.gate, (self.gate_hold_ms.max(0.0) + predelay_ms) * 1e-3, self.sample_rate);
+        self.gate_running
+            .set(self.gate, (self.gate_hold_ms.max(0.0) + predelay_ms) * 1e-3, self.sample_rate);
     }
 
     /// Re-design the wet output's low cut and high cut from
@@ -1671,7 +1673,9 @@ impl ReverbChain {
                 *out_l *= self.swell_level;
                 *out_r *= self.swell_level;
             }
-            if block.looked_at && let Some(tap) = &mut self.spectra {
+            if block.looked_at
+                && let Some(tap) = &mut self.spectra
+            {
                 tap.push((dry_l, dry_r), (final_l, final_r), (*out_l, *out_r));
             }
         }
@@ -1788,7 +1792,9 @@ impl ReverbChain {
                 block_l[i] *= self.swell_level;
                 block_r[i] *= self.swell_level;
             }
-            if block.looked_at && let Some(tap) = &mut self.spectra {
+            if block.looked_at
+                && let Some(tap) = &mut self.spectra
+            {
                 tap.push((dry_l, dry_r), (final_l, final_r), (block_l[i], block_r[i]));
             }
         }

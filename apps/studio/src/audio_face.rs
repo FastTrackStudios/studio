@@ -32,8 +32,18 @@ pub fn words(audio: &Audio) -> (String, String) {
         let why = if audio.following { "lights only, following" } else { "lights only" };
         return ("Audio off".to_owned(), why.to_owned());
     }
-    let pair = audio.outputs.map_or_else(String::new, |(first, last)| if first == last { format!(" · {first}") } else { format!(" · {first}–{last}") });
-    let head = if audio.following && !audio.monitor { "Audio · ref off" } else { "Audio" };
+    let pair = audio.outputs.map_or_else(String::new, |(first, last)| {
+        if first == last {
+            format!(" · {first}")
+        } else {
+            format!(" · {first}–{last}")
+        }
+    });
+    let head = if audio.following && !audio.monitor {
+        "Audio · ref off"
+    } else {
+        "Audio"
+    };
     (head.to_owned(), format!("{}{pair}", audio.device))
 }
 
@@ -61,7 +71,11 @@ pub fn AudioFace(read: Callback<(), Audio>, on_monitor: EventHandler<bool>) -> E
     } else {
         "#3ecf6e"
     };
-    let title = if shown.monitor { "The reference is heard: press to turn it off" } else { "The reference isn't heard: press to turn it on" };
+    let title = if shown.monitor {
+        "The reference is heard: press to turn it off"
+    } else {
+        "The reference isn't heard: press to turn it on"
+    };
     rsx! {
         div {
             style: "flex:none; width:{WIDTH}px; height:100%; display:flex; align-items:center; gap:8px; padding:0 10px; box-sizing:border-box; \
@@ -90,11 +104,24 @@ mod tests {
 
     #[test]
     fn says_the_device_and_pair_or_that_nothing_is_heard() {
-        let minifuse = Audio { device: "MiniFuse 4".into(), outputs: Some((1, 2)), monitor: true, following: false };
+        let minifuse = Audio {
+            device: "MiniFuse 4".into(),
+            outputs: Some((1, 2)),
+            monitor: true,
+            following: false,
+        };
         assert_eq!(words(&minifuse), ("Audio".to_owned(), "MiniFuse 4 · 1–2".to_owned()));
-        let quiet = Audio { device: "null".into(), following: true, ..Audio::default() };
+        let quiet = Audio {
+            device: "null".into(),
+            following: true,
+            ..Audio::default()
+        };
         assert_eq!(words(&quiet), ("Audio off".to_owned(), "lights only, following".to_owned()));
-        let unmonitored = Audio { monitor: false, following: true, ..minifuse };
+        let unmonitored = Audio {
+            monitor: false,
+            following: true,
+            ..minifuse
+        };
         assert_eq!(words(&unmonitored).0, "Audio · ref off");
     }
 }

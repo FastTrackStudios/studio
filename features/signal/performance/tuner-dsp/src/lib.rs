@@ -31,7 +31,12 @@ pub fn read(samples: &[f32], rate: f32, floor_hz: f32) -> TunerReading {
     match detect_pitch(samples, rate, floor_hz) {
         Some(freq_hz) => {
             let (note, cents) = note_and_cents(freq_hz);
-            TunerReading { active: true, freq_hz, note, cents }
+            TunerReading {
+                active: true,
+                freq_hz,
+                note,
+                cents,
+            }
         }
         None => TunerReading::default(),
     }
@@ -92,7 +97,11 @@ pub fn detect_pitch(samples: &[f32], rate: f32, floor_hz: f32) -> Option<f32> {
     }
     let (ym1, y0, yp1) = (acf(lag - 1), norms[lag].max(acf(lag)), acf(lag + 1));
     let denom = 2.0f32.mul_add(-y0, ym1) + yp1;
-    let delta = if denom.abs() > f32::EPSILON { (0.5 * (ym1 - yp1) / denom).clamp(-0.5, 0.5) } else { 0.0 };
+    let delta = if denom.abs() > f32::EPSILON {
+        (0.5 * (ym1 - yp1) / denom).clamp(-0.5, 0.5)
+    } else {
+        0.0
+    };
     Some(rate / (lag as f32 + delta))
 }
 
@@ -118,7 +127,9 @@ mod tests {
         (0..frames)
             .map(|n| {
                 let t = n as f32 / 48_000.0;
-                (1..6).map(|k| (std::f32::consts::TAU * hz * k as f32 * t).sin() * 0.3 / k as f32).sum()
+                (1..6)
+                    .map(|k| (std::f32::consts::TAU * hz * k as f32 * t).sin() * 0.3 / k as f32)
+                    .sum()
             })
             .collect()
     }

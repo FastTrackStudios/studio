@@ -17,7 +17,10 @@ const FAMILY_ACCENT: &str = r##"<Var name="accent" value="#38bdf8" />"##;
 fn read() -> Result<Look, LookError> {
     let manifest = fts_theme::MANIFEST.replacen("name fts", "name keyflow", 1);
     let accent = format!(r#"<Var name="accent" value="{ACCENT}" />"#);
-    let files: Vec<(&str, String)> = fts_theme::FILES.iter().map(|(path, text)| (*path, text.replace(FAMILY_ACCENT, &accent))).collect();
+    let files: Vec<(&str, String)> = fts_theme::FILES
+        .iter()
+        .map(|(path, text)| (*path, text.replace(FAMILY_ACCENT, &accent)))
+        .collect();
     let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (*path, text.as_str())).collect();
     Look::from_sources(&manifest, &files, Some(fts_theme::THEME), None)
 }

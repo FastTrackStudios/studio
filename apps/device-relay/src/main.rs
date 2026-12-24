@@ -32,14 +32,26 @@ impl Verifier for Issuer {
         {
             return Ok(user.clone());
         }
-        let answer = self.http.get(&self.userinfo).bearer_auth(token).send().map_err(|why| format!("the issuer didn't answer: {why}"))?;
+        let answer = self
+            .http
+            .get(&self.userinfo)
+            .bearer_auth(token)
+            .send()
+            .map_err(|why| format!("the issuer didn't answer: {why}"))?;
         if !answer.status().is_success() {
             return Err(format!("the issuer said {}", answer.status()));
         }
         let text = answer.text().map_err(|why| format!("the issuer didn't answer: {why}"))?;
         let info: serde_json::Value = serde_json::from_str(&text).map_err(|why| format!("the issuer's answer doesn't read: {why}"))?;
-        let user = info["sub"].as_str().filter(|sub| !sub.is_empty()).ok_or("the issuer named no subject")?.to_owned();
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).insert(token.to_owned(), (user.clone(), Instant::now()));
+        let user = info["sub"]
+            .as_str()
+            .filter(|sub| !sub.is_empty())
+            .ok_or("the issuer named no subject")?
+            .to_owned();
+        self.known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(token.to_owned(), (user.clone(), Instant::now()));
         Ok(user)
     }
 }
@@ -54,7 +66,10 @@ fn config(args: &[String]) -> Result<Config, String> {
     let verifier: Arc<dyn Verifier> = match (flag(args, "--issuer"), flag(args, "--tokens")) {
         (Some(issuer), None) => Arc::new(Issuer {
             userinfo: format!("{}/oauth2/userinfo", issuer.trim_end_matches('/')),
-            http: reqwest::blocking::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|why| why.to_string())?,
+            http: reqwest::blocking::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .map_err(|why| why.to_string())?,
             known: Mutex::new(HashMap::new()),
         }),
         (None, Some(tokens)) => Arc::new(Tokens::read(std::path::Path::new(&tokens))?),
