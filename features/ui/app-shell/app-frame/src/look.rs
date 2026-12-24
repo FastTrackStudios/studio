@@ -67,3 +67,31 @@ impl Grounds {
     /// the accent alone (docs/apps.md, "Keyflow").
     pub const KEYFLOW: Grounds = Grounds::SESSION;
 }
+
+/// An app's accent: the one colour the family's apps differ in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Accent {
+    /// Fills: the main button, what is lit.
+    pub fill: &'static str,
+    /// Text on a fill.
+    pub on_fill: &'static str,
+    /// The accent as text and lines on the dark grounds.
+    pub ink: &'static str,
+    /// A selected row's ground.
+    pub soft: &'static str,
+}
+
+impl Accent {
+    pub const SESSION: Accent = Accent {
+        fill: "#38bdf8",
+        on_fill: "#06202c",
+        ink: "#38bdf8",
+        soft: "rgba(56, 189, 248, 0.22)",
+    };
+    pub const SIGNAL: Accent = Accent {
+        fill: GREEN,
+        on_fill: "#04170b",
+        ink: "#4ade80",
+        soft: "rgba(34, 165, 89, 0.24)",
+    };
+}

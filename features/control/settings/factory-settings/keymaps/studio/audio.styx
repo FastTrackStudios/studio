@@ -9,7 +9,7 @@ bindings (
     {keys "<S-down>", action "audio_editor.waves_shorter", context @Custom"audio", desc "Draw the waveforms shorter"}
     {keys "f", action "audio_editor.fit_all", context @Custom"audio", desc "Show everything"}
     {keys "z", action "audio_editor.fit_selection", context @Custom"audio", desc "Show the selection"}
-    {keys "b", action "audio_editor.switch_sides", context @Custom"audio", desc "Show the edit, or the recording under it"}
+    {keys "b", action "audio_editor.switch_sides", context @Custom"audio", desc "Hear and see the recording under the edit, or the edit again"}
     // The hits.
     {keys "<tab>", action "audio_editor.next_hit", context @Custom"audio", desc "The next hit, the playhead with it"}
     {keys "<S-tab>", action "audio_editor.previous_hit", context @Custom"audio", desc "The hit before, the playhead with it"}
@@ -35,4 +35,11 @@ bindings (
     // The quantise bar.
     {keys "q", action "audio_editor.quantise_bar", context @Custom"audio", desc "Show the quantise bar, and where it would take each hit"}
     {keys "<S-q>", action "audio_editor.quantise", context @Custom"audio", desc "Quantise, as the bar says"}
+    // What's left to hear, the worst first.
+    {keys "j", action "audio_editor.judge", context @Custom"audio", desc "Show the places worth a listen"}
+    {keys "n", action "audio_editor.next_place", context @Custom"audio", desc "Hear the next place worth a listen"}
+    {keys "<S-n>", action "audio_editor.previous_place", context @Custom"audio", desc "Hear the one before"}
+    {keys "a", action "audio_editor.accept_place", context @Custom"audio", desc "Accept it, its hit locked, and hear the next"}
+    {keys "x", action "audio_editor.put_back_place", context @Custom"audio", desc "Put it back as recorded"}
+    {keys "t", action "audio_editor.other_line", context @Custom"audio", desc "Send its hit to the other line it could belong on"}
 )

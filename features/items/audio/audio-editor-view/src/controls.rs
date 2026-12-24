@@ -206,6 +206,7 @@ pub mod icon {
     pub const TRIM: &str = "M9 2.5v11M9 2.5h3.5M9 13.5h3.5M2 8h4.5M4.5 6l2 2-2 2";
     pub const FADE: &str = "M2 13C7 13 9 3 14 3M2 3c5 0 7 10 12 10";
     pub const FILL: &str = "M2 4h3.5v8H2M14 4h-3.5v8H14M7 8h2";
+    pub const LOOP: &str = "M11 2.5 13.5 5 11 7.5M13 5H5a2.5 2.5 0 0 0-2.5 2.5V8M5 13.5 2.5 11 5 8.5M3 11h8a2.5 2.5 0 0 0 2.5-2.5V8";
     pub const FOLLOW: &str = "M4 2v12M7 5l4 3-4 3M13 2v12";
 }
 

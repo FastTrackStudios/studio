@@ -450,7 +450,7 @@ fn the_arrangements_cursor_is_the_followed_place_moving_not_the_section() {
     let _ = run.window.pixels();
     run.frame();
     // The Patch lane's middle, over CH 1's change (this window's layout).
-    let at = (760.0, 405.0);
+    let at = (760.0, 433.0);
     let now = run.now();
     run.window.move_to(at, false, now);
     run.window.down(at, now);

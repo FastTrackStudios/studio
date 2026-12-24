@@ -1,4 +1,4 @@
-//! Ignition's arrangement on a laptop (`LightsView`'s `arrangement`): the
+//! Ignition's arrangement on a laptop (the `arrangement` of `ignition-pages`): the
 //! song the engine has, as `ignition-arrangement` makes it (the reference's
 //! waveform, the sections and markers, then the song's lighting lanes). Its
 //! transport is the engine's:

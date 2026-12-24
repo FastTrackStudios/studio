@@ -11433,12 +11433,15 @@ version = "26.12.3"
 dependencies = [
  "app-frame",
  "app-shell",
+ "carrier",
+ "carrier-fake",
  "dioxus",
  "dmx-out",
  "fixture-test",
  "futures-timer",
  "headless-window",
  "ignition-library",
+ "ignition-link",
  "launcher-model",
  "launcher-view",
  "playback",
@@ -12481,17 +12484,12 @@ name = "launcher-dev"
 version = "26.12.3"
 dependencies = [
  "base64 0.22.1",
- "carrier",
- "carrier-fake",
  "dioxus",
  "dioxus-native",
  "headless-window",
- "ignition-library",
- "ignition-link",
  "jiff 0.2.46",
  "launcher-model",
  "launcher-view",
- "serde_json",
  "setlist",
  "setlist-files",
  "song",
@@ -12540,7 +12538,6 @@ dependencies = [
  "dioxus",
  "fixture",
  "fixture-test",
- "futures-timer",
  "headless-window",
  "launcher-model",
  "playback",
@@ -21037,6 +21034,8 @@ dependencies = [
  "amp-sim",
  "anyrender",
  "anyrender_vello_cpu",
+ "app-frame",
+ "app-shell",
  "block-faces",
  "bytemuck",
  "comp",
@@ -21391,6 +21390,8 @@ dependencies = [
 name = "signal-pages"
 version = "26.12.3"
 dependencies = [
+ "app-frame",
+ "app-shell",
  "chart",
  "chart-editing",
  "dioxus",
@@ -21760,6 +21761,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",

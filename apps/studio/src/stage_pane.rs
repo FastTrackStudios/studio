@@ -357,10 +357,14 @@ fn ViewerStage(
     let snapshot = session.snapshot();
     let showing = matches!(snapshot.status, Status::Running) && snapshot.frames > 0;
     let said = match &snapshot.status {
-        Status::Starting => format!("Starting the 3D stage on {}…", name_of(&venue)),
-        Status::Running if snapshot.frames == 0 => format!("Starting the 3D stage on {}…", name_of(&venue)),
-        Status::Running => String::new(),
-        Status::Stopped(why) => format!("The 3D stage stopped: {why}"),
+        Status::Running if snapshot.frames > 0 => "",
+        Status::Starting | Status::Running => "Starting the 3D stage…",
+        Status::Stopped(_) => "The 3D stage stopped",
+    };
+    // Why it stopped: a path and an error, too long for the picture.
+    let why = match &snapshot.status {
+        Status::Stopped(why) => why.clone(),
+        _ => String::new(),
     };
     let stopped = matches!(snapshot.status, Status::Stopped(_));
     let input = session.clone();
@@ -399,22 +403,26 @@ fn ViewerStage(
             object { "data": widget.clone(), style: "position:absolute; inset:0; width:100%; height:100%; display:block;" }
             if !showing {
                 div { style: "position:absolute; inset:0; display:flex; flex-direction:column;",
-                    div { style: "padding:6px 10px; font-size:12px; display:flex; gap:10px; align-items:center;",
-                        span { "data-stage-3d-status": "{said}", "{said}" }
+                    div { style: "flex:1; min-height:0;", crate::screen::StagePanel {} }
+                }
+                // In the middle: the pane's edges are where a page puts its
+                // own keys (Ignition's LIVE).
+                div { style: "position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;",
+                    div { style: "display:flex; gap:12px; align-items:center; padding:4px 4px 4px 14px; min-height:44px; border-radius:8px; background:rgba(16,17,19,0.86); font-size:13px;",
+                        span { "data-stage-3d-status": "{said}", "data-stage-3d-why": "{why}", style: "white-space:nowrap; padding-right:8px;", "{said}" }
                         if stopped {
-                            button { onclick: move |_| restart.restart(), "Restart" }
+                            button {
+                                "data-stage-3d-restart": "",
+                                style: "pointer-events:auto; min-height:44px; padding:0 14px; border:0; border-radius:6px; background:#2b2d31; color:inherit; font:inherit;",
+                                onclick: move |_| restart.restart(),
+                                "Restart"
+                            }
                         }
                     }
-                    div { style: "flex:1; min-height:0;", crate::screen::StagePanel {} }
                 }
             }
         }
     }
-}
-
-#[cfg(not(target_os = "ios"))]
-fn name_of(venue: &std::path::Path) -> String {
-    venue.file_name().map_or_else(|| venue.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 #[cfg(not(target_os = "ios"))]

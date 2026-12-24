@@ -112,6 +112,12 @@ pub enum Output {
     Off,
     /// An output isn't getting through: why, in words.
     Fault(String),
+    /// Another machine sends the lights, this device plays it.
+    Linked,
+    /// That machine is being reached.
+    Linking,
+    /// That machine isn't answering: what the link says.
+    Lost(String),
 }
 
 impl Output {
@@ -122,16 +128,19 @@ impl Output {
             Output::Blind => "HELD",
             Output::Off => "NO OUT",
             Output::Fault(_) => "FAULT",
+            Output::Linked => "LINKED",
+            Output::Linking => "LINKING",
+            Output::Lost(_) => "NO LINK",
         }
     }
 
     #[must_use]
     pub fn class(&self) -> &'static str {
         match self {
-            Output::Live => "live",
+            Output::Live | Output::Linked => "live",
             Output::Blind => "blind",
-            Output::Off => "off",
-            Output::Fault(_) => "fault",
+            Output::Off | Output::Linking => "off",
+            Output::Fault(_) | Output::Lost(_) => "fault",
         }
     }
 }
@@ -353,7 +362,7 @@ fn LiveState(strip: Strip) -> Element {
     let beat_ms = 60_000.0 / strip.bpm.max(20.0);
     let master = (strip.master * 100.0).round();
     let fault = match &strip.output {
-        Output::Fault(why) => why.clone(),
+        Output::Fault(why) | Output::Lost(why) => why.clone(),
         _ => String::new(),
     };
     rsx! {

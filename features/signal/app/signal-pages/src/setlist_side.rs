@@ -296,7 +296,9 @@ pub fn SetlistSide(
     let mut panel = use_signal(|| None::<SidePanel>);
     let Some(order) = order else {
         return rsx! {
-            section { "data-signal-setlist": "none", style: "flex: 1; padding: 18px 16px; background: {SHEET}; color: {INK_3}; font: 14px {FONT};", "No set is open." }
+            section { "data-signal-setlist": "none", style: "flex: 1; min-height: 0; overflow-y: auto; background: {SHEET}; color: {INK}; font-family: {FONT};",
+                SetsBody { sets, open: None, on_pick: move |id: SetlistId| if let Some(actions) = actions { actions.set.call(id) } }
+            }
         };
     };
     let songs: Vec<SongLine> = order
@@ -331,7 +333,7 @@ pub fn SetlistSide(
         match open {
             SidePanel::Sets => rsx! {
                 Sheet { top: true, title: "Sets", sub: format!("{} sets", sets.len()), on_close: close,
-                    SetsBody { sets: sets.clone(), open: order.id.clone(), on_pick: move |id: SetlistId| {
+                    SetsBody { sets: sets.clone(), open: Some(order.id.clone()), on_pick: move |id: SetlistId| {
                         panel.set(None);
                         if let Some(actions) = actions { actions.set.call(id) }
                     } }
@@ -518,7 +520,7 @@ fn Sheet(top: bool, title: String, sub: String, on_close: EventHandler<()>, chil
 /// The library's sets: Upcoming, Past and No date, each with its date as a
 /// block (old `SetsBody`).
 #[component]
-fn SetsBody(sets: Vec<SetlistCard>, open: SetlistId, on_pick: EventHandler<SetlistId>) -> Element {
+fn SetsBody(sets: Vec<SetlistCard>, open: Option<SetlistId>, on_pick: EventHandler<SetlistId>) -> Element {
     let today = today();
     let shown: Vec<SetlistCard> = sets.into_iter().filter(|set| !set.studio).collect();
     let mut upcoming: Vec<SetlistCard> = shown.iter().filter(|set| set.date.is_some_and(|date| days_of(date) >= days_of(today))).cloned().collect();
@@ -536,7 +538,7 @@ fn SetsBody(sets: Vec<SetlistCard>, open: SetlistId, on_pick: EventHandler<Setli
 }
 
 #[component]
-fn SetGroup(label: &'static str, rows: Vec<SetlistCard>, open: SetlistId, on_pick: EventHandler<SetlistId>) -> Element {
+fn SetGroup(label: &'static str, rows: Vec<SetlistCard>, open: Option<SetlistId>, on_pick: EventHandler<SetlistId>) -> Element {
     if rows.is_empty() {
         return rsx! {};
     }
@@ -546,7 +548,7 @@ fn SetGroup(label: &'static str, rows: Vec<SetlistCard>, open: SetlistId, on_pic
             div { style: "padding: 14px 18px 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: {INK_3};", "{label}" }
             for set in rows {
                 {
-                    let on = set.id == open;
+                    let on = open.as_ref() == Some(&set.id);
                     let parts = set.date.map(date_parts);
                     let when = set.date.map(|date| when_label(date, today)).unwrap_or_default();
                     let songs = set.songs;

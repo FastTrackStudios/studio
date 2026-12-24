@@ -339,6 +339,10 @@ pub fn EffectPanel(
     /// The block's files (its asset, its state): what its file pickers show.
     #[props(default)]
     files: effect_face::Files,
+    /// How far down the window its place starts: what is over it (a title
+    /// strip) stays over it when it's expanded.
+    #[props(default)]
+    top: f64,
     on_change: EventHandler<Vec<Change>>,
 ) -> Element {
     let faces = use_context::<Faces>();
@@ -454,7 +458,7 @@ pub fn EffectPanel(
     };
     rsx! {
         div { "data-effect-panel": "{effect}", "data-face": "{shown_id}", "data-algorithm": "{algorithm}", "data-expanded": "{expanded}",
-            style: if expanded() { "position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
+            style: if expanded() { "position:fixed; left:0; top:{top}px; width:100vw; height:calc(100vh - {top}px); z-index:1000; display:flex; flex-direction:column; background:#121419; outline:none;" } else { "position:relative; display:flex; flex-direction:column; width:100%; height:100%; background:#121419; outline:none;" },
             // Takes the keyboard on a click: a key is the plug-in keymap's
             // (a key it doesn't bind goes on to the host).
             tabindex: "0",

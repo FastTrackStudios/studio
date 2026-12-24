@@ -1270,3 +1270,26 @@ a key follows what the last drawing took (30 to 150 ms). In
 typing at 250 ms, the page 157 / 289; a palette press, the page 51 / 106.
 
 Command: `cargo test -p engraver --lib -- tests::long_chart_bench --ignored --nocapture`
+
+## Ignition's pages while a song plays (2026-12-24)
+
+airlock (M4, 10 cores), the `test` profile, a release build running beside it
+(load 17). One frame at 60 a second through Blitz headless: Dioxus's render,
+style and layout, not the paint. *Playing* moves the song's place;
+*a light changing* also changes one of the 29 groups every frame, which the
+app does far less often. Medians of 120 frames, 19 in 20 in brackets. The made-up
+library, so without the 3D stage, the song's progress bar or the arrangement,
+which are drawn by their own crates.
+
+```text
+$ cargo test -p ignition-pages --test integration frame_times -- --ignored --nocapture
+```
+
+| page | playing, any size | a light changing, 402x874 | 1194x834 | 1920x1080 |
+|---|---|---|---|---|
+| Busk | 0.02 ms (0.04) | 1.5 ms (1.7) | 1.1 ms (1.7) | 1.4 ms (1.8) |
+| Show | 0.03 ms (0.21) | 0.01 ms (0.21) | 0.01 ms (0.10) | 0.01 ms (0.09) |
+| Looks | 0.02 ms (0.03) | 0.19 ms (0.20) | 0.19 ms (0.25) | 0.08 ms (0.21) |
+| Looks, groups | 0.02 ms (0.03) | 0.31 ms (0.77) | 0.35 ms (0.78) | 0.36 ms (0.75) |
+| FX | 0.02 ms (0.03) | 0.25 ms (0.32) | 0.26 ms (0.33) | 0.10 ms (0.27) |
+| Rig | 0.03 ms (0.04) | 0.80 ms (1.4) | 0.65 ms (1.5) | 0.60 ms (1.4) |
