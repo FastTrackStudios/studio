@@ -50,6 +50,9 @@ pub(crate) struct Writing {
     collecting: Mutex<Vec<(session::Author, std::time::Instant)>>,
     /// The passes waiting for theirs, and since when.
     passes: Mutex<Vec<Pass>>,
+    /// The project's version the modes were last read at while something
+    /// is written ([`Engine::follow_modes`]).
+    modes_seen: Mutex<Option<sync::Version>>,
 }
 
 /// A finished pass left for the window whose hand rode it: written by the
@@ -83,6 +86,7 @@ impl Default for Writing {
             hands: Mutex::default(),
             collecting: Mutex::default(),
             passes: Mutex::default(),
+            modes_seen: Mutex::default(),
         }
     }
 }
@@ -256,6 +260,25 @@ fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
     Some(if which == 0 { gain } else { pan })
 }
 
+/// The control `address` is, put where it changes nothing of its envelope's.
+fn neutral(address: &Address) -> Option<project::ProjectAction> {
+    let (fader, which) = fader_of(address)?;
+    let strip = match fader {
+        FaderOf::Track(track) => mixer::StripId::Track(track),
+        FaderOf::Master => mixer::StripId::MASTER,
+        FaderOf::Send(id) if which == 0 => return Some(routing::RoutingAction::SetSendLevel { id, gain: 1.0 }.into()),
+        FaderOf::Send(id) => return Some(routing::RoutingAction::SetSendPan { id, pan: 0.0 }.into()),
+    };
+    Some(
+        if which == 0 {
+            mixer::MixerAction::SetVolume { id: strip, gain: 1.0 }
+        } else {
+            mixer::MixerAction::SetPan { id: strip, pan: 0.0 }
+        }
+        .into(),
+    )
+}
+
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, asked: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
@@ -310,6 +333,7 @@ impl Engine {
     pub fn writing_tick(&self) {
         self.hear_transport();
         let at = self.playhead();
+        self.follow_modes(at);
         let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let changed = if shown.is_empty() {
             Vec::new()
@@ -410,6 +434,26 @@ impl Engine {
         let _ = self.deliver_writing();
     }
 
+    /// A pass being written whose track's mode a person changed ends there.
+    /// Looked at only while something is written and the project changed:
+    /// this is asked every few milliseconds, and the project read whole is
+    /// a copy of it.
+    fn follow_modes(&self, at: f64) {
+        use sync::SharedDocument as _;
+        let mut seen = self.writing.modes_seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.writing.writer.is_open() {
+            *seen = None;
+            return;
+        }
+        let version = self.session.version();
+        if seen.as_ref() == Some(&version) {
+            return;
+        }
+        let state = self.project.state();
+        self.writing.writer.modes_now(|address| state.mode_for(address), at);
+        *seen = Some(version);
+    }
+
     /// The writer follows the project: its envelopes (armed, as they are
     /// before a pass) and each one's mode in force.
     fn follow_writer(&self) {
@@ -492,10 +536,15 @@ impl Engine {
                         );
                     }
                     let id = envelope.id;
-                    vec![
+                    // The strip's own level is in the envelope now, which is
+                    // played times the strip (or added, a pan in trim/read):
+                    // the strip goes back to neutral, as REAPER's does.
+                    let neutral = neutral(&envelope.target);
+                    let write = [
                         automation::AutomationAction::AddEnvelope { envelope }.into(),
                         automation::AutomationAction::WritePoints { id, points }.into(),
-                    ]
+                    ];
+                    write.into_iter().chain(neutral).collect()
                 }
             },
         };
@@ -569,8 +618,7 @@ impl Engine {
             };
             return Ok(self.project.execute(project::ProjectAction::Mixer(action))?);
         }
-        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        // The project is read before the mix is held.
         let effect = match effect {
             // The hand says the fader's value; the engine trims by the
             // difference from the strip's own, which it plays already.
@@ -579,8 +627,17 @@ impl Engine {
                 Some(own) if own > 0.0 => Effect::Trim(value / own),
                 _ => Effect::Hold(value),
             },
+            // Over an envelope the hand says the envelope's value, played
+            // times the strip's own: held at what will be heard of it.
+            Effect::Hold(value) if which == 0 => {
+                let state = self.project.state();
+                let over = state.automation.on(address).is_some_and(|envelope| state.plays(envelope));
+                Effect::Hold(value * if over { own_value(&state, address).unwrap_or(1.0) } else { 1.0 })
+            }
             other => other,
         };
+        let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
         let hold = holds.entry(fader).or_default();
         hold.return_frames = (self.writing.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
         let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };

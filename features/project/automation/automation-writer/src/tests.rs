@@ -1,6 +1,6 @@
 use automation::{Automation, AutomationAction, Envelope, EnvelopeId, Mode, Target};
 use automation_writing::{Effect, OnStop, Transport, Writer, Writing};
-use curve::Point;
+use curve::{Point, Shape};
 use parameters::Address;
 use track::TrackId;
 
@@ -211,4 +211,100 @@ fn a_mode_override_ends_a_pass() {
     let _touch = ride(&writer);
     writer.set_override(Some(Mode::Read));
     assert_eq!(actions(&writer).len(), 1, "the pass so far is written");
+}
+
+/// A writer over `points`, playing, ridden at 0.25 from 10 to 20 s in touch
+/// (the hand sending nothing between), and the envelope after it.
+fn ridden(points: Vec<Point>) -> (Envelope, Envelope) {
+    let writer = AutomationWriter::new(Writing {
+        return_seconds: 0.25,
+        ..Writing::default()
+    });
+    let before = Envelope {
+        points,
+        armed: true,
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+    };
+    let automation = Automation::from_envelopes([before]);
+    let before = automation.get(EnvelopeId(1)).unwrap().clone();
+    writer.follow(automation.clone(), [(volume(), Mode::Touch)]);
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(volume(), 10.0).unwrap();
+    writer.value(touch, 0.25, 10.0).unwrap();
+    writer.end(touch, 20.0).unwrap();
+    let after = actions(&writer)
+        .iter()
+        .fold(automation, |automation, action| automation.apply(action).unwrap());
+    (before, after.get(EnvelopeId(1)).unwrap().clone())
+}
+
+#[test]
+fn a_ride_leaves_the_automation_either_side_of_it_as_it_was_whatever_its_shape() {
+    for shape in [
+        Shape::Linear,
+        Shape::Square,
+        Shape::SlowStartEnd,
+        Shape::FastStart,
+        Shape::FastEnd,
+        Shape::Bezier,
+    ] {
+        let first = Point {
+            shape,
+            tension: if shape == Shape::Bezier { 0.6 } else { 0.0 },
+            ..Point::new(0.0, 0.5)
+        };
+        let (before, after) = ridden(vec![first, Point::new(60.0, 1.0)]);
+        for at in [0.0, 1.0, 5.0, 9.9, 20.25, 21.0, 30.0, 40.0, 59.0, 60.0, 70.0] {
+            let (was, is) = (before.value_at(at).unwrap(), after.value_at(at).unwrap());
+            assert!((was - is).abs() < 0.002, "{shape:?} at {at}: {was}, now {is}");
+        }
+        assert_eq!(after.value_at(15.0), Some(0.25), "{shape:?}: held where the hand was still");
+    }
+}
+
+#[test]
+fn a_ride_held_round_a_loop_returns_to_what_it_wrote_the_first_time() {
+    let writer = writer(
+        Mode::Touch,
+        Writing {
+            return_seconds: 0.25,
+            ..Writing::default()
+        },
+    );
+    writer.transport(Transport::Play, 0.0);
+    let touch = writer.begin(volume(), 1.0).unwrap();
+    writer.value(touch, 0.5, 1.0).unwrap();
+    writer.transport(Transport::Wrap, 8.0);
+    writer.value(touch, 0.4, 0.5).unwrap();
+    writer.end(touch, 2.0).unwrap();
+    let written = actions(&writer);
+    let Some(AutomationAction::WritePoints { points, .. }) = written.last() else {
+        panic!("{written:?}")
+    };
+    assert_eq!(
+        points.last().map(|p| (p.at, p.value)),
+        Some((2.25, 0.5)),
+        "the first time round's, not the value before it"
+    );
+}
+
+#[test]
+fn a_track_put_in_read_ends_its_latch_there() {
+    let writer = writer(Mode::Latch, Writing::default());
+    writer.transport(Transport::Play, 0.0);
+    let touch = ride(&writer);
+    writer.end(touch, 3.0).unwrap();
+    writer.modes_now(|_| Mode::Latch, 4.0);
+    assert!(actions(&writer).is_empty(), "the same mode: written on");
+    writer.modes_now(|_| Mode::Read, 5.0);
+    let written = writer.take();
+    assert!(engine(&written).contains(&Effect::Release));
+    assert!(
+        written
+            .iter()
+            .any(|w| matches!(w, Written::Action(AutomationAction::WritePoints { points, .. }) if points.last().unwrap().at == 5.0)),
+        "{written:?}"
+    );
+    writer.transport(Transport::Stop, 9.0);
+    assert!(actions(&writer).is_empty(), "nothing after it");
 }

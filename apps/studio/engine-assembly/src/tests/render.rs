@@ -209,6 +209,18 @@ fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_
     let kept: Vec<u64> = near.items.all().iter().map(|item| item.id.0).filter(|id| *id < 200).collect();
     assert_eq!(kept, (115..=126).collect::<Vec<_>>(), "2 s either side, touching ones with them");
     assert!(near.items.get(ItemId(200)).is_some());
+    // An instrument plays the stretch as it does from the top: with the
+    // program change and the notes before it.
+    let mut with_midi = engine.project.state();
+    for (id, at) in [(300, 1.0), (301, 30.0)] {
+        with_midi = with_midi
+            .apply(&ProjectAction::Item(ItemAction::AddItem {
+                item: item::Item::new(ItemId(id), TrackId(2), midi_item::KIND, at, 1.0),
+            }))
+            .unwrap();
+    }
+    let near = crate::mixdown::sounding(with_midi, 14.0, 15.0);
+    assert!(near.items.get(ItemId(300)).is_some() && near.items.get(ItemId(301)).is_none());
     let whole = render_mix(&engine, render::RenderRequest::default());
     let span = render_mix(
         &engine,
