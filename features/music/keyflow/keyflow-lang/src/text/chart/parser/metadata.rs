@@ -157,6 +157,23 @@ impl<'a> ChartParser<'a> {
             }
         }
 
+        // One more line of words between the subtitle and the metadata line
+        // is the part's name: stopping at it would lose the song's key,
+        // tempo and meter.
+        if let [words, next, ..] = &lines[idx.min(lines.len())..] {
+            let words = words.trim();
+            if !words.is_empty()
+                && Self::looks_like_metadata_line(next)
+                && !Self::looks_like_metadata_line(words)
+                && !Self::looks_like_section_marker(words)
+                && !Self::looks_like_chord_content(words)
+                && !Self::opens_with_music(words)
+            {
+                self.metadata.part_name = Some(words.to_string());
+                idx += 1;
+            }
+        }
+
         // Next line might be "120bpm 4/4 #G" (tempo, time sig, key)
         if idx < lines.len() {
             let line = lines[idx];

@@ -398,8 +398,9 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
         height: total_height,
     };
 
-    // Create scene node
-    let node = SceneNode::anonymous_leaf(commands);
+    // The box as laid out: one estimated from the commands takes centered
+    // text to start at its middle, and hangs over the capsule.
+    let node = SceneNode::anonymous_leaf(commands).with_bounds(total_bounds);
 
     (layout_data, node)
 }
@@ -819,7 +820,7 @@ mod tests {
     #[test]
     fn margin_label_preserves_stacked_repeat_pass_labels() {
         let ctx = make_ctx();
-        let (_layout, node) = layout_margin_label(
+        let (layout, node) = layout_margin_label(
             &MarginLabelParams {
                 section_type: "Verse".to_string(),
                 abbreviation: "VS".to_string(),
@@ -839,6 +840,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(rendered_text, vec!["VS 1b", "VS 2"]);
+        assert_eq!(node.compute_bounds(), layout.bounds, "an outline drawn round it hugs it");
     }
 
     #[test]

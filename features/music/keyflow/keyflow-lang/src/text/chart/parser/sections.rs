@@ -15,9 +15,14 @@ use chord_chart::chart::fold::played_length;
 // region:    --- Section Parsing
 
 /// A line's section heading, and the music written on the line with it:
-/// `VS 8: Cm | Fm`, `VS 8, Cm | Fm`.
+/// `VS 8: Cm | Fm`, `VS 8, Cm | Fm`. A repeat sign's colon isn't one: the
+/// `C` of `C :|` is a chord, not a chorus.
 fn split_heading(line: &str) -> (&str, Option<&str>) {
-    match line.split_once(':') {
+    let colon = line
+        .match_indices(':')
+        .map(|(at, _)| at)
+        .find(|at| !line[..*at].ends_with('|') && !line[at + 1..].starts_with('|'));
+    match colon.map(|at| (&line[..at], &line[at + 1..])) {
         Some((_, content)) if content.trim().is_empty() => (line.trim(), None),
         Some((heading, content)) => (heading.trim(), Some(content.trim())),
         None => match line.split_once(',') {
