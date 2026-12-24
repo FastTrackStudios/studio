@@ -20529,6 +20529,10 @@ dependencies = [
  "drive-walk",
  "futures-util",
  "pollster",
+ "serde",
+ "serde_json",
+ "setlist",
+ "song",
  "text-files",
 ]
 
@@ -23195,6 +23199,7 @@ dependencies = [
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
+ "text-files",
  "time 26.12.3",
  "timeline",
  "timeline-view-model",
@@ -23220,6 +23225,7 @@ dependencies = [
  "setlist",
  "setlist-files",
  "signal-rig-link",
+ "text-files",
  "web-carrier",
  "web-drive-access",
 ]

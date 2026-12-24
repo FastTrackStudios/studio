@@ -1,10 +1,50 @@
-//! Two pages over one Drive (the fake), their store the files themselves.
+//! Two pages over one Drive (the fake). The store here is only its files:
+//! what [`change`](Library::change) does over Studio's own store is tested
+//! where one is named (`keyflow-web-assembly`'s `sets`).
 
 use std::cell::Cell;
 
 use drive_access_fake::{FakeDrive, Network};
 
+use setlist::{FileProblem, Resolved, SetlistId, Setlists};
+
 use super::*;
+
+struct Texts(MemoryFiles);
+
+impl InMemory for Texts {
+    fn in_memory(&self) -> &MemoryFiles {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for Texts {
+    type Target = MemoryFiles;
+    fn deref(&self) -> &MemoryFiles {
+        &self.0
+    }
+}
+
+impl SetlistStore for Texts {
+    fn execute(&self, action: SetlistAction) -> Result<(), SetlistError> {
+        Setlists::default().apply(&action, &song::Library::default()).map(|_| ())
+    }
+    fn change_library(&self, action: song::LibraryAction) -> Result<(), SetlistError> {
+        Ok(song::Library::default().apply(&action).map(|_| ())?)
+    }
+    fn setlists(&self) -> Setlists {
+        Setlists::default()
+    }
+    fn library(&self) -> song::Library {
+        song::Library::default()
+    }
+    fn resolve(&self, setlist: SetlistId) -> Result<Resolved, SetlistError> {
+        Err(SetlistError::NoSuchSetlist { setlist })
+    }
+    fn problems(&self) -> Vec<FileProblem> {
+        Vec::new()
+    }
+}
 
 fn org() -> OrgId {
     OrgId("band".to_owned())
@@ -33,8 +73,8 @@ fn now(work: Pin<Box<dyn Future<Output = ()>>>) {
     pollster::block_on(work);
 }
 
-fn opened(drive: &FakeDrive) -> Library<FakeDrive, MemoryFiles> {
-    pollster::block_on(open(drive.clone(), org(), Rc::new(|_| {}), now, |_, files| files)).unwrap()
+fn opened(drive: &FakeDrive) -> Library<FakeDrive, Texts> {
+    pollster::block_on(open(drive.clone(), org(), Rc::new(|_| {}), now, |_, files| Texts(files))).unwrap()
 }
 
 fn evening() -> PathBuf {

@@ -16,7 +16,12 @@ drive-walk.workspace = true
 # The folders as the store has them, in memory.
 text-files.workspace = true
 futures-util.workspace = true
+# What was changed here, done again on another device's change.
+setlist.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 drive-access-fake.workspace = true
 pollster.workspace = true
+song.workspace = true

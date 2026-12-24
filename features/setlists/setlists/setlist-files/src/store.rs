@@ -17,8 +17,8 @@ use setlist::{
     Availability, Event, EventId, FileProblem, NotHere, Piece, Resolved, Setlist, SetlistAction, SetlistError, SetlistId, SetlistStore,
     Setlists,
 };
-use text_files::{Files, InMemory, MemoryFiles};
 use song::{Library, LibraryAction, Placed, RelativePath, Song, SongId, folder_for, slug};
+use text_files::{Files, InMemory, MemoryFiles};
 
 use crate::{
     files::Disk,

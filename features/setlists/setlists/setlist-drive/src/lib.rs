@@ -7,7 +7,9 @@
 //! read is written to Drive over the version read (its hash as listed);
 //! one changed elsewhere first is refused by Drive ([`DriveError::Conflict`])
 //! and read again ([`watch`] does the same for every change another
-//! device makes), so an edit is never written over one not seen.
+//! device makes), so an edit is never written over one not seen. What was
+//! done here by [`change`] is done again on top of it, and waits on the
+//! device while Drive can't be reached ([`Waiting`]).
 //!
 //! Generic over the Drive and the store: every app's page has the same
 //! rules, and the fake runs them.
@@ -19,9 +21,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 
+mod waiting;
+
 use drive_access::{DocPath, DriveAccess, DriveError, OrgId, Subscription};
 use drive_walk::{AT_ONCE, walk};
+use setlist::{SetlistAction, SetlistError, SetlistStore};
 use text_files::{Files as _, InMemory, MemoryFiles};
+pub use waiting::Waiting;
 
 /// Where the org's folder sits in the store's paths.
 const ROOT: &str = "/drive";
@@ -67,6 +73,9 @@ pub type Spawn = fn(Pin<Box<dyn Future<Output = ()>>>);
 /// What opening is doing, as words, for the page to show as it goes.
 pub type Progress = Rc<dyn Fn(String)>;
 
+/// Puts what waits to be written away on the device (JSON; empty: nothing waits).
+pub type PutAway = Rc<dyn Fn(Vec<u8>)>;
+
 /// A library open: where it came from, and its store.
 pub struct Library<D, S> {
     pub drive: D,
@@ -82,6 +91,11 @@ pub struct Library<D, S> {
     saving: Rc<Cell<bool>>,
     again: Rc<Cell<bool>>,
     spawn: Spawn,
+    /// What was done here and isn't on Drive.
+    waiting: Rc<RefCell<Waiting>>,
+    /// How much of it couldn't be done again on another device's change.
+    lost: Rc<Cell<usize>>,
+    put_away: Rc<RefCell<Option<PutAway>>>,
 }
 
 impl<D: Clone, S> Clone for Library<D, S> {
@@ -96,6 +110,9 @@ impl<D: Clone, S> Clone for Library<D, S> {
             saving: self.saving.clone(),
             again: self.again.clone(),
             spawn: self.spawn,
+            waiting: self.waiting.clone(),
+            lost: self.lost.clone(),
+            put_away: self.put_away.clone(),
         }
     }
 }
@@ -174,7 +191,53 @@ pub async fn open<D: DriveAccess + Clone, S>(
         saving: Rc::default(),
         again: Rc::default(),
         spawn,
+        waiting: Rc::default(),
+        lost: Rc::default(),
+        put_away: Rc::default(),
     })
+}
+
+impl<D: DriveAccess, S: InMemory + SetlistStore> Library<D, S> {
+    /// `action` done here; it waits until it's on Drive.
+    ///
+    /// # Errors
+    ///
+    /// The store refused it: nothing changed.
+    pub fn change(&self, action: SetlistAction) -> Result<(), SetlistError> {
+        self.waiting.borrow_mut().act(&*self.store, action)?;
+        self.keep();
+        Ok(())
+    }
+
+    /// Something done here isn't on Drive yet.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        !self.waiting.borrow().is_empty()
+    }
+
+    /// What `kept` holds from a page closed before it was written, done here
+    /// again; from now on what waits is `put_away`. The next [`save`] writes it.
+    pub fn resume(&self, kept: Option<&[u8]>, put_away: PutAway) {
+        let mut waiting = kept.and_then(Waiting::from_json).unwrap_or_default();
+        // Written after all, the page closed before it heard so.
+        for path in waiting.files() {
+            if let Some(text) = self.saved.borrow().get(&path) {
+                waiting.written(&path, text);
+            }
+        }
+        let lost = waiting.again(&*self.store, None);
+        self.lost.set(self.lost.get() + lost);
+        *self.waiting.borrow_mut() = waiting;
+        *self.put_away.borrow_mut() = Some(put_away);
+        self.keep();
+    }
+
+    fn keep(&self) {
+        if let Some(put_away) = &*self.put_away.borrow() {
+            let waiting = self.waiting.borrow();
+            put_away(if waiting.is_empty() { Vec::new() } else { waiting.to_json() });
+        }
+    }
 }
 
 /// What a save did: files written, and each refused because it changed
@@ -182,16 +245,45 @@ pub async fn open<D: DriveAccess + Clone, S>(
 #[derive(Debug, Default, PartialEq)]
 pub struct Saved {
     pub written: usize,
+    /// Changed elsewhere first, and what was changed here let go of.
     pub conflicts: Vec<DocPath>,
+    /// Things done here that couldn't be done again on top of another device's change.
+    pub lost: usize,
 }
 
+/// Times a save is made over another device's newest change before it's left for the next.
+const ROUNDS: usize = 5;
+
 /// Every file whose text changed since Drive had it, written over the
-/// version read; one changed elsewhere first read again instead.
+/// version read. One changed elsewhere first is read again, and what was
+/// done here done again on it and written.
 ///
 /// # Errors
 ///
-/// Drive refused a write for another reason, or couldn't be reached.
-pub async fn save<D: DriveAccess, S: InMemory>(library: &Library<D, S>) -> Result<Saved, DriveError> {
+/// Drive refused a write for another reason, or couldn't be reached: what
+/// was done here still waits.
+pub async fn save<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>) -> Result<Saved, DriveError> {
+    let mut saved = Saved::default();
+    let mut done = Ok(());
+    for _ in 0..ROUNDS {
+        match write_changed(library, &mut saved).await {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(why) => {
+                done = Err(why);
+                break;
+            }
+        }
+    }
+    library.keep();
+    done?;
+    saved.lost = library.lost.take();
+    Ok(saved)
+}
+
+/// The changed files written once; whether another device's change was put
+/// under one, which is still to be written.
+async fn write_changed<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>, saved: &mut Saved) -> Result<bool, DriveError> {
     let changed: Vec<(PathBuf, DocPath, String)> = library
         .store
         .in_memory()
@@ -204,7 +296,7 @@ pub async fn save<D: DriveAccess, S: InMemory>(library: &Library<D, S>) -> Resul
             (!same).then_some((path.clone(), doc_path(&path)?, text))
         })
         .collect();
-    let mut saved = Saved::default();
+    let mut again = false;
     for (path, doc, text) in changed {
         let base = library.hashes.borrow().get(&doc).cloned();
         library.writing.borrow_mut().insert(doc.clone());
@@ -215,25 +307,31 @@ pub async fn save<D: DriveAccess, S: InMemory>(library: &Library<D, S>) -> Resul
         library.writing.borrow_mut().remove(&doc);
         match wrote {
             Ok(hash) => {
+                library.waiting.borrow_mut().written(&path, &text);
                 library.hashes.borrow_mut().insert(doc, hash);
                 library.saved.borrow_mut().insert(path, text);
                 saved.written += 1;
             }
             Err(DriveError::Conflict { .. }) => {
+                let waited = library.waiting.borrow().files().contains(&path);
                 reread(library, &doc).await?;
-                saved.conflicts.push(doc);
+                if waited {
+                    again = true;
+                } else {
+                    saved.conflicts.push(doc);
+                }
             }
             Err(other) => return Err(other),
         }
     }
-    Ok(saved)
+    Ok(again)
 }
 
 /// [`save`] soon: one at a time, a save asked for while one runs done after it.
 pub fn save_soon<D, S>(library: &Library<D, S>, told: impl Fn(Result<Saved, DriveError>) + 'static)
 where
     D: DriveAccess + Clone + 'static,
-    S: InMemory + 'static,
+    S: InMemory + SetlistStore + 'static,
 {
     library.again.set(true);
     if library.saving.replace(true) {
@@ -249,13 +347,16 @@ where
     }));
 }
 
-/// `doc` read again from Drive into the store (Drive's version now).
-async fn reread<D: DriveAccess, S: InMemory>(library: &Library<D, S>, doc: &DocPath) -> Result<(), DriveError> {
+/// `doc` read again from Drive into the store (Drive's version now), and
+/// what waits to be written to it done again on top.
+async fn reread<D: DriveAccess, S: InMemory + SetlistStore>(library: &Library<D, S>, doc: &DocPath) -> Result<(), DriveError> {
     let Some(path) = store_path(doc) else { return Ok(()) };
     let bytes = library.drive.read(&library.org, doc).await?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     library.store.in_memory().fill(&path, text.clone());
-    library.saved.borrow_mut().insert(path, text);
+    library.saved.borrow_mut().insert(path.clone(), text);
+    let lost = library.waiting.borrow_mut().again(&*library.store, Some(&path));
+    library.lost.set(library.lost.get() + lost);
     // Its hash as listed: the next write is made over this version.
     if let Some((folder, _)) = doc.as_str().rsplit_once('/')
         && let Ok(listing) = library.drive.list(&library.org, DocPath::new(folder).as_ref()).await
@@ -272,12 +373,15 @@ async fn reread<D: DriveAccess, S: InMemory>(library: &Library<D, S>, doc: &DocP
 
 /// Told, until dropped, each file another device changes in the
 /// setlists' folder and the songs' folders: read again into the store,
-/// then `changed` called. This page's own writes aren't told.
+/// then `changed` called ([`save_soon`] is due if the library [`waits`]:
+/// what's done here is on top of it). This page's own writes aren't told.
+///
+/// [`waits`]: Library::waits
 /// While `deaf`, nothing is heard.
 pub fn watch<D, S>(library: &Library<D, S>, deaf: fn() -> bool, changed: impl Fn() + 'static) -> Vec<Subscription>
 where
     D: DriveAccess + Clone + 'static,
-    S: InMemory + 'static,
+    S: InMemory + SetlistStore + 'static,
 {
     let changed: Rc<dyn Fn()> = Rc::new(changed);
     let mut folders: BTreeSet<DocPath> = library
@@ -305,8 +409,8 @@ where
                     }
                     // A setlist's or song's file is read now (a new one too); one
                     // not read yet (a session not opened) when it's opened.
-                    let read =
-                        read_first(&change.path) || store_path(&change.path).is_some_and(|path| library.store.in_memory().read(&path).is_ok());
+                    let read = read_first(&change.path)
+                        || store_path(&change.path).is_some_and(|path| library.store.in_memory().read(&path).is_ok());
                     if let Some(hash) = change.hash.clone() {
                         library.hashes.borrow_mut().insert(change.path.clone(), hash);
                     }
@@ -340,7 +444,6 @@ pub async fn fetch_files<D: DriveAccess + Clone, S: InMemory>(library: &Library<
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests;

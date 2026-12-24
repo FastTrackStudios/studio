@@ -46,7 +46,11 @@ pub struct Ready {
 
 impl PartialEq for Ready {
     fn eq(&self, other: &Ready) -> bool {
-        self.keeps == other.keeps && self.supply == other.supply && self.library == other.library && self.media == other.media && self.sets == other.sets
+        self.keeps == other.keeps
+            && self.supply == other.supply
+            && self.library == other.library
+            && self.media == other.media
+            && self.sets == other.sets
     }
 }
 
@@ -242,7 +246,7 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
     who: Option<String>,
 ) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
-    let sets = crate::sets::reads(drive.clone(), org.clone());
+    let sets = crate::sets::reads(drive.clone(), org.clone(), unwritten.device().clone(), who.as_deref());
     let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
     let listed = account.songs(|_| {}).await;

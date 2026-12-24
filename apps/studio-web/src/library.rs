@@ -13,16 +13,18 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use drive_access::{DocPath, DriveError, OrgId, Subscription};
 use launcher_model::navigation::Opened;
 use launcher_model::{Launcher, RowKind, RunningOrder, SessionCard};
 use project::ProjectState;
 use setlist::{SetlistId, SetlistStore as _};
-use setlist_drive::fetch_files;
-pub use setlist_drive::{Progress, STUDIO, Saved, doc_path, save, save_soon};
-use studio_web_assembly::{AnyDrive, Files as _, Store};
+use setlist_drive::{fetch_files, store_path};
+#[cfg(test)]
+pub use setlist_drive::{STUDIO, save};
+pub use setlist_drive::{Progress, Saved, doc_path, save_soon};
+use studio_web_assembly::{AnyDrive, Store};
+use text_files::Files as _;
 
 /// A library open: where it came from, and its store.
 pub type Library = setlist_drive::Library<AnyDrive, Store>;
