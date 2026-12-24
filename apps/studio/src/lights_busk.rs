@@ -10,7 +10,7 @@
 use dioxus::prelude::*;
 use launcher_model::auto::{Act, Heard};
 use launcher_model::busk::{Busk, BuskPress, Change, Drive, Focus};
-use launcher_model::desk::{ColourPreset, DeskPress, FxRun, PhoneDesk, presets_from};
+use launcher_model::desk::{ColourPreset, DeskPress, FxRun, PhoneDesk, StagePoint, presets_from};
 use launcher_model::live_fx::{FxItem, FxKind, LightAsk};
 use launcher_model::looks::{LookPress, PhoneLook, Step};
 use launcher_model::navigation::Tab;
@@ -168,7 +168,10 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
             })
             .collect()
     };
-    desk.points = focus_points(palettes).into_iter().map(|(name, _)| name).collect();
+    let points = focus_points(palettes);
+    desk.stage = stage_points(show, &points);
+    desk.points = points.into_iter().map(|(name, _)| name).collect();
+    (desk.can_undo, desk.can_redo) = screen.look_history.borrow().can(show);
     desk.library_looks = launcher_model::library_looks::listed(ignition_library::Library::shared());
     // The person's generic live actions over the factory's (a file that
     // doesn't read is left out: the factory's plays).
@@ -580,6 +583,92 @@ fn focus_points(palettes: &palette::Palettes) -> Vec<(String, patch::Vec3)> {
             _ => None,
         })
         .collect()
+}
+
+/// The position entries that aim at one of `points`, each name once.
+fn stage_points(desk: &playback::Desk, points: &[(String, patch::Vec3)]) -> Vec<StagePoint> {
+    let mut out: Vec<StagePoint> = Vec::new();
+    for entry in desk.columns.iter().flat_map(|column| &column.entries) {
+        let playback::Content::Palette { palette } = &entry.content else {
+            continue;
+        };
+        if palette.kind != palette::PaletteKind::Position || out.iter().any(|each| each.name == entry.name) {
+            continue;
+        }
+        if let Some((_, at)) = points.iter().find(|(name, _)| *name == palette.name) {
+            out.push(StagePoint {
+                name: entry.name.clone(),
+                across: at.x as f32,
+                down: at.y as f32,
+            });
+        }
+    }
+    out
+}
+
+/// A colour of `name` made ready on `columns`: the palette where neither
+/// the show nor its venue has one, and each column's entry (one undo step).
+fn add_colour_entries(screen: &Screen, name: &str, css: &str, columns: &[u32]) {
+    let project = screen.project.peek().clone();
+    let mut steps = Vec::new();
+    if show_import::pairing::rig(&project)
+        .show
+        .palettes
+        .get(palette::PaletteKind::Colour, name)
+        .is_none()
+    {
+        let Some(colour) = colour_of(css) else { return };
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette {
+            palette: palette::Palette::new(name, palette::Body::Colour(colour)),
+        }));
+    }
+    for column in columns.iter().filter_map(|id| project.show.desk.column(ColumnId(*id))) {
+        if column.entries.iter().any(|entry| entry.name == name) {
+            continue;
+        }
+        let id = column.entries.iter().map(|entry| entry.id.0).max().map_or(1, |most| most + 1);
+        let entry = playback::Entry {
+            id: EntryId(id),
+            name: name.to_owned(),
+            content: playback::Content::Palette {
+                palette: palette::PaletteRef {
+                    kind: palette::PaletteKind::Colour,
+                    name: name.to_owned(),
+                },
+            },
+            mode: playback::Mode::Latch,
+            releases_all: false,
+            tags: Vec::new(),
+        };
+        steps.push(actions::Action::Desk(DeskAction::AddDeskEntry {
+            column: column.id,
+            entry,
+            index: usize::MAX,
+        }));
+    }
+    if !steps.is_empty() {
+        screen.run_actions(steps);
+    }
+}
+
+/// `#rrggbb` as a colour.
+fn colour_of(css: &str) -> Option<palette::Colour> {
+    let hex = css.strip_prefix('#').filter(|hex| hex.len() == 6)?;
+    let part = |at: usize| Some(f32::from(u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()?) / 255.0);
+    Some(palette::Colour::rgb(part(0)?, part(2)?, part(4)?))
+}
+
+/// An edit of the looks or the presets, kept to be taken back.
+fn edit_looks(screen: &Screen, action: DeskAction) {
+    screen.look_history.borrow_mut().asked(&screen.project.peek().show.desk, &action);
+    screen.run_action(actions::Action::Desk(action));
+}
+
+/// Edits of the looks taken back or done again: one step together.
+fn put_looks(screen: &Screen, steps: Vec<DeskAction>) {
+    if !steps.is_empty() {
+        screen.run_actions(steps.into_iter().map(actions::Action::Desk).collect());
+    }
 }
 
 /// The desk's groups whose placed fixtures, at rest, mostly light one of
@@ -1122,12 +1211,24 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
         LightAsk::Fx(runs) => run_fx(screen, runs),
         LightAsk::Tags { item, tags } => tag(screen, item, tags),
         LightAsk::KindTags { kind, tags } => screen.run_action(actions::Action::Desk(DeskAction::SetLiveFx { kind: kind_of(kind), tags })),
-        LightAsk::Presets(all) => screen.run_action(actions::Action::Desk(DeskAction::SetColourPresets {
-            presets: all
-                .into_iter()
-                .map(|(name, colours)| playback::ColourPreset { name, colours })
-                .collect(),
-        })),
+        LightAsk::Presets(all) => edit_looks(
+            screen,
+            DeskAction::SetColourPresets {
+                presets: all
+                    .into_iter()
+                    .map(|(name, colours)| playback::ColourPreset { name, colours })
+                    .collect(),
+            },
+        ),
+        LightAsk::Gel { name, css, columns } => add_colour_entries(screen, &name, &css, &columns),
+        LightAsk::Undo => {
+            let steps = screen.look_history.borrow_mut().undo(&screen.project.peek().show.desk);
+            put_looks(screen, steps);
+        }
+        LightAsk::Redo => {
+            let steps = screen.look_history.borrow_mut().redo(&screen.project.peek().show.desk);
+            put_looks(screen, steps);
+        }
         LightAsk::AutoGo | LightAsk::Reroll => {
             let mut desk = crate::launcher::phone_desk(screen);
             fill(screen, &mut desk);
@@ -1250,7 +1351,7 @@ fn look_press(screen: &Screen, asked: LookPress) {
             exclude,
         },
     };
-    screen.run_action(actions::Action::Desk(action));
+    edit_looks(screen, action);
 }
 
 /// An item's tags: a library effect's kept with the show; a desk entry's

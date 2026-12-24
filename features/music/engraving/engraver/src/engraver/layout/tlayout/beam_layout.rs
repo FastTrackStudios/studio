@@ -758,6 +758,8 @@ fn stem_anchor_y(note: &BeamNote, stem_dir: StemDirection, spatium: f64) -> f64 
 fn stem_y_offset(stem_dir: StemDirection, head_type: NoteHeadType, spatium: f64) -> f64 {
     let (up_y, down_y) = if head_type == NoteHeadType::Slash {
         (SLASH_STEM_UP_SE_Y, SLASH_STEM_DOWN_NW_Y)
+    } else if head_type == NoteHeadType::X {
+        (super::chord::X_STEM_Y, -super::chord::X_STEM_Y)
     } else {
         (STEM_UP_SE_Y, STEM_DOWN_NW_Y)
     };

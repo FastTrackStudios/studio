@@ -43,7 +43,7 @@ fn span(measures: &[&Measure], index: usize) -> Result<(usize, usize), String> {
 }
 
 /// The top-level `m{ … }` in `cell`, as a byte range.
-fn melody_range(cell: &str) -> Option<(usize, usize)> {
+pub(super) fn melody_range(cell: &str) -> Option<(usize, usize)> {
     let start = cell.find("m{")?;
     let mut depth = 0;
     for (i, c) in cell[start..].char_indices() {
@@ -122,7 +122,12 @@ fn with_chords(cell: &str, chords: &str) -> String {
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
         return match inner.find(';') {
-            Some(at) => format!("<< {chords} ; {} >>", inner[at + 1..].trim()),
+            // The marks its chords open with (`\break`, `!T3/4`) stay.
+            Some(at) => {
+                let marks = lead(&inner[..at]);
+                let gap = if marks.is_empty() { "" } else { " " };
+                format!("<< {marks}{gap}{chords} ; {} >>", inner[at + 1..].trim())
+            }
             None => format!("<< {chords} >>"),
         };
     }
@@ -182,7 +187,7 @@ fn without_melodies(rest: &str) -> String {
 
 /// The lanes of `inner` (a `<< >>` block's inside), split at the `;`s
 /// outside braces.
-fn lanes(inner: &str) -> Vec<String> {
+pub(super) fn lanes(inner: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut depth = 0i32;
     for c in inner.chars() {
@@ -366,7 +371,11 @@ fn bars_text_in(
             };
             if *line != Bar::from_voice(was, voice) {
                 let filler = Bar::empty(was.time_signature).to_melody();
-                own = with_voice(&own, voice, &line.to_melody(), &filler);
+                own = if voice > 0 && !line.written {
+                    super::voices::without_lane(&own, voice)
+                } else {
+                    with_voice(&own, voice, &line.to_melody(), &filler)
+                };
             }
         }
         cells.push((index, own));

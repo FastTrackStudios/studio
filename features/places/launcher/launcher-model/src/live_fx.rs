@@ -307,6 +307,14 @@ pub enum LightAsk {
     KindTags { kind: FxKind, tags: Vec<String> },
     /// The colour presets, in order: each a name and its colour palettes.
     Presets(Vec<(String, Vec<String>)>),
+    /// A colour picked (a gel, a mix): its palette made where the show has
+    /// none of its name, and an entry of it added to each of `columns`
+    /// without one. Nothing is lit by it: the page selects the entry.
+    Gel { name: String, css: String, columns: Vec<u32> },
+    /// The last edit of a look or the presets taken back.
+    Undo,
+    /// The last edit taken back, done again.
+    Redo,
     /// A look of Ignition's library on the desk (seeded from the library
     /// through the venue's roles where the desk has none of its name) and
     /// played, by its id.
