@@ -4764,10 +4764,8 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
- "blitz-dom",
  "chord-chart",
  "dioxus",
- "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -7061,7 +7059,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7882,7 +7880,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "serde",
  "serde_json",
@@ -7891,7 +7889,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7905,7 +7903,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7915,9 +7913,11 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
+ "blitz-dom",
  "dioxus",
+ "dioxus-native-dom",
  "editor-state",
  "editor-vim",
  "futures-channel",
@@ -7933,7 +7933,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=25708f1becd234ff4578b60b764fbc0cf64baaeb#25708f1becd234ff4578b60b764fbc0cf64baaeb"
+source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
 dependencies = [
  "editor-state",
  "tracing",
