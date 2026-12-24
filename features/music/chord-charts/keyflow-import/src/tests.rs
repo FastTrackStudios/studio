@@ -70,7 +70,7 @@ fn a_kf_with_no_title_is_named_for_its_file() {
 fn a_kf_that_does_not_read_is_refused_with_why() {
     // A header that says 2 bars over 3, text that is no chart, and a repeat that would make millions of bars.
     for (text, said) in [
-        ("Long\n#C 120bpm 4/4\n\nVS 2\nC G Am\n", "3 parsed measures"),
+        ("Long\n#C 120bpm 4/4\n\nVS 2\nC G Am\n", "Verse is 3 bars as written, but its heading says 2"),
         ("hello world, this is not a chart\n", "no bars"),
         ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x2000000\n", "more than 256"),
         ("Short\n#C 120bpm 4/4\n\nVS 2\nC G x300\n", "more than 256"),

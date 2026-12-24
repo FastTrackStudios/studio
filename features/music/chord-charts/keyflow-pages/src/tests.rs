@@ -1051,7 +1051,7 @@ mod tempo_and_meter {
         let mut split = OpenChart::of_song("Steady", song());
         let (text, song_before) = (split.text.clone(), split.song.clone());
         let said = split.set_tempo(None, Some((3, 4))).expect_err("refused");
-        assert!(said.starts_with("3/4 doesn't fit the bars as they are written"), "{said}");
+        assert!(said.starts_with("3/4 doesn't fit the bars as they are written: Verse is ") && said.contains("its heading says"), "{said}");
         assert_eq!((split.text.clone(), split.song.clone()), (text, song_before), "nothing changed");
         assert!(split.take_actions().is_empty());
     }
