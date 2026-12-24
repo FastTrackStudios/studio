@@ -40,7 +40,7 @@ pub use self::service::*;
 /// The field a note is kept in is this and its id.
 const NOTE: &str = "tune:";
 /// The flag that plays the take as recorded, its edits kept.
-const BYPASS: &str = "tuning_bypass_tuning";
+const BYPASS: &str = "tuning_bypass";
 
 /// The furthest a note is moved, either way, in semitones.
 pub const MAX_SHIFT: f64 = 24.0;

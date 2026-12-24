@@ -188,7 +188,7 @@ impl Tuner for TakeTuner {
         match query {
             TuningQuery::ListTunedNotes { id } => {
                 let (_, tuning) = self.analysed(&items, id)?;
-                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass_tuning, notes: tuning.notes.iter().map(listed).collect() })
+                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass, notes: tuning.notes.iter().map(listed).collect() })
             }
             TuningQuery::ProposeTuning { id, snap } => {
                 let (_, tuning) = self.analysed(&items, id)?;

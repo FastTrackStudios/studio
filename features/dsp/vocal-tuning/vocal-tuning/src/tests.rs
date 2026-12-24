@@ -118,14 +118,14 @@ fn a_proposal_says_what_it_doubts() {
 fn drift_vibrato_formant_and_gain_are_set_within_their_ranges() {
     use TuningAction::*;
     let two = vec![NoteId(1), NoteId(2)];
-    assert_eq!(edit_of(&after(SetDrift { id: ID, notes: two.clone(), amount: 0.0 }).unwrap(), 2).drift, 0.0);
-    assert_eq!(edit_of(&after(SetVibrato { id: ID, notes: two.clone(), amount: 1.5 }).unwrap(), 1).vibrato, 1.5);
-    assert_eq!(edit_of(&after(SetFormant { id: ID, notes: two.clone(), semitones: -2.0 }).unwrap(), 1).formant, -2.0);
-    assert_eq!(edit_of(&after(SetGain { id: ID, notes: two.clone(), gain: 3.0 }).unwrap(), 1).gain, 3.0);
-    assert_eq!(after(SetDrift { id: ID, notes: vec![], amount: 2.1 }), Err(TuningError::AmountOutOfRange { amount: 2.1 }));
-    assert_eq!(after(SetVibrato { id: ID, notes: vec![], amount: -0.1 }), Err(TuningError::AmountOutOfRange { amount: -0.1 }));
-    assert_eq!(after(SetFormant { id: ID, notes: vec![], semitones: 13.0 }), Err(TuningError::FormantOutOfRange { semitones: 13.0 }));
-    assert_eq!(after(SetGain { id: ID, notes: vec![], gain: 13.0 }), Err(TuningError::GainOutOfRange { gain: 13.0 }));
+    assert_eq!(edit_of(&after(SetTunedDrift { id: ID, notes: two.clone(), amount: 0.0 }).unwrap(), 2).drift, 0.0);
+    assert_eq!(edit_of(&after(SetTunedVibrato { id: ID, notes: two.clone(), amount: 1.5 }).unwrap(), 1).vibrato, 1.5);
+    assert_eq!(edit_of(&after(SetTunedFormant { id: ID, notes: two.clone(), semitones: -2.0 }).unwrap(), 1).formant, -2.0);
+    assert_eq!(edit_of(&after(SetTunedGain { id: ID, notes: two.clone(), gain: 3.0 }).unwrap(), 1).gain, 3.0);
+    assert_eq!(after(SetTunedDrift { id: ID, notes: vec![], amount: 2.1 }), Err(TuningError::AmountOutOfRange { amount: 2.1 }));
+    assert_eq!(after(SetTunedVibrato { id: ID, notes: vec![], amount: -0.1 }), Err(TuningError::AmountOutOfRange { amount: -0.1 }));
+    assert_eq!(after(SetTunedFormant { id: ID, notes: vec![], semitones: 13.0 }), Err(TuningError::FormantOutOfRange { semitones: 13.0 }));
+    assert_eq!(after(SetTunedGain { id: ID, notes: vec![], gain: 13.0 }), Err(TuningError::GainOutOfRange { gain: 13.0 }));
 }
 
 #[test]

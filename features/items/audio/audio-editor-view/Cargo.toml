@@ -27,6 +27,8 @@ track.workspace = true
 # Peaks, and samples below the finest of them.
 media.workspace = true
 theme.workspace = true
+# Bars on the strip's ruler.
+tempo-map.workspace = true
 # The pointer's tool runs on the tool host, as the MIDI editor's.
 tool.workspace = true
 tool-host.workspace = true

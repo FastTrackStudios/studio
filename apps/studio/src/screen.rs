@@ -330,6 +330,15 @@ pub struct Screen {
     pub audio_shown: Signal<audio_editor::AudioView>,
     /// The audio editor shown: its keys, and what it draws where.
     pub audio_remote: audio_editor_view::AudioRemote,
+    /// What this window's note editor shows, and whether it's shown rather
+    /// than the audio.
+    pub tuning_shown: Signal<tuning_editor::TuningView>,
+    /// What's sung in each recording it has asked the engine about.
+    pub tuning_heard: Signal<tuning_editor_view::Heard>,
+    /// How many times the engine is hearing a take for it.
+    pub tuning_hearing: Signal<u32>,
+    /// The note editor shown: its keys, and what it draws where.
+    pub tuning_remote: tuning_editor_view::TuningRemote,
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
@@ -586,6 +595,10 @@ impl Screen {
             audio: audio_editor_canvas::Meter::default(),
             audio_shown: Signal::new(audio_editor::AudioView::default()),
             audio_remote: audio_editor_view::AudioRemote::default(),
+            tuning_shown: Signal::new(tuning_editor::TuningView::default()),
+            tuning_heard: Signal::new(tuning_editor_view::Heard::new()),
+            tuning_hearing: Signal::new(0),
+            tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
@@ -1482,6 +1495,10 @@ impl Screen {
             self.audio_remote.key(key);
             return;
         }
+        if let Some(key) = tuning_editor::TuningKey::named(&run.name) {
+            self.tuning_remote.key(key);
+            return;
+        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1628,6 +1645,38 @@ impl Screen {
             )),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+        }
+    }
+
+    /// What the note editor asks for, as the actions it is.
+    pub fn run_tuning_edit(&self, edit: tuning_editor_view::Edit) {
+        use tuning_editor_view::Edit as Asked;
+        match edit {
+            Asked::View(view) => {
+                let mut shown = self.tuning_shown;
+                shown.set(view);
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Hear(items) => {
+                let request = vocal_tuning::TuningRequest::AnalyseTakes { items, again: false };
+                if self.ask_apart(vec![(Action::Tuner(request), AskedFor::Notes)]) {
+                    let mut hearing = self.tuning_hearing;
+                    hearing += 1;
+                }
+            }
+            Asked::Sung(item) => {
+                let source = self.project.peek().items.get(item).and_then(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source);
+                if let Some(source) = source {
+                    self.ask_apart(vec![(Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }), AskedFor::Sung(source))]);
+                }
+            }
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+            Asked::Play => self.run(Edit::Transport(transport::TransportAction::Play)),
+            Asked::Stop => self.run(Edit::Transport(transport::TransportAction::Stop)),
+            Asked::Refused(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
         }
     }
 
@@ -1893,21 +1942,28 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::EngineAsk;
+        let asks = asks.into_iter().map(|ask| match ask {
+            EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Itself),
+            EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Itself),
+            EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
+        });
+        self.ask_apart(asks.collect());
+    }
+
+    /// Asks of the engine, in order, each with what its answer is for; false
+    /// when there's no engine here to ask.
+    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
         let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to listen to the audio".into()));
-            return;
+            return false;
         };
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
-        for ask in asks {
-            let (action, folder) = match ask {
-                EngineAsk::Editing(action) => (Action::Editing(action), None),
-                EngineAsk::Edit(request) => (Action::Edit(request), None),
-                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
-            };
-            asking.ask(action, folder);
+        for (action, asked_for) in asks {
+            asking.ask(action, asked_for);
         }
+        true
     }
 
     /// The engine's answers to what it was asked apart, taken in: a comp's
@@ -1915,17 +1971,13 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        for (answer, folder) in answers {
+        for (answer, asked_for) in answers {
+            if asked_for == AskedFor::Notes {
+                let mut hearing = self.tuning_hearing;
+                hearing.set(hearing.peek().saturating_sub(1));
+            }
             match answer {
-                Ok(Some(value)) => {
-                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
-                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
-                        let project = self.platform.studio.borrow().project();
-                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
-                            self.run(edit);
-                        }
-                    }
-                }
+                Ok(Some(value)) => self.take_engine_answer(value, asked_for),
                 Ok(None) => {}
                 Err(why) => {
                     let mut refused = self.refused;
@@ -1933,6 +1985,27 @@ impl Screen {
                 }
             }
             self.redraw();
+        }
+    }
+
+    fn take_engine_answer(&self, value: serde_json::Value, asked_for: AskedFor) {
+        match asked_for {
+            AskedFor::Itself | AskedFor::Notes => {}
+            AskedFor::BestComp(folder) => {
+                let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
+                if let Some(comping::CompAnalysisAnswer::Best { choices, .. }) = best {
+                    let project = self.platform.studio.borrow().project();
+                    if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                        self.run(edit);
+                    }
+                }
+            }
+            AskedFor::Sung(source) => {
+                if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
+                    let mut heard = self.tuning_heard;
+                    heard.write().insert(source, Rc::new((&curve).into()));
+                }
+            }
         }
     }
 
@@ -3660,26 +3733,39 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// What an engine ask comes back with, and the editing group it was for.
-type EngineAnswer = (Result<Option<serde_json::Value>, String>, Option<track::TrackId>);
+/// What an answer of the engine's is for.
+#[derive(Debug, Clone, PartialEq)]
+enum AskedFor {
+    /// Nothing but what it did.
+    Itself,
+    /// The folder a best comp was asked for.
+    BestComp(track::TrackId),
+    /// The note editor, that asked for a take's notes.
+    Notes,
+    /// The recording whose pitch curve was asked for.
+    Sung(media::MediaId),
+}
+
+/// What an engine ask comes back with, and what it was for.
+type EngineAnswer = (Result<Option<serde_json::Value>, String>, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, folder) in asked {
+            for (action, asked_for) in asked {
                 let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((answered, folder));
+                let _ = answer.send((answered, asked_for));
             }
         });
         if let Err(why) = started {
@@ -3688,9 +3774,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+    fn ask(&self, action: Action, asked_for: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, folder));
+        let _ = self.asks.send((action, asked_for));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
@@ -4557,7 +4643,48 @@ pub(crate) fn EditorPanel() -> Element {
             None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
         }
     });
-    if audio() { rsx! { AudioEditorPanel {} } } else { rsx! { MidiEditorPanel {} } }
+    // The notes sung on one audio item's track, while they're asked for.
+    let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
+    if notes() {
+        rsx! { TuningEditorPanel {} }
+    } else if audio() {
+        rsx! { AudioEditorPanel {} }
+    } else {
+        rsx! { MidiEditorPanel {} }
+    }
+}
+
+/// The note editor on the selected audio item's track, its notes the
+/// engine's.
+#[component]
+fn TuningEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let asked = screen.tuning_hearing;
+    let hearing = use_memo(move || asked() > 0);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_tuning_edit(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(tuning_editor_view::CONTEXT.to_owned())),
+            tuning_editor_view::TuningEditor {
+                project: screen.project,
+                selected,
+                view: screen.tuning_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                heard: screen.tuning_heard,
+                hearing,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.tuning_remote.clone(),
+            }
+        }
+    }
 }
 
 /// The audio editor on what's selected, its waveforms from the engine's
@@ -4571,6 +4698,11 @@ fn AudioEditorPanel() -> Element {
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
     let (running, keyed) = (screen.clone(), screen.clone());
     let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    let shown = screen.tuning_shown;
+    let notes = use_callback(move |()| {
+        let mut shown = shown;
+        shown.with_mut(|shown| shown.open = true);
+    });
     rsx! {
         div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
             // A key on its way to the window: the audio editor's bindings first.
@@ -4585,6 +4717,7 @@ fn AudioEditorPanel() -> Element {
                 execute,
                 meter: screen.audio.clone(),
                 remote: screen.audio_remote.clone(),
+                onnotes: move |()| notes.call(()),
             }
         }
     }

@@ -142,7 +142,11 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
 /// Whether the window does what `binding` runs: a Studio command or a
 /// named action (a REAPER id the profile still names is not served yet).
 pub fn served(binding: &key_bindings::Binding) -> bool {
-    Command::of_call(&binding.run).is_some() || actions::is_action(&binding.run.name) || audio_editor::AudioKey::named(&binding.run.name).is_some()
+    let name = &binding.run.name;
+    Command::of_call(&binding.run).is_some()
+        || actions::is_action(name)
+        || audio_editor::AudioKey::named(name).is_some()
+        || tuning_editor::TuningKey::named(name).is_some()
 }
 
 #[cfg(test)]
