@@ -22465,6 +22465,8 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "effect-library",
  "effect-panel",

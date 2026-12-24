@@ -108,6 +108,10 @@ fn whole(song: &Song, tracks: &[(&GroupTrack, EditLanes)]) -> Option<(f64, f64)>
 /// meet the next.
 const SETTLING: usize = 8;
 
+/// Played further apart than this, s, two strokes are no loose unison: one
+/// was sent to the wrong place, which is for whoever asked to say.
+const LOOSE: f64 = 0.120;
+
 /// `edit` with what can't be done for the pairs it asks too much of
 /// settled: two strokes sent to one place, or past each other, that were
 /// played apart keep the distance they were played at, the lesser of the
@@ -123,15 +127,20 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
         for conflict in &conflicts {
             let [a, b, ..] = conflict.ids.as_slice() else { continue };
             let (Some(a), Some(b)) = (of(a), of(b)) else { continue };
+            if (a.now - b.now).abs() > LOOSE {
+                continue;
+            }
             // The lead class leads, then the louder.
             let rank = |s: &Stroke| (settings.lead.as_ref().is_some_and(|c| c.0 == s.class), s.peak_db);
             let (lead, rider) = if rank(b) > rank(a) { (b, a) } else { (a, b) };
-            // Whoever already rides the other way keeps doing so.
-            if edit.rides.get(&rider.id) == Some(&lead.id) || edit.rides.get(&lead.id) == Some(&rider.id) {
+            // Whole groups are joined, first stroke to first, so a chain
+            // never comes back round on itself.
+            let (first, second) = (led_by(&strokes, &edit, &lead.id), led_by(&strokes, &edit, &rider.id));
+            if first == second {
                 continue;
             }
-            edit.targets.remove(&rider.id);
-            edit.rides.insert(rider.id.clone(), lead.id.clone());
+            edit.targets.remove(&second);
+            edit.rides.insert(second, first);
             notes.push(format!("{} kept {:.0} ms from {}, as played: one line for both", rider.id, (rider.now - lead.now) * 1000.0, lead.id));
             changed = true;
         }
@@ -140,6 +149,23 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
         }
     }
     (edit, notes)
+}
+
+/// The stroke that leads `id`: what it rides, followed to the end.
+fn led_by(strokes: &[Stroke], edit: &Edit, id: &str) -> String {
+    let mut seen = BTreeSet::from([id]);
+    let mut at = id;
+    while let Some(next) = edit.rides.get(at).map(String::as_str).or_else(|| {
+        let stroke = strokes.iter().find(|s| s.id == at)?;
+        let main = strokes.iter().find(|s| Some(&s.id) == stroke.pair_with.as_ref())?;
+        (main.peak_db >= stroke.peak_db).then_some(main.id.as_str())
+    }) {
+        if !seen.insert(next) {
+            break;
+        }
+        at = next;
+    }
+    at.to_owned()
 }
 
 /// How near two moments may be cut with these settings.

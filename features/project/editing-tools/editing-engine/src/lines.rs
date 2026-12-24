@@ -36,7 +36,7 @@ pub fn step(grid: u32) -> f64 {
 
 /// The grid line nearest `at`, the second of each two put at `swing`
 /// percent of the two; with how far the lines are apart there, s.
-fn grid_line(song: &Song, grid: u32, swing: f64, at: f64) -> (f64, f64) {
+pub(crate) fn grid_line(song: &Song, grid: u32, swing: f64, at: f64) -> (f64, f64) {
     let step = step(grid);
     let beats = song.tempo.beats_at(Seconds(at)).0;
     let seconds = |beats: f64| song.tempo.seconds_at(Beats(beats)).0;
