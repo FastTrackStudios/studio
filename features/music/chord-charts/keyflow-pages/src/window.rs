@@ -739,7 +739,12 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 34] = [
     ("Alt+Shift+2 – 9, 0", "Add the interval below"),
     ("Ctrl+Alt+1 – 4", "Voice"),
     ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
-    ("Ctrl+Shift+Q / W", "Paste at half / double the length"),
+    // A browser closes its window on Ctrl+Shift+W: not offered there.
+    if cfg!(target_arch = "wasm32") {
+        ("Ctrl+Shift+Q", "Paste at half the length")
+    } else {
+        ("Ctrl+Shift+Q / W", "Paste at half / double the length")
+    },
     ("Ctrl+Shift+X", "Swap with what was copied"),
     ("← / →", "Back / on"),
     ("Ctrl+← / Ctrl+→", "Bar back / on"),

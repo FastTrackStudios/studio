@@ -737,19 +737,39 @@ impl Phrase {
             let mut out = Vec::with_capacity(line.len());
             for event in line {
                 let value = event.duration.value;
-                let to = if double { value.index() as usize + 1 } else { value.index().checked_sub(1).ok_or("They are too short to halve")? as usize };
+                let to = if double {
+                    value.index() as usize + 1
+                } else {
+                    value.index().checked_sub(1).ok_or("They are too short to halve")? as usize
+                };
                 match Value::ALL.get(to) {
-                    Some(value) => out.push(Event { duration: Duration { value: *value, ..event.duration }, ..*event }),
+                    Some(value) => out.push(Event {
+                        duration: Duration {
+                            value: *value,
+                            ..event.duration
+                        },
+                        ..*event
+                    }),
                     None => {
                         let sounds = !event.notes().is_empty();
-                        out.push(Event { tie: sounds, slur_stop: false, ..*event });
-                        out.push(Event { slur_start: false, marks: 0, ..*event });
+                        out.push(Event {
+                            tie: sounds,
+                            slur_stop: false,
+                            ..*event
+                        });
+                        out.push(Event {
+                            slur_start: false,
+                            marks: 0,
+                            ..*event
+                        });
                     }
                 }
             }
             Ok((*voice, out))
         });
-        Ok(Phrase { voices: voices.collect::<Result<_, String>>()? })
+        Ok(Phrase {
+            voices: voices.collect::<Result<_, String>>()?,
+        })
     }
 }
 

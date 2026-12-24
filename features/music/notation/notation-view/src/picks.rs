@@ -332,9 +332,11 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
             // What's pasted, and what's kept of what was there (a swap's).
             let phrase = match action {
                 A::ChartPasteHalf | A::ChartPasteDouble => phrase.stretched(action == A::ChartPasteDouble).map(|phrase| (phrase, None)),
-                A::ChartSwap => context.model.as_ref().ok_or_else(String::new).and_then(|model| {
-                    Ok((phrase.clone(), Some(notes::copy(&model.score, &context.input.state.picks)?)))
-                }),
+                A::ChartSwap => context
+                    .model
+                    .as_ref()
+                    .ok_or_else(String::new)
+                    .and_then(|model| Ok((phrase.clone(), Some(notes::copy(&model.score, &context.input.state.picks)?)))),
                 _ => Ok((phrase.clone(), None)),
             };
             let (phrase, given) = match phrase {

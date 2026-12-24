@@ -410,7 +410,11 @@ fn what_was_copied_is_pasted_at_half_or_double_its_length_or_swapped() {
     page.click("rest:3.0.0", PLAIN);
     page.click("note:2.0.0.0", PLAIN);
     assert_eq!(page.run(A::ChartPasteDouble), 1);
-    assert_eq!((page.bar(2).as_str(), page.bar(3).as_str()), ("C4:192 D4:192", "D4:96 E4:96 F4:192"), "a note past the barline tied over it");
+    assert_eq!(
+        (page.bar(2).as_str(), page.bar(3).as_str()),
+        ("C4:192 D4:192", "D4:96 E4:96 F4:192"),
+        "a note past the barline tied over it"
+    );
     // The two of bar 4 for the first of them, which is then what is copied.
     page.click("note:1.0.0.0", PLAIN);
     page.run(A::ChartCopy);

@@ -44,9 +44,7 @@ pub enum ChartViewAction {
     /// The notes selected reaching to the end of the bar, then of the one
     /// after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars
     /// selected, by one more; in note input, as [`ChartViewAction::StepChartBar`].
-    ExtendChartSelectionBar {
-        by: i32,
-    },
+    ExtendChartSelectionBar { by: i32 },
     /// The selection reaching back to the chart's start (Ctrl+Shift+Home).
     ExtendChartToFirst,
     /// The selection reaching on to the chart's end (Ctrl+Shift+End).
