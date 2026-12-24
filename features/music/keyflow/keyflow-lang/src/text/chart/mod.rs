@@ -33,6 +33,9 @@ pub struct ChartParser<'a> {
     /// four-bar row is an editing convenience, not a musical boundary, and a
     /// `%` at the start of the second row means the last bar of the first.
     carried_measure: Option<chord_chart::chart::types::Measure>,
+    /// That bar and those before it, as many as a sign for several bars
+    /// (`%%`) can stand for.
+    carried_bars: Vec<chord_chart::chart::types::Measure>,
     /// Bars already written by earlier lines of the section currently being
     /// parsed. `parse_section_measures` refreshes this before each chord line
     /// so positions computed inside a single-line parse (e.g. key changes)
@@ -69,6 +72,7 @@ impl<'a> ChartParser<'a> {
             chart_letter_votes: 0,
             chart_degree_votes: 0,
             carried_measure: None,
+            carried_bars: Vec::new(),
             section_bars_before: 0,
             line_texts: Vec::new(),
             in_parallel_part: false,

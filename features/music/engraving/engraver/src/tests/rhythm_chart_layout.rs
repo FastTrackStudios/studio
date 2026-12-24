@@ -323,7 +323,11 @@ fn a_note_left_to_ring_has_a_tie_into_nothing() {
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
     let result = render("K\n#B 86bpm 4/4\n\nVS 2\nB E\n\nVS 2 #C\nC F\n");
-    assert_eq!(count_glyphs(&result.scene, '\u{E261}'), 5, "five naturals cancel B major's sharps");
+    assert_eq!(
+        count_glyphs(&result.scene, '\u{E261}'),
+        10,
+        "five naturals cancel B major's sharps, there and as a courtesy at the end of the line before"
+    );
 }
 
 #[test]

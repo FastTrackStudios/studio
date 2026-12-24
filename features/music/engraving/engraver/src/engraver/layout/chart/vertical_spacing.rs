@@ -296,6 +296,7 @@ pub(super) fn draws_above_staff(measures: &[Measure]) -> bool {
     measures.iter().any(|measure| {
         measure.volta_start.is_some()
             || !measure.melodies.is_empty()
+            || !measure.pace.is_empty()
             || measure.classical_dynamics.iter().any(|dynamic| above(&dynamic.placement))
             || measure.staff_text.iter().any(|text| above(&text.placement))
             || measure.figured_bass.iter().any(|figure| above(&figure.placement))

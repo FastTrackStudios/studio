@@ -502,21 +502,13 @@ pub fn EngravedPage(
         }))),
         (false, _) => Some(Fit::Room(room)),
     };
-    // A line laid over the page has the page start under it, whatever its
-    // layout, or the title is covered. Room for it stays while it says
-    // nothing: a selection moves no page.
-    let lies_over = line.is_some() && !reading && !quiet;
-    let top = |margin: f64| if lies_over { margin + STATUS_H } else { margin };
     let margin = match () {
-        () if bleed => format!("{}px auto 0", top(0.0)),
+        () if bleed => "0 auto".to_owned(),
         // Under the last page, the room the start of a next would take: it
         // reaches the view's top as the others do.
-        () if column && paged.is_some() => {
-            let under = engraving::COLUMN_GAP + engraving::NEXT_PAGE_SHOWS;
-            format!("{}px auto {under}px", top(margin))
-        }
-        () if column => format!("{}px auto {margin}px", top(margin)),
-        () => format!("{}px auto {}px", top(engraving::VIEW_MARGIN), engraving::VIEW_MARGIN),
+        () if column && paged.is_some() => format!("{margin}px auto {}px", engraving::COLUMN_GAP + engraving::NEXT_PAGE_SHOWS),
+        () if column => format!("{margin}px auto"),
+        () => format!("{}px auto", engraving::VIEW_MARGIN),
     };
     // A column's edge is blank paper: a scroll bar may lie over it, and the
     // column never scrolls sideways for one.

@@ -725,6 +725,7 @@ impl<'a> ChartParser<'a> {
                     || trimmed.starts_with("dyn ")
                     || trimmed.starts_with("dynamic ")
                     || trimmed.starts_with("hairpin ")
+                    || chord_chart::chart::Pace::of_line(trimmed).is_some()
                     || trimmed.starts_with('@')
                     || trimmed.starts_with('"')
                     || trimmed.starts_with("^\"")
@@ -801,6 +802,7 @@ impl<'a> ChartParser<'a> {
         base.dynamics.extend(lane.dynamics.clone());
         base.classical_dynamics.extend(lane.classical_dynamics.clone());
         base.hairpins.extend(lane.hairpins.clone());
+        base.pace.extend(lane.pace.clone());
         chord_chart::chart::melody::add_voice(&mut base.melodies, lane.melodies.clone());
     }
 }
@@ -860,7 +862,7 @@ fn blank_directives(body: &str) -> String {
         let cue = t
             .strip_prefix('@')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
-        let dynamic = t.starts_with("dyn ");
+        let dynamic = t.starts_with("dyn ") || chord_chart::chart::Pace::of_line(t).is_some();
         if cue || dynamic {
             out.extend(line.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
             // a multi-byte char blanked to one space would shift offsets

@@ -105,6 +105,10 @@ pub(super) const CASES: &[Case] = &[
         "Lines - Nobody\n#G 100bpm 4/4 treble\n\nVS\nG C\n\\break D G\n\\pageBreak C D\n",
     ),
     same(
+        "barlines",
+        "Lines - Nobody\n#G 100bpm 4/4 treble\n\nVS\nG\n\\doubleBar C\n\\dashedBar R1*2\n\\finalBar D\nG\n",
+    ),
+    same(
         "changes",
         "Changes - Nobody\n#G 100bpm 4/4 treble\n\nVS\nG C\nT3/4\nG D\nT4/4\n#A\nA D\n->80bpm\nE A\n\nCH\n#Eb\nEb Ab\n",
     ),

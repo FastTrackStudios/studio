@@ -222,6 +222,7 @@ fn a_long_rest_comes_back_as_one() {
             "C\nG\n\\break R1*2\n\\pageBreak G",
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
+            "\\doubleBar C\n\\dashedBar R1*3\n\\finalBar G",
             "->90 R1*2\nT2/4 R1*3\nC",
         ] {
             let text = format!(
@@ -443,6 +444,16 @@ fn a_repeat_is_played_as_it_is_written() {
     assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());
 }
 
+#[test]
+fn a_gradual_tempo_comes_back_from_the_midi() {
+    let (chart, back, text) = round_trip(
+        "Song - Band\n#C 90bpm 4/4\n\nVS 6\nrit 3..+1:2 ->70bpm\nC // F //\nG\na tempo\nC\naccel 1..+0\nF\nG | a tempo@3 C // F //\n",
+    );
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+    assert!(shape::shape(&chart).features().contains(&Feature::Pace));
+    assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
+}
+
 /// One chord asked for by its place is what the piano plays of it there: led
 /// to from the chords before it, its slash in the bass, a pushed one found
 /// where it is written.
@@ -463,6 +474,16 @@ fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
     assert_eq!(asked, strokes.into_values().collect::<Vec<_>>());
     assert!(chord_heard(&chart, 1, 0, 1.0).is_empty(), "no chord is written there");
     assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
+}
+
+/// One sign for the two or the four bars before it stays one.
+#[test]
+fn a_sign_for_several_bars_comes_back_as_one() {
+    for (line, sign) in [("C\nG\n%%\nF", "%%"), ("C\nG\nF\nC\n%%%%", "%%%%")] {
+        let (chart, back, written) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nCount 1\n\nVS\n{line}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{written}");
+        assert!(written.lines().any(|line| line.trim() == sign), "{written}");
+    }
 }
 
 /// A flat or sharp degree sounds where its number says, and a five of five

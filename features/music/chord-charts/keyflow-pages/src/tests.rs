@@ -2136,13 +2136,15 @@ mod palette {
             for cell in &section.cells {
                 let crate::palette::Face::Text(words) = &cell.face else { continue };
                 let (size, wraps) = crate::palette::lettering(words);
+                // Half an em a letter and a little, as the face is set; a thin
+                // letter is a good deal less.
+                let ems = |word: &str| -> f64 { word.chars().map(|c| if "fijlrt".contains(c) { 0.4 } else { 0.62 }).sum() };
                 let longest = if wraps {
-                    words.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0)
+                    words.split_whitespace().map(ems).fold(0.0, f64::max)
                 } else {
-                    words.chars().count()
+                    ems(words)
                 };
-                // Half an em a letter and a little, as the face is set.
-                assert!(longest as f64 * f64::from(size) * 0.62 <= 38.0, "{words} in {}", section.id);
+                assert!(longest * f64::from(size) <= 38.0, "{words} in {}", section.id);
             }
         }
     }
@@ -2862,6 +2864,23 @@ mod annotating {
     }
 }
 
+#[test]
+fn a_rit_is_played_slower_and_slower_until_a_tempo() {
+    use time::Seconds;
+    let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
+    let heard = crate::playback::heard(&chart).expect("it plays");
+    let ends = 2.0 + 8.0 * 60.0 / 90.0;
+    let at = |seconds: f64| heard.tempo.tempo_at(Seconds(seconds));
+    assert_eq!((at(1.0), at(ends + 1.0)), (120.0, 120.0), "before it, and a tempo after");
+    assert!(at(3.0) > at(4.0) && at(4.0) > at(6.0) && at(6.0) > 60.0);
+    // Each bar's chord is struck where the chart draws its barline.
+    let page = chart.page().expect("a page");
+    for (n, bar) in page.bars().enumerate() {
+        let beats = heard.tempo.beats_at(Seconds(bar.plays[0].0)).0;
+        assert!((beats - 4.0 * n as f64).abs() < 1e-3, "bar {}: {beats}", n + 1);
+    }
+}
+
 /// Bars and sections taken out, put in and moved from the window, in a
 /// chart that is no song's.
 mod bars_and_sections {
@@ -2981,5 +3000,40 @@ mod bars_and_sections {
         assert!(made[0].starts_with("CH 2\nAm\nD\n\nVS 4\n"), "{}", made[0]);
         let made = after(section, &[Action::RemoveSection]);
         assert_eq!(made[0].trim_end(), "VS 4\nG\nC\nEm\nD");
+    }
+    #[test]
+    fn bars_selected_are_transposed_alone_and_none_selected_is_all_of_it() {
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::Transpose(1), Action::Transpose(-1)]);
+        assert_eq!(made[0], "VS 4\nG\nDb\nFm\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], body(TEXT));
+        let all = after(Selected::Nothing, &[Action::Transpose(2)]);
+        assert_eq!(all[0], "VS 4\nA\nD\nF#m\nE\n\nCH 2\nBm\nE\n");
+    }
+
+    #[test]
+    fn a_section_goes_to_the_key_pressed_and_the_sheet_closes() {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(Selected::Section(2)));
+        window.settle(20.0);
+        window.in_runtime(|| keyflow.run(Action::TransposeTo));
+        window.settle(40.0);
+        let mut at = 100.0;
+        let mut press = |window: &mut Headless, what: &str| {
+            let spot = window.middle(what).unwrap_or_else(|| panic!("{what} is drawn"));
+            window.down(spot, at);
+            window.up(spot, at + 30.0);
+            window.settle(at + 60.0);
+            at += 700.0;
+        };
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-refused]").is_some(), "the key it's in already is said");
+        press(&mut window, "[data-new-choice=flats]");
+        press(&mut window, "[data-transpose-go]");
+        assert!(window.find("[data-transpose-to]").is_none(), "done, it closes");
+        let text = window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned());
+        assert_eq!(text, "VS 4\nG\nC\nEm\nD\n\nCH 2 bGb\nAbm\nDb\n");
     }
 }

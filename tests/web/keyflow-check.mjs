@@ -355,15 +355,6 @@ async function walk(origin, size) {
       if (chord) await tap(middle(chord));
       const status = await selectedStatus();
       check(at("a tap on a beat selects it"), !!chord && status !== before && /Bar 3/.test(status) && !!(await selectedMark()), status);
-      // Scrolled to its top, the first page starts under the status line.
-      const covers = await evaluate(`(() => {
-        const line = document.querySelector("[data-notation-status]")?.getBoundingClientRect(), page = document.querySelector("[data-page]");
-        let scrolled = 0;
-        for (let e = page?.parentElement; e; e = e.parentElement) scrolled += e.scrollTop;
-        const top = (page?.getBoundingClientRect().top ?? -1) + scrolled;
-        return !line ? "no status line" : top < line.bottom - 1 ? "page at " + Math.round(top) + ", line to " + Math.round(line.bottom) : "";
-      })()`);
-      check(at("the status line leaves the page's title clear"), covers === "", covers);
       const was = await scrolled();
       await swipe(-260);
       const now = await scrolled();

@@ -218,6 +218,29 @@ fn a_push_spills_into_plain_beats() {
     );
 }
 
+/// `rit.` is its word and dashes to where it ends, over barlines and a line's
+/// end, where it is named again; `a tempo` stands on its beat.
+#[test]
+fn a_gradual_tempo_is_its_word_and_dashes() {
+    picture(
+        "gradual-tempo",
+        0.4,
+        "Gradual - Test\n#C 96bpm 4/4\n\nVS 12\nC\nrit 1..+1:2 ->70bpm\nF // G //\nAm\na tempo\nF\nC\nG\nF\n\
+         accel 3..+2\nAm // G //\nC\nF\n->120bpm C\nG\n",
+    );
+}
+
+/// A double, a dashed and a final barline close the bars they are written
+/// before, and the chart's last bar is closed as ever.
+#[test]
+fn a_bar_is_closed_with_the_line_written() {
+    picture(
+        "barlines",
+        0.4,
+        "Barlines - Test\n#C 96bpm 4/4\n\nVS 8\nC\n\\doubleBar F\n\\dashedBar G\nC\n\\finalBar F\n\\doubleBar R1*2\nC\n",
+    );
+}
+
 /// Two pages of a chart that swings, set as `setting` says.
 fn two_pages(setting: &str) -> chord_chart::Chart {
     let bars = ["C // F /", "G", "Am", "F"].repeat(20).join("\n");
@@ -279,4 +302,15 @@ fn fretboard_diagrams_stand_under_the_title() {
     let mut view = ChartView::new().expect("view");
     assert_golden("engraving/fretboards", &page_one(&mut view, &chart, 1, 1.5, 0.4));
     assert_golden("engraving/fretboards-phone", &phone_page(&chart, 0, (390.0, 700.0), 1.8));
+}
+
+/// A key and a meter that change where the next line starts are printed at
+/// the end of this one too, a short line's as well as a full one's.
+#[test]
+fn a_change_on_the_next_line_is_warned_of() {
+    picture(
+        "courtesy-signs",
+        0.5,
+        "Courtesy - Test\n#D 96bpm 4/4\n\nVS 6\nD\nG\nA\nD\nT3/4 G\nD\n\nCH 4 #Bb\nT4/4 Bb\nEb\nF\nBb\n",
+    );
 }

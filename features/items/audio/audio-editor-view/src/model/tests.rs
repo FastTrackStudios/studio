@@ -14,7 +14,7 @@ use tool::{Button, Input, Out, Point, Tool as _};
 use track::{Track, TrackId};
 
 use super::hits::{self, Mark, Picked};
-use super::pointer::{Act, Hand, Row, Scene, Slice, geometry, wheeled};
+use super::pointer::{Act, Hand, LetGo, Row, Scene, Slice, geometry, wheeled};
 use super::touch::{Fingers, Touched};
 use super::{look, playing, shown, shown::turned_to, sounding};
 use crate::Edit;
@@ -266,7 +266,7 @@ fn hand() -> (Hand, Aim) {
         extent: Rc::new(Cell::new(Some(EXTENT))),
         head: HEAD,
         rows,
-        selected: Vec::new(),
+        selected: BTreeSet::new(),
         classes: ["Kick", "Snare"].map(ClassLabel::new).into(),
         marks: [
             mark("k1", "Kick", 1.0),
@@ -278,7 +278,10 @@ fn hand() -> (Hand, Aim) {
         picked: Picked::new(),
         tool: EditTool::Pointer,
         audio: None,
+        recorded: Vec::new(),
+        struck: Vec::new(),
         lead: 0.005,
+        held: false,
     };
     (Hand::new(Rc::new(RefCell::new(scene))), aim)
 }
@@ -729,4 +732,191 @@ fn the_recording_on_show_is_never_cut() {
         matches!(hand.input(&place, &let_go(700.0, HEAD + 50.0)), Out::Commit(acts) if acts.contains(&Act::Edit(Edit::Seek(7.0)))),
         "a click, as with the pointer"
     );
+}
+
+/// A comp plays a stretch of an item: its join is no edge of the item's, and
+/// the take under it is never cut to it, nor any other mic without it.
+#[test]
+fn a_piece_of_a_comp_is_never_slipped_trimmed_or_faded() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    for (tool, x) in [
+        (EditTool::Slip, 250.0),
+        (EditTool::Trim, 520.0),
+        (EditTool::Fade, 520.0),
+        (EditTool::Pointer, 502.0),
+    ] {
+        let mut hand = cutter(tool);
+        {
+            // What's played to 5 s was recorded to 8.
+            let scene = hand.scene();
+            let mut scene = scene.borrow_mut();
+            let (_, items) = scene.audio.as_mut().expect("the audio");
+            let longer = ItemAction::TrimItem {
+                id: ItemId(0),
+                start: 0.0,
+                end: 8.0,
+            };
+            items.apply_in_place(&longer).expect("a longer take");
+        }
+        hand.input(&place, &press(x, HEAD + 50.0, Button::Left));
+        hand.input(&place, &moved(x + 40.0, HEAD + 50.0));
+        let out = hand.input(&place, &let_go(x + 40.0, HEAD + 50.0));
+        let cut = |acts: &[Act]| acts.iter().any(|act| matches!(act, Act::Edit(Edit::Items(_))));
+        assert!(matches!(&out, Out::Commit(acts) if !cut(acts)), "{tool:?}: {out:?}");
+        assert!(hand.scene().borrow().taken_out(0, 2.5).is_empty(), "nor taken out");
+    }
+}
+
+#[test]
+fn a_slice_is_taken_out_of_every_mic_edited_with_it() {
+    let hand = cutter(EditTool::Pointer);
+    let scene = hand.scene();
+    // Whatever else is selected in the song.
+    scene.borrow_mut().selected = BTreeSet::from([ItemId(77)]);
+    let gone = |row: usize| -> Vec<ItemAction> { scene.borrow().taken_out(row, 7.0) };
+    let removed = |ids: &[u64]| -> Vec<ItemAction> { ids.iter().map(|id| ItemAction::RemoveItem { id: ItemId(*id) }).collect() };
+    assert_eq!(gone(1), removed(&[1, 11, 21]));
+    assert_eq!(gone(3), removed(&[31]), "the one edited alone");
+}
+
+#[test]
+fn deleting_with_no_hit_picked_takes_nothing_away() {
+    let kit = Some(editing::EditGroupId(1));
+    assert_eq!(hits::deleted(kit, &Picked::new()), None);
+    assert_eq!(hits::deleted(None, &ids(&["k1"])), None);
+    let Some(Edit::Editing(actions)) = hits::deleted(kit, &ids(&["k1"])) else {
+        panic!("a hit picked")
+    };
+    assert!(
+        matches!(&actions[..], [editing::EditingAction::RemoveEditEvents { ids, .. }] if ids[..] == [EventId::new("k1")]),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn escape_lets_go_of_the_drag_first_and_keeps_the_picked_hits() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    for (tool, x) in [
+        (EditTool::Slip, 700.0),
+        (EditTool::Trim, 520.0),
+        (EditTool::Fade, 520.0),
+        (EditTool::Pointer, 502.0),
+    ] {
+        let mut hand = cutter(tool);
+        let scene = hand.scene();
+        scene.borrow_mut().picked = ids(&["k1"]);
+        hand.input(&place, &press(x, HEAD + 50.0, Button::Left));
+        hand.input(&place, &moved(x + 40.0, HEAD + 50.0));
+        assert_eq!(scene.borrow().lets_go(), LetGo::Drag, "{tool:?}");
+        assert_eq!(hand.input(&place, &Input::Cancel), Out::Cancel);
+        assert_eq!(
+            hand.input(&place, &let_go(x + 40.0, HEAD + 50.0)),
+            Out::Nothing,
+            "{tool:?}: nothing's done"
+        );
+        assert_eq!(scene.borrow().picked, ids(&["k1"]));
+        assert_eq!(scene.borrow().lets_go(), LetGo::Hits, "the next one");
+        scene.borrow_mut().picked.clear();
+        assert_eq!(scene.borrow().lets_go(), LetGo::Slices);
+    }
+}
+
+#[test]
+fn the_wheel_in_a_drag_moves_the_lanes_and_the_drag_goes_on() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let y = HEAD + 50.0;
+    let mut hand = cutter(EditTool::Slip);
+    let scene = hand.scene();
+    hand.input(&place, &press(700.0, y, Button::Left));
+    hand.input(&place, &moved(740.0, y));
+    let along = Input::Wheel {
+        at: Point { x: 740.0, y },
+        lines: 1.0,
+        across: 0.0,
+        held: tool::Held {
+            shift: true,
+            ..tool::Held::NONE
+        },
+    };
+    let Out::Preview { actions, .. } = hand.input(&place, &along) else {
+        panic!("the drag's let go of")
+    };
+    let [Act::Look(camera), Act::Cut(drawn)] = &actions[..] else {
+        panic!("{actions:?}")
+    };
+    assert!(camera.from > 0.5, "along: {camera:?}");
+    // The window looks there at once.
+    scene.borrow().aim.set(Some(*camera));
+    assert_eq!(
+        hand.input(&place, &press(740.0, y, Button::Right)),
+        Out::Nothing,
+        "no menu in the middle of it"
+    );
+    let done = cuts(hand.input(&place, &let_go(740.0, y)));
+    assert_eq!(&done, drawn, "what's drawn is what's done");
+    let Some(ItemAction::SlipItem { by, .. }) = done.first() else {
+        panic!("{done:?}")
+    };
+    // From the second pressed on to the one now under the pointer.
+    assert!((-by - (camera.time_at(740.0) - 7.0)).abs() < 1e-6, "{by}");
+}
+
+#[test]
+fn a_band_and_the_lanes_held_go_on_through_the_wheel() {
+    let place = geometry(HEAD, (1000.0, 450.0));
+    let (mut hand, aim) = hand();
+    let nearer = |x: f64, y: f64| Input::Wheel {
+        at: Point { x, y },
+        lines: -1.0,
+        across: 0.0,
+        held: tool::Held {
+            ctrl: true,
+            ..tool::Held::NONE
+        },
+    };
+    let look = |out: Out<Act>| match out {
+        Out::Preview { actions, .. } => match actions[..] {
+            [Act::Look(camera), ..] => camera,
+            _ => panic!("{actions:?}"),
+        },
+        other => panic!("let go of: {other:?}"),
+    };
+    // From before the first kick, to between the kicks: zoomed about there.
+    hand.input(&place, &press(50.0, HEAD + 20.0, Button::Left));
+    hand.input(&place, &moved(250.0, HEAD + 80.0));
+    aim.set(Some(look(hand.input(&place, &nearer(250.0, HEAD + 80.0)))));
+    assert_eq!(
+        hand.input(&place, &let_go(250.0, HEAD + 80.0)),
+        Out::Commit(vec![Act::Pick(ids(&["k1"]))]),
+        "from where it was begun"
+    );
+    // The middle button's: carried on from the camera as it is now.
+    hand.input(&place, &press(500.0, 200.0, Button::Middle));
+    let now = look(hand.input(&place, &nearer(500.0, 200.0)));
+    aim.set(Some(now));
+    let moved = look(hand.input(&place, &moved(400.0, 200.0)));
+    assert!((moved.from - now.from - 100.0 / now.zoom).abs() < 1e-9 && moved.zoom == now.zoom);
+}
+
+#[test]
+fn filling_the_gaps_leaves_the_recordings_own_stops_silent() {
+    let hand = cutter(EditTool::Pointer);
+    let scene = hand.scene();
+    // One mic of its own, its second half 20 ms late.
+    let half = |id: u64, position: f64, length: f64, offset: f64| Item {
+        offset,
+        ..audio(id, 3, position, length)
+    };
+    let edit = Rc::new(vec![half(1, 0.0, 5.0, 0.0), half(2, 5.02, 5.0, 5.0)]);
+    let filled = |recorded: Vec<Item>| {
+        let mut scene = scene.borrow_mut();
+        scene.audio = Some((vec![edit.clone(); 4], item::Items::from_items(edit.iter().cloned())));
+        scene.recorded = vec![Rc::new(recorded); 4];
+        scene.filled(3, (f64::NEG_INFINITY, f64::INFINITY))
+    };
+    assert!(!filled(vec![half(3, 0.0, 10.0, 0.0)]).is_empty(), "it sounded there");
+    // Recorded in two, silent between them.
+    let edit_of_two = vec![half(3, 0.0, 5.0, 0.0), half(4, 5.02, 5.0, 5.0)];
+    assert!(filled(edit_of_two).is_empty(), "it stopped there itself");
+    assert!(filled(Vec::new()).is_empty(), "cut from nothing known");
 }

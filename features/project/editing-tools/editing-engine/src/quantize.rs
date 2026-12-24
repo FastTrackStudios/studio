@@ -41,6 +41,23 @@ fn inside(spans: &[Span], at: f64) -> bool {
     spans.iter().any(|s| s.contains(at))
 }
 
+/// The stretches `asked` reaches, its plan's steps' among them; none:
+/// everywhere.
+///
+/// # Errors
+///
+/// A section the song hasn't.
+pub fn reach(song: &Song, asked: &Asked<'_>) -> Result<Option<Vec<Span>>, RequestError> {
+    if asked.place.is_everywhere() {
+        return Ok(None);
+    }
+    let mut spans = song.spans(asked.place)?;
+    for step in asked.plan {
+        spans.extend(song.spans(&step.place)?);
+    }
+    Ok(Some(spans))
+}
+
 /// Every event's target.
 ///
 /// # Errors

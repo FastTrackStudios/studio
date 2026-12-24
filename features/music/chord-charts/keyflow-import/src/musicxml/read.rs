@@ -43,7 +43,12 @@ pub(super) struct Bar {
     pub ending: Option<Vec<u8>>,
     pub ending_stops: bool,
     pub starts: Option<&'static str>,
+    /// The line that closes it, as a chart writes it, if not a plain one.
+    pub line: Option<&'static str>,
     pub simile: bool,
+    /// How many bars the sign over it stands for (`%%`), and which of them
+    /// it is.
+    pub simile_run: Option<(usize, usize)>,
     /// The bars of the long rest that starts here.
     pub long_rest: usize,
     /// Quarters a minute, from here.
@@ -171,6 +176,7 @@ pub(super) fn part(part: Node) -> Part {
         sounds: Interval::UNISON,
         written_key: (0, false),
         simile: false,
+        simile_run: None,
         open_wedges: BTreeMap::new(),
     };
     for measure in part.children().filter(|node| node.has_tag_name("measure")) {
@@ -194,6 +200,8 @@ struct Reader {
     /// The key it reads.
     written_key: (i8, bool),
     simile: bool,
+    /// The bars of the sign over the bars now, and the next of them.
+    simile_run: Option<(usize, usize)>,
     /// By number: the bar it began in, and its place in that bar's list.
     open_wedges: BTreeMap<String, (usize, usize)>,
 }
@@ -253,6 +261,8 @@ impl Reader {
         bar.key = self.key;
         bar.clef = self.clef;
         bar.simile = self.simile;
+        bar.simile_run = self.simile_run;
+        self.simile_run = self.simile_run.map(|(bars, at)| (bars, (at + 1) % bars));
         bar.length = if reached > 0 { reached } else { bar_length(self.meter) };
         for (name, mut notes) in voices {
             notes.sort_by_key(|note| note.start);
@@ -318,7 +328,13 @@ impl Reader {
                     }
                     if let Some(repeat) = child.children().find(|node| node.has_tag_name("measure-repeat")) {
                         let one = repeat.text().is_none_or(|bars| bars.trim().is_empty() || bars.trim() == "1");
-                        self.simile = repeat.attribute("type") == Some("start") && one;
+                        let starts = repeat.attribute("type") == Some("start");
+                        self.simile = starts && one;
+                        self.simile_run = repeat
+                            .text()
+                            .and_then(|bars| bars.trim().parse().ok())
+                            .filter(|bars| starts && matches!(bars, 2 | 4))
+                            .map(|bars| (bars, 0));
                     }
                 }
                 _ => {}
@@ -667,6 +683,14 @@ impl Reader {
     }
 
     fn barline(&mut self, node: Node, bar: &mut Bar) {
+        if node.attribute("location") != Some("left") {
+            bar.line = match text_in(node, "bar-style") {
+                Some("light-light") => Some("\\doubleBar"),
+                Some("light-heavy" | "heavy-heavy") => Some("\\finalBar"),
+                Some("dashed" | "dotted") => Some("\\dashedBar"),
+                _ => None,
+            };
+        }
         for child in node.children().filter(Node::is_element) {
             match (child.tag_name().name(), child.attribute("direction").or(child.attribute("type"))) {
                 ("repeat", Some("forward")) => bar.forward = true,

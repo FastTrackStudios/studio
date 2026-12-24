@@ -51,6 +51,7 @@ impl<'a> ChartParser<'a> {
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         use crate::text::chart::types::TempoChange;
+        use chord_chart::chart::Pace;
         use chord_chart::chart::commands::Command;
 
         let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
@@ -274,6 +275,12 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            if let Some((pace, read)) = Pace::read(&tokens_str[token_idx..]) {
+                skip_tokens = read - 1;
+                st.current_measure.pace.push(pace);
+                continue;
+            }
+
             if *token_str == "\\octave" {
                 if let Some(next) = tokens_str.get(token_idx + 1) {
                     line_melody_octave = next.parse::<u8>().ok().or(line_melody_octave);
@@ -291,6 +298,12 @@ impl<'a> ChartParser<'a> {
                     }
                     skip_next_token = true;
                 }
+                continue;
+            }
+
+            // `%%`: the last two bars again, under one sign.
+            if let Some((bars, times)) = Self::parse_bars_repeat(token_str) {
+                self.push_bars_repeat(&mut st, bars, times);
                 continue;
             }
 
@@ -326,6 +339,12 @@ impl<'a> ChartParser<'a> {
             // A break is the bar's that comes after it.
             if let Some(starts) = crate::text::breaks::parse_break(token_str) {
                 st.current_measure.starts = Some(starts);
+                continue;
+            }
+
+            // So is a barline, which closes that bar.
+            if let Some(line) = crate::text::barlines::parse_barline(token_str) {
+                st.current_measure.end_barline = line;
                 continue;
             }
 
@@ -931,7 +950,11 @@ fn bar_spans(
         let (s, e) = (span.start, span.start + span.len);
         if token.starts_with('%') {
             // `%N`: the last N bars it pushed are its, one text for all.
-            let n = ChartParser::parse_measure_repeat(token).unwrap_or(1).max(1);
+            let n = ChartParser::parse_bars_repeat(token)
+                .map(|(bars, times)| bars * times)
+                .or_else(|| ChartParser::parse_measure_repeat(token))
+                .unwrap_or(1)
+                .max(1);
             let first = mark.after.saturating_sub(n).max(mark.before);
             for b in first..mark.after.min(bars) {
                 range[b] = Some((s, e));

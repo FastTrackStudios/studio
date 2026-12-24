@@ -43,7 +43,7 @@ impl fmt::Display for ApiVersion {
 }
 
 /// The table's version now.
-pub const API_VERSION: ApiVersion = ApiVersion::new(1, 10);
+pub const API_VERSION: ApiVersion = ApiVersion::new(1, 11);
 
 /// The first version published: what every action not in [`ARRIVED`] has
 /// been there since.
@@ -52,6 +52,10 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// The actions added since the first version, by full name, and the version
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
+    ("chart.transpose_chart", ApiVersion::new(1, 11)),
+    ("chart.transpose_chart_to", ApiVersion::new(1, 11)),
+    ("chart.insert_bars", ApiVersion::new(1, 10)),
+    ("chart.remove_bars", ApiVersion::new(1, 10)),
     ("chart_view.insert_bar_before", ApiVersion::new(1, 10)),
     ("chart.set_syllables", ApiVersion::new(1, 9)),
     ("chart_view.flip_stem", ApiVersion::new(1, 8)),
@@ -126,7 +130,20 @@ pub struct Alias {
 }
 
 /// The renamed actions. An old name runs the new action.
-pub const ALIASES: &[Alias] = &[];
+pub const ALIASES: &[Alias] = &[
+    Alias {
+        old: "audio_editor.fill_gaps",
+        new: "audio_editor.fill_shown_gaps",
+        since: ApiVersion::new(1, 5),
+        removed_in: 2,
+    },
+    Alias {
+        old: "audio_editor.judge",
+        new: "audio_editor.judge_list",
+        since: ApiVersion::new(1, 5),
+        removed_in: 2,
+    },
+];
 
 /// The alias of `aliases` that `name` is the old name of.
 #[must_use]

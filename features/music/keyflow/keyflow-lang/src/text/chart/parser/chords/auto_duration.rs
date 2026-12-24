@@ -4,6 +4,7 @@ use super::tokens::tokenize_with_spans;
 use crate::text::chart::parser::ChartParser;
 use crate::text::key::Key;
 use crate::text::rests;
+use chord_chart::chart::Pace;
 
 /// A token in a bar that takes no beats: a tempo (`->120`), a meter
 /// (`T3/4`, `!T3/4`), an ending (`[1]`, `[1,2]`), a key (`#A`, `bEb`), and a
@@ -182,7 +183,7 @@ impl<'a> ChartParser<'a> {
                             }
                             n
                         }
-                        _ => 0,
+                        _ => Pace::read(&tokens[i..]).map_or(0, |(_, read)| read),
                     };
                     if consumed > 0 {
                         for slot in mask.iter_mut().skip(i).take(consumed) {
@@ -223,6 +224,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                         && !t.starts_with('$')
                         && **t != "%"
+                        && !t.starts_with("%%")
                         && Command::parse_stop_token(t).is_none()
                 })
                 .count();
@@ -252,6 +254,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                             && !t.starts_with('$')
                             && **t != "%"
+                        && !t.starts_with("%%")
                             && !t.contains('_')
                             && **t != "." // Dot repeats handle their own duration
                             && Command::parse_stop_token(t).is_none()
@@ -307,7 +310,7 @@ impl<'a> ChartParser<'a> {
                 // Check if this is a chord (not a command, cue, dot repeat, stop token,
                 // or `$name` melody-variable recall — those must round-trip unchanged).
                 let is_dot_repeat = *token == ".";
-                let is_measure_repeat = *token == "%";
+                let is_measure_repeat = *token == "%" || token.starts_with("%%");
                 let is_stop_token = Command::parse_stop_token(token).is_some();
                 // `^"…"` and `_"…"` are staff text, not chords. Appending a
                 // duration to one leaves `^"Back to top"_2`, which no longer

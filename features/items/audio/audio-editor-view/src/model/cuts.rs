@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use item::{Item, ItemAction, ItemId, Items};
-use slicing_dsp::seams::{Bounds, Edge, LEAST, Mics, SAME, SEAM, before};
+use slicing_dsp::seams::{Bounds, Edge, LEAST, Mic, Mics, SAME, SEAM, before};
 use track::TrackId;
 
 fn under(items: &[Item], at: f64) -> Option<usize> {
@@ -52,6 +52,52 @@ impl Ids {
         self.0 += 1;
         ItemId(self.0)
     }
+}
+
+/// Whether `piece` is all of its item. A comp plays a stretch of one: that
+/// stretch's edges given to the item would cut the recorded take.
+#[must_use]
+pub fn whole(items: &Items, piece: &Item) -> bool {
+    items
+        .get(piece.id)
+        .is_some_and(|item| (item.position - piece.position).abs() < 1e-9 && (item.end() - piece.end()).abs() < 1e-9)
+}
+
+/// `actions`, or none of them when one is about a piece that isn't all of
+/// its item: every mic is edited alike, or none is.
+#[must_use]
+pub fn on_whole(mics: &Mics, items: &Items, actions: Vec<ItemAction>) -> Vec<ItemAction> {
+    let named: BTreeSet<ItemId> = actions.iter().filter_map(ItemAction::moves_or_reshapes).collect();
+    let mut pieces = mics.iter().flat_map(|on| on.iter());
+    if pieces.any(|piece| named.contains(&piece.id) && !whole(items, piece)) {
+        return Vec::new();
+    }
+    actions
+}
+
+/// The gaps the edit left on `mics` from `span`'s start to its end, in time
+/// order: those the judge calls gaps, never a stop of the recording's own,
+/// between slices that are all of their items.
+#[must_use]
+pub fn left_open(mics: &[Mic], items: &Items, (from, to): (f64, f64)) -> Vec<(f64, f64)> {
+    let mut gaps: Vec<(f64, f64)> = mics
+        .iter()
+        .flat_map(|mic| mic.gaps())
+        .filter(|(end, start)| *end < to && *start > from)
+        .collect();
+    gaps.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    gaps.dedup();
+    gaps.retain(|(end, start)| {
+        let edge = Edge {
+            ends: Some(*end),
+            starts: Some(*start),
+        };
+        mics.iter().all(|mic| match edge.sides(mic.edit) {
+            (Some(left), Some(right)) => whole(items, left) && whole(items, right),
+            _ => true,
+        })
+    });
+    gaps
 }
 
 /// Every mic cut at each of `moments`; one inside a fade, or on an edge,
@@ -211,9 +257,15 @@ pub fn faded(mics: &Mics, edge: Edge, width: f64) -> Vec<ItemAction> {
     out
 }
 
+/// The slice under `at` taken out of every mic: none of them where one is a
+/// piece of a longer take.
 #[must_use]
-pub fn removed(ids: &[ItemId]) -> Vec<ItemAction> {
-    ids.iter().map(|id| ItemAction::RemoveItem { id: *id }).collect()
+pub fn taken_out(mics: &Mics, items: &Items, at: f64) -> Vec<ItemAction> {
+    let held: Vec<&Item> = mics.iter().filter_map(|on| Some(&on[under(on, at)?])).collect();
+    if held.iter().any(|piece| !whole(items, piece)) {
+        return Vec::new();
+    }
+    held.iter().map(|piece| ItemAction::RemoveItem { id: piece.id }).collect()
 }
 
 /// What plays on each mic once `actions` are done, as far as they reach:
