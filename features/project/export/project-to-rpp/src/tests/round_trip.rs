@@ -847,3 +847,26 @@ fn a_keyed_chain_on_a_wide_track_is_written_on_its_pins() {
     assert_eq!(second.effects, first.effects, "the same chain, pins and key:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): ReaEQ on
+/// a tone track, a band's gain moved, and ReaEQ's own bypass enveloped
+/// (on, bypassed from 1 s to 2 s, on). REAPER saves it as `16:bypass`,
+/// past ReaEQ's parameters; it's written `0:bypass` (REAPER finds it by
+/// its name) and reads back as it was.
+#[test]
+fn an_effects_own_bypass_envelope_is_written_with_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-effect-bypass-envelope.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    assert_eq!(first.automation.envelopes().len(), 1, "the bypass envelope");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })), "every effect and envelope is written: {said:?}");
+    let text = &written.text;
+    assert!(text.contains("<PARMENV 0:bypass 0 1 0.5\n"), "{text}");
+
+    let second = read(text);
+    assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
+    assert_eq!(second.effects, first.effects, "the same chain:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

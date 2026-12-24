@@ -47,7 +47,7 @@ fn every_fixture_is_found() {
     // envelopes, a hardware output's envelopes, the master's and an input
     // chain's effects, an automation item on an effect's envelope, and a
     // parameter's modulation, REAPER saved.
-    assert_eq!(fixtures().len(), 29, "{:#?}", fixtures());
+    assert_eq!(fixtures().len(), 30, "{:#?}", fixtures());
 }
 
 #[test]

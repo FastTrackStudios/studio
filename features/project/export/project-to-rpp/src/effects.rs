@@ -49,7 +49,11 @@
 //! state (a parameter value, a wet below full), a chain that isn't a plain
 //! list (lanes, a key with no pins), an item's chain, an input chain switched off
 //! as one, a JS slider's envelope made here (no range read with it: the
-//! slider's is the script's), and a slot's own bypass envelope.
+//! slider's is the script's).
+//!
+//! **A slot's own bypass envelope** is `<PARMENV 0:bypass 0 1 0.5>`:
+//! REAPER numbers it past the plug-in's parameters (ReaEQ's is `16:bypass`)
+//! and finds it by its name, any number playing alike.
 
 use std::fmt::Write as _;
 
@@ -250,14 +254,13 @@ fn normalised(slot: &Slot) -> bool {
 }
 
 /// The parameter `envelope` is of, if it's one written with its slot `slot`:
-/// timed in seconds, not the slot's bypass; on a JS slot, one read with its
+/// timed in seconds; the slot's bypass, or on a JS slot one read with its
 /// slider's range.
 fn parameter_of(slot: &Slot, envelope: &Envelope) -> Option<u32> {
     let Target::Parameter { slot: of, index } = Target::from_address(&envelope.target)? else { return None };
     let js = slot.effect.0.starts_with("js:") && envelope.range.is_some();
     let written = of == slot.id
-        && index != SLOT_BYPASS
-        && (normalised(slot) || js)
+        && (index == SLOT_BYPASS || normalised(slot) || js)
         && envelope.time == EnvelopeTime::Seconds;
     written.then_some(index)
 }
@@ -279,7 +282,11 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32)
             points: envelope.points.iter().map(|point| curve::Point { value: range.plain(point.value), ..*point }).collect(),
             ..envelope.clone()
         };
-        let header = format!("PARMENV {index} {} {} {}", range.minimum, range.maximum, range.default);
+        // REAPER numbers a slot's bypass past its plug-in's parameters
+        // (`16:bypass` on ReaEQ), a count the import doesn't keep, and finds
+        // it by its name: `0:bypass` plays alike.
+        let parameter = if index == SLOT_BYPASS { "0:bypass".to_owned() } else { index.to_string() };
+        let header = format!("PARMENV {parameter} {} {} {}", range.minimum, range.maximum, range.default);
         text.push_str(&crate::envelopes::chunk(project, &plain, &header, instances, bpm, "      "));
     }
     text
