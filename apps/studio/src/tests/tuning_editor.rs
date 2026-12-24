@@ -17,7 +17,7 @@ use vocal_tuning::{Note, NoteEdit, NoteId, Tuning};
 
 const LEAD: ItemId = ItemId(20);
 
-/// A lead with an A3 and a B3 on it, both sharp; a kick beside it.
+/// A lead with an A3 and a B3 on it, both sharp, the B3 late; a kick beside it.
 fn room() -> Room {
     let engine = engine();
     let note = |id, start, sung| Note {
@@ -29,7 +29,7 @@ fn room() -> Room {
         edit: NoteEdit::NONE,
     };
     let tuning = Tuning {
-        notes: vec![note(1, 1.0, 57.2), note(2, 3.0, 59.3)],
+        notes: vec![note(1, 1.0, 57.2), note(2, 3.1, 59.3)],
         bypass: false,
     };
     let audio = AudioItem::new("Media/lead.wav").to_data();
@@ -158,15 +158,15 @@ fn its_keys_pick_snap_split_and_put_back() {
     let mut window = opened(&mut room, LEAD);
     key(&mut window, "<right>");
     assert!(
-        window.html().contains(r#"data-value="Vibrato""#),
-        "a picked note's values are shown"
+        !window.html().contains(r#"aria-label="Pitch" aria-valuetext="""#),
+        "a picked note's pitch is shown"
     );
     key(&mut window, "<up>");
     assert!((notes(&mut window)[0].pitch() - 59.0).abs() < 1e-9);
     key(&mut window, "<backspace>");
     assert_eq!(notes(&mut window)[0].edit, NoteEdit::NONE);
     key(&mut window, "<escape>");
-    assert!(!window.html().contains(r#"data-value="Vibrato""#), "none picked");
+    assert!(window.html().contains(r#"data-value="Pitch""#), "its place stays, with none picked");
     key(&mut window, "s");
     assert!(
         notes(&mut window)
@@ -186,6 +186,24 @@ fn its_keys_pick_snap_split_and_put_back() {
         window.does(|screen| screen.tuning_shown.peek().tool),
         tuning_editor::TuningTool::Vibrato
     );
+}
+
+#[test]
+fn its_q_moves_the_notes_to_the_grid_in_one_step() {
+    let mut room = room();
+    let mut window = opened(&mut room, LEAD);
+    // At 120 a sixteenth is 0.125 s: the A3 is on a line, the B3 isn't.
+    let off = |note: &Note| (note.plays().0 * 8.0 - (note.plays().0 * 8.0).round()).abs() / 8.0;
+    assert!(off(&notes(&mut window)[1]) > 0.01);
+    key(&mut window, "q");
+    let moved = notes(&mut window);
+    assert_eq!(moved[0].edit, NoteEdit::NONE, "on its line already");
+    assert!(off(&moved[1]) < 1e-3, "{:?}", moved[1]);
+    let (start, end) = moved[1].plays();
+    assert!((end - start - 1.0).abs() < 1e-3, "as long as it was");
+    window.does(|screen| screen.run_command(key_bindings::Command::Undo));
+    window.settle();
+    assert_eq!(notes(&mut window)[1].edit, NoteEdit::NONE, "one step back");
 }
 
 #[test]

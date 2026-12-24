@@ -72,9 +72,11 @@ fn the_view_stays_on_the_song_and_zooms_about_the_pointer() {
 fn the_scale_is_the_notes_own_until_ones_chosen() {
     let takes = [take(&item(7, 0.0, 10.0, 0.0))];
     let mut view = TuningView::default();
-    let own = view.scale_for(&takes);
+    let own = view.scale_for(&takes, None);
     assert!([57, 59, 64].into_iter().all(|note| own.has(note)), "{own}");
-    assert_eq!(view.scale_for(&[]), Scale::CHROMATIC);
+    assert_eq!(view.scale_for(&[], None), Scale::CHROMATIC);
+    let song = Some(Scale::new(4, ScaleKind::Minor));
+    assert_eq!(Some(view.scale_for(&takes, song)), song, "the song's key, when it has one");
     view.scale = Some(Scale::new(0, ScaleKind::Major));
-    assert_eq!(view.scale_for(&takes), Scale::new(0, ScaleKind::Major));
+    assert_eq!(view.scale_for(&takes, song), Scale::new(0, ScaleKind::Major));
 }

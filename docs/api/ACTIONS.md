@@ -1,4 +1,4 @@
-# Every action, version 1.3
+# Every action, version 1.5
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -62,6 +62,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
@@ -645,6 +646,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
 | `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
 | `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
+| `enter_pitch` | In note input, the key `note` of a MIDI keyboard (60 is middle C) entered at the cursor, spelled by the key signature; with `add`, added to the chord just entered (a key pressed while another is held). | changes | `add`?, `note` | 1.4 |
+| `insert_note` | In note input, a note `letter` (A to G) put in before what is at the cursor, the later notes of its voice moved on (Ctrl+Shift+A to G). | changes | `letter` | 1.5 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |

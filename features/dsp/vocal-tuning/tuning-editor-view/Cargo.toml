@@ -26,6 +26,7 @@ media.workspace = true
 project.workspace = true
 track.workspace = true
 tempo-map.workspace = true
+time.workspace = true
 theme.workspace = true
 # The scale's menu.
 components.workspace = true
