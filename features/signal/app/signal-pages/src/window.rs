@@ -178,6 +178,7 @@ fn TabStrip(strip: Strip) -> Element {
                 NewTab { title: "New rig", onpress: move |_| ask.call(TabAsk::New) }
             }
             TitleSpace {}
+            telemetry_view::SettingsButton {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT.ink};", "Signal" }
         }
     }

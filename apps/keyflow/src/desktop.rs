@@ -260,8 +260,13 @@ fn window() -> Element {
         }));
         Supply { marks: Some(marks), folder, ..Default::default() }
     });
+    // The first-run telemetry notice and Settings, over the window.
+    let telemetry = telemetry_view::use_telemetry();
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }
+        telemetry_view::SettingsSheet { telemetry }
+        // Clear of the status line.
+        telemetry_view::TelemetryNotice { telemetry, foot: 38.0 }
     }
 }
 

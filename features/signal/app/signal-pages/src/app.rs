@@ -814,6 +814,7 @@ fn ModeBar(
                 onclick: move |_| on_load.call(load),
                 "{label}"
             }
+            telemetry_view::SettingsButton { width: 36.0, height: MODE_BAR }
         }
     }
 }

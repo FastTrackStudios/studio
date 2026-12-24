@@ -376,6 +376,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
             }
             NewTab { title: "New chart", onpress: move |_| keyflow.run(Action::NewChart) }
             TitleSpace {}
+            telemetry_view::SettingsButton {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT_TEXT};", "Keyflow" }
         }
     }

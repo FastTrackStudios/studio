@@ -10,6 +10,10 @@
 //!   (nothing leaves the machine), `on`, or no file yet (the first-run notice
 //!   hasn't been answered: telemetry runs, and the app shows the notice).
 //!
+//! - [`InForce`] is what decides for the next start: that choice, or a variable
+//!   of the environment that turns telemetry off whatever was chosen. The
+//!   first-run notice and the settings switch show it.
+//!
 //! Everything here takes the folder as a parameter, so the tests use a
 //! scratch one; [`config_dir`] is the real one, from the environment.
 
@@ -75,6 +79,64 @@ impl Consent {
     pub fn allows_export(self) -> bool {
         self != Consent::Off
     }
+}
+
+/// Where an install's telemetry goes unless the environment names a collector.
+/// Public by design: it is in every build, so nothing here is a secret.
+pub const DEFAULT_ENDPOINT: &str = "https://otel.fasttrackstudio.app";
+
+/// The variable of the environment (`var`) that turns telemetry off, if one
+/// does: `OTEL_SDK_DISABLED=true`, `DO_NOT_TRACK=1` or `FTS_TELEMETRY=off`.
+/// None of them turns it on.
+pub fn switched_off_by(var: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
+    let is = |name: &str, words: &[&str]| var(name).is_some_and(|value| words.iter().any(|word| value.trim().eq_ignore_ascii_case(word)));
+    if is("OTEL_SDK_DISABLED", &["true"]) {
+        Some("OTEL_SDK_DISABLED")
+    } else if is("DO_NOT_TRACK", &["1", "true"]) {
+        Some("DO_NOT_TRACK")
+    } else if is("FTS_TELEMETRY", &["off", "0", "false", "no"]) {
+        Some("FTS_TELEMETRY")
+    } else {
+        None
+    }
+}
+
+/// What decides whether an app sends anything when it starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InForce {
+    /// The person's choice (or that there is none yet).
+    Choice(Consent),
+    /// Off, whatever was chosen: this variable of the environment says so.
+    Environment(&'static str),
+}
+
+impl InForce {
+    /// What is in force on this machine now, read from the environment and
+    /// the choice's file.
+    pub fn here() -> InForce {
+        InForce::from(|name| std::env::var(name).ok(), config_dir().as_deref())
+    }
+
+    /// The same, from the environment `var` and the folder `dir`.
+    pub fn from(var: impl Fn(&str) -> Option<String>, dir: Option<&Path>) -> InForce {
+        match switched_off_by(var) {
+            Some(name) => InForce::Environment(name),
+            None => InForce::Choice(dir.map_or(Consent::Unasked, Consent::read)),
+        }
+    }
+
+    /// Whether the app should show the first-run notice: nobody has answered
+    /// it, and nothing else has turned telemetry off.
+    pub fn needs_notice(self) -> bool {
+        matches!(self, InForce::Choice(consent) if consent.needs_notice())
+    }
+}
+
+/// Keep the choice in this install's folder. Refused: why, in words for the
+/// person (the choice in force is then what it was).
+pub fn keep_here(on: bool) -> Result<(), String> {
+    let dir = config_dir().ok_or("this computer names no folder for settings")?;
+    Consent::write(&dir, on).map_err(|why| format!("{}: {why}", dir.display()))
 }
 
 /// This install's random id (32 hex digits): the one in `dir`, else a new one,
@@ -233,6 +295,46 @@ mod tests {
         assert!(Consent::On.allows_export() && !Consent::On.needs_notice(), "saying yes answers the notice");
         std::fs::write(dir.join("telemetry"), "garbage").unwrap();
         assert_eq!(Consent::read(&dir), Consent::Unasked, "anything else is no answer");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_in_force_is_the_choice_unless_the_environment_turns_it_off() {
+        let dir = scratch("in-force");
+        let none = |_: &str| None;
+        assert_eq!(InForce::from(none, Some(&dir)), InForce::Choice(Consent::Unasked));
+        assert_eq!(InForce::from(none, None), InForce::Choice(Consent::Unasked), "no folder: never answered");
+        Consent::write(&dir, true).unwrap();
+        for (name, value) in [("OTEL_SDK_DISABLED", " TRUE "), ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "true"), ("FTS_TELEMETRY", "off"), ("FTS_TELEMETRY", "No")] {
+            let var = |asked: &str| (asked == name).then(|| value.to_owned());
+            assert_eq!(InForce::from(var, Some(&dir)), InForce::Environment(name), "{name}={value} over a yes");
+        }
+        for (name, value) in [("OTEL_SDK_DISABLED", "false"), ("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("FTS_TELEMETRY", "")] {
+            let var = |asked: &str| (asked == name).then(|| value.to_owned());
+            assert_eq!(InForce::from(var, Some(&dir)), InForce::Choice(Consent::On), "{name}={value} decides nothing");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_notice_is_for_someone_not_asked_and_an_answer_ends_it() {
+        let dir = scratch("notice");
+        let now = || InForce::from(|_| None, Some(&dir));
+        assert!(now().needs_notice(), "a first run");
+        for answer in [true, false] {
+            Consent::write(&dir, answer).unwrap();
+            assert!(!now().needs_notice(), "answered {answer}: not asked again");
+        }
+        assert!(!InForce::Environment("DO_NOT_TRACK").needs_notice(), "off already: nothing to ask");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_choice_that_cant_be_written_is_an_error() {
+        let dir = scratch("blocked");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("file"), "in the way").unwrap();
+        assert!(Consent::write(&dir.join("file"), false).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -182,9 +182,7 @@ fn probe() -> std::time::Duration {
         .map_or(PROBE, std::time::Duration::from_millis)
 }
 
-/// Where an install's telemetry goes unless the environment names a collector.
-/// Public by design: it is in every build, so nothing here is a secret.
-pub const DEFAULT_ENDPOINT: &str = "https://otel.fasttrackstudio.app";
+pub use crate::privacy::DEFAULT_ENDPOINT;
 
 /// The header the ingest key travels in.
 pub const KEY_HEADER: &str = "X-Ingest-Key";
@@ -245,10 +243,7 @@ enum Destination {
 /// there is a key for it (`FTS_OTLP_INGEST_KEY` at run time, else the baked one).
 fn destination(var: impl Fn(&str) -> Option<String>, baked: Option<&str>) -> Destination {
     let set = |name: &str| var(name).map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
-    let asked_off = !exporting(var("OTEL_SDK_DISABLED").as_deref())
-        || set("DO_NOT_TRACK").is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        || set("FTS_TELEMETRY").is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"));
-    if asked_off {
+    if privacy::switched_off_by(&var).is_some() {
         return Destination::Off(Why::Disabled);
     }
     if let Some(endpoint) = ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"].into_iter().find_map(set) {
@@ -282,11 +277,6 @@ fn answers(endpoint: &str) -> bool {
     address.to_socket_addrs().is_ok_and(|mut addresses| addresses.any(|at| TcpStream::connect_timeout(&at, probe()).is_ok()))
 }
 
-/// OpenTelemetry's own switch: export unless `OTEL_SDK_DISABLED` is `true`.
-fn exporting(sdk_disabled: Option<&str>) -> bool {
-    !sdk_disabled.is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
-}
-
 impl Telemetry {
     /// Whether spans go anywhere: a collector answered at start.
     pub fn exporting(&self) -> bool {
@@ -316,8 +306,6 @@ impl Drop for Telemetry {
 
 #[cfg(test)]
 mod tests {
-    use super::exporting;
-
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
     }
@@ -400,6 +388,7 @@ mod tests {
 
     #[test]
     fn it_exports_unless_told_not_to() {
+        let exporting = |value: Option<&str>| crate::privacy::switched_off_by(|name| value.filter(|_| name == "OTEL_SDK_DISABLED").map(str::to_owned)).is_none();
         assert!(exporting(None));
         // Loro's own info spans aren't printed or exported by default.
         let filter = tracing_subscriber::EnvFilter::new(super::DEFAULT_FILTER);

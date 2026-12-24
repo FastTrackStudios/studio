@@ -101,6 +101,8 @@ midi-device.workspace = true
 timebase.workspace = true
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# The first-run telemetry notice, and the settings switch.
+telemetry-view.workspace = true
 # The window thread's own CPU time: a late frame it was busy for is a freeze.
 libc.workspace = true
 # The implementations, named: the engine, the copies of the project, the carrier.
