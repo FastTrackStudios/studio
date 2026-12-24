@@ -2560,7 +2560,7 @@ mod rides {
     use comping::LaneId;
     use curve::Point;
     use item::{Item, ItemAction, ItemId};
-    use std::{string::ToString, vec, vec::Vec};
+    use std::{vec, vec::Vec};
     use tempo_map::{TempoAction, TempoPoint};
     use track::{Track, TrackId};
 
@@ -2666,7 +2666,6 @@ mod rides {
     fn automation_items_on_a_ride_go_with_it() {
         let pool = Pool {
             id: PoolId(1),
-            name: "dip".to_string(),
             length: 1.0,
             points: vec![Point::new(0.0, 1.0), Point::new(1.0, 0.2)],
         };
