@@ -3,8 +3,10 @@
 //! moves them, as one step.
 
 use gain_staging::{MatchLoudness, Target, Where};
+use mixer::MixerAction;
 use track::TrackId;
 
+use crate::Edit;
 use crate::inserts::Ask;
 use crate::list::Row;
 
@@ -58,8 +60,12 @@ pub fn reference(track: TrackId, chosen: Option<TrackId>) -> Row<Ask> {
     Row::Pick {
         label: "Reference".into(),
         checked,
-        edit: Ask::Reference((!checked).then_some(track)),
+        edit: compare((!checked).then_some(track)),
     }
+}
+
+fn compare(track: Option<TrackId>) -> Ask {
+    Ask::Edit(Edit::Project(MixerAction::SetReference { track }.into()))
 }
 
 #[cfg(test)]
@@ -102,8 +108,8 @@ mod tests {
             Row::Pick { checked, edit, .. } => (checked, edit),
             other => panic!("{other:?}"),
         };
-        assert_eq!(picked(None), (false, Ask::Reference(Some(TrackId(2)))));
-        assert_eq!(picked(Some(TrackId(5))), (false, Ask::Reference(Some(TrackId(2)))));
-        assert_eq!(picked(Some(TrackId(2))), (true, Ask::Reference(None)));
+        assert_eq!(picked(None), (false, compare(Some(TrackId(2)))));
+        assert_eq!(picked(Some(TrackId(5))), (false, compare(Some(TrackId(2)))));
+        assert_eq!(picked(Some(TrackId(2))), (true, compare(None)));
     }
 }

@@ -109,6 +109,7 @@ impl ProjectAction {
                 X::SetNotes { .. } => "Track notes",
                 X::SetShownInArrangement { .. } | X::SetShownInMixer { .. } => "Track visibility",
                 X::SetMasterOutputs { .. } => "Master outputs",
+                X::SetReference { .. } => "Reference",
             },
             ProjectAction::Grouped { grouped } => return ProjectAction::Mixer(grouped.clone()).undo(),
             ProjectAction::Group(action) => match action {

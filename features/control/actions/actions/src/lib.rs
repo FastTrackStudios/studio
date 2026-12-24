@@ -1333,6 +1333,7 @@ actions! {
         SetShownInMixer "set_shown_in_mixer" Changes,
         SetNotes "set_notes" Changes,
         SetMasterOutputs "set_master_outputs" Changes,
+        SetReference "set_reference" Changes,
     }
     Automation("automation", automation::AutomationAction, automation::AutomationAction) {
         AddEnvelope "add_envelope" Changes,

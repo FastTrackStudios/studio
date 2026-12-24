@@ -641,6 +641,10 @@ impl Mix {
     /// references alone and no effect anywhere (kept while the project is
     /// the same); `None` when it's heard as it is (not reference mode).
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
+        let compared = reference_compare::following(self.compared, project);
+        if compared != self.compared {
+            self.set_compared(compared);
+        }
         if !self.hearing.is_reference() && !self.compared.on {
             self.heard = None;
             return None;
@@ -654,9 +658,10 @@ impl Mix {
             let heard = reference_compare::heard(project, &self.compared).map(Arc::new);
             if heard.is_none() {
                 // The reference is gone (another song opened): the mix.
-                self.compared.on = false;
-                self.meters.measure_master_aside(false);
-                *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = self.compared;
+                self.set_compared(reference_compare::Compared {
+                    on: false,
+                    ..self.compared
+                });
             }
             self.heard = Some((project.clone(), heard.clone()));
             return heard;
@@ -695,13 +700,17 @@ impl Mix {
             return;
         }
         let heard = self.compared.on || compared.on;
+        self.set_compared(compared);
+        if heard {
+            self.follow(project);
+        }
+    }
+
+    fn set_compared(&mut self, compared: reference_compare::Compared) {
         self.compared = compared;
         self.meters.measure_master_aside(compared.on);
         *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = compared;
         self.heard = None;
-        if heard {
-            self.follow(project);
-        }
     }
 
     /// Hear songs `by` from now: the song open followed again as it's now

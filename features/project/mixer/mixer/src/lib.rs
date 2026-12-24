@@ -459,6 +459,10 @@ pub struct Mixer {
     /// Where the master goes: none is nowhere (a render still hears it).
     #[serde(default = "first_outputs")]
     pub master_outputs: Vec<MasterOutput>,
+    /// The track the mix is compared with; none, the song's own reference
+    /// tracks (those named so).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<TrackId>,
 }
 
 /// The mixer's own settings, as a description or a document holds them
@@ -475,6 +479,8 @@ pub struct Settings {
     pub exclusive_solo: bool,
     #[serde(default = "first_outputs")]
     pub master_outputs: Vec<MasterOutput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<TrackId>,
 }
 
 impl Default for Settings {
@@ -497,6 +503,7 @@ impl Default for Mixer {
             solo_mode: SoloMode::InPlace,
             exclusive_solo: false,
             master_outputs: first_outputs(),
+            reference: None,
         }
     }
 }
@@ -532,12 +539,14 @@ impl Mixer {
             solo_mode: self.solo_mode,
             exclusive_solo: self.exclusive_solo,
             master_outputs: self.master_outputs.clone(),
+            reference: self.reference,
         }
     }
 
-    /// This mixer with `settings`, a law out of range put back to 0 dB and
-    /// an output that can't be dropped.
-    pub fn with_settings(mut self, settings: Settings) -> Mixer {
+    /// This mixer with `settings`, a law out of range put back to 0 dB, an
+    /// output that can't be dropped, and a reference not in `tracks` none.
+    pub fn with_settings(mut self, settings: Settings, tracks: &Tracks) -> Mixer {
+        self.reference = settings.reference.filter(|track| tracks.get(*track).is_some());
         self.pan_mode = settings.pan_mode;
         self.pan_law = if check_pan_law(settings.pan_law).is_ok() {
             settings.pan_law
@@ -574,6 +583,9 @@ impl Mixer {
             out.push(MixerAction::SetMasterOutputs {
                 outputs: to.master_outputs.clone(),
             });
+        }
+        if from.reference != to.reference {
+            out.push(MixerAction::SetReference { track: to.reference });
         }
         out
     }
@@ -654,6 +666,7 @@ impl Mixer {
         next.tracks.remove(&track);
         next.looks.remove(&track);
         next.ports.remove(&track);
+        next.reference = next.reference.filter(|reference| *reference != track);
         next
     }
 
@@ -999,6 +1012,10 @@ impl Mixer {
             }
             MixerAction::SetSoloMode { mode } => next.solo_mode = *mode,
             MixerAction::SetExclusiveSolo { on } => next.exclusive_solo = *on,
+            MixerAction::SetReference { track } => {
+                track.map(track_strip).transpose()?;
+                next.reference = *track;
+            }
             MixerAction::SetColor { id, color } => {
                 track_strip(*id)?;
                 if color.is_some_and(|color| color > 0xFF_FF_FF) {
@@ -1246,6 +1263,12 @@ pub enum MixerAction {
     /// Where the master goes: its hardware outputs, each with its gain and
     /// mute. None is nowhere.
     SetMasterOutputs { outputs: Vec<MasterOutput> },
+    /// The track the mix is compared with, or (none) the song's own
+    /// reference tracks.
+    SetReference {
+        #[serde(default)]
+        track: Option<TrackId>,
+    },
 }
 
 /// Why a mixer action was refused.

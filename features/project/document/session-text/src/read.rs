@@ -862,6 +862,9 @@ impl<'t> Reader<'t> {
                 .map(|output| self.output(output))
                 .collect::<Result<_>>()?;
         }
+        if let Some(v) = fields.take("reference") {
+            settings.reference = Some(TrackId(self.whole(v, "a track's id")?));
+        }
         let ganging = fields.take("ganging").map(|v| self.flag(v)).transpose()?.unwrap_or(true);
         self.finish(fields)?;
         Ok((settings, ganging))

@@ -5885,15 +5885,10 @@ pub fn MixerPanelHere() -> Element {
     // Gain staging measures: asked of the engine apart, off this thread.
     let staging = screen.clone();
     let stage = use_callback(move |wanted| staging.stage_gains(wanted));
-    let (compared, comparing) = (screen.compared, screen.clone());
-    let reference = use_memo(move || compared.read().track);
-    let compare_with = use_callback(move |track| comparing.run_action(reference_compare::ReferenceAction::Choose { track }.into()));
     use_context_provider(|| mixer_view::InsertsHost {
         presets: presets.into(),
         open,
         stage,
-        reference: reference.into(),
-        compare_with,
     });
     // A held fader, heard as it moves and written where its strip's mode writes.
     let (touching, touches) = (

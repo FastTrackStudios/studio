@@ -8,7 +8,8 @@
 //! [`heard`]: the reference alone (soloed, unmuted), past the master's
 //! effects and envelopes, at the level that matches it. No track is added
 //! or taken away, so the engine's graph stays as it is and the change is a
-//! fader's glide. Never a step in the song's history, and never saved.
+//! fader's glide. Never a step in the song's history, and never saved: only which
+//! track it is belongs to the song.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -33,7 +34,8 @@ mod tests;
 /// The furthest a reference is moved to match, dB each way.
 pub const MOST_DB: f64 = 24.0;
 
-/// What a comparison is set to: the engine's own, never the song's.
+/// What a comparison is set to: the engine's own, but for the track, which
+/// is the song's ([`mixer::Mixer::reference`]).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Compared {
     /// The reference is heard, in the mix's place.
@@ -57,6 +59,7 @@ pub enum ReferenceAction {
     /// Move the reference by `db`, by hand.
     SetLevel { db: f64 },
     /// Compare with `track`; left out, with the song's own reference tracks.
+    /// Kept with the song: [`MixerAction::SetReference`].
     Choose {
         #[serde(default)]
         track: Option<TrackId>,
@@ -87,6 +90,8 @@ pub enum Refused {
     NotALevel,
     #[error("there's nothing to match: {what} is silent there")]
     Silent { what: String },
+    #[error("it couldn't be kept with the song: {why}")]
+    NotKept { why: String },
     #[error("it couldn't be measured: {why}")]
     NotMeasured { why: String },
 }
@@ -140,13 +145,26 @@ pub fn after(compared: Compared, project: &ProjectState, action: &ReferenceActio
         ReferenceAction::Choose { track: Some(track) } if project.tracks.get(*track).is_none() => {
             Err(Refused::NoSuchTrack { track: *track })
         }
-        // Another reference isn't at this one's level.
-        ReferenceAction::Choose { track } if *track != compared.track => Ok(Compared {
-            on: compared.on && !tracks(project, *track).is_empty(),
-            db: 0.0,
-            track: *track,
-        }),
-        ReferenceAction::Choose { .. } | ReferenceAction::Match { .. } => Ok(compared),
+        ReferenceAction::Choose { track } => Ok(chosen(compared, project, *track)),
+        ReferenceAction::Match { .. } => Ok(compared),
+    }
+}
+
+/// `compared` with the reference `project` keeps, whoever chose it.
+#[must_use]
+pub fn following(compared: Compared, project: &ProjectState) -> Compared {
+    chosen(compared, project, project.mixer.reference)
+}
+
+/// `compared` with `track`. Another reference isn't at this one's level.
+fn chosen(compared: Compared, project: &ProjectState, track: Option<TrackId>) -> Compared {
+    if track == compared.track {
+        return compared;
+    }
+    Compared {
+        on: compared.on && !tracks(project, track).is_empty(),
+        db: 0.0,
+        track,
     }
 }
 

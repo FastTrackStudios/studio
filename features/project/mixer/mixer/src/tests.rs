@@ -1131,8 +1131,10 @@ fn settings_go_out_and_come_back() {
         },
     )
     .expect("allowed");
+    let mixer = apply(&mixer, SetReference { track: Some(t(3)) }).expect("allowed");
     let settings = mixer.settings();
-    assert_eq!(Mixer::default().with_settings(settings.clone()).settings(), settings);
+    assert_eq!(settings.reference, Some(t(3)));
+    assert_eq!(Mixer::default().with_settings(settings.clone(), &tracks()).settings(), settings);
     let rebuilt = Mixer::default()
         .settings_actions(&settings)
         .into_iter()
@@ -1142,7 +1144,25 @@ fn settings_go_out_and_come_back() {
         pan_law: 9.0,
         ..Settings::default()
     };
-    assert_eq!(Mixer::default().with_settings(wild).pan_law, 1.0);
+    assert_eq!(Mixer::default().with_settings(wild, &tracks()).pan_law, 1.0);
+}
+
+#[test]
+fn the_reference_is_a_track_of_the_song_and_goes_with_it() {
+    let mixer = after(SetReference { track: Some(t(2)) });
+    assert_eq!(mixer.reference, Some(t(2)));
+    assert_eq!(mixer.without_track(t(3)).reference, Some(t(2)));
+    assert_eq!(mixer.without_track(t(2)).reference, None);
+    assert_eq!(apply(&mixer, SetReference { track: None }).map(|mixer| mixer.reference), Ok(None));
+    assert_eq!(
+        apply(&mixer, SetReference { track: Some(t(99)) }),
+        Err(MixerError::NoSuchTrack { id: t(99) })
+    );
+    let elsewhere = Settings {
+        reference: Some(t(99)),
+        ..Settings::default()
+    };
+    assert_eq!(Mixer::default().with_settings(elsewhere, &tracks()).reference, None);
 }
 
 /// Monitoring is an armed track's only (the owner, 2026-12-02): unarmed,

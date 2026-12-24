@@ -126,7 +126,7 @@ impl ProjectState {
         let mixer = Mixer::from_parts(parts.master, strips, &tracks)
             .with_looks(looks, &tracks)
             .with_ports(ports, &tracks)
-            .with_settings(parts.mixing);
+            .with_settings(parts.mixing, &tracks);
         let groups = Groups::from_parts(
             parts.groups.all().map(|(id, group)| (id, group.clone())),
             parts.groups.ganging,
