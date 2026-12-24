@@ -20500,6 +20500,7 @@ version = "26.12.3"
 dependencies = [
  "audio-item",
  "automation-conformance",
+ "comping",
  "history",
  "history-conformance",
  "item",

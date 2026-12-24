@@ -272,7 +272,15 @@ fn a_backup_copies_each_outside_file_once_and_plays_the_copies() {
         }
         ProjectAction::Item(ItemAction::AddItem { item })
     });
-    session.execute_all(&pieces.collect::<Vec<_>>()).unwrap();
+    let takes = project::lanes::LaneAction {
+        owner: project::lanes::Owner::Item(ItemId(1)),
+        action: comping::CompingAction::AddLane {
+            lane: comping::Lane::new(comping::LaneId(1), "Take 2"),
+            at: None,
+        },
+    };
+    let steps: Vec<ProjectAction> = pieces.chain([ProjectAction::Lanes(takes)]).collect();
+    session.execute_all(&steps).unwrap();
     let to = dir.path().join("Copies");
     let Ok(FileDone::Backup(report)) = session.run(
         ProjectFileAction::BackupSession {

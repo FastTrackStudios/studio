@@ -617,15 +617,13 @@ fn prepare_song(media: &media_store::FileStore, folder: &Path, reference: setlis
         Some(heard) => heard,
         None => song,
     };
-    let mut sources: Vec<String> = song
-        .items
-        .all()
-        .iter()
-        .filter_map(|item| audio_item::AudioItem::from_data(&item.data))
-        .map(|audio| {
-            let path = Path::new(&audio.source.0);
+    // Its items' and their takes', and the guides its stretched ones keep
+    // their phase with.
+    let mut sources: Vec<String> = audio_item::sources(song.items.all())
+        .map(|source| {
+            let path = Path::new(source);
             if path.is_absolute() {
-                audio.source.0.clone()
+                source.to_owned()
             } else {
                 folder.join(path).to_string_lossy().into_owned()
             }

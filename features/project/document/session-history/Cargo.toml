@@ -45,6 +45,7 @@ automation-conformance.workspace = true
 track-conformance.workspace = true
 mixer.workspace = true
 item.workspace = true
+comping.workspace = true
 tempfile = "3"
 # The two stores' promises (tests/kept.rs).
 history-conformance.workspace = true

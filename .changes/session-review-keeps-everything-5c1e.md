@@ -12,6 +12,7 @@
 "project-to-rpp" = "patch"
 "rpp-to-project" = "patch"
 "session-history" = "patch"
+"strip-fader" = "patch"
 "studio" = "patch"
 "studio-engine" = "patch"
 ---
