@@ -19,6 +19,20 @@ bindings (
     {keys "<C-S-w>", action "chart_view.chart_paste_double", context @Custom"chart", desc "Paste at double the length"}
     {keys "<C-S-x>", action "chart_view.chart_swap", context @Custom"chart", desc "Swap the notes with those copied"}
     {keys "<D-S-x>", action "chart_view.chart_swap", context @Custom"chart", desc "Swap the notes with those copied"}
+    {keys "<C-S-a>", action "chart_view.insert_note letter=A", context @Custom"chart", desc "Insert A, the later notes moved"}
+    {keys "<D-S-a>", action "chart_view.insert_note letter=A", context @Custom"chart", desc "Insert A, the later notes moved"}
+    {keys "<C-S-b>", action "chart_view.insert_note letter=B", context @Custom"chart", desc "Insert B, the later notes moved"}
+    {keys "<D-S-b>", action "chart_view.insert_note letter=B", context @Custom"chart", desc "Insert B, the later notes moved"}
+    {keys "<C-S-c>", action "chart_view.insert_note letter=C", context @Custom"chart", desc "Insert C, the later notes moved"}
+    {keys "<D-S-c>", action "chart_view.insert_note letter=C", context @Custom"chart", desc "Insert C, the later notes moved"}
+    {keys "<C-S-d>", action "chart_view.insert_note letter=D", context @Custom"chart", desc "Insert D, the later notes moved"}
+    {keys "<D-S-d>", action "chart_view.insert_note letter=D", context @Custom"chart", desc "Insert D, the later notes moved"}
+    {keys "<C-S-e>", action "chart_view.insert_note letter=E", context @Custom"chart", desc "Insert E, the later notes moved"}
+    {keys "<D-S-e>", action "chart_view.insert_note letter=E", context @Custom"chart", desc "Insert E, the later notes moved"}
+    {keys "<C-S-f>", action "chart_view.insert_note letter=F", context @Custom"chart", desc "Insert F, the later notes moved"}
+    {keys "<D-S-f>", action "chart_view.insert_note letter=F", context @Custom"chart", desc "Insert F, the later notes moved"}
+    {keys "<C-S-g>", action "chart_view.insert_note letter=G", context @Custom"chart", desc "Insert G, the later notes moved"}
+    {keys "<D-S-g>", action "chart_view.insert_note letter=G", context @Custom"chart", desc "Insert G, the later notes moved"}
     {keys "<C-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "<D-v>", action "chart_view.chart_paste", context @Custom"chart", desc "Paste the notes"}
     {keys "s", action "chart_view.toggle_slur", context @Custom"chart", desc "Slur"}

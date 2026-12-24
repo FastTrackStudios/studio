@@ -274,3 +274,21 @@ fn a_bar_is_added_and_removed_in_a_chart_with_repeats_elsewhere() {
         }
     }
 }
+
+#[test]
+fn a_section_is_written_again_after_itself() {
+    let again = |body: &str, section| crate::section_again(&format!("{HEAD}{body}"), section).map(|text| text.replacen(HEAD, "", 1));
+    let song = "VS 2\ndyn p\nG\nC\n\nCH 1 #A\nA\n[lyrics lrc]\n@1 Oh\n";
+    assert_eq!(
+        again(song, 1).as_deref(),
+        Ok("VS 2\ndyn p\nG\nC\n\nVS 2\ndyn p\nG\nC\n\nCH 1 #A\nA\n[lyrics lrc]\n@1 Oh\n")
+    );
+    let last = again(song, 2).expect("again");
+    assert_eq!(last.matches("CH 1 #A\nA\n[lyrics lrc]\n@1 Oh").count(), 2, "{last}");
+    // One that changes key half way starts over in the key it started in.
+    let turns = again("VS 2\nG\n#A A\n\nCH 1\nE\n", 1).expect("again");
+    let page = page_of(&format!("{HEAD}{turns}"), &tempo(), "").expect("reads");
+    assert_eq!(page.bars().count(), 5);
+    assert!(turns.contains("VS 2 #G\nG\n#A A\n\nCH 1\nE"), "{turns}");
+    assert_eq!(again(song, 3), Err(ChartRefusal::NoSuchSection { section: 3 }));
+}

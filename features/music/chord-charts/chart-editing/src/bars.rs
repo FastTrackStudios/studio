@@ -241,6 +241,37 @@ fn meter(measure: &Measure) -> (u8, u8) {
     }
 }
 
+/// `text` with section `section` (from 1) written again after itself.
+///
+/// # Errors
+///
+/// [`ChartRefusal`]: it isn't there, or a bar beside it would change.
+pub fn section_again(text: &str, section: u32) -> Result<String, ChartRefusal> {
+    let chart = read(text)?;
+    let drawn: Vec<usize> = (0..chart.sections.len()).filter(|at| drawn(&chart.sections[*at])).collect();
+    let at = section
+        .checked_sub(1)
+        .and_then(|n| drawn.get(n as usize))
+        .copied()
+        .ok_or(ChartRefusal::NoSuchSection { section })?;
+    let bars = bars_of(&chart, at);
+    let (start, end) = block(text, &chart, at)?;
+    let own = text[start..end].trim_end();
+    if chart.sections[at].source_span.is_none() || bars.is_empty() {
+        return Err(cannot(number(bars.start), "it's under no section's name: name its section first"));
+    }
+    let copied = format!("{}\n\n{own}\n{}", &text[..start + own.len()], &text[start + own.len()..]);
+    let copied = in_force_again(&copied, number(bars.end), &Force::at(&chart, bars.start))?;
+    let after = read(&copied)?;
+    if drawn_bars(&after).len() != drawn_bars(&chart).len() + bars.len() {
+        return Err(cannot(number(bars.start), "it would not be counted the same written twice"));
+    }
+    kept(&chart, &after, number(bars.start), |bar| {
+        Some(if bar < bars.end { bar } else { bar + bars.len() })
+    })?;
+    Ok(copied)
+}
+
 /// Bars taken out of one section: all of it, or some.
 struct Run {
     /// Its index among the chart's sections.

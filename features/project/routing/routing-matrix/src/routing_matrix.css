@@ -1,0 +1,71 @@
+/* The routing matrix (routing-matrix): Session's panel palette, as the
+   Track Manager has it. Cells are 68 by 32, names 200 wide, the header 32
+   high: lib.rs places them by the same numbers. */
+.fts-rm {
+  position: relative; width: 100%; height: 100%; outline: none;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: #18191c; color: #e5e7eb; font-size: 12px;
+  font-variant-numeric: tabular-nums; user-select: none;
+}
+.fts-rm-head {
+  flex: none; height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  padding: 0 8px; border-bottom: 1px solid #2a2c31;
+}
+.fts-rm-filter {
+  flex: 0 1 220px; min-width: 80px; height: 26px; padding: 0 8px; box-sizing: border-box;
+  border-radius: 6px; border: 1px solid #2a2c31; background: #1d1e22;
+  color: #e5e7eb; font-size: 12px;
+}
+.fts-rm-filter:focus { border-color: #2f6fea; outline: none; }
+.fts-rm-all {
+  flex: none; height: 26px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid #2a2c31; background: transparent; color: #8b9099; font-size: 12px;
+}
+.fts-rm-all.on { background: #22314f; border-color: #2f6fea; color: #e5e7eb; }
+.fts-rm-count { flex: 1; text-align: right; color: #8b9099; }
+
+.fts-rm-table { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.fts-rm-corner {
+  position: absolute; left: 0; top: 0; width: 200px; height: 32px; box-sizing: border-box;
+  display: flex; align-items: center; padding: 0 8px; font-weight: 600; font-size: 11px;
+  color: #8b9099; background: #1d1e22; border-bottom: 1px solid #2a2c31; border-right: 1px solid #2a2c31;
+}
+.fts-rm-columns {
+  position: absolute; left: 200px; right: 0; top: 0; height: 32px; box-sizing: border-box; overflow: hidden;
+  color: #8b9099; font-size: 11px; font-weight: 600;
+  border-bottom: 1px solid #2a2c31; background: #1d1e22;
+}
+.fts-rm-names {
+  position: absolute; left: 0; width: 200px; top: 32px; bottom: 0; box-sizing: border-box; overflow: hidden;
+  background: #1a1b1f; border-right: 1px solid #2a2c31;
+}
+.fts-rm-cells { position: absolute; left: 200px; right: 0; top: 32px; bottom: 0; overflow: hidden; }
+.fts-rm-empty { padding: 14px 12px; color: #5d6169; }
+
+.fts-rm .c-from {
+  position: absolute; left: 0; width: 199px; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 6px;
+  overflow: hidden; white-space: nowrap; box-sizing: border-box; border-bottom: 1px solid #1f2024;
+}
+.fts-rm .c-from .swatch { flex: none; width: 8px; height: 14px; border-radius: 2px; }
+.fts-rm .c-from .name { overflow: hidden; text-overflow: ellipsis; }
+.fts-rm .c-to {
+  position: absolute; top: 0; width: 68px; height: 31px; line-height: 31px; padding: 0 4px; box-sizing: border-box;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center;
+}
+.fts-rm .lit { color: #ffffff; background: #22314f; }
+
+.fts-rm .at { position: absolute; width: 68px; height: 32px; padding: 3px; box-sizing: border-box; border-bottom: 1px solid #1f2024; }
+.fts-rm .at.cursor { box-shadow: inset 0 0 0 2px #2f6fea; }
+.fts-rm .cell {
+  height: 25px; line-height: 23px; border-radius: 5px; font-size: 12px; text-align: center;
+  border: 1px solid transparent; box-sizing: border-box; pointer-events: none;
+}
+.fts-rm .cell.open { border-color: #26282d; }
+.fts-rm .at:hover .cell.open { border-color: #6b7079; }
+.fts-rm .cell.parent { color: #e5e7eb; }
+.fts-rm .cell.parent-off { color: #5d6169; }
+.fts-rm .cell.send { background: #2f6fea; color: #ffffff; }
+.fts-rm .cell.send-aside { background: #a35bd6; color: #ffffff; }
+.fts-rm .cell.send-muted { background: #2a2c31; color: #8b9099; }
+.fts-rm .cell.several { background: #34363c; color: #e5e7eb; }
+.fts-rm .cell.feeds-back { background: #1f2024; }

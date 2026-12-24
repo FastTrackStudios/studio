@@ -1,7 +1,7 @@
 //! A phone linked to a lights machine: the strip says how the link stands,
 //! and it and Home open the sheet that picks the machine.
 
-use crate::integration::touch::{open, press};
+use super::touch::{open, press};
 
 /// The output's words on the strip, and its state.
 fn output(words: &str) -> (Vec<String>, String) {

@@ -2,7 +2,8 @@
 //!
 //! - before the bar's chords, in its own text: an ending `[1]`, a road sign
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
-//!   this bar only), a break `\break` or `\pageBreak`;
+//!   this bar only), a break `\break` or `\pageBreak`. In a bar of notes
+//!   (`<< C ; m{ … } >>`) they open its chords: `<< \break C ; m{ … } >>`;
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
 //! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3`
 //!   (from beat 1 to the end of the third bar on), `hairpin > 3..+0:4` (beats 3 and 4)
@@ -15,8 +16,8 @@
 
 use chart::{BarMark, ChartRefusal, Navigation, Starts, Swell};
 use chord_chart::Chart;
-use chord_chart::chart::LayoutBreak;
 use chord_chart::chart::notations::HairpinKind;
+use chord_chart::chart::{LayoutBreak, Measure, Melody};
 use chord_chart::time::Tempo;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
@@ -30,6 +31,17 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
     let (start, end) = span(text, chart, bar)?;
     let above =
         |old: &dyn Fn(&str) -> bool, new: Option<String>| line_above(text, start, old, new).ok_or_else(|| on_a_line_of_its_own(bar));
+    if let BarMark::Meter {
+        numerator, denominator, ..
+    } = mark
+        && on
+        && block_opens(&text[start..end]) > 0
+        && let Some(measure) = bars.get(bar.wrapping_sub(1) as usize)
+        && melody_beats(measure) > f64::from(*numerator) * 4.0 / f64::from(*denominator) + 0.001
+    {
+        let why = format!("its notes are longer than a bar of {numerator}/{denominator}: shorten them first");
+        return Err(ChartRefusal::CannotEdit { bar, why });
+    }
     let edited = match mark {
         BarMark::Dynamic { level, beat } => {
             let beats = bars.get(bar.wrapping_sub(1) as usize).map_or(0, |measure| measure.time_signature.0);
@@ -150,7 +162,13 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
         beat: hairpin.start_beat.max(1),
         until: if hairpin.end_beat == u8::MAX { 0 } else { hairpin.end_beat },
     }));
-    marks.extend(leading(&text[start..end]).into_iter().filter_map(|(_, token)| read_prefix(token)));
+    let (before, chords) = text[start..end].split_at(block_opens(&text[start..end]));
+    marks.extend(
+        leading(before)
+            .into_iter()
+            .chain(leading(chords))
+            .filter_map(|(_, token)| read_prefix(token)),
+    );
     if repeat_start_at(text, start).is_some() {
         marks.push(BarMark::RepeatStart);
     }
@@ -540,8 +558,40 @@ fn same_kind(a: &BarMark, b: &BarMark) -> bool {
     core::mem::discriminant(a) == core::mem::discriminant(b)
 }
 
+/// How long the longest voice of `measure`'s notes is, in quarter notes.
+fn melody_beats(measure: &Measure) -> f64 {
+    let beats = |melody: &Melody| melody.notes.iter().map(|note| note.duration_beats()).sum::<f64>();
+    measure.melodies.iter().map(beats).fold(0.0, f64::max)
+}
+
+/// Where the chords of a bar of notes (`<< C ; m{ … } >>`, words maybe
+/// before it) begin: past its `<<`. 0 for a bar that isn't one.
+fn block_opens(bar: &str) -> usize {
+    let words = leading(bar).last().map_or(0, |((_, to), _)| *to);
+    let gap = bar[words..].len() - bar[words..].trim_start().len();
+    if bar[words + gap..].starts_with("<<") { words + gap + 2 } else { 0 }
+}
+
+/// The bar at `start..end` with `mark` before its chords, in the place of
+/// the one of its kind there, or without it.
 fn prefix(text: &str, (start, end): (usize, usize), meter: (u8, u8), mark: &BarMark, on: bool) -> String {
-    let bar = &text[start..end];
+    let (before, chords) = text[start..end].split_at(block_opens(&text[start..end]));
+    if before.is_empty() {
+        return format!("{}{}{}", &text[..start], marked(chords, meter, mark, on), &text[end..]);
+    }
+    // Inside the `<<`, where the block's chords are; words before it stay there.
+    let before = marked(before, meter, mark, false);
+    format!(
+        "{}{} {}{}",
+        &text[..start],
+        before.trim_end(),
+        marked(chords, meter, mark, on).trim_start(),
+        &text[end..]
+    )
+}
+
+/// `bar`'s chords opened with `mark`, or with none of its kind.
+fn marked(bar: &str, meter: (u8, u8), mark: &BarMark, on: bool) -> String {
     let mut written = bar.to_owned();
     // Its own kind's token out (the last first, so the ranges hold).
     for ((a, b), token) in leading(bar).into_iter().rev() {
@@ -553,5 +603,5 @@ fn prefix(text: &str, (start, end): (usize, usize), meter: (u8, u8), mark: &BarM
     if on {
         written = format!("{} {}", token(mark, meter), written.trim_start());
     }
-    format!("{}{}{}", &text[..start], written, &text[end..])
+    written
 }
