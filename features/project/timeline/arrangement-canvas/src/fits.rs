@@ -26,7 +26,11 @@ impl ValuesOf {
             ValuesOf::Fixed(values) => values.clone(),
             ValuesOf::Item { values, stand_in } => {
                 let values = values.clone().num("item.fade_in", x[2]).num("item.fade_out", x[3]);
-                if *stand_in { values.text("item.name", crate::paint::STAND_IN) } else { values }
+                if *stand_in {
+                    values.text("item.name", crate::paint::STAND_IN)
+                } else {
+                    values
+                }
             }
         }
     }
@@ -77,7 +81,10 @@ impl Fitters {
         let threads = (0..threads.max(1))
             .map(|n| {
                 let (queue, send) = (queue.clone(), send.clone());
-                std::thread::Builder::new().name(format!("fits-{n}")).spawn(move || work(&queue, &send)).expect("a thread to fit pages")
+                std::thread::Builder::new()
+                    .name(format!("fits-{n}"))
+                    .spawn(move || work(&queue, &send))
+                    .expect("a thread to fit pages")
             })
             .collect();
         Fitters { queue, done, threads }
@@ -122,7 +129,16 @@ fn work(queue: &(Mutex<Queue>, Condvar), send: &mpsc::Sender<Done>) {
         };
         let mut tries = 0;
         let fit = crate::paint::search(&job.lanes, job.page, &|x| job.values.at(x), job.spans, &job.inputs, &mut tries);
-        if send.send(Done { pages: job.pages, key: job.key, asked: job.spans, fit, tries }).is_err() {
+        if send
+            .send(Done {
+                pages: job.pages,
+                key: job.key,
+                asked: job.spans,
+                fit,
+                tries,
+            })
+            .is_err()
+        {
             return;
         }
     }

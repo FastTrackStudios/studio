@@ -9,9 +9,24 @@ fn par() -> FixtureType {
         4,
         vec![
             (0, Attribute::Dimmer),
-            (1, Attribute::ColorAdd { channel: ColorChannel::Red }),
-            (2, Attribute::ColorAdd { channel: ColorChannel::Green }),
-            (3, Attribute::ColorAdd { channel: ColorChannel::Blue }),
+            (
+                1,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
+            ),
+            (
+                2,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Green,
+                },
+            ),
+            (
+                3,
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+            ),
         ],
     );
     FixtureType {
@@ -84,11 +99,18 @@ fn a_type_is_found_by_its_name_or_an_alias_however_it_is_spelt() {
 #[test]
 fn add_replace_remove_and_alias() {
     let mover = FixtureType::new("Mover", "2ch", ChannelMap::new(2, vec![(0, Attribute::Pan), (1, Attribute::Tilt)]));
-    let added = library().apply(&AddType { fixture_type: mover.clone() }).unwrap();
+    let added = library()
+        .apply(&AddType {
+            fixture_type: mover.clone(),
+        })
+        .unwrap();
     assert_eq!(added.types().count(), 2);
 
     let wider = FixtureType {
-        movement: Some(Movement { pan_deg: 540.0, tilt_deg: 270.0 }),
+        movement: Some(Movement {
+            pan_deg: 540.0,
+            tilt_deg: 270.0,
+        }),
         ..mover
     };
     let replaced = added
@@ -123,7 +145,10 @@ fn each_refusal_says_why() {
     );
     assert_eq!(
         refused(AddType {
-            fixture_type: FixtureType { modes: BTreeMap::new(), ..par() }
+            fixture_type: FixtureType {
+                modes: BTreeMap::new(),
+                ..par()
+            }
         }),
         FixtureError::NoModes { name: "Par RGB".into() }
     );
@@ -139,7 +164,10 @@ fn each_refusal_says_why() {
         }),
         FixtureError::ChannelPastFootprint { offset: 2, footprint: 2 }
     );
-    assert_eq!(refused(AddType { fixture_type: par() }), FixtureError::NameTaken { name: "Par RGB".into() });
+    assert_eq!(
+        refused(AddType { fixture_type: par() }),
+        FixtureError::NameTaken { name: "Par RGB".into() }
+    );
     assert_eq!(
         refused(AddType {
             fixture_type: FixtureType {
@@ -149,7 +177,10 @@ fn each_refusal_says_why() {
         }),
         FixtureError::NameTaken { name: "uking-par".into() }
     );
-    assert_eq!(refused(RemoveType { name: "Nope".into() }), FixtureError::NoSuchType { name: "Nope".into() });
+    assert_eq!(
+        refused(RemoveType { name: "Nope".into() }),
+        FixtureError::NoSuchType { name: "Nope".into() }
+    );
     assert_eq!(
         refused(AddAlias {
             name: "Par RGB".into(),

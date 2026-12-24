@@ -20,7 +20,11 @@ struct Song {
 fn facts_of(key: Option<&str>, tempo: Option<f64>, length: Option<f64>) -> String {
     let tempo = tempo.map(|tempo| format!("{}", tempo.round()));
     let length = length.map(clock);
-    [key.map(str::to_owned), tempo, length].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
+    [key.map(str::to_owned), tempo, length]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ")
 }
 
 /// The link's words without its dot, which is drawn: `voyager · 12 ms`.
@@ -29,7 +33,11 @@ fn link_words(words: &str) -> String {
 }
 
 #[component]
-pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<LightAsk>, #[props(default)] on_settings: Option<EventHandler<()>>) -> Element {
+pub fn HomePage(
+    #[props(default)] venue: Option<String>,
+    on_light: Callback<LightAsk>,
+    #[props(default)] on_settings: Option<EventHandler<()>>,
+) -> Element {
     let shell = use_shell();
     let launcher = try_use_context::<InLauncher>();
     let choosing = try_use_context::<ChoosingSet>();
@@ -48,7 +56,10 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
                         RowKind::Song { key, tempo, length, .. } => facts_of(key.as_deref(), *tempo, *length),
                         _ => String::new(),
                     };
-                    Song { title: row.title.clone(), facts }
+                    Song {
+                        title: row.title.clone(),
+                        facts,
+                    }
                 })
                 .collect()
         })

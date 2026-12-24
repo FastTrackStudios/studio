@@ -179,7 +179,10 @@ impl Keyflow {
             let plays = crate::playback::heard(&chart).is_ok_and(|heard| !heard.references.is_empty());
             (chart_editing::retitled(&chart.text, name).map_err(|why| why.to_string())?, plays)
         };
-        let taken = self.keep(&Brought { title: name.to_owned(), text })?;
+        let taken = self.keep(&Brought {
+            title: name.to_owned(),
+            text,
+        })?;
         self.open(&taken.entry);
         let mut said = vec![format!("Copied as {}", taken.entry.title)];
         if plays {

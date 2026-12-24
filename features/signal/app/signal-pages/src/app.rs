@@ -10,23 +10,23 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{Opened, Where};
 use launcher_model::phone_page::RigPage;
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
-use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::status::EngineStatus;
+use signal_live_view::tokens::{DESK, FILL, FONT, INK, INK_2, INK_3, LIVE, LIVE_BG, R_MD, RULE, RULE_STRONG, SHEET, WARN};
 use signal_live_view::{Around, LiveRef, ProgramHost, RigHere, RigState, SongSwitch};
 
 use signal_arrangement_view::{SignalArrangement, SongRef};
 use signal_cues::{Cue, CueEdit};
 use signal_performance::Template;
 
+use crate::chart_pane::{ChartFoot, ChartPlace, ChartView};
 use crate::home::Home;
-use crate::new_rig::{NewRig, NewRigWindow};
-use crate::window::{GROUNDS, RigTabs, ShellKeys, Strip, TabAsk, asked};
 use crate::host::{Began, HostRef, RigNow, Transport};
 use crate::mode::Link;
 use crate::navigation::{arrive, following, opening, rig_page, switch_set};
+use crate::new_rig::{NewRig, NewRigWindow};
 use crate::setlist_side::{SetlistActions, SetlistSide};
-use crate::chart_pane::{ChartFoot, ChartPlace, ChartView};
 use crate::song_strip::{BarSong, SongStrip, StripTransport, bar_song, playhead, section_at, tempo_text};
+use crate::window::{GROUNDS, RigTabs, ShellKeys, Strip, TabAsk, asked};
 
 /// A section step button's look.
 const STEP: &str = "flex:none; padding:2px 9px; border-radius:6px; border:1px solid #8884; background:transparent; color:inherit; font:700 13px sans-serif;";
@@ -55,7 +55,12 @@ fn song_profiles(host: &HostRef, order: Option<&RunningOrder>, _edits: u32) -> V
     order
         .songs()
         .iter()
-        .filter_map(|row| host.0.song_overrides(row.entry).and_then(|(_, overrides)| overrides.profile).map(|profile| (row.entry, profile)))
+        .filter_map(|row| {
+            host.0
+                .song_overrides(row.entry)
+                .and_then(|(_, overrides)| overrides.profile)
+                .map(|profile| (row.entry, profile))
+        })
         .collect()
 }
 
@@ -183,7 +188,12 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
                 }
                 let next = arrive(next);
                 let song = (next.song != at.peek().song)
-                    .then(|| order.peek().as_ref().and_then(|order| order.songs().get(next.song).map(|row| row.entry)))
+                    .then(|| {
+                        order
+                            .peek()
+                            .as_ref()
+                            .and_then(|order| order.songs().get(next.song).map(|row| row.entry))
+                    })
                     .flatten();
                 at.set(next);
                 if let Some(entry) = song {
@@ -248,7 +258,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             order
                 .read()
                 .as_ref()
-                .map(|order| order.songs().iter().map(|row| (row.entry, host.0.sections(row.entry))).collect::<Vec<_>>())
+                .map(|order| {
+                    order
+                        .songs()
+                        .iter()
+                        .map(|row| (row.entry, host.0.sections(row.entry)))
+                        .collect::<Vec<_>>()
+                })
                 .unwrap_or_default()
         }
     });
@@ -289,7 +305,10 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
     });
     let strip = {
         let (host_seek, host_step, host_play, host_section) = (host.clone(), host.clone(), host.clone(), host.clone());
-        let transport = StripTransport { playing: playing().is_some_and(|(_, on)| on), linked: matches!(link(), Link::Up { .. }) };
+        let transport = StripTransport {
+            playing: playing().is_some_and(|(_, on)| on),
+            linked: matches!(link(), Link::Up { .. }),
+        };
         let row = up();
         let facts = row.as_ref().map(|(_, row)| song_facts(row)).unwrap_or_default();
         let length = progress_view_model::song(&bar_project.read()).end;
@@ -339,7 +358,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         .map(|(entry, _)| entry)
         .or(playing().map(|(entry, _)| entry))
         .or_else(|| order.read().as_ref().and_then(|order| order.songs().first().map(|row| row.entry)));
-    let arranged = arranged.map(|entry| (entry, title_of(order.read().as_ref(), entry).unwrap_or_default(), place().filter(|(at, _)| *at == entry).map(|(_, cue)| cue)));
+    let arranged = arranged.map(|entry| {
+        (
+            entry,
+            title_of(order.read().as_ref(), entry).unwrap_or_default(),
+            place().filter(|(at, _)| *at == entry).map(|(_, cue)| cue),
+        )
+    });
     let open_rig = use_callback({
         let host = host.clone();
         move |name: String| {
@@ -553,7 +578,13 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
         RigNow::Playing { profile, .. } | RigNow::Loading { profile } if !profile.is_empty() => profile,
         _ => "Rig".to_owned(),
     });
-    let strip_now = Strip { rigs: tabs, on_home, opens: host.0.opens_rigs(), one, ask };
+    let strip_now = Strip {
+        rigs: tabs,
+        on_home,
+        opens: host.0.opens_rigs(),
+        one,
+        ask,
+    };
     // What the window is on: Home, or the rig's screen.
     let centre = if on_home() {
         rsx! { Home { host: host.clone(), open: tabs, onopen: open_rig, onnew: move |template: Template| naming.set(Some(template)) } }
@@ -688,23 +719,57 @@ struct AutoLook {
 fn auto_look(now: &crate::host::AutoNow) -> AutoLook {
     const AMBER_FILL: &str = "rgba(232,160,48,0.16)";
     match (now.on, &now.manual, now.waiting) {
-        (false, _, _) => AutoLook { label: "MANUAL", detail: "no programmed change fires".to_owned(), press: "Press to follow again, from the next change.", colour: WARN, fill: AMBER_FILL, dot: WARN },
-        (true, Some(patch), _) => AutoLook { label: "AUTO", detail: format!("{patch} held till the next change"), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: WARN },
-        (true, None, true) => AutoLook { label: "AUTO", detail: "from the next change".to_owned(), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: WARN },
-        (true, None, false) => AutoLook { label: "AUTO", detail: "following".to_owned(), press: "Press for manual.", colour: LIVE, fill: LIVE_BG, dot: LIVE },
+        (false, _, _) => AutoLook {
+            label: "MANUAL",
+            detail: "no programmed change fires".to_owned(),
+            press: "Press to follow again, from the next change.",
+            colour: WARN,
+            fill: AMBER_FILL,
+            dot: WARN,
+        },
+        (true, Some(patch), _) => AutoLook {
+            label: "AUTO",
+            detail: format!("{patch} held till the next change"),
+            press: "Press for manual.",
+            colour: LIVE,
+            fill: LIVE_BG,
+            dot: WARN,
+        },
+        (true, None, true) => AutoLook {
+            label: "AUTO",
+            detail: "from the next change".to_owned(),
+            press: "Press for manual.",
+            colour: LIVE,
+            fill: LIVE_BG,
+            dot: WARN,
+        },
+        (true, None, false) => AutoLook {
+            label: "AUTO",
+            detail: "following".to_owned(),
+            press: "Press for manual.",
+            colour: LIVE,
+            fill: LIVE_BG,
+            dot: LIVE,
+        },
     }
 }
 
 /// A song's key and tempo as the strip says them: "Key Db · 140 bpm ·
 /// Bbm" (the key, the tempo, then what else its key line says).
 fn song_facts(row: &launcher_model::Row) -> String {
-    let RowKind::Song { key, tempo, .. } = &row.what else { return String::new() };
+    let RowKind::Song { key, tempo, .. } = &row.what else {
+        return String::new();
+    };
     let (chip, rest) = key.as_deref().map(crate::setlist_side::split_key).unwrap_or_default();
-    [(!chip.is_empty()).then(|| format!("Key {chip}")), tempo.filter(|bpm| *bpm > 0.0).map(tempo_text), (!rest.is_empty()).then_some(rest)]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
+    [
+        (!chip.is_empty()).then(|| format!("Key {chip}")),
+        tempo.filter(|bpm| *bpm > 0.0).map(tempo_text),
+        (!rest.is_empty()).then_some(rest),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 /// A song's title in `order`, by its entry.
@@ -900,7 +965,15 @@ fn ArrangementNow(
         let host = host.clone();
         move || {
             edits();
-            host.0.sections(entry).into_iter().map(|section| Cue { section: section.name, patch: section.patch, alternate: None }).collect::<Vec<_>>()
+            host.0
+                .sections(entry)
+                .into_iter()
+                .map(|section| Cue {
+                    section: section.name,
+                    patch: section.patch,
+                    alternate: None,
+                })
+                .collect::<Vec<_>>()
         }
     });
     let patches = use_hook({
@@ -1027,13 +1100,20 @@ mod tests {
     use crate::host::AutoNow;
 
     fn now(on: bool, manual: Option<&str>, waiting: bool) -> AutoNow {
-        AutoNow { on, manual: manual.map(str::to_owned), waiting }
+        AutoNow {
+            on,
+            manual: manual.map(str::to_owned),
+            waiting,
+        }
     }
 
     #[test]
     fn the_auto_toggle_says_auto_or_manual_and_its_dot_what_holds() {
         let following = auto_look(&now(true, None, false));
-        assert_eq!((following.label, following.dot, following.detail.as_str()), ("AUTO", LIVE, "following"));
+        assert_eq!(
+            (following.label, following.dot, following.detail.as_str()),
+            ("AUTO", LIVE, "following")
+        );
         let held = auto_look(&now(true, Some("Lead"), false));
         assert_eq!((held.label, held.dot), ("AUTO", WARN));
         assert!(held.detail.contains("Lead"), "the held patch is named");

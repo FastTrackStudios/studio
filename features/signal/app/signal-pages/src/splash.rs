@@ -138,9 +138,7 @@ pub fn Splash(ready: bool, ongone: EventHandler<()>) -> Element {
     }
     let tall = LOGO_W * VIEW.3 / VIEW.2;
     let out = if leaving() {
-        format!(
-            "animation: sig-out {OUT_MS}ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none;"
-        )
+        format!("animation: sig-out {OUT_MS}ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none;")
     } else {
         String::new()
     };

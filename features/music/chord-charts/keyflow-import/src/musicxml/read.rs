@@ -333,7 +333,10 @@ impl Reader {
         let sharps = i32::from(fifths) + 7 * self.sounds.semitones - 12 * self.sounds.steps;
         let turn = if sharps > 7 { 1 } else { -i32::from(sharps < -7) };
         let named = (sharps - 12 * turn).clamp(-7, 7);
-        ((i8::try_from(named).unwrap_or(0), minor), Interval::new(self.sounds.steps + turn, self.sounds.semitones))
+        (
+            (i8::try_from(named).unwrap_or(0), minor),
+            Interval::new(self.sounds.steps + turn, self.sounds.semitones),
+        )
     }
 
     fn note(&mut self, node: Node, at: &mut Ticks, bar: &mut Bar, voices: &mut Vec<(String, Vec<Note>)>) {

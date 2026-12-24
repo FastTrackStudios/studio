@@ -48,7 +48,10 @@ pub struct FxChain {
 
 /// A node in the FX chain — either a plugin or a container of child nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[expect(clippy::large_enum_variant, reason = "a chain is read once and holds a few nodes; boxing a plug-in would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a chain is read once and holds a few nodes; boxing a plug-in would change every caller"
+)]
 pub enum FxChainNode {
     Plugin(FxPlugin),
     Container(FxContainer),
@@ -156,8 +159,17 @@ impl FxParamModulation {
     /// The block `lines` (`<PROGRAMENV param …` to `>`) as a modulation.
     pub fn parse(lines: &[&str]) -> Self {
         let header = lines.first().map_or("", |line| line.trim());
-        let param = header.strip_prefix("<PROGRAMENV").unwrap_or("").split_whitespace().next().unwrap_or("0");
-        let on = |key: &str| lines.iter().any(|line| line.trim().strip_prefix(key).and_then(|rest| rest.split_whitespace().next()) == Some("1"));
+        let param = header
+            .strip_prefix("<PROGRAMENV")
+            .unwrap_or("")
+            .split_whitespace()
+            .next()
+            .unwrap_or("0");
+        let on = |key: &str| {
+            lines
+                .iter()
+                .any(|line| line.trim().strip_prefix(key).and_then(|rest| rest.split_whitespace().next()) == Some("1"))
+        };
         Self {
             param: parse_param_ref(param),
             lfo: on("LFO "),
@@ -166,17 +178,25 @@ impl FxParamModulation {
                 let line = line.trim();
                 line.starts_with("PLINK ") || line.starts_with("MIDIPLINK ")
             }),
-            lines: lines.iter().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect(),
+            lines: lines
+                .iter()
+                .map(|line| line.trim().to_string())
+                .filter(|line| !line.is_empty())
+                .collect(),
         }
     }
 
     /// What drives it, in words (`an LFO`, `audio control and a parameter
     /// link`); none when its block turns nothing on.
     pub fn kind(&self) -> Option<String> {
-        let kinds: Vec<&str> = [(self.lfo, "an LFO"), (self.audio_control, "audio control"), (self.link, "a parameter link")]
-            .into_iter()
-            .filter_map(|(on, kind)| on.then_some(kind))
-            .collect();
+        let kinds: Vec<&str> = [
+            (self.lfo, "an LFO"),
+            (self.audio_control, "audio control"),
+            (self.link, "a parameter link"),
+        ]
+        .into_iter()
+        .filter_map(|(on, kind)| on.then_some(kind))
+        .collect();
         match kinds.as_slice() {
             [] => None,
             [one] => Some((*one).to_string()),
@@ -1013,7 +1033,11 @@ fn extract_block<'a>(lines: &[&'a str], start: usize) -> (Vec<&'a str>, usize) {
 /// A block's lines inside its opening and closing ones, trimmed.
 fn block_body(block: &[&str]) -> Vec<String> {
     let inside = block.get(1..block.len().saturating_sub(1)).unwrap_or(&[]);
-    inside.iter().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect()
+    inside
+        .iter()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// Extract all double-quoted strings from a line.
@@ -1918,7 +1942,8 @@ mod tests {
 
     #[test]
     fn a_js_path_reaper_writes_bare_is_its_name() {
-        let content = "<FXCHAIN\n  <JS midi/drumtrigger \"Kick Trig\"\n    -30 0 36\n  >\n  <JS utility/volume_pan_sample_accurate_auto \"\"\n  >\n>";
+        let content =
+            "<FXCHAIN\n  <JS midi/drumtrigger \"Kick Trig\"\n    -30 0 36\n  >\n  <JS utility/volume_pan_sample_accurate_auto \"\"\n  >\n>";
         let chain = FxChain::parse(content).unwrap();
         let plugins: Vec<(&str, &str, Option<&str>)> = chain
             .nodes
@@ -1932,7 +1957,11 @@ mod tests {
             plugins,
             [
                 ("midi/drumtrigger", "midi/drumtrigger", Some("Kick Trig")),
-                ("utility/volume_pan_sample_accurate_auto", "utility/volume_pan_sample_accurate_auto", None),
+                (
+                    "utility/volume_pan_sample_accurate_auto",
+                    "utility/volume_pan_sample_accurate_auto",
+                    None
+                ),
             ]
         );
     }
@@ -2347,7 +2376,9 @@ mod tests {
   WAK 0 0
 >"#;
         let chain = FxChain::parse(content).unwrap();
-        let [FxChainNode::Plugin(plugin)] = chain.nodes.as_slice() else { panic!("one plug-in: {:?}", chain.nodes) };
+        let [FxChainNode::Plugin(plugin)] = chain.nodes.as_slice() else {
+            panic!("one plug-in: {:?}", chain.nodes)
+        };
         assert_eq!(plugin.preset_name.as_deref(), Some("Program 1"));
         assert_eq!(plugin.fxid.as_deref(), Some("{319F097F}"));
         let params: Vec<u32> = plugin.param_envelopes.iter().map(|envelope| envelope.param.index).collect();
@@ -2449,7 +2480,12 @@ mod tests {
     #[test]
     fn a_parmenv_header_is_the_parameters_range_default_and_label() {
         // As REAPER 7 wrote them for an Audio Unit's cutoff and a CLAP's level.
-        let au = parse_parmenv(&["<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"", "ACT 1 -1", "PT 0 500 0", ">"]);
+        let au = parse_parmenv(&[
+            "<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"",
+            "ACT 1 -1",
+            "PT 0 500 0",
+            ">",
+        ]);
         assert_eq!((au.minimum, au.maximum, au.default_value), (10.0, 23760.0, 11885.0));
         assert_eq!(au.label.as_deref(), Some("Cutoff Frequency / Lowpass"));
         assert_eq!(au.points[0].value, 500.0, "in the parameter's own units");
@@ -2457,8 +2493,15 @@ mod tests {
         assert_eq!((clap.minimum, clap.maximum, clap.default_value), (-1.0, 1.0, 0.0));
         let bare = parse_parmenv(&["<PARMENV 1:_Gain 0 1 0.25", ">"]);
         assert_eq!((bare.minimum, bare.maximum, bare.label), (0.0, 1.0, None));
-        let written = FxParamEnvelope { raw_block: String::new(), ..au }.to_rpp_string();
-        assert!(written.starts_with("<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"\n"), "{written}");
+        let written = FxParamEnvelope {
+            raw_block: String::new(),
+            ..au
+        }
+        .to_rpp_string();
+        assert!(
+            written.starts_with("<PARMENV 0:0 10 23760 11885 \"Cutoff Frequency / Lowpass\"\n"),
+            "{written}"
+        );
     }
 
     #[test]

@@ -311,7 +311,15 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([Mark::RepeatBar, Mark::RepeatStart, Mark::RepeatEnd(2), Mark::RepeatEnd(3), Mark::Ending(1), Mark::Ending(2), Mark::Ending(3)]);
+        all.extend([
+            Mark::RepeatBar,
+            Mark::RepeatStart,
+            Mark::RepeatEnd(2),
+            Mark::RepeatEnd(3),
+            Mark::Ending(1),
+            Mark::Ending(2),
+            Mark::Ending(3),
+        ]);
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
@@ -389,17 +397,33 @@ impl Mark {
     #[must_use]
     pub fn bar_mark(self, tempo: u32) -> BarMark {
         match self {
-            Mark::Dynamic(n) => BarMark::Dynamic { level: Mark::dynamic(n).into(), beat: 1 },
+            Mark::Dynamic(n) => BarMark::Dynamic {
+                level: Mark::dynamic(n).into(),
+                beat: 1,
+            },
             Mark::Tempo => BarMark::Tempo { bpm: tempo },
-            Mark::Meter(numerator, denominator) => BarMark::Meter { numerator, denominator, once: false },
-            Mark::OneBar(numerator, denominator) => BarMark::Meter { numerator, denominator, once: true },
+            Mark::Meter(numerator, denominator) => BarMark::Meter {
+                numerator,
+                denominator,
+                once: false,
+            },
+            Mark::OneBar(numerator, denominator) => BarMark::Meter {
+                numerator,
+                denominator,
+                once: true,
+            },
             Mark::RepeatBar => BarMark::RepeatBar,
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
             Mark::Break(starts) => BarMark::Break { starts },
-            Mark::Hairpin(swell) => BarMark::Hairpin { swell, bars: 1, beat: 1, until: 0 },
+            Mark::Hairpin(swell) => BarMark::Hairpin {
+                swell,
+                bars: 1,
+                beat: 1,
+                until: 0,
+            },
         }
     }
 
@@ -446,7 +470,16 @@ pub enum Does {
 
 /// What a tuplet of `notes` (2 to 9) is called.
 fn tuplet_name(notes: u8) -> &'static str {
-    ["Duplet", "Triplet", "Quadruplet", "Quintuplet", "Sextuplet", "Septuplet", "Octuplet", "Nonuplet"][usize::from(notes.clamp(2, 9)) - 2]
+    [
+        "Duplet",
+        "Triplet",
+        "Quadruplet",
+        "Quintuplet",
+        "Sextuplet",
+        "Septuplet",
+        "Octuplet",
+        "Nonuplet",
+    ][usize::from(notes.clamp(2, 9)) - 2]
 }
 
 impl Action {
@@ -457,7 +490,14 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Beam, Action::Rest, Action::SilentSpace]);
+        all.extend([
+            Action::Dot,
+            Action::Tie,
+            Action::Slur,
+            Action::Beam,
+            Action::Rest,
+            Action::SilentSpace,
+        ]);
         all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
@@ -486,9 +526,26 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::CutNotes, Action::PasteBars, Action::Repeat, Action::LongRest]);
+        all.extend([
+            Action::Transpose(1),
+            Action::Transpose(-1),
+            Action::CopyBars,
+            Action::CutNotes,
+            Action::PasteBars,
+            Action::Repeat,
+            Action::LongRest,
+        ]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
-        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Plays, Action::Annotate]);
+        all.extend([
+            Action::Mix(1),
+            Action::Mix(-1),
+            Action::Speed(1),
+            Action::Speed(-1),
+            Action::Loop,
+            Action::Click,
+            Action::Plays,
+            Action::Annotate,
+        ]);
         all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
@@ -677,7 +734,10 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
-            Action::ShowFor(who) => who.name().map_or_else(|| "Show the chart as written".into(), |name| format!("Show the chart for {name}").into()),
+            Action::ShowFor(who) => who.name().map_or_else(
+                || "Show the chart as written".into(),
+                |name| format!("Show the chart for {name}").into(),
+            ),
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
             Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
@@ -717,7 +777,9 @@ impl Action {
             Action::Slur => "S",
             Action::Rest => "0",
             Action::SilentSpace | Action::Beam | Action::ShowFor(_) => "palette",
-            Action::Tuplet(notes) => ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2],
+            Action::Tuplet(notes) => {
+                ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
+            }
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
@@ -806,7 +868,11 @@ impl Action {
     /// when it has one ([`Action::web_key`]), else its own.
     #[must_use]
     pub fn key_on(self, web: bool) -> &'static str {
-        if web { self.web_key().unwrap_or_else(|| self.key()) } else { self.key() }
+        if web {
+            self.web_key().unwrap_or_else(|| self.key())
+        } else {
+            self.key()
+        }
     }
 
     /// [`Action::key_on`] where this is running.
@@ -836,7 +902,11 @@ impl Action {
         Action::all().into_iter().find(|action| {
             action.web_key().is_some_and(|key| {
                 let last = key.rsplit('+').next().unwrap_or_default();
-                let place = if last.len() == 1 && last.as_bytes()[0].is_ascii_digit() { format!("Digit{last}") } else { format!("Key{last}") };
+                let place = if last.len() == 1 && last.as_bytes()[0].is_ascii_digit() {
+                    format!("Digit{last}")
+                } else {
+                    format!("Key{last}")
+                };
                 place == code
             })
         })

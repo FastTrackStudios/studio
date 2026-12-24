@@ -40,14 +40,21 @@ impl PartialEq for HandsOut {
 ///
 /// The text doesn't read as a chart.
 pub fn paper(text: &str) -> Result<Vec<String>, String> {
-    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(|page| page.svg()).collect())
+    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?
+        .pages
+        .iter()
+        .map(|page| page.svg())
+        .collect())
 }
 
 /// `title` as the name of a file with `extension`: what a disk won't take in
 /// one left out.
 #[must_use]
 pub fn file_name(title: &str, extension: &str) -> String {
-    let kept: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
+    let kept: String = title
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c })
+        .collect();
     let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = words.trim_matches('.').trim();
     format!("{}.{extension}", if name.is_empty() { "Chart" } else { name })
@@ -76,7 +83,10 @@ impl Keyflow {
                 Some(part) => (
                     shown.titled(&chart.title),
                     part.and_then(|part| {
-                        let written = Transposed { steps: part.steps, semitones: part.semitones.into() };
+                        let written = Transposed {
+                            steps: part.steps,
+                            semitones: part.semitones.into(),
+                        };
                         keyflow_export::part_as_musicxml(&part.text, written)
                     }),
                 ),
@@ -114,7 +124,10 @@ pub fn HandOutChoice() -> Element {
     let mut offers = vec![(Action::CopyChart, "Make a copy")];
     if out {
         offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
-        offers.extend([(Action::SaveAs(Format::MusicXml), "Save as MusicXML"), (Action::SaveAs(Format::Midi), "Save as MIDI")]);
+        offers.extend([
+            (Action::SaveAs(Format::MusicXml), "Save as MusicXML"),
+            (Action::SaveAs(Format::Midi), "Save as MIDI"),
+        ]);
     }
     let heading = if out { "Copy, print and share" } else { "Copy" };
     let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 28.0 };

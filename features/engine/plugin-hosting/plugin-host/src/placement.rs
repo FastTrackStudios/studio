@@ -90,7 +90,9 @@ pub fn place(plugin: &Descriptor, chosen: Option<Placement>, purpose: Purpose) -
     if let Some(extension) = unforwarded(&plugin.host_extensions) {
         return Placed {
             placement: Placement::InProcess,
-            because: PlacedBecause::NeedsHostExtension { extension: extension.into() },
+            because: PlacedBecause::NeedsHostExtension {
+                extension: extension.into(),
+            },
         };
     }
     match chosen {
@@ -107,7 +109,10 @@ pub fn place(plugin: &Descriptor, chosen: Option<Placement>, purpose: Purpose) -
 
 /// The first of `asked` a sandbox doesn't forward.
 fn unforwarded(asked: &[String]) -> Option<&str> {
-    asked.iter().map(String::as_str).find(|extension| !SANDBOX_FORWARDS.contains(extension))
+    asked
+        .iter()
+        .map(String::as_str)
+        .find(|extension| !SANDBOX_FORWARDS.contains(extension))
 }
 
 /// The per-plug-in choice of where it runs. A new choice applies to

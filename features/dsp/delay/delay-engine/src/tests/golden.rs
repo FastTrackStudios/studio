@@ -8,9 +8,9 @@
 //! `modulated_*` and `tick_at_*` vectors drive one `DelayEngine` sample by
 //! sample, below anything the processor calls.)
 
+use crate::Delay;
 use audio::Audio;
 use delay_dsp::chain::{DelayChain, StereoMode};
-use crate::Delay;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::{Golden, signal};
 use processor::{Format, Rig};

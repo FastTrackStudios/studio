@@ -204,10 +204,7 @@ pub fn Slider(
             ACCENT = t.accent,
         )
     } else {
-        format!(
-            "width:{pct}%; height:100%; background:{ACCENT};",
-            ACCENT = t.accent,
-        )
+        format!("width:{pct}%; height:100%; background:{ACCENT};", ACCENT = t.accent,)
     };
 
     let thumb_style = if is_vertical {

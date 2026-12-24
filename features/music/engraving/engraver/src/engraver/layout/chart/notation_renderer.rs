@@ -303,7 +303,11 @@ fn road_sign(sign: RoadSign, words: &str, frame: &MeasureFrame<'_>, baseline: f6
     };
     let sp = frame.spatium;
     let text_width = cue_width(words) * sp * STAFF_TEXT_FONT_SIZE_SP;
-    let glyph_width = if glyph.is_some() { sp * ROAD_SIGN_SIZE_SP * ROAD_SIGN_WIDTH } else { 0.0 };
+    let glyph_width = if glyph.is_some() {
+        sp * ROAD_SIGN_SIZE_SP * ROAD_SIGN_WIDTH
+    } else {
+        0.0
+    };
     let gap = if glyph.is_some() && !words.is_empty() { sp * 0.4 } else { 0.0 };
     let width = glyph_width + gap + text_width;
     let scale = ((frame.measure_width - sp) / width).clamp(0.5, 1.0);
@@ -320,11 +324,23 @@ fn road_sign(sign: RoadSign, words: &str, frame: &MeasureFrame<'_>, baseline: f6
     let mut paints = Vec::with_capacity(2);
     if let Some(glyph) = glyph {
         let size = sp * ROAD_SIGN_SIZE_SP * scale;
-        paints.push(PaintCommand::text(glyph, "Leland", size, Point::new(glyph_x, baseline), STAFF_TEXT_COLOR));
+        paints.push(PaintCommand::text(
+            glyph,
+            "Leland",
+            size,
+            Point::new(glyph_x, baseline),
+            STAFF_TEXT_COLOR,
+        ));
     }
     if !words.is_empty() {
         let size = sp * STAFF_TEXT_FONT_SIZE_SP * scale;
-        paints.push(PaintCommand::text(words, CUE_FONT, size, Point::new(text_x, baseline), STAFF_TEXT_COLOR));
+        paints.push(PaintCommand::text(
+            words,
+            CUE_FONT,
+            size,
+            Point::new(text_x, baseline),
+            STAFF_TEXT_COLOR,
+        ));
     }
     paints
 }
@@ -835,7 +851,11 @@ pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
             // The width it prints at. The bundle carries no bold face: a
             // bold line runs about a twelfth wider than its upright one.
             let italic = matches!(style, crate::engraver::scene::paint::FontStyle::Italic);
-            let bold = if matches!(weight, crate::engraver::scene::paint::FontWeight::Bold) { 1.08 } else { 1.0 };
+            let bold = if matches!(weight, crate::engraver::scene::paint::FontWeight::Bold) {
+                1.08
+            } else {
+                1.0
+            };
             let w = crate::engraver::fonts::ChartFontBundle::shared().map_or_else(
                 |_| text.chars().count() as f64 * font_size * 0.48,
                 |fonts| fonts.text_outline(text, font_family, *font_size, italic).1 * bold,
@@ -848,8 +868,12 @@ pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
             };
             Some(Rect::new(x0, position.y - h * 0.65, x1, position.y + h * 0.1))
         }
-        PaintCommand::Glyph { codepoint, position, size, .. } => {
-            let ink = crate::engraver::fonts::ChartFontBundle::shared().ok().and_then(|fonts| fonts.glyph_ink(*codepoint));
+        PaintCommand::Glyph {
+            codepoint, position, size, ..
+        } => {
+            let ink = crate::engraver::fonts::ChartFontBundle::shared()
+                .ok()
+                .and_then(|fonts| fonts.glyph_ink(*codepoint));
             if let Some(ink) = ink {
                 return Some(ink.scale_from_origin(*size) + position.to_vec2());
             }
@@ -1352,7 +1376,13 @@ mod tests {
             .commands
             .iter()
             .filter_map(|command| match command {
-                PaintCommand::Text { text, font_family, position, font_size, .. } => Some((text.clone(), font_family.clone(), position.x, *font_size)),
+                PaintCommand::Text {
+                    text,
+                    font_family,
+                    position,
+                    font_size,
+                    ..
+                } => Some((text.clone(), font_family.clone(), position.x, *font_size)),
                 _ => None,
             })
             .collect()
@@ -1376,11 +1406,18 @@ mod tests {
         let (middle, end) = (frame.measure_x + frame.measure_width * 0.5, frame.measure_x + frame.measure_width);
         let to_coda = sign_drawn("To Coda");
         assert_eq!((to_coda[0].0.as_str(), to_coda[1].0.as_str()), (CODA_GLYPH, "To Coda"));
-        assert!(to_coda[1].2 < to_coda[0].2 && to_coda[0].2 > middle && to_coda[0].2 < end, "{to_coda:?}");
+        assert!(
+            to_coda[1].2 < to_coda[0].2 && to_coda[0].2 > middle && to_coda[0].2 < end,
+            "{to_coda:?}"
+        );
         // Helvetica's `To Coda` is 3.835 of its size: the sign clears it, at
         // the size a narrow bar shrinks them both to.
         let words_end = to_coda[1].2 + 3.835 * to_coda[1].3;
-        assert!(to_coda[0].2 > words_end, "the sign at {} after words up to {words_end}", to_coda[0].2);
+        assert!(
+            to_coda[0].2 > words_end,
+            "the sign at {} after words up to {words_end}",
+            to_coda[0].2
+        );
         for words in ["Fine", "D.S. al Coda", "D.C."] {
             let drawn = sign_drawn(words);
             assert_eq!(drawn[0].0, words);

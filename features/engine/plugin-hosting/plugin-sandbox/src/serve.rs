@@ -96,7 +96,11 @@ impl Served {
         // A live note to the processor's live port when it has one (a
         // CLAP), else with the track's.
         for (note, live) in region.notes() {
-            let port = if live { self.wiring.live.or(self.wiring.notes) } else { self.wiring.notes };
+            let port = if live {
+                self.wiring.live.or(self.wiring.notes)
+            } else {
+                self.wiring.notes
+            };
             if let Some(notes) = port.and_then(|port| self.rig.input::<Midi>(port)) {
                 notes.push(note);
             }
@@ -114,7 +118,11 @@ impl Served {
         // The lane's channels from the main's pairs out in order (a mono
         // first pair on both sides), silence past them.
         for channel in 0..usize::from(region.shape().channels) {
-            let out = self.mains_out.get(channel / 2).and_then(|port| self.rig.output::<Audio>(*port)).filter(|out| out.channels() > 0);
+            let out = self
+                .mains_out
+                .get(channel / 2)
+                .and_then(|port| self.rig.output::<Audio>(*port))
+                .filter(|out| out.channels() > 0);
             match out {
                 Some(out) => self.scratch[..frames].copy_from_slice(&out.channel((channel % 2).min(out.channels() - 1))[..frames]),
                 None => self.scratch[..frames].fill(0.0),

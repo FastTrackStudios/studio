@@ -12,12 +12,12 @@
 //! preamp), and the quantiser and the emphasis pair, which the engine only
 //! ever runs around a preamp.
 
+use crate::{Saturation, Stage};
 use audio::Audio;
 use dsp_core::golden::{Golden, signal};
 use processor::{Format, Rig};
 use saturation::SideShaper;
 use saturation_dsp::preamp::Makeup;
-use crate::{Saturation, Stage};
 use time::{Block, SampleRate};
 
 const RATE: SampleRate = SampleRate::constant(48_000);

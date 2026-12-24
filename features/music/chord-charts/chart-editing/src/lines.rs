@@ -31,16 +31,32 @@ pub struct Header {
 /// The header of the chart `text`, as its fields show it.
 #[must_use]
 pub fn header_of(text: &str) -> Header {
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with(';')).collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with(';'))
+        .collect();
     let (name, had, rest) = title_parts(lines.first().copied().unwrap_or_default());
-    let subtitle = lines.iter().find_map(|line| directive(line, "\\subtitle")).or(had).unwrap_or_default();
-    let part = lines.iter().find_map(|line| directive(line, "\\part")).unwrap_or_default().to_owned();
+    let subtitle = lines
+        .iter()
+        .find_map(|line| directive(line, "\\subtitle"))
+        .or(had)
+        .unwrap_or_default();
+    let part = lines
+        .iter()
+        .find_map(|line| directive(line, "\\part"))
+        .unwrap_or_default()
+        .to_owned();
     let credit = lines
         .iter()
         .find(|line| line.to_lowercase().starts_with("transcribed by"))
         .map(|line| line["transcribed by".len()..].trim().to_owned())
         .unwrap_or_default();
-    let count = lines.iter().find_map(|line| line.strip_prefix("Count ")).map(|n| n.trim().to_owned()).unwrap_or_default();
+    let count = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("Count "))
+        .map(|n| n.trim().to_owned())
+        .unwrap_or_default();
     // Above the first section only: a chart's `bass` further down is a cue.
     let clef = text
         .lines()
@@ -52,7 +68,14 @@ pub fn header_of(text: &str) -> Header {
         .and_then(|line| line.split_whitespace().find(|word| is_clef(word)))
         .unwrap_or_default()
         .to_owned();
-    Header { title: format!("{name}{rest}"), subtitle: subtitle.to_owned(), credit, count, clef, part }
+    Header {
+        title: format!("{name}{rest}"),
+        subtitle: subtitle.to_owned(),
+        credit,
+        count,
+        clef,
+        part,
+    }
 }
 
 /// A clef as a header line names it.
@@ -68,7 +91,10 @@ pub(crate) fn is_tempo(word: &str) -> bool {
 /// Whether `line` is the header's line of key, tempo, meter and clef
 /// (`#G 97bpm 4/4 treble`).
 fn is_key_line(line: &str) -> bool {
-    let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok());
+    let is_meter = |word: &str| {
+        word.split_once('/')
+            .is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok())
+    };
     let is_key = |word: &str| chart::is_key(word.strip_prefix(['#', 'b']).unwrap_or(word));
     let mut words = line.split_whitespace().peekable();
     words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || is_key(word) || is_clef(word))
@@ -92,9 +118,18 @@ fn title_parts(line: &str) -> (&str, Option<&str>, &str) {
 ///
 /// The text doesn't read, or `name` is blank.
 pub fn retitled(text: &str, name: &str) -> Result<String, ChartRefusal> {
-    let title = text.lines().find(|line| !line.trim().is_empty() && !line.trim_start().starts_with(';')).unwrap_or("");
+    let title = text
+        .lines()
+        .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with(';'))
+        .unwrap_or("");
     let artist = title_parts(title).2;
-    crate::edit_text(text, &chart::ChartAction::SetHeader { field: HeaderField::Title, value: format!("{name}{artist}") })
+    crate::edit_text(
+        text,
+        &chart::ChartAction::SetHeader {
+            field: HeaderField::Title,
+            value: format!("{name}{artist}"),
+        },
+    )
 }
 
 /// The value of the header directive `name` (`\subtitle`) if `line` is
@@ -117,7 +152,9 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
     use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
     let cue = cue.trim();
     let (start, end) = span(text, chart, bar)?;
-    let instrument = cue.strip_prefix('@').map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
+    let instrument = cue
+        .strip_prefix('@')
+        .map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
     let text = match (instrument, cue.strip_prefix('^')) {
         (Some(_), _) => text.to_owned(),
         (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
@@ -126,7 +163,12 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
     let edited = match instrument {
         Some((who, words)) => {
             let words = words.trim();
-            line_above(&text, start, |line| cued(line).is_some_and(|had| had == cued_as(who)), (!words.is_empty()).then(|| format!("@{who} \"{words}\"")))
+            line_above(
+                &text,
+                start,
+                |line| cued(line).is_some_and(|had| had == cued_as(who)),
+                (!words.is_empty()).then(|| format!("@{who} \"{words}\"")),
+            )
         }
         None if cue.is_empty() => line_above(&text, start, |line| line.starts_with('@'), None),
         None => Some(text),
@@ -154,7 +196,12 @@ pub fn add_section(text: &str, chart: &Chart, after: u32, name: &str, bars: u32)
         Some((name, note)) => (name.trim(), format!(" ({}", note.trim())),
         None => (name.trim(), String::new()),
     };
-    let meter_of = |s: usize| chart.sections[s].measures().last().map_or((4, 4), |m| if m.time_signature.0 == 0 { (4, 4) } else { m.time_signature });
+    let meter_of = |s: usize| {
+        chart.sections[s]
+            .measures()
+            .last()
+            .map_or((4, 4), |m| if m.time_signature.0 == 0 { (4, 4) } else { m.time_signature })
+    };
     let (at, meter) = match after {
         0 => {
             let first = *drawn.first().ok_or(ChartRefusal::NoChart)?;
@@ -168,8 +215,18 @@ pub fn add_section(text: &str, chart: &Chart, after: u32, name: &str, bars: u32)
     let new = section_text(name, &note, bars, meter)?;
     // A blank line between sections, either side.
     let before = &text[..at];
-    let lead = if before.is_empty() || before.ends_with("\n\n") { "" } else if before.ends_with('\n') { "\n" } else { "\n\n" };
-    let trail = if text[at..].trim().is_empty() || text[at..].starts_with('\n') { "" } else { "\n" };
+    let lead = if before.is_empty() || before.ends_with("\n\n") {
+        ""
+    } else if before.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let trail = if text[at..].trim().is_empty() || text[at..].starts_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
     Ok(splice(text, vec![((at, at), format!("{lead}{new}{trail}"))]))
 }
 
@@ -186,7 +243,9 @@ pub fn first_section(name: &str, bars: u32) -> Result<String, ChartRefusal> {
 
 /// A section's header (`name bars (note)`) and its bars, each empty.
 fn section_text(name: &str, note: &str, bars: u32, meter: (u8, u8)) -> Result<String, ChartRefusal> {
-    let empty = ChordBar::empty(meter).to_text().map_err(|why| ChartRefusal::CannotEdit { bar: 0, why })?;
+    let empty = ChordBar::empty(meter)
+        .to_text()
+        .map_err(|why| ChartRefusal::CannotEdit { bar: 0, why })?;
     let mut new = format!("{} {bars}{note}\n", header_name(name));
     for _ in 0..bars {
         new.push_str(&empty);
@@ -199,14 +258,24 @@ fn section_text(name: &str, note: &str, bars: u32, meter: (u8, u8)) -> Result<St
 /// stays).
 pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) -> Result<String, ChartRefusal> {
     let value = value.trim();
-    let lines: Vec<(usize, &str)> = text.split_inclusive('\n').scan(0, |at, line| {
-        let start = *at;
-        *at += line.len();
-        Some((start, line))
-    }).collect();
+    let lines: Vec<(usize, &str)> = text
+        .split_inclusive('\n')
+        .scan(0, |at, line| {
+            let start = *at;
+            *at += line.len();
+            Some((start, line))
+        })
+        .collect();
     // The header: the lines before the first section (or the count-in).
-    let first_section = sections(chart).first().map(|s| header(text, chart, *s)).transpose()?.map_or(text.len(), |(start, _)| start);
-    let head: Vec<&(usize, &str)> = lines.iter().filter(|(start, line)| *start < first_section && !line.trim().is_empty() && !line.trim_start().starts_with(';')).collect();
+    let first_section = sections(chart)
+        .first()
+        .map(|s| header(text, chart, *s))
+        .transpose()?
+        .map_or(text.len(), |(start, _)| start);
+    let head: Vec<&(usize, &str)> = lines
+        .iter()
+        .filter(|(start, line)| *start < first_section && !line.trim().is_empty() && !line.trim_start().starts_with(';'))
+        .collect();
     let range = |(start, line): &(usize, &str)| (*start, start + line.len());
     let title = head.first().copied();
     match field {
@@ -251,7 +320,9 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                         edits.push(((at, at), new));
                     }
                     None => {
-                        let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+                        let credit = head
+                            .iter()
+                            .find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
                         let at = range(credit.copied().unwrap_or(title)).1;
                         edits.push(((at, at), format!("\\title \"{name}\"\n{new}")));
                     }
@@ -260,9 +331,19 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
             Ok(splice(text, edits))
         }
         HeaderField::Credit => {
-            let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
-            let named = value.strip_prefix("Transcribed By").or_else(|| value.strip_prefix("Transcribed by")).unwrap_or(value).trim();
-            let new = if named.is_empty() { String::new() } else { format!("Transcribed By {named}\n") };
+            let credit = head
+                .iter()
+                .find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+            let named = value
+                .strip_prefix("Transcribed By")
+                .or_else(|| value.strip_prefix("Transcribed by"))
+                .unwrap_or(value)
+                .trim();
+            let new = if named.is_empty() {
+                String::new()
+            } else {
+                format!("Transcribed By {named}\n")
+            };
             match (credit, title) {
                 (Some(credit), _) => Ok(splice(text, vec![(range(credit), new)])),
                 (None, Some(title)) => {
@@ -274,7 +355,9 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         }
         HeaderField::Clef => {
             if !value.is_empty() && !chart::CLEFS.contains(&value) {
-                return Err(ChartRefusal::NotAMark { why: "a chart's clef is bass, treble, alto or tenor".to_owned() });
+                return Err(ChartRefusal::NotAMark {
+                    why: "a chart's clef is bass, treble, alto or tenor".to_owned(),
+                });
             }
             let title = title.ok_or(ChartRefusal::NoChart)?;
             // On the line that says the key and the meter; a chart with none
@@ -285,12 +368,18 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     if !value.is_empty() {
                         words.push(value);
                     }
-                    let new = if words.is_empty() { String::new() } else { format!("{}\n", words.join(" ")) };
+                    let new = if words.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}\n", words.join(" "))
+                    };
                     Ok(splice(text, vec![(range(line), new)]))
                 }
                 None if value.is_empty() => Ok(text.to_owned()),
                 None => {
-                    let credit = head.iter().find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
+                    let credit = head
+                        .iter()
+                        .find(|(_, line)| line.trim().to_lowercase().starts_with("transcribed by"));
                     let at = range(credit.copied().unwrap_or(title)).1;
                     let (top, bottom) = chart.initial_time_signature.map_or((4, 4), |ts| (ts.numerator, ts.denominator));
                     Ok(splice(text, vec![((at, at), format!("{top}/{bottom} {value}\n"))]))
@@ -300,18 +389,33 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         HeaderField::Part => {
             let title = title.ok_or(ChartRefusal::NoChart)?;
             let value = value.replace('"', "");
-            let new = if value.is_empty() { String::new() } else { format!("\\part \"{value}\"\n") };
+            let new = if value.is_empty() {
+                String::new()
+            } else {
+                format!("\\part \"{value}\"\n")
+            };
             if let Some(line) = head.iter().find(|(_, line)| directive(line, "\\part").is_some()) {
                 return Ok(splice(text, vec![(range(line), new)]));
             }
             // Under the title, who wrote it down, and the title's directives.
-            let above = |line: &str| line.trim().to_lowercase().starts_with("transcribed by") || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some());
+            let above = |line: &str| {
+                line.trim().to_lowercase().starts_with("transcribed by")
+                    || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some())
+            };
             let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
             Ok(splice(text, vec![((at, at), new)]))
         }
         HeaderField::CountIn => {
-            let bars: u8 = if value.is_empty() { 0 } else { value.parse().map_err(|_| ChartRefusal::NotAMark { why: "a count-in is 0 to 8 bars".to_owned() })? };
-            let count = lines.iter().find(|(_, line)| line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok()));
+            let bars: u8 = if value.is_empty() {
+                0
+            } else {
+                value.parse().map_err(|_| ChartRefusal::NotAMark {
+                    why: "a count-in is 0 to 8 bars".to_owned(),
+                })?
+            };
+            let count = lines.iter().find(|(_, line)| {
+                line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok())
+            });
             let new = if bars == 0 { String::new() } else { format!("Count {bars}\n") };
             match count {
                 Some(found) => {
@@ -328,4 +432,3 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         }
     }
 }
-

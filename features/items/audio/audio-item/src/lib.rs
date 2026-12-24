@@ -150,7 +150,13 @@ impl AudioItem {
             }),
             _ => return None,
         };
-        Some(AudioItem { source, gain, channels, pan, guide })
+        Some(AudioItem {
+            source,
+            gain,
+            channels,
+            pan,
+            guide,
+        })
     }
 
     /// The fields as an item's data.
@@ -246,14 +252,20 @@ pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: im
         for field in [SOURCE, GUIDE] {
             let Some(KindValue::Text(source)) = data.get(field) else { continue };
             if let Some(source) = change(source) {
-                made.get_or_insert_with(|| data.clone()).insert(field.into(), KindValue::Text(source));
+                made.get_or_insert_with(|| data.clone())
+                    .insert(field.into(), KindValue::Text(source));
             }
         }
         made
     };
     let of_item = |item: &'a Item| {
         let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
-        let takes = item.takes.iter().filter_map(|take| changed(&take.data).map(|data| ItemAction::SetTake { id: item.id, take: item::Take { data, ..take.clone() } }));
+        let takes = item.takes.iter().filter_map(|take| {
+            changed(&take.data).map(|data| ItemAction::SetTake {
+                id: item.id,
+                take: item::Take { data, ..take.clone() },
+            })
+        });
         own.into_iter().chain(takes).collect::<Vec<_>>()
     };
     items.into_iter().flat_map(of_item).collect()
@@ -269,7 +281,9 @@ impl AudioItemAction {
         if to.0.is_empty() {
             return Err(AudioItemError::NoSource);
         }
-        let relinked = sources_changed(items.all().iter().filter(|item| item.kind == KIND), |source| (source == from.0).then(|| to.0.clone()));
+        let relinked = sources_changed(items.all().iter().filter(|item| item.kind == KIND), |source| {
+            (source == from.0).then(|| to.0.clone())
+        });
         if relinked.is_empty() {
             return Err(AudioItemError::NothingPlays);
         }
@@ -350,9 +364,18 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(kept(AudioItemAction::SetItemGain { id: ItemId(1), gain: 0.5 }));
-        assert!(kept(AudioItemAction::SetChannelMode { id: ItemId(1), channels: ChannelMode::Mono }));
-        assert!(kept(AudioItemAction::Relink { from: source, to: "Media/Moved.wav".into() }));
-        assert!(!kept(AudioItemAction::SetSource { id: ItemId(1), source: "Media/Other.wav".into() }));
+        assert!(kept(AudioItemAction::SetChannelMode {
+            id: ItemId(1),
+            channels: ChannelMode::Mono
+        }));
+        assert!(kept(AudioItemAction::Relink {
+            from: source,
+            to: "Media/Moved.wav".into()
+        }));
+        assert!(!kept(AudioItemAction::SetSource {
+            id: ItemId(1),
+            source: "Media/Other.wav".into()
+        }));
     }
 
     #[test]
@@ -363,7 +386,10 @@ mod tests {
             AudioItem::new("Media/Kick.wav").item(ItemId(3), TrackId(2), 2.0, 1.0),
             Item::new(ItemId(4), TrackId(1), "cue", 0.0, 1.0),
         ]);
-        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        let relink = Relink {
+            from: "Media/Kick.wav".into(),
+            to: "Found/Kick.wav".into(),
+        };
         let actions = relink.to_item_actions(&items).unwrap();
         let moved: alloc::vec::Vec<(ItemId, MediaId)> = actions
             .iter()
@@ -373,8 +399,22 @@ mod tests {
             })
             .collect();
         assert_eq!(moved, [(ItemId(1), "Found/Kick.wav".into()), (ItemId(3), "Found/Kick.wav".into())]);
-        assert_eq!(Relink { from: "Media/Gone.wav".into(), to: "x.wav".into() }.to_item_actions(&items), Err(AudioItemError::NothingPlays));
-        assert_eq!(Relink { from: "Media/Kick.wav".into(), to: "".into() }.to_item_actions(&items), Err(AudioItemError::NoSource));
+        assert_eq!(
+            Relink {
+                from: "Media/Gone.wav".into(),
+                to: "x.wav".into()
+            }
+            .to_item_actions(&items),
+            Err(AudioItemError::NothingPlays)
+        );
+        assert_eq!(
+            Relink {
+                from: "Media/Kick.wav".into(),
+                to: "".into()
+            }
+            .to_item_actions(&items),
+            Err(AudioItemError::NoSource)
+        );
         assert_eq!(relink.to_item_action(&items), Err(AudioItemError::ManyItems));
         assert_eq!(SetItemGain { id: ItemId(2), gain: 0.5 }.to_item_actions(&items).unwrap().len(), 1);
     }
@@ -382,15 +422,32 @@ mod tests {
     #[test]
     fn a_stretched_items_guide_moves_with_its_media() {
         let mut stretched = AudioItem::new("Media/Snare.wav");
-        stretched.guide = Some(Guide { source: "Media/Kick.wav".into(), later: 0.25 });
+        stretched.guide = Some(Guide {
+            source: "Media/Kick.wav".into(),
+            later: 0.25,
+        });
         let items = Items::from_items([stretched.item(ItemId(1), TrackId(1), 0.0, 1.0)]);
-        assert_eq!(sources(items.all()).collect::<alloc::vec::Vec<_>>(), ["Media/Snare.wav", "Media/Kick.wav"]);
-        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        assert_eq!(
+            sources(items.all()).collect::<alloc::vec::Vec<_>>(),
+            ["Media/Snare.wav", "Media/Kick.wav"]
+        );
+        let relink = Relink {
+            from: "Media/Kick.wav".into(),
+            to: "Found/Kick.wav".into(),
+        };
         let actions = relink.to_item_actions(&items).unwrap();
-        let [ItemAction::SetItemData { data, .. }] = actions.as_slice() else { panic!("{actions:?}") };
+        let [ItemAction::SetItemData { data, .. }] = actions.as_slice() else {
+            panic!("{actions:?}")
+        };
         let moved = AudioItem::from_data(data).unwrap();
         assert_eq!(moved.source, "Media/Snare.wav".into());
-        assert_eq!(moved.guide, Some(Guide { source: "Found/Kick.wav".into(), later: 0.25 }));
+        assert_eq!(
+            moved.guide,
+            Some(Guide {
+                source: "Found/Kick.wav".into(),
+                later: 0.25
+            })
+        );
     }
 
     #[test]
@@ -426,7 +483,10 @@ mod tests {
             AudioItemError::NotAudio { id: ItemId(2) }
         );
         assert_eq!(
-            refused(SetItemGain { id: ItemId(1), gain: 1_001.0 }),
+            refused(SetItemGain {
+                id: ItemId(1),
+                gain: 1_001.0
+            }),
             AudioItemError::GainOutOfRange { gain: 1_001.0 }
         );
         assert_eq!(

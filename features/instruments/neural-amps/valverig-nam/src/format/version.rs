@@ -236,10 +236,7 @@ mod tests {
     fn verify_rejects_only_unsupported() {
         assert_eq!(verify_version("0.5.4").unwrap(), Supported::Yes);
         assert_eq!(verify_version("0.7.5").unwrap(), Supported::Partial);
-        assert!(matches!(
-            verify_version("0.4.0"),
-            Err(Error::UnsupportedVersion { .. })
-        ));
+        assert!(matches!(verify_version("0.4.0"), Err(Error::UnsupportedVersion { .. })));
     }
 
     #[test]

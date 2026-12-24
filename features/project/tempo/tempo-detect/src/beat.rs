@@ -70,11 +70,7 @@ pub fn estimate_tempo(env: &[f64], rate: u32, hop: usize, start_bpm: f64) -> f64
                         0.0
                     };
                 }
-                if energy > f64::MIN_POSITIVE
-                    && fft
-                        .process_with_scratch(&mut input, &mut spectrum, &mut scratch)
-                        .is_ok()
-                {
+                if energy > f64::MIN_POSITIVE && fft.process_with_scratch(&mut input, &mut spectrum, &mut scratch).is_ok() {
                     for (a, c) in acc.iter_mut().zip(&spectrum) {
                         *a += (c.re * c.re + c.im * c.im) / energy;
                     }
@@ -144,11 +140,7 @@ pub fn track(env: &[f64], rate: u32, hop: usize, start_bpm: f64, tightness: f64)
     let bpm = estimate_tempo(env, rate, hop, start_bpm);
     let period = round_half_even(frame_rate * 60.0 / bpm.max(1e-9)).max(1.0);
     let frames = track_at(env, period, tightness);
-    Pulse {
-        frames,
-        bpm,
-        period,
-    }
+    Pulse { frames, bpm, period }
 }
 
 /// The dynamic program alone, at `period` frames per beat.
@@ -216,9 +208,7 @@ pub fn track_at(env: &[f64], period: f64, tightness: f64) -> Vec<usize> {
 
     // The last beat: the last local maximum of the running score at least
     // half the median of those maxima.
-    let is_max = |i: usize| {
-        i > 0 && cumscore[i] > cumscore[i - 1] && (i + 1 == n || cumscore[i] >= cumscore[i + 1])
-    };
+    let is_max = |i: usize| i > 0 && cumscore[i] > cumscore[i - 1] && (i + 1 == n || cumscore[i] >= cumscore[i + 1]);
     let mut maxima: Vec<f64> = (0..n).filter(|i| is_max(*i)).map(|i| cumscore[i]).collect();
     maxima.sort_by(f64::total_cmp);
     let median = if maxima.is_empty() {
@@ -228,10 +218,7 @@ pub fn track_at(env: &[f64], period: f64, tightness: f64) -> Vec<usize> {
     } else {
         (maxima[maxima.len() / 2 - 1] + maxima[maxima.len() / 2]) / 2.0
     };
-    let tail = (0..n)
-        .rev()
-        .find(|i| is_max(*i) && cumscore[*i] >= 0.5 * median)
-        .unwrap_or(n - 1);
+    let tail = (0..n).rev().find(|i| is_max(*i) && cumscore[*i] >= 0.5 * median).unwrap_or(n - 1);
 
     let mut frames = Vec::new();
     let mut at = tail as i64;

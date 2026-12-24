@@ -30,7 +30,11 @@ pub struct Part {
 pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part, ChartRefusal> {
     let chart = read_document(text).map_err(ChartRefusal::does_not_read)?;
     let off = |by: i8| melody_middle(&chart).map_or(0.0, |middle| (middle + f64::from(by) - MIDDLE_LINE).abs());
-    let semitones = ways.iter().copied().reduce(|best, by| if off(by) < off(best) { by } else { best }).unwrap_or(0);
+    let semitones = ways
+        .iter()
+        .copied()
+        .reduce(|best, by| if off(by) < off(best) { by } else { best })
+        .unwrap_or(0);
     let mut moved = crate::transpose(text, semitones)?;
     let to = read_document(&moved).map_err(ChartRefusal::does_not_read)?;
     let mut lines = vec![(HeaderField::Part, name)];
@@ -38,9 +42,19 @@ pub fn part_of(text: &str, ways: &[i8], name: &str, treble: bool) -> Result<Part
         lines.push((HeaderField::Clef, "treble"));
     }
     for (field, value) in lines {
-        moved = crate::edit_text(&moved, &ChartAction::SetHeader { field, value: value.to_owned() })?;
+        moved = crate::edit_text(
+            &moved,
+            &ChartAction::SetHeader {
+                field,
+                value: value.to_owned(),
+            },
+        )?;
     }
-    Ok(Part { text: moved, steps: steps(&chart, &to, semitones), semitones })
+    Ok(Part {
+        text: moved,
+        steps: steps(&chart, &to, semitones),
+        semitones,
+    })
 }
 
 /// How high the chart's written notes lie, in semitones, on the whole.
@@ -60,16 +74,28 @@ fn melody_middle(chart: &Chart) -> Option<f64> {
 /// `semitones`: B♭ to C is one, and A♯ to C two.
 fn steps(from: &Chart, to: &Chart, semitones: i8) -> i32 {
     let near = f64::from(semitones) * 7.0 / 12.0;
-    let letter = |chart: &Chart| chart.initial_key.as_ref().and_then(|key| "CDEFGAB".find(key.short_name().chars().next()?)).and_then(|at| i32::try_from(at).ok());
+    let letter = |chart: &Chart| {
+        chart
+            .initial_key
+            .as_ref()
+            .and_then(|key| "CDEFGAB".find(key.short_name().chars().next()?))
+            .and_then(|at| i32::try_from(at).ok())
+    };
     match (letter(from), letter(to)) {
         (Some(from), Some(to)) => {
             let apart = (to - from).rem_euclid(7);
-            (-3..=2).map(|octave| apart + 7 * octave).min_by(|a, b| (f64::from(*a) - near).abs().total_cmp(&(f64::from(*b) - near).abs())).unwrap_or(apart)
+            (-3..=2)
+                .map(|octave| apart + 7 * octave)
+                .min_by(|a, b| (f64::from(*a) - near).abs().total_cmp(&(f64::from(*b) - near).abs()))
+                .unwrap_or(apart)
         }
         _ => near.round() as i32,
     }
 }
 
 fn semitone(letter: char) -> Option<u8> {
-    [('C', 0), ('D', 2), ('E', 4), ('F', 5), ('G', 7), ('A', 9), ('B', 11)].iter().find(|(name, _)| *name == letter.to_ascii_uppercase()).map(|(_, at)| *at)
+    [('C', 0), ('D', 2), ('E', 4), ('F', 5), ('G', 7), ('A', 9), ('B', 11)]
+        .iter()
+        .find(|(name, _)| *name == letter.to_ascii_uppercase())
+        .map(|(_, at)| *at)
 }

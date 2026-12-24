@@ -23,7 +23,10 @@ pub fn meter_at(db: f64) -> f64 {
 /// The meter's scale marks: each dB value labelled, at its place.
 #[must_use]
 pub fn meter_marks() -> Vec<(f64, String)> {
-    (0..=10).map(|n| -60.0 + 6.0 * f64::from(n)).map(|db| (meter_at(db), format!("{db:.0}"))).collect()
+    (0..=10)
+        .map(|n| -60.0 + 6.0 * f64::from(n))
+        .map(|db| (meter_at(db), format!("{db:.0}")))
+        .collect()
 }
 
 /// A file's waveform, channel `channel`, drawn `w` wide in a lane `h`
@@ -40,9 +43,16 @@ pub fn waveform(file: &FileReport, channel: usize, w: f64, h: f64) -> (String, S
     let (mut plain, mut clipped) = (String::new(), String::new());
     for (n, peaks) in series.peaks.iter().enumerate() {
         let Some(&[high, low]) = peaks.get(channel) else { continue };
-        let (top, bottom) = (mid - f64::from(high.clamp(-1.0, 1.0)) * mid, mid - f64::from(low.clamp(-1.0, 1.0)) * mid);
+        let (top, bottom) = (
+            mid - f64::from(high.clamp(-1.0, 1.0)) * mid,
+            mid - f64::from(low.clamp(-1.0, 1.0)) * mid,
+        );
         let x = n as f64 * step;
-        let bar = format!("M{x:.2} {top:.2}h{w:.2}V{bottom:.2}h-{w:.2}Z", w = step.max(0.6), bottom = bottom.max(top + 0.6));
+        let bar = format!(
+            "M{x:.2} {top:.2}h{w:.2}V{bottom:.2}h-{w:.2}Z",
+            w = step.max(0.6),
+            bottom = bottom.max(top + 0.6)
+        );
         if series.clipped.binary_search(&(n as u32)).is_ok() {
             clipped.push_str(&bar);
         } else {
@@ -74,7 +84,14 @@ pub fn loudness_line(file: &FileReport, readings: &[f32], w: f64, h: f64) -> Str
     readings
         .iter()
         .enumerate()
-        .map(|(n, lufs)| format!("{}{:.2} {:.2}", if n == 0 { 'M' } else { 'L' }, (n + 1) as f64 * step, loudness_y(f64::from(*lufs), h)))
+        .map(|(n, lufs)| {
+            format!(
+                "{}{:.2} {:.2}",
+                if n == 0 { 'M' } else { 'L' },
+                (n + 1) as f64 * step,
+                loudness_y(f64::from(*lufs), h)
+            )
+        })
         .collect()
 }
 
@@ -93,12 +110,25 @@ pub fn readout(file: &FileReport, x: f64, w: f64) -> Option<String> {
         .iter()
         .map(|side| {
             let level = f64::from(side[0].abs().max(side[1].abs()));
-            if level > 0.0 { format!("{:+.1}", 20.0 * level.log10()) } else { "-inf".to_owned() }
+            if level > 0.0 {
+                format!("{:+.1}", 20.0 * level.log10())
+            } else {
+                "-inf".to_owned()
+            }
         })
         .collect::<Vec<_>>()
         .join(" / ");
-    let lufs = |values: &[f32]| values.get(slice).map_or_else(|| "–".to_owned(), |v| render_page::lufs(f64::from(*v)));
-    Some(format!("{}  peak {peak} dB  LUFS-M {}  LUFS-S {}", render_page::length(at_s), lufs(&file.series.momentary), lufs(&file.series.short_term)))
+    let lufs = |values: &[f32]| {
+        values
+            .get(slice)
+            .map_or_else(|| "–".to_owned(), |v| render_page::lufs(f64::from(*v)))
+    };
+    Some(format!(
+        "{}  peak {peak} dB  LUFS-M {}  LUFS-S {}",
+        render_page::length(at_s),
+        lufs(&file.series.momentary),
+        lufs(&file.series.short_term)
+    ))
 }
 
 /// A meter's readout: its hold in dB to one place with its sign, `-inf`

@@ -9,9 +9,7 @@ pub(crate) use plugin_core::fx::eq::*;
 // The range table itself lives in the portable graph model
 // (`eq_graph_model::DB_RANGE_STEPS`) so wasm builds share it; re-exported
 // here because the param layer is its natural address.
-pub use crate::ui::eq_graph_model::{
-    DB_RANGE_STEPS, DEFAULT_DB_RANGE, db_range_for_index, db_range_index_containing,
-};
+pub use crate::ui::eq_graph_model::{DB_RANGE_STEPS, DEFAULT_DB_RANGE, db_range_for_index, db_range_index_containing};
 
 /// One stage of the tree, as the editor holds it: cheap to clone, `'static`,
 /// and a `Deref` to the stage — so a surface that used to take the whole

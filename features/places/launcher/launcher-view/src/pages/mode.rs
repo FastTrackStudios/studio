@@ -24,8 +24,14 @@ const STYLE: &str = "
 fn settings(mode: Mode) -> &'static [(&'static str, &'static str)] {
     match mode {
         Mode::Control | Mode::Synced => &[],
-        Mode::Follow => &[("remote", "Remote Ableton: control it from here too"), ("reference", "Hear each song's references")],
-        Mode::Full => &[("detached", "Detached: keep the Ableton link"), ("reference", "Hear each song's references")],
+        Mode::Follow => &[
+            ("remote", "Remote Ableton: control it from here too"),
+            ("reference", "Hear each song's references"),
+        ],
+        Mode::Full => &[
+            ("detached", "Detached: keep the Ableton link"),
+            ("reference", "Hear each song's references"),
+        ],
     }
 }
 
@@ -33,8 +39,14 @@ fn settings(mode: Mode) -> &'static [(&'static str, &'static str)] {
 #[must_use]
 pub fn with_setting(mode: DeviceMode, key: &str, on: bool) -> DeviceMode {
     match key {
-        "remote" => DeviceMode { control_ableton: on, ..mode },
-        "detached" => DeviceMode { keep_ableton_link: on, ..mode },
+        "remote" => DeviceMode {
+            control_ableton: on,
+            ..mode
+        },
+        "detached" => DeviceMode {
+            keep_ableton_link: on,
+            ..mode
+        },
         "reference" => DeviceMode { reference: on, ..mode },
         _ => mode,
     }

@@ -6,10 +6,10 @@
 #![cfg(feature = "paint")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use anyrender::Paint;
-use anyrender::recording::RenderCommand;
 use crate::layout::chart::select::{Kind, kind_of, node_at};
 use crate::renderer::{ChartTheme, ChartView};
+use anyrender::Paint;
+use anyrender::recording::RenderCommand;
 use peniko::Color;
 
 const CHART: &str = "\

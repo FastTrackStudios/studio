@@ -76,21 +76,31 @@ const SESSION: &str = ".session-chart";
 /// `song`'s charts with its session's chart as the master when it names no
 /// chart file, given wherever `part-charts` would give a master.
 fn with_session_master(setlist: &Setlist, library: &Library, person: Option<&PersonKey>, song: SongCharts) -> SongCharts {
-    let title = setlist.entries.iter().find(|entry| entry.id == song.entry).and_then(|entry| match &entry.piece {
-        Piece::Song { title, .. } => Some(title.as_str()),
-        Piece::Section { .. } | Piece::Item { .. } => None,
-    });
+    let title = setlist
+        .entries
+        .iter()
+        .find(|entry| entry.id == song.entry)
+        .and_then(|entry| match &entry.piece {
+            Piece::Song { title, .. } => Some(title.as_str()),
+            Piece::Section { .. } | Piece::Item { .. } => None,
+        });
     let Some(placed) = title.and_then(|title| library.get_or_titled(&song.song, title)) else {
         return song;
     };
     if placed.song.chart.is_some() {
         return song;
     }
-    let key = setlist.entries.iter().find(|entry| entry.id == song.entry).and_then(|entry| match &entry.piece {
-        Piece::Song { key, .. } => *key,
-        Piece::Section { .. } | Piece::Item { .. } => None,
-    });
-    let seats = person.map(|person| part_charts::seats_of(setlist, song.entry, person)).unwrap_or_default();
+    let key = setlist
+        .entries
+        .iter()
+        .find(|entry| entry.id == song.entry)
+        .and_then(|entry| match &entry.piece {
+            Piece::Song { key, .. } => *key,
+            Piece::Section { .. } | Piece::Item { .. } => None,
+        });
+    let seats = person
+        .map(|person| part_charts::seats_of(setlist, song.entry, person))
+        .unwrap_or_default();
     let stand_in = song::Song {
         chart: RelativePath::new(SESSION).ok(),
         ..placed.song.clone()
@@ -124,7 +134,10 @@ pub fn who(setlist: &Setlist, setlists: &Setlists, person: Option<&PersonKey>) -
     let found = recipients.into_iter().find(|recipient| recipient.person.as_ref() == person);
     match (found, person) {
         (Some(recipient), _) => (recipient.name, recipient.plays),
-        (None, Some(person)) => (setlists.person(person).map_or_else(|| person.0.clone(), |p| p.name.clone()), Vec::new()),
+        (None, Some(person)) => (
+            setlists.person(person).map_or_else(|| person.0.clone(), |p| p.name.clone()),
+            Vec::new(),
+        ),
         (None, None) => ("Everyone".to_owned(), Vec::new()),
     }
 }

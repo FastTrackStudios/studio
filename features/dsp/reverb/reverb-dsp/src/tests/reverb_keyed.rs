@@ -3,9 +3,9 @@
 //! Keyed (`set_keyed`, `trigger_at`), each hit the host hands it opens the
 //! window on its frame: a gated burst per hit, silence between.
 
+use crate::chain::ReverbChain;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use reverb::AlgorithmType;
-use crate::chain::ReverbChain;
 
 const SR: f64 = 48_000.0;
 const BLOCK: usize = 512;

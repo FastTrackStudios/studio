@@ -5,10 +5,10 @@
 //! somebody reads.
 
 use super::{CompController, CompMeters, METER_HISTORY_LEN, Values};
-use dynamics_dsp::history::NO_LEVEL_DB;
 use dsp_core::audio::loudness::KWeightingFilter;
 use dsp_core::audio::spectrum::{self, Levels, Ring};
 use dsp_core::audio::watched::Watched;
+use dynamics_dsp::history::NO_LEVEL_DB;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 

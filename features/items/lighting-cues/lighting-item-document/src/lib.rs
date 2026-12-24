@@ -33,7 +33,11 @@ mod tests {
         let lane = LaneId(1);
         LightingItem {
             lanes: vec![Lane::new(lane, "Wash")],
-            clips: [(ClipId(1), Clip::new(ClipId(1), lane, 0.0, 4.0, ClipContent::Look { look: "warm".into() }))].into(),
+            clips: [(
+                ClipId(1),
+                Clip::new(ClipId(1), lane, 0.0, 4.0, ClipContent::Look { look: "warm".into() }),
+            )]
+            .into(),
         }
     }
 

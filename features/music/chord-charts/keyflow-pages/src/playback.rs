@@ -92,7 +92,10 @@ pub fn song_of(chart: &OpenChart) -> Result<Cow<'_, ProjectState>, String> {
         next
     })
     .map_err(|why| why.to_string())?;
-    ProjectState::default().apply_all(&applied.actions).map(Cow::Owned).map_err(|why| why.to_string())
+    ProjectState::default()
+        .apply_all(&applied.actions)
+        .map(Cow::Owned)
+        .map_err(|why| why.to_string())
 }
 
 /// What `chart` sounds like: a song's chart item, else the chart laid out

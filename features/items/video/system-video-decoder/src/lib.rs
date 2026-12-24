@@ -59,7 +59,11 @@ impl SystemDecoder {
 
     fn found(&self, id: &MediaId) -> Result<PathBuf, DecodeError> {
         let path = self.path(id);
-        if path.is_file() { Ok(path) } else { Err(DecodeError::NotFound { id: id.clone() }) }
+        if path.is_file() {
+            Ok(path)
+        } else {
+            Err(DecodeError::NotFound { id: id.clone() })
+        }
     }
 }
 

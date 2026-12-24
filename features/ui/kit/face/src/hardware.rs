@@ -413,10 +413,8 @@ pub fn KnobControl(
     accent: &'static str,
     readout: Element,
     entry_style: Option<String>,
-    #[props(default)]
-    start_empty: bool,
-    #[props(default)]
-    click_only: bool,
+    #[props(default)] start_empty: bool,
+    #[props(default)] click_only: bool,
     children: Element,
 ) -> Element {
     let mut editing = use_signal(|| false);

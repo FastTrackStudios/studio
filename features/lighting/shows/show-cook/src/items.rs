@@ -34,8 +34,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use dmx_encode::{OutputFrame, Universes, encode};
 use fixture::{Attribute, ChanId};
 use item::{Item, ItemId};
-use light_colour::color::Intent;
 use light_colour::Ref;
+use light_colour::color::Intent;
 use light_show::recipe::RecipeApply;
 use light_show::{Cue, CuePlayer, CueValue, Recipe, RecipeRef, Show, SpeedMasters};
 use lighting_item::{Blend, ClipContent, Contribution, LightingItem, PresetKind};
@@ -97,12 +97,18 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
     }
     if let Some(colour) = colour {
         let split = show.palettes.splits.iter().any(|split| &split.name == colour);
-        apply.push(if split { serde_json::json!({ "Split": colour }) } else { serde_json::json!({ "Color": colour }) });
+        apply.push(if split {
+            serde_json::json!({ "Split": colour })
+        } else {
+            serde_json::json!({ "Color": colour })
+        });
     }
     let mut aimed = None;
     if let Some(position) = position {
         match stage.positions.get(position).filter(|_| show.palettes.focus(position).is_none()) {
-            Some(palette::Position::Direction { x, y, z }) => apply.push(serde_json::json!({ "FocusDirection": patch::Vec3 { x: *x, y: *y, z: *z } })),
+            Some(palette::Position::Direction { x, y, z }) => {
+                apply.push(serde_json::json!({ "FocusDirection": patch::Vec3 { x: *x, y: *y, z: *z } }))
+            }
             Some(palette::Position::PanTilt { pan, tilt }) => aimed = Some((*pan, *tilt)),
             _ => apply.push(serde_json::json!({ "FocusPoint": position })),
         }
@@ -130,15 +136,29 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
         .map(|beam| {
             light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles)
                 .into_iter()
-                .flat_map(|chan| beam.values.iter().map(move |(attr, value)| CueValue { chan, attr: attr.clone(), value: *value }))
+                .flat_map(|chan| {
+                    beam.values.iter().map(move |(attr, value)| CueValue {
+                        chan,
+                        attr: attr.clone(),
+                        value: *value,
+                    })
+                })
                 .collect()
         })
         .unwrap_or_default();
     let mut values: Vec<CueValue> = values;
     if let Some((pan, tilt)) = aimed {
         for chan in light_patch::selection::resolve_with(&on, show.groups, show.rig, show.roles) {
-            values.push(CueValue { chan, attr: Attribute::Pan, value: pan });
-            values.push(CueValue { chan, attr: Attribute::Tilt, value: tilt });
+            values.push(CueValue {
+                chan,
+                attr: Attribute::Pan,
+                value: pan,
+            });
+            values.push(CueValue {
+                chan,
+                attr: Attribute::Tilt,
+                value: tilt,
+            });
         }
     }
     Cue {
@@ -157,7 +177,15 @@ pub fn palettes_cue(palettes: &lighting_item::Palettes, on: patch::Selection, ph
 pub fn moves_relatively(name: &str, show: &Show<'_>) -> bool {
     let Some(recipe) = show.library.get(name) else { return false };
     let applies: Vec<&RecipeApply> = recipe.steps.iter().flat_map(|step| step.apply.iter()).collect();
-    let relative = |apply: &&RecipeApply| matches!(apply, RecipeApply::Delta(_) | RecipeApply::FocusDelta(_) | RecipeApply::Fan { relative: true, .. } | RecipeApply::FanKeyframes { relative: true, .. });
+    let relative = |apply: &&RecipeApply| {
+        matches!(
+            apply,
+            RecipeApply::Delta(_)
+                | RecipeApply::FocusDelta(_)
+                | RecipeApply::Fan { relative: true, .. }
+                | RecipeApply::FanKeyframes { relative: true, .. }
+        )
+    };
     let moves = |apply: &&RecipeApply| match apply {
         RecipeApply::Delta(values) => values.iter().any(|(attr, _)| matches!(attr, Attribute::Pan | Attribute::Tilt)),
         RecipeApply::Fan { attr, .. } | RecipeApply::FanKeyframes { attr, .. } => matches!(attr, Attribute::Pan | Attribute::Tilt),
@@ -173,12 +201,26 @@ type Output = (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>);
 /// What one contribution sets, before its level and blend.
 /// `below`: what the layers under it show, for an effect played over them
 /// ([`modulates`]).
-fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &Stage, elapsed: f32, clock: f32, below: Option<&HashMap<(ChanId, Attribute), f32>>) -> Option<Output> {
+fn content(
+    contribution: &Contribution,
+    lists: &Lists,
+    show: &Show<'_>,
+    stage: &Stage,
+    elapsed: f32,
+    clock: f32,
+    below: Option<&HashMap<(ChanId, Attribute), f32>>,
+) -> Option<Output> {
     let beams = &stage.beams;
     let target = contribution.target.as_ref().map(palette::Target::selection);
     let everyone = || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect());
     let cue = match &contribution.content {
-        ClipContent::Preset { kind: PresetKind::Set, .. } => palettes_cue(stage.set_of(&contribution.content)?, target.clone().unwrap_or_else(everyone), contribution.phase, show, stage),
+        ClipContent::Preset { kind: PresetKind::Set, .. } => palettes_cue(
+            stage.set_of(&contribution.content)?,
+            target.clone().unwrap_or_else(everyone),
+            contribution.phase,
+            show,
+            stage,
+        ),
         // A hit rings on the trigger bus, not as a clip's cue.
         ClipContent::Effect { effect, .. } if fires_once(effect, show) => return None,
         ClipContent::Cue { list, cue } => lists.get(list)?.iter().find(|(id, _)| id == cue)?.1.clone(),
@@ -205,7 +247,10 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
                     ..Cue::default()
                 },
                 PresetKind::Position => Cue {
-                    recipes: vec![RecipeRef::Inline(Recipe::new(on, RecipeApply::FocusPoint(Ref::Named(name.clone()))))],
+                    recipes: vec![RecipeRef::Inline(Recipe::new(
+                        on,
+                        RecipeApply::FocusPoint(Ref::Named(name.clone())),
+                    ))],
                     ..Cue::default()
                 },
                 PresetKind::Set => return None,
@@ -215,7 +260,13 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
                     Cue {
                         values: chans
                             .into_iter()
-                            .flat_map(|chan| beam.values.iter().map(move |(attr, value)| CueValue { chan, attr: attr.clone(), value: *value }))
+                            .flat_map(|chan| {
+                                beam.values.iter().map(move |(attr, value)| CueValue {
+                                    chan,
+                                    attr: attr.clone(),
+                                    value: *value,
+                                })
+                            })
                             .collect(),
                         ..Cue::default()
                     }
@@ -237,7 +288,9 @@ fn content(contribution: &Contribution, lists: &Lists, show: &Show<'_>, stage: &
     };
     let mut intents = player.output_intents(show);
     if let Some(selection) = &target {
-        let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles).into_iter().collect();
+        let on: HashSet<ChanId> = light_patch::selection::resolve_with(selection, show.groups, show.rig, show.roles)
+            .into_iter()
+            .collect();
         values.retain(|(chan, _), _| on.contains(chan));
         intents.retain(|chan, _| on.contains(chan));
     }
@@ -265,11 +318,15 @@ pub fn values_of(
         if modulates(&contribution.content, show) {
             let mut below = defaults.clone();
             below.extend(out.out.iter().map(|(k, v)| (k.clone(), *v)));
-            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else { continue };
+            let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, Some(&below)) else {
+                continue;
+            };
             out.modulate(values, own, contribution, &below);
             continue;
         }
-        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else { continue };
+        let Some((values, own)) = content(contribution, lists, show, stage, elapsed, clock, None) else {
+            continue;
+        };
         out.add(values, own, contribution, relative(contribution, show), defaults);
     }
     out.over(defaults)
@@ -298,7 +355,10 @@ pub fn effect_needs(recipe: &light_show::Recipe) -> (bool, bool, bool) {
     let (mut moves, mut beam, mut strobe) = (false, false, false);
     let mut attr = |attr: &Attribute| {
         moves |= matches!(attr, Attribute::Pan | Attribute::Tilt);
-        beam |= matches!(attr, Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. });
+        beam |= matches!(
+            attr,
+            Attribute::Zoom | Attribute::Iris | Attribute::Focus | Attribute::GoboWheel { .. }
+        );
         strobe |= matches!(attr, Attribute::Strobe);
     };
     let mut aims = false;
@@ -362,8 +422,20 @@ impl Layers {
     /// blended over what's there.
     /// A relative mover's pan and tilt are offsets from `defaults`, kept to
     /// add over everything at the end.
-    fn add(&mut self, values: HashMap<(ChanId, Attribute), f32>, own: HashMap<ChanId, Intent>, contribution: &Contribution, relative: bool, defaults: &HashMap<(ChanId, Attribute), f32>) {
-        let Layers { out, intents, dimmed, moved } = self;
+    fn add(
+        &mut self,
+        values: HashMap<(ChanId, Attribute), f32>,
+        own: HashMap<ChanId, Intent>,
+        contribution: &Contribution,
+        relative: bool,
+        defaults: &HashMap<(ChanId, Attribute), f32>,
+    ) {
+        let Layers {
+            out,
+            intents,
+            dimmed,
+            moved,
+        } = self;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -404,7 +476,13 @@ impl Layers {
 
     /// An effect's `values` (played over `below`) and `own` intents, at its
     /// level: each moved from what's below toward the effect's.
-    fn modulate(&mut self, values: HashMap<(ChanId, Attribute), f32>, own: HashMap<ChanId, Intent>, contribution: &Contribution, below: &HashMap<(ChanId, Attribute), f32>) {
+    fn modulate(
+        &mut self,
+        values: HashMap<(ChanId, Attribute), f32>,
+        own: HashMap<ChanId, Intent>,
+        contribution: &Contribution,
+        below: &HashMap<(ChanId, Attribute), f32>,
+    ) {
         #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
         let level = contribution.level as f32;
         let mut recoloured = HashSet::new();
@@ -428,7 +506,9 @@ impl Layers {
 
     /// Everything stacked, over `defaults`.
     fn over(self, defaults: &HashMap<(ChanId, Attribute), f32>) -> (HashMap<(ChanId, Attribute), f32>, HashMap<ChanId, Intent>) {
-        let Layers { mut out, intents, moved, .. } = self;
+        let Layers {
+            mut out, intents, moved, ..
+        } = self;
         for (key, offset) in moved {
             let base = out.get(&key).copied().unwrap_or_else(|| defaults.get(&key).copied().unwrap_or(0.0));
             out.insert(key, base + offset);
@@ -454,7 +534,13 @@ pub struct ItemsCook<'a> {
 /// frame `k`.
 #[must_use]
 pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speeds: &mut SpeedMasters) -> Universes {
-    let ItemsCook { stage, lists, tempo, rate, hz } = cook;
+    let ItemsCook {
+        stage,
+        lists,
+        tempo,
+        rate,
+        hz,
+    } = cook;
     let at = rate.seconds(Samples(i64::try_from(shows(k, rate, hz)).unwrap_or(i64::MAX)));
     let bpm = tempo.tempo_at(at);
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -493,7 +579,9 @@ pub fn frame(cook: ItemsCook<'_>, items: &[(&Item, LightingItem)], k: u64, speed
                 continue;
             }
             let Some(fold) = &fold else { continue };
-            let Some(stack) = stack_cues(stage, &fold.item, &fold.read, tempo, &song) else { continue };
+            let Some(stack) = stack_cues(stage, &fold.item, &fold.read, tempo, &song) else {
+                continue;
+            };
             stack_output(cook, &fold.item, &stack, start, k, at)
         } else {
             #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
@@ -552,7 +640,11 @@ pub struct StackCues {
 /// clock as that item did.
 #[must_use]
 pub fn show_start<'a>(items: impl IntoIterator<Item = &'a Item>) -> f64 {
-    items.into_iter().map(|item| item.position - item.offset).reduce(f64::min).unwrap_or(0.0)
+    items
+        .into_iter()
+        .map(|item| item.position - item.offset)
+        .reduce(f64::min)
+        .unwrap_or(0.0)
 }
 
 /// The speed masters at timeline second `at`: the song's tempo there.
@@ -609,7 +701,10 @@ pub fn folded(items: &[(&Item, &LightingItem)], tempo: &TempoMap) -> Option<Fold
                     let id = lighting_item::LaneId(u32::try_from(lanes.len() + 1).unwrap_or(u32::MAX));
                     lanes.push((key, lighting_item::Lane::new(id, lane.name.clone())));
                 }
-                let lane_id = lanes.iter().find(|(k, _)| *k == key).map_or(lighting_item::LaneId(0), |(_, l)| l.id);
+                let lane_id = lanes
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map_or(lighting_item::LaneId(0), |(_, l)| l.id);
                 end = end.max(item.end());
                 clips.push((
                     (clip.id.0, index),
@@ -714,7 +809,11 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
     let mut by_lane: Vec<&lighting_item::Clip> = clips().collect();
     by_lane.sort_by_key(|clip| lane(clip));
     let on = |clip: &lighting_item::Clip| {
-        let lane = read.lanes.iter().find(|lane| lane.id == clip.lane).and_then(|lane| lane.target.as_ref());
+        let lane = read
+            .lanes
+            .iter()
+            .find(|lane| lane.id == clip.lane)
+            .and_then(|lane| lane.target.as_ref());
         clip.target.as_ref().or(lane).map_or_else(
             || patch::Selection::Chans(show.rig.fixtures().iter().map(|f| f.chan).collect()),
             palette::Target::selection,
@@ -722,7 +821,14 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
     };
     for clip in by_lane {
         match &clip.content {
-            ClipContent::Look { look } => cue.recipes.extend(own_fade(Cue { recipes: vec![RecipeRef::Look { look: look.clone() }], ..Cue::default() }, clip, take)),
+            ClipContent::Look { look } => cue.recipes.extend(own_fade(
+                Cue {
+                    recipes: vec![RecipeRef::Look { look: look.clone() }],
+                    ..Cue::default()
+                },
+                clip,
+                take,
+            )),
             ClipContent::Preset { kind: PresetKind::Set, .. } => {
                 let Some(palettes) = stage.set_of(&clip.content) else { continue };
                 let still = lighting_item::Palettes {
@@ -741,7 +847,8 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
                 effects: palettes.effects.clone(),
                 ..lighting_item::Palettes::default()
             };
-            cue.recipes.extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take));
+            cue.recipes
+                .extend(own_fade(palettes_cue(&moving, on(clip), clip.phase, show, stage), clip, take));
         }
     }
     cue
@@ -755,7 +862,11 @@ pub fn take_cue(read: &LightingItem, take: &lighting_item::Take, show: &Show<'_>
 /// bars and movers pressed at the same moment, a second of black).
 fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -> Vec<RecipeRef> {
     #[expect(clippy::cast_possible_truncation, reason = "the cue engine counts in f32")]
-    let fade = if (clip.start - take.start).abs() < 1e-9 { clip.fade_in as f32 } else { 0.0 };
+    let fade = if (clip.start - take.start).abs() < 1e-9 {
+        clip.fade_in as f32
+    } else {
+        0.0
+    };
     let timing = light_show::cue::CueTiming {
         dimmer_in: Some(fade),
         dimmer_out: Some(fade),
@@ -768,8 +879,14 @@ fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -
     for value in part.values {
         by_chan.entry(value.chan).or_default().push((value.attr, value.value));
     }
-    let values = by_chan.into_iter().map(|(chan, values)| RecipeRef::Inline(Recipe::new(patch::Selection::Chans(vec![chan]), RecipeApply::Raw(values))));
-    part.recipes.into_iter().chain(values).map(|recipe| recipe.arriving(timing)).collect()
+    let values = by_chan
+        .into_iter()
+        .map(|(chan, values)| RecipeRef::Inline(Recipe::new(patch::Selection::Chans(vec![chan]), RecipeApply::Raw(values))));
+    part.recipes
+        .into_iter()
+        .chain(values)
+        .map(|recipe| recipe.arriving(timing))
+        .collect()
 }
 
 /// What `item`'s cue stack shows at frame `k` (timeline second `at`),
@@ -779,7 +896,9 @@ fn own_fade(part: Cue, clip: &lighting_item::Clip, take: &lighting_item::Take) -
 /// one before at its start. On the show's own time, from `start`
 /// ([`show_start`]). `None` before its first take.
 fn stack_output(cook: ItemsCook<'_>, item: &Item, stack: &StackCues, start: f64, k: u64, at: Seconds) -> Option<Output> {
-    let ItemsCook { stage, tempo, rate, hz, .. } = cook;
+    let ItemsCook {
+        stage, tempo, rate, hz, ..
+    } = cook;
     let song = crate::list::song_tempo(tempo);
     let mut player = CuePlayer::new(stack.cues.clone());
     let take = player.index_at(crate::list::bars_at(tempo, at))?;

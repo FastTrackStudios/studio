@@ -39,9 +39,10 @@ use std::{
 
 use jobs::{JobId, Jobs as _, JobsRef};
 use render::{
-    AlignMics, Alignment, Answered, Hears, Heard, HitsHeard, HowRendered, LISTEN_FORMAT, Listen, ListenCache, ListenError, ListenHits, Listening,
-    LiveTapping, LiveTaps, MeasureMix, Measured, Mixdown, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix, RenderPoints, RenderedFile, Samples,
-    SectionsMeasured, Span, AnalyzeSong, SongAnalysis, Tap, TapReading, TapState, TrackMeasured, TrackPeaks, TrackSamples, cache_limit_bytes,
+    AlignMics, Alignment, AnalyzeSong, Answered, Heard, Hears, HitsHeard, HowRendered, LISTEN_FORMAT, Listen, ListenCache, ListenError,
+    ListenHits, Listening, LiveTapping, LiveTaps, MeasureMix, Measured, Mixdown, Peaks, Point, PointFile, PointHeard, ReadTaps, RenderMix,
+    RenderPoints, RenderedFile, Samples, SectionsMeasured, SongAnalysis, Span, Tap, TapReading, TapState, TrackMeasured, TrackPeaks,
+    TrackSamples, cache_limit_bytes,
 };
 use track::TrackId;
 
@@ -136,7 +137,11 @@ impl<'a> Work<'a> {
     ///
     /// [`ListenError::Cancelled`].
     pub fn advance(&mut self, frames: u64) -> Result<(), ListenError> {
-        if self.stop.as_ref().is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+        if self
+            .stop
+            .as_ref()
+            .is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed))
+        {
             return Err(ListenError::Cancelled);
         }
         let (Some(jobs), Some(id)) = (self.jobs, self.id) else {
@@ -190,7 +195,9 @@ impl Cache {
     /// Down to the bound: the one heard longest ago goes first.
     fn trim(&mut self) {
         while self.bytes() > self.limit {
-            let Some(oldest) = self.kept.iter().min_by_key(|(_, (_, heard))| *heard).map(|(key, _)| key.clone()) else { break };
+            let Some(oldest) = self.kept.iter().min_by_key(|(_, (_, heard))| *heard).map(|(key, _)| key.clone()) else {
+                break;
+            };
             self.kept.remove(&oldest);
             self.evicted += 1;
         }
@@ -242,8 +249,12 @@ impl RenderEngine {
     /// folder).
     fn kept_report(&self, path: &str) -> Result<render::RenderReport, ListenError> {
         let on_disk = files::on_disk(&self.mix.song().folder, path);
-        let text = std::fs::read_to_string(&on_disk).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })?;
-        serde_json::from_str(&text).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })
+        let text = std::fs::read_to_string(&on_disk).map_err(|why| ListenError::Failed {
+            why: format!("{}: {why}", on_disk.display()),
+        })?;
+        serde_json::from_str(&text).map_err(|why| ListenError::Failed {
+            why: format!("{}: {why}", on_disk.display()),
+        })
     }
 
     /// The render on its own thread, its report told as it goes; kept
@@ -276,7 +287,11 @@ impl RenderEngine {
         if let Some(kept) = renders.get_mut(Some(id)) {
             match started {
                 Ok(thread) => kept.thread = Some(thread),
-                Err(why) => kept.report.phase = render::Phase::Failed { why: format!("no thread to render on: {why}") },
+                Err(why) => {
+                    kept.report.phase = render::Phase::Failed {
+                        why: format!("no thread to render on: {why}"),
+                    }
+                }
             }
         }
     }
@@ -381,13 +396,19 @@ impl RenderEngine {
     /// nothing in it changed; and whether it came from there.
     fn analysed(&self, fresh: bool) -> Result<(Arc<analyze::Analysed>, bool), ListenError> {
         let key = self.mix.content_key();
-        if !fresh && let Some((kept, analysed)) = &self.inner().analysed && *kept == key {
+        if !fresh
+            && let Some((kept, analysed)) = &self.inner().analysed
+            && *kept == key
+        {
             return Ok((analysed.clone(), true));
         }
         let song = self.mix.song();
         let file = analyze::file_of(&song.folder, &song.title);
         let keeps = self.mix.keeps_analysis();
-        if keeps && !fresh && let Some(analysed) = analyze::load(&file, key) {
+        if keeps
+            && !fresh
+            && let Some(analysed) = analyze::load(&file, key)
+        {
             let analysed = Arc::new(analysed);
             self.inner().analysed = Some((key, analysed.clone()));
             return Ok((analysed, true));
@@ -476,7 +497,10 @@ fn resampled(samples: &[f32], from: u32, to: u32, frames: usize) -> Result<Vec<f
         .flat_map(|n| {
             let t = n as f64 * f64::from(from) / f64::from(to);
             let (i, frac) = (t as usize, (t - t.floor()) as f32);
-            [at(i, 0) + (at(i + 1, 0) - at(i, 0)) * frac, at(i, 1) + (at(i + 1, 1) - at(i, 1)) * frac]
+            [
+                at(i, 0) + (at(i + 1, 0) - at(i, 0)) * frac,
+                at(i, 1) + (at(i + 1, 1) - at(i, 1)) * frac,
+            ]
         })
         .collect())
 }
@@ -518,7 +542,11 @@ impl Listening for RenderEngine {
         let mut points = Vec::new();
         for point in &request.points {
             let (samples, kept) = self.heard(&Hears::Point { point: point.clone() }, request.span, request.fresh)?;
-            if kept { replayed += 1 } else { rendered += 1 }
+            if kept {
+                replayed += 1
+            } else {
+                rendered += 1
+            }
             points.push(PointHeard {
                 point: point.clone(),
                 figures: measure::figures(&samples, rate, request.bands),
@@ -540,10 +568,30 @@ impl Listening for RenderEngine {
         let (pre, post) = (hits::pre_s(&request), hits::post_s(&request.hits, request.window_ms));
         let mics = self.mics(request.sum, &request.mics)?;
         let span = hits_span(&request.hits, pre, post);
-        let sum = self.windows(Point { track: request.sum, at: Tap::PreFx }, span, &request.hits, pre, post)?;
+        let sum = self.windows(
+            Point {
+                track: request.sum,
+                at: Tap::PreFx,
+            },
+            span,
+            &request.hits,
+            pre,
+            post,
+        )?;
         let windows: Vec<hits::Windows> = mics
             .iter()
-            .map(|mic| self.windows(Point { track: *mic, at: request.at.clone() }, span, &request.hits, pre, post))
+            .map(|mic| {
+                self.windows(
+                    Point {
+                        track: *mic,
+                        at: request.at.clone(),
+                    },
+                    span,
+                    &request.hits,
+                    pre,
+                    post,
+                )
+            })
             .collect::<Result<_, _>>()?;
         let averages: Vec<Vec<f64>> = windows.iter().map(hits::Windows::average).collect();
         let reference = request.reference.and_then(|r| mics.iter().position(|m| *m == r)).unwrap_or(0);
@@ -560,18 +608,20 @@ impl Listening for RenderEngine {
                 .iter()
                 .zip(&windows)
                 .zip(figures)
-                .map(|((track, windows), (lag, clear, inverted, correlation, against_rest, without_db, share))| render::MicHit {
-                    track: *track,
-                    hit: hits::averaged(windows),
-                    offset_samples: lag,
-                    offset_ms: ms(lag),
-                    offset_clear: clear,
-                    inverted,
-                    correlation,
-                    against_rest,
-                    without_db,
-                    share,
-                })
+                .map(
+                    |((track, windows), (lag, clear, inverted, correlation, against_rest, without_db, share))| render::MicHit {
+                        track: *track,
+                        hit: hits::averaged(windows),
+                        offset_samples: lag,
+                        offset_ms: ms(lag),
+                        offset_clear: clear,
+                        inverted,
+                        correlation,
+                        against_rest,
+                        without_db,
+                        share,
+                    },
+                )
                 .collect(),
             rendered: how(Answered::Rendered, mics.len() as u32 + 1, 0, span.seconds(), started),
         })
@@ -585,13 +635,18 @@ impl Listening for RenderEngine {
         let span = hits_span(&request.hits, pre, post);
         let averages: Vec<Vec<f64>> = mics
             .iter()
-            .map(|mic| self.windows(Point::post_fader(*mic), span, &request.hits, pre, post).map(|w| w.average()))
+            .map(|mic| {
+                self.windows(Point::post_fader(*mic), span, &request.hits, pre, post)
+                    .map(|w| w.average())
+            })
             .collect::<Result<_, _>>()?;
         let reference = request.reference.and_then(|r| mics.iter().position(|m| *m == r)).unwrap_or(0);
         let rate = self.mix.rate();
         // The most of the sum first, the reference left where it is.
         let mut order: Vec<usize> = (0..mics.len()).filter(|k| *k != reference).collect();
-        order.sort_by(|a, b| averages_power(std::slice::from_ref(&averages[*b])).total_cmp(&averages_power(std::slice::from_ref(&averages[*a]))));
+        order.sort_by(|a, b| {
+            averages_power(std::slice::from_ref(&averages[*b])).total_cmp(&averages_power(std::slice::from_ref(&averages[*a])))
+        });
         let pre_samples = (pre * f64::from(rate)) as usize;
         let (fixes, predicted) = hits::align(&averages, &order, rate, pre_samples, &request);
         Ok(Alignment {
@@ -626,9 +681,15 @@ impl Listening for RenderEngine {
             .tracks
             .iter()
             .map(|track| {
-                (Some(*track), Hears::Point {
-                    point: Point { track: *track, at: at.clone() },
-                })
+                (
+                    Some(*track),
+                    Hears::Point {
+                        point: Point {
+                            track: *track,
+                            at: at.clone(),
+                        },
+                    },
+                )
             })
             .collect();
         if request.master {
@@ -638,7 +699,11 @@ impl Listening for RenderEngine {
         let mut rows = Vec::new();
         for (track, hears) in hears {
             let (samples, kept) = self.heard(&hears, request.span, request.full)?;
-            if kept { replayed += 1 } else { rendered += 1 }
+            if kept {
+                replayed += 1
+            } else {
+                rendered += 1
+            }
             rows.push(TrackMeasured {
                 track,
                 figures: measure::figures(&samples, rate, request.bands),
@@ -675,7 +740,9 @@ impl Listening for RenderEngine {
     fn start_render(&self, request: render::RenderMix) -> Result<render::RenderReport, ListenError> {
         render::ListenAction::StartRender(request.clone()).check()?;
         if request.bypass_signal {
-            return Err(ListenError::NotYet { why: "a render with Signal bypassed waits on signal chains in the project".into() });
+            return Err(ListenError::NotYet {
+                why: "a render with Signal bypassed waits on signal chains in the project".into(),
+            });
         }
         let song = self.mix.song();
         let files = render::plan(&request.request, song.song()).map_err(ListenError::Render)?;
@@ -718,10 +785,21 @@ impl Listening for RenderEngine {
     }
 
     fn list_renders(&self) -> Vec<render::RenderReport> {
-        let made: Vec<render::RenderReport> = self.renders().kept.iter().rev().map(|kept| kept.report.clone().without_series()).collect();
+        let made: Vec<render::RenderReport> = self
+            .renders()
+            .kept
+            .iter()
+            .rev()
+            .map(|kept| kept.report.clone().without_series())
+            .collect();
         let folder = self.mix.song().folder;
-        let before = kept_beside(std::path::Path::new(&folder)).into_iter().filter(|path| !made.iter().any(|report| report.saved.as_deref() == Some(path.as_str())));
-        let before: Vec<render::RenderReport> = before.filter_map(|path| self.kept_report(&path).ok()).map(render::RenderReport::without_series).collect();
+        let before = kept_beside(std::path::Path::new(&folder))
+            .into_iter()
+            .filter(|path| !made.iter().any(|report| report.saved.as_deref() == Some(path.as_str())));
+        let before: Vec<render::RenderReport> = before
+            .filter_map(|path| self.kept_report(&path).ok())
+            .map(render::RenderReport::without_series)
+            .collect();
         made.into_iter().chain(before).collect()
     }
 
@@ -736,8 +814,12 @@ impl Listening for RenderEngine {
         };
         let page_path = live::saved_path(&report, "html").ok_or(ListenError::NoSuchRender { id: report.id })?;
         let on_disk = files::on_disk(&report.folder, &page_path);
-        let song = std::path::Path::new(&report.folder).file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        std::fs::write(&on_disk, render_page::page(&report, &song)).map_err(|why| ListenError::Failed { why: format!("{}: {why}", on_disk.display()) })?;
+        let song = std::path::Path::new(&report.folder)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        std::fs::write(&on_disk, render_page::page(&report, &song)).map_err(|why| ListenError::Failed {
+            why: format!("{}: {why}", on_disk.display()),
+        })?;
         Ok(page_path)
     }
 
@@ -747,17 +829,26 @@ impl Listening for RenderEngine {
             self.has(point.track)?;
         }
         let song = self.mix.song();
-        let folder = request.folder.clone().unwrap_or_else(|| files::on_disk(&song.folder, "Listen").display().to_string());
+        let folder = request
+            .folder
+            .clone()
+            .unwrap_or_else(|| files::on_disk(&song.folder, "Listen").display().to_string());
         let rate = LISTEN_FORMAT.sample_rate;
         let path_of = |n: usize, point: &render::Point| {
-            let name = song.tracks.get(point.track).map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
+            let name = song
+                .tracks
+                .get(point.track)
+                .map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
             std::path::Path::new(&folder).join(format!("{:02} {}.wav", n + 1, render::safe_name(&name)))
         };
         // Every point in one pass of the mix, as REAPER renders stems, when
         // the mix plays at the files' rate and can tap them all.
         let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as u64;
         let paths: Vec<std::path::PathBuf> = request.points.iter().enumerate().map(|(n, point)| path_of(n, point)).collect();
-        let master = request.master.as_deref().map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
+        let master = request
+            .master
+            .as_deref()
+            .map(|name| std::path::Path::new(&folder).join(format!("{}.wav", render::safe_name(name))));
         if self.mix.rate() == rate && files::tapped(&*self.mix, &request.points, request.span.from, frames, &paths, master.as_deref())? {
             let mut out = Vec::with_capacity(paths.len());
             for (point, path) in request.points.iter().zip(&paths) {
@@ -782,7 +873,10 @@ impl Listening for RenderEngine {
             let frames = ((request.span.seconds() * f64::from(rate)) + 0.5) as usize;
             let (samples, _) = self.heard(&Hears::Point { point: point.clone() }, request.span, false)?;
             let samples = resampled(&samples, self.mix.rate(), rate, frames)?;
-            let name = song.tracks.get(point.track).map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
+            let name = song
+                .tracks
+                .get(point.track)
+                .map_or_else(|| format!("track {}", point.track.0), |t| t.name.clone());
             let path = std::path::Path::new(&folder).join(format!("{:02} {}.wav", n + 1, render::safe_name(&name)));
             files::write(&path, &samples, LISTEN_FORMAT)?;
             out.push(PointFile {
@@ -903,7 +997,13 @@ impl Listening for RenderEngine {
         let count = request.count();
         let peaks = render::peaks_of(&samples, count)
             .into_iter()
-            .map(|peak| if request.db { if peak > 0.0 { 20.0 * peak.log10() } else { render::SILENCE as f32 } } else { peak })
+            .map(|peak| {
+                if request.db {
+                    if peak > 0.0 { 20.0 * peak.log10() } else { render::SILENCE as f32 }
+                } else {
+                    peak
+                }
+            })
             .collect();
         Ok(Peaks {
             from: request.span.from,
@@ -923,15 +1023,36 @@ fn kept_beside(folder: &std::path::Path) -> Vec<String> {
                     .filter_map(Result::ok)
                     .map(|entry| entry.path())
                     .filter(|path| path.to_string_lossy().ends_with(".render.json"))
-                    .map(|path| (std::fs::metadata(&path).and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH), path))
+                    .map(|path| {
+                        (
+                            std::fs::metadata(&path)
+                                .and_then(|meta| meta.modified())
+                                .unwrap_or(std::time::UNIX_EPOCH),
+                            path,
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default()
     };
-    let inside: Vec<std::path::PathBuf> = std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect()).unwrap_or_default();
-    let mut found: Vec<(std::time::SystemTime, std::path::PathBuf)> = reports_in(folder).into_iter().chain(inside.iter().flat_map(|dir| reports_in(dir))).collect();
+    let inside: Vec<std::path::PathBuf> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut found: Vec<(std::time::SystemTime, std::path::PathBuf)> = reports_in(folder)
+        .into_iter()
+        .chain(inside.iter().flat_map(|dir| reports_in(dir)))
+        .collect();
     found.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
-    found.into_iter().filter_map(|(_, path)| path.strip_prefix(folder).ok().map(|path| path.to_string_lossy().into_owned())).collect()
+    found
+        .into_iter()
+        .filter_map(|(_, path)| path.strip_prefix(folder).ok().map(|path| path.to_string_lossy().into_owned()))
+        .collect()
 }
 
 /// A finished render's report written beside its files, with its series
@@ -941,7 +1062,10 @@ fn kept_beside(folder: &std::path::Path) -> Vec<String> {
 fn keep_beside(report: &render::RenderReport) -> Option<String> {
     let path = live::saved_path(report, "json")?;
     let on_disk = files::on_disk(&report.folder, &path);
-    let kept = render::RenderReport { saved: Some(path.clone()), ..report.clone() };
+    let kept = render::RenderReport {
+        saved: Some(path.clone()),
+        ..report.clone()
+    };
     let text = serde_json::to_string(&kept).expect("our own values serialize");
     std::fs::write(&on_disk, text).ok().map(|()| path)
 }

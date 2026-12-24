@@ -6,9 +6,9 @@
 use super::studio_parts;
 use std::path::Path;
 
+use crate::{Config, Engine, Output};
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use serde_json::{Value, json};
-use crate::{Config, Engine, Output};
 use transport::{StopBehaviour, Transport as _};
 
 fn offline() -> Engine {
@@ -76,7 +76,12 @@ fn sample(name: &str) -> Option<Value> {
 fn every_device_setting_name_is_served() {
     let names: Vec<String> = CATALOG
         .iter()
-        .filter(|e| matches!(e.name.contract, "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"))
+        .filter(|e| {
+            matches!(
+                e.name.contract,
+                "key_bindings" | "transport_preferences" | "render_ahead" | "audio_output"
+            )
+        })
         // What's bound is read in the window (a window's own).
         .filter(|e| e.effect != actions::Effect::Reads)
         .map(|e| e.name.to_string())
@@ -115,11 +120,24 @@ fn every_device_setting_name_is_served() {
 fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400})).unwrap().unwrap();
-    assert_eq!(answered, json!({"on": false, "depth_ms": 400, "block_frames": 1024}), "the group after the change");
+    let answered = run(&first, "render_ahead.set_render_ahead", json!({"on": false, "depth_ms": 400}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        answered,
+        json!({"on": false, "depth_ms": 400, "block_frames": 1024}),
+        "the group after the change"
+    );
     run(&first, "key_bindings.add_profile", json!({"name": "Mine"})).unwrap();
-    let refused = run(&first, "key_bindings.bind_keys", json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}));
-    assert!(matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))), "{refused:?}");
+    let refused = run(
+        &first,
+        "key_bindings.bind_keys",
+        json!({"profile": "Mine", "binding": {"keys": [{"key": "s"}], "run": {"action": "no.such"}}}),
+    );
+    assert!(
+        matches!(refused, Err(Refusal::KeyBindings(key_bindings::KeyError::UnknownAction { .. }))),
+        "{refused:?}"
+    );
     assert!(dir.path().join("config/device.styx").is_file());
     let next = engine(dir.path());
     assert_eq!(next.device_settings(), first.device_settings());
@@ -133,15 +151,29 @@ fn a_setting_is_kept_in_the_config_folder_and_read_by_the_next_engine() {
 fn a_key_you_rebind_is_kept_on_this_device() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    run(&first, "key_bindings.bind", json!({"binding": {"keys": [{"key": "m", "ctrl": true}], "run": {"action": "command.toggle_mixer"}}})).unwrap();
+    run(
+        &first,
+        "key_bindings.bind",
+        json!({"binding": {"keys": [{"key": "m", "ctrl": true}], "run": {"action": "command.toggle_mixer"}}}),
+    )
+    .unwrap();
     run(&first, "key_bindings.unbind", json!({"keys": [{"key": "x"}]})).unwrap();
     let next = engine(dir.path());
     let yours = next.device_settings().key_bindings.yours().cloned().expect("your changes");
     assert_eq!(yours.bindings.len(), 2);
     assert_eq!(yours.bindings[1].run.name, key_bindings::UNBOUND);
-    run(&next, "key_bindings.bind_mouse", json!({"binding": {"place": "empty_lane", "does": "drag.select_time"}})).unwrap();
+    run(
+        &next,
+        "key_bindings.bind_mouse",
+        json!({"binding": {"place": "empty_lane", "does": "drag.select_time"}}),
+    )
+    .unwrap();
     let after = engine(dir.path());
-    assert_eq!(after.device_settings().key_bindings.mouse()[0].does, "drag.select_time", "a mouse change is kept too");
+    assert_eq!(
+        after.device_settings().key_bindings.mouse()[0].does,
+        "drag.select_time",
+        "a mouse change is kept too"
+    );
 }
 
 /// Seconds where the playhead is, once what was sent is applied.
@@ -205,14 +237,20 @@ fn the_engine_plays_two_seconds_to_the_null_device_with_no_dropout() {
 fn an_output_choice_is_kept_and_a_rate_the_engine_cannot_take_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    let answered = run(&first, "audio_output.choose_output", json!({"buffer_size": 512})).unwrap().unwrap();
+    let answered = run(&first, "audio_output.choose_output", json!({"buffer_size": 512}))
+        .unwrap()
+        .unwrap();
     assert_eq!(answered["buffer_size"], 512);
     let refused = run(&first, "audio_output.choose_output", json!({"sample_rate": 44_100})).unwrap_err();
     assert!(refused.to_string().contains("48000 Hz"), "{refused}");
     assert_eq!(first.device_settings().output.sample_rate, 0, "a refused choice isn't kept");
     drop(first);
     let next = engine(dir.path());
-    assert_eq!(next.device_settings().output.buffer_size, 512, "the next engine opens what was chosen");
+    assert_eq!(
+        next.device_settings().output.buffer_size,
+        512,
+        "the next engine opens what was chosen"
+    );
 }
 
 /// The reference monitor is this device's: turned off, moved to outputs
@@ -221,15 +259,30 @@ fn an_output_choice_is_kept_and_a_rate_the_engine_cannot_take_is_refused() {
 fn the_reference_monitor_is_kept_and_a_device_choice_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    assert_eq!(first.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: true, outputs: None }, "on, on the master, unless set");
-    let answered = run(&first, "audio_output.set_reference_monitor", json!({"on": false, "outputs": 3})).unwrap().unwrap();
+    assert_eq!(
+        first.device_settings().output.reference_monitor,
+        audio_device::ReferenceMonitor { on: true, outputs: None },
+        "on, on the master, unless set"
+    );
+    let answered = run(&first, "audio_output.set_reference_monitor", json!({"on": false, "outputs": 3}))
+        .unwrap()
+        .unwrap();
     assert_eq!(answered["reference_monitor"], json!({"on": false, "outputs": 3}));
     run(&first, "audio_output.choose_output", json!({"buffer_size": 512})).unwrap();
     drop(first);
     let next = engine(dir.path());
-    assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: false, outputs: Some(3) });
+    assert_eq!(
+        next.device_settings().output.reference_monitor,
+        audio_device::ReferenceMonitor {
+            on: false,
+            outputs: Some(3)
+        }
+    );
     run(&next, "audio_output.set_reference_monitor", json!({"on": true, "master": true})).unwrap();
-    assert_eq!(next.device_settings().output.reference_monitor, audio_device::ReferenceMonitor { on: true, outputs: None });
+    assert_eq!(
+        next.device_settings().output.reference_monitor,
+        audio_device::ReferenceMonitor { on: true, outputs: None }
+    );
 }
 
 /// The device tracks record from is this device's setting: kept, and the
@@ -238,7 +291,9 @@ fn the_reference_monitor_is_kept_and_a_device_choice_keeps_it() {
 fn the_input_chosen_is_kept_for_the_next_engine() {
     let dir = tempfile::tempdir().unwrap();
     let first = engine(dir.path());
-    let answered = run(&first, "audio_output.choose_input", json!({"input_device": "Studio Inputs"})).unwrap().unwrap();
+    let answered = run(&first, "audio_output.choose_input", json!({"input_device": "Studio Inputs"}))
+        .unwrap()
+        .unwrap();
     assert_eq!(answered["input_device"], json!("Studio Inputs"), "{answered}");
     let next = engine(dir.path());
     assert_eq!(next.device_settings().output.input_device, "Studio Inputs");

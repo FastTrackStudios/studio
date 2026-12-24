@@ -5,7 +5,10 @@ use comping::{Choice, Comping, CompingAction};
 use edit_classes_dsp as classes;
 use editing::{ClassLabel, EditGroup, EditGroupId, Preset};
 use item::{Item, ItemId};
-use project::{ProjectState, lanes::{LaneAction, Owner}};
+use project::{
+    ProjectState,
+    lanes::{LaneAction, Owner},
+};
 use track::TrackId;
 
 /// One track's row.
@@ -126,7 +129,11 @@ fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
 
 /// Whether the hits of `class` are looked for.
 fn detects(preset: &Preset, class: &ClassLabel) -> bool {
-    preset.classes.iter().find(|spec| spec.label == *class).is_none_or(|spec| spec.detects)
+    preset
+        .classes
+        .iter()
+        .find(|spec| spec.label == *class)
+        .is_none_or(|spec| spec.detects)
 }
 
 fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
@@ -256,7 +263,10 @@ pub fn turned_to(group: &EditGroup, side: Side) -> Vec<LaneAction> {
         .filter_map(|held| {
             let lanes = held.lanes?;
             let lane = if side == Side::Recorded { lanes.source } else { lanes.edit };
-            Some(LaneAction { owner: Owner::Track(held.track), action: CompingAction::PlayLane { lane } })
+            Some(LaneAction {
+                owner: Owner::Track(held.track),
+                action: CompingAction::PlayLane { lane },
+            })
         })
         .collect()
 }

@@ -102,7 +102,6 @@ pub const IGNITION: Palette = Palette {
     err_strong: "#f8495a",
 };
 
-
 /// FastTrackStudio, the hub: teal (docs/web/landing.md, "Look": the
 /// launcher's teal mark, the hub colour) on a ground tinted toward it.
 pub const FASTTRACKSTUDIO: Palette = Palette {

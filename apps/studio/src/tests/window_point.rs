@@ -196,15 +196,27 @@ fn the_progress_bars_button_shows_and_hides_it() {
     let (_room, cody) = person();
     let (mut window, screen) = drawn(cody, "Session");
     let top = |screen: &Screen| screen.dock().expect("the dock is built").space().edges.top.shown;
-    assert_ne!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "hidden to begin with");
+    assert_ne!(
+        window.in_runtime(|| top(&screen)),
+        dock_model::dockspace::Shown::Open,
+        "hidden to begin with"
+    );
     let (steps, _) = gesture(&mut window, &screen, vec![press("[data-title-button=progress]", 1), release()]);
     assert_eq!(steps[0]["under"]["data-title-button"], "progress", "{steps:?}");
     window.settle(400.0);
-    assert_eq!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "the press shows it");
+    assert_eq!(
+        window.in_runtime(|| top(&screen)),
+        dock_model::dockspace::Shown::Open,
+        "the press shows it"
+    );
     assert!(lit(&window), "and lights the button");
     gesture(&mut window, &screen, vec![press("[data-title-button=progress]", 1), release()]);
     window.settle(600.0);
-    assert_ne!(window.in_runtime(|| top(&screen)), dock_model::dockspace::Shown::Open, "a second press hides it");
+    assert_ne!(
+        window.in_runtime(|| top(&screen)),
+        dock_model::dockspace::Shown::Open,
+        "a second press hides it"
+    );
     assert!(!lit(&window));
 }
 
@@ -216,9 +228,17 @@ fn a_faders_level_is_typed_over_it() {
     let (_room, cody) = person();
     let (mut window, screen) = drawn(cody.clone(), "Edit");
     let alt = Held { alt: true, ..Held::NONE };
-    let double = PointerInput::Press { at: place("mixer.fader[track=Drums]"), held: alt, button: Button::Left, clicks: 2 };
+    let double = PointerInput::Press {
+        at: place("mixer.fader[track=Drums]"),
+        held: alt,
+        button: Button::Left,
+        clicks: 2,
+    };
     let (steps, ran) = gesture(&mut window, &screen, vec![double]);
-    assert!(ran.contains("type_volume") || window.find("[data-strip-entry]").is_some(), "the field opened: {steps:?}");
+    assert!(
+        ran.contains("type_volume") || window.find("[data-strip-entry]").is_some(),
+        "the field opened: {steps:?}"
+    );
     window.settle(200.0);
     assert!(window.find("[data-strip-entry=Volume]").is_some(), "a field over the fader");
     let gain = |cody: &Rc<RefCell<Studio>>| cody.borrow().project().mixer.strip(TrackId(1)).gain;

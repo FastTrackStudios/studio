@@ -12,9 +12,7 @@
 
 use frame::document::proto::{CornerRadii, NodeId, TextAlign};
 use frame::surface::kit::{Place, draw};
-use frame::surface::proto::{
-    ButtonMode, Condition, Control, ControlKind, ParamInfo, Range, SlotRole, Unit, ValueFormat,
-};
+use frame::surface::proto::{ButtonMode, Condition, Control, ControlKind, ParamInfo, Range, SlotRole, Unit, ValueFormat};
 use frame::surface::widgets::Builder;
 
 use super::PLUGIN;
@@ -37,9 +35,7 @@ const BANDS: [(&str, &str); 9] = [
     ("8k", "8kHz"),
     ("16k", "16kHz"),
 ];
-const XS: [f64; 9] = [
-    256.0, 330.0, 403.0, 477.0, 550.0, 624.0, 697.0, 771.0, 845.0,
-];
+const XS: [f64; 9] = [256.0, 330.0, 403.0, 477.0, 550.0, 624.0, 697.0, 771.0, 845.0];
 /// The high-pass and low-pass ranges: each prints OFF at its open end.
 const HPF: (f64, f64) = (20.0, 1000.0);
 const LPF: (f64, f64) = (1000.0, 20_000.0);
@@ -89,20 +85,8 @@ fn finish_addr() -> String {
 /// A frame of `parent` covering the case, drawn only while the finish is
 /// `i`: a readout of the finish param, shown by condition.
 fn layer(b: &mut Builder<'_>, parent: NodeId, i: usize) -> NodeId {
-    let id = b.add(
-        parent,
-        draw::frame(&format!("{} finish", FINISHES[i].name), 0.0, 0.0, W, BODY_H),
-    );
-    let mut t = draw::text(
-        "value",
-        "",
-        0.0,
-        0.0,
-        40.0,
-        4.0,
-        "#00000000",
-        TextAlign::Left,
-    );
+    let id = b.add(parent, draw::frame(&format!("{} finish", FINISHES[i].name), 0.0, 0.0, W, BODY_H));
+    let mut t = draw::text("value", "", 0.0, 0.0, 40.0, 4.0, "#00000000", TextAlign::Left);
     t.opacity = 0.0;
     let value = b.add(id, t);
     let c = Control::new(ControlKind::Readout)
@@ -127,25 +111,11 @@ fn value(
     ink: &str,
     format: ValueFormat,
 ) -> NodeId {
-    let root = b.add(
-        parent,
-        draw::frame(name, cx - w / 2.0, cy - size, w, size * 2.0),
-    );
+    let root = b.add(parent, draw::frame(name, cx - w / 2.0, cy - size, w, size * 2.0));
     let t = b.add(
         root,
         draw::lettered(
-            ui::text(
-                "value",
-                "",
-                0.0,
-                size,
-                w,
-                size,
-                ink,
-                TextAlign::Center,
-                500.0,
-                false,
-            ),
+            ui::text("value", "", 0.0, size, w, size, ink, TextAlign::Center, 500.0, false),
             &parts::Hand::Ui.lettering(500.0),
         ),
     );
@@ -159,10 +129,7 @@ fn value(
 /// The power lever: a black capsule, its chrome ball at the right when on.
 fn lever(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
     let (w, h) = (48.0, 44.0);
-    let root = b.add(
-        parent,
-        draw::frame("Power", cx - w / 2.0, cy - h / 2.0, w, h),
-    );
+    let root = b.add(parent, draw::frame("Power", cx - w / 2.0, cy - h / 2.0, w, h));
     let cap = draw::rounded(
         draw::rect(
             "capsule",
@@ -170,10 +137,7 @@ fn lever(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
             h / 2.0 - 8.0,
             w - 12.0,
             16.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#2a2a2c"), (0.5, "#0b0b0c"), (1.0, "#1d1d1f")],
-            ),
+            draw::linear(180.0, &[(0.0, "#2a2a2c"), (0.5, "#0b0b0c"), (1.0, "#1d1d1f")]),
         ),
         8.0,
     );
@@ -189,11 +153,7 @@ fn lever(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
     );
     b.add(
         root,
-        draw::stroked(
-            draw::circle("ring", 16.0, h / 2.0, 4.5, draw::solid("#00000000")),
-            "#6a6a6c",
-            1.2,
-        ),
+        draw::stroked(draw::circle("ring", 16.0, h / 2.0, 4.5, draw::solid("#00000000")), "#6a6a6c", 1.2),
     );
     let mut poses = Vec::new();
     for (name, x) in [("off", 14.0), ("on", w - 12.0)] {
@@ -205,37 +165,24 @@ fn lever(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
                 x,
                 h / 2.0,
                 5.5,
-                draw::radial_at(
-                    0.35,
-                    0.3,
-                    0.85,
-                    &[(0.0, "#ffffff"), (0.6, "#b4b5b7"), (1.0, "#4a4b4d")],
-                ),
+                draw::radial_at(0.35, 0.3, 0.85, &[(0.0, "#ffffff"), (0.6, "#b4b5b7"), (1.0, "#4a4b4d")]),
             ),
         );
         poses.push(pose);
     }
-    let mut c = Control::new(ControlKind::Button {
-        mode: ButtonMode::Toggle,
-    })
-    .slot(SlotRole::Off, poses[0].0)
-    .slot(SlotRole::On, poses[1].0);
+    let mut c = Control::new(ControlKind::Button { mode: ButtonMode::Toggle })
+        .slot(SlotRole::Off, poses[0].0)
+        .slot(SlotRole::On, poses[1].0);
     c.binding = Some(ui::bind(addr));
     b.controls.insert(root, c);
 }
 
 /// The white pilot that glows while the EQ is on.
 fn pilot(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
-    let root = b.add(
-        parent,
-        draw::frame("Pilot", cx - 20.0, cy - 8.0, 40.0, 16.0),
-    );
+    let root = b.add(parent, draw::frame("Pilot", cx - 20.0, cy - 8.0, 40.0, 16.0));
     b.add(
         root,
-        draw::rounded(
-            draw::rect("well", 2.0, 3.0, 36.0, 10.0, draw::solid("#00000040")),
-            5.0,
-        ),
+        draw::rounded(draw::rect("well", 2.0, 3.0, 36.0, 10.0, draw::solid("#00000040")), 5.0),
     );
     let lens = draw::rounded(
         draw::rect(
@@ -244,10 +191,7 @@ fn pilot(b: &mut Builder<'_>, parent: NodeId, addr: &str, cx: f64, cy: f64) {
             3.5,
             34.0,
             9.0,
-            draw::linear(
-                180.0,
-                &[(0.0, "#ffffff"), (0.5, "#dfe3ea"), (1.0, "#ffffff")],
-            ),
+            draw::linear(180.0, &[(0.0, "#ffffff"), (0.5, "#dfe3ea"), (1.0, "#ffffff")]),
         ),
         4.5,
     );
@@ -270,17 +214,10 @@ fn skin(b: &mut Builder<'_>, body: NodeId, i: usize) {
         0.0,
         W,
         BODY_H,
-        draw::linear(
-            180.0,
-            &[(0.0, edge), (0.08, top), (0.6, face), (1.0, bottom)],
-        ),
+        draw::linear(180.0, &[(0.0, edge), (0.08, top), (0.6, face), (1.0, bottom)]),
     );
-    case.fills.push(draw::radial_at(
-        0.5,
-        0.35,
-        0.7,
-        &[(0.0, "#ffffff14"), (1.0, "#ffffff00")],
-    ));
+    case.fills
+        .push(draw::radial_at(0.5, 0.35, 0.7, &[(0.0, "#ffffff14"), (1.0, "#ffffff00")]));
     case.corner_radii = CornerRadii {
         top_left: 10.0,
         top_right: 10.0,
@@ -318,17 +255,7 @@ fn skin(b: &mut Builder<'_>, body: NodeId, i: usize) {
         ValueFormat::decimals(0).mark(HPF.0, "OFF"),
     );
     parts::cut_glyph(b, l, 146.0, 60.0, 26.0, true, f.ink);
-    knob(
-        b,
-        l,
-        &f.knob,
-        "eq/hpf",
-        "High Pass",
-        98.0,
-        146.0,
-        139.0,
-        f.ink,
-    );
+    knob(b, l, &f.knob, "eq/hpf", "High Pass", 98.0, 146.0, 139.0, f.ink);
     value(
         b,
         l,
@@ -342,9 +269,7 @@ fn skin(b: &mut Builder<'_>, body: NodeId, i: usize) {
         ValueFormat::default().mark(LPF.1, "OFF"),
     );
     parts::cut_glyph(b, l, 951.0, 60.0, 26.0, false, f.ink);
-    knob(
-        b, l, &f.knob, "eq/lpf", "Low Pass", 98.0, 951.0, 139.0, f.ink,
-    );
+    knob(b, l, &f.knob, "eq/lpf", "Low Pass", 98.0, 951.0, 139.0, f.ink);
     for ((id, label), x) in BANDS.iter().zip(XS) {
         value(
             b,
@@ -368,25 +293,12 @@ fn finish_keys(b: &mut Builder<'_>, body: NodeId) {
     let n = FINISHES.len();
     for (i, f) in FINISHES.iter().enumerate() {
         let cx = W / 2.0 + 18.0 * (i as f64 - 1.0);
-        let key = b.add(
-            body,
-            draw::frame(&format!("Finish {}", f.name), cx - 8.0, 259.0, 16.0, 16.0),
-        );
-        let swatch = draw::circle(
-            "swatch",
-            8.0,
-            8.0,
-            4.5,
-            draw::linear(180.0, &[(0.0, f.case[0]), (1.0, f.case[2])]),
-        );
+        let key = b.add(body, draw::frame(&format!("Finish {}", f.name), cx - 8.0, 259.0, 16.0, 16.0));
+        let swatch = draw::circle("swatch", 8.0, 8.0, 4.5, draw::linear(180.0, &[(0.0, f.case[0]), (1.0, f.case[2])]));
         b.add(key, draw::stroked(swatch, "#00000080", 0.8));
         let ring = b.add(
             key,
-            draw::stroked(
-                draw::circle("chosen", 8.0, 8.0, 6.6, draw::solid("#00000000")),
-                "#f4f4f4",
-                1.1,
-            ),
+            draw::stroked(draw::circle("chosen", 8.0, 8.0, 6.6, draw::solid("#00000000")), "#f4f4f4", 1.1),
         );
         let mut c = Control::new(ControlKind::Button {
             mode: ButtonMode::Select {
@@ -413,10 +325,7 @@ pub fn face() -> Face {
                     BODY_H - 10.0,
                     72.0,
                     H - BODY_H + 10.0,
-                    draw::linear(
-                        90.0,
-                        &[(0.0, "#050505"), (0.4, "#2b2b2d"), (1.0, "#070707")],
-                    ),
+                    draw::linear(90.0, &[(0.0, "#050505"), (0.4, "#2b2b2d"), (1.0, "#070707")]),
                 ),
                 6.0,
             );
@@ -438,11 +347,8 @@ pub fn face() -> Face {
         lever(b, body, "eq/on", 146.0, 230.0);
         pilot(b, body, "eq/on", 951.0, 230.0);
         for ((id, label), x) in BANDS.iter().zip(XS) {
-            let p = Place::new(format!("{label} gain"))
-                .size(145.0)
-                .bind(ui::bind(&format!("eq/g{id}")));
-            let f = frame::surface::kit::place(b, body, "lever.glow_cap", &p)
-                .unwrap_or_else(|e| panic!("{e}"));
+            let p = Place::new(format!("{label} gain")).size(145.0).bind(ui::bind(&format!("eq/g{id}")));
+            let f = frame::surface::kit::place(b, body, "lever.glow_cap", &p).unwrap_or_else(|e| panic!("{e}"));
             let fw = b.scene.node(f).map_or(0.0, |n| n.size.width);
             ui::move_to(b, f, x - fw / 2.0, 44.0);
         }
@@ -464,13 +370,7 @@ pub fn face() -> Face {
     params.push(parts::hz(NS, "hpf", "High Pass", HPF.0, HPF.1, HPF.0));
     params.push(parts::hz(NS, "lpf", "Low Pass", LPF.0, LPF.1, LPF.1));
     params.push(parts::on(NS, "on", "Power", true).featured());
-    params.push(parts::pick(
-        NS,
-        "finish",
-        "Finish",
-        &FINISHES.map(|f| f.name),
-        0,
-    ));
+    params.push(parts::pick(NS, "finish", "Finish", &FINISHES.map(|f| f.name), 0));
     Face {
         file: "08-eq-nine-band-tabletop",
         plugin: PLUGIN,

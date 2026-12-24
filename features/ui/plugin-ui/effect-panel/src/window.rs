@@ -453,7 +453,9 @@ pub fn EffectPanel(
     let accent = accent();
     let chip = |on: bool| {
         if on {
-            format!("flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;")
+            format!(
+                "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid {accent}; background:{accent}30; color:#d9dde5;"
+            )
         } else {
             "flex:0 0 auto; white-space:nowrap; padding:2px 9px; border-radius:4px; border:1px solid #2c313b; background:#14171c; color:#8b93a3;".to_owned()
         }

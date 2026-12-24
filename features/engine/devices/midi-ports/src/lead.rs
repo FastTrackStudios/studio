@@ -81,7 +81,9 @@ impl Processor for ClockOut {
         while let Ok(leading) = self.changes.pop() {
             self.leading = leading;
         }
-        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next().copied()) else { return };
+        let Some(now) = inputs.get::<Timeline>(0).and_then(|timeline| timeline.iter().next().copied()) else {
+            return;
+        };
         let rate = block.rate.hz();
         let seconds = now.position.0 as f64 / f64::from(rate);
         let run = Run {
@@ -95,12 +97,18 @@ impl Processor for ClockOut {
         let (to, leading) = (&mut self.to, self.leading);
         if let Some(slot) = leading.clock {
             self.clock.block(&run, |offset, bytes| {
-                let _ = to.push(ToPort { slot, event: MidiEvent { offset, bytes } });
+                let _ = to.push(ToPort {
+                    slot,
+                    event: MidiEvent { offset, bytes },
+                });
             });
         }
         if let Some(slot) = leading.mtc {
             self.mtc.block(&run, leading.frame_rate, leading.offset, |offset, bytes| {
-                let _ = to.push(ToPort { slot, event: MidiEvent { offset, bytes } });
+                let _ = to.push(ToPort {
+                    slot,
+                    event: MidiEvent { offset, bytes },
+                });
             });
         }
     }

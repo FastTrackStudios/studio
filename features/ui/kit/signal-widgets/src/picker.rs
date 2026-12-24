@@ -80,10 +80,7 @@ pub fn Picker(
     // with a host above, the app root draws it instead.
     let host = crate::popup::PopupHost::try_use();
 
-    let current = options
-        .get(selected as usize)
-        .cloned()
-        .unwrap_or_else(|| placeholder.clone());
+    let current = options.get(selected as usize).cloned().unwrap_or_else(|| placeholder.clone());
     // One option is not a choice — draw it as the label it is, so the board
     // does not sprout affordances that lead nowhere.
     let interactive = !disabled && options.len() > 1;
@@ -226,12 +223,7 @@ const fn button_height(size: PickerSize) -> f64 {
 }
 
 /// The open list, as the popup host draws it.
-fn menu(
-    options: &[String],
-    selected: u32,
-    font: &'static str,
-    pick: impl Fn(u32) + Clone + 'static,
-) -> Element {
+fn menu(options: &[String], selected: u32, font: &'static str, pick: impl Fn(u32) + Clone + 'static) -> Element {
     rsx! {
         div {
             style: "display: flex; flex-direction: column; \
@@ -262,11 +254,7 @@ fn menu(
 
 /// The current row is marked by the rig's amber, the way an engaged block is.
 const fn row_bg(current: bool) -> &'static str {
-    if current {
-        "rgba(245, 158, 11, 0.16)"
-    } else {
-        "transparent"
-    }
+    if current { "rgba(245, 158, 11, 0.16)" } else { "transparent" }
 }
 
 const fn row_fg(current: bool) -> &'static str {

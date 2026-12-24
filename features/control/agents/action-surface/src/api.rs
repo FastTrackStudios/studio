@@ -411,7 +411,11 @@ pub fn written(table: &Value) -> String {
         for (part, comma) in [("actions", ","), ("definitions", "")] {
             let lines = held[part].as_object().into_iter().flatten();
             let lines: Vec<String> = lines.map(|(name, value)| format!("  {name:?}: {value}")).collect();
-            let lines = if lines.is_empty() { String::new() } else { format!("\n{}\n ", lines.join(",\n")) };
+            let lines = if lines.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}\n ", lines.join(",\n"))
+            };
             out += &format!("\n {part:?}: {{{lines}}}{comma}");
         }
         out += "\n}";
@@ -421,7 +425,13 @@ pub fn written(table: &Value) -> String {
 
 /// What an action does in a sentence: its description's first.
 fn sentence(description: &str) -> String {
-    let words = description.split("\n\n").next().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = description
+        .split("\n\n")
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     match words.find(". ") {
         Some(end) => words[..=end].to_owned(),
         None => words,

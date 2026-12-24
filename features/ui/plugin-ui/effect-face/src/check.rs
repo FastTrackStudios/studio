@@ -126,11 +126,16 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
     for (address, spec) in &manifest.controls {
         let at = |what: String| format!("control {address}: {what}");
         let Some(range) = pair(&spec.range).filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo != hi) else {
-            refuse(at("its range is two different finite numbers (a reversed dial runs high to low)".into()));
+            refuse(at(
+                "its range is two different finite numbers (a reversed dial runs high to low)".into()
+            ));
             continue;
         };
         if spec.log && range.0.min(range.1) <= 0.0 {
-            refuse(at(format!("a log control's range is above zero, and it reaches {}", range.0.min(range.1))));
+            refuse(at(format!(
+                "a log control's range is above zero, and it reaches {}",
+                range.0.min(range.1)
+            )));
         }
         if !(range.0.min(range.1)..=range.0.max(range.1)).contains(&spec.default) {
             refuse(at(format!(
@@ -248,7 +253,13 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
             })
         });
         match Checked::new(&spec.law) {
-            Ok(law) => views.push(crate::face::View { address: address.clone(), param: spec.param.clone(), law, range, synced }),
+            Ok(law) => views.push(crate::face::View {
+                address: address.clone(),
+                param: spec.param.clone(),
+                law,
+                range,
+                synced,
+            }),
             Err(why) => refuse(at(why)),
         }
     }
@@ -257,7 +268,12 @@ pub fn check(manifest: &Manifest, schema: &Schema) -> Result<Face, Refusal> {
         if spec.asset == spec.state.is_some() {
             refuse(at("it goes into the block's asset or one field of its state: one of the two".into()));
         }
-        if spec.accepts.is_empty() || !spec.accepts.iter().all(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())) {
+        if spec.accepts.is_empty()
+            || !spec
+                .accepts
+                .iter()
+                .all(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+        {
             refuse(at("it accepts one or more lowercase extensions, without the dot (nam, wav)".into()));
         }
         if manifest.controls.contains_key(key) {

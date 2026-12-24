@@ -1,7 +1,7 @@
 //! The local person keeps the account's promises, and refuses to sign in.
 
-use account::{AccountAction, AccountError, Accounts};
 use crate::LocalAccount;
+use account::{AccountAction, AccountError, Accounts};
 
 fn new() -> LocalAccount {
     LocalAccount::new(Some("Cody"))

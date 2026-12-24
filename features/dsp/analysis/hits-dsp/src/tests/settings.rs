@@ -3,8 +3,8 @@
 //! fitted to its trigger (no fixed gate), crest 5 dB, 40 ms between hits, a
 //! trigger spike counted 24 dB under its loudest.
 
-use analysis::{FIT_EACH_MIC_DB, Trust, id};
 use crate::Settings;
+use analysis::{FIT_EACH_MIC_DB, Trust, id};
 
 #[test]
 fn the_contracts_defaults_are_the_detectors() {

@@ -3,10 +3,10 @@
 //! is 250 ms at 120 bpm and 500 ms at 60, the tail's first sound that long
 //! after the click. With no timeline (run by hand) it plays its free time.
 
-use audio::Audio;
-use reverb::id;
 use crate::{Reverb, Values};
+use audio::Audio;
 use processor::{Format, Rig};
+use reverb::id;
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
 
@@ -49,7 +49,9 @@ fn the_tail_it_tells_of_follows_the_parameters_and_the_tempo() {
     let at = |name: &str| reverb::position(name).expect("a reverb parameter");
     values.0[at(id::DECAY_MODE)] = 2.0;
     // A whole note: 2 s at 120 bpm, 4 s at 60.
-    let whole = (0..32).find(|n| (dsp_core::time::MusicalTime::from_param(*n).millis_at(120.0) - 2_000.0).abs() < 1.0).expect("a whole note");
+    let whole = (0..32)
+        .find(|n| (dsp_core::time::MusicalTime::from_param(*n).millis_at(120.0) - 2_000.0).abs() < 1.0)
+        .expect("a whole note");
     values.0[at(id::DECAY_NOTE)] = f64::from(whole);
     let (controller, mut reverb) = Reverb::with_values(values, RATE, FRAMES);
     let mut rig = Rig::new(&reverb, &FORMAT);
@@ -60,12 +62,22 @@ fn the_tail_it_tells_of_follows_the_parameters_and_the_tempo() {
         f64::from(controller.tail().overall)
     };
     let (fast, slow) = (told(120.0, 0), told(60.0, 1));
-    assert!((fast / 2.0 - 1.0).abs() < 0.15 && (slow / 4.0 - 1.0).abs() < 0.15, "{fast} s at 120, {slow} s at 60");
+    assert!(
+        (fast / 2.0 - 1.0).abs() < 0.15 && (slow / 4.0 - 1.0).abs() < 0.15,
+        "{fast} s at 120, {slow} s at 60"
+    );
 
     // A decay band moves the curve where it is, and only there.
     let before = controller.tail();
     values.0[at("drate_4")] = -12.0;
-    controller.set_all(reverb::parameters().iter().enumerate().map(|(n, p)| (n as u32, p.normalize(values.0[n])))).expect("no new chain");
+    controller
+        .set_all(
+            reverb::parameters()
+                .iter()
+                .enumerate()
+                .map(|(n, p)| (n as u32, p.normalize(values.0[n]))),
+        )
+        .expect("no new chain");
     let after = controller.tail();
     let hz = values.0[at("dfreq_4")];
     assert!(after.at(hz) < 0.4 * before.at(hz), "{} s, was {}", after.at(hz), before.at(hz));

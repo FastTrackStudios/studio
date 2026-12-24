@@ -135,7 +135,13 @@ mod tests {
         let note_of = |c: &ClassLabel| preset.class(c).and_then(|s| s.note);
         let mut bleed = event("Snare", 3.0, -30.0);
         bleed.flags.insert(Flag::Bleed);
-        let events = [event("Kick", 1.0, -6.0), event("Kick", 2.0, -18.0), event("Tom 3", 2.5, -10.0), bleed, event("Ride", 4.0, -10.0)];
+        let events = [
+            event("Kick", 1.0, -6.0),
+            event("Kick", 2.0, -18.0),
+            event("Tom 3", 2.5, -10.0),
+            bleed,
+            event("Ride", 4.0, -10.0),
+        ];
         let notes = events_to_notes(&events, TrackId(1), note_of, |t| t);
         let got: Vec<(f64, u8, u8)> = notes.iter().map(|n| (n.at, n.pitch, n.velocity)).collect();
         assert_eq!(got, [(1.0, 36, 127), (2.0, 36, 64), (2.5, 41, 127)]);

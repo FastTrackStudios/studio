@@ -22,13 +22,25 @@ fn hosting() -> effect_making::Hosting {
     // The helper beside the tests, where Studio looks for it.
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
     let clap = clap_host::ClapHost::new(clap_host::Setup::default());
-    studio_assembly::effects::routed(&clap, vec![test_plugins::vst3().folder.clone()], None, effect_making::Rendering::Live, false)
+    studio_assembly::effects::routed(
+        &clap,
+        vec![test_plugins::vst3().folder.clone()],
+        None,
+        effect_making::Rendering::Live,
+        false,
+    )
 }
 
 /// This process's children running `sandboxed-plugin serve`.
 fn sandboxed_children() -> Vec<u32> {
-    let listed = Command::new("pgrep").args(["-P", &std::process::id().to_string(), "-f", "sandboxed-plugin serve"]).output().unwrap();
-    String::from_utf8_lossy(&listed.stdout).lines().filter_map(|line| line.trim().parse().ok()).collect()
+    let listed = Command::new("pgrep")
+        .args(["-P", &std::process::id().to_string(), "-f", "sandboxed-plugin serve"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
@@ -77,7 +89,13 @@ fn a_vst3_plays_sandboxed_through_studios_hosting_and_a_kill_leaves_its_slot_dry
         n += 1;
         assert!(n < 20_000, "its sound never came back from its child");
     }
-    assert!(Command::new("kill").args(["-9", &children[0].to_string()]).status().unwrap().success());
+    assert!(
+        Command::new("kill")
+            .args(["-9", &children[0].to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
     let started = Instant::now();
     while !matches!(host.instance(instance).unwrap().lifecycle, Lifecycle::Crashed { .. }) {
         block(n);

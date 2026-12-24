@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use drive_access::{
-    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, ProjectInfo, Session, ShareInfo, ShareLink,
-    ShareRequest, Shared, SharedFile, SignedUrl, Subscription,
+    ByteRange, Change, Comment, DocPath, DriveAccess, DriveError, Entry, Level, Listing, OnChange, OrgId, Project, ProjectInfo, Session,
+    ShareInfo, ShareLink, ShareRequest, Shared, SharedFile, SignedUrl, Subscription,
 };
 
 /// Told each change under `folder` of `org`.
@@ -54,7 +54,9 @@ impl State {
 
     fn project(&mut self, org: &OrgId, project: &str) -> Result<&mut Kept, DriveError> {
         self.signed_in(org)?;
-        self.projects.get_mut(&(org.clone(), project.to_owned())).ok_or_else(|| DriveError::NotFound { path: project.to_owned() })
+        self.projects
+            .get_mut(&(org.clone(), project.to_owned()))
+            .ok_or_else(|| DriveError::NotFound { path: project.to_owned() })
     }
 
     /// `parts` as the project's tree parts, those already there keeping their ids.
@@ -81,16 +83,29 @@ impl State {
             .iter()
             .flat_map(|(part, folder)| {
                 let label = folder.as_str().rsplit('/').next().unwrap_or_default().to_owned();
-                self.files.iter().filter(move |((org, path), _)| org == &link.org && path != folder && path.is_in(folder)).map(move |((_, path), bytes)| SharedFile {
-                    part: part.clone(),
-                    label: label.clone(),
-                    path: path.clone(),
-                    size: bytes.len() as u64,
-                })
+                self.files
+                    .iter()
+                    .filter(move |((org, path), _)| org == &link.org && path != folder && path.is_in(folder))
+                    .map(move |((_, path), bytes)| SharedFile {
+                        part: part.clone(),
+                        label: label.clone(),
+                        path: path.clone(),
+                        size: bytes.len() as u64,
+                    })
             })
             .collect();
-        let project = Project { id: kept.info.id.clone(), name: kept.info.name.clone() };
-        Some(Shared { org: link.org.clone(), project, level: info.level, person: info.person.clone(), expires: info.expires, files })
+        let project = Project {
+            id: kept.info.id.clone(),
+            name: kept.info.name.clone(),
+        };
+        Some(Shared {
+            org: link.org.clone(),
+            project,
+            level: info.level,
+            person: info.person.clone(),
+            expires: info.expires,
+            files,
+        })
     }
 }
 
@@ -118,7 +133,9 @@ pub struct FakeDrive {
 
 /// A file's hash here: FNV-1a, hex (Drive's is BLAKE3; any changing hash keeps the promises).
 pub fn hash_of(bytes: &[u8]) -> String {
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3));
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
     format!("{hash:016x}")
 }
 
@@ -140,14 +157,24 @@ impl FakeDrive {
         let bytes = bytes.into();
         let hash = hash_of(&bytes);
         self.state.borrow_mut().files.insert((org.clone(), path.clone()), bytes);
-        self.tell(Change { org: org.clone(), path: path.clone(), hash: Some(hash), gone: false });
+        self.tell(Change {
+            org: org.clone(),
+            path: path.clone(),
+            hash: Some(hash),
+            gone: false,
+        });
     }
 
     /// `path` of `org` is gone; subscribers are told.
     pub fn remove(&self, org: &OrgId, path: &DocPath) {
         let removed = self.state.borrow_mut().files.remove(&(org.clone(), path.clone()));
         if removed.is_some() {
-            self.tell(Change { org: org.clone(), path: path.clone(), hash: None, gone: true });
+            self.tell(Change {
+                org: org.clone(),
+                path: path.clone(),
+                hash: None,
+                gone: true,
+            });
         }
     }
 
@@ -165,7 +192,9 @@ impl FakeDrive {
     async fn reached(&self) -> Result<(), DriveError> {
         match self.network.get() {
             Network::Up => Ok(()),
-            Network::Down => Err(DriveError::Unreachable { why: "no network".to_owned() }),
+            Network::Down => Err(DriveError::Unreachable {
+                why: "no network".to_owned(),
+            }),
             Network::Silent => std::future::pending().await,
         }
     }
@@ -192,7 +221,12 @@ impl FakeDrive {
     }
 
     fn file(&self, org: &OrgId, path: &DocPath) -> Result<Vec<u8>, DriveError> {
-        self.state.borrow().files.get(&(org.clone(), path.clone())).cloned().ok_or_else(|| DriveError::NotFound { path: path.0.clone() })
+        self.state
+            .borrow()
+            .files
+            .get(&(org.clone(), path.clone()))
+            .cloned()
+            .ok_or_else(|| DriveError::NotFound { path: path.0.clone() })
     }
 }
 
@@ -200,7 +234,13 @@ impl DriveAccess for FakeDrive {
     async fn session(&self) -> Result<Session, DriveError> {
         self.reached().await?;
         let orgs = self.state.borrow().orgs.clone();
-        Ok(Session { signed_in: true, who: Some("someone".into()), default: orgs.first().cloned(), orgs, sign_in: None })
+        Ok(Session {
+            signed_in: true,
+            who: Some("someone".into()),
+            default: orgs.first().cloned(),
+            orgs,
+            sign_in: None,
+        })
     }
 
     async fn list(&self, org: &OrgId, folder: Option<&DocPath>) -> Result<Listing, DriveError> {
@@ -213,12 +253,19 @@ impl DriveAccess for FakeDrive {
         let mut folders = BTreeSet::new();
         let mut entries = Vec::new();
         for ((of, path), bytes) in &state.files {
-            let Some(rest) = path.as_str().strip_prefix(&prefix).filter(|_| of == org) else { continue };
+            let Some(rest) = path.as_str().strip_prefix(&prefix).filter(|_| of == org) else {
+                continue;
+            };
             match rest.split_once('/') {
                 Some((name, _)) => {
                     folders.insert(name.to_owned());
                 }
-                None => entries.push(Entry { path: path.clone(), dir: false, size: bytes.len() as u64, hash: Some(hash_of(bytes)) }),
+                None => entries.push(Entry {
+                    path: path.clone(),
+                    dir: false,
+                    size: bytes.len() as u64,
+                    hash: Some(hash_of(bytes)),
+                }),
             }
         }
         if entries.is_empty() && folders.is_empty() && folder.is_some() {
@@ -226,7 +273,12 @@ impl DriveAccess for FakeDrive {
         }
         for name in folders {
             if let Some(path) = DocPath::new(&format!("{prefix}{name}")) {
-                entries.push(Entry { path, dir: true, size: 0, hash: None });
+                entries.push(Entry {
+                    path,
+                    dir: true,
+                    size: 0,
+                    hash: None,
+                });
             }
         }
         Ok(Listing { entries })
@@ -256,7 +308,10 @@ impl DriveAccess for FakeDrive {
         let state = self.state.borrow();
         let found = state.files.iter().any(|((of, _), bytes)| of == org && hash_of(bytes) == hash);
         match found {
-            true => Ok(SignedUrl { url: format!("/m/fake-{hash}"), expires: u64::MAX }),
+            true => Ok(SignedUrl {
+                url: format!("/m/fake-{hash}"),
+                expires: u64::MAX,
+            }),
             false => Err(DriveError::NotFound { path: hash.to_owned() }),
         }
     }
@@ -266,7 +321,14 @@ impl DriveAccess for FakeDrive {
             let mut state = self.state.borrow_mut();
             state.next += 1;
             let number = state.next;
-            state.subscribers.insert(number, Subscriber { org: org.clone(), folder: folder.clone(), changed: Rc::new(RefCell::new(changed)) });
+            state.subscribers.insert(
+                number,
+                Subscriber {
+                    org: org.clone(),
+                    folder: folder.clone(),
+                    changed: Rc::new(RefCell::new(changed)),
+                },
+            );
             number
         };
         let state = Rc::downgrade(&self.state);
@@ -280,7 +342,12 @@ impl DriveAccess for FakeDrive {
     async fn open_share(&self, link: &ShareLink) -> Result<Shared, DriveError> {
         let state = self.state.borrow();
         let made = state.links.get(link).and_then(|info| state.opened(link, info));
-        state.shares.get(link).cloned().or(made).ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
+        state
+            .shares
+            .get(link)
+            .cloned()
+            .or(made)
+            .ok_or_else(|| DriveError::NotFound { path: link.token.clone() })
     }
 
     async fn write(&self, org: &OrgId, path: &DocPath, bytes: Vec<u8>, base: Option<&str>) -> Result<String, DriveError> {
@@ -302,7 +369,13 @@ impl DriveAccess for FakeDrive {
 
     async fn comments(&self, link: &ShareLink, path: &DocPath) -> Result<Vec<Comment>, DriveError> {
         self.shared_file(link, path)?;
-        Ok(self.state.borrow().comments.get(&(link.clone(), path.clone())).cloned().unwrap_or_default())
+        Ok(self
+            .state
+            .borrow()
+            .comments
+            .get(&(link.clone(), path.clone()))
+            .cloned()
+            .unwrap_or_default())
     }
 
     async fn comment(&self, link: &ShareLink, path: &DocPath, name: &str, body: &str, at_ms: Option<i64>) -> Result<String, DriveError> {
@@ -312,14 +385,26 @@ impl DriveAccess for FakeDrive {
         let mut state = self.state.borrow_mut();
         let said = state.comments.entry((link.clone(), path.clone())).or_default();
         let id = format!("c{}", said.len() + 1);
-        said.push(Comment { id: id.clone(), by: format!("{name} (guest)"), body: body.to_owned(), at_ms, created: 0, resolved: false });
+        said.push(Comment {
+            id: id.clone(),
+            by: format!("{name} (guest)"),
+            body: body.to_owned(),
+            at_ms,
+            created: 0,
+            resolved: false,
+        });
         Ok(id)
     }
 
     async fn projects(&self, org: &OrgId) -> Result<Vec<ProjectInfo>, DriveError> {
         let state = self.state.borrow();
         state.signed_in(org)?;
-        let mut all: Vec<ProjectInfo> = state.projects.iter().filter(|((of, _), _)| of == org).map(|(_, kept)| kept.info.clone()).collect();
+        let mut all: Vec<ProjectInfo> = state
+            .projects
+            .iter()
+            .filter(|((of, _), _)| of == org)
+            .map(|(_, kept)| kept.info.clone())
+            .collect();
         all.sort_by_key(|project| project.name.to_lowercase());
         Ok(all)
     }
@@ -330,7 +415,14 @@ impl DriveAccess for FakeDrive {
         let created = state.mint();
         let id = format!("project-{created}");
         let kind = if kind.is_empty() { "Project" } else { kind };
-        let info = ProjectInfo { id: id.clone(), name: name.to_owned(), kind: kind.to_owned(), created, parts: Vec::new(), docs: Vec::new() };
+        let info = ProjectInfo {
+            id: id.clone(),
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            created,
+            parts: Vec::new(),
+            docs: Vec::new(),
+        };
         state.projects.insert((org.clone(), id.clone()), Kept { info, parts: Vec::new() });
         state.set_parts(org, &id, parts)?;
         Ok(state.project(org, &id)?.info.clone())
@@ -355,7 +447,10 @@ impl DriveAccess for FakeDrive {
         let mut state = self.state.borrow_mut();
         state.project(org, &request.project)?;
         let created = state.mint();
-        let link = ShareLink { org: org.clone(), token: format!("fake-share-{created:08}") };
+        let link = ShareLink {
+            org: org.clone(),
+            token: format!("fake-share-{created:08}"),
+        };
         let info = ShareInfo {
             link: link.clone(),
             project: request.project.clone(),
@@ -372,7 +467,12 @@ impl DriveAccess for FakeDrive {
     async fn shares(&self, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
         let mut state = self.state.borrow_mut();
         state.project(org, project)?;
-        let mut all: Vec<ShareInfo> = state.links.values().filter(|info| &info.link.org == org && info.project == project).cloned().collect();
+        let mut all: Vec<ShareInfo> = state
+            .links
+            .values()
+            .filter(|info| &info.link.org == org && info.project == project)
+            .cloned()
+            .collect();
         all.sort_by_key(|info| std::cmp::Reverse(info.created));
         Ok(all)
     }
@@ -380,7 +480,10 @@ impl DriveAccess for FakeDrive {
     async fn remove_share(&self, org: &OrgId, token: &str) -> Result<(), DriveError> {
         let mut state = self.state.borrow_mut();
         state.signed_in(org)?;
-        let link = ShareLink { org: org.clone(), token: token.to_owned() };
+        let link = ShareLink {
+            org: org.clone(),
+            token: token.to_owned(),
+        };
         match state.links.remove(&link) {
             Some(_) => Ok(()),
             None => Err(DriveError::NotFound { path: token.to_owned() }),
@@ -392,7 +495,10 @@ impl FakeDrive {
     /// `path` as one of `link`'s files: the link's level.
     fn shared_file(&self, link: &ShareLink, path: &DocPath) -> Result<Level, DriveError> {
         let state = self.state.borrow();
-        let shared = state.shares.get(link).ok_or_else(|| DriveError::NotFound { path: link.token.clone() })?;
+        let shared = state
+            .shares
+            .get(link)
+            .ok_or_else(|| DriveError::NotFound { path: link.token.clone() })?;
         match shared.files.iter().any(|file| &file.path == path) {
             true => Ok(shared.level),
             false => Err(DriveError::NotFound { path: path.0.clone() }),
@@ -414,7 +520,11 @@ mod tests {
         let touching = drive.clone();
         let files = fixture.files.clone();
         (drive, move |org: &OrgId, path: &DocPath| {
-            let mut bytes = files.iter().find(|(each, _)| each == path).map(|(_, bytes)| bytes.clone()).unwrap_or_default();
+            let mut bytes = files
+                .iter()
+                .find(|(each, _)| each == path)
+                .map(|(_, bytes)| bytes.clone())
+                .unwrap_or_default();
             bytes.push(b'\n');
             touching.put(org, path, bytes);
         })
@@ -425,9 +535,27 @@ mod tests {
         let drive = FakeDrive::new();
         let org = OrgId("o".into());
         let path = DocPath::new("Studio/Songs/A/Media/mix.ogg").unwrap();
-        let link = ShareLink { org: org.clone(), token: "c".into() };
-        let file = drive_access::SharedFile { part: "mix".into(), label: String::new(), path: path.clone(), size: 0 };
-        let shared = Shared { org, project: drive_access::Project { id: "p".into(), name: "A".into() }, level: Level::Comment, person: None, expires: None, files: vec![file] };
+        let link = ShareLink {
+            org: org.clone(),
+            token: "c".into(),
+        };
+        let file = drive_access::SharedFile {
+            part: "mix".into(),
+            label: String::new(),
+            path: path.clone(),
+            size: 0,
+        };
+        let shared = Shared {
+            org,
+            project: drive_access::Project {
+                id: "p".into(),
+                name: "A".into(),
+            },
+            level: Level::Comment,
+            person: None,
+            expires: None,
+            files: vec![file],
+        };
         drive.share(link.clone(), shared);
         pollster::block_on(drive.comment(&link, &path, "Ava", "Louder vocals", Some(42_000))).unwrap();
         let said = pollster::block_on(drive.comments(&link, &path)).unwrap();
@@ -444,7 +572,11 @@ mod tests {
         drive.put(&org, &path, b"x".to_vec());
         let told = Rc::new(RefCell::new(Vec::new()));
         let telling = told.clone();
-        let _kept = drive.subscribe(&org, &DocPath::new("Studio/Setlists").unwrap(), Box::new(move |change| telling.borrow_mut().push(change)));
+        let _kept = drive.subscribe(
+            &org,
+            &DocPath::new("Studio/Setlists").unwrap(),
+            Box::new(move |change| telling.borrow_mut().push(change)),
+        );
         drive.remove(&org, &path);
         assert!(told.borrow()[0].gone);
         assert!(pollster::block_on(drive.read(&org, &path)).is_err());

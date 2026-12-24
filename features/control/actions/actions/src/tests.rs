@@ -22,10 +22,18 @@ fn action(json: &str) -> Result<Action, ActionError> {
 fn consts(schema: &serde_json::Value, into: &mut BTreeSet<String>) {
     match schema {
         serde_json::Value::Object(fields) => {
-            if let Some(name) = fields.get("properties").and_then(|p| p.get("action")).and_then(|a| a.get("const")).and_then(|c| c.as_str()) {
+            if let Some(name) = fields
+                .get("properties")
+                .and_then(|p| p.get("action"))
+                .and_then(|a| a.get("const"))
+                .and_then(|c| c.as_str())
+            {
                 into.insert(name.into());
             }
-            fields.iter().filter(|(key, _)| !matches!(key.as_str(), "$defs" | "definitions")).for_each(|(_, value)| consts(value, into));
+            fields
+                .iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "$defs" | "definitions"))
+                .for_each(|(_, value)| consts(value, into));
         }
         serde_json::Value::Array(values) => values.iter().for_each(|value| consts(value, into)),
         _ => {}
@@ -58,7 +66,10 @@ fn every_action_has_one_name_and_every_bare_name_one_contract() {
     }
     // And a bare name that's a command's too resolves to the other contract's.
     assert_eq!(crate::resolve(CATALOG, "play").map(|entry| entry.name.contract), Ok("transport"));
-    assert_eq!(crate::resolve(CATALOG, "command.play").map(|entry| entry.name.contract), Ok("command"));
+    assert_eq!(
+        crate::resolve(CATALOG, "command.play").map(|entry| entry.name.contract),
+        Ok("command")
+    );
     assert!(CATALOG.len() >= 127, "{} actions", CATALOG.len());
 }
 
@@ -68,13 +79,22 @@ fn an_action_is_read_by_its_full_name_its_bare_name_or_with_its_contract_beside_
         id: TrackId(2).into(),
         gain: 0.5,
     });
-    assert_eq!(action(r#"{"action": "mixer.set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
+    assert_eq!(
+        action(r#"{"action": "mixer.set_volume", "id": 2, "gain": 0.5}"#),
+        Ok(expected.clone())
+    );
     assert_eq!(action(r#"{"action": "set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
-    assert_eq!(action(r#"{"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5}"#), Ok(expected.clone()));
+    assert_eq!(
+        action(r#"{"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5}"#),
+        Ok(expected.clone())
+    );
     assert_eq!(expected.name().to_string(), "mixer.set_volume");
     // Written back, it reads the same.
     let written = serde_json::to_value(&expected).unwrap();
-    assert_eq!(written, serde_json::json!({"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5}));
+    assert_eq!(
+        written,
+        serde_json::json!({"contract": "mixer", "action": "set_volume", "id": 2, "gain": 0.5})
+    );
     assert_eq!(serde_json::from_value::<Action>(written).unwrap(), expected);
 }
 
@@ -82,7 +102,9 @@ fn an_action_is_read_by_its_full_name_its_bare_name_or_with_its_contract_beside_
 fn an_unknown_action_is_refused_by_name() {
     assert_eq!(
         action(r#"{"action": "set_volumee", "id": 2}"#),
-        Err(ActionError::UnknownAction { name: "set_volumee".into() })
+        Err(ActionError::UnknownAction {
+            name: "set_volumee".into()
+        })
     );
     assert_eq!(
         action(r#"{"action": "transport.set_volume"}"#),
@@ -93,7 +115,9 @@ fn an_unknown_action_is_refused_by_name() {
     );
     assert_eq!(
         action(r#"{"action": "nonsense.play"}"#),
-        Err(ActionError::UnknownAction { name: "nonsense.play".into() })
+        Err(ActionError::UnknownAction {
+            name: "nonsense.play".into()
+        })
     );
     let said = serde_json::from_str::<Action>(r#"{"action": "fly"}"#).unwrap_err().to_string();
     assert!(said.contains("there's no action called fly"), "{said}");
@@ -139,9 +163,16 @@ fn a_refusal_read_back_is_its_own_contracts() {
     let mixer = Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) });
     let track = Refusal::Track(TrackError::NoSuchTrack { id: TrackId(4) });
     let (mixer_json, track_json) = (serde_json::to_value(&mixer).unwrap(), serde_json::to_value(&track).unwrap());
-    assert_eq!(mixer_json, serde_json::json!({"contract": "mixer", "error": "no_such_track", "id": 4}));
+    assert_eq!(
+        mixer_json,
+        serde_json::json!({"contract": "mixer", "error": "no_such_track", "id": 4})
+    );
     assert_eq!(serde_json::from_value::<Refusal>(mixer_json).unwrap(), mixer);
-    assert_eq!(serde_json::from_value::<Refusal>(track_json).unwrap(), track, "the same word, the other contract");
+    assert_eq!(
+        serde_json::from_value::<Refusal>(track_json).unwrap(),
+        track,
+        "the same word, the other contract"
+    );
     let unknown = Refusal::from(ActionError::UnknownAction { name: "fly".into() });
     assert_eq!(
         serde_json::to_value(&unknown).unwrap(),
@@ -159,7 +190,9 @@ fn a_refusal_read_back_is_its_own_contracts() {
 #[test]
 fn a_refusal_inside_a_refusal_reads_back() {
     let outside = Refusal::Listen(render::ListenError::Render(render::RenderError::FolderOutside));
-    let layer = Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Tone".into() }));
+    let layer = Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer {
+        layer: "Tone".into(),
+    }));
     for refusal in [outside, layer] {
         let sent = serde_json::to_string(&refusal).unwrap();
         assert_eq!(sent.matches("\"error\"").count(), 1, "{sent}");
@@ -173,14 +206,22 @@ fn each_action_says_what_it_does() {
     assert_eq!(effect(r#"{"action": "get_project"}"#), Ok(Effect::Reads));
     assert_eq!(effect(r#"{"action": "remove_track", "id": 1}"#), Ok(Effect::Destroys));
     assert_eq!(effect(r#"{"action": "play"}"#), Ok(Effect::Changes));
-    assert!(CATALOG.iter().filter(|entry| entry.name.contract == "read").all(|entry| entry.effect == Effect::Reads));
+    assert!(
+        CATALOG
+            .iter()
+            .filter(|entry| entry.name.contract == "read")
+            .all(|entry| entry.effect == Effect::Reads)
+    );
 }
 
 #[test]
 fn each_action_says_what_permission_it_needs() {
     let needs = |json: &str| action(json).map(|action| action.needs());
     assert_eq!(needs(r#"{"action": "undo"}"#), Ok(Some(Permission::Edit)));
-    assert_eq!(needs(r#"{"action": "set_mute", "id": 1, "muted": true}"#), Ok(Some(Permission::Edit)));
+    assert_eq!(
+        needs(r#"{"action": "set_mute", "id": 1, "muted": true}"#),
+        Ok(Some(Permission::Edit))
+    );
     assert_eq!(needs(r#"{"action": "play"}"#), Ok(Some(Permission::Transport)));
     assert_eq!(needs(r#"{"action": "share"}"#), Ok(Some(Permission::Load)));
     assert_eq!(needs(r#"{"action": "set_zoom", "zoom": 50}"#), Ok(None), "your own view");
@@ -191,8 +232,14 @@ fn each_action_says_what_permission_it_needs() {
 #[test]
 fn a_document_action_is_the_projects_and_nothing_else_is() {
     let mute = action(r#"{"action": "set_mute", "id": 1, "muted": true}"#).unwrap();
-    assert!(matches!(mute.project(), Some(project::ProjectAction::Mixer(MixerAction::SetMute { muted: true, .. }))));
-    assert_eq!(action(r#"{"action": "redo"}"#).unwrap().project(), Some(project::ProjectAction::History(project::HistoryAction::Redo)));
+    assert!(matches!(
+        mute.project(),
+        Some(project::ProjectAction::Mixer(MixerAction::SetMute { muted: true, .. }))
+    ));
+    assert_eq!(
+        action(r#"{"action": "redo"}"#).unwrap().project(),
+        Some(project::ProjectAction::History(project::HistoryAction::Redo))
+    );
     assert_eq!(Action::from(TransportAction::Play).project(), None);
 }
 
@@ -256,9 +303,17 @@ fn key_bindings_and_surfaces_ask_the_catalog_whether_an_action_exists() {
     };
     assert!(bind("transport.play").is_ok());
     assert!(bind("play").is_ok());
-    assert_eq!(bind("transport.fly"), Err(KeyError::UnknownAction { name: "transport.fly".into() }));
+    assert_eq!(
+        bind("transport.fly"),
+        Err(KeyError::UnknownAction {
+            name: "transport.fly".into()
+        })
+    );
     let refusal = Refusal::from(KeyError::NoKeys);
-    assert_eq!(serde_json::to_value(&refusal).unwrap(), serde_json::json!({"contract": "key_bindings", "error": "no_keys"}));
+    assert_eq!(
+        serde_json::to_value(&refusal).unwrap(),
+        serde_json::json!({"contract": "key_bindings", "error": "no_keys"})
+    );
 }
 
 #[test]
@@ -287,16 +342,30 @@ fn a_batch_is_document_edits_one_to_sixty_four_and_reads_as_sent() {
         r#"{"actions": [{"action": "add_track", "track": {"id": 1, "name": "Kick"}}, {"action": "set_volume", "id": 1, "gain": 0.5}], "label": "Drum setup", "if_revision": 4}"#,
     ))
     .expect("reads");
-    assert_eq!((batch.actions.len(), batch.label.as_deref(), batch.if_revision), (2, Some("Drum setup"), Some(4)));
+    assert_eq!(
+        (batch.actions.len(), batch.label.as_deref(), batch.if_revision),
+        (2, Some("Drum setup"), Some(4))
+    );
     assert_eq!(batch.check(), Ok(()));
     let with = |json: &str| Batch::from_value(value(json));
     assert_eq!(with(r#"{"actions": []}"#).unwrap().check(), Err(BatchError::Empty));
     assert_eq!(
-        with(r#"{"actions": [{"action": "add_track", "track": {"id": 1, "name": "Kick"}}, {"action": "play"}]}"#).unwrap().check(),
-        Err(BatchError::NotADocumentEdit { step: 1, name: "transport.play".into() })
+        with(r#"{"actions": [{"action": "add_track", "track": {"id": 1, "name": "Kick"}}, {"action": "play"}]}"#)
+            .unwrap()
+            .check(),
+        Err(BatchError::NotADocumentEdit {
+            step: 1,
+            name: "transport.play".into()
+        })
     );
-    assert!(matches!(with(r#"{"actions": [{"action": "undo"}]}"#).unwrap().check(), Err(BatchError::NotADocumentEdit { step: 0, .. })));
-    assert!(matches!(with(r#"{"actions": [{"action": "nonsense"}]}"#), Err(BatchError::NotAnAction { step: 0, .. })));
+    assert!(matches!(
+        with(r#"{"actions": [{"action": "undo"}]}"#).unwrap().check(),
+        Err(BatchError::NotADocumentEdit { step: 0, .. })
+    ));
+    assert!(matches!(
+        with(r#"{"actions": [{"action": "nonsense"}]}"#),
+        Err(BatchError::NotAnAction { step: 0, .. })
+    ));
     let many = Batch {
         actions: vec![batch.actions[0].clone(); MAX_BATCH + 1],
         ..batch
@@ -308,7 +377,8 @@ fn a_batch_is_document_edits_one_to_sixty_four_and_reads_as_sent() {
 fn a_wrapped_action_is_called_by_its_name_with_what_it_is_on() {
     let held = action(r#"{"action": "keep_comp_stretch", "group": 3, "start": 1.0, "end": 2.0, "take": "2"}"#).expect("comp holds by name");
     assert_eq!(held.name().to_string(), "comp_holds.keep_comp_stretch");
-    let bypass = action(r#"{"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "7", "bypass": true}"#).expect("effects by name");
+    let bypass = action(r#"{"action": "bypass_block", "owner": {"track": 1}, "layer": "Main", "block": "7", "bypass": true}"#)
+        .expect("effects by name");
     assert_eq!(bypass.name().to_string(), "effects.bypass_block");
 }
 
@@ -328,14 +398,31 @@ fn every_read_a_refusal_names_is_a_read_in_the_catalog() {
 fn a_refusal_says_what_kind_it_is_whether_to_try_again_and_what_to_read() {
     let reason = |refusal: Refusal| refusal.reason();
     let missing = reason(Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) }));
-    assert_eq!((missing.class, missing.retry, missing.see), (Class::NotFound, Retry::AfterReading, ["read.get_project"].as_slice()));
-    assert_eq!(reason(Refusal::Track(TrackError::TrackExists { id: TrackId(4) })).class, Class::Conflict);
-    assert_eq!(reason(Refusal::Transport(transport::TransportError::Busy)).retry, Retry::Later { after_ms: 50 });
+    assert_eq!(
+        (missing.class, missing.retry, missing.see),
+        (Class::NotFound, Retry::AfterReading, ["read.get_project"].as_slice())
+    );
+    assert_eq!(
+        reason(Refusal::Track(TrackError::TrackExists { id: TrackId(4) })).class,
+        Class::Conflict
+    );
+    assert_eq!(
+        reason(Refusal::Transport(transport::TransportError::Busy)).retry,
+        Retry::Later { after_ms: 50 }
+    );
     // One contract's inside another's is classed as itself, read where the one asked is.
-    let inside = reason(Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Nope".into() })));
-    assert_eq!((inside.class, inside.see), (Class::NotFound, ["effects_read.list_chains"].as_slice()));
+    let inside = reason(Refusal::Effects(effect_chains::EffectsError::Signal(
+        signal::SignalError::NoSuchLayer { layer: "Nope".into() },
+    )));
+    assert_eq!(
+        (inside.class, inside.see),
+        (Class::NotFound, ["effects_read.list_chains"].as_slice())
+    );
     // A batch's: the step's, or its own.
-    let step = BatchError::Refused { step: 2, why: alloc::boxed::Box::new(Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) })) };
+    let step = BatchError::Refused {
+        step: 2,
+        why: alloc::boxed::Box::new(Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) })),
+    };
     assert_eq!((step.reason(), step.step()), (missing, Some(2)));
     assert_eq!(BatchError::TooMany { count: 65 }.reason().class, Class::Limit);
     assert_eq!(BatchError::Stale { expected: 1, now: 2 }.step(), None);
@@ -347,13 +434,17 @@ fn a_refusal_says_what_kind_it_is_whether_to_try_again_and_what_to_read() {
 fn a_refusal_holding_another_contracts_reads_back_as_itself() {
     use automation::{AutomationError, AutomationItemError};
     let refusals = [
-        Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Nope".into() })),
+        Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer {
+            layer: "Nope".into(),
+        })),
         Refusal::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { name: "Par".into() })),
         Refusal::AutomationItems(AutomationItemError::Point(AutomationError::OutOfOrder)),
         Refusal::Edit(editing::RequestError::Editing(editing::EditingError::BadGrid { grid: 3 })),
         Refusal::Listen(render::ListenError::Render(render::RenderError::NoRegions)),
         Refusal::Setlist(setlist::SetlistError::Song(song::SongError::NoTitle)),
-        Refusal::Perform(setlist::PerformError::Setlist(setlist::SetlistError::Song(song::SongError::NoTitle))),
+        Refusal::Perform(setlist::PerformError::Setlist(setlist::SetlistError::Song(
+            song::SongError::NoTitle,
+        ))),
         Refusal::SongChart(song_chart::SongChartError::Document(chart_document::ChartDocumentError::NoSymbol)),
         Refusal::MidiDevice(midi_device::MidiDeviceError::Driver { why: "gone".into() }),
     ];
@@ -375,12 +466,32 @@ fn what_the_api_says_of_actions_is_said_of_actions_there_are() {
     }
     for going in DEPRECATED {
         assert!(known(going.name), "{} isn't an action", going.name);
-        assert!(going.replaced_by.is_none_or(known), "{} is replaced by {:?}, which isn't an action", going.name, going.replaced_by);
-        assert!(going.removed_in > API_VERSION.major, "{} was to be gone in {}", going.name, going.removed_in);
+        assert!(
+            going.replaced_by.is_none_or(known),
+            "{} is replaced by {:?}, which isn't an action",
+            going.name,
+            going.replaced_by
+        );
+        assert!(
+            going.removed_in > API_VERSION.major,
+            "{} was to be gone in {}",
+            going.name,
+            going.removed_in
+        );
     }
     for alias in ALIASES {
         assert!(!known(alias.old), "{} is an action again: its alias is never asked", alias.old);
-        assert!(known(alias.new), "{} is an alias of {}, which isn't an action", alias.old, alias.new);
-        assert!(alias.removed_in > API_VERSION.major, "the old name {} was to be gone in {}", alias.old, alias.removed_in);
+        assert!(
+            known(alias.new),
+            "{} is an alias of {}, which isn't an action",
+            alias.old,
+            alias.new
+        );
+        assert!(
+            alias.removed_in > API_VERSION.major,
+            "the old name {} was to be gone in {}",
+            alias.old,
+            alias.removed_in
+        );
     }
 }

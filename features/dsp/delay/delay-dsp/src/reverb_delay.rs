@@ -269,11 +269,19 @@ impl ReverbDelay {
         if !self.damp_open {
             for (d, damp_filter) in damped.iter_mut().zip(&mut self.damp) {
                 let darker = damp_filter.tick(*d);
-                *d = if self.hold > 0.0 { self.hold.mul_add(*d - darker, darker) } else { darker };
+                *d = if self.hold > 0.0 {
+                    self.hold.mul_add(*d - darker, darker)
+                } else {
+                    darker
+                };
             }
         }
 
-        let line_g = if self.hold > 0.0 { self.hold.mul_add(1.0 - self.line_g, self.line_g) } else { self.line_g };
+        let line_g = if self.hold > 0.0 {
+            self.hold.mul_add(1.0 - self.line_g, self.line_g)
+        } else {
+            self.line_g
+        };
 
         // Householder feedback: y_i = x_i − (2/4)·Σx.
         let sum: f64 = damped.iter().sum();

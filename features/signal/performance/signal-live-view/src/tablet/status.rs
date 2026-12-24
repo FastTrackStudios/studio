@@ -83,7 +83,10 @@ pub fn engine_warnings(failed: Option<&str>, health: &Health) -> Vec<String> {
         out.push(format!("The rig didn't load: {why}"));
     }
     if struggling(health) {
-        out.push(format!("Audio dropped out just now ({} xruns since start)", health.xruns.unwrap_or(0)));
+        out.push(format!(
+            "Audio dropped out just now ({} xruns since start)",
+            health.xruns.unwrap_or(0)
+        ));
     }
     if health.dropped > 0 {
         out.push(format!("{} blocks of input dropped", health.dropped));
@@ -128,16 +131,34 @@ pub fn midi_notes(expected: bool, port: Option<&str>) -> (&'static str, Vec<Note
 pub fn status_notes(status: &EngineStatus) -> Vec<Note> {
     let mut notes = vec![note("MODE", format!("{} · {}", status.mode, status.mode_words), false)];
     if status.lost {
-        notes.push(note("SYNC LOST", "Nothing heard from what it follows: playing on from the last word", true));
+        notes.push(note(
+            "SYNC LOST",
+            "Nothing heard from what it follows: playing on from the last word",
+            true,
+        ));
     }
-    notes.push(note("LINK", if status.link.is_empty() { "No link".to_owned() } else { status.link.clone() }, status.lost));
-    notes.push(note("FOLLOWS", status.source.clone().unwrap_or_else(|| OWN.to_owned()), status.lost));
+    notes.push(note(
+        "LINK",
+        if status.link.is_empty() {
+            "No link".to_owned()
+        } else {
+            status.link.clone()
+        },
+        status.lost,
+    ));
+    notes.push(note(
+        "FOLLOWS",
+        status.source.clone().unwrap_or_else(|| OWN.to_owned()),
+        status.lost,
+    ));
     notes
 }
 
 /// The panel's frame: the menus' (`MenuPanel`).
 fn panel() -> String {
-    format!("width: {MENU_W}px; padding: 4px; box-sizing: border-box; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; border-radius: {R_MD}; font-family: {FONT}; color: {INK};")
+    format!(
+        "width: {MENU_W}px; padding: 4px; box-sizing: border-box; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; border-radius: {R_MD}; font-family: {FONT}; color: {INK};"
+    )
 }
 
 /// Open a status panel of `notes` (and the follow choices, for Engine
@@ -368,7 +389,12 @@ mod tests {
         };
         let notes = status_notes(&status);
         assert!(notes.iter().any(|n| n.label == "SYNC LOST" && n.warn));
-        let fine = EngineStatus { lost: false, link: String::new(), source: None, ..status };
+        let fine = EngineStatus {
+            lost: false,
+            link: String::new(),
+            source: None,
+            ..status
+        };
         let notes = status_notes(&fine);
         assert!(notes.iter().all(|n| !n.warn));
         assert!(notes.iter().any(|n| n.label == "FOLLOWS" && n.words == OWN));

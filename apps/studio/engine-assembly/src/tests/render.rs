@@ -7,11 +7,11 @@ use std::path::Path;
 
 use render::Listening as _;
 
+use crate::{Config, Engine, EngineAction, Output};
 use audio_item::AudioItem;
 use item::{ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
 use project::{Project as _, ProjectAction};
-use crate::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackAction, TrackId};
 
 const RATE: u32 = 48_000;
@@ -65,28 +65,42 @@ fn build(engine: &Engine, dir: &Path) {
     for (id, name, hz, at) in [(1, "One", 220.0, 0.25), (2, "Two", 330.0, 0.5)] {
         let path = dir.join(format!("{name}.wav"));
         write(&path, &tone(hz, 1.2));
-        run(engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), name),
-        }));
+        run(
+            engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), name),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), at, 1.2);
         run(engine, ProjectAction::Item(ItemAction::AddItem { item }));
     }
-    run(engine, ProjectAction::Mixer(MixerAction::SetVolume {
-        id: StripId::Track(TrackId(2)),
-        gain: 0.5,
-    }));
-    run(engine, ProjectAction::Mixer(MixerAction::SetPan {
-        id: StripId::Track(TrackId(2)),
-        pan: -0.5,
-    }));
-    run(engine, ProjectAction::Marker(marker::MarkerAction::AddMarker {
-        marker: marker::Marker::new(marker::MarkId(1), 2.0, "Out"),
-    }));
+    run(
+        engine,
+        ProjectAction::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(2)),
+            gain: 0.5,
+        }),
+    );
+    run(
+        engine,
+        ProjectAction::Mixer(MixerAction::SetPan {
+            id: StripId::Track(TrackId(2)),
+            pan: -0.5,
+        }),
+    );
+    run(
+        engine,
+        ProjectAction::Marker(marker::MarkerAction::AddMarker {
+            marker: marker::Marker::new(marker::MarkId(1), 2.0, "Out"),
+        }),
+    );
 }
 
 /// FNV-1a, 64-bit: a file's fingerprint.
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// What `render_song_wav` gave for [`small_song`] before the render
@@ -136,30 +150,44 @@ fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
     let folder = dir.path().join("Song");
     let master = render_mix(&engine, render::RenderRequest::default());
     assert_eq!((master[0].path.as_str(), master[0].frames), ("Renders/Song.wav", 96_000));
-    let stems = render_mix(&engine, render::RenderRequest {
-        source: render::Source::Stems {
-            tracks: [TrackId(1), TrackId(2)].into(),
+    let stems = render_mix(
+        &engine,
+        render::RenderRequest {
+            source: render::Source::Stems {
+                tracks: [TrackId(1), TrackId(2)].into(),
+            },
+            naming: render::Naming {
+                folder: "Stems".into(),
+                pattern: "$track".into(),
+            },
+            ..render::RenderRequest::default()
         },
-        naming: render::Naming {
-            folder: "Stems".into(),
-            pattern: "$track".into(),
-        },
-        ..render::RenderRequest::default()
-    });
+    );
     let whole = samples(&folder.join(&master[0].path));
     let (one, two) = (samples(&folder.join(&stems[0].path)), samples(&folder.join(&stems[1].path)));
-    let worst = whole.iter().zip(one.iter().zip(&two)).map(|(m, (a, b))| (m - (a + b)).abs()).fold(0.0_f32, f32::max);
+    let worst = whole
+        .iter()
+        .zip(one.iter().zip(&two))
+        .map(|(m, (a, b))| (m - (a + b)).abs())
+        .fold(0.0_f32, f32::max);
     eprintln!("stems against the master: worst {worst:e}");
     assert_eq!(worst, 0.0, "nothing nonlinear on the master: the stems sum to it exactly");
-    let span = render_mix(&engine, render::RenderRequest {
-        range: render::Range::Span { from: 0.5, to: 1.5 },
-        naming: render::Naming {
-            folder: "Span".into(),
-            pattern: "$project".into(),
+    let span = render_mix(
+        &engine,
+        render::RenderRequest {
+            range: render::Range::Span { from: 0.5, to: 1.5 },
+            naming: render::Naming {
+                folder: "Span".into(),
+                pattern: "$project".into(),
+            },
+            ..render::RenderRequest::default()
         },
-        ..render::RenderRequest::default()
-    });
-    assert_eq!(samples(&folder.join(&span[0].path))[..], whole[2 * 24_000..2 * 72_000], "0.5 s to 1.5 s, sample for sample");
+    );
+    assert_eq!(
+        samples(&folder.join(&span[0].path))[..],
+        whole[2 * 24_000..2 * 72_000],
+        "0.5 s to 1.5 s, sample for sample"
+    );
 }
 
 #[test]
@@ -182,14 +210,17 @@ fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_
     assert_eq!(kept, (115..=126).collect::<Vec<_>>(), "2 s either side, touching ones with them");
     assert!(near.items.get(ItemId(200)).is_some());
     let whole = render_mix(&engine, render::RenderRequest::default());
-    let span = render_mix(&engine, render::RenderRequest {
-        range: render::Range::Span { from: 14.0, to: 15.0 },
-        naming: render::Naming {
-            folder: "Span".into(),
-            pattern: "$project".into(),
+    let span = render_mix(
+        &engine,
+        render::RenderRequest {
+            range: render::Range::Span { from: 14.0, to: 15.0 },
+            naming: render::Naming {
+                folder: "Span".into(),
+                pattern: "$project".into(),
+            },
+            ..render::RenderRequest::default()
         },
-        ..render::RenderRequest::default()
-    });
+    );
     let whole = samples(&folder.join(&whole[0].path));
     let there = &whole[2 * 14 * 48_000..2 * 15 * 48_000];
     assert!(there.iter().any(|s| s.abs() > 0.1));
@@ -207,7 +238,10 @@ fn a_render_while_playing_changes_nothing_that_is_heard() {
     assert_eq!(before.0, before.1);
     render_mix(&playing, render::RenderRequest::default());
     let after = (playing.render_wav(48_000).unwrap(), alone.render_wav(48_000).unwrap());
-    assert!(after.0 == after.1, "the engine that rendered plays on exactly as the one that didn't");
+    assert!(
+        after.0 == after.1,
+        "the engine that rendered plays on exactly as the one that didn't"
+    );
 }
 
 /// How fast a render runs, against real time: a speed, which is the
@@ -224,12 +258,17 @@ fn how_fast_a_render_is() {
     let big = offline();
     big.new_session(&dir.path().join("Big")).unwrap();
     for id in 1..=16_u64 {
-        let tone: Vec<f32> = (0..10 * RATE as usize).map(|n| ((n as f64 * 0.01 * id as f64).sin() * 0.05) as f32).collect();
+        let tone: Vec<f32> = (0..10 * RATE as usize)
+            .map(|n| ((n as f64 * 0.01 * id as f64).sin() * 0.05) as f32)
+            .collect();
         let path = dir.path().join(format!("t{id}.wav"));
         write(&path, &tone);
-        run(&big, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), format!("T{id}")),
-        }));
+        run(
+            &big,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), format!("T{id}")),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, 10.0);
         run(&big, ProjectAction::Item(ItemAction::AddItem { item }));
     }
@@ -261,7 +300,11 @@ fn sample(name: &str) -> Option<serde_json::Value> {
         "listen.read_render" | "listen.list_renders" | "listen.export_render_page" => json!({}),
         "listen.cancel_render" => json!({"id": 1}),
         "listen.open_render" => json!({"path": "Renders/Kept.render.json"}),
-        "listen.read_live_taps" | "listen.read_listen_cache" | "listen.forget_listen_cache" | "listen.measure_sections" | "listen.analyze_song" => json!({}),
+        "listen.read_live_taps"
+        | "listen.read_listen_cache"
+        | "listen.forget_listen_cache"
+        | "listen.measure_sections"
+        | "listen.analyze_song" => json!({}),
         // The engine's, not the render engine's: it needs a setlist store (tests/setlist_analysis.rs).
         "listen.analyze_setlist" => return Some(json!(null)),
         _ => return None,
@@ -271,19 +314,37 @@ fn sample(name: &str) -> Option<serde_json::Value> {
 #[test]
 fn every_listening_name_is_answered_or_waits_with_its_reason() {
     use actions::{Action, ActionError, Refusal, Request};
-    let names: Vec<String> = actions::CATALOG.iter().filter(|e| e.name.contract == "listen").map(|e| e.name.to_string()).collect();
+    let names: Vec<String> = actions::CATALOG
+        .iter()
+        .filter(|e| e.name.contract == "listen")
+        .map(|e| e.name.to_string())
+        .collect();
     assert_eq!(names.len(), 23);
     let dir = tempfile::tempdir().unwrap();
     let engine = session(dir.path());
     // A report kept beside the song's files, for `listen.open_render` to
     // open: one started here, written as a finished render keeps it.
-    let started = engine.listening.start_render(render::RenderMix { request: render::RenderRequest::default(), bypass_signal: false, exact: false, full: false }).unwrap();
+    let started = engine
+        .listening
+        .start_render(render::RenderMix {
+            request: render::RenderRequest::default(),
+            bypass_signal: false,
+            exact: false,
+            full: false,
+        })
+        .unwrap();
     std::fs::create_dir_all(dir.path().join("Song/Renders")).unwrap();
-    std::fs::write(dir.path().join("Song/Renders/Kept.render.json"), serde_json::to_string(&started).unwrap()).unwrap();
+    std::fs::write(
+        dir.path().join("Song/Renders/Kept.render.json"),
+        serde_json::to_string(&started).unwrap(),
+    )
+    .unwrap();
     let mut problems = Vec::new();
     for name in &names {
         let Some(mut value) = sample(name) else {
-            problems.push(format!("{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"));
+            problems.push(format!(
+                "{name}: no sample here: answer it and give it one, or list it in render_engine::WAITING"
+            ));
             continue;
         };
         if value.is_null() {
@@ -312,9 +373,12 @@ struct Listens(Engine);
 fn listens(tracks: Vec<TrackId>) -> Listens {
     let engine = offline();
     for id in tracks {
-        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(id, format!("Track {}", id.0)),
-        }));
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(id, format!("Track {}", id.0)),
+            }),
+        );
     }
     Listens(engine)
 }
@@ -347,7 +411,12 @@ impl render::Listening for Listens {
     fn start_render(&self, request: render::RenderMix) -> Result<render::RenderReport, render::ListenError> {
         self.0.listening.start_render(request)
     }
-    fn read_render(&self, id: Option<render::RenderId>, series: bool, file: Option<usize>) -> Result<render::RenderReport, render::ListenError> {
+    fn read_render(
+        &self,
+        id: Option<render::RenderId>,
+        series: bool,
+        file: Option<usize>,
+    ) -> Result<render::RenderReport, render::ListenError> {
         self.0.listening.read_render(id, series, file)
     }
     fn cancel_render(&self, id: render::RenderId) -> bool {
@@ -398,7 +467,9 @@ render_conformance::suite!(listens);
 /// quarter second over half a second; and a reversed SECTION take.
 fn warped_rpp() -> String {
     let item = |position: f64, lines: &str| {
-        format!("    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n")
+        format!(
+            "    <ITEM\n      POSITION {position}\n      LENGTH 1\n{lines}\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n"
+        )
     };
     let track = |n: u32, item: String| format!("  <TRACK\n    NAME \"T{n}\"\n{item}  >\n");
     let body = [
@@ -437,7 +508,12 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     assert!(items[2].loop_source);
     assert_eq!(items[3].stretch_markers.len(), 2);
     let (wav, _) = engine.render_song_wav().unwrap();
-    let left: Vec<f32> = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap().into_samples::<f32>().step_by(2).map(Result::unwrap).collect();
+    let left: Vec<f32> = hound::WavReader::new(std::io::Cursor::new(wav))
+        .unwrap()
+        .into_samples::<f32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect();
     let second = |n: usize| &left[n * RATE as usize..(n + 1) * RATE as usize];
     // Rate 2, tape: item frame k plays media frame 2k, to the media's end
     // (half a second of item), then silence.
@@ -449,7 +525,10 @@ fn a_reaper_file_s_rate_pitch_loop_and_stretch_markers_open_and_play() {
     assert!(second(2)[2_000..22_000].iter().any(|s| s.abs() > 0.05), "the shifted item sounds");
     // Looped: its media again from 0.5 s, frame for frame.
     let looped = second(4);
-    assert!((0..24_000).all(|k| (looped[k] - ramp[k]).abs() < 1e-6 && (looped[24_000 + k] - ramp[k]).abs() < 1e-6), "looped twice");
+    assert!(
+        (0..24_000).all(|k| (looped[k] - ramp[k]).abs() < 1e-6 && (looped[24_000 + k] - ramp[k]).abs() < 1e-6),
+        "looped twice"
+    );
     // Markers: media 0 to 0.25 s over item 0 to 0.5 s (half speed; with
     // no PLAYRATE the pitch is kept, REAPER's default, so the vocoder).
     assert!(second(6)[4_000..20_000].iter().any(|s| s.abs() > 0.01), "the stretched item sounds");
@@ -484,9 +563,12 @@ fn how_fast_a_listen_and_an_analysis_are() {
             writer.write_sample(v).unwrap();
         }
         writer.finalize().unwrap();
-        run(&engine, ProjectAction::Track(TrackAction::AddTrack {
-            track: Track::new(TrackId(id), format!("T{id}")),
-        }));
+        run(
+            &engine,
+            ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(id), format!("T{id}")),
+            }),
+        );
         let item = AudioItem::new(path.display().to_string()).item(ItemId(id), TrackId(id), 0.0, secs as f64);
         run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     }
@@ -497,7 +579,11 @@ fn how_fast_a_listen_and_an_analysis_are() {
             .listen(serde_json::from_value(serde_json::json!({"points": [{"track": 3}], "span": {"from": from, "to": to}})).unwrap())
             .unwrap();
         let took = t.elapsed().as_secs_f64();
-        eprintln!("listen {from} to {to} s: {:.1}x real time ({:.0} ms)", (to - from) / took, took * 1000.0);
+        eprintln!(
+            "listen {from} to {to} s: {:.1}x real time ({:.0} ms)",
+            (to - from) / took,
+            took * 1000.0
+        );
     }
     let t = std::time::Instant::now();
     let analysed = engine.listening.analyze_song(render::AnalyzeSong::default()).unwrap();
@@ -537,22 +623,48 @@ fn a_reaper_file_opened_renders_its_media_through_the_render_service() {
     // Forty seconds: longer than the store loads whole, so it streams, as a stem does.
     let tone: Vec<f32> = (0..40 * 48_000).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
     write(&dir.path().join("Media/ramp.wav"), &tone);
-    let item = "    <ITEM\n      POSITION 1\n      LENGTH 1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n";
+    let item =
+        "    <ITEM\n      POSITION 1\n      LENGTH 1\n      NAME it\n      <SOURCE WAVE\n        FILE \"Media/ramp.wav\"\n      >\n    >\n";
     let file = dir.path().join("Song.RPP");
-    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T1\"\n    REC 0 0 1 0 0 0 0 0\n{item}  >\n>\n")).unwrap();
+    std::fs::write(
+        &file,
+        format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"T1\"\n    REC 0 0 1 0 0 0 0 0\n{item}  >\n>\n"),
+    )
+    .unwrap();
     let engine = offline();
     engine.open(&file).unwrap();
     let track = engine.project.state().tracks.all()[0].id;
     // The loudest sample of each side: a mono file plays on both, as REAPER plays it.
     let loudest = |files: Vec<render::RenderedFile>| -> [f32; 2] {
         let path = Path::new(&files[0].path);
-        let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
-        samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())])
+        let path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            dir.path().join(path)
+        };
+        samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| {
+            [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]
+        })
     };
     let span = render::Range::Span { from: 0.5, to: 2.5 };
-    let [left, right] = loudest(render_mix(&engine, render::RenderRequest { range: span, ..render::RenderRequest::default() }));
-    assert!(left > 0.3 && right > 0.3, "the master heard its item on both sides: {left}, {right}");
-    let stem = render::RenderRequest { range: span, source: render::Source::Stems { tracks: [track].into_iter().collect() }, ..render::RenderRequest::default() };
+    let [left, right] = loudest(render_mix(
+        &engine,
+        render::RenderRequest {
+            range: span,
+            ..render::RenderRequest::default()
+        },
+    ));
+    assert!(
+        left > 0.3 && right > 0.3,
+        "the master heard its item on both sides: {left}, {right}"
+    );
+    let stem = render::RenderRequest {
+        range: span,
+        source: render::Source::Stems {
+            tracks: [track].into_iter().collect(),
+        },
+        ..render::RenderRequest::default()
+    };
     let [left, right] = loudest(render_mix(&engine, stem));
     assert!(left > 0.3 && right > 0.3, "the stem heard its item on both sides: {left}, {right}");
 }
@@ -568,10 +680,16 @@ fn an_imported_song_saved_elsewhere_still_plays_its_media() {
         std::fs::create_dir_all(dir.path().join(song).join("Media")).unwrap();
         write(&dir.path().join(song).join("Media/tone.wav"), &tone);
     }
-    let item = |at: u32, file: &str| format!("    <ITEM\n      POSITION {at}\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n");
+    let item = |at: u32, file: &str| {
+        format!("    <ITEM\n      POSITION {at}\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"{file}\"\n      >\n    >\n")
+    };
     let items = item(0, "Media/tone.wav") + &item(1, "/gone/album/Song B/Media/tone.wav");
     let file = dir.path().join("Song A/Song A.RPP");
-    std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n{items}  >\n>\n")).unwrap();
+    std::fs::write(
+        &file,
+        format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME T\n{items}  >\n>\n"),
+    )
+    .unwrap();
     let engine = offline();
     engine.open(&file).unwrap();
     let saved = dir.path().join("Mixes/Song A");
@@ -583,8 +701,17 @@ fn an_imported_song_saved_elsewhere_still_plays_its_media() {
     let again = offline();
     again.open(&saved).unwrap();
     for second in [0.0, 1.0] {
-        let range = render::Range::Span { from: second, to: second + 1.0 };
-        let files = render_mix(&again, render::RenderRequest { range, ..render::RenderRequest::default() });
+        let range = render::Range::Span {
+            from: second,
+            to: second + 1.0,
+        };
+        let files = render_mix(
+            &again,
+            render::RenderRequest {
+                range,
+                ..render::RenderRequest::default()
+            },
+        );
         let path = Path::new(&files[0].path);
         let path = if path.is_absolute() { path.to_path_buf() } else { saved.join(path) };
         let loudest = samples(&path).iter().fold(0.0f32, |most, sample| most.max(sample.abs()));
@@ -608,11 +735,26 @@ fn a_track_heard_through_a_send_into_a_bus_is_heard_on_both_sides() {
     std::fs::write(&file, format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n{tracks}>\n")).unwrap();
     let engine = offline();
     engine.open(&file).unwrap();
-    let files = render_mix(&engine, render::RenderRequest { range: render::Range::Span { from: 0.0, to: 1.0 }, ..render::RenderRequest::default() });
+    let files = render_mix(
+        &engine,
+        render::RenderRequest {
+            range: render::Range::Span { from: 0.0, to: 1.0 },
+            ..render::RenderRequest::default()
+        },
+    );
     let path = Path::new(&files[0].path);
-    let path = if path.is_absolute() { path.to_path_buf() } else { dir.path().join(path) };
-    let [left, right] = samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]);
-    assert!(left > 0.3 && (left - right).abs() < 1e-4, "both sides through the send: {left}, {right}");
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        dir.path().join(path)
+    };
+    let [left, right] = samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| {
+        [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]
+    });
+    assert!(
+        left > 0.3 && (left - right).abs() < 1e-4,
+        "both sides through the send: {left}, {right}"
+    );
 }
 
 /// A listen to a track in a muted folder reads as a muted track's does:
@@ -623,18 +765,51 @@ fn a_track_in_a_muted_folder_is_heard_before_its_fader_and_not_after() {
     let dir = tempfile::tempdir().unwrap();
     let engine = small_song(dir.path());
     let folder = TrackId(3);
-    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, "Folder") }));
-    run(&engine, ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(1), parent: Some(folder), to: 0 }));
-    run(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(folder), muted: true }));
+    run(
+        &engine,
+        ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(folder, "Folder"),
+        }),
+    );
+    run(
+        &engine,
+        ProjectAction::Track(TrackAction::MoveTrack {
+            id: TrackId(1),
+            parent: Some(folder),
+            to: 0,
+        }),
+    );
+    run(
+        &engine,
+        ProjectAction::Mixer(MixerAction::SetMute {
+            id: StripId::Track(folder),
+            muted: true,
+        }),
+    );
     let span = render::Span::new(0.0, 2.0);
-    let points = [render::Tap::PostFader, render::Tap::PostFx].map(|at| render::Point { track: TrackId(1), at }).to_vec();
+    let points = [render::Tap::PostFader, render::Tap::PostFx]
+        .map(|at| render::Point { track: TrackId(1), at })
+        .to_vec();
     let files = engine
         .listening
-        .render_points(render::RenderPoints { points: points.clone(), span, folder: Some(dir.path().display().to_string()), exact: true, master: None })
+        .render_points(render::RenderPoints {
+            points: points.clone(),
+            span,
+            folder: Some(dir.path().display().to_string()),
+            exact: true,
+            master: None,
+        })
         .unwrap();
     let heard = engine
         .listening
-        .listen(render::Listen { points, span, solo: Default::default(), fresh: true, exact: true, bands: render::Bands::Octave })
+        .listen(render::Listen {
+            points,
+            span,
+            solo: Default::default(),
+            fresh: true,
+            exact: true,
+            bands: render::Bands::Octave,
+        })
         .unwrap();
     let together: Vec<bool> = files.iter().map(|file| file.loudness.peak_dbfs > -20.0).collect();
     let alone: Vec<bool> = heard.points.iter().map(|point| point.figures.loudness.peak_dbfs > -20.0).collect();

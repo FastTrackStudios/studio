@@ -36,7 +36,11 @@ fn only_studios_own_are_built_in() {
 #[test]
 fn text_that_isnt_an_id_is_refused() {
     for text in ["ReaEQ", "dx:thing", "clap:", "clap:  ", ""] {
-        assert_eq!(PluginId::parse(text), Err(PluginError::NotAPluginId { text: text.into() }), "{text:?}");
+        assert_eq!(
+            PluginId::parse(text),
+            Err(PluginError::NotAPluginId { text: text.into() }),
+            "{text:?}"
+        );
     }
     assert!(serde_json::from_str::<PluginId>(r#""nope""#).is_err());
 }
@@ -60,7 +64,10 @@ fn an_instance_goes_inactive_active_processing_and_back() {
     );
     let processing = active.apply(&InstanceAction::StartProcessing { instance: ONE }).unwrap();
     assert!(processing.is_processing());
-    assert_eq!(processing.apply(&InstanceAction::StopProcessing { instance: ONE }), Ok(active.clone()));
+    assert_eq!(
+        processing.apply(&InstanceAction::StopProcessing { instance: ONE }),
+        Ok(active.clone())
+    );
     assert_eq!(active.apply(&InstanceAction::Deactivate { instance: ONE }), Ok(Lifecycle::Inactive));
 }
 
@@ -80,21 +87,42 @@ fn each_step_out_of_order_is_refused() {
         max_frames: 512,
     };
     assert_eq!(
-        Lifecycle::Inactive.apply(&InstanceAction::Activate { instance: ONE, rate: 0, max_frames: 512 }),
+        Lifecycle::Inactive.apply(&InstanceAction::Activate {
+            instance: ONE,
+            rate: 0,
+            max_frames: 512
+        }),
         Err(PluginError::BadActivation)
     );
     assert_eq!(
-        Lifecycle::Inactive.apply(&InstanceAction::Activate { instance: ONE, rate: 48_000, max_frames: 0 }),
+        Lifecycle::Inactive.apply(&InstanceAction::Activate {
+            instance: ONE,
+            rate: 48_000,
+            max_frames: 0
+        }),
         Err(PluginError::BadActivation)
     );
     assert_eq!(active.apply(&activate), Err(PluginError::AlreadyActive));
     assert_eq!(processing.apply(&activate), Err(PluginError::AlreadyActive));
-    assert_eq!(processing.apply(&InstanceAction::StartProcessing { instance: ONE }), Err(PluginError::AlreadyProcessing));
-    assert_eq!(processing.apply(&InstanceAction::Deactivate { instance: ONE }), Err(PluginError::StillProcessing));
-    for action in [InstanceAction::StartProcessing { instance: ONE }, InstanceAction::StopProcessing { instance: ONE }, InstanceAction::Deactivate { instance: ONE }] {
+    assert_eq!(
+        processing.apply(&InstanceAction::StartProcessing { instance: ONE }),
+        Err(PluginError::AlreadyProcessing)
+    );
+    assert_eq!(
+        processing.apply(&InstanceAction::Deactivate { instance: ONE }),
+        Err(PluginError::StillProcessing)
+    );
+    for action in [
+        InstanceAction::StartProcessing { instance: ONE },
+        InstanceAction::StopProcessing { instance: ONE },
+        InstanceAction::Deactivate { instance: ONE },
+    ] {
         assert_eq!(Lifecycle::Inactive.apply(&action), Err(PluginError::NotActive), "{action:?}");
     }
-    assert_eq!(active.apply(&InstanceAction::StopProcessing { instance: ONE }), Err(PluginError::NotActive));
+    assert_eq!(
+        active.apply(&InstanceAction::StopProcessing { instance: ONE }),
+        Err(PluginError::NotActive)
+    );
 }
 
 #[test]
@@ -157,7 +185,8 @@ fn the_fake_answers_what_a_test_tells_it() {
 
 #[test]
 fn an_action_names_its_instance_and_reads_as_json() {
-    let action: InstanceAction = serde_json::from_str(r#"{"action": "activate", "instance": 3, "rate": 48000, "max_frames": 512}"#).unwrap();
+    let action: InstanceAction =
+        serde_json::from_str(r#"{"action": "activate", "instance": 3, "rate": 48000, "max_frames": 512}"#).unwrap();
     assert_eq!(action.instance(), InstanceId(3));
     assert_eq!(
         serde_json::to_string(&InstanceAction::Deactivate { instance: InstanceId(3) }).unwrap(),
@@ -201,33 +230,59 @@ fn a_bar_needs_a_meter_and_counts_from_its_origin() {
         signature: TimeSignature::COMMON,
         origin: 0.0,
     };
-    let in_four = SongPosition { meter: Some(four), ..at(6.0, 120.0) };
+    let in_four = SongPosition {
+        meter: Some(four),
+        ..at(6.0, 120.0)
+    };
     assert_eq!(in_four.bar(), Some(Bar { number: 1, start: 4.0 }));
     // 6/8 is three quarters a bar; a one-beat pickup puts bar 0 at 1.
     let six_eight = Meter {
-        signature: TimeSignature { numerator: 6, denominator: 8 },
+        signature: TimeSignature {
+            numerator: 6,
+            denominator: 8,
+        },
         origin: 1.0,
     };
-    let in_six = SongPosition { meter: Some(six_eight), ..at(7.5, 90.0) };
+    let in_six = SongPosition {
+        meter: Some(six_eight),
+        ..at(7.5, 90.0)
+    };
     assert_eq!(in_six.bar(), Some(Bar { number: 2, start: 7.0 }));
     // Before the pickup's downbeat: bar -1.
-    let pickup = SongPosition { meter: Some(six_eight), ..at(0.5, 90.0) };
+    let pickup = SongPosition {
+        meter: Some(six_eight),
+        ..at(0.5, 90.0)
+    };
     assert_eq!(pickup.bar(), Some(Bar { number: -1, start: -2.0 }));
 }
 
 #[test]
 fn a_signature_with_a_zero_has_no_bars() {
     let broken = Meter {
-        signature: TimeSignature { numerator: 0, denominator: 4 },
+        signature: TimeSignature {
+            numerator: 0,
+            denominator: 4,
+        },
         origin: 0.0,
     };
-    assert_eq!(SongPosition { meter: Some(broken), ..at(2.0, 120.0) }.bar(), None);
+    assert_eq!(
+        SongPosition {
+            meter: Some(broken),
+            ..at(2.0, 120.0)
+        }
+        .bar(),
+        None
+    );
 }
 
 #[test]
 fn third_party_formats_run_sandboxed_in_a_mix_and_in_the_engine_on_the_live_rig() {
     for format in Format::ALL {
-        let in_a_mix = if format.is_built_in() { Placement::InProcess } else { Placement::Sandboxed };
+        let in_a_mix = if format.is_built_in() {
+            Placement::InProcess
+        } else {
+            Placement::Sandboxed
+        };
         assert_eq!(Placement::default_for(format, Purpose::Mix), in_a_mix, "{format:?}");
         assert_eq!(Placement::default_for(format, Purpose::LiveRig), Placement::InProcess, "{format:?}");
     }
@@ -265,13 +320,20 @@ fn a_choice_beats_the_default_but_never_sandboxes_a_built_in() {
         "the player opted in"
     );
     let built_in = described(Format::BuiltIn, &[]);
-    assert_eq!(place(&built_in, Some(Placement::Sandboxed), Purpose::Mix).placement, Placement::InProcess);
+    assert_eq!(
+        place(&built_in, Some(Placement::Sandboxed), Purpose::Mix).placement,
+        Placement::InProcess
+    );
 }
 
 #[test]
 fn a_plugin_that_asks_for_an_extension_the_sandbox_doesnt_forward_runs_in_the_engine_and_says_why() {
     let forwarded = described(Format::Clap, &["com.fasttrackstudio.host-timeline/1"]);
-    assert_eq!(place(&forwarded, None, Purpose::Mix).placement, Placement::Sandboxed, "the timeline crosses");
+    assert_eq!(
+        place(&forwarded, None, Purpose::Mix).placement,
+        Placement::Sandboxed,
+        "the timeline crosses"
+    );
     let sampler = described(Format::Clap, &["com.fasttrackstudio.host-automation/1"]);
     let placed = place(&sampler, Some(Placement::Sandboxed), Purpose::Mix);
     assert_eq!(placed.placement, Placement::InProcess, "whatever was chosen");
@@ -285,12 +347,17 @@ fn a_plugin_that_asks_for_an_extension_the_sandbox_doesnt_forward_runs_in_the_en
 
 #[test]
 fn trouble_reads_as_the_slot_shows_it() {
-    let crashed = Trouble::of(&PluginError::Crashed { why: "its process died".into() });
+    let crashed = Trouble::of(&PluginError::Crashed {
+        why: "its process died".into(),
+    });
     assert_eq!(crashed.to_string(), "Crashed: its process died");
     let missing = Trouble::of(&PluginError::NoSuchPlugin { id: "vst3:x".into() });
     assert_eq!(missing.to_string(), "Not installed; kept with its settings");
     let refused = Trouble::of(&PluginError::BadActivation);
-    assert_eq!(refused.to_string(), "Could not start: activating needs a sample rate and a block size");
+    assert_eq!(
+        refused.to_string(),
+        "Could not start: activating needs a sample rate and a block size"
+    );
 }
 
 #[test]
@@ -331,10 +398,18 @@ fn a_track_timeline_reads_as_json_and_the_fake_feed_answers_what_a_test_tells_it
             denominator: 4,
             ramp: false,
         }],
-        expressions: alloc::vec![crate::TimelineExpression { qn: 0.5, note: 0, kind: crate::ExpressionKind::Tuning, value: -0.5 }],
+        expressions: alloc::vec![crate::TimelineExpression {
+            qn: 0.5,
+            note: 0,
+            kind: crate::ExpressionKind::Tuning,
+            value: -0.5
+        }],
         articulations: alloc::vec!["staccato".into()],
         loop_qn: Some((0.0, 4.0)),
-        regions: alloc::vec![crate::TimelineRegion { start_qn: 0.0, end_qn: 8.0 }],
+        regions: alloc::vec![crate::TimelineRegion {
+            start_qn: 0.0,
+            end_qn: 8.0
+        }],
     };
     let json = serde_json::to_string(&timeline).unwrap();
     // An older writer's timeline (none of the later fields) still reads.
@@ -390,12 +465,30 @@ fn fabfilter_chunk() -> alloc::vec::Vec<u8> {
 #[test]
 fn a_vst2_is_played_by_the_vst3_named_as_it_is_alone_or_after_its_maker() {
     let pro_c = stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 3.vst"), None, &shelf()).expect("Pro-C 3's VST3");
-    assert_eq!(pro_c, StandIn { id: PluginId::new(Format::Vst3, "B0A765D64EFE42FA8C7EFA87BF5DA0A9"), state: None }, "the VST3, not the CLAP");
+    assert_eq!(
+        pro_c,
+        StandIn {
+            id: PluginId::new(Format::Vst3, "B0A765D64EFE42FA8C7EFA87BF5DA0A9"),
+            state: None
+        },
+        "the VST3, not the CLAP"
+    );
     let heaven = stand_in(&PluginId::new(Format::Vst, "Seventh Heaven.vst"), None, &shelf()).expect("Seventh Heaven's VST3");
     assert_eq!(heaven.id.id, "56535437485F31736576656E74682068");
-    assert_eq!(stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 2.vst"), None, &shelf()), None, "no Pro-C 2 is installed");
-    assert_eq!(stand_in(&PluginId::new(Format::Vst3, "FabFilter Pro-C 3.vst3"), None, &shelf()), None, "only a VST2 is stood in for");
-    assert_eq!(stand_in(&PluginId::new(Format::Vst, "Pro-Q 4.dll"), None, &shelf()).map(|found| found.id.id), Some("ED57BD725C60467EA64DD2F400758B6F".into()));
+    assert_eq!(
+        stand_in(&PluginId::new(Format::Vst, "FabFilter Pro-C 2.vst"), None, &shelf()),
+        None,
+        "no Pro-C 2 is installed"
+    );
+    assert_eq!(
+        stand_in(&PluginId::new(Format::Vst3, "FabFilter Pro-C 3.vst3"), None, &shelf()),
+        None,
+        "only a VST2 is stood in for"
+    );
+    assert_eq!(
+        stand_in(&PluginId::new(Format::Vst, "Pro-Q 4.dll"), None, &shelf()).map(|found| found.id.id),
+        Some("ED57BD725C60467EA64DD2F400758B6F".into())
+    );
 }
 
 #[test]
@@ -405,7 +498,11 @@ fn a_fabfilter_chunk_is_split_into_its_vst3_values_and_preset() {
     let state = found.state.expect("its state");
     let (component, controller) = state.vst3_parts().expect("a VST3's state");
     assert_eq!(&component[..20], &chunk[..20], "its values, as they were");
-    assert_eq!(&component[20..], b"FFpr\x01\x00\x00\x00\x00\x00\x00\x00", "closed as the VST3 closes them");
+    assert_eq!(
+        &component[20..],
+        b"FFpr\x01\x00\x00\x00\x00\x00\x00\x00",
+        "closed as the VST3 closes them"
+    );
     assert_eq!(controller, &chunk[20..], "its preset, the controller's");
 }
 

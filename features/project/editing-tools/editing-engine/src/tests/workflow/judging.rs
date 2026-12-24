@@ -70,13 +70,26 @@ fn a_mic_playing_items_of_no_lane_beside_an_empty_comp_is_cut_with_the_rest() {
     let Kit { mut song, media, .. } = kit();
     let comping = song.lanes.entry(TrackId(3)).or_default();
     for action in [
-        CompingAction::AddLane { lane: Lane::new(LaneId(1), "C1"), at: None },
-        CompingAction::CreateComp { id: CompId(1), name: "Comp".into() },
+        CompingAction::AddLane {
+            lane: Lane::new(LaneId(1), "C1"),
+            at: None,
+        },
+        CompingAction::CreateComp {
+            id: CompId(1),
+            name: "Comp".into(),
+        },
     ] {
         *comping = comping.apply(&action).unwrap();
     }
     let engine = EditingEngine::new(media);
-    let (song, ..) = run(&engine, &song, EditRequest::SetUpLanes { group: GROUP, reset: false });
+    let (song, ..) = run(
+        &engine,
+        &song,
+        EditRequest::SetUpLanes {
+            group: GROUP,
+            reset: false,
+        },
+    );
     assert!(song.on_lane(TrackId(3), None).is_empty(), "nothing left to play uncut");
     let detect: EditRequest = serde_json::from_value(serde_json::json!({"action": "detect", "group": GROUP.0})).unwrap();
     let (song, ..) = run(&engine, &song, detect);
@@ -90,7 +103,11 @@ fn the_timing_is_what_was_played_and_an_edit_brings_it_in() {
     let before = judge(&engine, &song, on(Target::Grid));
     let average = ERRORS_MS.iter().map(|e| e.abs()).sum::<f64>() / ERRORS_MS.len() as f64;
     assert_eq!(before.timing.events, 14);
-    assert!((before.timing.average_ms - average).abs() < 0.5, "{:?} for {average}", before.timing);
+    assert!(
+        (before.timing.average_ms - average).abs() < 0.5,
+        "{:?} for {average}",
+        before.timing
+    );
     assert!((before.timing.worst_ms - 11.5).abs() < 1.0, "{:?}", before.timing);
     assert_eq!(before.classes.len(), 2);
     let (edited, ..) = run(&engine, &song, asked(on(Target::Grid)));
@@ -119,9 +136,16 @@ fn a_preview_says_what_applying_it_then_does() {
 fn a_place_judged_by_a_person_is_not_listed_again() {
     let (song, _, _, engine) = prepared();
     // Asked to be tighter than any player: every stroke but the approved is off.
-    let far = Patch { grid: Some(1), ..on(Target::Grid) };
+    let far = Patch {
+        grid: Some(1),
+        ..on(Target::Grid)
+    };
     let listed = judge(&engine, &song, far.clone());
-    let id = listed.spots.iter().find_map(|s| s.event.clone()).expect("some stroke is off its bar line");
+    let id = listed
+        .spots
+        .iter()
+        .find_map(|s| s.event.clone())
+        .expect("some stroke is off its bar line");
     let approve = EditingAction::MarkEvents {
         id: GROUP,
         ids: vec![id.clone()],
@@ -150,18 +174,46 @@ fn swing_moves_the_lines_between_and_leaves_the_others() {
 #[test]
 fn a_groove_is_played_with() {
     let (mut song, _, kick, engine) = prepared();
-    song.tracks = song.tracks.apply(&track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Shaker") }).unwrap();
-    song.items = song.items.apply(&item::ItemAction::AddItem { item: audio_item(900, 9, "shaker.wav", 9.0) }).unwrap();
-    let (edited, ..) = run(&engine, &song, asked(Patch { groove: Some(TrackId(9)), ..on(Target::Grid) }));
+    song.tracks = song
+        .tracks
+        .apply(&track::TrackAction::AddTrack {
+            track: Track::new(TrackId(9), "Shaker"),
+        })
+        .unwrap();
+    song.items = song
+        .items
+        .apply(&item::ItemAction::AddItem {
+            item: audio_item(900, 9, "shaker.wav", 9.0),
+        })
+        .unwrap();
+    let (edited, ..) = run(
+        &engine,
+        &song,
+        asked(Patch {
+            groove: Some(TrackId(9)),
+            ..on(Target::Grid)
+        }),
+    );
     let first = first_kick(&edited);
     let at = plays(&edited, &first.id);
-    assert!((at - (kick[0].0 + 0.015)).abs() < TOLERANCE, "played at {at}, the shaker's {}", kick[0].0 + 0.015);
+    assert!(
+        (at - (kick[0].0 + 0.015)).abs() < TOLERANCE,
+        "played at {at}, the shaker's {}",
+        kick[0].0 + 0.015
+    );
 }
 
 #[test]
 fn a_kit_stretched_is_on_its_lines_cut_alike_with_no_gap() {
     let (song, _, _, engine) = prepared();
-    let (edited, ..) = run(&engine, &song, asked(Patch { method: Some(Method::Stretch), ..on(Target::Grid) }));
+    let (edited, ..) = run(
+        &engine,
+        &song,
+        asked(Patch {
+            method: Some(Method::Stretch),
+            ..on(Target::Grid)
+        }),
+    );
     cut_alike(&edited);
     let after = judge(&engine, &edited, on(Target::Grid));
     assert!(after.timing.worst_ms < 0.01, "{:?}", after.timing);
@@ -196,7 +248,11 @@ fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<Ed
 }
 
 /// [`sent`], these strokes' own cuts taken out as well.
-fn sent_without(song: &Song, to: &[(&editing::EventId, f64)], out: &[&editing::EventId]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
+fn sent_without(
+    song: &Song,
+    to: &[(&editing::EventId, f64)],
+    out: &[&editing::EventId],
+) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
     let group = group(song);
     let mut edit = slip_dsp::solve::Edit::default();
     for (id, at) in to {
@@ -232,7 +288,13 @@ fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
     flam.class = ClassLabel::new("Snare");
     flam.at += 0.015;
     let mut song = song;
-    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam.clone() }).unwrap();
+    song.editing = song
+        .editing
+        .apply(&EditingAction::AddEvent {
+            id: GROUP,
+            event: flam.clone(),
+        })
+        .unwrap();
     let flam = flam.id;
     let (said, cut) = sent_without(&song, &[(&kick.id, kick.at), (&flam, kick.at + 0.060)], &[&gone.id]);
     assert_eq!(said.len(), 1, "{said:?}");
@@ -253,7 +315,13 @@ fn a_stroke_with_no_cut_of_its_own_still_sounds_once() {
         event.id = editing::EventId(id.into());
         event.class = ClassLabel::new(class);
         event.at += by;
-        song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: event.clone() }).unwrap();
+        song.editing = song
+            .editing
+            .apply(&EditingAction::AddEvent {
+                id: GROUP,
+                event: event.clone(),
+            })
+            .unwrap();
         event
     };
     let mut song = song;
@@ -263,7 +331,10 @@ fn a_stroke_with_no_cut_of_its_own_still_sounds_once() {
     let edited = apply(&song, &cut.expect("nothing to refuse"));
     let sounds = edited.plays_all(&group(&edited), double.at, &double.class);
     assert_eq!(sounds.len(), 1, "{sounds:?}");
-    assert!((sounds[0] - plays(&edited, &kick.id) - 0.028).abs() < 1e-6, "with the slice before it: {sounds:?}");
+    assert!(
+        (sounds[0] - plays(&edited, &kick.id) - 0.028).abs() < 1e-6,
+        "with the slice before it: {sounds:?}"
+    );
 }
 
 #[test]
@@ -278,13 +349,22 @@ fn a_moment_moves_though_its_loudest_stroke_rides_a_quieter_one() {
     tom.at += 0.002;
     tom.peak_db = kick.peak_db + 6.0;
     let mut song = song;
-    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: tom.clone() }).unwrap();
+    song.editing = song
+        .editing
+        .apply(&EditingAction::AddEvent {
+            id: GROUP,
+            event: tom.clone(),
+        })
+        .unwrap();
     let off = |song: &Song| judge(&engine, song, on(Target::Planned)).timing;
     let before = off(&song);
     let (edited, ..) = run(&engine, &song, asked(on(Target::Planned)));
     let after = off(&edited);
     assert_eq!(after.on_line, after.events, "{before:?} -> {after:?}");
-    assert!((plays(&edited, &tom.id) - plays(&edited, &kick.id) - 0.002).abs() < 1e-6, "the two stay as far apart as played");
+    assert!(
+        (plays(&edited, &tom.id) - plays(&edited, &kick.id) - 0.002).abs() < 1e-6,
+        "the two stay as far apart as played"
+    );
 }
 
 #[test]

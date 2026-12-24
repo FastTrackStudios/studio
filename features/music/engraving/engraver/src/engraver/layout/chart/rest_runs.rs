@@ -46,11 +46,22 @@ pub(super) fn scene(alone: &SceneNode, run: RestRun, from: f64, bar_width: f64, 
         block(Rect::new(right - sp * 0.16, -sp, right, sp)),
     ];
     // The count in the meter's figures, over the middle of the staff.
-    let count: String = run.bars.to_string().bytes().map(|digit| char::from_u32(0xe080 + u32::from(digit - b'0')).unwrap_or('\u{e080}')).collect();
+    let count: String = run
+        .bars
+        .to_string()
+        .bytes()
+        .map(|digit| char::from_u32(0xe080 + u32::from(digit - b'0')).unwrap_or('\u{e080}'))
+        .collect();
     let size = sp * 4.0;
     let width = count.chars().count() as f64 * size * FIGURE_WIDTH;
     let middle = f64::midpoint(left, right);
-    paints.push(PaintCommand::text(&count, "Leland", size, Point::new(middle - width * 0.5, -sp * 3.6), Color::BLACK));
+    paints.push(PaintCommand::text(
+        &count,
+        "Leland",
+        size,
+        Point::new(middle - width * 0.5, -sp * 3.6),
+        Color::BLACK,
+    ));
 
     let mut rest = SceneNode::leaf(SemanticId::new(ElementType::Rest, id), paints);
     rest.metadata.insert("multi_rest".to_string(), run.bars.to_string());
