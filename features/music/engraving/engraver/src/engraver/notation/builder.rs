@@ -1272,7 +1272,7 @@ impl MeasureBuilder {
                     stemless: _,
                 } => {
                     let x = find_chord_x(*tick);
-                    let mut container = SceneNode::group(SemanticId::chord(*id));
+                    let mut container = SceneNode::group(SemanticId::chord(*id)).with_metadata(metadata_keys::TICK, tick.to_string());
                     container.transform = Affine::translate((x, 0.0));
                     container.add_child(node.clone());
                     root.add_child(container);
@@ -1284,7 +1284,7 @@ impl MeasureBuilder {
                     rhythm_index: _,
                 } => {
                     let x = find_chord_x(*tick);
-                    let mut container = SceneNode::group(SemanticId::new(ElementType::Rest, *id));
+                    let mut container = SceneNode::group(SemanticId::new(ElementType::Rest, *id)).with_metadata(metadata_keys::TICK, tick.to_string());
                     container.transform = Affine::translate((x, 0.0));
                     container.add_child(node.clone());
                     root.add_child(container);
@@ -1342,7 +1342,7 @@ impl MeasureBuilder {
                             },
                             ctx,
                         );
-                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id));
+                        let mut container = SceneNode::group(SemanticId::new(ElementType::Note, info.id)).with_metadata(metadata_keys::TICK, info.tick.to_string());
                         container.transform = Affine::translate((x, 0.0));
                         container.add_child(note_node);
                         root.add_child(container);
@@ -1366,7 +1366,7 @@ impl MeasureBuilder {
                                 ctx,
                             );
                             let mut extra_container =
-                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32)));
+                                SceneNode::group(SemanticId::new(ElementType::Note, info.id ^ ((extra_idx as u64 + 1) << 32))).with_metadata(metadata_keys::TICK, info.tick.to_string());
                             extra_container.transform = Affine::translate((x, 0.0));
                             extra_container.add_child(extra_node);
                             root.add_child(extra_container);

@@ -429,6 +429,10 @@ pub struct Event {
     pub tie: bool,
     /// Its articulations ([`MARKS`], a bit each).
     pub marks: u8,
+    /// A slur starts on it (`(`).
+    pub slur_start: bool,
+    /// A slur ends on it (`)`).
+    pub slur_stop: bool,
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G):
     /// up to three more.
     pub above: [Option<Pitch>; 3],
@@ -442,6 +446,8 @@ impl Event {
             duration,
             tie: false,
             marks: 0,
+            slur_start: false,
+            slur_stop: false,
             above: [None; 3],
         }
     }
@@ -453,6 +459,8 @@ impl Event {
             duration,
             tie: false,
             marks: 0,
+            slur_start: false,
+            slur_stop: false,
             above: [None; 3],
         }
     }
@@ -463,6 +471,21 @@ impl Event {
             EventKind::Note(p) => Some(p),
             EventKind::Rest | EventKind::Slash => None,
         }
+    }
+
+    /// Its notes, as written (lowest first in one note input wrote): none
+    /// for a rest.
+    #[must_use]
+    pub fn notes(&self) -> Vec<Pitch> {
+        self.pitch().into_iter().chain(self.above.into_iter().flatten()).collect()
+    }
+
+    /// Made the chord of `notes`, lowest first: four at most, and none
+    /// leaves it as it is.
+    pub fn set_notes(&mut self, notes: &[Pitch]) {
+        let Some(first) = notes.first() else { return };
+        self.kind = EventKind::Note(*first);
+        self.above = [1, 2, 3].map(|i| notes.get(i).copied());
     }
 }
 
@@ -505,12 +528,15 @@ impl Bar {
     #[must_use]
     pub fn from_voice(measure: &Measure, voice: u8) -> Self {
         let mut bar = Self::empty(measure.time_signature);
-        let Some(melody) = measure.melodies.iter().find(|m| m.voice == voice) else {
+        // Melodies one after another in a bar (`C m{ … } G m{ … }`) are one
+        // line that runs on.
+        let notes = measure.melodies.iter().filter(|m| m.voice == voice).flat_map(|m| &m.notes);
+        if !measure.melodies.iter().any(|m| m.voice == voice) {
             return bar;
-        };
+        }
         bar.written = true;
         let mut events = Vec::new();
-        for note in &melody.notes {
+        for note in notes {
             match event_of(note) {
                 Ok(e) => events.push(e),
                 Err(why) => {
@@ -574,6 +600,14 @@ impl Bar {
         self.splice(at, span, rests);
         self.regroup_rests();
         span
+    }
+
+    /// `events` written from `at` on, as they are, over what was there, and
+    /// the rests around them grouped by the beat.
+    pub fn write(&mut self, at: u32, events: Vec<Event>) {
+        let len = events.iter().map(|e| e.duration.ticks()).sum();
+        self.splice(at, len, events);
+        self.regroup_rests();
     }
 
     /// `new` written over `[at, at + len)`: what was there cut, and what is
@@ -680,6 +714,8 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             duration: d,
             tie: matches!(kind, EventKind::Note(_)) && (i + 1 < n || tie_last),
             marks: 0,
+            slur_start: false,
+            slur_stop: false,
             above: [None; 3],
         })
         .collect()
@@ -756,6 +792,8 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         duration,
         tie: note.tie_start,
         marks,
+        slur_start: note.slur_start,
+        slur_stop: note.slur_stop,
         above,
     })
 }
@@ -824,6 +862,12 @@ fn note_text(event: &Event) -> String {
             out.push_str(m);
         }
     }
+    if event.slur_stop {
+        out.push(')');
+    }
+    if event.slur_start {
+        out.push('(');
+    }
     out
 }
 
@@ -846,6 +890,8 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.octave = Some(p.octave.max(0) as u8);
             n.octave_modifier = OctaveModifier::None;
             n.tie_start = event.tie;
+            n.slur_start = event.slur_start;
+            n.slur_stop = event.slur_stop;
             n
         }
     };

@@ -32,6 +32,7 @@ pub mod engraving;
 pub mod gesture;
 pub mod keys;
 pub mod modes;
+pub mod picks;
 pub mod pictures;
 pub mod playing;
 pub mod shadow;
@@ -70,6 +71,7 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the bar playing", "[data-overlay=notation-playing]"),
     ("the beat playing", "[data-overlay=notation-beat]"),
     ("the note about to be entered", "[data-overlay=notation-shadow]"),
+    ("the box being dragged", "[data-overlay=notation-box]"),
 ];
 
 /// The status line's height, pixels.
@@ -452,6 +454,8 @@ pub fn EngravedPage(
     // by itself, the page not drawn again; here, what a key or an edit
     // changed about it.
     let mut shadow = use_signal(|| None::<shadow::Shadow>);
+    // The box being dragged, moved by the pointer alone as the shadow is.
+    let mut lasso = use_signal(|| None::<Rect>);
     let showing = {
         let context = tools.context.borrow();
         context.pointer.and_then(|at| context.shadow(&geometry, at))
@@ -509,6 +513,7 @@ pub fn EngravedPage(
             let mut context = choosing.context.borrow_mut();
             if context.editing.selected != selected {
                 context.editing = gesture::Editing { selected, typing: None };
+                context.pick_bars();
             }
         }
         let mut moved = moved;
@@ -571,18 +576,36 @@ pub fn EngravedPage(
     // What's selected, ours and everyone else's, drawn again as itself in
     // the selecter's colour: a page's overlay each, made again only when a
     // selection, a colour or the engraving changes.
+    // The notes selected, and how far up a drag has them.
+    let (picked, dragged) = {
+        let context = tools.context.borrow();
+        let up = match context.dragging {
+            Some(picks::Drag::Notes { by, step }) => f64::from(by) * step,
+            _ => 0.0,
+        };
+        let noted = !whole_pages && (context.has_notes() || up != 0.0);
+        let picked = context.model.as_ref().filter(|_| noted).map(|model| picks::drawn(&geometry, &model.score, &context.input.state.picks).iter().map(|anchor| anchor.id.to_string()).collect::<Vec<_>>());
+        (picked, up)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let _ = &picked;
     #[cfg(not(target_arch = "wasm32"))]
     let marked: Vec<Option<Picture>> = match &shown {
         Some(shown) => {
-            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages { gesture::Selected::Nothing } else { selected }, None)];
-            wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
+            // Notes selected are drawn themselves, not their beat; a drag
+            // draws only them, where it has them.
+            let noted = picked.is_some();
+            let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(if whole_pages || noted { gesture::Selected::Nothing } else { selected }, None)];
+            if dragged == 0.0 {
+                wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
+            }
             // In note input what is selected is the note at the input's place.
             let entered = match tools.context.borrow().input.state.selected {
                 Some(at) if input.is_input() && !whole_pages => {
                     let (bar, tick) = modes::place(at);
                     gesture::written_at(&geometry, bar, f64::from(tick))
                 }
-                _ => Vec::new(),
+                _ => picked.unwrap_or_default(),
             };
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
@@ -776,7 +799,7 @@ pub fn EngravedPage(
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
                             if let Some(picture) = picture {
-                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
                             }
                         }
                     }
@@ -800,6 +823,7 @@ pub fn EngravedPage(
                     }
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
+                    Lasso { lasso }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
                         Anchors { anchors: shown.anchors.clone() }
@@ -862,19 +886,38 @@ pub fn EngravedPage(
                             if let Some(onpoint) = onpoint {
                                 onpoint.call(gesture::pointer_at(&pointing, Point { x: c.x, y: c.y }));
                             }
-                            let before = hovering.0.context.borrow().hovered;
-                            let _ = hovering.0.host.borrow_mut().input(&hovering.1, &Raw::Move { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) }); // hover changes nothing
-                            let (hovered, under) = {
+                            let drawn = |context: &Context| {
+                                let by = match context.dragging {
+                                    Some(picks::Drag::Notes { by, .. }) => by,
+                                    _ => 0,
+                                };
+                                (context.hovered, by, context.input.state.picks.clone())
+                            };
+                            let before = drawn(&hovering.0.context.borrow());
+                            let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            // Let go off the page: the drag ended there.
+                            let let_go = event.held_buttons().is_empty() && hovering.0.context.borrow().dragging.is_some();
+                            let effects = hovering.0.host.borrow_mut().input(&hovering.1, &if let_go { Raw::Up { at, held } } else { Raw::Move { at, held } });
+                            if !effects.commit.is_empty() {
+                                apply(effects.commit);
+                            }
+                            let boxed = match hovering.0.context.borrow().dragging {
+                                Some(picks::Drag::Box(rect)) => Some(rect),
+                                _ => None,
+                            };
+                            if *lasso.peek() != boxed {
+                                lasso.set(boxed);
+                            }
+                            let (now, under) = {
                                 let mut context = hovering.0.context.borrow_mut();
-                                let at = Point { x: c.x, y: c.y };
                                 context.pointer = Some(at);
-                                (context.hovered, context.shadow(&hovering.1, at))
+                                (drawn(&context), context.shadow(&hovering.1, at))
                             };
                             // Set only as it lands somewhere else.
                             if *shadow.peek() != under {
                                 shadow.set(under);
                             }
-                            if hovered != before {
+                            if now != before {
                                 *moved.write() += 1;
                             }
                         },
@@ -912,6 +955,9 @@ pub fn EngravedPage(
                                 return;
                             }
                             let c = event.element_coordinates();
+                            if lasso.peek().is_some() {
+                                lasso.set(None);
+                            }
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
                         },
@@ -1279,6 +1325,21 @@ fn Pointer(at: (f64, f64), someone: Someone) -> Element {
                         font:600 11px system-ui, sans-serif; white-space:nowrap;",
                 "{someone.name}"
             }
+        }
+    }
+}
+
+/// The box being dragged round notes, in the look's accent.
+#[component]
+fn Lasso(lasso: Signal<Option<Rect>>) -> Element {
+    let look = ::theme::current::use_look();
+    let Some(Rect { x, y, w, h }) = lasso() else { return rsx! {} };
+    let colour = look.chrome.accent.css();
+    rsx! {
+        div {
+            "data-overlay": "notation-box",
+            style: "position:absolute; left:{x}px; top:{y}px; width:{w}px; height:{h}px; pointer-events:none; box-sizing:border-box; border:1px solid {colour};",
+            div { style: "width:100%; height:100%; background:{colour}; opacity:0.12;" }
         }
     }
 }

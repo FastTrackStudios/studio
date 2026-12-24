@@ -152,7 +152,7 @@ pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
 
 /// The input's state changed by `change`, and the bars it changed written
 /// into the text as one action.
-fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
+pub(crate) fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
     let mut state = input.state.clone();
     let mut score = model.score.clone();
     let outcome = change(&mut state, &mut score);

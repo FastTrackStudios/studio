@@ -1,0 +1,745 @@
+//! Selected notes, and what changes them: MuseScore's normal mode.
+//!
+//! A selection is a list of [`Pick`]s: a note or a rest of a voice, or one
+//! notehead of a chord of notes. [`change`] does a [`Change`] to all of
+//! them, or, when it cannot, to none, and leaves the picks on what they
+//! were on (a note moved past another of its chord is still the one
+//! picked).
+//!
+//! Everything that writes notes into time goes through [`lay`]: what was
+//! there is cut, what is left of it becomes rest, and a note over a barline
+//! is written as two, tied, so a bar always adds up.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::input::{Outcome, Pos, Score};
+use super::music::{Bar, Duration, Event, EventKind, MARKS, Pitch, Value};
+
+/// One selected note, rest or notehead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Pick {
+    pub bar: usize,
+    /// Where it starts in the bar.
+    pub tick: u32,
+    /// Its voice, 0 to 3.
+    pub voice: u8,
+    /// The note of a chord of notes, as [`Event::notes`] counts them; none
+    /// for the whole of it (a single note, a chord, a rest).
+    pub head: Option<u8>,
+}
+
+impl Pick {
+    #[must_use]
+    pub const fn pos(self) -> Pos {
+        Pos {
+            bar: self.bar,
+            tick: self.tick,
+        }
+    }
+
+    /// Whether `self` is `other`, or the chord `other` is a note of.
+    #[must_use]
+    pub fn covers(self, other: Self) -> bool {
+        (self.bar, self.tick, self.voice) == (other.bar, other.tick, other.voice) && (self.head.is_none() || self.head == other.head)
+    }
+}
+
+/// What can be done to selected notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Moved this many staff steps, as the key spells them (a drag,
+    /// Alt+Shift+↑ ↓).
+    Steps(i32),
+    /// A semitone up or down (↑ ↓).
+    Semitone(bool),
+    /// An octave up or down (Ctrl+↑ ↓).
+    Octave(bool),
+    /// Given an accidental, −2 to +2; given the one they all have, back to
+    /// the key signature's.
+    Accidental(i8),
+    /// Spelled the next way that sounds the same (J).
+    Respell,
+    /// Made this long (1–7), their dots gone.
+    Length(Value),
+    /// Dotted, or undotted when they all are (`.`).
+    Dot,
+    /// Twice as long (`true`), or half (W, Q).
+    Double(bool),
+    /// Longer or shorter by a dot (Shift+W, Shift+Q).
+    ByDot(bool),
+    /// Tied to the next note of the same pitch, or untied (T).
+    Tie,
+    /// Made rests; a note of a chord, taken out of it (Delete).
+    Delete,
+    /// Given an articulation ([`MARKS`]), or rid of it when all have it.
+    Mark(u8),
+}
+
+/// An event's address: voice, bar, index in the bar.
+type Address = (u8, usize, usize);
+
+/// The event `pick` is on.
+fn index_of(score: &Score, pick: Pick) -> Option<usize> {
+    let bar = score.voice_bars(pick.voice).get(pick.bar)?;
+    let i = bar.index_at(pick.tick)?;
+    (bar.starts()[i] == pick.tick).then_some(i)
+}
+
+/// The note or rest `pick` is on.
+#[must_use]
+pub fn event_of(score: &Score, pick: Pick) -> Option<Event> {
+    index_of(score, pick).map(|i| score.voice_bars(pick.voice)[pick.bar].events[i])
+}
+
+/// What a page draws at `at` in `voice` as a pick: the note or rest
+/// sounding there (a page may draw a long one as two, tied), and of a chord
+/// its note `nth` from the lowest up.
+#[must_use]
+pub fn drawn(score: &Score, at: Pos, voice: u8, nth: Option<u8>) -> Option<Pick> {
+    let bar = score.voice_bars(voice).get(at.bar)?;
+    let i = bar.index_at(at.tick)?;
+    let notes = bar.events[i].notes();
+    let head = nth.and_then(|nth| {
+        let mut upward: Vec<usize> = (0..notes.len()).collect();
+        upward.sort_by_key(|h| notes[*h].step());
+        upward.get(usize::from(nth)).and_then(|h| u8::try_from(*h).ok())
+    });
+    let tick = bar.starts()[i];
+    settled(score, Pick { bar: at.bar, tick, voice, head })
+}
+
+/// `pick`, when what it is on is still there, on a single note as a whole.
+#[must_use]
+pub fn settled(score: &Score, pick: Pick) -> Option<Pick> {
+    let notes = event_of(score, pick)?.notes().len();
+    let head = pick.head.filter(|h| notes > 1 && usize::from(*h) < notes);
+    Some(Pick { head, ..pick })
+}
+
+/// `picks` in order, each once, without those no longer there or part of
+/// another.
+pub fn settle(score: &Score, picks: &mut Vec<Pick>) {
+    let mut kept: Vec<Pick> = picks.iter().filter_map(|p| settled(score, *p)).collect();
+    // A whole chord sorts before its notes (`None` first).
+    kept.sort_unstable();
+    kept.dedup_by(|next, kept| kept.covers(*next));
+    *picks = kept;
+}
+
+/// `pick` added to `picks`, or taken out when it is there (Ctrl+click).
+pub fn toggle(score: &Score, picks: &mut Vec<Pick>, pick: Pick) {
+    let Some(pick) = settled(score, pick) else { return };
+    if let Some(i) = picks.iter().position(|p| *p == pick) {
+        picks.remove(i);
+    } else {
+        picks.push(pick);
+    }
+    settle(score, picks);
+}
+
+/// The voices written anywhere in `bars`, and `also`.
+fn voices_in(score: &Score, bars: std::ops::RangeInclusive<usize>, also: &[u8]) -> Vec<u8> {
+    (0..4u8)
+        .filter(|v| also.contains(v) || score.voice_bars(*v).iter().enumerate().any(|(i, b)| b.written && bars.contains(&i)))
+        .collect()
+}
+
+/// Every note and rest from `from` to `to`, whichever is first, both in it
+/// (Shift+click).
+#[must_use]
+pub fn between(score: &Score, from: Pick, to: Pick) -> Vec<Pick> {
+    let end_of = |p: Pick| Pos {
+        bar: p.bar,
+        tick: p.tick + event_of(score, p).map_or(1, |e| e.duration.ticks()),
+    };
+    let start = from.pos().min(to.pos());
+    let end = end_of(from).max(end_of(to));
+    let mut out = Vec::new();
+    for voice in voices_in(score, start.bar..=end.bar, &[from.voice, to.voice]) {
+        out.extend(spanned(score, voice, start, end));
+    }
+    out.sort_unstable();
+    out
+}
+
+/// `voice`'s notes and rests that start in `[start, end)`.
+fn spanned(score: &Score, voice: u8, start: Pos, end: Pos) -> Vec<Pick> {
+    let bars = score.voice_bars(voice);
+    let last = end.bar.min(bars.len().saturating_sub(1));
+    (start.bar..=last)
+        .filter_map(|bar| Some((bar, bars.get(bar)?)))
+        .flat_map(|(bar, line)| line.starts().into_iter().map(move |tick| Pos { bar, tick }))
+        .filter(|at| *at >= start && *at < end)
+        .map(|at| Pick {
+            bar: at.bar,
+            tick: at.tick,
+            voice,
+            head: None,
+        })
+        .collect()
+}
+
+/// Every note and rest of the bars `from` to `to`.
+#[must_use]
+pub fn in_bars(score: &Score, from: usize, to: usize) -> Vec<Pick> {
+    let (from, to) = (from.min(to), from.max(to));
+    let end = Pos { bar: to + 1, tick: 0 };
+    let mut out: Vec<Pick> = voices_in(score, from..=to, &[])
+        .into_iter()
+        .flat_map(|voice| spanned(score, voice, Pos { bar: from, tick: 0 }, end))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// The note or rest after `pick` in its voice, or before it (→ ←).
+#[must_use]
+pub fn beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
+    let bars = score.voice_bars(pick.voice);
+    let starts = bars.get(pick.bar)?.starts();
+    let at = |bar: usize, tick: u32| Pick { bar, tick, voice: pick.voice, head: None };
+    if forward {
+        return match starts.iter().find(|s| **s > pick.tick) {
+            Some(tick) => Some(at(pick.bar, *tick)),
+            None => (pick.bar + 1 < bars.len()).then(|| at(pick.bar + 1, 0)),
+        };
+    }
+    match starts.iter().rev().find(|s| **s < pick.tick) {
+        Some(tick) => Some(at(pick.bar, *tick)),
+        None => {
+            let bar = pick.bar.checked_sub(1)?;
+            Some(at(bar, bars[bar].starts().last().copied().unwrap_or(0)))
+        }
+    }
+}
+
+/// The note of `pick`'s chord above it, or below (Alt+↑ ↓); from the whole
+/// chord, its top or bottom note.
+#[must_use]
+pub fn within(score: &Score, pick: Pick, up: bool) -> Option<Pick> {
+    let notes = event_of(score, pick)?.notes().len();
+    let head = match (pick.head, up) {
+        _ if notes < 2 => return None,
+        (None, true) => notes - 1,
+        (None, false) => 0,
+        (Some(h), true) => (usize::from(h) + 1).min(notes - 1),
+        (Some(h), false) => usize::from(h).saturating_sub(1),
+    };
+    Some(Pick {
+        head: u8::try_from(head).ok(),
+        ..pick
+    })
+}
+
+/// What is selected, as MuseScore's status bar says it: one thing by name,
+/// more by how many.
+#[must_use]
+pub fn describe(score: &Score, picks: &[Pick]) -> Option<String> {
+    let (first, last) = (picks.first()?, picks.last()?);
+    if picks.len() > 1 {
+        let notes = picks.iter().filter(|p| event_of(score, **p).is_some_and(|e| e.pitch().is_some())).count();
+        let rests = picks.len() - notes;
+        let count = |n: usize, what: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {what}")),
+            n => Some(format!("{n} {what}s")),
+        };
+        let what: Vec<String> = [count(notes, "note"), count(rests, "rest")].into_iter().flatten().collect();
+        let bars = if first.bar == last.bar {
+            format!("bar {}", first.bar + 1)
+        } else {
+            format!("bars {}–{}", first.bar + 1, last.bar + 1)
+        };
+        return Some(format!("{} · {bars}", what.join(" and ")));
+    }
+    let event = event_of(score, *first)?;
+    let notes = event.notes();
+    let what = match (event.kind, first.head.and_then(|h| notes.get(usize::from(h)))) {
+        (_, Some(note)) => format!("Note {} of a chord", note.name()),
+        (EventKind::Rest, _) => "Rest".to_owned(),
+        (EventKind::Slash, _) => "Slash".to_owned(),
+        _ if notes.len() == 1 => format!("Note {}", notes[0].name()),
+        _ => format!("Chord {}", notes.iter().map(|p| p.name()).collect::<Vec<_>>().join(" ")),
+    };
+    let beat = f64::from(first.tick) / f64::from(Value::Quarter.ticks()) + 1.0;
+    let beat = format!("{beat:.2}");
+    let beat = beat.trim_end_matches('0').trim_end_matches('.');
+    Some(format!(
+        "{what} · {} · voice {} · bar {}, beat {beat}",
+        event.duration.name().to_lowercase(),
+        first.voice + 1,
+        first.bar + 1
+    ))
+}
+
+/// `change` done to `picks`: to all of them, or to none, with why.
+///
+/// A pick in a bar that plays an earlier bar again is that bar's, where the
+/// edit is written.
+pub fn change(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Outcome {
+    let mut told = None;
+    for pick in picks.iter_mut() {
+        if let Some(src) = score.replays.get(pick.bar).copied().flatten() {
+            told = Some(format!("Bar {} plays bar {} again: changed at bar {}", pick.bar + 1, src + 1, src + 1));
+            pick.bar = src;
+        }
+    }
+    settle(score, picks);
+    if picks.is_empty() {
+        return Outcome::refuse("Select a note to change");
+    }
+    let (was, was_picks) = (score.clone(), picks.clone());
+    match apply(score, picks, change) {
+        Ok(mut out) => {
+            out.note = out.note.or(told);
+            settle(score, picks);
+            out
+        }
+        Err(why) => {
+            *score = was;
+            *picks = was_picks;
+            Outcome::refuse(why)
+        }
+    }
+}
+
+fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Outcome, String> {
+    for pick in picks.iter() {
+        editable(score, pick.voice, pick.bar)?;
+    }
+    let key = score.key;
+    let altered = move |p: Pitch| key[p.step().rem_euclid(7) as usize];
+    match change {
+        Change::Steps(by) => repitch(score, picks, |p| {
+            let to = Pitch::from_step(p.step() + by);
+            Pitch::new(to.letter, altered(to), to.octave)
+        }),
+        Change::Semitone(up) => repitch(score, picks, |p| semitone(p, up, altered)),
+        Change::Octave(up) => repitch(score, picks, |p| p.octave_shift(up)),
+        Change::Respell => repitch(score, picks, Pitch::respelled),
+        Change::Accidental(alter) => {
+            let all = picked_notes(score, picks).iter().all(|p| p.alter == alter && (alter != 0 || p.natural || altered(*p) != 0));
+            repitch(score, picks, |p| {
+                if all {
+                    Pitch::new(p.letter, altered(p), p.octave)
+                } else {
+                    // A natural on a note that is one already is a courtesy.
+                    Pitch::new(p.letter, alter, p.octave).with_natural(alter == 0 && p.alter == 0 && altered(p) == 0)
+                }
+            })
+        }
+        Change::Length(value) => relength(score, picks, |d| Some(Duration { value, dots: 0, ..d })),
+        Change::Dot => {
+            let all = picks.iter().filter_map(|p| event_of(score, *p)).all(|e| e.duration.dots > 0);
+            relength(score, picks, |d| Some(Duration { dots: u8::from(!all), ..d }))
+        }
+        Change::Double(up) => relength(score, picks, |d| {
+            let index = d.value.index() as usize;
+            let to = if up { index + 1 } else { index.checked_sub(1)? };
+            Value::ALL.get(to).map(|value| Duration { value: *value, ..d })
+        }),
+        Change::ByDot(up) => relength(score, picks, |d| {
+            let index = d.value.index() as usize;
+            Some(match (up, d.dots) {
+                (true, 0) if d.value != Value::Whole => Duration { dots: 1, ..d },
+                (true, _) => Duration { value: *Value::ALL.get(index + 1)?, dots: 0, ..d },
+                (false, 0) => Duration { value: *Value::ALL.get(index.checked_sub(1)?)?, dots: 1, ..d },
+                (false, _) => Duration { dots: 0, ..d },
+            })
+        }),
+        Change::Tie => tie(score, picks),
+        Change::Delete => delete(score, picks),
+        Change::Mark(mark) => mark_all(score, picks, mark),
+    }
+}
+
+/// Why `voice`'s line in `bar` takes no edit, if it does not.
+fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
+    if let Some(why) = score.read_only.get(bar).and_then(Option::as_ref) {
+        return Err(format!("Bar {} is read-only: {why}", bar + 1));
+    }
+    match score.voice_bars(voice).get(bar) {
+        None => Err(format!("There is no bar {}", bar + 1)),
+        Some(Bar { locked: Some(why), .. }) => Err(format!("Bar {} cannot be edited here: {why}", bar + 1)),
+        Some(_) => Ok(()),
+    }
+}
+
+/// A semitone from `p`, spelled as the key has it if it does, else a
+/// natural, else with a sharp going up and a flat going down.
+fn semitone(p: Pitch, up: bool, altered: impl Fn(Pitch) -> i8) -> Pitch {
+    let midi = p.midi() + if up { 1 } else { -1 };
+    let in_key = (p.step() - 2..=p.step() + 2)
+        .map(Pitch::from_step)
+        .map(|n| Pitch::new(n.letter, altered(n), n.octave))
+        .find(|n| n.midi() == midi);
+    in_key.unwrap_or_else(|| p.semitone(up))
+}
+
+/// The pitches picked.
+#[must_use]
+pub fn picked_notes(score: &Score, picks: &[Pick]) -> Vec<Pitch> {
+    picks
+        .iter()
+        .flat_map(|p| {
+            let notes = event_of(score, *p).map(|e| e.notes()).unwrap_or_default();
+            match p.head {
+                Some(h) => notes.get(usize::from(h)).copied().into_iter().collect(),
+                None => notes,
+            }
+        })
+        .collect()
+}
+
+/// The event after `at` in its voice (or before it), over barlines.
+fn neighbour(score: &Score, (voice, bar, i): Address, forward: bool) -> Option<Address> {
+    let bars = score.voice_bars(voice);
+    if forward {
+        return if i + 1 < bars[bar].events.len() {
+            Some((voice, bar, i + 1))
+        } else {
+            bars.get(bar + 1).filter(|b| !b.events.is_empty()).map(|_| (voice, bar + 1, 0))
+        };
+    }
+    match i.checked_sub(1) {
+        Some(i) => Some((voice, bar, i)),
+        None => {
+            let bar = bar.checked_sub(1)?;
+            bars[bar].events.len().checked_sub(1).map(|i| (voice, bar, i))
+        }
+    }
+}
+
+fn at(score: &Score, (voice, bar, i): Address) -> &Event {
+    &score.voice_bars(voice)[bar].events[i]
+}
+
+/// The notes picked given the pitch `to` makes of theirs, and with them the
+/// notes they are tied to: a tied note is one note.
+fn repitch(score: &mut Score, picks: &mut [Pick], to: impl Fn(Pitch) -> Pitch) -> Result<Outcome, String> {
+    let mut heads: BTreeSet<(Address, usize)> = BTreeSet::new();
+    let mut open: Vec<(Address, usize)> = Vec::new();
+    for pick in picks.iter() {
+        let Some(i) = index_of(score, *pick) else { continue };
+        let address = (pick.voice, pick.bar, i);
+        let all = 0..at(score, address).notes().len();
+        open.extend(all.filter(|h| pick.head.is_none_or(|p| usize::from(p) == *h)).map(|h| (address, h)));
+    }
+    if open.is_empty() {
+        return Err("A rest has no pitch".to_owned());
+    }
+    while let Some((address, h)) = open.pop() {
+        if !heads.insert((address, h)) {
+            continue;
+        }
+        let midi = at(score, address).notes()[h].midi();
+        for forward in [true, false] {
+            let Some(next) = neighbour(score, address, forward) else { continue };
+            let tied = if forward { at(score, address).tie } else { at(score, next).tie };
+            if let Some(h) = at(score, next).notes().iter().position(|p| tied && p.midi() == midi) {
+                open.push((next, h));
+            }
+        }
+    }
+    let mut events: BTreeMap<Address, Vec<usize>> = BTreeMap::new();
+    for (address, h) in heads {
+        events.entry(address).or_default().push(h);
+    }
+    let mut changed = BTreeSet::new();
+    for ((voice, bar, i), moved) in events {
+        editable(score, voice, bar)?;
+        let event = &mut score.line_mut(voice)[bar].events[i];
+        let mut notes: Vec<(usize, Pitch)> = event.notes().into_iter().enumerate().collect();
+        for (h, note) in &mut notes {
+            if moved.contains(h) {
+                *note = to(*note);
+                if !(0..=127).contains(&note.midi()) || note.octave < 0 {
+                    return Err("That is as far as a note goes".to_owned());
+                }
+            }
+        }
+        notes.sort_by_key(|(_, p)| (p.midi(), p.step()));
+        // Two notes of a chord on one pitch are one.
+        let mut kept: Vec<Pitch> = Vec::new();
+        let mut place = BTreeMap::new();
+        for (h, note) in notes {
+            if kept.last().is_none_or(|k| (k.letter, k.alter, k.octave) != (note.letter, note.alter, note.octave)) {
+                kept.push(note);
+            }
+            place.insert(h, kept.len() - 1);
+        }
+        event.set_notes(&kept);
+        let tick = score.voice_bars(voice)[bar].starts()[i];
+        for pick in picks.iter_mut().filter(|p| (p.voice, p.bar, p.tick) == (voice, bar, tick)) {
+            pick.head = pick.head.and_then(|h| place.get(&usize::from(h))).and_then(|h| u8::try_from(*h).ok());
+        }
+        changed.insert(bar);
+    }
+    // A chord's other notes may have been tied to what moved.
+    untie(score, &mut changed);
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// The end of the triplet group `tick` is in, when it is in one: triplet
+/// values one after another until they add up to a plain one.
+fn triplet_end(bar: &Bar, tick: u32) -> Option<u32> {
+    let mut from = None;
+    for (event, start) in bar.events.iter().zip(bar.starts()) {
+        if !event.duration.triplet {
+            from = None;
+            continue;
+        }
+        let group = *from.get_or_insert(start);
+        let end = start + event.duration.ticks();
+        if Value::ALL.iter().any(|v| v.ticks() == end - group) {
+            if tick < end {
+                return Some(end);
+            }
+            from = None;
+        } else if tick < start {
+            return None;
+        }
+    }
+    None
+}
+
+/// The events picked made as long as `to` says, first to last: longer, what
+/// follows is written over (and is no longer picked); shorter, rest is left.
+fn relength(score: &mut Score, picks: &mut Vec<Pick>, to: impl Fn(Duration) -> Option<Duration>) -> Result<Outcome, String> {
+    let mut changed = BTreeSet::new();
+    let mut kept = Vec::new();
+    // How far each voice has been written.
+    let mut written: [Pos; 4] = [Pos::default(); 4];
+    for pick in picks.iter() {
+        if pick.pos() < written[usize::from(pick.voice & 3)] {
+            // Written over by the one before; the same chord's other note
+            // stays picked.
+            if kept.iter().any(|k: &Pick| (k.pos(), k.voice) == (pick.pos(), pick.voice)) {
+                kept.push(*pick);
+            }
+            continue;
+        }
+        let Some(event) = event_of(score, *pick) else { continue };
+        let Some(duration) = to(event.duration) else {
+            return Err("It is as long, or as short, as it can be".to_owned());
+        };
+        let bar = &score.voice_bars(pick.voice)[pick.bar];
+        if event.duration.triplet && triplet_end(bar, pick.tick).is_some_and(|end| pick.tick + duration.ticks() > end) {
+            return Err("That is longer than what is left of the triplet".to_owned());
+        }
+        kept.push(*pick);
+        let laid = lay(score, pick.voice, pick.pos(), &[Event { duration, ..event }])?;
+        written[usize::from(pick.voice & 3)] = laid.end;
+        changed.extend(laid.changed);
+    }
+    *picks = kept;
+    untie(score, &mut changed);
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// What [`lay`] did.
+pub(super) struct Laid {
+    /// The bars it wrote in.
+    pub changed: Vec<usize>,
+    /// Where what it wrote ends.
+    pub end: Pos,
+    /// Whether some of it did not fit before the chart's end.
+    pub cut: bool,
+}
+
+/// `events` written into `voice`'s line one after another from `from`, over
+/// what is there. One that runs over a barline is written as two, tied;
+/// what is left of one written over becomes rest.
+///
+/// # Errors
+/// A bar it reaches that takes no edit, or a triplet over a barline.
+pub(super) fn lay(score: &mut Score, voice: u8, from: Pos, events: &[Event]) -> Result<Laid, String> {
+    let mut changed = Vec::new();
+    let mut at = from;
+    let mut chunk: Vec<Event> = Vec::new();
+    let mut chunk_from = from.tick;
+    let mut cut = false;
+    let bars = score.voice_bars(voice).len();
+    let flush = |score: &mut Score, bar: usize, tick: u32, chunk: &mut Vec<Event>, changed: &mut Vec<usize>| {
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        editable(score, voice, bar)?;
+        changed.push(bar);
+        score.line_mut(voice)[bar].write(tick, std::mem::take(chunk));
+        Ok::<(), String>(())
+    };
+    'events: for event in events {
+        let mut left = event.duration.ticks();
+        let mut first = true;
+        while left > 0 {
+            if at.bar >= bars {
+                cut = true;
+                break 'events;
+            }
+            let length = score.voice_bars(voice)[at.bar].length;
+            let part = left.min(length.saturating_sub(at.tick));
+            if part > 0 {
+                chunk.extend(parts(event, part, first, part == left)?);
+                first = false;
+                left -= part;
+                at.tick += part;
+            }
+            if at.tick >= length {
+                flush(score, at.bar, chunk_from, &mut chunk, &mut changed)?;
+                at = Pos { bar: at.bar + 1, tick: 0 };
+                chunk_from = 0;
+            }
+        }
+    }
+    if at.bar < bars {
+        flush(score, at.bar, chunk_from, &mut chunk, &mut changed)?;
+    }
+    Ok(Laid { changed, end: at, cut })
+}
+
+/// `ticks` of `event`, the `first` of it or the `last` or both: as it is
+/// when that is all of it, else as values that add up to them, tied.
+fn parts(event: &Event, ticks: u32, first: bool, last: bool) -> Result<Vec<Event>, String> {
+    if event.duration.ticks() == ticks {
+        return Ok(vec![*event]);
+    }
+    if event.duration.triplet {
+        return Err("A triplet does not run over the barline".to_owned());
+    }
+    let values = Duration::split_any(ticks);
+    let n = values.len();
+    Ok(values
+        .into_iter()
+        .enumerate()
+        .map(|(i, duration)| {
+            let (starts, ends) = (first && i == 0, last && i + 1 == n);
+            Event {
+                duration,
+                tie: event.pitch().is_some() && (!ends || event.tie),
+                marks: if starts { event.marks } else { 0 },
+                slur_start: starts && event.slur_start,
+                slur_stop: ends && event.slur_stop,
+                ..*event
+            }
+        })
+        .collect())
+}
+
+/// Ties that lead to no note of the same pitch taken off, in `changed` bars
+/// and out of the bars before them, which are changed too.
+pub(super) fn untie(score: &mut Score, changed: &mut BTreeSet<usize>) {
+    for voice in 0..4u8 {
+        let mut dead: Vec<Address> = Vec::new();
+        for (b, bar) in score.voice_bars(voice).iter().enumerate() {
+            let before = changed.contains(&(b + 1));
+            if !(changed.contains(&b) || before) || editable(score, voice, b).is_err() {
+                continue;
+            }
+            for (i, event) in bar.events.iter().enumerate() {
+                let last = i + 1 == bar.events.len();
+                if !event.tie || !(changed.contains(&b) || last) {
+                    continue;
+                }
+                let next = neighbour(score, (voice, b, i), true).map(|n| at(score, n).notes()).unwrap_or_default();
+                if !event.notes().iter().any(|p| next.iter().any(|n| n.midi() == p.midi())) {
+                    dead.push((voice, b, i));
+                }
+            }
+        }
+        for (voice, bar, i) in dead {
+            score.line_mut(voice)[bar].events[i].tie = false;
+            changed.insert(bar);
+        }
+    }
+}
+
+/// The events picked, each once.
+fn addresses(score: &Score, picks: &[Pick]) -> BTreeSet<Address> {
+    picks.iter().filter_map(|p| Some((p.voice, p.bar, index_of(score, *p)?))).collect()
+}
+
+/// The notes picked tied to the next, which has to be the same pitch; all
+/// tied already, untied.
+fn tie(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let notes: Vec<Address> = addresses(score, picks).into_iter().filter(|a| at(score, *a).pitch().is_some()).collect();
+    if notes.is_empty() {
+        return Err("A rest cannot be tied".to_owned());
+    }
+    let ties = |a: &Address| {
+        neighbour(score, *a, true).is_some_and(|n| {
+            let next = at(score, n).notes();
+            at(score, *a).notes().iter().any(|p| next.iter().any(|q| q.midi() == p.midi()))
+        })
+    };
+    let able: Vec<Address> = notes.iter().copied().filter(ties).collect();
+    if able.is_empty() {
+        return Err("The next note is not the same pitch: enter it first, or use T in note input".to_owned());
+    }
+    let on = !able.iter().all(|a| at(score, *a).tie);
+    for (voice, bar, i) in &able {
+        score.line_mut(*voice)[*bar].events[*i].tie = on;
+    }
+    Ok(Outcome::bars(able.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect()))
+}
+
+/// The events picked made rests, a note of a chord taken out of it.
+fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
+    let mut changed = BTreeSet::new();
+    for address in addresses(score, picks) {
+        let (voice, bar, i) = address;
+        let event = *at(score, address);
+        if event.pitch().is_none() && event.kind != EventKind::Slash {
+            continue;
+        }
+        let tick = score.voice_bars(voice)[bar].starts()[i];
+        let here = |p: &&Pick| (p.voice, p.bar, p.tick) == (voice, bar, tick);
+        let whole = picks.iter().filter(here).any(|p| p.head.is_none());
+        let gone: Vec<usize> = picks.iter().filter(here).filter_map(|p| p.head.map(usize::from)).collect();
+        let left: Vec<Pitch> = event
+            .notes()
+            .into_iter()
+            .enumerate()
+            .filter(|(h, _)| !whole && !gone.contains(h))
+            .map(|(_, p)| p)
+            .collect();
+        let slot = &mut score.line_mut(voice)[bar].events[i];
+        if left.is_empty() {
+            *slot = Event::rest(event.duration);
+        } else {
+            slot.set_notes(&left);
+        }
+        changed.insert(bar);
+    }
+    untie(score, &mut changed);
+    for &bar in &changed {
+        for voice in 0..4u8 {
+            if picks.iter().any(|p| (p.voice, p.bar) == (voice, bar)) {
+                score.line_mut(voice)[bar].regroup_rests();
+            }
+        }
+    }
+    // What is there now: the rest, or the chord's other notes.
+    for pick in picks.iter_mut() {
+        let bar = &score.voice_bars(pick.voice)[pick.bar];
+        pick.tick = bar.index_at(pick.tick).map_or(0, |i| bar.starts()[i]);
+        pick.head = None;
+    }
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// The notes picked given articulation `mark`, or rid of it.
+fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
+    let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
+    let notes: Vec<Address> = addresses(score, picks).into_iter().filter(|a| at(score, *a).pitch().is_some()).collect();
+    if notes.is_empty() {
+        return Err(format!("A rest takes no {name}"));
+    }
+    let bit = 1 << mark;
+    let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
+    for (voice, bar, i) in &notes {
+        let event = &mut score.line_mut(*voice)[*bar].events[*i];
+        event.marks = if on { event.marks | bit } else { event.marks & !bit };
+    }
+    Ok(Outcome::bars(notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect()))
+}

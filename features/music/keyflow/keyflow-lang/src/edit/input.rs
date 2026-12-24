@@ -22,6 +22,7 @@ use chord_chart::chart::types::{ChartSection, Measure};
 use chord_chart::sections::SectionType;
 
 use super::chords::{ChordBar, Slot, transpose};
+use super::notes::Pick;
 use super::music::{Bar, Duration, Event, EventKind, MARKS, Pitch, TICKS_PER_WHOLE, Value};
 
 /// Whether a section's bars are bars of the chart as the engraver lays it
@@ -79,7 +80,7 @@ pub fn replays(chart: &Chart) -> Vec<Option<usize>> {
 
 /// Where an input is: a bar (the chart's bars counted from 0 across its
 /// sections, as the engraver numbers them: [`bars`]) and a tick in it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {
     pub bar: usize,
     pub tick: u32,
@@ -196,6 +197,15 @@ impl Score {
         }
     }
 
+    /// `voice`'s lines, to change.
+    pub(super) fn line_mut(&mut self, voice: u8) -> &mut [Bar] {
+        if voice == self.voice {
+            &mut self.bars
+        } else {
+            self.others.get_mut(usize::from(voice)).map_or(&mut [], Vec::as_mut_slice)
+        }
+    }
+
     /// `chart`'s score, as [`Self::from_chart`], and its bars that share
     /// one text with no text alone read-only with why (the text tells).
     #[must_use]
@@ -309,6 +319,10 @@ pub struct InputState {
     pub pitch: Pitch,
     /// The note or rest last entered or moved to: what ↑ ↓ Del T act on.
     pub selected: Option<Pos>,
+    /// The notes, rests and noteheads selected in normal mode, in order.
+    pub picks: Vec<Pick>,
+    /// The one a Shift+click selects from: the last clicked without it.
+    pub pivot: Option<Pick>,
     /// What a letter enters.
     pub target: Target,
     /// The voice notes go into, 0 to 3 (MuseScore's voices 1 to 4).
@@ -329,6 +343,8 @@ impl Default for InputState {
             // The middle line of a treble staff.
             pitch: Pitch::new('B', 0, 4),
             selected: None,
+            picks: Vec::new(),
+            pivot: None,
             target: Target::Chords,
             voice: 0,
             repitch: false,
@@ -459,14 +475,14 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn refuse(why: impl Into<String>) -> Self {
+    pub(super) fn refuse(why: impl Into<String>) -> Self {
         Self {
             refused: Some(why.into()),
             ..Self::default()
         }
     }
 
-    fn bars(changed: Vec<usize>) -> Self {
+    pub(super) fn bars(changed: Vec<usize>) -> Self {
         Self {
             changed,
             ..Self::default()
@@ -517,8 +533,7 @@ pub enum Put {
 /// `event` made the notes `notes` (at least one, four at most), lowest first.
 fn stack(event: &mut Event, mut notes: Vec<Pitch>) {
     notes.sort_by_key(|p| p.midi());
-    event.kind = EventKind::Note(notes[0]);
-    event.above = [notes.get(1).copied(), notes.get(2).copied(), notes.get(3).copied()];
+    event.set_notes(&notes);
 }
 
 impl InputState {
@@ -660,9 +675,9 @@ impl InputState {
                 }
                 // Note input starts on chord symbols, what a chart is made
                 // of; Y for notes. Left on notes, the next bar's chords
-                // went into its melody unseen.
+                // went into its melody unseen. From notes selected, on notes.
                 if self.mode == Mode::Normal && matches!(mode, Mode::NoteName | Mode::Duration) {
-                    self.target = Target::Chords;
+                    self.target = if self.picks.is_empty() { Target::Chords } else { Target::Notes };
                 }
                 self.mode = mode;
                 Outcome::default()
