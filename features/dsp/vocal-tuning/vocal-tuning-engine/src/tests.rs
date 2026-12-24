@@ -69,6 +69,7 @@ fn tuner() -> TakeTuner {
     let media = FakeMediaStore::new();
     media.on_read(|id| match id.0.as_str() {
         "Media/Lead.wav" => Ok(Box::new(take())),
+        "Media/Breath.wav" => Ok(Box::new(Take(vec![0.0; RATE as usize]))),
         _ => Err(MediaError::NotFound { id }),
     });
     TakeTuner::new(Arc::new(media))
@@ -104,6 +105,27 @@ fn after(items: Items, actions: &[TuningAction]) -> Items {
 
 fn tuning(items: &Items) -> Tuning {
     Tuning::from_data(&items.get(ID).unwrap().data).unwrap()
+}
+
+#[test]
+fn a_silent_take_among_others_leaves_the_others_heard() {
+    let quiet = ItemId(3);
+    let items = Items::from_items([
+        AudioItem::new("Media/Breath.wav").item(quiet, TrackId(1), 0.0, 1.0),
+        AudioItem::new("Media/Lead.wav").item(ID, TrackId(1), 1.0, 2.2),
+    ]);
+    let ask = |ids: &[ItemId]| {
+        tuner().request(
+            items.clone(),
+            TuningRequest::AnalyseTakes {
+                items: ids.to_vec(),
+                again: false,
+            },
+        )
+    };
+    let heard = ask(&[quiet, ID]).unwrap();
+    assert!(matches!(&heard[..], [TuningAction::SetTunedNotes { id: ID, notes }] if notes.len() == 2), "{heard:?}");
+    assert_eq!(ask(&[quiet]), Err(TunerError::NothingSung { id: quiet }));
 }
 
 #[test]

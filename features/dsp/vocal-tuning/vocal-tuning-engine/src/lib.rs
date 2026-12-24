@@ -138,14 +138,19 @@ impl TakeTuner {
             .iter()
             .map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning)))
             .collect::<Result<Vec<_>, _>>()?;
-        takes
-            .into_iter()
-            .filter(|(_, _, tuning)| again || tuning.is_none())
-            .map(|(id, source, _)| match self.heard(&source)?.notes() {
-                notes if notes.is_empty() => Err(TunerError::NothingSung { id }),
-                notes => Ok(TuningAction::SetTunedNotes { id, notes }),
-            })
-            .collect()
+        let wanted = takes.into_iter().filter(|(_, _, tuning)| again || tuning.is_none());
+        let (mut heard, mut silent) = (Vec::new(), None);
+        for (id, source, _) in wanted {
+            match self.heard(&source)?.notes() {
+                notes if notes.is_empty() => silent = silent.or(Some(id)),
+                notes => heard.push(TuningAction::SetTunedNotes { id, notes }),
+            }
+        }
+        // One silent take among others is no reason to leave the others.
+        match silent {
+            Some(id) if heard.is_empty() => Err(TunerError::NothingSung { id }),
+            _ => Ok(heard),
+        }
     }
 
     /// The take at its recording's own rate: the recording, and it tuned.

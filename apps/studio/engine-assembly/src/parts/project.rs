@@ -78,7 +78,16 @@ impl Engine {
                     self.project.execute_all(edits).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
-                Ok(Some(serde_json::json!({ "analysed": analysed })))
+                let mut done = serde_json::json!({ "analysed": analysed });
+                if let vocal_tuning::TuningRequest::AnalyseTakes { items, .. } = ask {
+                    let now = self.project.state().items;
+                    let tuned = |id: &item::ItemId| now.get(*id).is_some_and(|item| vocal_tuning::Tuning::from_data(&item.data).is_some());
+                    let silent: Vec<_> = items.iter().filter(|id| !tuned(id)).collect();
+                    if !silent.is_empty() {
+                        done["silent"] = serde_json::json!(silent);
+                    }
+                }
+                Ok(Some(done))
             }
             Action::TuningRead(query) => Ok(answer(serde_json::to_value(self.tuner.answer(self.project.state().items, query.clone())?))),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
