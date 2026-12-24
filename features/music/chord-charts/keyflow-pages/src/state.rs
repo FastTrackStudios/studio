@@ -100,6 +100,12 @@ pub struct Keyflow {
     pub resume: Signal<f64>,
     /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
     pub mix: Signal<f32>,
+    /// The chart's own marks of the person here ([`crate::annotate`]).
+    pub marking: Signal<crate::annotate::Marking>,
+    /// What marks are being made with; none: the page is pressed as ever.
+    pub pen: Signal<Option<notation_view::ink::Pen>>,
+    /// The pen as it was last put away.
+    pub last_pen: Signal<notation_view::ink::Pen>,
     /// How each chart is practised, by where it came from; none: as it is.
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
@@ -273,6 +279,9 @@ impl Keyflow {
             playhead: Signal::new(-1.0),
             resume: Signal::new(0.0),
             mix: Signal::new(0.5),
+            marking: Signal::default(),
+            pen: Signal::default(),
+            last_pen: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
             section_bars: Signal::new(8),
@@ -450,6 +459,12 @@ impl Keyflow {
                     None
                 }
                 Action::Loop => self.toggle_loop(),
+                Action::Annotate => {
+                    self.go(SpaceId::Chart);
+                    self.sheet.set(None);
+                    self.toggle_pen();
+                    None
+                }
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
                 // Made once it has a name ([`Keyflow::new_chart`]).
@@ -473,6 +488,11 @@ impl Keyflow {
                 }
                 Action::PreviousTab => {
                     self.step_tab(-1);
+                    None
+                }
+                // With the pen out they're the marks' steps.
+                Action::Undo | Action::Redo if self.pen.peek().is_some() => {
+                    self.step_marks(action == Action::Undo);
                     None
                 }
                 Action::Undo => self.history(project::HistoryAction::Undo),

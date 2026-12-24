@@ -260,6 +260,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Speed(_)
         | Action::Loop
         | Action::Click
+        | Action::Annotate
         | Action::Help
         | Action::Play
         | Action::Repeat

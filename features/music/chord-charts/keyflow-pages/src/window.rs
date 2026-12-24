@@ -77,6 +77,9 @@ pub fn KeyflowWindow(
         let _caret = keyflow.editor.read().selection.primary();
         keyflow.say_where();
     });
+    // The person's own marks on it, read as it's shown.
+    let shown = use_memo(move || keyflow.chart.read().from.clone());
+    use_effect(move || keyflow.show_marks(&shown.read()));
     // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
         let _changed = keyflow.chart.read();
@@ -392,6 +395,8 @@ fn ControlBar() -> Element {
     );
     let ink = |on: bool| if on { "#ffffff" } else { INK };
     let palette_glyph = rsx! { rect { x: "2", y: "3", width: "12", height: "10", rx: "1.5", fill: "none", stroke: ink(palette), stroke_width: "1.4" } path { d: "M6 3v10", stroke: ink(palette), stroke_width: "1.4" } };
+    let pen_out = (keyflow.pen)().is_some();
+    let pen_glyph = rsx! { path { d: "M3 13l.9-3.4L11 2.5l2.5 2.5-7.1 7.1z", fill: "none", stroke: ink(pen_out), stroke_width: "1.4", stroke_linejoin: "round" } };
     let text_glyph = rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     let titled = |action: Action| format!("{} ({})", action.label(), action.key_here());
@@ -417,6 +422,9 @@ fn ControlBar() -> Element {
             }
             MixPill {}
             crate::practise::PractisePill {}
+            Pill {
+                {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
+            }
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-end; gap:10px; min-width:0;",
                 People {}
                 Pill {
@@ -519,6 +527,9 @@ fn ChartCentre() -> Element {
                 keyboard: (keyflow.naming)().is_none(),
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
+                annotations: keyflow.marking.read().marks.clone(),
+                pen: keyflow.annotating(),
+                onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
@@ -560,6 +571,7 @@ fn ChartCentre() -> Element {
                     }
                 },
             }
+            crate::annotate::PenTools {}
         }
     }
 }

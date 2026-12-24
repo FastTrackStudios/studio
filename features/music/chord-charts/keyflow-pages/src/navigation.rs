@@ -163,12 +163,11 @@ pub fn back(space: SpaceId) -> Option<Action> {
     (space == SpaceId::Chart).then_some(Action::Space(SpaceId::Home))
 }
 
-/// The top bar's actions (the shell's phone bar has room for two): a
-/// chart's Undo and Redo; Home has none.
+/// The top bar's actions: a chart's pen, Undo and Redo; Home has none.
 #[must_use]
 pub fn top_actions(space: SpaceId) -> &'static [Action] {
     match space {
-        SpaceId::Chart => &[Action::Undo, Action::Redo],
+        SpaceId::Chart => &[Action::Annotate, Action::Undo, Action::Redo],
         SpaceId::Home => &[],
     }
 }
@@ -356,7 +355,7 @@ mod tests {
     fn the_top_bar_has_back_and_undo_on_a_chart_and_neither_on_home() {
         assert_eq!(back(SpaceId::Chart), Some(Action::Space(SpaceId::Home)));
         assert_eq!(back(SpaceId::Home), None);
-        assert_eq!(top_actions(SpaceId::Chart), [Action::Undo, Action::Redo]);
+        assert_eq!(top_actions(SpaceId::Chart), [Action::Annotate, Action::Undo, Action::Redo]);
         assert!(top_actions(SpaceId::Home).is_empty());
         assert!(top_actions(SpaceId::Chart).len() <= 2, "the shell's phone bar has room for two");
         assert_eq!(title(SpaceId::Home, "Steady Ground"), "Keyflow");

@@ -435,3 +435,52 @@ mod playback {
         assert!(none.references.is_empty(), "a chart with no recording names none");
     }
 }
+
+mod marks {
+    use annotations::{Anchor, AnnotationAction, Annotations, Colour, Kind, Mark, Point};
+    use drive_access::OrgId;
+    use drive_access_fake::{FakeDrive, Network};
+    use kept_drive_access::memory::Memory;
+    use keyflow_drive::Account;
+    use keyflow_pages::supply::MarksKept;
+
+    use super::super::marks::kept;
+
+    const SONG: &str = "Studio/Songs/Harbor Lights/Harbor Lights.session";
+
+    fn drawn(on: &Annotations, id: u64) -> Annotations {
+        let kind = Kind::Ink { points: vec![Point { across: 0.5, down: 0.0 }] };
+        let mark = Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind };
+        on.apply(&AnnotationAction::Draw { mark }).expect("drawn").annotations
+    }
+
+    fn keep(marks: &MarksKept, mine: &Annotations) -> Annotations {
+        pollster::block_on((marks.0)(SONG, mine.clone())).expect("kept")
+    }
+
+    #[test]
+    fn marks_made_with_no_network_are_on_the_device_and_on_drive_when_its_back() {
+        let drive = FakeDrive::new();
+        let org = OrgId("band".to_owned());
+        drive.add_org(org.clone());
+        let on = |device: &Memory| kept(device.clone(), Some((Account::new(drive.clone(), org.clone()), "ann".to_owned())));
+        let (phone, tablet) = (Memory::default(), Memory::default());
+        let none = Annotations::default();
+        drive.network(Network::Down);
+        assert_eq!(keep(&on(&phone), &drawn(&none, 1)).marks().len(), 1);
+        // The page opened again, still with none.
+        assert_eq!(keep(&on(&phone), &none).marks().len(), 1, "the device kept it");
+        drive.network(Network::Up);
+        assert_eq!(keep(&on(&tablet), &drawn(&none, 2)).marks().len(), 1);
+        assert_eq!(keep(&on(&phone), &none).marks().len(), 2, "opened with a network: the tablet's too");
+        assert_eq!(keep(&on(&tablet), &none).marks().len(), 2, "and the phone's reached Drive");
+    }
+
+    #[test]
+    fn with_nobody_signed_in_they_stay_in_this_browser() {
+        let device = Memory::default();
+        let here = kept::<FakeDrive, Memory>(device.clone(), None);
+        keep(&here, &drawn(&Annotations::default(), 1));
+        assert_eq!(keep(&kept::<FakeDrive, Memory>(device, None), &Annotations::default()).marks().len(), 1);
+    }
+}

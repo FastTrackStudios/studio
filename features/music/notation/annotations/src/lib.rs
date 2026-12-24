@@ -29,6 +29,16 @@ pub const MOST_POINTS: usize = 4_096;
 /// The most letters a mark's words have.
 pub const MOST_LETTERS: usize = 280;
 
+/// The file `who`'s marks on the chart called `stem` are kept in, beside it:
+/// `Harbor Lights.Ann.annotations.json`.
+#[must_use]
+pub fn file_name(stem: &str, who: &str) -> String {
+    let safe = |letter: char| if letter.is_alphanumeric() || matches!(letter, '-' | '_' | '@' | ' ') { letter } else { '-' };
+    let who: String = who.trim().chars().map(safe).collect();
+    let who = if who.is_empty() { "me" } else { &who };
+    alloc::format!("{stem}.{who}.annotations.json")
+}
+
 /// The bar a mark is on.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Anchor {

@@ -19,6 +19,7 @@
 //! Every button and key is an [`actions::Action`], one list.
 
 pub mod actions;
+pub mod annotate;
 pub mod arrangement;
 pub mod chart;
 pub mod handout;

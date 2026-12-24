@@ -30,6 +30,7 @@
 
 pub mod engraving;
 pub mod gesture;
+pub mod ink;
 pub mod keys;
 pub mod modes;
 pub mod pictures;
@@ -315,6 +316,15 @@ pub fn EngravedPage(
     /// what an app shows everyone else.
     #[props(default)]
     onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
+    /// The reader's own marks over the chart, drawn on their bars.
+    #[props(default)]
+    annotations: annotations::Annotations,
+    /// The pen they're making marks with: every press on the page is its.
+    #[props(default)]
+    pen: Option<ink::Pen>,
+    /// Told each mark made and each rubbed out.
+    #[props(default)]
+    onannotate: Option<EventHandler<annotations::AnnotationAction>>,
     /// What's said while nothing is written yet; none: "No chart for this
     /// song." (Keyflow's new chart says how to start one.)
     #[props(default)]
@@ -611,6 +621,8 @@ pub fn EngravedPage(
     let pointing = geometry.clone();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
+    let marked_up = ink::placed(&annotations, &page, &geometry);
+    let marking = (page.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
@@ -916,6 +928,22 @@ pub fn EngravedPage(
                             let c = event.element_coordinates();
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
+                        },
+                    }
+                    ink::InkLayer {
+                        marks: marked_up,
+                        size: (geometry.size.0, geometry.size.1),
+                        pen,
+                        onmark: move |(drawn, words): (Vec<(f64, f64)>, Option<String>)| {
+                            let mark = pen.and_then(|pen| ink::mark(&marking.0, &marking.1, pen, &drawn, words.as_deref()));
+                            if let (Some(mark), Some(onannotate)) = (mark, onannotate) {
+                                onannotate.call(annotations::AnnotationAction::Draw { mark });
+                            }
+                        },
+                        onact: move |action| {
+                            if let Some(onannotate) = onannotate {
+                                onannotate.call(action);
+                            }
                         },
                     }
                 }

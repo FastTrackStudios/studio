@@ -85,3 +85,10 @@ fn marks_are_kept_as_json_and_read_back() {
     assert_eq!(serde_json::from_str::<Annotations>(&json).unwrap(), marks);
     assert_eq!(serde_json::from_str::<Annotations>("{}").unwrap(), Annotations::default());
 }
+
+#[test]
+fn a_persons_file_is_named_for_them_and_stays_in_its_folder() {
+    assert_eq!(file_name("Harbor Lights", "Ann"), "Harbor Lights.Ann.annotations.json");
+    assert_eq!(file_name("a", "../ann@band.org"), "a.---ann@band-org.annotations.json");
+    assert_eq!(file_name("a", " "), "a.me.annotations.json");
+}

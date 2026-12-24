@@ -26,6 +26,8 @@ fts-theme.workspace = true
 chart.workspace = true
 chart-editing.workspace = true
 notation-view.workspace = true
+# A person's own marks over it.
+annotations.workspace = true
 keyflow-lang.workspace = true
 # Charts brought in from files: Home's Import.
 keyflow-import.workspace = true

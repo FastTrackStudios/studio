@@ -150,6 +150,8 @@ pub enum Action {
     Loop,
     /// A click on every beat while it plays, on or off.
     Click,
+    /// The pen out over the chart, or put away: the person's own marks.
+    Annotate,
     /// The selected bars kept as a snippet.
     SaveSnippet,
     /// The library's snippet `n` (from 1) written from the selected bar.
@@ -465,7 +467,7 @@ impl Action {
         all.extend(SectionKind::ALL.map(Action::AddSection));
         all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::Repeat, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
-        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click]);
+        all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Annotate]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -545,6 +547,7 @@ impl Action {
             Action::Speed(_) => "practise.slower".into(),
             Action::Loop => "practise.loop".into(),
             Action::Click => "practise.click".into(),
+            Action::Annotate => "view.annotate".into(),
             Action::SaveSnippet => "snippet.save".into(),
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
@@ -632,6 +635,7 @@ impl Action {
             Action::Speed(_) => "Play slower".into(),
             Action::Loop => "Loop the bars or the section".into(),
             Action::Click => "Click on every beat".into(),
+            Action::Annotate => "Your own marks on the chart".into(),
             Action::SaveSnippet => "Keep the bars as a snippet".into(),
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
@@ -685,6 +689,7 @@ impl Action {
             Action::Speed(_) => "Ctrl+Alt+-",
             Action::Loop => "Ctrl+Alt+L",
             Action::Click => "Ctrl+Alt+K",
+            Action::Annotate => "Ctrl+Alt+P",
             Action::Push(Push::Eighth) => "'",
             Action::Push(Push::Sixteenth) => "\"",
             Action::Push(Push::LateEighth | Push::LateSixteenth) => "palette",
@@ -856,6 +861,7 @@ impl Action {
             | Action::Speed(_)
             | Action::Loop
             | Action::Click
+            | Action::Annotate
             | Action::Mix(_) => Does::Own,
         }
     }
@@ -891,6 +897,7 @@ impl Action {
             ("-", true, true, _) => Some(Action::Speed(-1)),
             ("l", true, true, _) => Some(Action::Loop),
             ("k", true, true, _) => Some(Action::Click),
+            ("p", true, true, _) => Some(Action::Annotate),
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
