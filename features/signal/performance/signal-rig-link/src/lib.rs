@@ -51,6 +51,8 @@ pub enum Command {
     Mute(bool),
     /// Patch `id` built again as `chain`, swapped in with the fade.
     Replace { id: String, chain: Chain },
+    /// Everything sounding cut off, tails too, these patches built again.
+    Panic { patches: Vec<(String, Chain)> },
     /// What it plays now ([`RigState`]).
     State,
     /// The latest frames the instrument played (the tuner's).
@@ -238,6 +240,22 @@ impl LiveRig for LinkedRig {
         let mut mirror = lock(&self.mirror);
         mirror.outgoing.push(Command::Heard);
         mirror.heard.clone()
+    }
+
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        let mut mirror = lock(&self.mirror);
+        if let Some((id, _)) = patches.iter().find(|(id, _)| !mirror.patches.iter().any(|(have, _)| have == id)) {
+            return Err(RigError::NoPatch { id: id.clone() });
+        }
+        for (id, chain) in patches {
+            mirror.bypassed.retain(|(patch, _), _| patch != id);
+            mirror.bypassed.extend(bypasses(id, chain).collect::<Vec<_>>());
+            for have in mirror.patches.iter_mut().filter(|(have, _)| have == id) {
+                have.1.clone_from(chain);
+            }
+        }
+        mirror.outgoing.push(Command::Panic { patches: patches.to_vec() });
+        Ok(())
     }
 
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), RigError> {
