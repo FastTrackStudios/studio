@@ -58,6 +58,8 @@ pub fn LightsTab(
     on_open: Option<EventHandler<Tab>>,
 ) -> Element {
     let link = use_stage_link();
+    // One handle for its life: a new one each render would re-render the pages.
+    let desk = use_hook(|| ReadSignal::from(link.desk));
     // The song's sections: its cues, and what AUTO changes looks on.
     let cues = use_memo(move || launcher_home::cues(&project.read()));
     // Read by the clock, which outlives a render.
@@ -98,7 +100,7 @@ pub fn LightsTab(
             tab,
             shows,
             at,
-            desk: link.desk,
+            desk: Some(desk),
             manual: (link.manual)(),
             // A browser sends no DMX.
             output: ignition_pages::shell::Output::Off,

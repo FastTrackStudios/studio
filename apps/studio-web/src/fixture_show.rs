@@ -1,7 +1,8 @@
 //! The made-up library's light show: every section of a song lit, on
 //! groups every example venue has, so Ignition opens on a whole show.
 
-use lighting_item::{Clip, ClipContent, ClipId, KIND, Lane, LaneId, LightingItem, Palettes, PresetKind, Target};
+use lighting_item::{Clip, ClipContent, ClipId, KIND, Lane, LaneId, LightingItem, Palettes, PresetKind};
+use palette::Target;
 use project::ProjectState;
 
 /// The show's name (`Ignition/<name>.ignition`).

@@ -23424,6 +23424,7 @@ dependencies = [
  "lyrics-view",
  "mixer",
  "notation-view",
+ "palette 26.12.3",
  "people",
  "pollster",
  "progress-view",

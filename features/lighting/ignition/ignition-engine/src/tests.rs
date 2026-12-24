@@ -341,3 +341,26 @@ fn a_tapped_hit_plays_out() {
     let _ = frames(&mut ignition, 21, 60);
     assert!(!flashed(&ignition), "let go");
 }
+
+/// A cue taken while the song is stopped shows the stage there, and holds it.
+#[test]
+fn a_stopped_song_moved_shows_the_show_there() {
+    let mut ignition = room();
+    // A level, which holds (a flash rings out).
+    let level = SHOW.replace(
+        "clip.1.content \"effect\"",
+        "clip.1.content \"preset\", clip.1.preset \"set\", clip.1.level 1",
+    );
+    ignition.play_song(SONG, &level).unwrap_or_else(|why| panic!("{why}"));
+    let mut run = |from: u32, seconds: f64| {
+        (from..from + 40)
+            .map(|k| total(ignition.frame_or_song(f64::from(k) * 25.0, At { seconds, playing: false })))
+            .last()
+            .unwrap_or(0)
+    };
+    let (before, during, back) = (run(0, 1.0), run(40, 4.05), run(80, 1.0));
+    assert!(
+        during > before && back == before,
+        "{before}, {during} in the clip, {back} back before it"
+    );
+}
