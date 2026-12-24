@@ -13,9 +13,14 @@ pub(super) type Picture = (u32, u32, Vec<u8>);
 
 /// The top `part` (0..1) of page 1 of `chart`, `scale` pixels a point.
 pub(super) fn page_one(view: &mut ChartView, chart: &chord_chart::Chart, key: u64, scale: f64, part: f64) -> Picture {
+    page_of(view, chart, 1, key, scale, part)
+}
+
+/// The top `part` (0..1) of page `page` (from 1) of `chart`.
+pub(super) fn page_of(view: &mut ChartView, chart: &chord_chart::Chart, page: u32, key: u64, scale: f64, part: f64) -> Picture {
     // Lay out (into a throwaway scene) to learn the page box.
     view.paint(&mut anyrender::Scene::new(), chart, key, 816.0, scale, 1.0, (0.0, 0.0), None);
-    let (x, y, w, h) = view.page(1).expect("a page");
+    let (x, y, w, h) = view.page(page).expect("a page");
     let k = points_to_px(scale);
     let (pw, ph) = ((w * k).ceil() as u32, (h * k * part).ceil() as u32);
     let mut buf = Vec::new();

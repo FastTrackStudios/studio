@@ -43,6 +43,7 @@ use track::{Track, TrackId};
 use video_item::VideoItem;
 
 mod carry;
+mod cockos;
 mod midi;
 mod moved;
 mod notation;
@@ -94,6 +95,15 @@ pub enum Place {
 pub enum What {
     /// A requested substitution, including a reason when the source was kept.
     ProQ4 { slot: u64, kept: Option<String> },
+    /// One of REAPER's own effects (ReaEQ, ReaComp, ReaVerbate), which only
+    /// REAPER loads: why it stayed one, so nothing plays it, or what its
+    /// Studio effect only comes near to.
+    StockEffect {
+        slot: u64,
+        name: String,
+        kept: Option<String>,
+        near: Option<String>,
+    },
     /// An enabled detector asks for an external signal on disconnected pins.
     EqKeyUnmapped { slot: u64 },
     /// A unique stereo receive supplies a previously disconnected detector.

@@ -733,13 +733,14 @@ fn ctrl_delete_on_notes_that_fill_several_bars_removes_them_all() {
     page.read(&text);
     page.click("note:2.0.0.0", PLAIN);
     page.click("note:3.0.192.0", SHIFT);
-    let removed = |bar: u32| ChartAction::RemoveBar { bar };
     {
         let mut context = page.context.borrow_mut();
-        assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), Some(removed(3)));
-        assert_eq!(std::mem::take(&mut context.more), [removed(2)]);
+        assert_eq!(
+            tools::run(&mut context, ChartViewAction::ChartRemoveBar),
+            Some(ChartAction::RemoveBars { from: 2, to: 3 })
+        );
         assert_eq!(context.editing.selected, Selected::Bar(2));
-        // Every bar of a section can't go: none does.
+        // Every bar of the chart can't go: none does.
         context.editing.selected = Selected::Bars { from: 1, to: 4 };
         assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), None);
         assert!(context.more.is_empty() && context.said.is_some());

@@ -7,6 +7,7 @@
 //   engine.follow(followJson);                     // keyflow-playback's Follow, as JSON
 //   engine.mix(0.5);
 //   engine.play(12.5);                             // from 12.5 s on the song's timeline
+//   engine.strike(new Uint8Array([60, 64]));      // heard for a moment, while nothing plays
 //   engine.position();                             // seconds while it plays, else null
 //   engine.silent();                               // why something isn't heard, else null
 //
@@ -288,6 +289,17 @@ export class KeyflowEngine {
     // Held already: the piano is in, its clock settling.
     if (this.piano === 'loading' || this.held) this.held = play;
     else this.node.port.postMessage({ type: 'play', ...play });
+  }
+
+  /**
+   * `pitches` (a Uint8Array) heard for a moment: a note just written, a chord
+   * pressed. Only with the piano in and nothing playing or about to: it opens,
+   * fetches and waits for nothing.
+   */
+  strike(pitches) {
+    if (!this.node || this.piano !== 'ready' || this.intent.playing) return;
+    this.revive();
+    this.node.port.postMessage({ type: 'strike', pitches });
   }
 
   stop() {
