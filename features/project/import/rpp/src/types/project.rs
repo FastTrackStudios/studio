@@ -1048,7 +1048,8 @@ impl ProjectProperties {
                         tokens[7].as_number(),
                     )
                 {
-                    self.master_hw_out.push((a as i32, b as i32, c as i32, d as i32, e as i32, f as i32, g as i32, h as i32));
+                    self.master_hw_out
+                        .push((a as i32, b as i32, c as i32, d as i32, e as i32, f as i32, g as i32, h as i32));
                 }
             }
             "MASTER_NCH" => {

@@ -140,11 +140,7 @@ fn band_key(index: usize, field: &str) -> String {
 /// [`preset_browser::ui::apply_to_handles`] reports rather than panics: a
 /// library outlives a build, and a preset from a version with more bands must
 /// cost only the settings it names.
-fn band_text_slot<'a>(
-    params: &'a EqStageParams,
-    index: usize,
-    field: &str,
-) -> Option<&'a parking_lot::RwLock<String>> {
+fn band_text_slot<'a>(params: &'a EqStageParams, index: usize, field: &str) -> Option<&'a parking_lot::RwLock<String>> {
     let band = params.bands.get(index)?;
     match field {
         "name" => Some(&band.name),
@@ -211,10 +207,7 @@ pub fn apply_band_text(params: &EqStageParams, text: &[(String, String)]) {
     if text.is_empty() {
         return;
     }
-    let named: std::collections::HashMap<&str, &str> = text
-        .iter()
-        .map(|(name, value)| (name.as_str(), value.as_str()))
-        .collect();
+    let named: std::collections::HashMap<&str, &str> = text.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
     let defaults = EqStageParams::default();
     for i in 0..NUM_BANDS {
         for field in BAND_TEXT_FIELDS {
@@ -222,10 +215,9 @@ pub fn apply_band_text(params: &EqStageParams, text: &[(String, String)]) {
                 continue;
             };
             let key = band_key(i, field);
-            *slot.write() = named.get(key.as_str()).map_or_else(
-                || default_band_text(&defaults, i, field),
-                |value| (*value).to_string(),
-            );
+            *slot.write() = named
+                .get(key.as_str())
+                .map_or_else(|| default_band_text(&defaults, i, field), |value| (*value).to_string());
         }
     }
 }
@@ -255,21 +247,13 @@ pub fn preset_handle_names() -> Vec<String> {
 /// Two halves, because a preset has two: the numeric parameters go through
 /// the `ParamHandle` map the host can see, and the per-band labels go straight
 /// to the persisted strings, which have no handle.
-pub fn apply(
-    preset: &Preset,
-    params: &EqStageParams,
-    handles: &HashMap<String, ParamHandle>,
-    mut note: Signal<String>,
-) {
+pub fn apply(preset: &Preset, params: &EqStageParams, handles: &HashMap<String, ParamHandle>, mut note: Signal<String>) {
     apply_band_text(params, &preset.text_parameters);
     let (applied, unmatched) = preset_browser::ui::apply_to_handles(&preset.parameters, handles);
     if unmatched.is_empty() {
         note.set(String::new());
     } else {
-        note.set(format!(
-            "{applied} applied; {} not in this build",
-            unmatched.len()
-        ));
+        note.set(format!("{applied} applied; {} not in this build", unmatched.len()));
     }
 }
 

@@ -54,7 +54,9 @@ impl SongBase {
     /// by then that hasn't ended.
     #[must_use]
     pub fn section_at(&self, seconds: f64) -> Option<usize> {
-        self.sections.iter().rposition(|section| section.start <= seconds && seconds < section.end)
+        self.sections
+            .iter()
+            .rposition(|section| section.start <= seconds && seconds < section.end)
     }
 }
 
@@ -95,7 +97,11 @@ pub fn sections(marks: &Marks) -> Vec<&Region> {
             None => counts.push((lane_of(region), 1)),
         }
     }
-    let Some(lane) = counts.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(lane, _)| *lane) else {
+    let Some(lane) = counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+        .map(|(lane, _)| *lane)
+    else {
         return Vec::new();
     };
     marks.regions().iter().filter(|region| lane_of(region) == lane).collect()

@@ -553,7 +553,11 @@ impl ClassAPreamp {
         // Output DC blocker — the bias voltage never leaves the box. (None
         // on a digital stage: nothing biased it.)
         let state = &mut self.channels[ch];
-        let y = if self.dc_block { shaped - state.dc_x1 + self.dc_r * state.dc_y1 } else { shaped };
+        let y = if self.dc_block {
+            shaped - state.dc_x1 + self.dc_r * state.dc_y1
+        } else {
+            shaped
+        };
         state.dc_x1 = shaped;
         state.dc_y1 = y;
 

@@ -61,8 +61,18 @@ const COMMANDS: [(Command, &str, &str, &[&str]); 22] = [
     (Command::Block(Act::Copy), "signal.block_copy", "Copy block", &["<C-c>", "<D-c>"]),
     (Command::Block(Act::Cut), "signal.block_cut", "Cut block", &["<C-x>", "<D-x>"]),
     (Command::Block(Act::Paste), "signal.block_paste", "Paste block", &["<C-v>", "<D-v>"]),
-    (Command::Block(Act::Delete), "signal.block_delete", "Delete block", &["<C-BS>", "<D-BS>"]),
-    (Command::Block(Act::Earlier), "signal.block_earlier", "Move block earlier", &["<A-Left>"]),
+    (
+        Command::Block(Act::Delete),
+        "signal.block_delete",
+        "Delete block",
+        &["<C-BS>", "<D-BS>"],
+    ),
+    (
+        Command::Block(Act::Earlier),
+        "signal.block_earlier",
+        "Move block earlier",
+        &["<A-Left>"],
+    ),
     (Command::Block(Act::Later), "signal.block_later", "Move block later", &["<A-Right>"]),
     (Command::ProgressBar, "signal.progress_bar", "Progress bar", &["<C-p>", "<D-p>"]),
     (Command::Stage, "signal.view_stage", "Stage", &["<A-7>"]),
@@ -90,11 +100,21 @@ pub fn defaults() -> Profile {
         .iter()
         .flat_map(|(_, name, label, keys)| {
             keys.iter().filter_map(move |k| {
-                Some(Binding { keys: Keys::parse(k)?, context: Context::Custom(CONTEXT.into()), run: Call::new(*name), description: Some((*label).into()), release: None })
+                Some(Binding {
+                    keys: Keys::parse(k)?,
+                    context: Context::Custom(CONTEXT.into()),
+                    run: Call::new(*name),
+                    description: Some((*label).into()),
+                    release: None,
+                })
             })
         })
         .collect();
-    Profile { name: PROFILE.into(), bindings, labels: Vec::new() }
+    Profile {
+        name: PROFILE.into(),
+        bindings,
+        labels: Vec::new(),
+    }
 }
 
 /// The bindings in use: the defaults, each command the player bound
@@ -105,7 +125,16 @@ pub fn bindings(own: Option<&Profile>) -> KeyBindings {
     if let Some(own) = own {
         let rebound: Vec<&str> = own.bindings.iter().map(|b| b.run.name.as_str()).collect();
         profile.bindings.retain(|b| !rebound.contains(&b.run.name.as_str()));
-        profile.bindings.extend(own.bindings.iter().filter(|b| Command::named(&b.run.name).is_some()).cloned().map(|b| Binding { context: Context::Custom(CONTEXT.into()), ..b }));
+        profile.bindings.extend(
+            own.bindings
+                .iter()
+                .filter(|b| Command::named(&b.run.name).is_some())
+                .cloned()
+                .map(|b| Binding {
+                    context: Context::Custom(CONTEXT.into()),
+                    ..b
+                }),
+        );
     }
     KeyBindings::from_profiles(vec![profile], Some(PROFILE.into()))
 }
@@ -123,7 +152,9 @@ pub fn command(bindings: &KeyBindings, chord: Chord) -> Option<Command> {
 /// (`mac`); empty when it has none for this computer.
 #[must_use]
 pub fn hint(bindings: &KeyBindings, command: Command, mac: bool) -> String {
-    let Some(profile) = bindings.profiles().iter().find(|p| p.name == PROFILE) else { return String::new() };
+    let Some(profile) = bindings.profiles().iter().find(|p| p.name == PROFILE) else {
+        return String::new();
+    };
     profile
         .bindings
         .iter()
@@ -177,7 +208,12 @@ mod tests {
         }
         let bindings = bindings(None);
         for b in &all.bindings {
-            assert_eq!(all.conflict(&b.keys, &b.context, b.is_held()).map(|c| &c.run), Some(&b.run), "{} held by one command only", b.keys);
+            assert_eq!(
+                all.conflict(&b.keys, &b.context, b.is_held()).map(|c| &c.run),
+                Some(&b.run),
+                "{} held by one command only",
+                b.keys
+            );
         }
         assert_eq!(command(&bindings, press("z", true, false, false, false)), Some(Command::Undo));
     }
@@ -186,11 +222,19 @@ mod tests {
     fn a_key_runs_its_command_with_ctrl_or_cmd_and_a_plain_key_none() {
         let b = bindings(None);
         assert_eq!(command(&b, press("z", false, false, false, true)), Some(Command::Undo), "⌘Z");
-        assert_eq!(command(&b, press("Z", true, false, true, false)), Some(Command::Redo), "Ctrl+Shift+Z");
+        assert_eq!(
+            command(&b, press("Z", true, false, true, false)),
+            Some(Command::Redo),
+            "Ctrl+Shift+Z"
+        );
         assert_eq!(command(&b, press("n", true, true, false, false)), Some(Command::NewStack));
         assert_eq!(command(&b, press("4", false, true, false, false)), Some(Command::Routing));
         assert_eq!(command(&b, press("b", false, false, false, true)), Some(Command::Browser));
-        assert_eq!(command(&b, press("z", false, false, false, false)), None, "no modifier, nothing (yet: the owner's call)");
+        assert_eq!(
+            command(&b, press("z", false, false, false, false)),
+            None,
+            "no modifier, nothing (yet: the owner's call)"
+        );
         assert_eq!(command(&b, press(" ", false, false, false, false)), None);
     }
 
@@ -198,13 +242,23 @@ mod tests {
     fn the_players_own_keys_replace_a_commands_defaults() {
         let own = Profile {
             name: "mine".into(),
-            bindings: vec![Binding { keys: Keys::parse("<C-u>").expect("keys"), context: Context::Global, run: Call::new("signal.undo"), description: None, release: None }],
+            bindings: vec![Binding {
+                keys: Keys::parse("<C-u>").expect("keys"),
+                context: Context::Global,
+                run: Call::new("signal.undo"),
+                description: None,
+                release: None,
+            }],
             labels: Vec::new(),
         };
         let b = bindings(Some(&own));
         assert_eq!(command(&b, press("u", true, false, false, false)), Some(Command::Undo));
         assert_eq!(command(&b, press("z", true, false, false, false)), None, "the default gone");
-        assert_eq!(command(&b, press("y", true, false, false, false)), Some(Command::Redo), "the rest kept");
+        assert_eq!(
+            command(&b, press("y", true, false, false, false)),
+            Some(Command::Redo),
+            "the rest kept"
+        );
     }
 
     #[test]

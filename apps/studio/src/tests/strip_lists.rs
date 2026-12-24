@@ -187,7 +187,10 @@ fn the_keys_are_the_windows_again_after_a_pick_from_a_menu() {
     assert!(window.find("[data-effect-window]").is_some(), "open as it's added");
     window.key("Escape", 500.0);
     settle(&mut window, 550.0);
-    assert!(window.find("[data-effect-window]").is_none(), "closed by a key pressed straight after");
+    assert!(
+        window.find("[data-effect-window]").is_none(),
+        "closed by a key pressed straight after"
+    );
 }
 
 /// The strip at the right edge of a small window, over thirty tracks beside

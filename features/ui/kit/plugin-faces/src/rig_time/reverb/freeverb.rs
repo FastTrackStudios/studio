@@ -26,11 +26,7 @@ const UNIT: Unit = Unit {
     base: "93-verb-freeverb",
     title_w: 110.0,
     legend: "On",
-    lane: [
-        ("size", "Room Size"),
-        ("damping", "Damp"),
-        ("level", "Level"),
-    ],
+    lane: [("size", "Room Size"), ("damping", "Damp"), ("level", "Level")],
     tall: [
         ("size", "Room Size"),
         ("damping", "Damp"),
@@ -133,12 +129,7 @@ fn tap() -> String {
 fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> NodeId {
     let f = finish(dark);
     let panel = shell::panel(b, root, (w, h), &f.case, 6.0);
-    for (x, y) in [
-        (6.0, 12.0),
-        (6.0, h - 12.0),
-        (w - 6.0, 12.0),
-        (w - 6.0, h - 12.0),
-    ] {
+    for (x, y) in [(6.0, 12.0), (6.0, h - 12.0), (w - 6.0, 12.0), (w - 6.0, h - 12.0)] {
         b.add(
             panel,
             draw::circle(
@@ -151,69 +142,33 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64), dark: bool) -> 
         );
         b.add(
             panel,
-            ui::line_node(
-                "slot",
-                &[(x - 1.6, y - 1.0), (x + 1.6, y + 1.0)],
-                0.7,
-                "#2a282e",
-            ),
+            ui::line_node("slot", &[(x - 1.6, y - 1.0), (x + 1.6, y + 1.0)], 0.7, "#2a282e"),
         );
     }
     panel
 }
 
 /// A chip at (x, y), `w × h`, lettered `label`, its legs gold.
-fn chip(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    label: &str,
-    f: &Finish,
-) {
+fn chip(b: &mut Builder<'_>, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64), label: &str, f: &Finish) {
     let legs: Vec<Vec<(f64, f64)>> = (0..((w - 4.0) / 3.0) as i32)
         .flat_map(|i| {
             let lx = x + 3.0 + f64::from(i) * 3.0;
-            [
-                vec![(lx, y - 1.5), (lx, y)],
-                vec![(lx, y + h), (lx, y + h + 1.5)],
-            ]
+            [vec![(lx, y - 1.5), (lx, y)], vec![(lx, y + h), (lx, y + h + 1.5)]]
         })
         .collect();
-    b.add(
-        parent,
-        ui::strokes("legs", &legs, 1.0, draw::solid(f.copper)),
-    );
+    b.add(parent, ui::strokes("legs", &legs, 1.0, draw::solid(f.copper)));
     b.add(
         parent,
         draw::with_effects(
             draw::rounded(
-                draw::rect(
-                    "chip",
-                    x,
-                    y,
-                    w,
-                    h,
-                    draw::linear(180.0, &[(0.0, "#2c2a30"), (1.0, "#121114")]),
-                ),
+                draw::rect("chip", x, y, w, h, draw::linear(180.0, &[(0.0, "#2c2a30"), (1.0, "#121114")])),
                 1.2,
             ),
             vec![draw::drop_shadow("#00000090", 0.0, 1.0, 1.5)],
         ),
     );
-    b.add(
-        parent,
-        draw::circle("dot", x + 2.5, y + 2.5, 0.8, draw::solid("#5a5760")),
-    );
-    ui::plain(
-        b,
-        parent,
-        label,
-        x + w / 2.0,
-        y + h / 2.0,
-        (h * 0.42).min(5.5),
-        "#d8d5de",
-        800.0,
-    );
+    b.add(parent, draw::circle("dot", x + 2.5, y + 2.5, 0.8, draw::solid("#5a5760")));
+    ui::plain(b, parent, label, x + w / 2.0, y + h / 2.0, (h * 0.42).min(5.5), "#d8d5de", 800.0);
 }
 
 /// A square meander `len` long from (x, y), `amp` either side, as a
@@ -237,13 +192,7 @@ fn meander(x: f64, y: f64, len: f64, amp: f64) -> Vec<(f64, f64)> {
 /// The eight combs in (x, y, w, h) of `board`, in two columns of four (or
 /// one of eight where it is short), the input trunk at `trunk_x` feeding
 /// them. Returns where their sum leaves (x, y).
-fn combs(
-    b: &mut Builder<'_>,
-    board: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    trunk_x: f64,
-    f: &Finish,
-) -> (f64, f64) {
+fn combs(b: &mut Builder<'_>, board: NodeId, (x, y, w, h): (f64, f64, f64, f64), trunk_x: f64, f: &Finish) -> (f64, f64) {
     let cols = 2;
     let rows = 4;
     let cw = w / f64::from(cols);
@@ -252,12 +201,7 @@ fn combs(
     // The input trunk.
     b.add(
         board,
-        ui::line_node(
-            "trunk",
-            &[(trunk_x, y + rh * 0.5), (trunk_x, y + h - rh * 0.5)],
-            1.2,
-            &copper,
-        ),
+        ui::line_node("trunk", &[(trunk_x, y + rh * 0.5), (trunk_x, y + h - rh * 0.5)], 1.2, &copper),
     );
     let bus_y = y + h + 4.0;
     for (i, tuning) in COMBS.iter().enumerate() {
@@ -267,15 +211,7 @@ fn combs(
         // In: from the trunk (or from the previous column's gap) to the chip.
         b.add(
             board,
-            ui::line_node(
-                "in",
-                &[
-                    (if col == 0 { trunk_x } else { cx - 4.0 }, m),
-                    (cx + 2.0, m),
-                ],
-                1.0,
-                &copper,
-            ),
+            ui::line_node("in", &[(if col == 0 { trunk_x } else { cx - 4.0 }, m), (cx + 2.0, m)], 1.0, &copper),
         );
         if col > 0 && row == 0 {
             // The trunk carries on over the top to the second column.
@@ -294,46 +230,22 @@ fn combs(
                 ),
             );
         }
-        chip(
-            b,
-            board,
-            (cx + 2.0, m - 6.0, 22.0, 12.0),
-            &format!("C{}", i + 1),
-            f,
-        );
+        chip(b, board, (cx + 2.0, m - 6.0, 22.0, 12.0), &format!("C{}", i + 1), f);
         // The delay line: as long as its tuning.
         let full = cw - 44.0;
         let len = full * f64::from(*tuning) / 1617.0;
         let x0 = cx + 28.0;
-        b.add(
-            board,
-            ui::line_node("stub", &[(cx + 24.0, m), (x0, m)], 1.0, &copper),
-        );
+        b.add(board, ui::line_node("stub", &[(cx + 24.0, m), (x0, m)], 1.0, &copper));
         let amp = (rh * 0.18).min(4.0);
         b.add(
             board,
-            ui::strokes(
-                "delay line",
-                &[meander(x0, m, len, amp)],
-                0.8,
-                draw::solid(&copper),
-            ),
+            ui::strokes("delay line", &[meander(x0, m, len, amp)], 0.8, draw::solid(&copper)),
         );
         // Past the tap, the line is dark.
-        let dark_line = b.add(
-            board,
-            draw::frame("untapped", x0, m - amp - 1.0, len, 2.0 * amp + 2.0),
-        );
+        let dark_line = b.add(board, draw::frame("untapped", x0, m - amp - 1.0, len, 2.0 * amp + 2.0));
         b.add(
             dark_line,
-            draw::rect(
-                "mask",
-                0.0,
-                0.0,
-                len,
-                2.0 * amp + 2.0,
-                draw::solid(&ui::alpha(f.mask[1].1, 0.78)),
-            ),
+            draw::rect("mask", 0.0, 0.0, len, 2.0 * amp + 2.0, draw::solid(&ui::alpha(f.mask[1].1, 0.78))),
         );
         motion::add(
             b,
@@ -348,12 +260,7 @@ fn combs(
         let via = b.add(board, draw::frame("tap", x0 - 3.0, m - 3.0, 6.0, 6.0));
         b.add(
             via,
-            ui::glowing(
-                draw::circle("via", 3.0, 3.0, 2.2, draw::solid("#f4ecff")),
-                PULSE,
-                1.1,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::circle("via", 3.0, 3.0, 2.2, draw::solid("#f4ecff")), PULSE, 1.1, kit::GLOW),
         );
         motion::add(
             b,
@@ -366,28 +273,16 @@ fn combs(
         // The feedback loop, under the line, back to its start: as bright
         // as the decay drives it, its highs damped.
         let ly = m + rh * 0.34;
-        let lp = vec![
-            (x0 + len, m),
-            (x0 + len, ly),
-            (x0 - 2.0, ly),
-            (x0 - 2.0, m + 2.0),
-        ];
+        let lp = vec![(x0 + len, m), (x0 + len, ly), (x0 - 2.0, ly), (x0 - 2.0, m + 2.0)];
         let fb = b.add(
             board,
-            ui::glowing(
-                ui::strokes("feedback", &[lp], 0.9, draw::solid("#e9dcff")),
-                PULSE,
-                1.0,
-                kit::GLOW,
-            ),
+            ui::glowing(ui::strokes("feedback", &[lp], 0.9, draw::solid("#e9dcff")), PULSE, 1.0, kit::GLOW),
         );
         motion::add(
             b,
             fb,
             Motion::new(Target::Opacity)
-                .input(format!(
-                    "(0.15 + 0.85 * norm({VERB}/decay)) * (0.4 + 0.6 * param({VERB}/on))"
-                ))
+                .input(format!("(0.15 + 0.85 * norm({VERB}/decay)) * (0.4 + 0.6 * param({VERB}/on))"))
                 .range(0.0, 1.0),
         );
         motion::add(
@@ -399,15 +294,9 @@ fn combs(
         );
         // Out: to the column's bus, down to the sum.
         let bus_x = cx + cw - 8.0;
-        b.add(
-            board,
-            ui::line_node("out", &[(x0 + len, m), (bus_x, m)], 1.0, &copper),
-        );
+        b.add(board, ui::line_node("out", &[(x0 + len, m), (bus_x, m)], 1.0, &copper));
         if row == 0 {
-            b.add(
-                board,
-                ui::line_node("bus", &[(bus_x, m), (bus_x, bus_y)], 1.2, &copper),
-            );
+            b.add(board, ui::line_node("bus", &[(bus_x, m), (bus_x, bus_y)], 1.2, &copper));
         }
         ui::plain(
             b,
@@ -422,24 +311,13 @@ fn combs(
     }
     // The two buses join under the combs.
     let (b0, b1) = (x + cw - 8.0, x + 2.0 * cw - 8.0);
-    b.add(
-        board,
-        ui::line_node("sum bus", &[(b0, bus_y), (b1, bus_y)], 1.2, &copper),
-    );
+    b.add(board, ui::line_node("sum bus", &[(b0, bus_y), (b1, bus_y)], 1.2, &copper));
     // Pulses down the trunk.
     for k in 0..2 {
-        let p = b.add(
-            board,
-            draw::frame("pulse", trunk_x - 3.0, y + rh * 0.5 - 3.0, 6.0, 6.0),
-        );
+        let p = b.add(board, draw::frame("pulse", trunk_x - 3.0, y + rh * 0.5 - 3.0, 6.0, 6.0));
         b.add(
             p,
-            ui::glowing(
-                draw::circle("dot", 3.0, 3.0, 1.6, draw::solid("#ffffff")),
-                PULSE,
-                1.4,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::circle("dot", 3.0, 3.0, 1.6, draw::solid("#ffffff")), PULSE, 1.4, kit::GLOW),
         );
         motion::add(
             b,
@@ -451,9 +329,7 @@ fn combs(
         motion::add(
             b,
             p,
-            Motion::new(Target::Opacity)
-                .input(format!("param({VERB}/on)"))
-                .range(0.0, 1.0),
+            Motion::new(Target::Opacity).input(format!("param({VERB}/on)")).range(0.0, 1.0),
         );
     }
     (b1, bus_y)
@@ -464,10 +340,7 @@ fn combs(
 fn allpasses(b: &mut Builder<'_>, board: NodeId, from: (f64, f64), y: f64, out_x: f64, f: &Finish) {
     let copper = ui::alpha(f.copper, 0.9);
     let sx = from.0 + 16.0;
-    b.add(
-        board,
-        ui::line_node("to sum", &[from, (from.0, y), (sx, y)], 1.2, &copper),
-    );
+    b.add(board, ui::line_node("to sum", &[from, (from.0, y), (sx, y)], 1.2, &copper));
     b.add(
         board,
         draw::with_effects(
@@ -476,50 +349,21 @@ fn allpasses(b: &mut Builder<'_>, board: NodeId, from: (f64, f64), y: f64, out_x
         ),
     );
     ui::plain(b, board, "Σ", sx, y, 6.5, "#2a1d08", 800.0);
-    b.add(
-        board,
-        ui::line_node("chain", &[(sx + 6.0, y), (out_x, y)], 1.2, &copper),
-    );
+    b.add(board, ui::line_node("chain", &[(sx + 6.0, y), (out_x, y)], 1.2, &copper));
     let span = out_x - sx - 20.0;
     for (i, d) in ALLPASSES.iter().enumerate() {
         let ax = sx + 14.0 + span * (i as f64 + 0.5) / 4.0 - 15.0;
-        chip(
-            b,
-            board,
-            (ax, y - 7.0, 30.0, 14.0),
-            &format!("AP{}", i + 1),
-            f,
-        );
-        ui::plain(
-            b,
-            board,
-            &d.to_string(),
-            ax + 15.0,
-            y + 13.0,
-            4.5,
-            &ui::alpha(f.silk, 0.75),
-            700.0,
-        );
+        chip(b, board, (ax, y - 7.0, 30.0, 14.0), &format!("AP{}", i + 1), f);
+        ui::plain(b, board, &d.to_string(), ax + 15.0, y + 13.0, 4.5, &ui::alpha(f.silk, 0.75), 700.0);
     }
-    b.add(
-        board,
-        draw::circle("out pad", out_x, y, 4.5, draw::solid(f.copper)),
-    );
-    b.add(
-        board,
-        draw::circle("out hole", out_x, y, 1.8, draw::solid("#1a1420")),
-    );
+    b.add(board, draw::circle("out pad", out_x, y, 4.5, draw::solid(f.copper)));
+    b.add(board, draw::circle("out hole", out_x, y, 1.8, draw::solid("#1a1420")));
     ui::plain(b, board, "OUT", out_x - 1.0, y - 10.0, 5.0, f.silk, 800.0);
     for k in 0..3 {
         let p = b.add(board, draw::frame("pulse", sx + 3.0, y - 3.0, 6.0, 6.0));
         b.add(
             p,
-            ui::glowing(
-                draw::circle("dot", 3.0, 3.0, 1.6, draw::solid("#ffffff")),
-                PULSE,
-                1.4,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::circle("dot", 3.0, 3.0, 1.6, draw::solid("#ffffff")), PULSE, 1.4, kit::GLOW),
         );
         motion::add(
             b,
@@ -531,9 +375,7 @@ fn allpasses(b: &mut Builder<'_>, board: NodeId, from: (f64, f64), y: f64, out_x
         motion::add(
             b,
             p,
-            Motion::new(Target::Opacity)
-                .input(format!("param({VERB}/on)"))
-                .range(0.0, 1.0),
+            Motion::new(Target::Opacity).input(format!("param({VERB}/on)")).range(0.0, 1.0),
         );
     }
 }
@@ -560,21 +402,9 @@ fn slide_pot(b: &mut Builder<'_>, board: NodeId, (x0, x1, y): (f64, f64, f64), f
     );
     b.add(
         board,
-        draw::rounded(
-            draw::rect("slot", x0, y - 1.5, x1 - x0, 3.0, draw::solid("#060508")),
-            1.5,
-        ),
+        draw::rounded(draw::rect("slot", x0, y - 1.5, x1 - x0, 3.0, draw::solid("#060508")), 1.5),
     );
-    ui::silk_left(
-        b,
-        board,
-        "Feedback · decay",
-        x0 - 10.0,
-        y + 11.0,
-        5.0,
-        f.silk,
-        800.0,
-    );
+    ui::silk_left(b, board, "Feedback · decay", x0 - 10.0, y + 11.0, 5.0, f.silk, 800.0);
     shell::decay_handle(b, board, "Cap", (x0, x1, y - 9.0), (12.0, 18.0), |b, c| {
         b.add(
             c,
@@ -586,10 +416,7 @@ fn slide_pot(b: &mut Builder<'_>, board: NodeId, (x0, x1, y): (f64, f64, f64), f
                         0.0,
                         12.0,
                         18.0,
-                        draw::linear(
-                            90.0,
-                            &[(0.0, "#d9d6de"), (0.5, "#f6f4f8"), (1.0, "#a9a5b0")],
-                        ),
+                        draw::linear(90.0, &[(0.0, "#d9d6de"), (0.5, "#f6f4f8"), (1.0, "#a9a5b0")]),
                     ),
                     2.0,
                 ),
@@ -597,85 +424,38 @@ fn slide_pot(b: &mut Builder<'_>, board: NodeId, (x0, x1, y): (f64, f64, f64), f
             ),
         );
         let grip: Vec<Vec<(f64, f64)>> = (0..4)
-            .map(|k| {
-                vec![
-                    (2.5, 4.0 + 3.0 * f64::from(k)),
-                    (9.5, 4.0 + 3.0 * f64::from(k)),
-                ]
-            })
+            .map(|k| vec![(2.5, 4.0 + 3.0 * f64::from(k)), (9.5, 4.0 + 3.0 * f64::from(k))])
             .collect();
         b.add(c, ui::strokes("grip", &grip, 0.7, draw::solid("#77737e")));
         b.add(
             c,
-            ui::glowing(
-                draw::rect("index", 5.0, 1.0, 2.0, 2.0, draw::solid(PULSE)),
-                PULSE,
-                1.0,
-                kit::GLOW,
-            ),
+            ui::glowing(draw::rect("index", 5.0, 1.0, 2.0, 2.0, draw::solid(PULSE)), PULSE, 1.0, kit::GLOW),
         );
     });
 }
 
 /// The board in (x, y, w, h) on `panel`.
-fn board(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    (x, y, w, h): (f64, f64, f64, f64),
-    room: Room,
-    f: &Finish,
-) -> NodeId {
+fn board(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), room: Room, f: &Finish) -> NodeId {
     let board = shell::well(b, panel, "Board", (x, y, w, h), &f.mask, 5.0);
     // The mounting holes.
-    for (hx, hy) in [
-        (6.0, 6.0),
-        (w - 6.0, 6.0),
-        (6.0, h - 6.0),
-        (w - 6.0, h - 6.0),
-    ] {
-        b.add(
-            board,
-            draw::circle("ring", hx, hy, 3.4, draw::solid(f.copper)),
-        );
-        b.add(
-            board,
-            draw::circle("hole", hx, hy, 1.8, draw::solid("#0c0a10")),
-        );
+    for (hx, hy) in [(6.0, 6.0), (w - 6.0, 6.0), (6.0, h - 6.0), (w - 6.0, h - 6.0)] {
+        b.add(board, draw::circle("ring", hx, hy, 3.4, draw::solid(f.copper)));
+        b.add(board, draw::circle("hole", hx, hy, 1.8, draw::solid("#0c0a10")));
     }
     // In.
     let iy = h / 2.0;
-    b.add(
-        board,
-        draw::circle("in pad", 16.0, iy, 4.5, draw::solid(f.copper)),
-    );
-    b.add(
-        board,
-        draw::circle("in hole", 16.0, iy, 1.8, draw::solid("#1a1420")),
-    );
+    b.add(board, draw::circle("in pad", 16.0, iy, 4.5, draw::solid(f.copper)));
+    b.add(board, draw::circle("in hole", 16.0, iy, 1.8, draw::solid("#1a1420")));
     ui::plain(b, board, "IN", 16.0, iy - 10.0, 5.0, f.silk, 800.0);
     let trunk = 26.0;
     b.add(
         board,
-        ui::line_node(
-            "in trace",
-            &[(20.0, iy), (trunk, iy)],
-            1.2,
-            &ui::alpha(f.copper, 0.9),
-        ),
+        ui::line_node("in trace", &[(20.0, iy), (trunk, iy)], 1.2, &ui::alpha(f.copper, 0.9)),
     );
     match room {
         Room::Phone => {
             combs(b, board, (34.0, 14.0, w - 40.0, h - 30.0), trunk, f);
-            ui::silk_right(
-                b,
-                board,
-                "→ 4 allpasses",
-                w - 10.0,
-                h - 6.0,
-                5.0,
-                f.silk,
-                800.0,
-            );
+            ui::silk_right(b, board, "→ 4 allpasses", w - 10.0, h - 6.0, 5.0, f.silk, 800.0);
         }
         Room::Lane => {
             let sum = combs(b, board, (34.0, 14.0, 300.0, h - 34.0), trunk, f);
@@ -703,13 +483,7 @@ fn board(
 }
 
 /// The picture: the board, under glass.
-fn picture(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    at: (f64, f64, f64, f64),
-    room: Room,
-    dark: bool,
-) -> Vec<NodeId> {
+fn picture(b: &mut Builder<'_>, panel: NodeId, at: (f64, f64, f64, f64), room: Room, dark: bool) -> Vec<NodeId> {
     let board = board(b, panel, at, room, finish(dark));
     kit::glass(b, board);
     vec![board]
@@ -718,17 +492,7 @@ fn picture(
 /// The nameplate's title: "FreeVerb" in the code's monospace.
 fn title(b: &mut Builder<'_>, t: NodeId, h: f64, size: f64, dark: bool) {
     let l = draw::Lettering::family(draw::family::JETBRAINS_MONO).weight(700.0);
-    crate::suite_studio_blues::parts::set(
-        b,
-        t,
-        "FreeVerb",
-        48.0,
-        h / 2.0,
-        size * 0.78,
-        finish(dark).look.ink,
-        &l,
-        -0.12,
-    );
+    crate::suite_studio_blues::parts::set(b, t, "FreeVerb", 48.0, h / 2.0, size * 0.78, finish(dark).look.ink, &l, -0.12);
 }
 
 #[must_use]

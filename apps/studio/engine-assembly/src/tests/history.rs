@@ -7,13 +7,13 @@
 use super::studio_parts;
 use std::path::Path;
 
+use crate::{Config, Engine, EngineAction, Output};
 use actions::{Action, ActionError, CATALOG, Refusal, Request};
 use audio_item::AudioItem;
 use item::ItemId;
 use project::{HistoryAction, Project as _, ProjectAction};
 use serde_json::{Value, json};
 use session::{Author, DeviceId, PersonId};
-use crate::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackId};
 
 const RATE: u32 = 48_000;
@@ -79,7 +79,9 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
         "project_history.remove_history_mark" => json!({"name": "Here"}),
         "project_history.restore_history" => json!({"to": {"step": {"revision": 1}}}),
         "project_history_read.list_history" | "project_history_read.list_changes" => json!({}),
-        "project_file.new_session" => json!({"to": dir.join("Another").display().to_string(), "tempo": 100.0, "form": ["Intro", "Verse 8"]}),
+        "project_file.new_session" => {
+            json!({"to": dir.join("Another").display().to_string(), "tempo": 100.0, "form": ["Intro", "Verse 8"]})
+        }
         "project_file.open_session" => json!({"path": saved}),
         "project_file.save_session" => json!({}),
         "project_file.checkpoint_session" => json!({"name": "Mix A"}),
@@ -91,7 +93,10 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
             "to": dir.join("Imported").display().to_string(),
         }),
         "project_file.choose_light_show" => json!({"name": "Acoustic"}),
-        "project_file_read.list_versions" | "project_file_read.list_recent" | "project_file_read.get_opening" | "project_file_read.get_song_file" => {
+        "project_file_read.list_versions"
+        | "project_file_read.list_recent"
+        | "project_file_read.get_opening"
+        | "project_file_read.get_song_file" => {
             json!({})
         }
         "comp_analysis.rank_takes" => json!({"group": 1, "stretches": [{"start": 0.0, "end": 1.0}]}),
@@ -105,7 +110,12 @@ fn sample(name: &str, dir: &Path) -> Option<Value> {
 fn every_history_file_and_comp_analysis_name_is_served() {
     let names: Vec<String> = CATALOG
         .iter()
-        .filter(|e| matches!(e.name.contract, "project_history" | "project_history_read" | "project_file" | "project_file_read" | "comp_analysis"))
+        .filter(|e| {
+            matches!(
+                e.name.contract,
+                "project_history" | "project_history_read" | "project_file" | "project_file_read" | "comp_analysis"
+            )
+        })
         .map(|e| e.name.to_string())
         .collect();
     assert_eq!(names.len(), 24, "{names:?}");
@@ -151,11 +161,24 @@ fn steps_keep_who_made_them_and_a_restore_is_one_step_one_undo_takes_back() {
     run(&engine, "track.rename_track", json!({"id": 1, "name": "Low"}), 9).unwrap();
     let edited = engine.project.state();
     let changes = run(&engine, "project_history_read.list_changes", json!({}), 5).unwrap().unwrap();
-    let people: Vec<u64> = changes["changes"]["changes"].as_array().unwrap().iter().map(|c| c["by"]["person"].as_u64().unwrap()).collect();
+    let people: Vec<u64> = changes["changes"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["by"]["person"].as_u64().unwrap())
+        .collect();
     assert_eq!(people, [5, 5, 5, 5, 9], "who made each step: {changes}");
-    run(&engine, "project_history.restore_history", json!({"to": {"mark": {"name": "Two tones"}}}), 9).unwrap();
+    run(
+        &engine,
+        "project_history.restore_history",
+        json!({"to": {"mark": {"name": "Two tones"}}}),
+        9,
+    )
+    .unwrap();
     assert!(engine.project.state() == marked, "back to the mark");
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).unwrap();
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .unwrap();
     assert!(engine.project.state() == edited, "one undo takes the restore back");
 }
 
@@ -165,9 +188,14 @@ fn a_backup_opened_as_a_session_renders_what_the_song_rendered() {
     let engine = song(dir.path());
     let (original, frames) = engine.render_song_wav().unwrap();
     assert!(frames > 0);
-    let report = run(&engine, "project_file.backup_session", json!({"to": dir.path().join("Backups").display().to_string()}), 5)
-        .unwrap()
-        .unwrap();
+    let report = run(
+        &engine,
+        "project_file.backup_session",
+        json!({"to": dir.path().join("Backups").display().to_string()}),
+        5,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(report["check"]["ok"], json!(true), "{report}");
     let copy = offline();
     copy.open(Path::new(report["path"].as_str().unwrap())).expect("the backup opens");
@@ -186,14 +214,28 @@ fn two_hundred_edits_in_four_batches_are_one_step() {
     let engine = offline();
     engine.run_batch(batch(1..=1)).expect("a track before");
     let before = engine.project.state();
-    run(&engine, "project_history.begin_history_step", json!({ "name": "Agent: two hundred" }), 1).expect("begun");
+    run(
+        &engine,
+        "project_history.begin_history_step",
+        json!({ "name": "Agent: two hundred" }),
+        1,
+    )
+    .expect("begun");
     for n in 0..4 {
         engine.run_batch(batch(2 + n * 50..=1 + (n + 1) * 50)).expect("fifty");
         run(&engine, "read.get_project", json!({}), 1).expect("read between");
     }
-    run(&engine, "project_history.end_history_step", json!({ "name": "Agent: two hundred" }), 1).expect("ended");
+    run(
+        &engine,
+        "project_history.end_history_step",
+        json!({ "name": "Agent: two hundred" }),
+        1,
+    )
+    .expect("ended");
     assert_eq!(engine.project.state().tracks.all().len(), 201);
-    engine.execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo))).expect("one undo");
+    engine
+        .execute(EngineAction::Project(ProjectAction::History(HistoryAction::Undo)))
+        .expect("one undo");
     assert_eq!(engine.project.state(), before);
 }
 
@@ -219,22 +261,41 @@ fn an_agents_batches_join_the_step_it_opened_and_a_failed_one_takes_back_its_own
     }
     let surface = action_surface::ActionSurface::new(Engined(offline()), Author::LOCAL);
     let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }));
-    let tracks = || surface.runner().0.project.state().tracks.all().iter().map(|track| track.id.0).collect::<Vec<_>>();
-    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a kit" })).expect("begun");
+    let tracks = || {
+        surface
+            .runner()
+            .0
+            .project
+            .state()
+            .tracks
+            .all()
+            .iter()
+            .map(|track| track.id.0)
+            .collect::<Vec<_>>()
+    };
+    surface
+        .call("project_history.begin_history_step", json!({ "name": "Agent: a kit" }))
+        .expect("begun");
     // Before the song has any step at all.
     let refused = architect_surface::grouped(&surface, "Batch", || [1, 1].iter().try_for_each(|id| add(*id).map(drop)));
     assert!(refused.is_err());
     assert_eq!(tracks(), Vec::<u64>::new(), "back to as it opened");
-    surface.call("project_history.end_history_step", json!({ "name": "Agent: a kit" })).expect("ended");
+    surface
+        .call("project_history.end_history_step", json!({ "name": "Agent: a kit" }))
+        .expect("ended");
     add(1).expect("a track before");
-    surface.call("project_history.begin_history_step", json!({ "name": "Agent: a kit" })).expect("begun");
+    surface
+        .call("project_history.begin_history_step", json!({ "name": "Agent: a kit" }))
+        .expect("begun");
     for ids in [[2, 3], [4, 5]] {
         architect_surface::grouped(&surface, "Batch", || ids.iter().try_for_each(|id| add(*id).map(drop))).expect("a batch");
     }
     let refused = architect_surface::grouped(&surface, "Batch", || [6, 2].iter().try_for_each(|id| add(*id).map(drop)));
     assert!(refused.is_err(), "track 2 is there already");
     assert_eq!(tracks(), [1, 2, 3, 4, 5], "6 went with its batch, the ones before stay");
-    surface.call("project_history.end_history_step", json!({ "name": "Agent: a kit" })).expect("ended");
+    surface
+        .call("project_history.end_history_step", json!({ "name": "Agent: a kit" }))
+        .expect("ended");
     surface.call("history.undo", json!({})).expect("one undo");
     assert_eq!(tracks(), [1]);
 }

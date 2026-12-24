@@ -26,7 +26,13 @@ pub fn shown(points: &PointsOfInterest) -> Shown {
     let rows: Vec<Row> = points
         .points()
         .iter()
-        .map(|point| Row { id: point.id, at: point.at, time: time(point.at), note: point.note.clone(), done: point.done })
+        .map(|point| Row {
+            id: point.id,
+            at: point.at,
+            time: time(point.at),
+            note: point.note.clone(),
+            done: point.done,
+        })
         .collect();
     let open = rows.iter().filter(|row| !row.done).count();
     Shown { rows, open }
@@ -44,19 +50,32 @@ pub fn time(seconds: f64) -> String {
 #[must_use]
 pub fn add(at: f64, taken: impl IntoIterator<Item = MarkId>) -> PointOfInterestAction {
     let id = MarkId(taken.into_iter().map(|id| id.0 + 1).max().unwrap_or(1));
-    PointOfInterestAction::AddPointOfInterest { point: PointOfInterest { id, at: at.max(0.0), note: String::new(), done: false } }
+    PointOfInterestAction::AddPointOfInterest {
+        point: PointOfInterest {
+            id,
+            at: at.max(0.0),
+            note: String::new(),
+            done: false,
+        },
+    }
 }
 
 /// A note's text as typed: nothing when it didn't change.
 #[must_use]
 pub fn typed(row: &Row, text: &str) -> Option<PointOfInterestAction> {
-    (row.note != text).then(|| PointOfInterestAction::SetPointOfInterestNote { id: row.id, note: text.to_owned() })
+    (row.note != text).then(|| PointOfInterestAction::SetPointOfInterestNote {
+        id: row.id,
+        note: text.to_owned(),
+    })
 }
 
 /// A note's tick pressed: done, or open again.
 #[must_use]
 pub fn ticked(row: &Row) -> PointOfInterestAction {
-    PointOfInterestAction::SetPointOfInterestDone { id: row.id, done: !row.done }
+    PointOfInterestAction::SetPointOfInterestDone {
+        id: row.id,
+        done: !row.done,
+    }
 }
 
 /// A note taken off.
@@ -68,5 +87,9 @@ pub fn removed(row: &Row) -> PointOfInterestAction {
 /// The done notes cleared: nothing when none is done.
 #[must_use]
 pub fn cleared(shown: &Shown) -> Option<PointOfInterestAction> {
-    shown.rows.iter().any(|row| row.done).then_some(PointOfInterestAction::RemoveDonePointsOfInterest)
+    shown
+        .rows
+        .iter()
+        .any(|row| row.done)
+        .then_some(PointOfInterestAction::RemoveDonePointsOfInterest)
 }

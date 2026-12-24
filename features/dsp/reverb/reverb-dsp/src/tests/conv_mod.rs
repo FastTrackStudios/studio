@@ -5,9 +5,9 @@
 
 use std::f64::consts::PI;
 
-use dsp_core::num;
 use crate::algorithm::{ConvolutionModParams, IrSlot, ReverbAlgorithm};
 use crate::algorithms::convolution::Convolution;
+use dsp_core::num;
 
 const SR: f64 = 48000.0;
 

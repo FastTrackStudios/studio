@@ -10,7 +10,10 @@ use crate::spec::KontaktTransitionSpec;
 /// The transition voice's phrase-start dip: a measured recovery curve, or a
 /// plain linear ramp back from `(gain, frames)`.
 #[derive(Clone)]
-#[allow(clippy::large_enum_variant, reason = "made on the audio thread: boxing the curve would allocate there")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "made on the audio thread: boxing the curve would allocate there"
+)]
 pub(crate) enum KontaktDip {
     Curve(voice::FlexEnv),
     Ramp(f32, usize),

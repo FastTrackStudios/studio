@@ -78,10 +78,7 @@ pub fn default_cache_dir() -> PathBuf {
     if let Ok(home) = std::env::var("HOME")
         && !home.trim().is_empty()
     {
-        return PathBuf::from(home)
-            .join(".cache")
-            .join("fts-rhythm")
-            .join("models");
+        return PathBuf::from(home).join(".cache").join("fts-rhythm").join("models");
     }
     PathBuf::from(".cache/fts-rhythm/models")
 }
@@ -89,9 +86,7 @@ pub fn default_cache_dir() -> PathBuf {
 /// Resolve a model file inside `cache_dir` (or [`default_cache_dir`]),
 /// returning a clear download hint if the weight file is not cached yet.
 pub fn resolve_cached_model(spec: &ModelSpec, cache_dir: Option<&Path>) -> Result<PathBuf, String> {
-    let dir = cache_dir
-        .map(Path::to_path_buf)
-        .unwrap_or_else(default_cache_dir);
+    let dir = cache_dir.map(Path::to_path_buf).unwrap_or_else(default_cache_dir);
     let path = dir.join(&spec.filename);
     if path.is_file() {
         return Ok(path);

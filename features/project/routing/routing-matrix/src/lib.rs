@@ -70,7 +70,11 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
     let mut panel = use_signal(|| None::<Rc<MountedData>>);
     // Where the panel is in the window, as last measured.
     let mut origin = use_signal(|| (0.0, 0.0));
-    let mut view = use_signal(|| Window { at: (0.0, 0.0), room: (960.0 - NAMES, 500.0), cell: CELL });
+    let mut view = use_signal(|| Window {
+        at: (0.0, 0.0),
+        room: (960.0 - NAMES, 500.0),
+        cell: CELL,
+    });
     let mut held = use_signal(|| None::<Held>);
     let mut cursor = use_signal(|| None::<(usize, usize)>);
     let shown = use_memo(use_reactive!(|project| Rc::new(matrix(&project, &filter.read(), all()))));
@@ -89,7 +93,10 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                 && rect.size.width > 0.0
             {
                 origin.set((rect.origin.x, rect.origin.y));
-                let room = ((rect.size.width - NAMES).max(CELL.0), (rect.size.height - 34.0 - HEADER).max(CELL.1));
+                let room = (
+                    (rect.size.width - NAMES).max(CELL.0),
+                    (rect.size.height - 34.0 - HEADER).max(CELL.1),
+                );
                 if view.peek().room != room {
                     view.write().room = room;
                 }
@@ -152,7 +159,10 @@ pub fn RoutingMatrix(project: ProjectState, execute: EventHandler<Vec<Action>>) 
                     }
                     "+" | "=" | "-" | "_" => {
                         let Some(send) = send_at(on) else { return };
-                        set(send.id, nudged(send.gain, matches!(name.as_str(), "+" | "="), event.modifiers().shift()));
+                        set(
+                            send.id,
+                            nudged(send.gain, matches!(name.as_str(), "+" | "="), event.modifiers().shift()),
+                        );
                     }
                     _ => return,
                 }
@@ -369,7 +379,14 @@ fn look(cell: &Cell) -> (&'static str, String) {
                 (false, Some(_)) => "send-aside",
                 (false, None) => "send",
             };
-            (class, if send.audio { mixer_view_model::db_label(send.gain) } else { "MIDI".to_owned() })
+            (
+                class,
+                if send.audio {
+                    mixer_view_model::db_label(send.gain)
+                } else {
+                    "MIDI".to_owned()
+                },
+            )
         }
         Cell::Several(count) => ("several", format!("{count}×")),
         Cell::Open => ("open", String::new()),

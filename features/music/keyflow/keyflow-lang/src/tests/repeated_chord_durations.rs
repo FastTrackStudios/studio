@@ -3,9 +3,9 @@
 //! so `A/E_4. A/E_8 B/F#_8 C/G_4.` used to give the second A/E the first
 //! one's dotted quarter and push B/F# and C/G a beat late, off their notes.
 
+use crate::text::chart::parse_chart;
 use chord_chart::chart::types::RhythmElement;
 use chord_chart::time::{MusicalPositionExt, TimeSignature};
-use crate::text::chart::parse_chart;
 
 fn element_beats(src: &str) -> Vec<(String, f64)> {
     let chart = parse_chart(src).expect("chart should parse");

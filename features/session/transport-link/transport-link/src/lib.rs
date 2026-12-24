@@ -352,7 +352,14 @@ impl Following {
             Lock::Riding => Health::Late,
             // A command never heard done matters only to a remote (one
             // following sends none).
-            Lock::Locked if over(self.quiet_ms, QUIET_MS) || over(self.late_ms, LATE_MS) || over(self.error_ms, ERROR_MS) || (self.unheard && self.role == Role::Remote) => Health::Late,
+            Lock::Locked
+                if over(self.quiet_ms, QUIET_MS)
+                    || over(self.late_ms, LATE_MS)
+                    || over(self.error_ms, ERROR_MS)
+                    || (self.unheard && self.role == Role::Remote) =>
+            {
+                Health::Late
+            }
             Lock::Locked => Health::Good,
         }
     }
@@ -384,7 +391,12 @@ impl Link {
     /// Who moves the transport, detached or not.
     pub fn role(&self) -> Role {
         match (&self.mode, &self.remote) {
-            (Mode::Follow { source: Source::Osc { .. } }, Some(_)) if self.controlling => Role::Remote,
+            (
+                Mode::Follow {
+                    source: Source::Osc { .. },
+                },
+                Some(_),
+            ) if self.controlling => Role::Remote,
             (Mode::Follow { .. }, _) => Role::Follow,
             (Mode::Free | Mode::Lead { .. }, _) => Role::Local,
         }
@@ -393,7 +405,9 @@ impl Link {
     /// Where Studio's play, stop and seek go now: the remote, unless
     /// detached.
     pub fn commands(&self) -> Option<&Remote> {
-        (self.role() == Role::Remote && !self.detached).then_some(self.remote.as_ref()).flatten()
+        (self.role() == Role::Remote && !self.detached)
+            .then_some(self.remote.as_ref())
+            .flatten()
     }
 
     /// Whether what's heard moves the transport now: following, attached.
@@ -433,7 +447,10 @@ impl Link {
                 if outputs.is_empty() {
                     return Err(LinkError::NothingToLead);
                 }
-                if outputs.iter().any(|output| matches!(output, Output::MidiClock { port } | Output::Mtc { port } if port.trim().is_empty())) {
+                if outputs
+                    .iter()
+                    .any(|output| matches!(output, Output::MidiClock { port } | Output::Mtc { port } if port.trim().is_empty()))
+                {
                     return Err(LinkError::NoPort);
                 }
                 for (n, output) in outputs.iter().enumerate() {
@@ -457,7 +474,12 @@ impl Link {
             LinkAction::ControlRemote { remote, password } => {
                 if let Some(remote) = remote {
                     unlocked(password.as_deref())?;
-                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                    if !matches!(
+                        self.mode,
+                        Mode::Follow {
+                            source: Source::Osc { .. }
+                        }
+                    ) {
                         return Err(LinkError::RemoteNeedsOsc);
                     }
                     if remote.host.trim().is_empty() || remote.port == 0 {
@@ -479,7 +501,12 @@ impl Link {
                 }
                 Role::Remote => {
                     unlocked(password.as_deref())?;
-                    if !matches!(self.mode, Mode::Follow { source: Source::Osc { .. } }) {
+                    if !matches!(
+                        self.mode,
+                        Mode::Follow {
+                            source: Source::Osc { .. }
+                        }
+                    ) {
                         return Err(LinkError::RemoteNeedsOsc);
                     }
                     if self.remote.is_none() {
@@ -489,7 +516,13 @@ impl Link {
                     next.controlling = true;
                 }
             },
-            LinkAction::SetMode { mode, port, host, remote_port, password } => {
+            LinkAction::SetMode {
+                mode,
+                port,
+                host,
+                remote_port,
+                password,
+            } => {
                 return self.set_mode(*mode, *port, host.as_deref(), *remote_port, password.as_deref());
             }
             LinkAction::Detach => {
@@ -499,22 +532,36 @@ impl Link {
                 next.detached = true;
             }
             LinkAction::Attach => next.detached = false,
-            LinkAction::ConnectAbleton { host, port, listen, seconds, password } => {
+            LinkAction::ConnectAbleton {
+                host,
+                port,
+                listen,
+                seconds,
+                password,
+            } => {
                 wait(*seconds)?;
                 if password.is_some() {
                     unlocked(password.as_deref())?;
                 }
-                let remote = Remote { host: String::from(host.trim()), port: port.unwrap_or(COMMAND_PORT) };
+                let remote = Remote {
+                    host: String::from(host.trim()),
+                    port: port.unwrap_or(COMMAND_PORT),
+                };
                 if remote.host.is_empty() || remote.port == 0 {
                     return Err(LinkError::NoRemote);
                 }
                 // Followed (listen only), Live's address kept; controlled
                 // only with the password.
-                let mut osc = self.apply(&LinkAction::FollowClock { source: Source::Osc { port: *listen } })?;
+                let mut osc = self.apply(&LinkAction::FollowClock {
+                    source: Source::Osc { port: *listen },
+                })?;
                 osc.remote = Some(remote);
                 osc.controlling = false;
                 return match password {
-                    Some(_) => osc.apply(&LinkAction::SetRole { role: Role::Remote, password: password.clone() }),
+                    Some(_) => osc.apply(&LinkAction::SetRole {
+                        role: Role::Remote,
+                        password: password.clone(),
+                    }),
                     None => Ok(osc),
                 };
             }
@@ -554,7 +601,14 @@ impl Link {
     /// keeping what it was given before (the OSC port heard on, the
     /// remote's host and port), so only the first move needs them.
     /// Detached keeps the link whole (nothing followed is no change).
-    fn set_mode(&self, mode: LinkMode, port: Option<u16>, host: Option<&str>, remote_port: Option<u16>, password: Option<&str>) -> Result<Link, LinkError> {
+    fn set_mode(
+        &self,
+        mode: LinkMode,
+        port: Option<u16>,
+        host: Option<&str>,
+        remote_port: Option<u16>,
+        password: Option<&str>,
+    ) -> Result<Link, LinkError> {
         if mode == LinkMode::Remote {
             unlocked(password)?;
         }
@@ -568,19 +622,36 @@ impl Link {
         }
         // The source: an OSC port given, else what's followed now.
         let mut next = match port {
-            Some(port) if self.mode != (Mode::Follow { source: Source::Osc { port } }) => self.apply(&LinkAction::FollowClock { source: Source::Osc { port } })?,
+            Some(port)
+                if self.mode
+                    != (Mode::Follow {
+                        source: Source::Osc { port },
+                    }) =>
+            {
+                self.apply(&LinkAction::FollowClock {
+                    source: Source::Osc { port },
+                })?
+            }
             _ if matches!(self.mode, Mode::Follow { .. }) => self.clone(),
             _ => return Err(LinkError::NothingFollowed),
         };
         // A remote given (whole or a part of the one kept) is kept, for
         // remote now or later.
         if host.is_some() || remote_port.is_some() {
-            if !matches!(next.mode, Mode::Follow { source: Source::Osc { .. } }) {
+            if !matches!(
+                next.mode,
+                Mode::Follow {
+                    source: Source::Osc { .. }
+                }
+            ) {
                 return Err(LinkError::RemoteNeedsOsc);
             }
             let kept = next.remote.clone();
             let remote = Remote {
-                host: host.map(String::from).or_else(|| kept.as_ref().map(|kept| kept.host.clone())).unwrap_or_default(),
+                host: host
+                    .map(String::from)
+                    .or_else(|| kept.as_ref().map(|kept| kept.host.clone()))
+                    .unwrap_or_default(),
                 port: remote_port.or_else(|| kept.as_ref().map(|kept| kept.port)).unwrap_or(0),
             };
             if remote.host.trim().is_empty() || remote.port == 0 {
@@ -792,7 +863,13 @@ pub enum LinkError {
         "Live at {host}:{port} sent no transport within {seconds} s{hint}. Is Live open with Studio Link picked in a Control \
          Surface slot, and do both computers' firewalls let UDP {port} (to Live) and {listen} (to Studio) through?"
     )]
-    NotHeard { host: String, port: u16, listen: u16, seconds: f64, hint: String },
+    NotHeard {
+        host: String,
+        port: u16,
+        listen: u16,
+        seconds: f64,
+        hint: String,
+    },
 }
 
 /// The password that unlocks controlling Live (role remote): never entered
@@ -802,12 +879,20 @@ pub const REMOTE_PASSWORD: &str = "Ableton";
 
 /// Whether `password` unlocks role remote.
 fn unlocked(password: Option<&str>) -> Result<(), LinkError> {
-    if password == Some(REMOTE_PASSWORD) { Ok(()) } else { Err(LinkError::RemoteLocked) }
+    if password == Some(REMOTE_PASSWORD) {
+        Ok(())
+    } else {
+        Err(LinkError::RemoteLocked)
+    }
 }
 
 /// A connect's or a find's wait, seconds, if it is one.
 fn wait(seconds: f64) -> Result<(), LinkError> {
-    if seconds > 0.0 && seconds <= WAIT_MAX_SECONDS { Ok(()) } else { Err(LinkError::NotAWait { seconds }) }
+    if seconds > 0.0 && seconds <= WAIT_MAX_SECONDS {
+        Ok(())
+    } else {
+        Err(LinkError::NotAWait { seconds })
+    }
 }
 
 /// The JSON Schema of [`LinkAction`], for the command line's and MCP's lists.
@@ -823,7 +908,9 @@ mod tests {
     use super::*;
 
     fn mtc() -> Source {
-        Source::Mtc { port: "IAC Bus 1".to_string() }
+        Source::Mtc {
+            port: "IAC Bus 1".to_string(),
+        }
     }
 
     fn after(link: &Link, action: LinkAction) -> Link {
@@ -844,12 +931,21 @@ mod tests {
 
     #[test]
     fn following_midi_or_osc_needs_a_port() {
-        for source in [Source::Mtc { port: " ".to_string() }, Source::MidiClock { port: String::new() }, Source::Osc { port: 0 }] {
+        for source in [
+            Source::Mtc { port: " ".to_string() },
+            Source::MidiClock { port: String::new() },
+            Source::Osc { port: 0 },
+        ] {
             assert_eq!(Link::default().apply(&LinkAction::FollowClock { source }), Err(LinkError::NoPort));
         }
         let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "osc", "port": 9000}}"#).unwrap();
         let link = after(&Link::default(), action);
-        assert_eq!(link.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
+        assert_eq!(
+            link.mode,
+            Mode::Follow {
+                source: Source::Osc { port: 9000 }
+            }
+        );
         assert_eq!(link.lock_at(0.0), Some(Lock::Seeking));
     }
 
@@ -864,7 +960,10 @@ mod tests {
 
     #[test]
     fn leading_nowhere_or_somewhere_twice_is_refused() {
-        assert_eq!(Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }), Err(LinkError::NothingToLead));
+        assert_eq!(
+            Link::default().apply(&LinkAction::LeadClock { outputs: vec![] }),
+            Err(LinkError::NothingToLead)
+        );
         assert_eq!(
             Link::default().apply(&LinkAction::LeadClock {
                 outputs: vec![Output::ArtNet, Output::Studio, Output::ArtNet]
@@ -899,16 +998,40 @@ mod tests {
         let link = after(&Link::default(), LinkAction::SetFollowOffset { ms: 12.5 });
         assert_eq!((link.follow_offset_ms, link.arrangement), (12.5, None));
         for ms in [f64::NAN, f64::INFINITY, 1_000.5, -1_000.5] {
-            assert!(matches!(Link::default().apply(&LinkAction::SetFollowOffset { ms }), Err(LinkError::NotALatency { .. })), "{ms}");
+            assert!(
+                matches!(
+                    Link::default().apply(&LinkAction::SetFollowOffset { ms }),
+                    Err(LinkError::NotALatency { .. })
+                ),
+                "{ms}"
+            );
         }
         // With a table: written into it (the setlist's follow settings),
         // and a table given brings its own.
-        let table = Arrangement { tempo: vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }], ..Arrangement::default() };
-        let tabled = after(&Link::default(), LinkAction::SetArrangement { arrangement: Some(table.clone()) });
+        let table = Arrangement {
+            tempo: vec![TempoPoint {
+                beats: 0.0,
+                seconds: 0.0,
+                bpm: 120.0,
+            }],
+            ..Arrangement::default()
+        };
+        let tabled = after(
+            &Link::default(),
+            LinkAction::SetArrangement {
+                arrangement: Some(table.clone()),
+            },
+        );
         let set = after(&tabled, LinkAction::SetFollowOffset { ms: -4.0 });
         assert_eq!(set.arrangement.as_ref().map(|table| table.follow_offset_ms), Some(-4.0));
-        let saved = Arrangement { follow_offset_ms: 9.0, ..table };
-        assert_eq!(after(&set, LinkAction::SetArrangement { arrangement: Some(saved) }).follow_offset_ms, 9.0);
+        let saved = Arrangement {
+            follow_offset_ms: 9.0,
+            ..table
+        };
+        assert_eq!(
+            after(&set, LinkAction::SetArrangement { arrangement: Some(saved) }).follow_offset_ms,
+            9.0
+        );
         let action: LinkAction = serde_json::from_str(r#"{"action": "set_follow_offset", "ms": 11.6}"#).unwrap();
         assert_eq!(action, LinkAction::SetFollowOffset { ms: 11.6 });
     }
@@ -929,64 +1052,247 @@ mod tests {
     }
 
     fn ableton() -> Remote {
-        Remote { host: "192.168.1.9".to_string(), port: 9001 }
+        Remote {
+            host: "192.168.1.9".to_string(),
+            port: 9001,
+        }
     }
 
     #[test]
     fn a_remote_is_an_osc_source_controlled_too() {
-        let osc = after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } });
+        let osc = after(
+            &Link::default(),
+            LinkAction::FollowClock {
+                source: Source::Osc { port: 9000 },
+            },
+        );
         assert_eq!((osc.role(), osc.commands()), (Role::Follow, None));
-        let remote = after(&osc, LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
-        assert_eq!((remote.role(), remote.commands(), remote.follows()), (Role::Remote, Some(&ableton()), true));
-        assert_eq!(after(&remote, LinkAction::ControlRemote { remote: None, password: None }).role(), Role::Follow);
-        let following = after(&remote, LinkAction::SetRole { role: Role::Follow, password: None });
-        assert_eq!((following.role(), &following.remote), (Role::Follow, &Some(ableton())), "following only keeps the remote");
-        assert_eq!(after(&following, LinkAction::SetRole { role: Role::Remote, password: pw() }), remote);
-        assert_eq!(osc.apply(&LinkAction::SetRole { role: Role::Remote, password: pw() }), Err(LinkError::NoRemote));
-        assert_eq!(Link::default().apply(&LinkAction::SetRole { role: Role::Follow, password: None }), Err(LinkError::NothingFollowed));
-        let local = after(&remote, LinkAction::SetRole { role: Role::Local, password: None });
-        assert!(local.detached && local.commands().is_none() && !local.follows(), "local is detached, the link kept");
-        assert_eq!(after(&local, LinkAction::SetRole { role: Role::Remote, password: pw() }), remote);
-        assert_eq!(after(&Link::default(), LinkAction::SetRole { role: Role::Local, password: None }), Link::default());
+        let remote = after(
+            &osc,
+            LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw(),
+            },
+        );
+        assert_eq!(
+            (remote.role(), remote.commands(), remote.follows()),
+            (Role::Remote, Some(&ableton()), true)
+        );
+        assert_eq!(
+            after(
+                &remote,
+                LinkAction::ControlRemote {
+                    remote: None,
+                    password: None
+                }
+            )
+            .role(),
+            Role::Follow
+        );
+        let following = after(
+            &remote,
+            LinkAction::SetRole {
+                role: Role::Follow,
+                password: None,
+            },
+        );
+        assert_eq!(
+            (following.role(), &following.remote),
+            (Role::Follow, &Some(ableton())),
+            "following only keeps the remote"
+        );
+        assert_eq!(
+            after(
+                &following,
+                LinkAction::SetRole {
+                    role: Role::Remote,
+                    password: pw()
+                }
+            ),
+            remote
+        );
+        assert_eq!(
+            osc.apply(&LinkAction::SetRole {
+                role: Role::Remote,
+                password: pw()
+            }),
+            Err(LinkError::NoRemote)
+        );
+        assert_eq!(
+            Link::default().apply(&LinkAction::SetRole {
+                role: Role::Follow,
+                password: None
+            }),
+            Err(LinkError::NothingFollowed)
+        );
+        let local = after(
+            &remote,
+            LinkAction::SetRole {
+                role: Role::Local,
+                password: None,
+            },
+        );
+        assert!(
+            local.detached && local.commands().is_none() && !local.follows(),
+            "local is detached, the link kept"
+        );
+        assert_eq!(
+            after(
+                &local,
+                LinkAction::SetRole {
+                    role: Role::Remote,
+                    password: pw()
+                }
+            ),
+            remote
+        );
+        assert_eq!(
+            after(
+                &Link::default(),
+                LinkAction::SetRole {
+                    role: Role::Local,
+                    password: None
+                }
+            ),
+            Link::default()
+        );
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
-        assert_eq!(midi.apply(&LinkAction::ControlRemote { remote: Some(ableton()), password: pw() }), Err(LinkError::RemoteNeedsOsc));
-        assert_eq!(Link::default().apply(&LinkAction::ControlRemote { remote: Some(ableton()), password: pw() }), Err(LinkError::RemoteNeedsOsc));
-        for bad in [Remote { host: " ".to_string(), port: 9001 }, Remote { host: "voyager".to_string(), port: 0 }] {
-            assert_eq!(osc.apply(&LinkAction::ControlRemote { remote: Some(bad), password: pw() }), Err(LinkError::NoRemote));
+        assert_eq!(
+            midi.apply(&LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw()
+            }),
+            Err(LinkError::RemoteNeedsOsc)
+        );
+        assert_eq!(
+            Link::default().apply(&LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw()
+            }),
+            Err(LinkError::RemoteNeedsOsc)
+        );
+        for bad in [
+            Remote {
+                host: " ".to_string(),
+                port: 9001,
+            },
+            Remote {
+                host: "voyager".to_string(),
+                port: 0,
+            },
+        ] {
+            assert_eq!(
+                osc.apply(&LinkAction::ControlRemote {
+                    remote: Some(bad),
+                    password: pw()
+                }),
+                Err(LinkError::NoRemote)
+            );
         }
         assert_eq!(Link::default().role(), Role::Local);
     }
 
     #[test]
     fn another_source_or_none_drops_the_remote() {
-        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
+        let remote = after(
+            &after(
+                &Link::default(),
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 },
+                },
+            ),
+            LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw(),
+            },
+        );
         assert_eq!(after(&remote, LinkAction::FollowClock { source: mtc() }).remote, None);
-        assert_eq!(after(&remote, LinkAction::FollowClock { source: Source::Osc { port: 9002 } }).remote, Some(ableton()), "another OSC port keeps it");
+        assert_eq!(
+            after(
+                &remote,
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9002 }
+                }
+            )
+            .remote,
+            Some(ableton()),
+            "another OSC port keeps it"
+        );
         assert_eq!(after(&remote, LinkAction::FreeClock).remote, None);
-        assert_eq!(after(&remote, LinkAction::LeadClock { outputs: vec![Output::ArtNet] }).remote, None);
+        assert_eq!(
+            after(
+                &remote,
+                LinkAction::LeadClock {
+                    outputs: vec![Output::ArtNet]
+                }
+            )
+            .remote,
+            None
+        );
     }
 
     #[test]
     fn detached_keeps_the_link_and_lets_go_of_the_transport() {
-        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
+        let remote = after(
+            &after(
+                &Link::default(),
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 },
+                },
+            ),
+            LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw(),
+            },
+        );
         let detached = after(&remote, LinkAction::Detach);
         assert!(detached.detached);
-        assert_eq!((detached.role(), detached.commands(), detached.follows()), (Role::Remote, None, false), "the role kept, nothing sent or followed");
+        assert_eq!(
+            (detached.role(), detached.commands(), detached.follows()),
+            (Role::Remote, None, false),
+            "the role kept, nothing sent or followed"
+        );
         assert_eq!((&detached.mode, &detached.remote), (&remote.mode, &remote.remote));
         assert_eq!(after(&detached, LinkAction::Detach), detached, "twice is once");
         assert_eq!(after(&detached, LinkAction::Attach), remote);
-        assert!(!after(&detached, LinkAction::FollowClock { source: Source::Osc { port: 9000 } }).detached, "following again is attached");
+        assert!(
+            !after(
+                &detached,
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 }
+                }
+            )
+            .detached,
+            "following again is attached"
+        );
         assert!(!after(&detached, LinkAction::FreeClock).detached);
         assert_eq!(Link::default().apply(&LinkAction::Detach), Err(LinkError::NothingToDetach));
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
         assert!(!after(&midi, LinkAction::Detach).follows(), "a MIDI clock is let go of too");
-        let json: LinkAction = serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}, "password": "Ableton"}"#).unwrap();
-        assert_eq!(json, LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
-        assert_eq!(serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(), LinkAction::Detach);
+        let json: LinkAction =
+            serde_json::from_str(r#"{"action": "control_remote", "remote": {"host": "192.168.1.9", "port": 9001}, "password": "Ableton"}"#)
+                .unwrap();
+        assert_eq!(
+            json,
+            LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw()
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<LinkAction>(r#"{"action": "detach"}"#).unwrap(),
+            LinkAction::Detach
+        );
     }
 
     fn set_mode(mode: LinkMode) -> LinkAction {
-        LinkAction::SetMode { mode, port: None, host: None, remote_port: None, password: pw() }
+        LinkAction::SetMode {
+            mode,
+            port: None,
+            host: None,
+            remote_port: None,
+            password: pw(),
+        }
     }
 
     #[test]
@@ -995,61 +1301,195 @@ mod tests {
         assert_eq!(Link::default().apply(&set_mode(LinkMode::Follow)), Err(LinkError::NothingFollowed));
         let json: LinkAction = serde_json::from_str(r#"{"action": "set_link_mode", "mode": "remote", "port": 9000, "host": "192.168.1.9", "remote_port": 9001, "password": "Ableton"}"#).unwrap();
         let remote = after(&Link::default(), json);
-        assert_eq!((&remote.mode, remote.role(), remote.commands(), remote.detached), (&Mode::Follow { source: Source::Osc { port: 9000 } }, Role::Remote, Some(&ableton()), false));
+        assert_eq!(
+            (&remote.mode, remote.role(), remote.commands(), remote.detached),
+            (
+                &Mode::Follow {
+                    source: Source::Osc { port: 9000 }
+                },
+                Role::Remote,
+                Some(&ableton()),
+                false
+            )
+        );
         // Then every switch is the mode alone, each keeping the others' settings.
         let detached = after(&remote, set_mode(LinkMode::Detached));
-        assert_eq!((detached.detached, detached.follows(), detached.commands(), &detached.remote), (true, false, None, &Some(ableton())), "Ableton left alone, the link kept");
+        assert_eq!(
+            (detached.detached, detached.follows(), detached.commands(), &detached.remote),
+            (true, false, None, &Some(ableton())),
+            "Ableton left alone, the link kept"
+        );
         let following = after(&detached, set_mode(LinkMode::Follow));
-        assert_eq!((following.role(), following.detached, &following.remote, &following.mode), (Role::Follow, false, &Some(ableton()), &remote.mode));
+        assert_eq!(
+            (following.role(), following.detached, &following.remote, &following.mode),
+            (Role::Follow, false, &Some(ableton()), &remote.mode)
+        );
         assert_eq!(after(&following, set_mode(LinkMode::Remote)), remote, "back to remote: as it was");
-        assert_eq!(after(&after(&remote, set_mode(LinkMode::Detached)), set_mode(LinkMode::Remote)), remote, "detached and back: as it was");
+        assert_eq!(
+            after(&after(&remote, set_mode(LinkMode::Detached)), set_mode(LinkMode::Remote)),
+            remote,
+            "detached and back: as it was"
+        );
         // A part of the remote changes that part; a new port follows it there.
-        let moved = after(&remote, LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: None, remote_port: Some(9005), password: pw() });
+        let moved = after(
+            &remote,
+            LinkAction::SetMode {
+                mode: LinkMode::Remote,
+                port: None,
+                host: None,
+                remote_port: Some(9005),
+                password: pw(),
+            },
+        );
         assert_eq!(moved.remote, Some(Remote { port: 9005, ..ableton() }));
-        let elsewhere = after(&remote, LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9010), host: None, remote_port: None, password: pw() });
-        assert_eq!((&elsewhere.mode, elsewhere.role(), &elsewhere.remote), (&Mode::Follow { source: Source::Osc { port: 9010 } }, Role::Follow, &Some(ableton())));
+        let elsewhere = after(
+            &remote,
+            LinkAction::SetMode {
+                mode: LinkMode::Follow,
+                port: Some(9010),
+                host: None,
+                remote_port: None,
+                password: pw(),
+            },
+        );
+        assert_eq!(
+            (&elsewhere.mode, elsewhere.role(), &elsewhere.remote),
+            (
+                &Mode::Follow {
+                    source: Source::Osc { port: 9010 }
+                },
+                Role::Follow,
+                &Some(ableton())
+            )
+        );
         // Refused: remote with none known, a remote off OSC, settings on detached.
-        let osc = after(&Link::default(), LinkAction::SetMode { mode: LinkMode::Follow, port: Some(9000), host: None, remote_port: None, password: pw() });
+        let osc = after(
+            &Link::default(),
+            LinkAction::SetMode {
+                mode: LinkMode::Follow,
+                port: Some(9000),
+                host: None,
+                remote_port: None,
+                password: pw(),
+            },
+        );
         assert_eq!(osc.role(), Role::Follow);
         assert_eq!(osc.apply(&set_mode(LinkMode::Remote)), Err(LinkError::NoRemote));
-        assert_eq!(osc.apply(&LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: Some("voyager".to_string()), remote_port: None, password: pw() }), Err(LinkError::NoRemote), "a host needs a port");
+        assert_eq!(
+            osc.apply(&LinkAction::SetMode {
+                mode: LinkMode::Remote,
+                port: None,
+                host: Some("voyager".to_string()),
+                remote_port: None,
+                password: pw()
+            }),
+            Err(LinkError::NoRemote),
+            "a host needs a port"
+        );
         let midi = after(&Link::default(), LinkAction::FollowClock { source: mtc() });
-        assert_eq!(after(&midi, set_mode(LinkMode::Follow)).role(), Role::Follow, "any source can be followed");
+        assert_eq!(
+            after(&midi, set_mode(LinkMode::Follow)).role(),
+            Role::Follow,
+            "any source can be followed"
+        );
         assert_eq!(midi.apply(&set_mode(LinkMode::Remote)), Err(LinkError::RemoteNeedsOsc));
-        assert_eq!(remote.apply(&LinkAction::SetMode { mode: LinkMode::Detached, port: Some(1), host: None, remote_port: None, password: pw() }), Err(LinkError::NothingToSetDetached));
-        assert_eq!(after(&Link::default(), set_mode(LinkMode::Detached)), Link::default(), "nothing followed: already Studio's own");
+        assert_eq!(
+            remote.apply(&LinkAction::SetMode {
+                mode: LinkMode::Detached,
+                port: Some(1),
+                host: None,
+                remote_port: None,
+                password: pw()
+            }),
+            Err(LinkError::NothingToSetDetached)
+        );
+        assert_eq!(
+            after(&Link::default(), set_mode(LinkMode::Detached)),
+            Link::default(),
+            "nothing followed: already Studio's own"
+        );
         // What a screen reads it as.
-        let reads = |link: &Link| Following { role: link.role(), detached: link.detached, ..Following::default() }.link_mode();
-        assert_eq!([reads(&remote), reads(&following), reads(&detached), reads(&Link::default())], [LinkMode::Remote, LinkMode::Follow, LinkMode::Detached, LinkMode::Detached]);
+        let reads = |link: &Link| {
+            Following {
+                role: link.role(),
+                detached: link.detached,
+                ..Following::default()
+            }
+            .link_mode()
+        };
+        assert_eq!(
+            [reads(&remote), reads(&following), reads(&detached), reads(&Link::default())],
+            [LinkMode::Remote, LinkMode::Follow, LinkMode::Detached, LinkMode::Detached]
+        );
     }
 
     #[test]
     fn health_at_a_glance() {
-        let good = Following { lock: Some(Lock::Locked), role: Role::Remote, quiet_ms: Some(4.0), late_ms: Some(1.0), error_ms: Some(0.3), ..Following::default() };
+        let good = Following {
+            lock: Some(Lock::Locked),
+            role: Role::Remote,
+            quiet_ms: Some(4.0),
+            late_ms: Some(1.0),
+            error_ms: Some(0.3),
+            ..Following::default()
+        };
         assert_eq!(good.health(), Health::Good);
         assert_eq!(Following::default().health(), Health::Off, "Studio's own engine");
         assert_eq!(Following { detached: true, ..good }.health(), Health::Off, "detached");
         for late in [
-            Following { quiet_ms: Some(80.0), ..good },
-            Following { late_ms: Some(30.0), ..good },
-            Following { error_ms: Some(-40.0), ..good },
+            Following {
+                quiet_ms: Some(80.0),
+                ..good
+            },
+            Following {
+                late_ms: Some(30.0),
+                ..good
+            },
+            Following {
+                error_ms: Some(-40.0),
+                ..good
+            },
             Following { unheard: true, ..good },
-            Following { lock: Some(Lock::Riding), ..good },
+            Following {
+                lock: Some(Lock::Riding),
+                ..good
+            },
         ] {
             assert_eq!(late.health(), Health::Late, "{late:?}");
         }
         for lost in [Lock::Seeking, Lock::Lost] {
             assert_eq!(Following { lock: Some(lost), ..good }.health(), Health::Lost);
         }
-        assert_eq!(Following { role: Role::Follow, ..good }.health(), Health::Good, "following only");
-        assert_eq!(Following { role: Role::Follow, unheard: true, ..good }.health(), Health::Good, "following sends nothing: an old unheard command isn't late");
+        assert_eq!(
+            Following {
+                role: Role::Follow,
+                ..good
+            }
+            .health(),
+            Health::Good,
+            "following only"
+        );
+        assert_eq!(
+            Following {
+                role: Role::Follow,
+                unheard: true,
+                ..good
+            }
+            .health(),
+            Health::Good,
+            "following sends nothing: an old unheard command isn't late"
+        );
     }
 
     #[test]
     fn as_json() {
-        let action: LinkAction = serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
+        let action: LinkAction =
+            serde_json::from_str(r#"{"action": "follow_clock", "source": {"kind": "mtc", "port": "IAC Bus 1"}}"#).unwrap();
         assert_eq!(action, LinkAction::FollowClock { source: mtc() });
-        assert_eq!(serde_json::to_value(LinkError::NoPort).unwrap(), serde_json::json!({"error": "no_port"}));
+        assert_eq!(
+            serde_json::to_value(LinkError::NoPort).unwrap(),
+            serde_json::json!({"error": "no_port"})
+        );
         assert_eq!(
             Link::default().apply(&LinkAction::LeadClock {
                 outputs: vec![Output::MidiClock { port: " ".into() }]
@@ -1064,18 +1504,77 @@ mod tests {
     #[test]
     fn connecting_to_ableton_follows_it_and_controls_it_only_with_the_password() {
         let action: LinkAction = serde_json::from_str(r#"{"action": "connect_ableton", "host": " 192.168.1.9 "}"#).unwrap();
-        assert_eq!(action, LinkAction::ConnectAbleton { host: " 192.168.1.9 ".into(), port: None, listen: 9000, seconds: 3.0, password: None });
+        assert_eq!(
+            action,
+            LinkAction::ConnectAbleton {
+                host: " 192.168.1.9 ".into(),
+                port: None,
+                listen: 9000,
+                seconds: 3.0,
+                password: None
+            }
+        );
         let connected = after(&after(&Link::default(), LinkAction::FollowClock { source: mtc() }), action);
-        assert_eq!(connected.mode, Mode::Follow { source: Source::Osc { port: 9000 } });
-        assert_eq!((connected.role(), connected.commands(), &connected.remote), (Role::Follow, None, &Some(ableton())), "followed, listen only; the host trimmed");
+        assert_eq!(
+            connected.mode,
+            Mode::Follow {
+                source: Source::Osc { port: 9000 }
+            }
+        );
+        assert_eq!(
+            (connected.role(), connected.commands(), &connected.remote),
+            (Role::Follow, None, &Some(ableton())),
+            "followed, listen only; the host trimmed"
+        );
         // Already controlling, a connect (a reconnect) follows again.
-        let controlling = after(&connected, LinkAction::SetRole { role: Role::Remote, password: pw() });
-        let again = LinkAction::ConnectAbleton { host: "voyager".into(), port: Some(9101), listen: 9100, seconds: 0.5, password: None };
+        let controlling = after(
+            &connected,
+            LinkAction::SetRole {
+                role: Role::Remote,
+                password: pw(),
+            },
+        );
+        let again = LinkAction::ConnectAbleton {
+            host: "voyager".into(),
+            port: Some(9101),
+            listen: 9100,
+            seconds: 0.5,
+            password: None,
+        };
         let again = after(&controlling, again);
-        assert_eq!((again.role(), again.commands(), &again.remote), (Role::Follow, None, &Some(Remote { host: "voyager".into(), port: 9101 })));
-        let with = LinkAction::ConnectAbleton { host: "voyager".into(), port: Some(9101), listen: 9100, seconds: 0.5, password: pw() };
-        assert_eq!(after(&connected, with).commands(), Some(&Remote { host: "voyager".into(), port: 9101 }), "the password: controlled");
-        let wrong = LinkAction::ConnectAbleton { host: "voyager".into(), port: None, listen: 9100, seconds: 0.5, password: Some("ableton".into()) };
+        assert_eq!(
+            (again.role(), again.commands(), &again.remote),
+            (
+                Role::Follow,
+                None,
+                &Some(Remote {
+                    host: "voyager".into(),
+                    port: 9101
+                })
+            )
+        );
+        let with = LinkAction::ConnectAbleton {
+            host: "voyager".into(),
+            port: Some(9101),
+            listen: 9100,
+            seconds: 0.5,
+            password: pw(),
+        };
+        assert_eq!(
+            after(&connected, with).commands(),
+            Some(&Remote {
+                host: "voyager".into(),
+                port: 9101
+            }),
+            "the password: controlled"
+        );
+        let wrong = LinkAction::ConnectAbleton {
+            host: "voyager".into(),
+            port: None,
+            listen: 9100,
+            seconds: 0.5,
+            password: Some("ableton".into()),
+        };
         assert_eq!(connected.apply(&wrong), Err(LinkError::RemoteLocked));
     }
 
@@ -1083,13 +1582,31 @@ mod tests {
     fn role_remote_is_locked_behind_the_password() {
         let following = after(
             &Link::default(),
-            LinkAction::ConnectAbleton { host: "192.168.1.9".into(), port: None, listen: 9000, seconds: 3.0, password: None },
+            LinkAction::ConnectAbleton {
+                host: "192.168.1.9".into(),
+                port: None,
+                listen: 9000,
+                seconds: 3.0,
+                password: None,
+            },
         );
         for password in [None, Some(String::new()), Some("ableton".to_string()), Some("Ableton ".to_string())] {
             let locked = [
-                LinkAction::SetRole { role: Role::Remote, password: password.clone() },
-                LinkAction::SetMode { mode: LinkMode::Remote, port: None, host: None, remote_port: None, password: password.clone() },
-                LinkAction::ControlRemote { remote: Some(ableton()), password: password.clone() },
+                LinkAction::SetRole {
+                    role: Role::Remote,
+                    password: password.clone(),
+                },
+                LinkAction::SetMode {
+                    mode: LinkMode::Remote,
+                    port: None,
+                    host: None,
+                    remote_port: None,
+                    password: password.clone(),
+                },
+                LinkAction::ControlRemote {
+                    remote: Some(ableton()),
+                    password: password.clone(),
+                },
             ];
             for action in locked {
                 assert_eq!(following.apply(&action), Err(LinkError::RemoteLocked), "{action:?}");
@@ -1101,12 +1618,30 @@ mod tests {
         assert_eq!(after(&following, json).commands(), Some(&ableton()));
         // Follow, detached, attach and local never need it and never control.
         for action in [
-            LinkAction::SetRole { role: Role::Follow, password: None },
-            LinkAction::SetMode { mode: LinkMode::Follow, port: None, host: None, remote_port: None, password: None },
-            LinkAction::SetMode { mode: LinkMode::Detached, port: None, host: None, remote_port: None, password: None },
+            LinkAction::SetRole {
+                role: Role::Follow,
+                password: None,
+            },
+            LinkAction::SetMode {
+                mode: LinkMode::Follow,
+                port: None,
+                host: None,
+                remote_port: None,
+                password: None,
+            },
+            LinkAction::SetMode {
+                mode: LinkMode::Detached,
+                port: None,
+                host: None,
+                remote_port: None,
+                password: None,
+            },
             LinkAction::Detach,
             LinkAction::Attach,
-            LinkAction::SetRole { role: Role::Local, password: None },
+            LinkAction::SetRole {
+                role: Role::Local,
+                password: None,
+            },
         ] {
             assert_eq!(after(&following, action).commands(), None);
         }
@@ -1120,29 +1655,66 @@ mod tests {
 
     #[test]
     fn a_connect_needs_a_host_ports_and_a_wait() {
-        let connect = |host: &str, port, listen, seconds| Link::default().apply(&LinkAction::ConnectAbleton { host: host.into(), port, listen, seconds, password: None });
+        let connect = |host: &str, port, listen, seconds| {
+            Link::default().apply(&LinkAction::ConnectAbleton {
+                host: host.into(),
+                port,
+                listen,
+                seconds,
+                password: None,
+            })
+        };
         assert_eq!(connect(" ", None, 9000, 3.0), Err(LinkError::NoRemote));
         assert_eq!(connect("voyager", Some(0), 9000, 3.0), Err(LinkError::NoRemote));
         assert_eq!(connect("voyager", Some(9001), 0, 3.0), Err(LinkError::NoPort));
         for seconds in [0.0, -1.0, 31.0, f64::NAN] {
-            assert!(matches!(connect("voyager", None, 9000, seconds), Err(LinkError::NotAWait { .. })), "{seconds}");
+            assert!(
+                matches!(connect("voyager", None, 9000, seconds), Err(LinkError::NotAWait { .. })),
+                "{seconds}"
+            );
         }
     }
 
     #[test]
     fn finding_lives_changes_nothing() {
-        let remote = after(&after(&Link::default(), LinkAction::FollowClock { source: Source::Osc { port: 9000 } }), LinkAction::ControlRemote { remote: Some(ableton()), password: pw() });
+        let remote = after(
+            &after(
+                &Link::default(),
+                LinkAction::FollowClock {
+                    source: Source::Osc { port: 9000 },
+                },
+            ),
+            LinkAction::ControlRemote {
+                remote: Some(ableton()),
+                password: pw(),
+            },
+        );
         let find: LinkAction = serde_json::from_str(r#"{"action": "find_ableton"}"#).unwrap();
         assert_eq!(find, LinkAction::FindAbleton { port: None, seconds: 1.0 });
         assert_eq!(after(&remote, find), remote);
-        assert!(matches!(remote.apply(&LinkAction::FindAbleton { port: Some(9001), seconds: 0.0 }), Err(LinkError::NotAWait { .. })));
+        assert!(matches!(
+            remote.apply(&LinkAction::FindAbleton {
+                port: Some(9001),
+                seconds: 0.0
+            }),
+            Err(LinkError::NotAWait { .. })
+        ));
     }
 
     #[test]
     fn not_heard_says_what_to_check() {
-        let why = LinkError::NotHeard { host: "192.168.1.9".into(), port: 9001, listen: 9000, seconds: 3.0, hint: " (nothing listens there)".into() };
+        let why = LinkError::NotHeard {
+            host: "192.168.1.9".into(),
+            port: 9001,
+            listen: 9000,
+            seconds: 3.0,
+            hint: " (nothing listens there)".into(),
+        };
         let said = why.to_string();
-        assert!(said.starts_with("Live at 192.168.1.9:9001 sent no transport within 3 s (nothing listens there). Is Live open"), "{said}");
+        assert!(
+            said.starts_with("Live at 192.168.1.9:9001 sent no transport within 3 s (nothing listens there). Is Live open"),
+            "{said}"
+        );
         assert!(said.contains("UDP 9001 (to Live) and 9000 (to Studio)"), "{said}");
     }
 }

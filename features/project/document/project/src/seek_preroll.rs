@@ -80,7 +80,10 @@ impl SeekPreroll {
             SeekPrerollAction::SetForPlayback { on } => SeekPreroll { playback: on, ..*self },
             SeekPrerollAction::SetForLiveInput { on } => SeekPreroll { live_input: on, ..*self },
             SeekPrerollAction::SetLength { ms } if ms > MAX_SEEK_PREROLL_MS => {
-                return Err(SeekPrerollError::TooLong { ms, max: MAX_SEEK_PREROLL_MS });
+                return Err(SeekPrerollError::TooLong {
+                    ms,
+                    max: MAX_SEEK_PREROLL_MS,
+                });
             }
             SeekPrerollAction::SetLength { ms } => SeekPreroll { ms, ..*self },
         })
@@ -138,13 +141,20 @@ mod tests {
         assert_eq!(none.for_seek(true, false, false), None, "no length, no pre-roll");
         assert_eq!(
             preroll.apply(&SeekPrerollAction::SetLength { ms: 1_001 }),
-            Err(SeekPrerollError::TooLong { ms: 1_001, max: MAX_SEEK_PREROLL_MS })
+            Err(SeekPrerollError::TooLong {
+                ms: 1_001,
+                max: MAX_SEEK_PREROLL_MS
+            })
         );
     }
 
     #[test]
     fn the_actions_to_a_setting_rebuild_it_and_a_saved_project_without_it_gets_the_default() {
-        let to = SeekPreroll { playback: false, live_input: true, ms: 300 };
+        let to = SeekPreroll {
+            playback: false,
+            live_input: true,
+            ms: 300,
+        };
         let built = SeekPreroll::default()
             .actions_to(&to)
             .iter()

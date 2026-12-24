@@ -111,12 +111,7 @@ pub struct FxSend {
 }
 
 impl FxSend {
-    pub fn new(
-        id: impl Into<FxSendId>,
-        name: impl Into<String>,
-        category: FxSendCategory,
-        block_type: BlockType,
-    ) -> Self {
+    pub fn new(id: impl Into<FxSendId>, name: impl Into<String>, category: FxSendCategory, block_type: BlockType) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -213,18 +208,8 @@ mod tests {
     #[test]
     fn fx_send_bus_with_sends() {
         let bus = FxSendBus::new(FxSendBusId::new(), "Engine FX Sends")
-            .with_send(FxSend::new(
-                FxSendId::new(),
-                "Reverb",
-                FxSendCategory::Reverb,
-                BlockType::Reverb,
-            ))
-            .with_send(FxSend::new(
-                FxSendId::new(),
-                "Delay",
-                FxSendCategory::Delay,
-                BlockType::Delay,
-            ));
+            .with_send(FxSend::new(FxSendId::new(), "Reverb", FxSendCategory::Reverb, BlockType::Reverb))
+            .with_send(FxSend::new(FxSendId::new(), "Delay", FxSendCategory::Delay, BlockType::Delay));
 
         assert_eq!(bus.sends.len(), 2);
         assert!(bus.sub_category.is_none());
@@ -261,14 +246,8 @@ mod tests {
             FxSendCategory::infer_from_name("Delay: ReaDelay - Vocal Fattener"),
             FxSendCategory::Delay
         );
-        assert_eq!(
-            FxSendCategory::infer_from_name("Verb Ambient"),
-            FxSendCategory::Reverb
-        );
-        assert_eq!(
-            FxSendCategory::infer_from_name("Delay Slap"),
-            FxSendCategory::Delay
-        );
+        assert_eq!(FxSendCategory::infer_from_name("Verb Ambient"), FxSendCategory::Reverb);
+        assert_eq!(FxSendCategory::infer_from_name("Delay Slap"), FxSendCategory::Delay);
         assert_eq!(
             FxSendCategory::infer_from_name("Octave Low: JS Pitch Shifter"),
             FxSendCategory::Pitch
@@ -292,12 +271,7 @@ mod tests {
     fn bus_serde_round_trip() {
         let bus = FxSendBus::new(FxSendBusId::new(), "Test Bus")
             .with_sub_category("AUX")
-            .with_send(FxSend::new(
-                FxSendId::new(),
-                "Send 1",
-                FxSendCategory::Reverb,
-                BlockType::Reverb,
-            ));
+            .with_send(FxSend::new(FxSendId::new(), "Send 1", FxSendCategory::Reverb, BlockType::Reverb));
         let json = serde_json::to_string(&bus).unwrap();
         let parsed: FxSendBus = serde_json::from_str(&json).unwrap();
         assert_eq!(bus, parsed);

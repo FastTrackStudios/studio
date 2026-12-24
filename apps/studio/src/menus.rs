@@ -254,12 +254,22 @@ mod tests {
         use components::MenuRow;
         let menu = native_menu(&[
             MenuRow::item("No input", false),
-            MenuRow::submenu("MIDI", vec![MenuRow::submenu("Keys", vec![MenuRow::item("Channel 1", true)]), MenuRow::item("Pads", false)]),
+            MenuRow::submenu(
+                "MIDI",
+                vec![
+                    MenuRow::submenu("Keys", vec![MenuRow::item("Channel 1", true)]),
+                    MenuRow::item("Pads", false),
+                ],
+            ),
             MenuRow::item("Off", false),
         ]);
-        let MenuItem::Submenu(midi) = &menu.items[1] else { panic!("MIDI is a submenu: {:?}", menu.items[1]) };
+        let MenuItem::Submenu(midi) = &menu.items[1] else {
+            panic!("MIDI is a submenu: {:?}", menu.items[1])
+        };
         assert_eq!(midi.title, "MIDI");
-        let MenuItem::Submenu(keys) = &midi.items[0] else { panic!("Keys is a submenu") };
+        let MenuItem::Submenu(keys) = &midi.items[0] else {
+            panic!("Keys is a submenu")
+        };
         assert!(matches!(&keys.items[0], MenuItem::Check { id, .. } if id == "3"));
         assert!(matches!(&midi.items[1], MenuItem::Check { id, .. } if id == "4"));
         assert!(matches!(&menu.items[2], MenuItem::Check { id, .. } if id == "5"));
@@ -269,7 +279,16 @@ mod tests {
     fn new_and_open_are_in_file_and_every_pick_is_an_action() {
         let bar = bar(&crate::keys::bindings(None, None));
         let file = bar.menus.iter().find(|menu| menu.title == "File").expect("a File menu");
-        assert_eq!(file.ids(), ["command.new_project", "command.open_project", "project_file.save_session", "command.open_render"], "New, Open, Save, then Render…");
+        assert_eq!(
+            file.ids(),
+            [
+                "command.new_project",
+                "command.open_project",
+                "project_file.save_session",
+                "command.open_render"
+            ],
+            "New, Open, Save, then Render…"
+        );
         for menu in &bar.menus {
             for id in menu.ids() {
                 assert!(actions::is_action(id), "{id} is an action in the catalog");
@@ -289,7 +308,11 @@ mod tests {
             })
         };
         assert_eq!(shortcut("command.undo"), Some(Some("CmdOrCtrl+Z".into())));
-        assert_eq!(shortcut("command.redo"), Some(Some("CmdOrCtrl+R".into())), "its first chord: the keymap has Ctrl+R before Ctrl+Shift+Z");
+        assert_eq!(
+            shortcut("command.redo"),
+            Some(Some("CmdOrCtrl+R".into())),
+            "its first chord: the keymap has Ctrl+R before Ctrl+Shift+Z"
+        );
         assert_eq!(shortcut("command.open_settings"), Some(Some("CmdOrCtrl+Comma".into())));
         assert_eq!(shortcut("command.open_audio_settings"), Some(Some("CmdOrCtrl+Shift+Comma".into())));
         assert_eq!(shortcut("command.new_project"), Some(Some("CmdOrCtrl+N".into())));

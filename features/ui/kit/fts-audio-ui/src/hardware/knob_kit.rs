@@ -136,11 +136,7 @@ pub enum Paint {
     /// Moulded plastic and brushed metal need one: a flat SVG fill cannot
     /// read as a material. `tint` says whether the control's colour replaces
     /// the gradient, through [`Finish::tinted`].
-    Surface {
-        css: &'static str,
-        finish: Finish,
-        tint: bool,
-    },
+    Surface { css: &'static str, finish: Finish, tint: bool },
     /// A flat SVG fill — matte paint, and the tiers of a stepped knob.
     Flat(&'static str),
     /// A flat SVG fill taking the control's colour, falling back to this.
@@ -216,11 +212,7 @@ pub enum Index {
         color: &'static str,
     },
     /// A tapered blade running out from the hub.
-    Blade {
-        to: f64,
-        half_width: f64,
-        color: &'static str,
-    },
+    Blade { to: f64, half_width: f64, color: &'static str },
     /// A Marconi wing: a coloured moulding laid across the knob and
     /// overhanging it, with a line down the middle. The overhang is the
     /// silhouette — see `WING_REACH` in the renderer.

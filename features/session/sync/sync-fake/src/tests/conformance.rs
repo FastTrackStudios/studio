@@ -1,7 +1,7 @@
 //! The fake keeps the contract's promises.
 
-use sync::Update;
 use crate::FakeDocument;
+use sync::Update;
 
 /// Fake copies, each edit's value its number.
 #[derive(Default)]

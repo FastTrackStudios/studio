@@ -85,7 +85,12 @@ impl Options {
             .or_else(|| std::env::var("STUDIO_ENGINE_ADDR").ok())
             .unwrap_or_else(|| crate::DEFAULT_ADDR.into());
         let plugins = flag("--plugins").map(|folders| std::env::split_paths(&folders).collect());
-        Options { addr, config, midi: args.iter().any(|arg| arg == "--midi"), plugins }
+        Options {
+            addr,
+            config,
+            midi: args.iter().any(|arg| arg == "--midi"),
+            plugins,
+        }
     }
 }
 
@@ -96,12 +101,15 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
         .build()
         .map_err(|why| why.to_string())?;
     runtime.block_on(async move {
-        let engine = studio_engine::start_with_effects(options.config, studio_assembly::built_in_effects()).map_err(|why| why.to_string())?;
+        let engine =
+            studio_engine::start_with_effects(options.config, studio_assembly::built_in_effects()).map_err(|why| why.to_string())?;
         for part in studio_assembly::engine_parts() {
             engine.register(part);
         }
         engine.register_import(studio_assembly::import());
-        engine.register_video(studio_assembly::video()).map_err(|why| format!("the video reader couldn't start: {why}"))?;
+        engine
+            .register_video(studio_assembly::video())
+            .map_err(|why| format!("the video reader couldn't start: {why}"))?;
         let engine = Arc::new(engine);
         let listener = tokio::net::TcpListener::bind(&options.addr)
             .await
@@ -147,7 +155,11 @@ pub fn serve(options: Options, began: Instant) -> Result<(), String> {
             .route("/stats", get(stats))
             .route("/render", post(render))
             .with_state(engine.clone())
-            .merge(Router::new().route("/mcp", axum::routing::any(mcp)).with_state(Arc::new(mcp_server(engine))));
+            .merge(
+                Router::new()
+                    .route("/mcp", axum::routing::any(mcp))
+                    .with_state(Arc::new(mcp_server(engine))),
+            );
         axum::serve(listener, app).await.map_err(|why| why.to_string())
     })
 }
@@ -285,7 +297,9 @@ fn refused_preparing(why: song_template::TemplateError) -> EngineError {
     match why {
         song_template::TemplateError::Refused(refused) => EngineError::Project(refused),
         other @ song_template::TemplateError::Template { .. } => {
-            EngineError::Project(project::ProjectError::Project(project::ProjectRefusal::Unreadable { why: other.to_string() }))
+            EngineError::Project(project::ProjectError::Project(project::ProjectRefusal::Unreadable {
+                why: other.to_string(),
+            }))
         }
     }
 }
@@ -342,7 +356,10 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
             Some(seconds) => Some(seconds),
             None => {
                 let why = "give {\"seconds\": n}, more than 0, or nothing for the whole song";
-                return refused(StatusCode::BAD_REQUEST, &architect_surface::Fault::new(architect_surface::Class::BadCall, why));
+                return refused(
+                    StatusCode::BAD_REQUEST,
+                    &architect_surface::Fault::new(architect_surface::Class::BadCall, why),
+                );
             }
         },
     };
@@ -381,7 +398,10 @@ async fn render(State(engine): State<Arc<Engine>>, Json(body): Json<Value>) -> R
             )
                 .into_response()
         }
-        Ok(Err(why)) => refused(StatusCode::CONFLICT, &architect_surface::Fault::new(architect_surface::Class::Conflict, why.to_string())),
+        Ok(Err(why)) => refused(
+            StatusCode::CONFLICT,
+            &architect_surface::Fault::new(architect_surface::Class::Conflict, why.to_string()),
+        ),
         Err(panicked) => refused(
             StatusCode::INTERNAL_SERVER_ERROR,
             &architect_surface::Fault::new(architect_surface::Class::Failed, panicked.to_string()),
@@ -429,14 +449,24 @@ impl Commands {
                 "Open a session folder (its history, with its .session text imported on top if it was edited since), or import a REAPER project (.rpp) or a project description (.json) as one step, answering what the file holds that the project can't yet. With `prepare`, then prepare it with the golden template as one more undo step.",
                 path(json!({ "prepare": { "type": "boolean" } })),
             ),
-            Op::new("engine.import", Effect::Changes, "Import session text (a .session file): its differences from the project now, as one undo step.", path(json!({}))),
+            Op::new(
+                "engine.import",
+                Effect::Changes,
+                "Import session text (a .session file): its differences from the project now, as one undo step.",
+                path(json!({})),
+            ),
             Op::new(
                 "engine.render",
                 Effect::Changes,
                 "Run the engine `seconds` on (more than 0, at most an hour) as fast as it can, from where it is, as the offline output renders: an offline engine's time moves only while it renders, so play and render to hear or light what's programmed (`lights_read.frame` then reads the lights). The audio isn't returned; `/render` gives it as a WAV.",
                 json!({ "type": "object", "properties": { "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 } }, "required": ["seconds"], "additionalProperties": false }),
             ),
-            Op::new("engine.status", Effect::Reads, "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
+            Op::new(
+                "engine.status",
+                Effect::Reads,
+                "Where the playhead is, whether it's playing, the tempo, the loop, the project's size, and the audio device.",
+                json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+            ),
         ];
         Commands { engine, ops }
     }
@@ -471,7 +501,9 @@ fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface
         .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds <= 3600.0)
         .ok_or_else(|| architect_surface::Fault::refused(&"give {\"seconds\": n}, more than 0 and at most 3600"))?;
     let began = Instant::now();
-    engine.render_wav((seconds * rate) as u64).map_err(|why| architect_surface::Fault::refused(&why.to_string()))?;
+    engine
+        .render_wav((seconds * rate) as u64)
+        .map_err(|why| architect_surface::Fault::refused(&why.to_string()))?;
     Ok(json!({ "seconds": seconds, "render_ms": began.elapsed().as_secs_f64() * 1_000.0 }))
 }
 
@@ -479,7 +511,8 @@ fn rendered_op(engine: &Engine, args: &Value) -> Result<Value, architect_surface
 /// tool in a set, search, describe, run, batch (one undo step), watch,
 /// reads as resources, refusals structured; and this binary's commands.
 pub fn mcp_server(engine: Arc<Engine>) -> studio_mcp::Server {
-    let actions: Arc<dyn architect_surface::Surface> = Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
+    let actions: Arc<dyn architect_surface::Surface> =
+        Arc::new(action_surface::ActionSurface::new(Engined(engine.clone()), session::Author::LOCAL));
     let commands: Arc<dyn architect_surface::Surface> = Arc::new(Commands::new(engine));
     let lighting: Arc<dyn architect_surface::Surface> = Arc::new(lighting_lens::Lens::new(actions.clone()));
     studio_mcp::server(Arc::new(architect_surface::Joined::new(vec![actions, commands, lighting])), None)
@@ -488,7 +521,12 @@ pub fn mcp_server(engine: Arc<Engine>) -> studio_mcp::Server {
 /// Streamable HTTP at `/mcp`: each POST one JSON-RPC message answered with
 /// JSON (`Mcp-Session-Id` kept), a web page's origin refused. The server
 /// runs the engine's calls on a blocking thread.
-async fn mcp(State(server): State<Arc<studio_mcp::Server>>, method: axum::http::Method, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> Response {
+async fn mcp(
+    State(server): State<Arc<studio_mcp::Server>>,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
     let request = studio_mcp::HttpRequest {
         method: method.to_string(),
         headers: headers
@@ -501,7 +539,11 @@ async fn mcp(State(server): State<Arc<studio_mcp::Server>>, method: axum::http::
         Ok(reply) => reply,
         Err(panicked) => return (StatusCode::INTERNAL_SERVER_ERROR, panicked.to_string()).into_response(),
     };
-    let mut response = (StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), reply.body).into_response();
+    let mut response = (
+        StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        reply.body,
+    )
+        .into_response();
     for (name, value) in reply.headers {
         if let (Ok(name), Ok(value)) = (axum::http::HeaderName::try_from(name), axum::http::HeaderValue::try_from(value)) {
             response.headers_mut().insert(name, value);
@@ -529,8 +571,15 @@ mod tests {
 
     #[test]
     fn an_offline_engine_plays_in_the_offline_block_unless_told_another() {
-        assert_eq!(parsed(&["--output", "offline"]).config.block_frames, studio_engine::OFFLINE_BLOCK_FRAMES);
+        assert_eq!(
+            parsed(&["--output", "offline"]).config.block_frames,
+            studio_engine::OFFLINE_BLOCK_FRAMES
+        );
         assert_eq!(parsed(&["--output", "offline", "--block", "256"]).config.block_frames, 256);
-        assert_eq!(parsed(&[]).config.block_frames, studio_engine::Config::default().block_frames, "live: as it was");
+        assert_eq!(
+            parsed(&[]).config.block_frames,
+            studio_engine::Config::default().block_frames,
+            "live: as it was"
+        );
     }
 }

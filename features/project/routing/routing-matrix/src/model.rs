@@ -199,7 +199,11 @@ pub fn level(gain: f64, up: f64, fine: bool) -> f64 {
 pub fn nudged(gain: f64, up: bool, fine: bool) -> f64 {
     let db = if fine { 0.1 } else { 1.0 } * if up { 1.0 } else { -1.0 };
     // From silence, up to where a fader first reads a level.
-    if gain <= 0.0 && up { 0.001 } else { (gain * 10_f64.powf(db / 20.0)).min(routing::MAX_GAIN) }
+    if gain <= 0.0 && up {
+        0.001
+    } else {
+        (gain * 10_f64.powf(db / 20.0)).min(routing::MAX_GAIN)
+    }
 }
 
 /// The part of the matrix on screen: how far it's scrolled, and its room,
@@ -219,7 +223,10 @@ impl Window {
             let (from, to) = ((at / each).floor().max(0.0) as usize, ((at + room) / each).ceil().max(0.0) as usize);
             from.min(count)..to.min(count)
         };
-        (along(self.at.0, self.room.0, self.cell.0, matrix.columns.len()), along(self.at.1, self.room.1, self.cell.1, matrix.rows.len()))
+        (
+            along(self.at.0, self.room.0, self.cell.0, matrix.columns.len()),
+            along(self.at.1, self.room.1, self.cell.1, matrix.rows.len()),
+        )
     }
 
     /// Scrolled by this much, no further than the matrix goes.
@@ -235,7 +242,10 @@ impl Window {
     #[must_use]
     pub fn showing(self, (column, row): (usize, usize)) -> Window {
         let along = |at: f64, room: f64, each: f64, n: usize| at.min(each * n as f64).max(each * (n + 1) as f64 - room).max(0.0);
-        let at = (along(self.at.0, self.room.0, self.cell.0, column), along(self.at.1, self.room.1, self.cell.1, row));
+        let at = (
+            along(self.at.0, self.room.0, self.cell.0, column),
+            along(self.at.1, self.room.1, self.cell.1, row),
+        );
         Window { at, ..self }
     }
 }

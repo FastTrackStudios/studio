@@ -115,8 +115,7 @@ impl ZoomDrag {
     /// maximum for what looked like a misclick.
     #[must_use]
     pub fn release(self) -> Option<((f64, f64), (f64, f64))> {
-        (self.sweep && travel(self.origin, self.current) > SLOP)
-            .then(|| corners(self.origin, self.current))
+        (self.sweep && travel(self.origin, self.current) > SLOP).then(|| corners(self.origin, self.current))
     }
 }
 
@@ -143,11 +142,7 @@ pub fn wheel(dx: f64, dy: f64, zooming: bool, shift: bool) -> Wheel {
     if zooming {
         // Towards you zooms out, as a wheel over a map does.
         let factor = zoom_factor(-(dx + dy) * 2.0);
-        return if shift {
-            Wheel::ZoomRows(factor)
-        } else {
-            Wheel::ZoomTime(factor)
-        };
+        return if shift { Wheel::ZoomRows(factor) } else { Wheel::ZoomTime(factor) };
     }
     if shift {
         Wheel::Scroll(dx + dy, 0.0)
@@ -227,11 +222,7 @@ pub fn combine<K: Eq + Hash + Clone, S: BuildHasher + Default>(
     hits: impl IntoIterator<Item = K>,
     click: bool,
 ) -> HashSet<K, S> {
-    let hits: HashSet<K, S> = if click {
-        HashSet::default()
-    } else {
-        hits.into_iter().collect()
-    };
+    let hits: HashSet<K, S> = if click { HashSet::default() } else { hits.into_iter().collect() };
     match mode {
         MarqueeMode::Replace => hits,
         MarqueeMode::Add => base.union(&hits).cloned().collect(),

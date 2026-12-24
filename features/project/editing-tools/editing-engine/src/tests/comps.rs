@@ -4,9 +4,9 @@
 
 use super::support;
 
+use crate::EditingEngine;
 use comping::{Choice, CompAnalysisAction, CompAnalysisAnswer, Comping, CompingAction, Lane, LaneId, Stretch};
 use editing::{Section, Song, Span};
-use crate::EditingEngine;
 use item::{Item, ItemId, Items, KindData, KindValue};
 use support::{Memory, Noise, RATE, silence, strike};
 use track::{Track, TrackId, Tracks};
@@ -84,11 +84,18 @@ fn the_tight_loud_take_ranks_first_for_its_phrase() {
     let (song, media) = song();
     let engine = EditingEngine::new(media);
     let ranked = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::RankTakes {
-            stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::RankTakes {
+                stretches: vec![Stretch { start: 0.0, end: 8.0 }, Stretch { start: 8.0, end: 16.0 }],
+            },
+        )
         .unwrap();
-    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else { panic!("a ranking") };
+    let CompAnalysisAnswer::Ranking { stretches } = ranked.answer else {
+        panic!("a ranking")
+    };
     let firsts: Vec<&str> = stretches.iter().map(|s| s.takes[0].take.0.as_str()).collect();
     assert_eq!(firsts, ["2", "3"], "{stretches:#?}");
     assert!(stretches[0].takes.iter().any(|t| t.current && t.take.0 == "1"), "take 1 plays now");
@@ -99,13 +106,20 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     let (song, media) = song();
     let engine = EditingEngine::new(media.clone());
     let proposed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
-            stretches: Vec::new(),
-            phrase_bars: 4.0,
-            auto: false,
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+                auto: false,
+            },
+        )
         .unwrap();
-    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else { panic!("a proposal") };
+    let CompAnalysisAnswer::Best { phrases, choices } = &proposed.answer else {
+        panic!("a proposal")
+    };
     assert_eq!(*phrases, 2);
     let picked: Vec<&str> = choices.iter().map(|c| c.take.0.as_str()).collect();
     assert_eq!(picked, ["2", "3"]);
@@ -121,7 +135,11 @@ fn the_proposal_picks_each_phrase_s_take_cuts_between_hits_and_flattens_to_it() 
     assert!(matches!(comping.active(), Some(Choice::Comp(_))));
     let sounding = audio_item::comp::pieces(song.items.all(), Some(&comping), |_| None);
     let flat = crate::audio::hear(&media, &sounding, (0.0, 16.0)).unwrap().samples;
-    let own = |lane: u64| crate::audio::hear(&media, &song.on_lane(TrackId(1), Some(LaneId(lane))), (0.0, 16.0)).unwrap().samples;
+    let own = |lane: u64| {
+        crate::audio::hear(&media, &song.on_lane(TrackId(1), Some(LaneId(lane))), (0.0, 16.0))
+            .unwrap()
+            .samples
+    };
     let (two, three) = (own(2), own(3));
     let at = |s: f64| (s * f64::from(RATE)) as usize;
     assert_eq!(flat[at(0.1)..at(7.8)], two[at(0.1)..at(7.8)], "phrase A is take 2");
@@ -133,19 +151,28 @@ fn the_comp_s_seams_are_surveyed_where_its_takes_meet() {
     let (mut song, media) = song();
     let engine = EditingEngine::new(media);
     let proposed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
-            stretches: Vec::new(),
-            phrase_bars: 4.0,
-            auto: false,
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+                auto: false,
+            },
+        )
         .unwrap();
     let mut comping = song.lanes[&TrackId(1)].clone();
     for (_, action) in &proposed.actions {
         comping = comping.apply(action).unwrap();
     }
     song.lanes.insert(TrackId(1), comping);
-    let surveyed = engine.analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
-    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
+    let surveyed = engine
+        .analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None })
+        .unwrap();
+    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else {
+        panic!("seams")
+    };
     assert_eq!(seams.len(), 1, "{seams:#?}");
     assert_eq!((seams[0].before.0.as_str(), seams[0].after.0.as_str()), ("2", "3"));
     assert!(seams[0].heard.is_finite() && seams[0].heard_best <= seams[0].heard);
@@ -159,11 +186,16 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
     let (mut song, media) = song();
     let engine = EditingEngine::new(media);
     let proposed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::ProposeBestComp {
-            stretches: Vec::new(),
-            phrase_bars: 4.0,
-            auto: false,
-        })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::ProposeBestComp {
+                stretches: Vec::new(),
+                phrase_bars: 4.0,
+                auto: false,
+            },
+        )
         .unwrap();
     let mut comping = song.lanes[&TrackId(1)].clone();
     for (_, action) in &proposed.actions {
@@ -171,13 +203,27 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
     }
     song.lanes.insert(TrackId(1), comping.clone());
     let before = comping.active_comp().expect("the comp").areas.clone();
-    let surveyed = engine.analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None }).unwrap();
-    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else { panic!("seams") };
+    let surveyed = engine
+        .analyse_comps(&song, None, None, &CompAnalysisAction::SurveySeams { start: None, end: None })
+        .unwrap();
+    let CompAnalysisAnswer::Seams { seams } = surveyed.answer else {
+        panic!("seams")
+    };
     let at = seams[0].at;
     let trimmed = engine
-        .analyse_comps(&song, None, None, &CompAnalysisAction::TrimSeam { at: at + 0.02, before_ms: 3.0 })
+        .analyse_comps(
+            &song,
+            None,
+            None,
+            &CompAnalysisAction::TrimSeam {
+                at: at + 0.02,
+                before_ms: 3.0,
+            },
+        )
         .unwrap();
-    let CompAnalysisAnswer::Trimmed { seam: Some(seam) } = trimmed.answer else { panic!("a trim: {:?}", trimmed.answer) };
+    let CompAnalysisAnswer::Trimmed { seam: Some(seam) } = trimmed.answer else {
+        panic!("a trim: {:?}", trimmed.answer)
+    };
     assert_eq!(seam.at, at, "the seam nearest where it was asked");
     assert!((seam.attack - at).abs() <= 0.1, "the attack near it: {} against {at}", seam.attack);
     assert!((seam.to - (seam.attack - 0.003)).abs() < 1e-9, "3 ms ahead of it");
@@ -185,15 +231,28 @@ fn a_seam_trimmed_sits_just_ahead_of_the_first_attack_and_nothing_else_moves() {
         comping = comping.apply(action).unwrap();
     }
     let after = comping.active_comp().expect("the comp").areas.clone();
-    let k = before.windows(2).position(|pair| (pair[0].end - at).abs() < 1e-6).expect("the seam's areas");
-    assert!((after[k].end - seam.to).abs() < 1e-9 && (after[k + 1].start - seam.to).abs() < 1e-9, "{after:?}");
-    assert!((after[k].fade_out - 0.003).abs() < 1e-9 && (after[k + 1].fade_in - 0.003).abs() < 1e-9, "faded over 3 ms");
+    let k = before
+        .windows(2)
+        .position(|pair| (pair[0].end - at).abs() < 1e-6)
+        .expect("the seam's areas");
+    assert!(
+        (after[k].end - seam.to).abs() < 1e-9 && (after[k + 1].start - seam.to).abs() < 1e-9,
+        "{after:?}"
+    );
+    assert!(
+        (after[k].fade_out - 0.003).abs() < 1e-9 && (after[k + 1].fade_in - 0.003).abs() < 1e-9,
+        "faded over 3 ms"
+    );
     for (n, (a, b)) in before.iter().zip(&after).enumerate() {
         if n != k && n != k + 1 {
             assert_eq!(a, b, "area {n} doesn't move");
         }
     }
-    assert_eq!((after[k].start, after[k + 1].end), (before[k].start, before[k + 1].end), "the far ends stay");
+    assert_eq!(
+        (after[k].start, after[k + 1].end),
+        (before[k].start, before[k + 1].end),
+        "the far ends stay"
+    );
 }
 
 /// The best comp made automatically goes into a new comp named "Auto", a
@@ -205,15 +264,25 @@ fn an_auto_best_comp_is_a_new_comp_named_auto_and_the_one_that_played_is_left() 
     let engine = EditingEngine::new(media);
     let propose = |song: &Song, auto| {
         engine
-            .analyse_comps(song, None, None, &CompAnalysisAction::ProposeBestComp {
-                stretches: vec![Stretch { start: 0.0, end: 8.0 }],
-                phrase_bars: 4.0,
-                auto,
-            })
+            .analyse_comps(
+                song,
+                None,
+                None,
+                &CompAnalysisAction::ProposeBestComp {
+                    stretches: vec![Stretch { start: 0.0, end: 8.0 }],
+                    phrase_bars: 4.0,
+                    auto,
+                },
+            )
             .unwrap()
     };
     let applied = |song: &Song, proposed: &crate::comps::CompAnalysis| {
-        proposed.actions.iter().fold(song.lanes[&TrackId(1)].clone(), |comping, (_, action)| comping.apply(action).unwrap_or_else(|why| panic!("{action:?}: {why}")))
+        proposed
+            .actions
+            .iter()
+            .fold(song.lanes[&TrackId(1)].clone(), |comping, (_, action)| {
+                comping.apply(action).unwrap_or_else(|why| panic!("{action:?}: {why}"))
+            })
     };
     // A comp of take 1 plays: phrase A only, so phrase B stays take 1's.
     let mine = applied(&song, &propose(&song, false));
@@ -224,7 +293,11 @@ fn an_auto_best_comp_is_a_new_comp_named_auto_and_the_one_that_played_is_left() 
     let made = auto.active_comp().expect("the auto comp is chosen");
     assert_eq!(made.name, "Auto");
     assert_ne!(made.id, mine_id);
-    assert_eq!(auto.comp(mine_id).unwrap().areas, mine_areas, "the comp that played is left as it was");
+    assert_eq!(
+        auto.comp(mine_id).unwrap().areas,
+        mine_areas,
+        "the comp that played is left as it was"
+    );
     assert_eq!(made.areas, mine_areas, "nothing better to change: a copy of it");
     song.lanes.insert(TrackId(1), auto.clone());
     let again = applied(&song, &propose(&song, true));

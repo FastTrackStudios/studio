@@ -57,7 +57,11 @@ pub fn read_chart(text: &str) -> Result<Arc<Chart>, String> {
 /// The document doesn't read, as the parser says.
 pub fn read_document(text: &str) -> Result<Arc<Chart>, String> {
     let delimited = text.lines().any(|line| line.trim().starts_with("---"));
-    if delimited { parse_document(text).map(|(chart, _)| Arc::new(chart)) } else { read_chart(text) }
+    if delimited {
+        parse_document(text).map(|(chart, _)| Arc::new(chart))
+    } else {
+        read_chart(text)
+    }
 }
 
 #[cfg(test)]

@@ -32,9 +32,17 @@ const LOOK_EVERY: Duration = Duration::from_millis(5);
 /// IPv4 first, as Studio Link listens on IPv4.
 pub fn live_address(host: &str, port: u16) -> Result<SocketAddr, LinkError> {
     let host = host.trim();
-    let no_address = |why: String| LinkError::NoAddress { host: host.to_string(), why };
+    let no_address = |why: String| LinkError::NoAddress {
+        host: host.to_string(),
+        why,
+    };
     let found: Vec<SocketAddr> = (host, port).to_socket_addrs().map_err(|why| no_address(why.to_string()))?.collect();
-    found.iter().find(|address| address.is_ipv4()).or(found.first()).copied().ok_or_else(|| no_address("the name has no address".into()))
+    found
+        .iter()
+        .find(|address| address.is_ipv4())
+        .or(found.first())
+        .copied()
+        .ok_or_else(|| no_address("the name has no address".into()))
 }
 
 /// What came back from Live while saying hello.
@@ -61,13 +69,29 @@ struct Hello {
 /// hello goes to every port each round; the port Studio Link answers on
 /// is the one in [`Connected::live`]. Studio's address in the hello is
 /// this machine's own on the way to Live (its interface to that network).
-pub fn connect(host: &str, lives: &[SocketAddr], listen: u16, within: Duration, mut heard: impl FnMut() -> bool) -> Result<Connected, LinkError> {
+pub fn connect(
+    host: &str,
+    lives: &[SocketAddr],
+    listen: u16,
+    within: Duration,
+    mut heard: impl FnMut() -> bool,
+) -> Result<Connected, LinkError> {
     let started = Instant::now();
-    let unreachable = |why: std::io::Error| LinkError::NoAddress { host: host.to_string(), why: why.to_string() };
-    let first = *lives.first().ok_or_else(|| LinkError::NoAddress { host: host.to_string(), why: "no port to try".into() })?;
+    let unreachable = |why: std::io::Error| LinkError::NoAddress {
+        host: host.to_string(),
+        why: why.to_string(),
+    };
+    let first = *lives.first().ok_or_else(|| LinkError::NoAddress {
+        host: host.to_string(),
+        why: "no port to try".into(),
+    })?;
     let mut hellos = Vec::with_capacity(lives.len());
     for live in lives {
-        let any = if live.is_ipv4() { IpAddr::V4(Ipv4Addr::UNSPECIFIED) } else { IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED) };
+        let any = if live.is_ipv4() {
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        } else {
+            IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+        };
         let socket = UdpSocket::bind((any, 0)).map_err(unreachable)?;
         socket.connect(live).map_err(unreachable)?;
         socket.set_nonblocking(true).map_err(unreachable)?;
@@ -87,8 +111,14 @@ pub fn connect(host: &str, lives: &[SocketAddr], listen: u16, within: Duration, 
         let out_of_time = now.duration_since(started) >= within;
         if transport && (said.answered.is_some() || out_of_time) {
             return Ok(Connected {
-                live: Remote { host: host.to_string(), port: said.answered.unwrap_or(first.port()) },
-                studio: Remote { host: studio.to_string(), port: listen },
+                live: Remote {
+                    host: host.to_string(),
+                    port: said.answered.unwrap_or(first.port()),
+                },
+                studio: Remote {
+                    host: studio.to_string(),
+                    port: listen,
+                },
                 heard_after_ms: started.elapsed().as_secs_f64() * 1_000.0,
             });
         }
@@ -147,7 +177,9 @@ fn hint(said: &Heard, ip: IpAddr, lives: &[SocketAddr], listen: u16) -> String {
             " (Studio Link at {ip}:{port} answered the hello but sends no transport: {why}. The device sends wherever it was set up to; take it off Main and Studio Link sends here within a second)"
         ),
         Heard { answered: Some(port), .. } => {
-            format!(" (Studio Link at {ip}:{port} answered the hello, but its transport doesn't reach UDP {listen} here: this computer's firewall?)")
+            format!(
+                " (Studio Link at {ip}:{port} answered the hello, but its transport doesn't reach UDP {listen} here: this computer's firewall?)"
+            )
         }
         Heard { refused: true, .. } => format!(" ({ip} says nothing takes UDP {ports}: Live closed, or Studio Link not picked)"),
         Heard { .. } => format!(" (nothing came back from {ip} on UDP {ports})"),
@@ -173,7 +205,10 @@ pub fn broadcasts(ports: &[u16]) -> Vec<SocketAddr> {
             }
         }
     }
-    ports.iter().flat_map(|port| networks.iter().map(move |ip| SocketAddr::from((*ip, *port)))).collect()
+    ports
+        .iter()
+        .flat_map(|port| networks.iter().map(move |ip| SocketAddr::from((*ip, *port))))
+        .collect()
 }
 
 /// This machine's IPv4 addresses and their netmasks, every interface up.
@@ -199,8 +234,16 @@ fn interfaces() -> Vec<(Ipv4Addr, Ipv4Addr)> {
             continue;
         }
         // SAFETY: both are AF_INET sockaddrs (a netmask has its address's family).
-        let (ip, mask) = unsafe { (&*node.ifa_addr.cast::<libc::sockaddr_in>(), &*node.ifa_netmask.cast::<libc::sockaddr_in>()) };
-        found.push((Ipv4Addr::from(u32::from_be(ip.sin_addr.s_addr)), Ipv4Addr::from(u32::from_be(mask.sin_addr.s_addr))));
+        let (ip, mask) = unsafe {
+            (
+                &*node.ifa_addr.cast::<libc::sockaddr_in>(),
+                &*node.ifa_netmask.cast::<libc::sockaddr_in>(),
+            )
+        };
+        found.push((
+            Ipv4Addr::from(u32::from_be(ip.sin_addr.s_addr)),
+            Ipv4Addr::from(u32::from_be(mask.sin_addr.s_addr)),
+        ));
     }
     // SAFETY: the list getifaddrs gave, freed once.
     unsafe { libc::freeifaddrs(list) };
@@ -227,7 +270,10 @@ fn default_route() -> Option<(Ipv4Addr, Ipv4Addr)> {
 /// The Lives with Studio Link that answer a ping to `to` within `within`,
 /// each once, in the order they answered.
 pub fn find(to: &[SocketAddr], within: Duration) -> Result<Vec<FoundLive>, LinkError> {
-    let unreachable = |why: std::io::Error| LinkError::NoAddress { host: "this network".into(), why: why.to_string() };
+    let unreachable = |why: std::io::Error| LinkError::NoAddress {
+        host: "this network".into(),
+        why: why.to_string(),
+    };
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(unreachable)?;
     socket.set_broadcast(true).map_err(unreachable)?;
     let ping = osc::encode_ping();
@@ -240,11 +286,16 @@ pub fn find(to: &[SocketAddr], within: Duration) -> Result<Vec<FoundLive>, LinkE
     let mut answer = [0u8; 512];
     while let Some(left) = within.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) {
         socket.set_read_timeout(Some(left)).map_err(unreachable)?;
-        let Ok((size, from)) = socket.recv_from(&mut answer) else { continue };
+        let Ok((size, from)) = socket.recv_from(&mut answer) else {
+            continue;
+        };
         let Some(pong) = osc::parse_pong(&answer[..size]) else { continue };
         // The port it said it holds (a Studio Link before that answered
         // from wherever it sends).
-        let live = Remote { host: from.ip().to_string(), port: pong.commands.unwrap_or(from.port()) };
+        let live = Remote {
+            host: from.ip().to_string(),
+            port: pong.commands.unwrap_or(from.port()),
+        };
         if found.iter().all(|seen| seen.live != live) {
             found.push(FoundLive {
                 live,

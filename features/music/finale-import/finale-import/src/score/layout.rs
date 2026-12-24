@@ -537,7 +537,13 @@ fn duration_from_ticks(ticks: u32, divisions: u32) -> Duration {
             }
             let err = (value - quarters).abs();
             if err < best.0 {
-                best = (err, Duration { dots, ..Duration::new(kind) });
+                best = (
+                    err,
+                    Duration {
+                        dots,
+                        ..Duration::new(kind)
+                    },
+                );
             }
         }
     }

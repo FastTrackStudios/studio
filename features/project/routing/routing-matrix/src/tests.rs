@@ -75,7 +75,13 @@ fn every_track_is_a_row_and_what_takes_sound_a_column() {
         ["Master", "Drums", "Kick", "Snare", "Verb"]
     );
     assert_eq!(names(&matrix(&project, " SN", false).rows), ["Snare"]);
-    let line = |row: usize| shown.columns.iter().map(|column| cell(&project, shown.rows[row].id, column.id)).collect::<Vec<_>>();
+    let line = |row: usize| {
+        shown
+            .columns
+            .iter()
+            .map(|column| cell(&project, shown.rows[row].id, column.id))
+            .collect::<Vec<_>>()
+    };
     let snare = line(2);
     assert_eq!(snare[0], Cell::Nothing, "it reaches the master through its folder");
     assert_eq!(snare[1], Cell::Parent { on: true });
@@ -132,7 +138,11 @@ fn a_press_sends_opens_a_send_and_switches_the_folder() {
         )
         .expect("sends");
     assert_eq!(cell(&two, SNARE.into(), VERB.into()), Cell::Several(2));
-    assert_eq!(press(&two, SNARE.into(), VERB.into()), Press::List(SNARE), "its sends listed instead");
+    assert_eq!(
+        press(&two, SNARE.into(), VERB.into()),
+        Press::List(SNARE),
+        "its sends listed instead"
+    );
 }
 
 /// A track in a folder that's sent to it as well goes there two ways, and
@@ -140,13 +150,22 @@ fn a_press_sends_opens_a_send_and_switches_the_folder() {
 #[test]
 fn a_folder_reached_twice_says_so_and_one_that_would_feed_back_is_marked() {
     let project = project();
-    let add = |id, from, to| ProjectAction::from(RoutingAction::AddSend { send: Send::to_track(SendId(id), from, to) });
+    let add = |id, from, to| {
+        ProjectAction::from(RoutingAction::AddSend {
+            send: Send::to_track(SendId(id), from, to),
+        })
+    };
     let twice = project.apply(&add(8, KICK, DRUMS)).expect("a send beside the folder");
     assert_eq!(cell(&twice, KICK.into(), DRUMS.into()), Cell::Several(2));
-    let apart = after(&project, &done(&project, KICK, DRUMS)).apply(&add(8, DRUMS, KICK)).expect("no loop with the folder off");
+    let apart = after(&project, &done(&project, KICK, DRUMS))
+        .apply(&add(8, DRUMS, KICK))
+        .expect("no loop with the folder off");
     assert_eq!(cell(&apart, KICK.into(), DRUMS.into()), Cell::FeedsBack);
     assert_eq!(press(&apart, KICK.into(), DRUMS.into()), Press::Nothing);
-    assert!(apart.apply(&RoutingAction::SetParentSend { track: KICK, on: true }.into()).is_err(), "as the routing refuses it");
+    assert!(
+        apart.apply(&RoutingAction::SetParentSend { track: KICK, on: true }.into()).is_err(),
+        "as the routing refuses it"
+    );
 }
 
 #[test]
@@ -156,7 +175,10 @@ fn a_level_is_dragged_along_the_faders_taper_and_nudged_a_decibel() {
     let (coarse, fine) = (level(1.0, -10.0, false), level(1.0, -10.0, true));
     assert!(coarse < fine && fine < 1.0, "{coarse} {fine}");
     assert!((level(coarse, 10.0, false) - 1.0).abs() < 1e-9, "and back");
-    assert_eq!((level(1.0, -9_999.0, false), level(1.0, 9_999.0, false)), (0.0, routing::MAX_GAIN.min(mixer_view_model::fader::gain(1.0))));
+    assert_eq!(
+        (level(1.0, -9_999.0, false), level(1.0, 9_999.0, false)),
+        (0.0, routing::MAX_GAIN.min(mixer_view_model::fader::gain(1.0)))
+    );
     assert!((db(nudged(1.0, false, false)) + 1.0).abs() < 1e-9 && (db(nudged(1.0, true, true)) - 0.1).abs() < 1e-9);
     assert!(nudged(0.0, true, false) > 0.0, "up from silence");
 }
@@ -165,8 +187,15 @@ fn a_level_is_dragged_along_the_faders_taper_and_nudged_a_decibel() {
 /// than its last.
 #[test]
 fn only_the_cells_in_view_are_worked_out() {
-    let big = Matrix { rows: heads(150), columns: heads(40) };
-    let window = Window { at: (0.0, 0.0), room: (300.0, 200.0), cell: (68.0, 32.0) };
+    let big = Matrix {
+        rows: heads(150),
+        columns: heads(40),
+    };
+    let window = Window {
+        at: (0.0, 0.0),
+        room: (300.0, 200.0),
+        cell: (68.0, 32.0),
+    };
     assert_eq!(window.shown(&big), (0..5, 0..7));
     let end = window.scrolled((99_999.0, 99_999.0), &big);
     assert_eq!(end.at, (40.0 * 68.0 - 300.0, 150.0 * 32.0 - 200.0));
@@ -179,7 +208,14 @@ fn only_the_cells_in_view_are_worked_out() {
 }
 
 fn heads(count: u64) -> Vec<Head> {
-    (1..=count).map(|id| Head { id: TrackId(id).into(), name: format!("Track {id}"), colour: None, depth: 0 }).collect()
+    (1..=count)
+        .map(|id| Head {
+            id: TrackId(id).into(),
+            name: format!("Track {id}"),
+            colour: None,
+            depth: 0,
+        })
+        .collect()
 }
 
 /// What a cell says of a send that isn't plain: the channels it lands on,
@@ -264,7 +300,11 @@ fn a_cell_pressed_sends_and_a_sends_list_sets_its_level_or_takes_it_off() {
 #[test]
 fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
     let sent = Sent::default();
-    let mut window = Headless::new(VirtualDom::new_with_props(Bench, BenchProps { sent: sent.clone() }), (900, 500), 0.0);
+    let mut window = Headless::new(
+        VirtualDom::new_with_props(Bench, BenchProps { sent: sent.clone() }),
+        (900, 500),
+        0.0,
+    );
     window.settle(0.0);
     let on = format!("[data-routing-cell=\"{}:{}\"]", key_of(SNARE.into()), key_of(VERB.into()));
     let from = window.middle(&on).expect("the snare's send");
@@ -275,7 +315,14 @@ fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
     assert!(sent.0.borrow().is_empty(), "drawn as it's dragged, written as it's let go");
     window.up((from.0, from.1 - 30.0), 160.0);
     window.settle(170.0);
-    assert_eq!(sent.0.take(), [RoutingAction::SetSendLevel { id: SendId(7), gain: level(0.5, 30.0, false) }.into()]);
+    assert_eq!(
+        sent.0.take(),
+        [RoutingAction::SetSendLevel {
+            id: SendId(7),
+            gain: level(0.5, 30.0, false)
+        }
+        .into()]
+    );
     assert!(window.find("[data-menu]").is_none(), "a drag opens nothing");
 
     // The cursor is on the cell pressed: up to the kick's, and sent there.
@@ -283,5 +330,15 @@ fn a_send_is_dragged_to_a_level_and_the_keys_do_the_same() {
         window.key(key, 300.0);
         window.settle(320.0);
     }
-    assert_eq!(sent.0.take(), [RoutingAction::SetSendLevel { id: SendId(7), gain: nudged(0.5, false, false) }.into(), done(&project(), KICK, VERB)]);
+    assert_eq!(
+        sent.0.take(),
+        [
+            RoutingAction::SetSendLevel {
+                id: SendId(7),
+                gain: nudged(0.5, false, false)
+            }
+            .into(),
+            done(&project(), KICK, VERB)
+        ]
+    );
 }

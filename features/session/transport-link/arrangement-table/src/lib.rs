@@ -369,7 +369,11 @@ pub fn derive_with(
             note,
         });
     }
-    let arrangement = Arrangement { tempo, songs, follow_offset_ms: 0.0 };
+    let arrangement = Arrangement {
+        tempo,
+        songs,
+        follow_offset_ms: 0.0,
+    };
     arrangement.check()?;
     Ok(Derived {
         arrangement,

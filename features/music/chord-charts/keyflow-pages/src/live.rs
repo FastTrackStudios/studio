@@ -12,9 +12,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use session::chart_presence::{ChartPresence, ChartSelection};
 use notation_view::gesture::Selected;
 use session::SessionHost as _;
+use session::chart_presence::{ChartPresence, ChartSelection};
 
 /// A chart's copy of its document and its part in the session.
 #[derive(Clone)]
@@ -102,7 +102,9 @@ impl Live {
     #[must_use]
     pub fn my_hue(&self) -> Option<u16> {
         let session = self.host.session();
-        session.person(self.me.person).map(|person| clear_of_selection(session.hue_of(person.id)))
+        session
+            .person(self.me.person)
+            .map(|person| clear_of_selection(session.hue_of(person.id)))
     }
 }
 
@@ -115,7 +117,10 @@ pub struct HeardAt(Option<(session::Playhead, f64)>);
 impl HeardAt {
     /// Where `theirs` is at `now_ms`, seconds; none: they don't play.
     fn now(&mut self, theirs: Option<session::Playhead>, now_ms: f64) -> Option<f64> {
-        let came = self.0.filter(|(before, _)| Some(*before) == theirs).map_or(now_ms, |(_, came)| came);
+        let came = self
+            .0
+            .filter(|(before, _)| Some(*before) == theirs)
+            .map_or(now_ms, |(_, came)| came);
         self.0 = theirs.map(|theirs| (theirs, came));
         theirs.map(|theirs| session::Playhead { at_ms: came, ..theirs }.seconds_at(now_ms).max(0.0))
     }
@@ -171,7 +176,11 @@ pub fn clear_of_selection(hue: u16) -> u16 {
     if off.abs() >= SELECTION_CLEARANCE {
         return hue as u16;
     }
-    let moved = if off < 0 { SELECTION_HUE - SELECTION_CLEARANCE } else { SELECTION_HUE + SELECTION_CLEARANCE };
+    let moved = if off < 0 {
+        SELECTION_HUE - SELECTION_CLEARANCE
+    } else {
+        SELECTION_HUE + SELECTION_CLEARANCE
+    };
     moved as u16
 }
 
@@ -217,7 +226,9 @@ impl Other {
     /// and down it, 0 to 1.
     #[must_use]
     pub fn pointer(&self) -> Option<(u32, f64, f64)> {
-        self.chart.pointer.map(|at| (at.bar, f64::from(at.across) / 1000.0, f64::from(at.down) / 1000.0))
+        self.chart
+            .pointer
+            .map(|at| (at.bar, f64::from(at.across) / 1000.0, f64::from(at.down) / 1000.0))
     }
 }
 
@@ -302,18 +313,39 @@ mod follow_tests {
     use super::{Follows, HeardAt, follow, played};
 
     fn author(person: u64) -> Author {
-        Author { person: PersonId(person), device: DeviceId(person) }
+        Author {
+            person: PersonId(person),
+            device: DeviceId(person),
+        }
     }
 
     /// Everyone here, the first leading, each with a playhead: whether it plays, and where.
     fn session(playheads: &[(bool, f64)]) -> Session {
-        (1..).zip(playheads).fold(Session::default(), |session, (person, &(playing, seconds))| {
-            let role = if person == 1 { Role::Leader } else { Role::Member };
-            let join = SessionAction::Join { name: format!("Person {person}"), kind: PersonKind::Human, role, device: DeviceKind::Desktop, at_ms: 0.0 };
-            let presence = Presence { playhead: Some(Playhead { playing, seconds, at_ms: 1_000.0, rate: 1.0 }), ..Presence::default() };
-            let session = session.apply(author(person), &join).expect("joins");
-            session.apply(author(person), &SessionAction::SetPresence { presence, at_ms: 1_000.0 }).expect("says where they are")
-        })
+        (1..)
+            .zip(playheads)
+            .fold(Session::default(), |session, (person, &(playing, seconds))| {
+                let role = if person == 1 { Role::Leader } else { Role::Member };
+                let join = SessionAction::Join {
+                    name: format!("Person {person}"),
+                    kind: PersonKind::Human,
+                    role,
+                    device: DeviceKind::Desktop,
+                    at_ms: 0.0,
+                };
+                let presence = Presence {
+                    playhead: Some(Playhead {
+                        playing,
+                        seconds,
+                        at_ms: 1_000.0,
+                        rate: 1.0,
+                    }),
+                    ..Presence::default()
+                };
+                let session = session.apply(author(person), &join).expect("joins");
+                session
+                    .apply(author(person), &SessionAction::SetPresence { presence, at_ms: 1_000.0 })
+                    .expect("says where they are")
+            })
     }
 
     #[test]
@@ -329,7 +361,14 @@ mod follow_tests {
     /// Their clock starts when their program does, ours in 1970.
     #[test]
     fn it_goes_on_between_sends_whatever_their_clock_says() {
-        let sent = |seconds: f64, at_ms: f64| Some(Playhead { playing: true, seconds, at_ms, rate: 1.0 });
+        let sent = |seconds: f64, at_ms: f64| {
+            Some(Playhead {
+                playing: true,
+                seconds,
+                at_ms,
+                rate: 1.0,
+            })
+        };
         let mut heard = HeardAt::default();
         let start = 1_700_000_000_000.0;
         assert_eq!(heard.now(sent(8.0, 1_000.0), start), Some(8.0));

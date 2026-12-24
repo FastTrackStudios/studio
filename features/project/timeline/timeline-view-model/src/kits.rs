@@ -40,26 +40,89 @@ pub struct Kit {
 /// The kit `tracks` adds.
 #[must_use]
 pub fn kit(tracks: NewTracks) -> Kit {
-    let kit = |folders, group, name, inside| Kit { tracks, folders, group, name, inside };
+    let kit = |folders, group, name, inside| Kit {
+        tracks,
+        folders,
+        group,
+        name,
+        inside,
+    };
     match tracks {
-        NewTracks::DrumKit => kit(&["Drums"], "Drum Kit", "Drum Kit", &[("Kick", "Kick"), ("Snare", "Snare"), ("Toms", "Toms"), ("Cymbals", "Cymbals"), ("Rooms", "Rooms")]),
-        NewTracks::ElectronicDrums => kit(&["Drums"], "Electronic Kit", "Electronic Kit", &[("Kick", "Kick"), ("Snare", "Snare")]),
-        NewTracks::Percussion => kit(&[], "Percussion", "Percussion", &[("Shaker", "Shaker"), ("Tambourine", "Tambourine"), ("Conga", "Conga"), ("Clap", "Clap")]),
+        NewTracks::DrumKit => kit(
+            &["Drums"],
+            "Drum Kit",
+            "Drum Kit",
+            &[
+                ("Kick", "Kick"),
+                ("Snare", "Snare"),
+                ("Toms", "Toms"),
+                ("Cymbals", "Cymbals"),
+                ("Rooms", "Rooms"),
+            ],
+        ),
+        NewTracks::ElectronicDrums => kit(
+            &["Drums"],
+            "Electronic Kit",
+            "Electronic Kit",
+            &[("Kick", "Kick"), ("Snare", "Snare")],
+        ),
+        NewTracks::Percussion => kit(
+            &[],
+            "Percussion",
+            "Percussion",
+            &[
+                ("Shaker", "Shaker"),
+                ("Tambourine", "Tambourine"),
+                ("Conga", "Conga"),
+                ("Clap", "Clap"),
+            ],
+        ),
         NewTracks::BassGuitar => kit(&["Bass"], "Guitar", "Bass Guitar", &[]),
         NewTracks::SynthBass => kit(&["Bass"], "Synth", "Synth Bass", &[]),
         NewTracks::ElectricGuitar => kit(&["Guitars"], "Electric", "Electric Guitar", &[]),
         NewTracks::AcousticGuitar => kit(&["Guitars"], "Acoustic", "Acoustic Guitar", &[]),
-        NewTracks::Keys => kit(&[], "Keys", "Keys", &[("Piano", "Piano"), ("Electric", "Electric Keys"), ("Organ", "Organ")]),
+        NewTracks::Keys => kit(
+            &[],
+            "Keys",
+            "Keys",
+            &[("Piano", "Piano"), ("Electric", "Electric Keys"), ("Organ", "Organ")],
+        ),
         NewTracks::Synth => kit(&[], "Synths", "Synths", &[("Lead", "Lead"), ("Pad", "Pad"), ("Arp", "Arp")]),
         NewTracks::LeadVocals => kit(&["Vocals"], "Lead", "Lead Vocals", &[]),
         NewTracks::BackgroundVocals => kit(&["Vocals"], "BGVs", "BGVs", &[]),
-        NewTracks::OrchestralWoodwinds => kit(&["Orchestra"], "Woodwinds", "Woodwinds", &[("Flutes", "Flutes"), ("Oboes", "Oboes"), ("Clarinets", "Clarinets"), ("Bassoons", "Bassoons")]),
-        NewTracks::OrchestralBrass => kit(&["Orchestra"], "Brass", "Brass", &[("Trumpets", "Trumpets"), ("Horns", "Horns"), ("Trombones", "Trombones"), ("Tuba", "Tuba")]),
+        NewTracks::OrchestralWoodwinds => kit(
+            &["Orchestra"],
+            "Woodwinds",
+            "Woodwinds",
+            &[
+                ("Flutes", "Flutes"),
+                ("Oboes", "Oboes"),
+                ("Clarinets", "Clarinets"),
+                ("Bassoons", "Bassoons"),
+            ],
+        ),
+        NewTracks::OrchestralBrass => kit(
+            &["Orchestra"],
+            "Brass",
+            "Brass",
+            &[
+                ("Trumpets", "Trumpets"),
+                ("Horns", "Horns"),
+                ("Trombones", "Trombones"),
+                ("Tuba", "Tuba"),
+            ],
+        ),
         NewTracks::OrchestralStrings => kit(
             &["Orchestra"],
             "Strings",
             "Strings",
-            &[("First Violin", "Violins I"), ("Second Violin", "Violins II"), ("Viola", "Violas"), ("Cello", "Cellos"), ("Contrabass", "Basses")],
+            &[
+                ("First Violin", "Violins I"),
+                ("Second Violin", "Violins II"),
+                ("Viola", "Violas"),
+                ("Cello", "Cellos"),
+                ("Contrabass", "Basses"),
+            ],
         ),
         NewTracks::OrchestralPercussion => kit(&["Orchestra"], "Percussion", "Orchestral Percussion", &[]),
         NewTracks::Sfx => kit(&[], "SFX", "SFX", &[]),
@@ -87,7 +150,11 @@ impl std::fmt::Display for KitError {
 /// The group called `name` among `template`'s top tracks (`parent` none) or
 /// `parent`'s children.
 fn child(template: &TrackTemplate, parent: Option<TemplateKey>, name: &str) -> Option<TemplateKey> {
-    template.tracks.iter().position(|track| track.parent == parent && track.name == name).map(|at| TemplateKey(at as u32))
+    template
+        .tracks
+        .iter()
+        .position(|track| track.parent == parent && track.name == name)
+        .map(|at| TemplateKey(at as u32))
 }
 
 /// Whether `key` is `of` or inside it.
@@ -145,24 +212,40 @@ pub fn template(golden: &TrackTemplate, kit: &Kit, skip: usize, name: &str) -> R
             .ok_or_else(|| missing(inside))?;
         tracks.push(made(&golden.tracks[key], named, own));
     }
-    Ok(TrackTemplate { name: kit.name.to_owned(), tracks, metadata: Vec::new() })
+    Ok(TrackTemplate {
+        name: kit.name.to_owned(),
+        tracks,
+        metadata: Vec::new(),
+    })
 }
 
 /// The name a new folder `name` takes in `parent`: itself, or numbered past
 /// what's there (`Drum Kit 2`).
 fn free_name(project: &ProjectState, parent: Option<TrackId>, name: &str) -> String {
-    let taken = |candidate: &str| project.tracks.all().iter().any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(candidate));
+    let taken = |candidate: &str| {
+        project
+            .tracks
+            .all()
+            .iter()
+            .any(|track| track.parent == parent && track.name.eq_ignore_ascii_case(candidate))
+    };
     if !taken(name) {
         return name.to_owned();
     }
-    (2..).map(|n| format!("{name} {n}")).find(|candidate| !taken(candidate)).expect("some number is free")
+    (2..)
+        .map(|n| format!("{name} {n}"))
+        .find(|candidate| !taken(candidate))
+        .expect("some number is free")
 }
 
 /// Where after the last track inside `folder` (or `folder` itself): the
 /// place in the list a track joining it goes.
 fn after_inside(project: &ProjectState, folder: TrackId) -> usize {
     let tracks = project.tracks.all();
-    tracks.iter().rposition(|track| project.tracks.is_within(track.id, folder)).map_or(tracks.len(), |at| at + 1)
+    tracks
+        .iter()
+        .rposition(|track| project.tracks.is_within(track.id, folder))
+        .map_or(tracks.len(), |at| at + 1)
 }
 
 /// `kit` added to `project` at the selection (`selected`, in the order it
@@ -178,7 +261,11 @@ pub fn add(project: &ProjectState, golden: &TrackTemplate, selected: &[TrackId],
     let mut parent = anchor.and_then(|track| track.parent);
     let mut reused = 0;
     for folder in kit.folders {
-        let found = project.tracks.all().iter().find(|track| track.parent == parent && track.name.eq_ignore_ascii_case(folder));
+        let found = project
+            .tracks
+            .all()
+            .iter()
+            .find(|track| track.parent == parent && track.name.eq_ignore_ascii_case(folder));
         match found {
             Some(track) => {
                 parent = Some(track.id);
@@ -193,7 +280,12 @@ pub fn add(project: &ProjectState, golden: &TrackTemplate, selected: &[TrackId],
         let mut top = None;
         let mut found = 0;
         for folder in kit.folders {
-            match project.tracks.all().iter().find(|track| track.parent == top && track.name.eq_ignore_ascii_case(folder)) {
+            match project
+                .tracks
+                .all()
+                .iter()
+                .find(|track| track.parent == top && track.name.eq_ignore_ascii_case(folder))
+            {
                 Some(track) => {
                     top = Some(track.id);
                     found += 1;
@@ -205,7 +297,11 @@ pub fn add(project: &ProjectState, golden: &TrackTemplate, selected: &[TrackId],
             (parent, reused) = (top, found);
         }
     }
-    let named = if reused == kit.folders.len() { free_name(project, parent, kit.name) } else { kit.name.to_owned() };
+    let named = if reused == kit.folders.len() {
+        free_name(project, parent, kit.name)
+    } else {
+        kit.name.to_owned()
+    };
     let template = template(golden, kit, reused, &named)?;
     let mut next = project.tracks.all().iter().map(|track| track.id.0).max().unwrap_or(0);
     let mut fresh = || {
@@ -255,7 +351,12 @@ pub fn add(project: &ProjectState, golden: &TrackTemplate, selected: &[TrackId],
     }
     let own = added.get(kit.folders.len() - reused).map(|(id, _)| *id);
     let mut edits = vec![Edit::Together(actions)];
-    edits.extend(own.map(|id| Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![id], how: Pick::Only })));
+    edits.extend(own.map(|id| {
+        Edit::Timeline(TimelineAction::SelectTracks {
+            tracks: vec![id],
+            how: Pick::Only,
+        })
+    }));
     Ok(edits)
 }
 
@@ -269,18 +370,27 @@ mod tests {
     }
 
     fn after(project: &ProjectState, edits: &[Edit]) -> ProjectState {
-        let Some(Edit::Together(actions)) = edits.first() else { panic!("one step first: {edits:?}") };
+        let Some(Edit::Together(actions)) = edits.first() else {
+            panic!("one step first: {edits:?}")
+        };
         project.apply_all(actions).expect("the project takes it")
     }
 
     /// Every track as `(name, its folder's name)`, in order.
     fn shape(project: &ProjectState) -> Vec<(String, Option<String>)> {
         let name = |id: TrackId| project.tracks.get(id).map(|track| track.name.clone());
-        project.tracks.all().iter().map(|track| (track.name.clone(), track.parent.and_then(name))).collect()
+        project
+            .tracks
+            .all()
+            .iter()
+            .map(|track| (track.name.clone(), track.parent.and_then(name)))
+            .collect()
     }
 
     fn pairs(list: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
-        list.iter().map(|(name, folder)| ((*name).to_owned(), folder.map(str::to_owned))).collect()
+        list.iter()
+            .map(|(name, folder)| ((*name).to_owned(), folder.map(str::to_owned)))
+            .collect()
     }
 
     #[test]
@@ -294,7 +404,12 @@ mod tests {
             assert_eq!(template.tracks[own].name, kit.name);
             assert_eq!(template.tracks.len(), own + 1 + kit.inside.len(), "{}", tracks.slug());
             for (n, track) in template.tracks.iter().enumerate() {
-                assert!(track.look.color.is_some(), "{}: {} has the template's colour", tracks.slug(), track.name);
+                assert!(
+                    track.look.color.is_some(),
+                    "{}: {} has the template's colour",
+                    tracks.slug(),
+                    track.name
+                );
                 let parent = match n {
                     0 => None,
                     n if n <= own => Some(TemplateKey(n as u32 - 1)),
@@ -310,11 +425,22 @@ mod tests {
         let golden = golden();
         let names = |tracks| {
             let kit = kit(tracks);
-            template(&golden, &kit, 0, kit.name).unwrap().tracks.into_iter().map(|track| track.name).collect::<Vec<_>>()
+            template(&golden, &kit, 0, kit.name)
+                .unwrap()
+                .tracks
+                .into_iter()
+                .map(|track| track.name)
+                .collect::<Vec<_>>()
         };
-        assert_eq!(names(NewTracks::DrumKit), ["Drums", "Drum Kit", "Kick", "Snare", "Toms", "Cymbals", "Rooms"]);
+        assert_eq!(
+            names(NewTracks::DrumKit),
+            ["Drums", "Drum Kit", "Kick", "Snare", "Toms", "Cymbals", "Rooms"]
+        );
         assert_eq!(names(NewTracks::ElectronicDrums), ["Drums", "Electronic Kit", "Kick", "Snare"]);
-        assert_eq!(names(NewTracks::Percussion), ["Percussion", "Shaker", "Tambourine", "Conga", "Clap"]);
+        assert_eq!(
+            names(NewTracks::Percussion),
+            ["Percussion", "Shaker", "Tambourine", "Conga", "Clap"]
+        );
         assert_eq!(names(NewTracks::BassGuitar), ["Bass", "Bass Guitar"]);
         assert_eq!(names(NewTracks::SynthBass), ["Bass", "Synth Bass"]);
         assert_eq!(names(NewTracks::ElectricGuitar), ["Guitars", "Electric Guitar"]);
@@ -323,9 +449,18 @@ mod tests {
         assert_eq!(names(NewTracks::Synth), ["Synths", "Lead", "Pad", "Arp"]);
         assert_eq!(names(NewTracks::LeadVocals), ["Vocals", "Lead Vocals"]);
         assert_eq!(names(NewTracks::BackgroundVocals), ["Vocals", "BGVs"]);
-        assert_eq!(names(NewTracks::OrchestralWoodwinds), ["Orchestra", "Woodwinds", "Flutes", "Oboes", "Clarinets", "Bassoons"]);
-        assert_eq!(names(NewTracks::OrchestralBrass), ["Orchestra", "Brass", "Trumpets", "Horns", "Trombones", "Tuba"]);
-        assert_eq!(names(NewTracks::OrchestralStrings), ["Orchestra", "Strings", "Violins I", "Violins II", "Violas", "Cellos", "Basses"]);
+        assert_eq!(
+            names(NewTracks::OrchestralWoodwinds),
+            ["Orchestra", "Woodwinds", "Flutes", "Oboes", "Clarinets", "Bassoons"]
+        );
+        assert_eq!(
+            names(NewTracks::OrchestralBrass),
+            ["Orchestra", "Brass", "Trumpets", "Horns", "Trombones", "Tuba"]
+        );
+        assert_eq!(
+            names(NewTracks::OrchestralStrings),
+            ["Orchestra", "Strings", "Violins I", "Violins II", "Violas", "Cellos", "Basses"]
+        );
         assert_eq!(names(NewTracks::OrchestralPercussion), ["Orchestra", "Orchestral Percussion"]);
         assert_eq!(names(NewTracks::Sfx), ["SFX"]);
     }
@@ -350,7 +485,14 @@ mod tests {
         let kick = made.tracks.all().iter().find(|track| track.name == "Kick").unwrap().id;
         assert!(made.mixer.look(kick).color.is_some(), "coloured by the template");
         let kit_folder = made.tracks.all().iter().find(|track| track.name == "Drum Kit").unwrap().id;
-        assert_eq!(edits.get(1), Some(&Edit::Timeline(TimelineAction::SelectTracks { tracks: vec![kit_folder], how: Pick::Only })), "the kit's folder selected");
+        assert_eq!(
+            edits.get(1),
+            Some(&Edit::Timeline(TimelineAction::SelectTracks {
+                tracks: vec![kit_folder],
+                how: Pick::Only
+            })),
+            "the kit's folder selected"
+        );
     }
 
     #[test]
@@ -360,10 +502,16 @@ mod tests {
         let one = after(&song, &add(&song, &golden, &[], &kit(NewTracks::DrumKit)).unwrap());
         let two = after(&one, &add(&one, &golden, &[], &kit(NewTracks::DrumKit)).unwrap());
         let folders: Vec<(String, Option<String>)> = shape(&two).into_iter().filter(|(name, _)| name.starts_with("Drum")).collect();
-        assert_eq!(folders, pairs(&[("Drums", None), ("Drum Kit", Some("Drums")), ("Drum Kit 2", Some("Drums"))]));
+        assert_eq!(
+            folders,
+            pairs(&[("Drums", None), ("Drum Kit", Some("Drums")), ("Drum Kit 2", Some("Drums"))])
+        );
         let three = after(&two, &add(&two, &golden, &[], &kit(NewTracks::ElectronicDrums)).unwrap());
         let shaped = shape(&three);
-        assert!(shaped.contains(&("Electronic Kit".to_owned(), Some("Drums".to_owned()))), "{shaped:?}");
+        assert!(
+            shaped.contains(&("Electronic Kit".to_owned(), Some("Drums".to_owned()))),
+            "{shaped:?}"
+        );
         assert_eq!(shaped.iter().filter(|(name, _)| name == "Drums").count(), 1, "one Drums folder");
     }
 
@@ -380,12 +528,24 @@ mod tests {
         let golden = golden();
         let song = ProjectState::default();
         let bass = after(&song, &add(&song, &golden, &[], &kit(NewTracks::BassGuitar)).unwrap());
-        let with_guide = bass.apply(&ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(100), "Guide") })).unwrap();
+        let with_guide = bass
+            .apply(&ProjectAction::Track(TrackAction::AddTrack {
+                track: Track::new(TrackId(100), "Guide"),
+            }))
+            .unwrap();
         let guide = TrackId(100);
-        let synth = after(&with_guide, &add(&with_guide, &golden, &[guide], &kit(NewTracks::SynthBass)).unwrap());
+        let synth = after(
+            &with_guide,
+            &add(&with_guide, &golden, &[guide], &kit(NewTracks::SynthBass)).unwrap(),
+        );
         assert_eq!(
             shape(&synth),
-            pairs(&[("Bass", None), ("Bass Guitar", Some("Bass")), ("Synth Bass", Some("Bass")), ("Guide", None)])
+            pairs(&[
+                ("Bass", None),
+                ("Bass Guitar", Some("Bass")),
+                ("Synth Bass", Some("Bass")),
+                ("Guide", None)
+            ])
         );
     }
 
@@ -404,7 +564,10 @@ mod tests {
         let song = ProjectState::from_parts([Track::new(TrackId(1), "Click")], []);
         let edits = add(&song, &golden(), &[], &kit(NewTracks::OrchestralStrings)).unwrap();
         let Edit::Together(actions) = &edits[0] else { panic!("one step") };
-        assert!(actions.iter().all(|action| matches!(action, ProjectAction::Track(_) | ProjectAction::Mixer(_) | ProjectAction::Routing(_) | ProjectAction::Effects(_))));
+        assert!(actions.iter().all(|action| matches!(
+            action,
+            ProjectAction::Track(_) | ProjectAction::Mixer(_) | ProjectAction::Routing(_) | ProjectAction::Effects(_)
+        )));
         assert_eq!(after(&song, &edits).tracks.len(), 1 + 7);
     }
 }

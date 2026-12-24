@@ -153,7 +153,9 @@ impl<'t> Reader<'t> {
     }
 
     fn required<'v>(&self, fields: &mut Fields<'v>, name: &'static str) -> Result<&'v Value> {
-        fields.take(name).ok_or_else(|| self.error(fields.span, Problem::Missing { field: name }))
+        fields
+            .take(name)
+            .ok_or_else(|| self.error(fields.span, Problem::Missing { field: name }))
     }
 
     fn finish(&self, fields: Fields<'_>) -> Result<()> {
@@ -193,7 +195,13 @@ impl<'t> Reader<'t> {
         Ok(fields.take(name).map(|v| self.flag(v)).transpose()?.unwrap_or(default))
     }
 
-    fn block<T>(&self, fields: &mut Fields<'_>, name: &'static str, what: &'static str, read: impl FnOnce(&mut Fields<'_>) -> Result<T>) -> Result<T> {
+    fn block<T>(
+        &self,
+        fields: &mut Fields<'_>,
+        name: &'static str,
+        what: &'static str,
+        read: impl FnOnce(&mut Fields<'_>) -> Result<T>,
+    ) -> Result<T> {
         let value = self.required(fields, name)?;
         let mut inner = self.fields(value, None, what)?;
         let out = read(&mut inner)?;
@@ -208,7 +216,11 @@ impl<'t> Reader<'t> {
     /// A block of `name number` pairs, in order.
     fn numbers(&self, value: &Value) -> Result<Vec<(String, f64)>> {
         let fields = self.fields(value, None, "a block of names and numbers")?;
-        fields.entries.iter().map(|(name, _, value, _)| Ok((name.to_string(), self.number(value)?))).collect()
+        fields
+            .entries
+            .iter()
+            .map(|(name, _, value, _)| Ok((name.to_string(), self.number(value)?)))
+            .collect()
     }
 
     // ── the file's parts ──
@@ -306,7 +318,11 @@ impl<'t> Reader<'t> {
         fx.on = self.opt_flag(&mut fields, "on", true)?;
         if let Some(value) = fields.take("set") {
             let set = self.fields(value, None, "settings ({Name value, …})")?;
-            fx.set = set.entries.iter().map(|(name, _, value, _)| Ok((name.to_string(), self.text(value)?))).collect::<Result<_>>()?;
+            fx.set = set
+                .entries
+                .iter()
+                .map(|(name, _, value, _)| Ok((name.to_string(), self.text(value)?)))
+                .collect::<Result<_>>()?;
         }
         fx.rest_off = self.opt_text(&mut fields, "rest-off")?;
         fx.on_for = self.opt_texts(&mut fields, "on-for")?;
@@ -453,7 +469,9 @@ impl<'t> Reader<'t> {
             })
         })?;
         let gates = self.block(fields, "gates", "the gates", |f| {
-            let (key_start, key_count) = self.block(f, "key-channels", "channels ({start …, count …})", |k| Ok((self.req_whole(k, "start")?, self.req_whole(k, "count")?)))?;
+            let (key_start, key_count) = self.block(f, "key-channels", "channels ({start …, count …})", |k| {
+                Ok((self.req_whole(k, "start")?, self.req_whole(k, "count")?))
+            })?;
             Ok(Gates {
                 key_start,
                 key_count,
@@ -638,7 +656,11 @@ impl Writer {
         if !group.inherit_prefix {
             self.line(d, "inherit-prefix false");
         }
-        let lists = [("blocked-prefixes", &group.blocked_prefixes), ("patterns", &group.patterns), ("exclude", &group.exclude)];
+        let lists = [
+            ("blocked-prefixes", &group.blocked_prefixes),
+            ("patterns", &group.patterns),
+            ("exclude", &group.exclude),
+        ];
         for (key, items) in lists {
             if !items.is_empty() {
                 self.line(d, &format!("{key} {}", list(items)));
@@ -670,11 +692,19 @@ impl Writer {
             self.line(d, &format!("uses {}", list(&group.uses)));
         }
         if !group.defaults.is_empty() {
-            let pairs: Vec<String> = group.defaults.iter().map(|(field, value)| format!("{{field {}, value {}}}", scalar(field), scalar(value))).collect();
+            let pairs: Vec<String> = group
+                .defaults
+                .iter()
+                .map(|(field, value)| format!("{{field {}, value {}}}", scalar(field), scalar(value)))
+                .collect();
             self.line(d, &format!("defaults ({})", pairs.join(" ")));
         }
         if !group.grouping.is_empty() {
-            let pairs: Vec<String> = group.grouping.iter().map(|(field, strategy)| format!("{{field {}, strategy {}}}", scalar(field), scalar(strategy))).collect();
+            let pairs: Vec<String> = group
+                .grouping
+                .iter()
+                .map(|(field, strategy)| format!("{{field {}, strategy {}}}", scalar(field), scalar(strategy)))
+                .collect();
             self.line(d, &format!("grouping ({})", pairs.join(" ")));
         }
         if !group.descriptors.is_empty() {
@@ -724,7 +754,11 @@ impl Writer {
             parts.push("on false".into());
         }
         if !fx.set.is_empty() {
-            let set: Vec<String> = fx.set.iter().map(|(name, value)| format!("{} {}", scalar(name), scalar(value))).collect();
+            let set: Vec<String> = fx
+                .set
+                .iter()
+                .map(|(name, value)| format!("{} {}", scalar(name), scalar(value)))
+                .collect();
             parts.push(format!("set {{{}}}", set.join(", ")));
         }
         if let Some(pattern) = &fx.rest_off {
@@ -771,7 +805,10 @@ impl Writer {
     }
 
     fn numbers(pairs: &[(String, f64)]) -> String {
-        let inner: Vec<String> = pairs.iter().map(|(name, value)| format!("{} {}", scalar(name), number(*value))).collect();
+        let inner: Vec<String> = pairs
+            .iter()
+            .map(|(name, value)| format!("{} {}", scalar(name), number(*value)))
+            .collect();
         format!("{{{}}}", inner.join(", "))
     }
 
@@ -786,7 +823,10 @@ impl Writer {
         self.line(0, "mix {");
         let d = 1;
         let s = &mix.separated_record;
-        self.line(d, &format!("separated-record {{stems {}, at-least {}}}", list(&s.stems), s.at_least));
+        self.line(
+            d,
+            &format!("separated-record {{stems {}, at-least {}}}", list(&s.stems), s.at_least),
+        );
         let c = &mix.chains;
         self.line(d, "chains {");
         self.line(d + 1, &format!("tone {}", Writer::fxs(&c.tone)));
@@ -809,7 +849,13 @@ impl Writer {
         let k = &mix.kit_loudness;
         self.line(
             d,
-            &format!("kit-loudness {{lufs {}, window-steps {}, step-ms {}, most-db {}}}", number(k.lufs), k.window_steps, number(k.step_ms), number(k.most_db)),
+            &format!(
+                "kit-loudness {{lufs {}, window-steps {}, step-ms {}, most-db {}}}",
+                number(k.lufs),
+                k.window_steps,
+                number(k.step_ms),
+                number(k.most_db)
+            ),
         );
         let p = &mix.process;
         self.line(d, "process {");
@@ -869,7 +915,15 @@ impl Writer {
         self.line(d + 1, ")");
         self.line(d + 1, "start (");
         for start in &v.start {
-            self.line(d + 2, &format!("{{folder {}, name {}, level-db {}}}", scalar(&start.folder), scalar(&start.name), number(start.level_db)));
+            self.line(
+                d + 2,
+                &format!(
+                    "{{folder {}, name {}, level-db {}}}",
+                    scalar(&start.folder),
+                    scalar(&start.name),
+                    number(start.level_db)
+                ),
+            );
         }
         self.line(d + 1, ")");
         self.line(d + 1, &format!("quiet-db {}", number(v.quiet_db)));
@@ -896,7 +950,14 @@ impl Writer {
         for r in &o.ranges {
             self.line(
                 d + 2,
-                &format!("{{piece {}, low {}, high {}, q {}, release {}}}", scalar(&r.piece), number(r.low), number(r.high), scalar(&r.q), scalar(&r.release)),
+                &format!(
+                    "{{piece {}, low {}, high {}, q {}, release {}}}",
+                    scalar(&r.piece),
+                    number(r.low),
+                    number(r.high),
+                    scalar(&r.q),
+                    scalar(&r.release)
+                ),
             );
         }
         self.line(d + 1, ")");
@@ -921,7 +982,15 @@ impl Writer {
         self.line(d + 1, ")");
         self.line(d, "}");
         let h = &mix.hidden;
-        self.line(d, &format!("hidden {{captures {}, buses {}, after-order {}}}", list(&h.captures), h.buses, list(&h.after_order)));
+        self.line(
+            d,
+            &format!(
+                "hidden {{captures {}, buses {}, after-order {}}}",
+                list(&h.captures),
+                h.buses,
+                list(&h.after_order)
+            ),
+        );
         self.line(d, &format!("triggers {}", list(&mix.triggers)));
         self.line(d, &format!("muted-stems {}", list(&mix.muted_stems)));
         let order = &mix.order;

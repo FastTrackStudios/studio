@@ -168,7 +168,10 @@ impl RecordState {
     /// Where it is after `action`, or why that's refused.
     pub fn apply(&self, action: &RecordAction) -> Result<RecordState, RecordError> {
         Ok(match (self, action) {
-            (RecordState::Recording { .. }, RecordAction::ArmVideoCapture { .. } | RecordAction::DisarmVideoCapture | RecordAction::StartVideoCapture { .. }) => {
+            (
+                RecordState::Recording { .. },
+                RecordAction::ArmVideoCapture { .. } | RecordAction::DisarmVideoCapture | RecordAction::StartVideoCapture { .. },
+            ) => {
                 return Err(RecordError::Recording);
             }
             (_, RecordAction::ArmVideoCapture { source, format }) => {

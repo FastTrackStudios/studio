@@ -73,7 +73,10 @@ pub enum Intent {
     },
     /// A manufacturer's swatch — `Gel { manufacturer: "Lee", number: "201" }`.
     // r[impl color.gel] - the reference is what is stored
-    Gel { manufacturer: std::sync::Arc<str>, number: std::sync::Arc<str> },
+    Gel {
+        manufacturer: std::sync::Arc<str>,
+        number: std::sync::Arc<str>,
+    },
 }
 
 const fn one() -> f32 {
@@ -589,7 +592,11 @@ impl Intent {
         let linear = Rgb::new(light.red / max, light.green / max, light.blue / max);
         let encode = |c: f32| {
             let c = c.clamp(0.0, 1.0);
-            if c <= 0.003_130_8 { c * 12.92 } else { 1.055_f32.mul_add(c.powf(1.0 / 2.4), -0.055) }
+            if c <= 0.003_130_8 {
+                c * 12.92
+            } else {
+                1.055_f32.mul_add(c.powf(1.0 / 2.4), -0.055)
+            }
         };
         Some(Rgb::new(encode(linear.red), encode(linear.green), encode(linear.blue)))
     }
@@ -833,7 +840,13 @@ const WHITISH_CHROMA: f32 = 60.0;
 /// than its red (#1149: a mover pressed Red showed orange).
 fn chroma_ab(xyy: Xyy) -> (f32, f32) {
     let xyz = Xyy { luminance: 1.0, ..xyy }.to_xyz();
-    let f = |t: f32| if t > 0.008_856 { t.cbrt() } else { 7.787_f32.mul_add(t, 16.0 / 116.0) };
+    let f = |t: f32| {
+        if t > 0.008_856 {
+            t.cbrt()
+        } else {
+            7.787_f32.mul_add(t, 16.0 / 116.0)
+        }
+    };
     let (fx, fy, fz) = (f(xyz.x / 0.950_47), f(xyz.y), f(xyz.z / 1.088_83));
     (500.0 * (fx - fy), 200.0 * (fy - fz))
 }
@@ -961,7 +974,16 @@ mod memo {
         for emitter in emitters {
             (emitter.x.to_bits(), emitter.y.to_bits(), emitter.max_lumens.to_bits()).hash(&mut hasher);
         }
-        ([target.x.to_bits(), target.y.to_bits(), target.luminance.to_bits(), quality.to_bits()], hasher.finish(), emitters.len())
+        (
+            [
+                target.x.to_bits(),
+                target.y.to_bits(),
+                target.luminance.to_bits(),
+                quality.to_bits(),
+            ],
+            hasher.finish(),
+            emitters.len(),
+        )
     }
 
     fn slot(key: &Key) -> usize {
@@ -1134,15 +1156,34 @@ mod tests {
     /// fresh solve gives, bit for bit, and one that doesn't remembers none.
     #[test]
     fn a_remembered_solve_is_the_solve() {
-        let intents = [Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)), Intent::Rgb(Rgb::new(0.2, 0.4, 1.0)), Intent::Rgb(Rgb::new(1.0, 0.05, 0.03))];
+        let intents = [
+            Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)),
+            Intent::Rgb(Rgb::new(0.2, 0.4, 1.0)),
+            Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)),
+        ];
         let fresh: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
-        assert!(!memo::recall(intents[0].xyy().unwrap(), &rgbw(), DEFAULT_QUALITY, &mut [0.0; MAX_EMITTERS]), "this thread keeps none");
+        assert!(
+            !memo::recall(intents[0].xyy().unwrap(), &rgbw(), DEFAULT_QUALITY, &mut [0.0; MAX_EMITTERS]),
+            "this thread keeps none"
+        );
         std::thread::spawn(move || {
             memoize_on_this_thread();
             let remembered: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
             let again: Vec<Vec<f32>> = intents.iter().map(|intent| solve(intent, &rgbw(), DEFAULT_QUALITY)).collect();
-            assert!(memo::recall(intents[0].xyy().unwrap(), &rgbw(), DEFAULT_QUALITY.clamp(0.0, 1.0), &mut [0.0; MAX_EMITTERS]), "kept");
-            let bits = |all: &Vec<Vec<f32>>| all.iter().map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>()).collect::<Vec<_>>();
+            assert!(
+                memo::recall(
+                    intents[0].xyy().unwrap(),
+                    &rgbw(),
+                    DEFAULT_QUALITY.clamp(0.0, 1.0),
+                    &mut [0.0; MAX_EMITTERS]
+                ),
+                "kept"
+            );
+            let bits = |all: &Vec<Vec<f32>>| {
+                all.iter()
+                    .map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            };
             assert_eq!(bits(&remembered), bits(&fresh));
             assert_eq!(bits(&again), bits(&fresh));
         })
@@ -1154,7 +1195,11 @@ mod tests {
     fn a_fixture_of_many_emitters_is_solved() {
         let mut emitters = vec![emitter("White", 0.33, 0.34, 1.0); 6];
         for _ in 0..7 {
-            emitters.extend([emitter("Red", 0.69, 0.31, 0.25), emitter("Green", 0.20, 0.70, 0.60), emitter("Blue", 0.14, 0.06, 0.10)]);
+            emitters.extend([
+                emitter("Red", 0.69, 0.31, 0.25),
+                emitter("Green", 0.20, 0.70, 0.60),
+                emitter("Blue", 0.14, 0.06, 0.10),
+            ]);
         }
         let levels = solve(&Intent::Rgb(Rgb::new(1.0, 0.05, 0.03)), &emitters, DEFAULT_QUALITY);
         assert_eq!(levels.len(), emitters.len());

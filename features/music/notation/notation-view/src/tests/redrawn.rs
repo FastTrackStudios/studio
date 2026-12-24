@@ -9,16 +9,34 @@ use theme::look::Look;
 
 /// Four pages of one eight-bar section after another.
 fn long(edited: usize, chord: &str) -> String {
-    let sections = (0..16).map(|n| format!("\nVS 8\n{} | Am7 | D7 // G // | Cadd9\nEm7 | Am7 // D7 // | G | %\n", if n == edited { chord } else { "Gmaj7" }));
-    std::iter::once("Long - Nobody\n120bpm 4/4 #G\n".to_owned()).chain(sections).collect()
+    let sections = (0..16).map(|n| {
+        format!(
+            "\nVS 8\n{} | Am7 | D7 // G // | Cadd9\nEm7 | Am7 // D7 // | G | %\n",
+            if n == edited { chord } else { "Gmaj7" }
+        )
+    });
+    std::iter::once("Long - Nobody\n120bpm 4/4 #G\n".to_owned())
+        .chain(sections)
+        .collect()
 }
 
 fn asked(text: String, look: &Arc<Look>) -> Ask {
-    Ask { song: "long".into(), text: text.into(), revision: 1, fit: crate::pictures::Fit::Room(Room::FULL), look: look.clone() }
+    Ask {
+        song: "long".into(),
+        text: text.into(),
+        revision: 1,
+        fit: crate::pictures::Fit::Room(Room::FULL),
+        look: look.clone(),
+    }
 }
 
 fn kept(before: &Drawn, after: &Drawn) -> Vec<bool> {
-    before.pictures.iter().zip(after.pictures.iter()).map(|(a, b)| Arc::ptr_eq(a, b)).collect()
+    before
+        .pictures
+        .iter()
+        .zip(after.pictures.iter())
+        .map(|(a, b)| Arc::ptr_eq(a, b))
+        .collect()
 }
 
 #[test]
@@ -30,7 +48,11 @@ fn an_edit_paints_its_own_page_and_the_others_keep_theirs() {
     // The eighth of sixteen sections: on one page, nowhere near the first or last.
     let after = draw(2, &asked(long(7, "Bm7"), &look), Ok(Room::FULL), Some((&look, &first)));
     let kept_now = kept(&first, &after);
-    assert_eq!(kept_now.iter().filter(|kept| !**kept).count(), 1, "one page painted again: {kept_now:?}");
+    assert_eq!(
+        kept_now.iter().filter(|kept| !**kept).count(),
+        1,
+        "one page painted again: {kept_now:?}"
+    );
     assert!(kept_now[0] && kept_now[pages - 1], "{kept_now:?}");
     // In another look, or with nothing before, every page is.
     assert!(!kept(&first, &draw(3, &asked(long(99, ""), &look), Ok(Room::FULL), None)).contains(&true));

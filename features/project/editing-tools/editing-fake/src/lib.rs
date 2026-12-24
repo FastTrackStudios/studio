@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use editing::{
-    EditAnswer, EditOutcome, EditQuery, EditRequest, Editor, EditingAction, Event, EventId, Origin, RequestError, Song,
+    EditAnswer, EditOutcome, EditQuery, EditRequest, EditingAction, Editor, Event, EventId, Origin, RequestError, Song,
     service::read_document,
 };
 
@@ -36,7 +36,12 @@ impl Editor for DocumentEditor {
         let group = song.group(request.group())?;
         let editing = match &request {
             EditRequest::AddSnappedEvent {
-                class, at, snap: false, now: false, note, ..
+                class,
+                at,
+                snap: false,
+                now: false,
+                note,
+                ..
             } => {
                 let mut event = Event::new(EventId(format!("{}@{:.1}", class.0, at * 1000.0)), class.clone(), *at);
                 event.origin = Origin::Manual;
@@ -72,7 +77,11 @@ pub fn renewed(events: &[Event]) -> BTreeMap<EventId, EventId> {
     events
         .iter()
         .map(|e| {
-            let take = if e.take.0.is_empty() { String::new() } else { format!("~{}", e.take.0) };
+            let take = if e.take.0.is_empty() {
+                String::new()
+            } else {
+                format!("~{}", e.take.0)
+            };
             (e.id.clone(), EventId(format!("{}@{:.1}{take}", e.class.0, e.at * 1000.0)))
         })
         .filter(|(old, new)| old != new)

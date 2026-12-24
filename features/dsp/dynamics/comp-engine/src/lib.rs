@@ -865,7 +865,8 @@ impl Processor for CompProcessor {
         self.stage.chain.listen_to_key(watched && !self.stage.multi);
         self.levels.enter(&mut self.left[..frames], &mut self.right[..frames]);
         if watched {
-            self.measuring.enter(&self.meters, begun, &self.left[..frames], &self.right[..frames]);
+            self.measuring
+                .enter(&self.meters, begun, &self.left[..frames], &self.right[..frames]);
         } else {
             self.measuring.rest(&self.meters);
         }

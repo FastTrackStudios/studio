@@ -91,10 +91,7 @@ pub fn checkout_root() -> Option<PathBuf> {
         std::env::current_exe().ok(),
         std::env::current_dir().ok(),
     ];
-    starts
-        .into_iter()
-        .flatten()
-        .find_map(|start| find_checkout_above(&start))
+    starts.into_iter().flatten().find_map(|start| find_checkout_above(&start))
 }
 
 /// `rel` inside the [`checkout_root`] — or, outside a checkout, relative to

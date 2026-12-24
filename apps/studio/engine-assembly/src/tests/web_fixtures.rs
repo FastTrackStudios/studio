@@ -37,7 +37,9 @@ fn capture_bytes() -> Vec<u8> {
 
 /// A cabinet's impulse response: a decaying, filtered click (a WAV).
 fn ir_bytes() -> Vec<u8> {
-    let ir: Vec<f32> = (0..1024).map(|n| (-(n as f32) / 120.0).exp() * ((n as f32) * 0.21).cos() * if n == 0 { 1.0 } else { 0.5 }).collect();
+    let ir: Vec<f32> = (0..1024)
+        .map(|n| (-(n as f32) / 120.0).exp() * ((n as f32) * 0.21).cos() * if n == 0 { 1.0 } else { 0.5 })
+        .collect();
     signal_dsp::wav::write_mono_f32(&ir, RATE)
 }
 
@@ -70,7 +72,15 @@ fn one(name: &'static str, block: Block, files: Vec<(String, Vec<u8>)>, changes:
 }
 
 fn set(frame: usize, block: &str, parameter: &str, value: f64) -> (usize, Command) {
-    (frame, Command::Set { patch: "a/a".into(), block: block.into(), parameter: parameter.into(), value })
+    (
+        frame,
+        Command::Set {
+            patch: "a/a".into(),
+            block: block.into(),
+            parameter: parameter.into(),
+            value,
+        },
+    )
 }
 
 fn cases(files: &Path) -> Vec<Case> {
@@ -82,14 +92,24 @@ fn cases(files: &Path) -> Vec<Case> {
     let mut cases = vec![
         one("gain", with(b("x", "gain"), &[]), vec![], vec![]),
         one("drive", with(b("x", "drive"), &[("drive", 12.0)]), vec![], vec![]),
-        one("eq", with(b("x", "eq"), &[("output_gain", 4.0)]), vec![], vec![set(20_000, "x", "output_gain", -3.0)]),
+        one(
+            "eq",
+            with(b("x", "eq"), &[("output_gain", 4.0)]),
+            vec![],
+            vec![set(20_000, "x", "output_gain", -3.0)],
+        ),
         one("comp", b("x", "comp"), vec![], vec![]),
         one("de-esser", b("x", "de-esser"), vec![], vec![]),
         one("gate", with(b("x", "gate"), &[("threshold", -40.0)]), vec![], vec![]),
         one("limiter", b("x", "limiter"), vec![], vec![]),
         one("saturation", b("x", "saturation"), vec![], vec![]),
         one("modulation", b("x", "modulation"), vec![], vec![]),
-        one("pitch", with(b("x", "pitch"), &[("semitones", -12.0), ("mix", 0.7)]), vec![], vec![]),
+        one(
+            "pitch",
+            with(b("x", "pitch"), &[("semitones", -12.0), ("mix", 0.7)]),
+            vec![],
+            vec![],
+        ),
         one("unison", b("x", "unison"), vec![], vec![]),
         one("transient", b("x", "transient"), vec![], vec![]),
         one("delay", b("x", "delay"), vec![], vec![]),
@@ -116,13 +136,24 @@ fn cases(files: &Path) -> Vec<Case> {
         one(
             "cab",
             Block {
-                asset: Some(AssetRef { path: ir.clone(), blake3: None }),
+                asset: Some(AssetRef {
+                    path: ir.clone(),
+                    blake3: None,
+                }),
                 ..b("x", "cab")
             },
             vec![(ir.clone(), ir_bytes())],
             vec![],
         ),
-        one("reverb-algorithm", Block { algorithm: Some("plate".into()), ..b("x", "reverb") }, vec![], vec![]),
+        one(
+            "reverb-algorithm",
+            Block {
+                algorithm: Some("plate".into()),
+                ..b("x", "reverb")
+            },
+            vec![],
+            vec![],
+        ),
     ];
     // A real capture (WaveNet, NAM's standard), when one is named: the
     // captures are private, so none is in the repo.
@@ -151,7 +182,10 @@ fn cases(files: &Path) -> Vec<Case> {
             ..with(b("amp", "nam"), &[("output_db", 6.0)])
         });
         blocks.push(b("eq", "eq"));
-        blocks.push(Block { bypass: true, ..with(b("boost", "eq"), &[("output_gain", 4.0)]) });
+        blocks.push(Block {
+            bypass: true,
+            ..with(b("boost", "eq"), &[("output_gain", 4.0)])
+        });
         blocks.push(b("limit", "limiter"));
         Chain::serial("scene", blocks)
     };
@@ -163,9 +197,24 @@ fn cases(files: &Path) -> Vec<Case> {
         },
         files: vec![(capture.clone(), capture_bytes())],
         changes: vec![
-            (9_000, Command::Bypass { patch: "clean/clean".into(), block: "boost".into(), bypass: false }),
+            (
+                9_000,
+                Command::Bypass {
+                    patch: "clean/clean".into(),
+                    block: "boost".into(),
+                    bypass: false,
+                },
+            ),
             (18_000, Command::Play("moog/moog".into())),
-            (30_000, Command::Set { patch: "moog/moog".into(), block: "synth".into(), parameter: "mix".into(), value: 0.3 }),
+            (
+                30_000,
+                Command::Set {
+                    patch: "moog/moog".into(),
+                    block: "synth".into(),
+                    parameter: "mix".into(),
+                    value: 0.3,
+                },
+            ),
             (40_000, Command::Play("clean/clean".into())),
         ],
     });
@@ -186,7 +235,11 @@ fn render(
     changes: &[(usize, Command)],
 ) -> [Vec<f32>; 2] {
     let rate = SampleRate::new(RATE).unwrap();
-    let format = Format { max_frames: QUANTUM, channels: 2, events: 256 };
+    let format = Format {
+        max_frames: QUANTUM,
+        channels: 2,
+        events: 256,
+    };
     let mut buffers = processor::Rig::new(&*processor, &format);
     let mut out = [Vec::with_capacity(input.len()), Vec::with_capacity(input.len())];
     let mut next = 0;
@@ -212,7 +265,12 @@ fn render(
 fn apply(control: &PatchesControl, change: &Command) -> bool {
     match change {
         Command::Play(id) => control.play(id),
-        Command::Set { patch, block, parameter, value } => control.set(patch, block, parameter, *value),
+        Command::Set {
+            patch,
+            block,
+            parameter,
+            value,
+        } => control.set(patch, block, parameter, *value),
         Command::Bypass { patch, block, bypass } => control.bypass(patch, block, *bypass),
         Command::Mute(muted) => {
             control.mute_input(*muted);
@@ -223,8 +281,15 @@ fn apply(control: &PatchesControl, change: &Command) -> bool {
 }
 
 fn native(case: &Case, input: &[f32]) -> [Vec<f32>; 2] {
-    let making = effect_making::Making { rate: SampleRate::new(RATE).unwrap(), max_frames: QUANTUM, channels: 2, rendering: effect_making::Rendering::Offline };
-    let (control, mut processor) = studio_parts::signal::build(&case.patches, making, crate::rig::make_block(studio_parts::built_in_effects::all())).unwrap_or_else(|why| panic!("{}: {why}", case.name));
+    let making = effect_making::Making {
+        rate: SampleRate::new(RATE).unwrap(),
+        max_frames: QUANTUM,
+        channels: 2,
+        rendering: effect_making::Rendering::Offline,
+    };
+    let (control, mut processor) =
+        studio_parts::signal::build(&case.patches, making, crate::rig::make_block(studio_parts::built_in_effects::all()))
+            .unwrap_or_else(|why| panic!("{}: {why}", case.name));
     render(&mut processor, &control, input, &case.changes)
 }
 
@@ -246,7 +311,11 @@ fn write_fixture(dir: &Path, case: &Case, input: &[f32], out: &[Vec<f32>; 2]) {
         std::fs::write(here.join(&file), bytes).unwrap();
         files.insert(path.clone(), json!(file));
     }
-    let changes: Vec<_> = case.changes.iter().map(|(at, change)| json!({ "frame": at, "command": change })).collect();
+    let changes: Vec<_> = case
+        .changes
+        .iter()
+        .map(|(at, change)| json!({ "frame": at, "command": change }))
+        .collect();
     let about = json!({ "name": case.name, "rate": RATE, "rig": case.patches, "files": files, "changes": changes });
     std::fs::write(here.join("case.json"), serde_json::to_vec_pretty(&about).unwrap()).unwrap();
     std::fs::write(here.join("input.f32"), f32_bytes(input)).unwrap();

@@ -38,7 +38,13 @@ pub fn listed(library: &Library) -> Vec<LibraryLook> {
     let mut out: Vec<LibraryLook> = library
         .looks
         .iter()
-        .map(|(id, look)| LibraryLook { id: id.clone(), name: look.name.clone(), hold: look.kind == "hold", overlay: look.kind == "overlay", intent: look.intent.clone() })
+        .map(|(id, look)| LibraryLook {
+            id: id.clone(),
+            name: look.name.clone(),
+            hold: look.kind == "hold",
+            overlay: look.kind == "overlay",
+            intent: look.intent.clone(),
+        })
         .collect();
     out.sort_by_key(|look| (look.hold, look.overlay));
     out
@@ -68,7 +74,9 @@ pub fn role_groups(library: &Library, bindings: &BTreeMap<String, Vec<String>>) 
         .roles
         .iter()
         .filter_map(|role| match ignition_library::resolve(library, &venue, &role.id) {
-            ignition_library::Resolved::Groups(groups) | ignition_library::Resolved::Fallback { groups, .. } => Some((role.id.clone(), groups)),
+            ignition_library::Resolved::Groups(groups) | ignition_library::Resolved::Fallback { groups, .. } => {
+                Some((role.id.clone(), groups))
+            }
             ignition_library::Resolved::Unmapped => None,
         })
         .collect()
@@ -140,7 +148,10 @@ pub fn step_level(look: &Look, step: &ignition_library::format::Step, role: &str
         return *level;
     }
     let words = look.roles.get(role).map_or("", String::as_str);
-    let named = words.strip_prefix("as ").and_then(|rest| rest.split([':', ',', ' ']).next()).filter(|r| step.levels.contains_key(*r));
+    let named = words
+        .strip_prefix("as ")
+        .and_then(|rest| rest.split([':', ',', ' ']).next())
+        .filter(|r| step.levels.contains_key(*r));
     let like = named.or(match role {
         "towers" => Some("back"),
         "movers" => Some("beams"),
@@ -198,11 +209,19 @@ pub(crate) fn level_entry(column: &DeskColumn, level: f32) -> Option<SeedColumn>
     match fullest {
         Some(entry) => {
             let made = entry.level.unwrap_or(1.0);
-            Some(SeedColumn { column: column.id, entry: entry.id, level: Some((level.max(0.0) / made).clamp(0.0, 1.0)) })
+            Some(SeedColumn {
+                column: column.id,
+                entry: entry.id,
+                level: Some((level.max(0.0) / made).clamp(0.0, 1.0)),
+            })
         }
         None => {
             let off = column.entries.iter().find(|e| e.off)?;
-            Some(SeedColumn { column: column.id, entry: off.id, level: None })
+            Some(SeedColumn {
+                column: column.id,
+                entry: off.id,
+                level: None,
+            })
         }
     }
 }
@@ -213,7 +232,11 @@ pub(crate) fn colour_entry(column: &DeskColumn, preset: Option<&ignition_library
     let colour = preset.and_then(|p| p.slots.get(slot));
     let named = colour.and_then(|c| column.entries.iter().find(|e| e.name.eq_ignore_ascii_case(c)));
     let entry = named.or_else(|| column.entries.iter().find(|e| e.name == scheme_slot(slot)))?;
-    Some(SeedColumn { column: column.id, entry: entry.id, level: None })
+    Some(SeedColumn {
+        column: column.id,
+        entry: entry.id,
+        level: None,
+    })
 }
 
 /// The library effect a continuous layer plays: the first (by name)
@@ -224,7 +247,9 @@ fn continuous_effect<'d>(desk: &'d PhoneDesk, tags: &[String]) -> Option<&'d str
     let score = |own: &[String]| {
         let matched = own.iter().filter(|t| tags.contains(t)).count();
         let runs = own.iter().any(|t| t == "continuous" || t == "move");
-        let fired = own.iter().any(|t| matches!(t.as_str(), "hit" | "fill" | "build" | "stop" | "ending" | "transition"));
+        let fired = own
+            .iter()
+            .any(|t| matches!(t.as_str(), "hit" | "fill" | "build" | "stop" | "ending" | "transition"));
         (matched, runs, !fired)
     };
     desk.library
@@ -270,7 +295,16 @@ pub fn seed(library: &Library, id: &str, desk: &PhoneDesk, roles: &BTreeMap<Stri
     let colours = library.presets.get(preset_id);
     let mut seeded = Seeded {
         name: look.name.clone(),
-        steps: look.steps.iter().enumerate().map(|(n, s)| Step { id: u8::try_from(n).unwrap_or(u8::MAX), name: s.name.clone(), at: s.at }).collect(),
+        steps: look
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(n, s)| Step {
+                id: u8::try_from(n).unwrap_or(u8::MAX),
+                name: s.name.clone(),
+                at: s.at,
+            })
+            .collect(),
         focus: look.focus.get("default").map_or(1.0, |f| focus_named(f).at()),
         preset: colours.map(|_| preset_id.to_owned()),
         ..Seeded::default()
@@ -302,18 +336,35 @@ pub fn seed(library: &Library, id: &str, desk: &PhoneDesk, roles: &BTreeMap<Stri
                     if let Some(one) = column_of(desk, group, Family::Colour).and_then(|c| colour_entry(c, colours, slot)) {
                         put(one, &mut columns);
                     }
-                    let runs = look.continuous.iter().filter(|c| c.roles.iter().any(|r| r == *role) && look.steps.iter().position(|s| s.name == c.from).is_some_and(|from| n >= from));
+                    let runs = look.continuous.iter().filter(|c| {
+                        c.roles.iter().any(|r| r == *role) && look.steps.iter().position(|s| s.name == c.from).is_some_and(|from| n >= from)
+                    });
                     for run in runs {
-                        let (Some(effect), Some(fx)) = (continuous_effect(desk, &run.tags), column_of(desk, group, Family::Fx)) else { continue };
+                        let (Some(effect), Some(fx)) = (continuous_effect(desk, &run.tags), column_of(desk, group, Family::Fx)) else {
+                            continue;
+                        };
                         match fx.entries.iter().find(|e| e.effect.as_deref() == Some(effect)) {
-                            Some(entry) => put(SeedColumn { column: fx.id, entry: entry.id, level: None }, &mut columns),
-                            None if !seeded.missing.iter().any(|(c, e)| *c == fx.id && e == effect) => seeded.missing.push((fx.id, effect.to_owned())),
+                            Some(entry) => put(
+                                SeedColumn {
+                                    column: fx.id,
+                                    entry: entry.id,
+                                    level: None,
+                                },
+                                &mut columns,
+                            ),
+                            None if !seeded.missing.iter().any(|(c, e)| *c == fx.id && e == effect) => {
+                                seeded.missing.push((fx.id, effect.to_owned()))
+                            }
                             None => {}
                         }
                     }
                 }
             }
-            seeded.cells.push(SeedCell { step: step_id, focus, columns });
+            seeded.cells.push(SeedCell {
+                step: step_id,
+                focus,
+                columns,
+            });
         }
     }
     for (action, bands) in &look.palettes {
@@ -359,13 +410,19 @@ const KINDS: [&str; 8] = ["hit", "fill", "build", "stop", "ending", "transition"
 pub fn band_at<'l>(look: &'l Look, action: &str, energy: f32) -> Option<&'l Band> {
     let bands = look.palettes.get(action)?;
     let energy = energy.clamp(0.0, 1.0);
-    bands.iter().rev().find(|b| energy >= b.energy[0] && energy <= b.energy[1]).or_else(|| {
-        bands.iter().min_by(|a, b| distance(a, energy).total_cmp(&distance(b, energy)))
-    })
+    bands
+        .iter()
+        .rev()
+        .find(|b| energy >= b.energy[0] && energy <= b.energy[1])
+        .or_else(|| bands.iter().min_by(|a, b| distance(a, energy).total_cmp(&distance(b, energy))))
 }
 
 fn distance(band: &Band, energy: f32) -> f32 {
-    if energy < band.energy[0] { band.energy[0] - energy } else { energy - band.energy[1] }
+    if energy < band.energy[0] {
+        band.energy[0] - energy
+    } else {
+        energy - band.energy[1]
+    }
 }
 
 /// What `kind` picks from while library look `look` plays at `energy`:
@@ -374,7 +431,9 @@ fn distance(band: &Band, energy: f32) -> f32 {
 /// band selects none of them or the look has no band for it.
 #[must_use]
 pub fn in_band(look: &Look, kind: FxKind, energy: f32, choices: &[Tagged]) -> Vec<Tagged> {
-    let Some(band) = band_at(look, action_of(kind), energy) else { return choices.to_vec() };
+    let Some(band) = band_at(look, action_of(kind), energy) else {
+        return choices.to_vec();
+    };
     let picked = of_band(band, kind, choices);
     if picked.is_empty() { choices.to_vec() } else { picked }
 }
@@ -385,7 +444,11 @@ pub fn in_band(look: &Look, kind: FxKind, energy: f32, choices: &[Tagged]) -> Ve
 #[must_use]
 pub fn of_band(band: &Band, kind: FxKind, choices: &[Tagged]) -> Vec<Tagged> {
     let of_kind = |c: &Tagged| !c.tags.iter().any(|t| KINDS.contains(&t.as_str())) || c.tags.iter().any(|t| t == action_of(kind));
-    choices.iter().filter(|c| of_kind(c) && c.tags.contains(&band.weight) && c.tags.iter().any(|t| band.any.contains(t))).cloned().collect()
+    choices
+        .iter()
+        .filter(|c| of_kind(c) && c.tags.contains(&band.weight) && c.tags.iter().any(|t| band.any.contains(t)))
+        .cloned()
+        .collect()
 }
 
 /// How much of library look `look` plays at `energy`: below its first
@@ -394,7 +457,15 @@ pub fn of_band(band: &Band, kind: FxKind, choices: &[Tagged]) -> Vec<Tagged> {
 /// step on, all of it.
 #[must_use]
 pub fn intensity_at(look: &Look, energy: f32) -> f32 {
-    let steps: Vec<Step> = look.steps.iter().map(|s| Step { id: 0, name: s.name.clone(), at: s.at }).collect();
+    let steps: Vec<Step> = look
+        .steps
+        .iter()
+        .map(|s| Step {
+            id: 0,
+            name: s.name.clone(),
+            at: s.at,
+        })
+        .collect();
     crate::looks::intensity(&steps, energy)
 }
 
@@ -408,7 +479,9 @@ pub fn strength_at(look: &Look, energy: f32) -> f32 {
 
 fn curve_at(look: &Look, energy: f32) -> f32 {
     let curve = &look.hit_strength;
-    let (Some(first), Some(last)) = (curve.first(), curve.last()) else { return 1.0 };
+    let (Some(first), Some(last)) = (curve.first(), curve.last()) else {
+        return 1.0;
+    };
     if energy <= first[0] {
         return first[1];
     }
@@ -419,7 +492,11 @@ fn curve_at(look: &Look, energy: f32) -> f32 {
         .windows(2)
         .find(|w| energy >= w[0][0] && energy <= w[1][0])
         .map_or(last[1], |w| {
-            let t = if w[1][0] > w[0][0] { (energy - w[0][0]) / (w[1][0] - w[0][0]) } else { 0.0 };
+            let t = if w[1][0] > w[0][0] {
+                (energy - w[0][0]) / (w[1][0] - w[0][0])
+            } else {
+                0.0
+            };
             w[0][1] + (w[1][1] - w[0][1]) * t
         })
 }
@@ -434,7 +511,9 @@ pub fn hit_roles(energy: f32, focus: Focus) -> Vec<&'static str> {
     } else if energy < 0.7 {
         vec!["back", "towers", "bars", "floor", "beams", "movers", "wash"]
     } else {
-        vec!["back", "towers", "bars", "floor", "beams", "movers", "wash", "key", "audience", "blinders", "strobe"]
+        vec![
+            "back", "towers", "bars", "floor", "beams", "movers", "wash", "key", "audience", "blinders", "strobe",
+        ]
     };
     if matches!(focus, Focus::Dark | Focus::Silhouette) {
         roles.retain(|r| !matches!(*r, "key" | "audience"));
