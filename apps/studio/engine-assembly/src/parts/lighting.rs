@@ -156,11 +156,6 @@ impl Engine {
                     self.lights.set_master(next.masters.intensity, channels);
                 }
                 lighting.set_live(next.clone());
-                // BLACK OUT, or a desk held over the show, after the song
-                // stopped: the stage is the desk's, not the stop's frame.
-                if matches!(press, playback::PlaybackAction::HoldOverShow { on: true }) {
-                    self.lights.take_over();
-                }
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended

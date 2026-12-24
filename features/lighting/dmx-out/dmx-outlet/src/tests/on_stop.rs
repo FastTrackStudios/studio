@@ -6,7 +6,7 @@
 //! that block. Where a head points stays as it was. What it publishes is what every output sends, whatever its
 //! kind.
 
-use crate::{DmxOutlet, DmxOutletProcessor, Source};
+use crate::{DmxOutlet, DmxOutletProcessor};
 use dmx::{Dmx, DmxEvent};
 use light_safety::OnStop;
 use processor::{Format, Rig};
@@ -248,38 +248,4 @@ fn processor_runs_without_a_timeline(processor: &mut DmxOutletProcessor) {
     }));
     rig.run(processor, &Block::new(0, FRAMES, SampleRate::constant(48_000)));
     assert_eq!(processor.lights().universe(1).unwrap()[0], 9);
-}
-
-#[test]
-fn a_desk_taking_the_stage_after_a_stop_is_what_is_lit() {
-    for on_stop in [OnStop::Hold, OnStop::Black] {
-        let mut outlet = Outlet::new(on_stop);
-        let source = Source::default();
-        source.set(Some(outlet.controller.clone()));
-        source.set_on_stop(on_stop);
-        outlet.block(true, Some(200));
-        outlet.block(false, Some(90));
-        source.take_over();
-        assert_eq!(outlet.block(false, Some(0)), 0, "BLACK OUT is black, the song stopped");
-        assert_eq!(outlet.block(false, Some(60)), 60, "and the desk goes on being lit");
-        assert_eq!(outlet.block(true, Some(120)), 120);
-        let stopped = outlet.block(false, Some(30));
-        assert_eq!(
-            stopped,
-            if on_stop == OnStop::Hold { 120 } else { 0 },
-            "the next stop does as the rule says"
-        );
-    }
-}
-
-#[test]
-fn a_panic_after_a_stop_is_dark_at_once() {
-    let mut outlet = Outlet::new(OnStop::Hold);
-    let source = Source::default();
-    source.set(Some(outlet.controller.clone()));
-    source.set_safety(false, true);
-    outlet.block(true, Some(200));
-    assert_eq!(outlet.block(false, None), 200);
-    source.set_safety(true, true);
-    assert_eq!(outlet.block(false, Some(0)), 0, "the show is dark in a panic, and so is the wire");
 }

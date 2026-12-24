@@ -20,9 +20,7 @@
 //! the default taken on #1159 until the owner says otherwise.) Every channel
 //! is dimmed but the [`Steady`] ones (none, unless the safety rules'
 //! `on_stop_keeps_heads` asks: where a head points, its wheels, its shutter),
-//! which stay as they were at the stop. A panic, or a hand on the desk that
-//! holds over the show (BLACK OUT), ends it at once ([`Source::take_over`]):
-//! what plays then is what's lit, stopped or not. Scaled with the rest, a head swings
+//! which stay as they were at the stop. Scaled with the rest, a head swings
 //! to the end of its travel and a shutter goes through its strobe range on
 //! the way down, lit. An engine that never played has had no stop: its
 //! lights (a cue taken by hand) are as they are.
@@ -181,13 +179,6 @@ pub struct DmxOutlet {
     #[value]
     #[init(Steady::default())]
     pub steady: Steady,
-    /// How many times the lights have been taken from an on-stop.
-    #[value]
-    #[init(0)]
-    pub taken_over: u64,
-    /// The last of them this saw.
-    #[init(0)]
-    taken_seen: u64,
     /// The transport played on the last block that said.
     #[init(false)]
     was_playing: bool,
@@ -330,11 +321,6 @@ impl DmxOutletProcessor {
         if let Some(playing) = playing {
             self.was_playing = playing;
         }
-        let taken = *self.taken_over.read();
-        if taken != self.taken_seen {
-            self.taken_seen = taken;
-            self.stopped_for = None;
-        }
         let on_stop = *self.on_stop.read();
         self.stopped_for.map(|frames| gain(on_stop, frames, block.rate.hz()))
     }
@@ -459,7 +445,6 @@ struct Outlet {
     current: Option<DmxOutletController>,
     on_stop: OnStop,
     steady: Steady,
-    taken_over: u64,
 }
 
 /// What's held over the show (a fixture under test), and what the safety
@@ -524,17 +509,6 @@ impl Source {
             outlet.set_steady(source.steady);
         }
         source.current = outlet;
-    }
-
-    /// The lights taken from an on-stop, from the next block: while the
-    /// transport stays stopped, what the desk and the show send is what's
-    /// lit. The next stop holds again. While playing, nothing.
-    pub fn take_over(&self) {
-        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        source.taken_over += 1;
-        if let Some(outlet) = &source.current {
-            outlet.set_taken_over(source.taken_over);
-        }
     }
 
     /// What the rig does when the transport stops, from the next block on
@@ -625,15 +599,9 @@ impl Source {
     /// lets none of it through (the show's own frame is dark then), and
     /// with `strobes` off its strobe channels are closed.
     pub fn set_safety(&self, panic: bool, strobes: bool) {
-        let panics = {
-            let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
-            now.no_strobes = !strobes;
-            !std::mem::replace(&mut now.panic, panic) && panic
-        };
-        // The show is dark from now on; an on-stop's frame isn't.
-        if panics {
-            self.take_over();
-        }
+        let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
+        now.panic = panic;
+        now.no_strobes = !strobes;
     }
 }
 
