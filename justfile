@@ -594,6 +594,11 @@ install-session:
 install-keyflow:
     APP=keyflow bash scripts/desktop/install-app.sh
 
+# Ignition installed for this person, as Session is, with its 3D stage beside it.
+# A running one is stopped on a Mac: never during a show.
+install-ignition:
+    APP=ignition bash scripts/desktop/install-app.sh
+
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
 # bundles a show (its Songs/ and Setlists/), VENUE=<folder> the stage's venue.

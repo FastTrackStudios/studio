@@ -14,13 +14,14 @@ fn flags(value: &str) -> usize {
     }
 }
 
-/// The beat a note at `at` is beamed in: seven or five eighths are beamed in
-/// twos, the last three together.
+/// The beat a note at `at` is beamed in, as the page beams it: three eighths
+/// together, five as three and two, seven in twos with the last three
+/// together.
 fn group(at: Ticks, (beats, value): (u8, u8)) -> Ticks {
-    if value == 8 && beats % 2 == 1 && beats % 3 != 0 {
-        (at / QUARTER).min(Ticks::from(beats / 2) - 1)
-    } else {
-        at / beat((beats, value))
+    match (beats, value) {
+        (3 | 5, 8) => at / (QUARTER * 3 / 2),
+        (_, 8) if beats % 2 == 1 && beats % 3 != 0 => (at / QUARTER).min(Ticks::from(beats / 2) - 1),
+        meter => at / beat(meter),
     }
 }
 

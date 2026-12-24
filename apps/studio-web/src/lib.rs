@@ -23,6 +23,7 @@
     allow(dead_code, reason = "natively only the tests run: the page is the browser's")
 )]
 
+mod address;
 mod app;
 mod browser;
 mod demo;

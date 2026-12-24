@@ -120,6 +120,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::NoteMark(NoteMark::Tremolo), "///"),
         text(Action::NoteMark(NoteMark::Flam), "Flam"),
         text(Action::NoteMark(NoteMark::Drag), "Drag"),
+        text(Action::NoteMark(NoteMark::LetRing), "l.v."),
         text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
@@ -149,6 +150,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::Transpose(1), "M12 19V5M6 11l6-6 6 6"),
                 icon(Action::Transpose(-1), "M12 5v14M6 13l6 6 6-6"),
                 icon(Action::CopyBars, "M9 9h11v11H9zM15 9V4H4v11h5"),
+                icon(Action::CopyChords, "M9 9h11v11H9zM15 9V4H4v11h5M16.5 12.8a2.2 2.2 0 1 0 0 3.4"),
                 icon(Action::CutNotes, "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"),
                 icon(Action::PasteBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6"),
                 icon(Action::LongRest, "M4 7v10M20 7v10M4 11h16v2H4z"),
@@ -251,6 +253,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Cue
         | Action::Articulate(_)
         | Action::CopyBars
+        | Action::CopyChords
         | Action::CutNotes
         | Action::PasteBars
         | Action::LongRest
@@ -411,6 +414,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::NoteMark(NoteMark::Fall) => notes.marked("fall"),
         Action::NoteMark(NoteMark::Flam) => notes.marked("flam"),
         Action::NoteMark(NoteMark::Drag) => notes.marked("drag"),
+        Action::NoteMark(NoteMark::LetRing) => notes.marked("let-ring"),
         Action::GraceNote => notes.marked("grace"),
         Action::NoteMark(NoteMark::Tremolo) => ["tremolo1", "tremolo2", "tremolo3"].iter().any(|mark| notes.marked(mark)),
         Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),
@@ -457,7 +461,7 @@ pub fn Palette() -> Element {
     // Every cell of every palette is this square, or a little over: the
     // columns share what's left of the panel's width evenly.
     let (side, gap) = if keyflow.phone() {
-        (crate::arrangement::TOUCH as u32 + 4, 6)
+        (crate::arrangement::TOUCH as u32, 6)
     } else {
         (38, 4)
     };
