@@ -50,7 +50,7 @@ These are `dx bundle` underneath (each app's `Dioxus.toml`); the scripts add sig
 
 - Work on a short-lived branch from `origin/main` (`<type>/<slug>`, for example `docs/app-map`), open a pull request into `main` and title it as a conventional commit, as `git log` shows (`feat(signal): …`, `fix(ci): …`, `docs: …`). A lone PR is squash-merged.
 - `main` takes changes only by pull request. CI is off by default (next section): check locally, then merge. Never wait for CI.
-- **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate; no tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
+- **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate, `Cargo.lock`'s budget, the gates' own tests; no other tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
 - Issues carry an `app:` label (session, signal, ignition, keyflow, fasttrackstudio, engine) and a priority: [`docs/agents/issues.md`](docs/agents/issues.md).
 - Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps.
 
@@ -87,7 +87,10 @@ counts as passing. With it, it is `just ci-pr`:
 `cargo check --workspace --all-targets`, `cargo xtask layout` held to
 `layout-baseline.txt` (`scripts/layout-gate.py`: a new problem, or a bigger
 recompile count, is red; fewer is fine, so lower the baseline with `just
-layout-baseline`), and the tests of a fast set of packages
+layout-baseline`), `Cargo.lock` held to `lockfile-budget.txt` (`just
+lockfile-budget`: more outside packages, or more in several versions, is red;
+a dependency that is really needed takes `--record --allow-worse` and its
+reason in the pull request), and the tests of a fast set of packages
 (`scripts/ci-tests.py --fast`). A release tag runs every test, the layout
 gate and clippy (reported only).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`just pr-verify <n>`, `just pr-merge <n>` and `just pr-verify-full <n>`: run a pull request's checks here, and put the result on it.
 
-    scripts/pr-verify.py <n>            run the fast checks (fmt, check, clippy, layout), post them to the PR's head commit and comment
+    scripts/pr-verify.py <n>            run the fast checks (fmt, check, clippy, layout, lockfile, scripts), post them to the PR's head commit and comment
     scripts/pr-verify.py --full <n>     every step, the tests and rt-check too (before a release; `--full --merge` merges)
     scripts/pr-verify.py --merge <n>    the same, then, only if every step passed, squash-merge it
                                         (admin, pinned to the head commit) and cancel its GitHub CI runs
@@ -9,7 +9,7 @@
     --no-post           run everything, print the result, post nothing (and so never merge)
     --keep              keep the scratch worktree after a merge
 
-What it does, for PR <n> (the first four steps are what `pr-merge` runs; the rest only with `--full`):
+What it does, for PR <n> (the first six steps are what `pr-merge` runs; the rest only with `--full`):
 
   1. Takes the PR's head commit: this worktree when its HEAD is that commit (it must be clean),
      otherwise a scratch worktree next to it (`../.pr-verify/pr-<n>`, kept for the next run's warm
@@ -21,12 +21,13 @@ What it does, for PR <n> (the first four steps are what `pr-merge` runs; the res
         clippy    cargo clippy -D warnings on the packages `cargo rail plan` names, red only for a
                   finding in a file the PR touches (main has older ones: reported, not red)
         layout    scripts/layout-gate.py
+        lockfile  scripts/lockfile-budget.py: Cargo.lock has no more outside packages than lockfile-budget.txt
+        scripts   the gates' own tests
         tests     scripts/ci-tests.py: the fast set plus the affected packages (known failures are
                   reported, not red). A failure not on that list is run again on the PR's merge base:
                   if it fails there too it is not this PR's, so it is reported, not red; one that passes
                   there (or isn't there) is red. A test binary running over 10 minutes is killed and red.
         rt-check  scripts/rt-check.py
-        scripts   the gates' own tests
      A docs-only PR runs none of them and posts `local/docs`.
   3. Posts each step as a commit status on the head commit (`local/fmt` … `local/scripts`, pending when it
      starts), then `local/ci-pr`, which is green only when every step is. CI's first step reads it
@@ -66,8 +67,8 @@ DESCRIPTION_LIMIT = 140  # the Statuses API's limit
 MIN_FREE_GB = 50  # rust-build-efficiency: stop below this
 
 # Steps in the order they run; the cargo-heavy ones can't say anything when `check` failed.
-STEPS = ["fmt", "check", "clippy", "layout", "tests", "rt-check", "scripts"]  # `--full`: before a release
-FAST_STEPS = ["fmt", "check", "clippy", "layout"]  # what `just pr-merge` runs: the compile is the check
+STEPS = ["fmt", "check", "clippy", "layout", "lockfile", "scripts", "tests", "rt-check"]  # `--full`: before a release
+FAST_STEPS = ["fmt", "check", "clippy", "layout", "lockfile", "scripts"]  # what `just pr-merge` runs: the compile is the check
 NEEDS_CHECK = {"clippy", "tests", "rt-check"}
 
 
@@ -640,6 +641,9 @@ class Checks:
     def layout(self, step: Step) -> None:
         self.command(step, ["python3", "-I", "scripts/layout-gate.py"], "layout")
 
+    def lockfile(self, step: Step) -> None:
+        self.command(step, ["python3", "-I", "scripts/lockfile-budget.py"], "lockfile")
+
     def tests(self, step: Step) -> None:
         kind, names, why = self.scope("cargo.test")
         extra = [] if kind != "packages" else names
@@ -719,8 +723,8 @@ class Checks:
         self.command(step, ["python3", "-I", "-m", "unittest", "discover", "scripts", "-p", "test_*.py"], "scripts")
 
     def body(self, name: str) -> Callable[[Step], None]:
-        return {"fmt": self.fmt, "check": self.check, "clippy": self.clippy, "layout": self.layout, "tests": self.tests,
-                "rt-check": self.rt_check, "scripts": self.scripts}[name]
+        return {"fmt": self.fmt, "check": self.check, "clippy": self.clippy, "layout": self.layout, "lockfile": self.lockfile,
+                "scripts": self.scripts, "tests": self.tests, "rt-check": self.rt_check}[name]
 
 
 # ---- the run -----------------------------------------------------------------------------------
