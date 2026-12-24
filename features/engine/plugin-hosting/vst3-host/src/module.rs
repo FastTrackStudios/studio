@@ -13,6 +13,8 @@ use vst3::{
     },
 };
 
+use crate::reload_copy::Copied;
+
 /// Bundles are looked for this deep under each folder (vendors nest them).
 const DEPTH: usize = 3;
 
@@ -124,6 +126,9 @@ pub struct Module {
     /// The bundle as `BundleEntry` was given it (macOS), kept, never read.
     #[cfg(target_os = "macos")]
     _cf_bundle: Option<objc2_core_foundation::CFRetained<objc2_core_foundation::CFBundle>>,
+    /// The copy it was loaded from after a reload, removed once the library
+    /// is unloaded (the last field: dropped last).
+    _copy: Option<Copied>,
 }
 
 impl Module {
@@ -162,7 +167,15 @@ impl Module {
             bundle: bundle.to_path_buf(),
             #[cfg(target_os = "macos")]
             _cf_bundle: cf_bundle,
+            _copy: None,
         })
+    }
+
+    /// Load a rebuilt bundle from its copy, kept while the module is.
+    pub(crate) fn load_copy(copied: Copied) -> Result<Module, String> {
+        let mut module = Module::load(copied.bundle())?;
+        module._copy = Some(copied);
+        Ok(module)
     }
 
     pub fn factory(&self) -> &ComPtr<IPluginFactory> {

@@ -7,6 +7,9 @@ A take's notes, edited by hand or snapped to a scale, without touching the recor
 | `vocal-tuning` | the notes, what's asked of each, every action and its rule, scales and proposals. The notes live in the audio item's own data, a field a note (`tune:<id>`), in seconds of the recording |
 | `vocal-tuning-dsp` | hearing a take (pitch, a mark on every period, notes) and playing its edits |
 | `vocal-tuning-engine` | hears each recording once, off the audio thread, and hands the item player its tuned takes; analyses, measures and writes them |
+| `pitch-correction` | the live effect's controls, and which notes it goes to: the key's, a note's own switch, MIDI's, the song's chords |
+| `pitch-correction-dsp` | its sound: a voice's period found as it's sung, the note meant, the voice played a period at a time on it |
+| `pitch-correction-engine` | it as a processor, with what it hears for its page |
 
 Using it, by hand or as an agent: [`docs/session/tuning.md`](../../../docs/session/tuning.md).
 
@@ -42,3 +45,20 @@ Shifting whole takes by so many cents, median and 95th percentile of the error i
 | colour (dB) | 0.0 | 0.7 | 1.9 | 2.5 | 2.0 | 2.4 |
 
 (At 0 every period is laid out again on purpose; a note nobody edited is the recording, bit for bit.)
+
+## Live
+
+`pitch-correction` can't look ahead further than its delay. It finds the period at 12 kHz every 2.5 ms, then exactly in the samples; picks the note, judging a voice that has settled by its middle over a vibrato's turn, so a wide vibrato doesn't flicker between two notes; and plays one period after another, each taken where the waveform agrees with the last. A grain keeps its shape, so the formants stay.
+
+Measured 2026-12-24 (`cargo run --release -p pitch-correction-dsp --example measure`, on a busy machine), a made-up voice held 35 cents flat, speed 0, heard by the note editor's detector:
+
+| voice | delay, Playback | delay, Live | off after, 95th percentile | of a core |
+|---|---|---|---|---|
+| low male, 98 Hz | 15.9 ms | 0.5 ms | 0.0 cents | 0.9 to 1.6 % |
+| tenor, 220 Hz | 10.5 ms | 0.5 ms | 0.0 cents | 0.9 to 1.1 % |
+| alto, 440 Hz | 10.5 ms | 0.5 ms | 0.1 cents | 0.8 to 1.4 % |
+| soprano, 880 Hz | 6.4 ms | 0.5 ms | 0.3 cents | 0.9 to 1.0 % |
+
+At a melody's note changes the sharpest corner in the waveform is within 0.5 dB of the voice's own there: no clicks.
+
+Three 12-second passages of a real lead vocal, at 25 ms with the vibrato kept: held moments go from 22 to 34 cents off the key (median) to 8 to 9, with no octave jumps.

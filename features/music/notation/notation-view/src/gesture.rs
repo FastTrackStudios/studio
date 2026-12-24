@@ -151,7 +151,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("move a section", "drop its label on another's"),
     ("a rest on a beat", "Delete with a beat picked"),
     ("remove a bar", "Ctrl+Delete"),
-    ("remove bars", "Delete with bars picked"),
+    ("remove bars", "Ctrl+Delete with bars picked"),
     ("a push", "' with a beat picked"),
     ("add a bar", "Insert, or Shift+Insert before the one picked"),
     ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
@@ -184,7 +184,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("add a note to the chord", "Shift+A to G after a note"),
     ("a second voice", "Ctrl+Alt+2, then notes"),
     ("respell a note", "J after a note"),
-    ("longer or shorter", "W / Q after a note"),
+    ("longer or shorter", "W / Q before the letter"),
     ("move in note input", "→ / ←, Ctrl → / ← by bar"),
     ("leave note input", "Escape"),
 ];

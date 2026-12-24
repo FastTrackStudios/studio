@@ -58,7 +58,11 @@ fn geometry(model: &Model) -> Geometry {
                 .with("voice", Field::Num(0.0))
             };
             if event.pitch().is_none() {
-                anchors.push(at("rest", format!("rest:{}.0.{tick}", n + 1), 115.0));
+                // A slash is drawn as a head, on the middle line.
+                let slash = event.kind == EventKind::Slash;
+                let kind = if slash { "note" } else { "rest" };
+                let nth = if slash { ".0" } else { "" };
+                anchors.push(at(kind, format!("{kind}:{}.0.{tick}{nth}", n + 1), 115.0).with("nth", Field::Num(0.0)));
             }
             for (nth, note) in event.notes().into_iter().enumerate() {
                 let y = 200.0 - f64::from(note.step() - 28) * STEP;
@@ -347,6 +351,32 @@ fn escape_in_a_drag_puts_it_all_back() {
 }
 
 #[test]
+fn notes_carried_sideways_by_touch_go_to_another_place() {
+    use crate::touch::{Held, Made};
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let (from, to) = (page.on("note:1.0.96.0"), page.on("rest:2.0.0"));
+    let geometry = geometry(&page.model());
+    let made = {
+        let mut context = page.context.borrow_mut();
+        let mut held = Held::begin(&mut context, &geometry, from, 20.0).expect("holds the note");
+        let by = |x, y| Point { x, y };
+        held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
+        assert!(held.goes_to(&geometry).is_some());
+        held.lifted(&mut context, None)
+    };
+    let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {
+        panic!("one edit, not {made:?}")
+    };
+    page.read(&text);
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192")
+    );
+}
+
+#[test]
 fn notes_dragged_sideways_go_to_another_place_or_are_copied_there() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1", "r1"]);
     page.click("note:1.0.0.0", PLAIN);
@@ -409,9 +439,9 @@ fn the_arrows_go_note_by_note_and_change_the_one_selected() {
     let mut page = Page::new(&["C:44 <E:4 G:4>4 r4 F:44", "G:44 A:44 B:44 C:44"]);
     page.click("note:1.0.0.0", PLAIN);
     page.run(A::StepChart { by: 1 });
-    assert_eq!(page.picked(), ["1.96"]);
-    page.run(A::StepQuality { up: true });
-    assert_eq!(page.picked(), ["1.96/1"]);
+    assert_eq!(page.picked(), ["1.96/1"], "a chord's top note");
+    page.run(A::StepQuality { up: false });
+    assert_eq!(page.picked(), ["1.96/0"]);
     page.run(A::StepChart { by: 1 });
     assert_eq!(page.picked(), ["1.192"]);
     page.run(A::StepChartBar { by: 1 });
@@ -566,7 +596,8 @@ fn notes_are_copied_repeated_pasted_and_cut() {
     page.click("note:2.0.96.0", PLAIN);
     page.click("rest:2.0.192", SHIFT);
     assert_eq!(page.run(ChartViewAction::RepeatNote), 1);
-    assert_eq!(names(&page, 3), "Drr", "the rests after it are grouped by the meter");
+    assert_eq!(names(&page, 3), "Drrr", "what was pasted ends where a rest does");
+    assert_eq!(page.picked(), ["3.0", "3.96", "3.192"], "its rests too");
     assert_eq!(page.run(ChartViewAction::ChartCut), 1);
     assert_eq!(page.bar(3), "r:384");
 }
@@ -615,6 +646,107 @@ fn a_slur_and_an_accent_go_on_the_notes_selected() {
     let line = page.model().score.bars[0].to_melody();
     assert_eq!(line.matches("->").count(), 3, "{line}");
     assert!(line.contains('(') && line.contains(')'), "{line}");
+}
+
+#[test]
+fn a_drum_note_s_marks_go_on_the_notes_selected_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    let line = |page: &Page| page.model().score.bars[0].to_melody();
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    for mark in [NoteMark::Cross, NoteMark::Ghost, NoteMark::Tremolo] {
+        assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+    }
+    assert_eq!(line(&page), "m{ C:44-x-ghost-trem1 D:44-x-ghost-trem1 E:44 F:44 }");
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Ghost });
+    page.run(ChartViewAction::ToggleNoteMark { mark: NoteMark::Tremolo });
+    assert_eq!(line(&page), "m{ C:44-x-trem2 D:44-x-trem2 E:44 F:44 }");
+}
+
+#[test]
+fn flams_drags_and_grace_notes_take_each_other_s_place_on_the_notes_selected() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let flam = ChartViewAction::ToggleNoteMark { mark: NoteMark::Flam };
+    let drag = ChartViewAction::ToggleNoteMark { mark: NoteMark::Drag };
+    for (action, written) in [
+        (flam, "C:44-flam D:44-flam"),
+        (drag, "C:44-drag D:44-drag"),
+        (ChartViewAction::AddGraceNote, "C:44-grace:B3 D:44-grace:C4"),
+        (ChartViewAction::AddGraceNote, "C:44 D:44"),
+    ] {
+        assert_eq!(page.run(action), 1);
+        assert_eq!(page.model().score.bars[0].to_melody(), format!("m{{ {written} E:44 F:44 }}"));
+    }
+}
+
+#[test]
+fn a_fall_and_a_staccatissimo_go_on_a_note_and_off() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.96.0", PLAIN);
+    for (mark, written) in [(NoteMark::Fall, "D:44-fall"), (NoteMark::Staccatissimo, "D:44-!")] {
+        for on in [true, false] {
+            assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
+            let line = page.model().score.bars[0].to_melody();
+            assert_eq!(line.contains(written), on, "{line}");
+        }
+    }
+}
+
+#[test]
+fn ctrl_delete_on_part_of_a_bar_closes_up_and_on_a_whole_one_removes_it() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.run(ChartViewAction::ChartRemoveBar), 1);
+    assert_eq!(page.bar(1), "C4:96 E4:96 F4:96 G4:96");
+    assert_eq!(page.picked(), ["1.96"], "the note now there");
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.288.0", SHIFT);
+    let out = tools::run(&mut page.context.borrow_mut(), ChartViewAction::ChartRemoveBar);
+    assert_eq!(out, Some(ChartAction::RemoveBar { bar: 1 }));
+}
+
+#[test]
+fn ctrl_delete_on_notes_that_fill_several_bars_removes_them_all() {
+    let bars = ["C:44 D:44 E:44 F:44", "G:41", "A:42 B:42", "C:41"];
+    let lines: Vec<String> = bars.iter().map(|bar| format!("<< C ; m{{ {bar} }} >>\n")).collect();
+    let text = format!("Song\n120bpm 4/4 #C\n\nvs 4\n{}", lines.concat());
+    let mut page = Page::new(&["C:41"]);
+    page.read(&text);
+    page.click("note:2.0.0.0", PLAIN);
+    page.click("note:3.0.192.0", SHIFT);
+    {
+        let mut context = page.context.borrow_mut();
+        assert_eq!(
+            tools::run(&mut context, ChartViewAction::ChartRemoveBar),
+            Some(ChartAction::RemoveBars { from: 2, to: 3 })
+        );
+        assert_eq!(context.editing.selected, Selected::Bar(2));
+        // Every bar of the chart can't go: none does.
+        context.editing.selected = Selected::Bars { from: 1, to: 4 };
+        assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), None);
+        assert!(context.more.is_empty() && context.said.is_some());
+    }
+}
+
+#[test]
+fn notes_made_slashes_stay_selected_and_a_press_picks_one() {
+    let mut page = Page::new(&["C:44 D:44 E:42"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::ToggleSpelling), 1);
+    assert_eq!(page.model().score.bars[0].to_melody(), "m{ /4 /4 E:42 }");
+    let model = page.model();
+    let geometry = geometry(&model);
+    let picks = page.context.borrow().input.state.picks.clone();
+    let marked: Vec<&str> = drawn(&geometry, &model.score, &picks)
+        .iter()
+        .map(|anchor| anchor.id.as_str())
+        .collect();
+    assert_eq!(marked, ["note:1.0.0.0", "note:1.0.96.0"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.picked(), ["1.96"]);
 }
 
 #[test]
@@ -684,4 +816,96 @@ fn a_slash_or_a_rest_of_a_bar_of_chords_is_no_note() {
         on("Song\n4/4 #C\n\nvs 1\nr1\n", anchor("rest", 1.0, 0.0)),
         Some(Pos { bar: 0, tick: 0 })
     );
+}
+
+#[test]
+fn delete_empties_a_bar_s_melody_and_never_removes_the_bar() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:41"]);
+    page.down(Point { x: 550.0, y: 101.0 }, PLAIN);
+    page.up(Point { x: 550.0, y: 101.0 });
+    assert_eq!(page.run(A::ChartDelete), 1);
+    assert_eq!(page.bar(2), "r:384");
+    assert_eq!(page.run(A::ChartDelete), 0);
+    assert_eq!(page.context.borrow().said.as_deref(), Some("Ctrl+Delete removes the bar"));
+}
+
+#[test]
+fn a_sharp_of_the_key_doesn_t_go_on_to_a_double_sharp() {
+    let mut page = Page::new(&["C:41"]);
+    page.read(&chart(&["F#:44 C:44 r2"]).replace("#C", "#G"));
+    let names = |page: &Page| page.bar(1).replace(":96", "");
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(ChartViewAction::SetAccidental { by: 1 });
+    assert_eq!(names(&page), "F♯4 C4 r:192", "the key's own");
+    page.click("note:1.0.96.0", PLAIN);
+    page.run(ChartViewAction::SetAccidental { by: 1 });
+    page.run(ChartViewAction::SetAccidental { by: 1 });
+    assert_eq!(names(&page), "F♯4 C𝄪4 r:192");
+}
+
+#[test]
+fn shift_and_a_letter_add_to_the_chord_and_begin_note_input_after_it() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.run(A::AddToChord { letter: 'F' }), 1);
+    assert_eq!(page.bar(1), "C4:96 D4+F4:96 E4:96 F4:96");
+    {
+        let context = page.context.borrow();
+        assert!(context.input.mode().is_input() && context.editing.typing.is_none());
+    }
+    page.run(A::ChartLetter { letter: 'G' });
+    assert_eq!(page.bar(1), "C4:96 D4+F4:96 G4:96 F4:96");
+}
+
+#[test]
+fn a_bar_is_repeated_after_itself_and_again() {
+    let mut page = Page::new(&["C:44 r4 E:42", "r1", "r1"]);
+    page.down(Point { x: 150.0, y: 101.0 }, PLAIN);
+    page.up(Point { x: 150.0, y: 101.0 });
+    assert_eq!(page.context.borrow().editing.selected, Selected::Bar(1));
+    for bar in [2, 3] {
+        assert_eq!(page.run(ChartViewAction::RepeatNote), 1);
+        assert_eq!(page.bar(bar), "C4:96 r:96 E4:192");
+        assert_eq!(page.picked(), [0, 96, 192].map(|tick| format!("{bar}.{tick}")));
+    }
+}
+
+#[test]
+fn shift_on_a_bar_takes_from_the_note_selected_to_the_bar_s_end() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1", "G:42 A:42"]);
+    let shifted = |page: &mut Page, x: f64| {
+        page.down(Point { x, y: 101.0 }, SHIFT);
+        page.up(Point { x, y: 101.0 });
+    };
+    page.click("note:1.0.192.0", PLAIN);
+    shifted(&mut page, 550.0);
+    assert_eq!(page.picked(), ["1.192", "1.288", "2.0"]);
+    page.click("note:3.0.0.0", PLAIN);
+    shifted(&mut page, 550.0);
+    assert_eq!(page.picked(), ["2.0", "3.0"], "back to the start of one before");
+}
+
+#[test]
+fn ctrl_left_goes_to_its_own_bar_s_start_first() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:44 A:44 B:44 C:44"]);
+    page.click("note:2.0.192.0", PLAIN);
+    page.run(ChartViewAction::StepChartBar { by: -1 });
+    assert_eq!(page.picked(), ["2.0"]);
+    page.run(ChartViewAction::StepChartBar { by: -1 });
+    assert_eq!(page.picked(), ["1.0"]);
+}
+
+#[test]
+fn an_arrow_onto_a_chord_takes_its_top_note_and_a_range_all_of_it() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 <E:4 G:4>4 r2"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(A::StepChart { by: 1 });
+    page.run(A::StepPitch { up: true });
+    assert_eq!(page.bar(1), "C4:96 E4+G♯4:96 r:192");
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(A::ExtendChartSelection { by: 1 });
+    assert_eq!(page.picked(), ["1.0", "1.96"]);
 }

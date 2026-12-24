@@ -131,8 +131,10 @@ pub fn best_scale(notes: &[crate::Note]) -> Option<Scale> {
     // How long each pitch class is sung.
     let mut sung = [0.0f64; 12];
     for note in notes {
-        let class = Scale::CHROMATIC.nearest(note.sung).rem_euclid(12);
-        sung[class as usize] += note.seconds().min(1.0) * note.confidence;
+        let nearest = Scale::CHROMATIC.nearest(note.sung);
+        // One sung halfway between two says nothing of which it is.
+        let centred = 1.0 - 2.0 * (note.sung - f64::from(nearest)).abs();
+        sung[nearest.rem_euclid(12) as usize] += note.seconds().min(1.0) * note.confidence * centred.max(0.0);
     }
     let total: f64 = sung.iter().sum();
     if total <= 0.0 {

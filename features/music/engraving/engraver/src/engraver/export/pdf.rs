@@ -398,6 +398,16 @@ impl PdfSerializer {
     /// let pdf = PdfSerializer::serialize_from_svg(&svg_pages, &fonts)?;
     /// ```
     pub fn serialize_from_svg(svg_pages: &[String], fonts: &[(&str, &[u8])]) -> Result<Vec<u8>, PdfExportError> {
+        Self::serialize_from_svg_at(svg_pages, fonts, 72.0)
+    }
+
+    /// [`Self::serialize_from_svg`] for pages measured at `dpi` units an
+    /// inch: a screen's pages are at 96, and A4 on paper all the same.
+    ///
+    /// # Errors
+    ///
+    /// No pages, or one that isn't SVG.
+    pub fn serialize_from_svg_at(svg_pages: &[String], fonts: &[(&str, &[u8])], dpi: f32) -> Result<Vec<u8>, PdfExportError> {
         use svg2pdf::{ConversionOptions, PageOptions};
 
         if svg_pages.is_empty() {
@@ -447,7 +457,7 @@ impl PdfSerializer {
                 usvg::Tree::from_str(svg_str, &options).map_err(|e| PdfExportError::SvgParseError(format!("Page {}: {}", i + 1, e)))?;
 
             // Convert to PDF
-            let pdf = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions::default())
+            let pdf = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions { dpi })
                 .map_err(|e| PdfExportError::SaveError(format!("SVG to PDF conversion failed: {e}")))?;
 
             pdf_chunks.push(pdf);
@@ -461,14 +471,14 @@ impl PdfSerializer {
         // For multiple pages, we need to combine them
         // svg2pdf creates standalone PDFs, so for multi-page we use a different approach:
         // Convert each SVG to a PDF XObject and place on pages
-        Self::combine_svg_pdfs_to_multipage(svg_pages, fonts)
+        Self::combine_svg_pdfs_to_multipage(svg_pages, fonts, dpi)
     }
 
     /// Combine multiple SVG documents into a single multi-page PDF.
     ///
     /// Uses svg2pdf's to_pdf to create complete PDFs for each page,
     /// then merges them using lopdf.
-    fn combine_svg_pdfs_to_multipage(svg_pages: &[String], fonts: &[(&str, &[u8])]) -> Result<Vec<u8>, PdfExportError> {
+    fn combine_svg_pdfs_to_multipage(svg_pages: &[String], fonts: &[(&str, &[u8])], dpi: f32) -> Result<Vec<u8>, PdfExportError> {
         use lopdf::{Document, Object, ObjectId, dictionary};
         use std::collections::BTreeMap;
         use svg2pdf::{ConversionOptions, PageOptions};
@@ -551,7 +561,7 @@ impl PdfSerializer {
 
             // Convert to complete PDF using to_pdf
             tracing::debug!("Converting to PDF...");
-            let pdf_bytes = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions::default())
+            let pdf_bytes = svg2pdf::to_pdf(&tree, ConversionOptions::default(), PageOptions { dpi })
                 .map_err(|e| PdfExportError::SaveError(format!("SVG to PDF failed: {e}")))?;
 
             // Parse the PDF with lopdf

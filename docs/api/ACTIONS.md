@@ -1,4 +1,4 @@
-# Every action, version 1.3
+# Every action, version 1.7
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -62,6 +62,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `toggle_media_bay` | The Project Media Bay: every media file the session uses (REAPER's Project Bay, media tab). | changes |  | 1.0 |
 | `toggle_fx_bay` | The FX Bay: every effect in the project (REAPER's Project Bay, FX tab). | changes |  | 1.0 |
 | `toggle_track_manager` | The Track Manager: every track as a row of a table (REAPER's). | changes |  | 1.0 |
+| `toggle_routing_matrix` | The routing matrix: every track against where its sound goes (REAPER's). | changes |  | 1.0 |
 | `open_settings` | Settings, on the page it last showed (⌘,; REAPER's Preferences, 40016). | changes |  | 1.0 |
 | `open_audio_settings` | Settings on its Audio page (⌘⇧,; REAPER's audio device settings). | changes |  | 1.0 |
 | `open_render` | The Render window, on its setup (⌘⌥R; REAPER's Render to file, 40015). | changes |  | 1.0 |
@@ -295,6 +296,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_comp` | Move a comp to place `to` in the list (0 is first). | changes | `id`, `owner`, `to` | 1.0 |
 | `set_record_lane` | The lane new recordings land on, or none. | changes | `lane`?, `owner` | 1.0 |
 | `play_lane` | Let one lane sound throughout: choose a take. | changes | `lane`, `owner` | 1.0 |
+| `audition_lane` | Hear one lane instead of what's chosen, to compare (none: what's chosen again). | changes | `lane`?, `owner` | 1.7 |
 | `play_next_lane` | Choose the next lane down (or, `back`, up), round the end. | changes | `back`?, `owner` | 1.0 |
 | `create_comp` | Make an empty comp and choose it. | changes | `id`, `name`, `owner` | 1.0 |
 | `duplicate_comp` | Copy a comp under a new id and name, and choose the copy. | changes | `id`, `name`, `new_id`, `owner` | 1.0 |
@@ -628,6 +630,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `extend_chart_to_first` | The selection reaching back to the chart's start (Ctrl+Shift+Home). | changes |  | 1.2 |
 | `extend_chart_to_last` | The selection reaching on to the chart's end (Ctrl+Shift+End). | changes |  | 1.2 |
 | `select_whole_chart` | Every bar of the chart selected (Ctrl+A). | changes |  | 1.2 |
+| `select_whole_chord` | Every note of the chord a note is selected of (Ctrl+Alt+A). | changes |  | 1.6 |
+| `select_similar` | Every note of the chart's melodies of the pitch selected; for a rest, every rest as long. | changes |  | 1.6 |
+| `select_similar_in_range` | The notes like the one pressed first, in the bars selected. | changes |  | 1.6 |
 | `chart_to_first` | The input's cursor to the chart's first or last note (Ctrl+Home, Ctrl+End). | changes |  | 1.0 |
 | `chart_to_last` | The input's cursor to the chart's last note (Ctrl+End). | changes |  | 1.0 |
 | `step_pitch` | The note a semitone up or down (↑, ↓). | changes | `up` | 1.0 |
@@ -636,7 +641,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `step_quality` | The chord's quality stepped (Alt+↑, Alt+↓), in any mode. | changes | `up` | 1.0 |
 | `respell_note` | The note spelled the other way (J: C♯ for D♭). | changes |  | 1.0 |
 | `chart_digit` | A digit (1 to 7): in note input the duration (1 a 64th, 5 a quarter, 7 a whole); on a beat in Normal mode a chord by degree. | changes | `digit` | 1.0 |
-| `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4). | changes | `voice` | 1.0 |
+| `set_voice` | Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected moved to it. | changes | `voice` | 1.0 |
+| `exchange_voices` | Voices 1 and 2 exchanged in the bars selected. | changes |  | 1.6 |
 | `add_interval` | A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth); below zero, that far under its lowest (Alt+Shift+2 to 9, 0). | changes | `interval` | 1.0 |
 | `repeat_note` | The selected note or chord again at the cursor, as long; the notes selected again after themselves (R). | changes |  | 1.0 |
 | `chart_copy` | The notes selected kept to paste (Ctrl+C). | changes |  | 1.0 |
@@ -645,9 +651,13 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
 | `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
 | `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
+| `enter_pitch` | In note input, the key `note` of a MIDI keyboard (60 is middle C) entered at the cursor, spelled by the key signature; with `add`, added to the chord just entered (a key pressed while another is held). | changes | `add`?, `note` | 1.4 |
+| `insert_note` | In note input, a note `letter` (A to G) put in before what is at the cursor, the later notes of its voice moved on (Ctrl+Shift+A to G). | changes | `letter` | 1.5 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |
+| `toggle_note_mark` | A note's own `mark` on the notes selected, or away: an X for a head, a ghost note's parentheses, a tremolo (one stroke, two, three, then none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one in place of the other). | changes | `mark` | 1.6 |
+| `add_grace_note` | A grace note a step below each note selected, or away. | changes |  | 1.6 |
 | `toggle_repitch` | Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the cursor new pitches, their rhythm kept. | changes |  | 1.0 |
 | `make_tuplet` | `notes` (2 to 9) in the time of the duration chosen, or of each note selected (Ctrl+2 to 9). | changes | `notes` | 1.0 |
 | `toggle_dot` | The duration dotted (.). | changes |  | 1.0 |
@@ -660,7 +670,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `enter_space` | A space on chord symbols (`s4`): silent and not drawn, left to a melody written over the bar. | changes |  | 1.0 |
 | `toggle_tie` | The note tied to the next (T). | changes |  | 1.0 |
 | `chart_delete` | In note input the note before the cursor out; in Normal mode a rest on the beat, or the bar out (Delete). | destroys |  | 1.0 |
-| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"). | destroys |  | 1.0 |
+| `chart_remove_bar` | The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures"); of notes selected that are part of a bar, them, and the later ones moved up into their place. | destroys |  | 1.0 |
 | `chart_letter` | A note `letter` (A to G) in note input; on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `add_to_chord` | A note `letter` added to the chord (Shift+A to G); on a beat in Normal mode, a chord symbol begun with it. | changes | `letter` | 1.0 |
 | `switch_note_target` | Note input onto notes instead of chord symbols, or back (Y). | changes |  | 1.0 |
@@ -669,7 +679,9 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `type_words` | Words typed for the selected bar (Ctrl+L). | changes |  | 1.0 |
 | `type_cue` | A cue typed for the selected bar (Ctrl+E): words for the band, or `@drums Fill` an instrument's. | changes |  | 1.0 |
 | `toggle_chord_mark` | In note input, the selected chord accented or short, or not (Shift+V, Shift+S): what's on comes off. | changes | `articulation` | 1.0 |
-| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/). | changes |  | 1.0 |
+| `toggle_spelling` | In note input, the selected chord written in beat slashes or in its note value, whichever it isn't (/); of notes selected, rhythmic slashes as long, and back. | changes |  | 1.0 |
+| `regroup_rhythms` | The bars of the notes selected with their values split, tied, where the meter groups its beats, sounding the same. | changes |  | 1.6 |
+| `extend_to_next_note` | Each note selected held through the rests after it, up to the next note of its voice (Alt+W). | changes |  | 1.6 |
 | `toggle_push` | The chord on the selected beat pushed an eighth early (') or a sixteenth ("), or late by one, or back on its beat. | changes | `by`? | 1.0 |
 | `insert_bar` | A bar added after the selected one (Insert). | changes |  | 1.0 |
 | `rename_section` | The selected section's name typed (Enter). | changes |  | 1.0 |
@@ -954,10 +966,18 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `delete_setlist` | Old `STUDIO_SET_DELETE`: its file goes, and its place in its event. | destroys | `setlist` | 1.0 |
 | `duplicate_setlist` | A copy, under a new id and name, started from it (in no event's show order: place it). | changes | `id`, `name`, `setlist` | 1.0 |
 | `add_entry` | Add `piece` at `at` (from 0; the end when not given). | changes | `at`?, `piece`, `setlist` | 1.0 |
+| `add_reference_song` | Add a song by its title and where to hear it (`reference`, a link), whether or not the library has it: the library's when it has one of that title, else an entry shown by its title, which is the song once one of that title is made. | changes | `artist`?, `at`?, `reference`?, `setlist`, `title` | 1.0 |
 | `remove_entry` | Old `STUDIO_SET_SONG_REMOVE`. | destroys | `entry`, `setlist` | 1.0 |
 | `move_entry` | Move an entry to place `to` (from 0) (old `STUDIO_SET_SONG_MOVE`, `SESSION_SONG_SET`'s `to`). | changes | `entry`, `setlist`, `to` | 1.0 |
 | `set_entry_key` | Play a song entry in `key`; none goes back to the song's own (old `STUDIO_SET_SONG_KEY`). | changes | `entry`, `key`?, `setlist` | 1.0 |
 | `set_entry_arrangement` | Play an arrangement of a song entry's song; none: as recorded. | changes | `arrangement`?, `entry`, `setlist` | 1.0 |
+| `set_entry_tempo` | Play a song entry at `tempo` (BPM); none goes back to the song's own. | changes | `entry`, `setlist`, `tempo`? | 1.0 |
+| `set_entry_hears` | What's heard with the band on a song: the click, the guide, which tracks. | changes | `entry`, `hears`, `setlist` | 1.0 |
+| `set_entry_rig` | The rig `seat` plays a song on; none: what the song has. | changes | `entry`, `preset`?, `seat`, `setlist` | 1.0 |
+| `set_entry_show` | A song's lights: its own show, a generated one, by hand, none. | changes | `entry`, `setlist`, `show` | 1.0 |
+| `set_entry_words` | What's projected on a song. | changes | `entry`, `setlist`, `words` | 1.0 |
+| `set_entry_capo` | The guitars' capo on a song, by fret; 0: none. | changes | `capo`, `entry`, `setlist` | 1.0 |
+| `set_entry_count_in` | Bars counted before a song (0: none); not given: the song's own. | changes | `bars`?, `entry`, `setlist` | 1.0 |
 | `set_entry_notes` | Write an entry's notes, in place of what they were. | changes | `entry`, `notes`, `setlist` | 1.0 |
 | `set_entry_colour` | Old `SESSION_SONG_SET`'s `color`. | changes | `colour`?, `entry`, `setlist` | 1.0 |
 | `set_entry_transition` | How the set goes on from an entry to the next. | changes | `entry`, `setlist`, `transition` | 1.0 |

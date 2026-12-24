@@ -4,6 +4,8 @@
 
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::SegmentType;
+use crate::engraver::layout::tlayout::note::glyphs;
+use crate::engraver::layout::tlayout::note_marks::GHOST_ROOM;
 use crate::engraver::layout::tlayout::{
     ArticulationConfig, ArticulationContext, ArticulationInput, ArticulationType, SlurDirection, SlurEndpoint, SlurObstacle, SlurTieConfig,
     layout_articulation, layout_slur_with_obstacles, layout_tie,
@@ -18,6 +20,23 @@ use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
 
 /// How wide Leland's fermata is, in spaces.
 const FERMATA_WIDTH_SP: f64 = 2.488;
+/// How wide a notehead is, in spaces.
+const HEAD_WIDTH_SP: f64 = 1.18;
+
+/// A ghost note's parentheses, one pair round each of its heads (`ys`),
+/// their left edge at `x`.
+fn parentheses(x: f64, ys: impl Iterator<Item = f64>, spatium: f64) -> Vec<PaintCommand> {
+    let left = x - GHOST_ROOM * spatium;
+    let right = x + (HEAD_WIDTH_SP + 0.2) * spatium;
+    let glyph = |glyph, x, y| PaintCommand::glyph(glyph, kurbo::Point::new(x, y), spatium, peniko::Color::BLACK);
+    ys.flat_map(|y| {
+        [
+            glyph(glyphs::NOTEHEAD_PARENTHESIS_LEFT, left, y),
+            glyph(glyphs::NOTEHEAD_PARENTHESIS_RIGHT, right, y),
+        ]
+    })
+    .collect()
+}
 
 impl ChartLayoutEngine {
     /// Add tie arcs on rhythm-slash heads marked `ChordRhythm::Slashes.tied`.
@@ -460,6 +479,16 @@ impl ChartLayoutEngine {
             let x = cs.x + 0.65 * spatium;
             let stem_up = measure_result.entry_stem_up.get(i).copied().flatten().unwrap_or(main > 0.0);
             let above = !stem_up;
+            for mark in &seg.articulations {
+                let commands = match mark.as_str() {
+                    "ghost" => {
+                        let heads = std::iter::once(main).chain(seg.extra_pitches.iter().map(|(p, o)| y_of(p, o.unwrap_or(oct))));
+                        parentheses(cs.x, heads, spatium)
+                    }
+                    _ => continue,
+                };
+                measure_result.scene.add_child(SceneNode::anonymous_leaf(commands));
+            }
             // Stacked outward from the head, close marks first.
             let mut offset = 0.0;
             let mut names: Vec<&String> = seg.articulations.iter().collect();

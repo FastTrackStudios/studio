@@ -147,6 +147,9 @@ pub(crate) struct Mix {
     /// The loop the transport plays round, while it does (seconds): what a
     /// hosted plug-in's timeline says of it (`timeline-notes.draft/1`).
     pub(crate) looping: Option<(f64, f64)>,
+    /// The song's chords as last read, and what from: what an effect that
+    /// follows them is given.
+    pub(crate) chords: Option<(ChordsFrom, Vec<pitch_correction::ChordSpan>)>,
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
@@ -182,6 +185,15 @@ pub(crate) struct Mix {
     pub(crate) rig_unmade: Option<String>,
 }
 
+/// What a song's chords are read from.
+#[derive(PartialEq)]
+pub(crate) struct ChordsFrom {
+    chart: song_chart::SongChart,
+    item: Option<item::KindData>,
+    tempo: tempo_map::TempoMap,
+    key: song_key::SongKey,
+}
+
 /// One effect node in the graph.
 pub(crate) struct EffectNode {
     pub(crate) compressor_meters: Option<effect_making::CompressorMeters>,
@@ -200,6 +212,9 @@ pub(crate) struct EffectNode {
     pub(crate) on: bool,
     /// Frees what its audio side has finished with (on the report timer).
     pub(crate) collect: effects::Collect,
+    /// What takes the song's chords, and whether it has them.
+    pub(crate) chords: Option<effect_making::TakeChords>,
+    pub(crate) chords_given: bool,
     /// The envelopes on its parameters, as last sent to its slot.
     pub(crate) lanes: Vec<(u32, Vec<curve::Point>)>,
     /// Its parameters' ids in its own order (a hosted plug-in's stable ids,
@@ -944,6 +959,9 @@ impl Mix {
             // What an on-stop leaves where it is: nothing, unless the rules
             // ask it to keep heads or limit where they point.
             self.lights.set_steady(super::lighting::steady_channels(&rig));
+            let stage = self.lighting.get().stage.clone();
+            let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
+            self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
@@ -994,8 +1012,48 @@ impl Mix {
             }
         }
         self.give_timelines(project, &song, &plays, &mut checked);
+        self.give_chords(project);
         self.checked = checked;
         drop(hold);
+    }
+
+    /// The song's chords given to the effects that follow them, when they or
+    /// the chords are new. The chart is read only while there is one.
+    fn give_chords(&mut self, project: &ProjectState) {
+        if self.effects.values().all(|node| node.chords.is_none()) {
+            return;
+        }
+        let item = chart_editing::chart_item(project);
+        let from = ChordsFrom {
+            chart: project.chart.clone(),
+            item: item.map(|item| item.data.clone()),
+            tempo: project.tempo.clone(),
+            key: project.key.clone(),
+        };
+        if self.chords.as_ref().is_none_or(|(read, _)| *read != from) {
+            let item = item.and_then(|item| midi_item::MidiItem::from_data(&item.data));
+            let spans = chart_reader::chords_written(&project.chart, item.as_ref(), Some(&project.tempo))
+                .into_iter()
+                .filter_map(|chord| {
+                    let (root, notes) = chart_reader::chord_pitches(&chord.name, project.key.key_at(chord.start))?;
+                    let chord_notes = pitch_correction::Chord {
+                        root,
+                        notes: pitch_correction::Notes(notes),
+                    };
+                    Some(pitch_correction::ChordSpan {
+                        start: chord.start,
+                        end: chord.end,
+                        chord: chord_notes,
+                    })
+                })
+                .collect();
+            self.chords = Some((from, spans));
+            self.effects.values_mut().for_each(|node| node.chords_given = false);
+        }
+        let Some((_, spans)) = &self.chords else { return };
+        for node in self.effects.values_mut().filter(|node| !node.chords_given) {
+            node.chords_given = node.chords.as_ref().is_none_or(|take| take(spans.clone()));
+        }
     }
 
     /// Every hosted plug-in on a track given its track's timeline (its MIDI
@@ -1650,6 +1708,8 @@ impl Mix {
                                 compressor_meters: made.compressor_meters,
                                 feeds: made.feeds,
                                 collect: made.collect,
+                                chords: made.chords,
+                                chords_given: false,
                                 lanes: Vec::new(),
                                 ids,
                                 instance: made.instance,
@@ -1685,6 +1745,8 @@ impl Mix {
                                 compressor_meters: None,
                                 feeds: None,
                                 collect: Box::new(|| {}),
+                                chords: None,
+                                chords_given: false,
                                 lanes: Vec::new(),
                                 ids: Vec::new(),
                                 instance: None,

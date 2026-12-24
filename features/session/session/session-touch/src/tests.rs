@@ -1,0 +1,246 @@
+//! What the pages decide, as plain values.
+
+use std::collections::BTreeSet;
+
+use marker::{MarkId, MarkerAction, Region};
+use mixer::{Levels, MixerAction, StripId};
+use mixer_view_model::Edit;
+use progress_view_model::song;
+use project::{ProjectAction, ProjectState};
+use routing::{RoutingAction, Send, SendId};
+use track::{Track, TrackAction, TrackId};
+use transport::TransportAction;
+
+use crate::arrange::{Block, in_sight, lanes, ticks, zoomed};
+use crate::mix::{buses, dragged, meter, rows, set_gain};
+use crate::play::{back, bars_between, bars_left, forward, loop_press, minutes, now};
+use crate::record::armables;
+use crate::undo::History;
+
+const DRUMS: TrackId = TrackId(1);
+const KICK: TrackId = TrackId(2);
+const VOX: TrackId = TrackId(3);
+const MONITOR: TrackId = TrackId(4);
+
+fn after(project: ProjectState, actions: impl IntoIterator<Item = ProjectAction>) -> ProjectState {
+    actions
+        .into_iter()
+        .fold(project, |project, action| project.apply(&action).expect("applies"))
+}
+
+/// A verse and a chorus, 16 s each at 120 in 4/4 (8 bars), and four tracks,
+/// the kick in the drums, the vocal sent to a monitor.
+fn a_song() -> ProjectState {
+    let region = |id, start, end, name: &str| Region {
+        lane: Some(1),
+        ..Region::new(MarkId(id), start, end, name)
+    };
+    let kick = Track {
+        parent: Some(DRUMS),
+        ..Track::new(KICK, "Kick")
+    };
+    after(
+        ProjectState::default(),
+        [
+            MarkerAction::AddRegion {
+                region: region(1, 0.0, 16.0, "Verse"),
+            }
+            .into(),
+            MarkerAction::AddRegion {
+                region: region(2, 16.0, 32.0, "Chorus"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(DRUMS, "Drums"),
+            }
+            .into(),
+            TrackAction::AddTrack { track: kick }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(VOX, "Vox"),
+            }
+            .into(),
+            TrackAction::AddTrack {
+                track: Track::new(MONITOR, "Vox mon"),
+            }
+            .into(),
+            RoutingAction::AddSend {
+                send: Send::to_track(SendId(7), VOX, MONITOR),
+            }
+            .into(),
+        ],
+    )
+}
+
+#[test]
+fn the_section_now_and_the_bars_left_in_it() {
+    let project = a_song();
+    let song = song(&project);
+    assert_eq!(song.sections.len(), 2);
+    assert_eq!(now(&song, 17.0).name, "Chorus");
+    assert_eq!(bars_between(&project.tempo, 0.0, 16.0), 8);
+    assert_eq!(bars_left(&project.tempo, &song, 0.0), 8);
+    assert_eq!(bars_left(&project.tempo, &song, 15.0), 1, "in the last bar: this one");
+    assert_eq!(minutes(72.9), "1:12");
+}
+
+#[test]
+fn back_is_this_sections_start_then_the_one_befores() {
+    let song = song(&a_song());
+    assert_eq!(back(&song, 20.0), 16.0);
+    assert_eq!(back(&song, 16.5), 0.0, "just in: the one before");
+    assert_eq!(back(&song, 0.0), 0.0);
+    assert_eq!((forward(&song, 3.0), forward(&song, 20.0)), (Some(16.0), None));
+}
+
+#[test]
+fn the_loop_button_loops_this_section_and_stops() {
+    let song = song(&a_song());
+    assert_eq!(
+        loop_press(&song, 17.0, false),
+        [
+            TransportAction::SetLoopRange { start: 16.0, end: 32.0 },
+            TransportAction::SetLooping { on: true }
+        ]
+    );
+    assert_eq!(loop_press(&song, 17.0, true), [TransportAction::SetLooping { on: false }]);
+}
+
+#[test]
+fn groups_first_their_tracks_behind() {
+    let project = a_song();
+    let names = |group| rows(&project, group, None).into_iter().map(|row| row.name).collect::<Vec<_>>();
+    assert_eq!(names(None), ["Drums", "Vox", "Vox mon"]);
+    assert_eq!(names(Some(DRUMS)), ["Kick"]);
+    assert!(rows(&project, None, None)[0].folder);
+}
+
+#[test]
+fn a_monitors_mix_sets_its_sends_and_makes_one_where_theres_none() {
+    let project = a_song();
+    assert_eq!(buses(&project), [(MONITOR, "Vox mon".to_owned())]);
+    let into = rows(&project, None, Some(MONITOR));
+    assert_eq!(
+        into.iter().map(|row| (row.name.as_str(), row.gain)).collect::<Vec<_>>(),
+        [("Drums", 0.0), ("Vox", 1.0)],
+        "the monitor itself left out"
+    );
+    assert_eq!(
+        set_gain(&project, &into[1], Some(MONITOR), 0.5),
+        RoutingAction::SetSendLevel { id: SendId(7), gain: 0.5 }.into()
+    );
+    let Edit::Project(made) = set_gain(&project, &into[0], Some(MONITOR), 0.5) else {
+        panic!("the project's")
+    };
+    let project = after(project, [made]);
+    assert_eq!(rows(&project, None, Some(MONITOR))[0].gain, 0.5);
+    assert_eq!(project.mixer.strip(DRUMS).gain, 1.0, "its own fader left alone");
+}
+
+#[test]
+fn a_fader_goes_as_far_as_the_finger_and_stops_at_its_ends() {
+    assert_eq!(dragged(0.5, 50.0, 200.0), 0.75);
+    assert_eq!((dragged(0.5, 500.0, 200.0), dragged(0.5, -500.0, 200.0)), (1.0, 0.0));
+    let of = |hold| {
+        meter(&Levels {
+            hold_left: hold,
+            ..Levels::default()
+        })
+    };
+    assert_eq!((of(0.0), of(1.0)), (0.0, 1.0));
+    assert!((of(0.1) - 2.0 / 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_shut_group_is_one_lane_with_what_is_in_it() {
+    let item = item::Item::new(item::ItemId(1), KICK, "audio", 2.0, 4.0);
+    let project = after(a_song(), [item::ItemAction::AddItem { item }.into()]);
+    let open = lanes(&project, &BTreeSet::new());
+    assert_eq!(
+        open.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
+        [("Drums", 0), ("Kick", 1), ("Vox", 0), ("Vox mon", 0)]
+    );
+    let shut = lanes(&project, &BTreeSet::from([DRUMS]));
+    assert_eq!(
+        shut.iter().map(|lane| (lane.name.as_str(), lane.blocks.len())).collect::<Vec<_>>(),
+        [("Drums", 1), ("Vox", 0), ("Vox mon", 0)]
+    );
+}
+
+#[test]
+fn only_what_is_in_sight_is_drawn_and_specks_as_one() {
+    let block = |start, length| Block {
+        start,
+        length,
+        colour: String::new(),
+        muted: false,
+    };
+    let blocks = [block(0.0, 1.0), block(10.0, 0.1), block(10.1, 0.1), block(50.0, 1.0)];
+    assert_eq!(in_sight(&blocks, 5.0, 40.0, 10.0).len(), 1);
+    assert_eq!(in_sight(&blocks, 5.0, 40.0, 100.0).len(), 2);
+}
+
+#[test]
+fn bar_lines_thin_out_as_the_song_shrinks() {
+    let project = a_song();
+    let bars = |zoom| ticks(&project, 0.0, 16.0, zoom).into_iter().map(|(bar, _)| bar).collect::<Vec<_>>();
+    assert_eq!(bars(40.0), [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(bars(10.0), [1, 5]);
+    assert_eq!(zoomed(10.0, 0.01, 4.0), 4.0, "never smaller than the whole song");
+}
+
+#[test]
+fn every_track_but_a_group_can_be_armed() {
+    let project = after(a_song(), [MixerAction::SetRecordArm { id: VOX, armed: true }.into()]);
+    let armed: Vec<_> = armables(&project).into_iter().map(|row| (row.name, row.armed)).collect();
+    assert_eq!(
+        armed,
+        [("Kick".to_owned(), false), ("Vox".to_owned(), true), ("Vox mon".to_owned(), false)]
+    );
+    let _ = StripId::Track(VOX);
+}
+
+#[test]
+fn a_drag_is_one_step_back_and_again() {
+    let mut project = a_song();
+    let mut history = History::default();
+    let make = |project: &mut ProjectState, history: &mut History, action: ProjectAction| {
+        history.did(project, &action);
+        *project = project.apply(&action).expect("applies");
+    };
+    make(
+        &mut project,
+        &mut history,
+        MixerAction::SetMute {
+            id: StripId::Track(VOX),
+            muted: true,
+        }
+        .into(),
+    );
+    history.hold(true);
+    // A send made by the drag, then moved.
+    make(
+        &mut project,
+        &mut history,
+        RoutingAction::AddSend {
+            send: Send::to_track(SendId(8), DRUMS, MONITOR),
+        }
+        .into(),
+    );
+    for gain in [0.2, 0.4, 0.6] {
+        make(
+            &mut project,
+            &mut history,
+            RoutingAction::SetSendLevel { id: SendId(8), gain }.into(),
+        );
+    }
+    history.hold(false);
+    let dragged = project.clone();
+    project = after(project, history.step(true));
+    assert!(project.routing.send(SendId(8)).is_none(), "one step takes the send away");
+    assert!(project.mixer.strip(VOX).muted, "and nothing before it");
+    project = after(project, history.step(false));
+    assert_eq!(project, dragged);
+    history.step(true);
+    let _ = after(project, history.step(true));
+    assert!(history.step(true).is_empty());
+}

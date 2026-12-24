@@ -221,48 +221,100 @@ fn a_section_whose_bars_dont_match_its_header_is_an_error_at_its_header() {
     assert_eq!(error.line, 4, "the VS 4 header: {problems:?}");
 }
 
+/// What the right-click menu has on `page`, with nothing copied or notes.
+fn menu_labels(page: &notation_view::PageState, notes: bool) -> Vec<&'static str> {
+    let copied = crate::menu::Copied { bars: false, notes };
+    crate::menu::rows(page, copied).into_iter().flatten().map(|row| row.label).collect()
+}
+
 #[test]
 fn the_right_click_menu_has_only_what_fits_the_selection() {
     use keyflow_lang::edit::notes::Common;
     use notation_view::{PageState, gesture::Selected};
-    let labels = |selected: Selected, notes: Option<Common>| -> Vec<&str> {
+    let labels = |selected: Selected, notes: Option<Common>, copied: bool| {
         let page = PageState {
             selected,
             notes,
             ..PageState::default()
         };
-        crate::menu::rows(&page).into_iter().flatten().map(|row| row.label).collect()
+        menu_labels(&page, copied)
     };
-    const PASTES: [&str; 4] = ["Copy", "Paste", "Paste at half length", "Paste at double length"];
-    const ON_A_BAR: [&str; 5] = ["Add chord", "Words", "Add a bar after", "Remove the bar", "Select whole chart"];
+    const PASTES: [&str; 3] = ["Paste", "Paste at half length", "Paste at double length"];
+    const TAKE_OUT: [&str; 2] = ["Delete", "Delete and close up"];
+    const ON_A_NOTE: [&str; 5] = [
+        "Add chord",
+        "Words",
+        "Select whole chart",
+        "Select similar",
+        "Select similar in these bars",
+    ];
     let beat = Selected::Beat { bar: 2, beat: 1 };
     let all = [
-        &["Cut"][..],
+        &["Cut", "Copy"][..],
         &PASTES,
-        &["Swap with copied", "Delete", "Tie", "Slur", "Accent", "Staccato", "Respell"],
-        &ON_A_BAR,
+        &["Swap with copied"],
+        &TAKE_OUT,
+        &["Tie", "Slur", "Accent", "Staccato", "Respell"],
+        &["Regroup rhythm", "Hold to the next note", "Move to voice 2"],
+        &ON_A_NOTE,
     ]
     .concat();
-    assert_eq!(labels(beat, Some(Common::default())), all, "a note has them all");
+    assert_eq!(labels(beat, Some(Common::default()), true), all, "a note has them all");
     let rest = Common {
         rests: true,
         ..Common::default()
     };
     assert_eq!(
-        labels(beat, Some(rest)),
-        [&["Cut"][..], &PASTES, &["Swap with copied", "Delete"], &ON_A_BAR].concat(),
-        "a rest has no tie"
+        labels(beat, Some(rest), false),
+        [&["Cut", "Copy"][..], &TAKE_OUT, &ON_A_NOTE].concat(),
+        "a rest has no tie, and nothing copied no paste"
     );
-    let bar = [&PASTES[..], &["Delete"], &ON_A_BAR].concat();
-    assert_eq!(labels(beat, None), bar, "a beat with no note picked");
-    assert_eq!(labels(Selected::Bar(2), None), bar);
-    let bars = Selected::Bars { from: 1, to: 2 };
+    let bar = [
+        "Copy",
+        "Delete",
+        "Add chord",
+        "Words",
+        "Add a bar after",
+        "Remove the bar",
+        "Select whole chart",
+    ];
+    assert_eq!(labels(beat, None, false), bar, "a beat with no note picked");
+    assert_eq!(labels(Selected::Bar(2), None, false), bar);
     assert_eq!(
-        labels(bars, None),
-        [&PASTES[..], &["Add a bar after", "Select whole chart"]].concat(),
+        labels(Selected::Bars { from: 1, to: 2 }, None, true),
+        [&["Copy"][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
         "several bars have no one beat"
     );
-    assert_eq!(labels(Selected::Nothing, None), ["Select whole chart"]);
+    assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
+}
+
+#[test]
+fn the_menu_moves_notes_to_the_other_voice_and_exchanges_the_voices_of_bars_with_two() {
+    use keyflow_lang::edit::notes::{Common, Pick};
+    use notation_view::{PageState, gesture::Selected};
+    let has = |selected: Selected, voices: &[u8], label: &str| {
+        let mut page = PageState {
+            selected,
+            notes: Some(Common::default()),
+            ..PageState::default()
+        };
+        page.input.picks = voices
+            .iter()
+            .map(|voice| Pick {
+                bar: 0,
+                tick: 0,
+                voice: *voice,
+                head: None,
+            })
+            .collect();
+        menu_labels(&page, false).contains(&label)
+    };
+    let beat = Selected::Beat { bar: 1, beat: 1 };
+    assert!(has(beat, &[0], "Move to voice 2") && !has(beat, &[0], "Move to voice 1"));
+    assert!(has(beat, &[1], "Move to voice 1") && !has(beat, &[1], "Move to voice 2"));
+    let exchange = "Exchange voices 1 and 2";
+    assert!(has(Selected::Bar(1), &[0, 1], exchange) && !has(Selected::Bar(1), &[0], exchange));
+    assert!(!has(beat, &[0, 1], exchange), "bars' only");
 }
 
 mod window {
@@ -1915,6 +1967,7 @@ mod palette {
             Action::Slur,
             Action::Rest,
             Action::Tenuto,
+            Action::NoteMark(chart::NoteMark::Cross),
             Action::Tuplet(3),
             Action::Accidental(1),
         ] {
@@ -1924,6 +1977,22 @@ mod palette {
         assert!(needs_first(Action::SilentSpace, &note).is_some(), "entered in note input only");
         assert_eq!(needs_first(Action::Articulate(chart::Articulation::Stop), &chord), None);
         assert!(needs_first(Action::Degree(1), &PageState::default()).is_some());
+    }
+
+    #[test]
+    fn remove_the_bar_says_it_closes_up_when_notes_are_picked() {
+        let name = |notes: Option<Common>| {
+            let page = PageState {
+                selected: notation_view::gesture::Selected::Beat { bar: 1, beat: 1 },
+                notes,
+                ..PageState::default()
+            };
+            let mut cells = sections(None, false, 120, &[]).into_iter().flat_map(|section| section.cells);
+            let cell = cells.find(|cell| cell.action == Action::RemoveBar).expect("the cell");
+            crate::palette::named_for(cell, &page).name
+        };
+        assert_eq!(name(None), "Remove the bar");
+        assert_eq!(name(Some(Common::default())), "Delete and close up");
     }
 
     #[test]
