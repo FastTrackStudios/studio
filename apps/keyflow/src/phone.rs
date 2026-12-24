@@ -30,6 +30,7 @@ pub struct Arrival {
 
 impl Arrival {
     /// The file at `path`, read.
+    #[cfg(any(target_os = "ios", test))]
     pub fn read(path: &Path) -> Arrival {
         Arrival {
             name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
