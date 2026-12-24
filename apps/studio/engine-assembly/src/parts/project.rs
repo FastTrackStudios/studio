@@ -68,7 +68,7 @@ impl Engine {
                 let analysed: Vec<_> = actions
                     .iter()
                     .filter_map(|action| match action {
-                        TuningAction::SetNotes { id, notes } => Some(serde_json::json!({ "item": id, "notes": notes.len() })),
+                        TuningAction::SetTunedNotes { id, notes } => Some(serde_json::json!({ "item": id, "notes": notes.len() })),
                         _ => None,
                     })
                     .collect();

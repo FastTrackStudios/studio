@@ -1680,31 +1680,31 @@ actions! {
     }
     // The notes sung in an audio item's take, and what's asked of each.
     Tuning("tuning", vocal_tuning::TuningAction, vocal_tuning::TuningAction) {
-        SetNotes "set_notes" Changes,
-        MoveNotes "move_notes" Changes,
-        SetPitch "set_pitch" Changes,
-        Snap "snap" Changes,
-        SetDrift "set_drift" Changes,
-        SetVibrato "set_vibrato" Changes,
-        SetFormant "set_formant" Changes,
-        SetGain "set_gain" Changes,
-        SetTime "set_time" Changes,
-        Split "split" Changes,
-        Join "join" Changes,
-        Reset "reset" Changes,
-        Bypass "bypass" Changes,
-        Clear "clear" Destroys,
+        SetTunedNotes "set_tuned_notes" Changes,
+        MoveTunedNotes "move_tuned_notes" Changes,
+        SetTunedPitch "set_tuned_pitch" Changes,
+        SnapTunedNotes "snap_tuned_notes" Changes,
+        SetTunedDrift "set_tuned_drift" Changes,
+        SetTunedVibrato "set_tuned_vibrato" Changes,
+        SetTunedFormant "set_tuned_formant" Changes,
+        SetTunedGain "set_tuned_gain" Changes,
+        SetTunedTime "set_tuned_time" Changes,
+        SplitTunedNote "split_tuned_note" Changes,
+        JoinTunedNotes "join_tuned_notes" Changes,
+        ResetTunedNotes "reset_tuned_notes" Changes,
+        BypassTuning "bypass_tuning" Changes,
+        ClearTuning "clear_tuning" Destroys,
     }
     // What needs the take heard: its notes found, it written to a file.
     Tuner("tuner", vocal_tuning::TuningRequest, vocal_tuning::TuningRequest) {
-        Analyse "analyse" Changes,
-        Render "render" Changes,
+        AnalyseTakes "analyse_takes" Changes,
+        RenderTunedTake "render_tuned_take" Changes,
     }
     TuningRead("tuning_read", vocal_tuning::TuningQuery, vocal_tuning::TuningQuery) {
-        Notes "notes" Reads,
-        Propose "propose" Reads,
-        Measure "measure" Reads,
-        Curve "curve" Reads,
+        ListTunedNotes "list_tuned_notes" Reads,
+        ProposeTuning "propose_tuning" Reads,
+        MeasureTuning "measure_tuning" Reads,
+        GetSungCurve "get_sung_curve" Reads,
     }
     MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
         SelectNotes "select_notes" Changes,

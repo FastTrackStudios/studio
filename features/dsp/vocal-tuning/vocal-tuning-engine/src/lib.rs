@@ -124,7 +124,7 @@ impl TakeTuner {
             .filter(|(_, _, tuning)| again || tuning.is_none())
             .map(|(id, source, _)| match self.heard(&source)?.notes() {
                 notes if notes.is_empty() => Err(TunerError::NothingSung { id }),
-                notes => Ok(TuningAction::SetNotes { id, notes }),
+                notes => Ok(TuningAction::SetTunedNotes { id, notes }),
             })
             .collect()
     }
@@ -172,8 +172,8 @@ fn listed(note: &Note) -> Listed {
 impl Tuner for TakeTuner {
     fn request(&self, items: Items, request: TuningRequest) -> Result<Vec<TuningAction>, TunerError> {
         match request {
-            TuningRequest::Analyse { items: ids, again } => self.analyse(&items, &ids, again),
-            TuningRequest::Render { id, file } => {
+            TuningRequest::AnalyseTakes { items: ids, again } => self.analyse(&items, &ids, again),
+            TuningRequest::RenderTunedTake { id, file } => {
                 let (source, tuning) = self.analysed(&items, id)?;
                 let unwritten = |why: String| TunerError::Unwritten { file: file.clone(), why };
                 recording::free(&file).map_err(unwritten)?;
@@ -186,22 +186,22 @@ impl Tuner for TakeTuner {
 
     fn answer(&self, items: Items, query: TuningQuery) -> Result<TuningAnswer, TunerError> {
         match query {
-            TuningQuery::Notes { id } => {
+            TuningQuery::ListTunedNotes { id } => {
                 let (_, tuning) = self.analysed(&items, id)?;
-                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass, notes: tuning.notes.iter().map(listed).collect() })
+                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass_tuning, notes: tuning.notes.iter().map(listed).collect() })
             }
-            TuningQuery::Propose { id, snap } => {
+            TuningQuery::ProposeTuning { id, snap } => {
                 let (_, tuning) = self.analysed(&items, id)?;
                 let snap = snap.unwrap_or_else(|| Snap::natural(best_scale(&tuning.notes).unwrap_or(Scale::CHROMATIC)));
                 let notes = propose(&tuning.notes, &snap);
                 let doubtful = notes.iter().filter(|note| note.doubt.is_some()).map(|note| note.note).collect();
                 Ok(TuningAnswer::Proposal { snap, notes, doubtful })
             }
-            TuningQuery::Measure { id } => {
+            TuningQuery::MeasureTuning { id } => {
                 let (source, tuning) = self.analysed(&items, id)?;
                 self.measure(&source, &tuning)
             }
-            TuningQuery::Curve { id } => {
+            TuningQuery::GetSungCurve { id } => {
                 let heard = self.heard(&take_of(&items, id)?.0)?;
                 let pitch = heard.curve.iter().map(|pitch| if pitch.is_nan() { 0.0 } else { *pitch }).collect();
                 Ok(TuningAnswer::Curve(Curve { hop: CURVE_HOP, pitch, loudness: heard.loudness.clone() }))

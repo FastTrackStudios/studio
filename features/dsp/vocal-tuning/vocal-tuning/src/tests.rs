@@ -1,5 +1,6 @@
 extern crate std;
 
+use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -42,7 +43,7 @@ fn edit_of(tuning: &Tuning, id: u32) -> NoteEdit {
 
 #[test]
 fn a_note_is_a_line_and_says_only_whats_asked_of_it() {
-    let tuning = after(TuningAction::MoveNotes { id: ID, notes: vec![NoteId(1)], semitones: -0.2 }).unwrap();
+    let tuning = after(TuningAction::MoveTunedNotes { id: ID, notes: vec![NoteId(1)], semitones: -0.2 }).unwrap();
     let data = tuning.write_into(&item::KindData::new());
     assert_eq!(data["tune:1"], KindValue::Text("0.5 1 57.2 0.95 shift=-0.2".into()));
     assert_eq!(data["tune:2"], KindValue::Text("1 1.4 59 0.95".into()));
@@ -60,13 +61,13 @@ fn notes_two_people_made_on_top_of_each_other_keep_the_first() {
 
 #[test]
 fn pitch_moves_from_where_it_is_and_no_further_than_two_octaves() {
-    let moved = after(TuningAction::MoveNotes { id: ID, notes: vec![], semitones: 2.0 }).unwrap();
+    let moved = after(TuningAction::MoveTunedNotes { id: ID, notes: vec![], semitones: 2.0 }).unwrap();
     assert!(moved.notes.iter().all(|note| note.edit.shift == 2.0), "no notes named is every note");
-    let set = after(TuningAction::SetPitch { id: ID, note: NoteId(3), pitch: 60.0 }).unwrap();
+    let set = after(TuningAction::SetTunedPitch { id: ID, note: NoteId(3), pitch: 60.0 }).unwrap();
     assert!((set.note(NoteId(3)).unwrap().pitch() - 60.0).abs() < 1e-9);
-    assert_eq!(after(TuningAction::MoveNotes { id: ID, notes: vec![], semitones: 25.0 }), Err(TuningError::ShiftOutOfRange { semitones: 25.0 }));
+    assert_eq!(after(TuningAction::MoveTunedNotes { id: ID, notes: vec![], semitones: 25.0 }), Err(TuningError::ShiftOutOfRange { semitones: 25.0 }));
     assert_eq!(
-        after(TuningAction::MoveNotes { id: ID, notes: vec![NoteId(9)], semitones: 1.0 }),
+        after(TuningAction::MoveTunedNotes { id: ID, notes: vec![NoteId(9)], semitones: 1.0 }),
         Err(TuningError::NoSuchNote { note: NoteId(9) })
     );
 }
@@ -75,22 +76,22 @@ fn pitch_moves_from_where_it_is_and_no_further_than_two_octaves() {
 fn a_snap_goes_as_far_as_its_strength_and_leaves_whats_near() {
     let c_major = Scale::new(0, ScaleKind::Major);
     let full = Snap { scale: c_major, strength: 1.0, within: 5.0, drift: 0.5, vibrato: 0.8 };
-    let tuned = after(TuningAction::Snap { id: ID, notes: vec![], snap: full }).unwrap();
+    let tuned = after(TuningAction::SnapTunedNotes { id: ID, notes: vec![], snap: full, doubtful: true }).unwrap();
     assert!((edit_of(&tuned, 1).shift + 0.2).abs() < 1e-9);
     assert_eq!((edit_of(&tuned, 2).shift, edit_of(&tuned, 2).drift), (0.0, 1.0), "in tune already: left alone");
     assert!((edit_of(&tuned, 3).shift + 0.9).abs() < 1e-9, "C is nearer than D in C major: {:?}", edit_of(&tuned, 3));
-    let half = after(TuningAction::Snap { id: ID, notes: vec![NoteId(1)], snap: Snap { strength: 0.5, ..full } }).unwrap();
+    let half = after(TuningAction::SnapTunedNotes { id: ID, notes: vec![NoteId(1)], snap: Snap { strength: 0.5, ..full }, doubtful: true }).unwrap();
     assert!((edit_of(&half, 1).shift + 0.1).abs() < 1e-9);
     assert!(edit_of(&half, 3).is_none());
     assert_eq!(
-        after(TuningAction::Snap { id: ID, notes: vec![], snap: Snap { strength: 1.5, ..full } }),
+        after(TuningAction::SnapTunedNotes { id: ID, notes: vec![], snap: Snap { strength: 1.5, ..full }, doubtful: true }),
         Err(TuningError::BadSnap)
     );
 }
 
 #[test]
 fn a_snap_twice_is_a_snap_once() {
-    let snap = TuningAction::Snap { id: ID, notes: vec![], snap: Snap::NATURAL };
+    let snap = TuningAction::SnapTunedNotes { id: ID, notes: vec![], snap: Snap::NATURAL, doubtful: true };
     let once = after(snap.clone()).unwrap();
     assert_eq!(snap.apply(&once), Ok(once));
 }
@@ -129,7 +130,7 @@ fn drift_vibrato_formant_and_gain_are_set_within_their_ranges() {
 
 #[test]
 fn a_note_moves_in_time_between_its_neighbours() {
-    let set = |note, start, end| after(TuningAction::SetTime { id: ID, note: NoteId(note), start, end });
+    let set = |note, start, end| after(TuningAction::SetTunedTime { id: ID, note: NoteId(note), start, end });
     let moved = set(3, 1.8, 3.2).unwrap();
     let (from, to) = moved.note(NoteId(3)).unwrap().plays();
     assert!((from - 1.8).abs() < 1e-9 && (to - 3.2).abs() < 1e-9);
@@ -141,42 +142,42 @@ fn a_note_moves_in_time_between_its_neighbours() {
 
 #[test]
 fn a_split_plays_the_same_and_a_join_undoes_it() {
-    let moved = after(TuningAction::SetTime { id: ID, note: NoteId(3), start: 2.0, end: 3.5 }).unwrap();
-    let cut = TuningAction::Split { id: ID, note: NoteId(3), at: 2.5, sung: Some((60.8, 61.0)) }.apply(&moved).unwrap();
+    let moved = after(TuningAction::SetTunedTime { id: ID, note: NoteId(3), start: 2.0, end: 3.5 }).unwrap();
+    let cut = TuningAction::SplitTunedNote { id: ID, note: NoteId(3), at: 2.5, sung: Some((60.8, 61.0)) }.apply(&moved).unwrap();
     assert_eq!(cut.notes.len(), 4);
     let (left, right) = (cut.notes[2], cut.notes[3]);
     assert_eq!((left.id, right.id), (NoteId(3), NoteId(4)));
     assert_eq!((left.plays(), right.plays()), ((2.0, 2.75), (2.75, 3.5)), "cut where that moment plays");
     assert_eq!((left.sung, right.sung), (60.8, 61.0));
-    let whole = TuningAction::Join { id: ID, notes: vec![NoteId(3), NoteId(4)] }.apply(&cut).unwrap();
+    let whole = TuningAction::JoinTunedNotes { id: ID, notes: vec![NoteId(3), NoteId(4)] }.apply(&cut).unwrap();
     assert_eq!(whole.notes.len(), 3);
     assert_eq!(whole.notes[2].plays(), (2.0, 3.5));
     assert!((whole.notes[2].sung - 60.9).abs() < 1e-9);
-    let split = |at| after(TuningAction::Split { id: ID, note: NoteId(3), at, sung: None });
+    let split = |at| after(TuningAction::SplitTunedNote { id: ID, note: NoteId(3), at, sung: None });
     assert_eq!(split(3.5), Err(TuningError::SplitOutside { note: NoteId(3) }));
-    assert_eq!(after(TuningAction::Join { id: ID, notes: vec![NoteId(1), NoteId(3)] }), Err(TuningError::NotNeighbours));
-    assert_eq!(after(TuningAction::Join { id: ID, notes: vec![NoteId(1)] }), Err(TuningError::NotNeighbours));
+    assert_eq!(after(TuningAction::JoinTunedNotes { id: ID, notes: vec![NoteId(1), NoteId(3)] }), Err(TuningError::NotNeighbours));
+    assert_eq!(after(TuningAction::JoinTunedNotes { id: ID, notes: vec![NoteId(1)] }), Err(TuningError::NotNeighbours));
 }
 
 #[test]
 fn reset_bypass_and_clear() {
-    let tuned = after(TuningAction::Snap { id: ID, notes: vec![], snap: Snap::NATURAL }).unwrap();
+    let tuned = after(TuningAction::SnapTunedNotes { id: ID, notes: vec![], snap: Snap::NATURAL, doubtful: true }).unwrap();
     assert!(tuned.is_heard());
-    let before = TuningAction::Bypass { id: ID, bypass: true }.apply(&tuned).unwrap();
+    let before = TuningAction::BypassTuning { id: ID, bypass: true }.apply(&tuned).unwrap();
     assert!(!before.is_heard() && before.notes == tuned.notes, "bypassed, its edits kept");
     assert_eq!(Tuning::from_data(&before.write_into(&item::KindData::new())), Some(before));
-    let reset = TuningAction::Reset { id: ID, notes: vec![] }.apply(&tuned).unwrap();
+    let reset = TuningAction::ResetTunedNotes { id: ID, notes: vec![] }.apply(&tuned).unwrap();
     assert!(!reset.is_heard());
-    assert_eq!(after(TuningAction::Clear { id: ID }), Ok(Tuning::default()));
+    assert_eq!(after(TuningAction::ClearTuning { id: ID }), Ok(Tuning::default()));
 }
 
 #[test]
 fn only_an_analysed_audio_item_is_tuned() {
-    let on = |id| TuningAction::MoveNotes { id, notes: vec![], semitones: 1.0 }.to_item_action(&items(sung())).unwrap_err();
+    let on = |id| TuningAction::MoveTunedNotes { id, notes: vec![], semitones: 1.0 }.to_item_action(&items(sung())).unwrap_err();
     assert_eq!(on(ItemId(9)), TuningError::NoSuchItem { id: ItemId(9) });
     assert_eq!(on(ItemId(3)), TuningError::NotAudio { id: ItemId(3) });
     assert_eq!(on(ItemId(2)), TuningError::NotAnalysed { id: ItemId(2) });
-    let hear = |notes| after(TuningAction::SetNotes { id: ID, notes });
+    let hear = |notes| after(TuningAction::SetTunedNotes { id: ID, notes });
     assert_eq!(hear(sung()).unwrap().notes, sung());
     assert_eq!(hear(vec![note(1, 0.0, 1.0, 60.0), note(2, 0.9, 2.0, 60.0)]), Err(TuningError::BadNotes));
     assert_eq!(hear(vec![note(1, 0.0, 1.0, 60.0), note(1, 1.0, 2.0, 60.0)]), Err(TuningError::BadNotes));
@@ -196,8 +197,46 @@ fn a_scale_finds_its_nearest_note_and_notes_find_their_scale() {
 
 #[test]
 fn an_action_reads_from_the_little_json_an_agent_writes() {
-    let action: TuningAction = serde_json::from_str(r#"{"action":"snap","id":1,"snap":{"scale":{"root":9,"kind":"minor"},"strength":0.6}}"#).unwrap();
-    let TuningAction::Snap { notes, snap, .. } = action else { panic!("{action:?}") };
+    let action: TuningAction = serde_json::from_str(r#"{"action":"snap_tuned_notes","id":1,"snap":{"scale":{"root":9,"kind":"minor"},"strength":0.6}}"#).unwrap();
+    let TuningAction::SnapTunedNotes { notes, snap, .. } = action else { panic!("{action:?}") };
     assert!(notes.is_empty());
     assert_eq!(snap, Snap { scale: Scale::new(9, ScaleKind::Minor), strength: 0.6, ..Snap::NATURAL });
+}
+
+#[test]
+fn a_scale_is_read_as_a_person_writes_it_and_as_its_said() {
+    let read = |text: &str| text.parse::<Scale>();
+    for (text, root, kind) in [
+        ("A major", 9, ScaleKind::Major),
+        ("Bb minor", 10, ScaleKind::Minor),
+        ("F#m", 6, ScaleKind::Minor),
+        ("c", 0, ScaleKind::Major),
+        ("Cb", 11, ScaleKind::Major),
+        ("D Dorian", 2, ScaleKind::Dorian),
+        ("chromatic", 0, ScaleKind::Chromatic),
+    ] {
+        assert_eq!(read(text), Ok(Scale::new(root, kind)), "{text}");
+    }
+    for text in ["", "H major", "A jazz", "♭"] {
+        assert_eq!(read(text), Err(NoSuchScale(text.into())));
+    }
+    for kind in ScaleKind::ALL {
+        for root in 0..12 {
+            let scale = Scale::new(root, kind);
+            let same = if kind == ScaleKind::Chromatic { Scale::CHROMATIC } else { scale };
+            assert_eq!(read(&scale.to_string()), Ok(same), "{scale}");
+        }
+    }
+}
+
+#[test]
+fn a_doubtful_note_is_snapped_only_when_named_or_when_all_are() {
+    let quiet = Tuning { notes: vec![note(1, 0.0, 1.0, 57.3), Note { confidence: 0.4, ..note(2, 1.0, 2.0, 59.7) }], bypass: false };
+    let moved = |notes: &[u32], doubtful| {
+        let snap = TuningAction::SnapTunedNotes { id: ID, notes: notes.iter().map(|id| NoteId(*id)).collect(), snap: Snap::NATURAL, doubtful };
+        snap.apply(&quiet).unwrap().notes.iter().map(|note| !note.edit.is_none()).collect::<Vec<_>>()
+    };
+    assert_eq!(moved(&[], false), [true, false]);
+    assert_eq!(moved(&[], true), [true, true]);
+    assert_eq!(moved(&[2], false), [false, true]);
 }

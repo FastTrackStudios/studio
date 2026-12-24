@@ -55,7 +55,9 @@ fn song(dir: &Path) -> Engine {
 
 /// The left side of the song from its start, and the pitch heard in it.
 fn render(engine: &Engine) -> (Vec<f32>, f64) {
-    run(engine, "transport.stop", json!({})).unwrap();
+    if engine.transport.state().playing {
+        run(engine, "transport.stop", json!({})).unwrap();
+    }
     run(engine, "transport.seek_now", json!({ "seconds": 0.0 })).unwrap();
     run(engine, "transport.play", json!({})).unwrap();
     let wav = engine.render_wav(u64::from(FRAMES)).expect("it renders");
@@ -75,24 +77,24 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
     let (recorded, sung) = render(&engine);
     assert!((sung - SHARP).abs() < 0.03, "{sung}");
 
-    let analysed = run(&engine, "tuner.analyse", json!({ "items": [1] })).unwrap().unwrap();
+    let analysed = run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap().unwrap();
     assert_eq!(analysed["analysed"], json!([{ "item": 1, "notes": 1 }]));
-    let notes = run(&engine, "tuning_read.notes", json!({ "id": 1 })).unwrap().unwrap();
+    let notes = run(&engine, "tuning_read.list_tuned_notes", json!({ "id": 1 })).unwrap().unwrap();
     assert_eq!((&notes["notes"][0]["name"], notes["notes"][0]["cents"].as_f64().unwrap().round()), (&json!("A3"), 40.0));
     assert_eq!(render(&engine).0, recorded, "analysing moves nothing");
 
     let analysed = engine.project.state();
-    run(&engine, "tuning.snap", json!({ "id": 1, "snap": { "scale": { "root": 9, "kind": "major" }, "strength": 1.0 } })).unwrap();
+    run(&engine, "tuning.snap_tuned_notes", json!({ "id": 1, "snap": { "scale": { "root": 9, "kind": "major" }, "strength": 1.0 } })).unwrap();
     let (tuned, now) = render(&engine);
     assert!((now - 57.0).abs() < 0.02, "it's sung at {now}");
-    let measured = run(&engine, "tuning_read.measure", json!({ "id": 1 })).unwrap().unwrap();
+    let measured = run(&engine, "tuning_read.measure_tuning", json!({ "id": 1 })).unwrap().unwrap();
     assert!(measured["most"].as_f64().unwrap() < 2.0, "{measured}");
 
     // The song's own render is a copy's: the same take, as tuned.
     let (bytes, _) = engine.render_song_wav().unwrap();
     assert!((left(&bytes).1 - 57.0).abs() < 0.02);
 
-    run(&engine, "tuning.bypass", json!({ "id": 1, "bypass": true })).unwrap();
+    run(&engine, "tuning.bypass_tuning", json!({ "id": 1, "bypass": true })).unwrap();
     assert_eq!(render(&engine).0, recorded);
     run(&engine, "history.undo", json!({})).unwrap();
     assert_eq!(render(&engine).0, tuned);
@@ -112,14 +114,14 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
 fn a_take_is_refused_by_its_own_rules_and_written_to_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
-    let unheard = run(&engine, "tuning.set_pitch", json!({ "id": 1, "note": 1, "pitch": 57.0 }));
+    let unheard = run(&engine, "tuning.set_tuned_pitch", json!({ "id": 1, "note": 1, "pitch": 57.0 }));
     assert_eq!(unheard, Err(Refusal::Tuning(TuningError::NotAnalysed { id: ItemId(1) })));
-    assert_eq!(run(&engine, "tuner.analyse", json!({ "items": [7] })), Err(Refusal::Tuning(TuningError::NoSuchItem { id: ItemId(7) })));
-    run(&engine, "tuner.analyse", json!({ "items": [1] })).unwrap();
-    run(&engine, "tuning.set_pitch", json!({ "id": 1, "note": 1, "pitch": 59.0 })).unwrap();
+    assert_eq!(run(&engine, "tuner.analyse_takes", json!({ "items": [7] })), Err(Refusal::Tuning(TuningError::NoSuchItem { id: ItemId(7) })));
+    run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap();
+    run(&engine, "tuning.set_tuned_pitch", json!({ "id": 1, "note": 1, "pitch": 59.0 })).unwrap();
     let file = dir.path().join("Lead tuned.wav");
-    run(&engine, "tuner.render", json!({ "id": 1, "file": file })).unwrap();
+    run(&engine, "tuner.render_tuned_take", json!({ "id": 1, "file": file })).unwrap();
     let written: Vec<f32> = hound::WavReader::open(&file).unwrap().into_samples::<f32>().map(Result::unwrap).collect();
     assert!((Heard::listen(&written, f64::from(RATE)).centre(0.3, 1.2).unwrap() - 59.0).abs() < 0.02);
-    assert!(matches!(run(&engine, "tuner.render", json!({ "id": 1, "file": file })), Err(Refusal::Tuner(TunerError::Unwritten { .. }))));
+    assert!(matches!(run(&engine, "tuner.render_tuned_take", json!({ "id": 1, "file": file })), Err(Refusal::Tuner(TunerError::Unwritten { .. }))));
 }

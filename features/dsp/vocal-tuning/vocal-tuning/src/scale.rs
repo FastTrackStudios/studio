@@ -1,6 +1,10 @@
 //! The notes a voice is tuned to.
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
+use core::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,6 +46,24 @@ impl ScaleKind {
         ScaleKind::Mixolydian,
         ScaleKind::Locrian,
     ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ScaleKind::Chromatic => "chromatic",
+            ScaleKind::Major => "major",
+            ScaleKind::Minor => "minor",
+            ScaleKind::HarmonicMinor => "harmonic minor",
+            ScaleKind::MelodicMinor => "melodic minor",
+            ScaleKind::MajorPentatonic => "major pentatonic",
+            ScaleKind::MinorPentatonic => "minor pentatonic",
+            ScaleKind::Blues => "blues",
+            ScaleKind::Dorian => "dorian",
+            ScaleKind::Phrygian => "phrygian",
+            ScaleKind::Lydian => "lydian",
+            ScaleKind::Mixolydian => "mixolydian",
+            ScaleKind::Locrian => "locrian",
+        }
+    }
 
     /// Its steps, in semitones above the root.
     pub fn steps(self) -> &'static [u8] {
@@ -123,8 +145,51 @@ pub fn best_scale(notes: &[crate::Note]) -> Option<Scale> {
     keys.into_iter().max_by(|a, b| fit(a).total_cmp(&fit(b)))
 }
 
+const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
 /// A MIDI note's name: 60 is `C4`.
-pub fn note_name(note: i32) -> alloc::string::String {
-    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-    alloc::format!("{}{}", NAMES[note.rem_euclid(12) as usize], note.div_euclid(12) - 1)
+pub fn note_name(note: i32) -> String {
+    format!("{}{}", NAMES[note.rem_euclid(12) as usize], note.div_euclid(12) - 1)
+}
+
+/// `A major`, `F# minor pentatonic`; every semitone is `chromatic`.
+impl fmt::Display for Scale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            ScaleKind::Chromatic => f.write_str("chromatic"),
+            kind => write!(f, "{} {}", NAMES[usize::from(self.root % 12)], kind.name()),
+        }
+    }
+}
+
+/// A name no scale has.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("there's no scale called {0:?}: write A major, Bb minor, D dorian or chromatic")]
+pub struct NoSuchScale(pub String);
+
+/// A scale as a person writes it: `A major`, `Bb minor`, `F#m`, `C`
+/// (major), `D dorian`, `chromatic`.
+impl FromStr for Scale {
+    type Err = NoSuchScale;
+
+    fn from_str(text: &str) -> Result<Scale, NoSuchScale> {
+        let unknown = || NoSuchScale(text.into());
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("chromatic") {
+            return Ok(Scale::CHROMATIC);
+        }
+        let letter = text.chars().next().ok_or_else(unknown)?;
+        let natural = NAMES.iter().position(|name| name.len() == 1 && name.starts_with(letter.to_ascii_uppercase())).ok_or_else(unknown)?;
+        let rest = &text[letter.len_utf8()..];
+        let (root, rest) = match rest.strip_prefix(['#', '♯']) {
+            Some(rest) => (natural + 1, rest),
+            None => rest.strip_prefix(['b', '♭']).map_or((natural, rest), |rest| (natural + 11, rest)),
+        };
+        let kind = match rest.trim().to_lowercase().as_str() {
+            "" | "maj" => ScaleKind::Major,
+            "m" | "min" => ScaleKind::Minor,
+            name => ScaleKind::ALL.into_iter().find(|kind| kind.name() == name).ok_or_else(unknown)?,
+        };
+        Ok(Scale::new((root % 12) as u8, kind))
+    }
 }

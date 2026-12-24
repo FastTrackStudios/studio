@@ -6,6 +6,9 @@ A take's notes, edited by hand or snapped to a scale, without touching the recor
 |---|---|
 | `vocal-tuning` | the notes, what's asked of each, every action and its rule, scales and proposals. The notes live in the audio item's own data, a field a note (`tune:<id>`), in seconds of the recording |
 | `vocal-tuning-dsp` | hearing a take (pitch, a mark on every period, notes) and playing its edits |
+| `vocal-tuning-engine` | hears each recording once, off the audio thread, and hands the item player its tuned takes; analyses, measures and writes them |
+
+Using it, by hand or as an agent: [`docs/session/tuning.md`](../../../docs/session/tuning.md).
 
 ## How it's heard
 

@@ -21,7 +21,7 @@ pub enum TuningRequest {
     /// Hear audio items' takes (one voice at a time) and write down their
     /// notes: pitch, start, end, and how sure it is. An item already
     /// analysed keeps its notes and edits unless `again`. Nothing is moved.
-    Analyse {
+    AnalyseTakes {
         items: Vec<ItemId>,
         #[serde(default)]
         again: bool,
@@ -29,7 +29,7 @@ pub enum TuningRequest {
     /// Write a take as it's tuned to a WAV file (32-bit float, at the
     /// recording's own rate and length): a full path to a file that isn't
     /// there yet.
-    Render { id: ItemId, file: String },
+    RenderTunedTake { id: ItemId, file: String },
 }
 
 /// What can be asked of a tuned take. Nothing changes.
@@ -39,11 +39,11 @@ pub enum TuningQuery {
     /// A take's notes: where each is, its pitch, how many cents it's off the
     /// nearest note, how sure that is, what's asked of it; and the scale
     /// they fit best.
-    Notes { id: ItemId },
+    ListTunedNotes { id: ItemId },
     /// What a snap to a scale would do, note by note, and the notes a person
     /// should look at first. Nothing is moved. Without `snap`, natural
     /// settings on the scale the take fits best.
-    Propose {
+    ProposeTuning {
         id: ItemId,
         #[serde(default)]
         snap: Option<Snap>,
@@ -51,9 +51,9 @@ pub enum TuningQuery {
     /// Render the take as it's tuned, hear it again, and say how far each
     /// note landed from where it was asked to be, and how much the colour of
     /// the voice changed.
-    Measure { id: ItemId },
+    MeasureTuning { id: ItemId },
     /// The pitch and loudness sung, every 5 ms: what an editor draws.
-    Curve { id: ItemId },
+    GetSungCurve { id: ItemId },
 }
 
 /// A note, as a list of them says it.

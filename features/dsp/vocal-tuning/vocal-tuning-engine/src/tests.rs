@@ -64,7 +64,7 @@ fn items(source: &str) -> Items {
 
 fn analysed(tuner: &TakeTuner) -> Items {
     let items = items("Media/Lead.wav");
-    let actions = tuner.request(items.clone(), TuningRequest::Analyse { items: vec![ID], again: false }).unwrap();
+    let actions = tuner.request(items.clone(), TuningRequest::AnalyseTakes { items: vec![ID], again: false }).unwrap();
     after(items, &actions)
 }
 
@@ -83,19 +83,19 @@ fn tuning(items: &Items) -> Tuning {
 fn a_take_is_analysed_snapped_and_measured_where_it_was_asked_to_be() {
     let tuner = tuner();
     let items = analysed(&tuner);
-    let Ok(TuningAnswer::Notes { notes, bypass: false, .. }) = tuner.answer(items.clone(), TuningQuery::Notes { id: ID }) else { panic!("its notes") };
+    let Ok(TuningAnswer::Notes { notes, bypass: false, .. }) = tuner.answer(items.clone(), TuningQuery::ListTunedNotes { id: ID }) else { panic!("its notes") };
     let sung: Vec<(&str, i64)> = notes.iter().map(|note| (note.name.as_str(), note.cents.round() as i64)).collect();
     assert_eq!(sung, [("A3", 30), ("C4", -20)]);
 
     let snap = Snap { strength: 1.0, ..Snap::natural(Scale::CHROMATIC) };
-    let Ok(TuningAnswer::Proposal { notes: proposed, doubtful, .. }) = tuner.answer(items.clone(), TuningQuery::Propose { id: ID, snap: Some(snap) }) else {
+    let Ok(TuningAnswer::Proposal { notes: proposed, doubtful, .. }) = tuner.answer(items.clone(), TuningQuery::ProposeTuning { id: ID, snap: Some(snap) }) else {
         panic!("a proposal")
     };
     assert_eq!(proposed.iter().map(|note| (note.place, (note.edit.shift * 100.0).round() as i64)).collect::<Vec<_>>(), [(57, -30), (60, 20)]);
     assert_eq!(doubtful, []);
 
-    let snapped = after(items, &[TuningAction::Snap { id: ID, notes: vec![], snap }]);
-    let Ok(TuningAnswer::Measured { notes, most, colour, .. }) = tuner.answer(snapped, TuningQuery::Measure { id: ID }) else { panic!("measured") };
+    let snapped = after(items, &[TuningAction::SnapTunedNotes { id: ID, notes: vec![], snap, doubtful: false }]);
+    let Ok(TuningAnswer::Measured { notes, most, colour, .. }) = tuner.answer(snapped, TuningQuery::MeasureTuning { id: ID }) else { panic!("measured") };
     assert_eq!(notes.len(), 2);
     assert!(most < 2.0, "within {most} cents");
     // A tone of eleven harmonics has nothing above them to hide what little
@@ -106,8 +106,8 @@ fn a_take_is_analysed_snapped_and_measured_where_it_was_asked_to_be() {
 #[test]
 fn a_take_analysed_already_keeps_its_edits_unless_asked_for_again() {
     let tuner = tuner();
-    let items = after(analysed(&tuner), &[TuningAction::SetPitch { id: ID, note: NoteId(1), pitch: 60.0 }]);
-    let analyse = |again| tuner.request(items.clone(), TuningRequest::Analyse { items: vec![ID], again }).unwrap();
+    let items = after(analysed(&tuner), &[TuningAction::SetTunedPitch { id: ID, note: NoteId(1), pitch: 60.0 }]);
+    let analyse = |again| tuner.request(items.clone(), TuningRequest::AnalyseTakes { items: vec![ID], again }).unwrap();
     assert_eq!(analyse(false), []);
     assert!(!tuning(&after(items.clone(), &analyse(true))).is_heard());
 }
@@ -119,7 +119,7 @@ fn a_take_is_played_as_recorded_until_its_heard_then_planned_once() {
     tuner.on_heard(Arc::new(move || woken.send(()).unwrap()));
     let source = || MediaId("Media/Lead.wav".into());
     // Notes as another device wrote them: nothing's been heard here.
-    let edited = tuning(&after(analysed(&self::tuner()), &[TuningAction::SetPitch { id: ID, note: NoteId(1), pitch: 57.0 }]));
+    let edited = tuning(&after(analysed(&self::tuner()), &[TuningAction::SetTunedPitch { id: ID, note: NoteId(1), pitch: 57.0 }]));
     assert!(tuner.take(source(), edited.clone(), 48_000).is_none());
     assert!(tuner.wait_heard(Duration::from_secs(60)));
     wake.recv().unwrap();
@@ -140,8 +140,8 @@ fn a_take_is_written_as_its_tuned_and_never_over_a_file() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("Lead tuned.wav");
     let tuner = tuner();
-    let items = after(analysed(&tuner), &[TuningAction::SetPitch { id: ID, note: NoteId(1), pitch: 57.0 }]);
-    let render = |file: &str| tuner.request(items.clone(), TuningRequest::Render { id: ID, file: file.into() });
+    let items = after(analysed(&tuner), &[TuningAction::SetTunedPitch { id: ID, note: NoteId(1), pitch: 57.0 }]);
+    let render = |file: &str| tuner.request(items.clone(), TuningRequest::RenderTunedTake { id: ID, file: file.into() });
     assert_eq!(render(path.to_str().unwrap()), Ok(vec![]));
     let written = hound::WavReader::open(&path).unwrap();
     assert_eq!((written.spec().channels, written.spec().sample_rate, written.duration() as usize), (2, RATE, take().0.len()));
@@ -156,13 +156,13 @@ fn a_take_is_written_as_its_tuned_and_never_over_a_file() {
 #[test]
 fn what_cant_be_heard_is_refused_and_a_take_plays_as_recorded() {
     let tuner = tuner();
-    let analyse = |items: Items, id| tuner.request(items, TuningRequest::Analyse { items: vec![id], again: false });
+    let analyse = |items: Items, id| tuner.request(items, TuningRequest::AnalyseTakes { items: vec![id], again: false });
     assert!(matches!(analyse(items("Media/Gone.wav"), ID), Err(TunerError::Unreadable { .. })));
     assert_eq!(analyse(items("Media/Lead.wav"), ItemId(2)), Err(TunerError::Refused(TuningError::NotAudio { id: ItemId(2) })));
     assert_eq!(analyse(items("Media/Lead.wav"), ItemId(9)), Err(TunerError::Refused(TuningError::NoSuchItem { id: ItemId(9) })));
-    let unheard = tuner.answer(items("Media/Lead.wav"), TuningQuery::Notes { id: ID });
+    let unheard = tuner.answer(items("Media/Lead.wav"), TuningQuery::ListTunedNotes { id: ID });
     assert_eq!(unheard, Err(TunerError::Refused(TuningError::NotAnalysed { id: ID })));
-    let edited = tuning(&after(analysed(&tuner), &[TuningAction::SetPitch { id: ID, note: NoteId(1), pitch: 57.0 }]));
+    let edited = tuning(&after(analysed(&tuner), &[TuningAction::SetTunedPitch { id: ID, note: NoteId(1), pitch: 57.0 }]));
     assert!(tuner.take("Media/Gone.wav".into(), edited, 48_000).is_none());
     assert_eq!(tuner.pending(), 0, "not tried again so soon");
 }

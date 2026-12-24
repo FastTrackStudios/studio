@@ -15,10 +15,10 @@ use crate::{MAX_AMOUNT, MAX_FORMANT, MAX_GAIN, MAX_MOVE, MAX_SHIFT, MIN_GAIN, MI
 pub enum TuningAction {
     /// Write down the notes heard in a take (what analysing it answers), in
     /// place of any it had.
-    SetNotes { id: ItemId, notes: Vec<Note> },
+    SetTunedNotes { id: ItemId, notes: Vec<Note> },
     /// Move notes' pitch by so many semitones from where they are now
     /// (0.25 is 25 cents up).
-    MoveNotes {
+    MoveTunedNotes {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
@@ -26,39 +26,43 @@ pub enum TuningAction {
     },
     /// Put one note at a pitch: a MIDI note number with a fraction, 57.5
     /// being A3 and 50 cents.
-    SetPitch { id: ItemId, note: NoteId, pitch: f64 },
+    SetTunedPitch { id: ItemId, note: NoteId, pitch: f64 },
     /// Snap notes to a scale, by a strength. Without `snap`, natural
-    /// settings on every semitone.
-    Snap {
+    /// settings on every semitone. With `notes` left empty the doubtful ones
+    /// (`tuning_read.propose_tuning` says which) stay as they are, unless
+    /// `doubtful`; one named is moved either way.
+    SnapTunedNotes {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
         #[serde(default)]
         snap: Snap,
+        #[serde(default)]
+        doubtful: bool,
     },
     /// Keep so much of notes' slow drift: 1 as sung, 0 none.
-    SetDrift {
+    SetTunedDrift {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
         amount: f64,
     },
     /// Keep so much of notes' vibrato: 1 as sung, 0 none, up to 2.
-    SetVibrato {
+    SetTunedVibrato {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
         amount: f64,
     },
     /// Move notes' formants (the size of the voice), in semitones.
-    SetFormant {
+    SetTunedFormant {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
         semitones: f64,
     },
     /// Set notes' level, in decibels.
-    SetGain {
+    SetTunedGain {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
@@ -66,11 +70,11 @@ pub enum TuningAction {
     },
     /// Make a note start and end elsewhere, in seconds of the recording. Its
     /// neighbours keep their places.
-    SetTime { id: ItemId, note: NoteId, start: f64, end: f64 },
+    SetTunedTime { id: ItemId, note: NoteId, start: f64, end: f64 },
     /// Cut a note in two at a second of the recording. Each half keeps what
     /// was asked of the whole; `sung` gives the halves' own centres, when
     /// they're known.
-    Split {
+    SplitTunedNote {
         id: ItemId,
         note: NoteId,
         at: f64,
@@ -79,18 +83,18 @@ pub enum TuningAction {
     },
     /// Join notes that follow one another into one, which keeps what was
     /// asked of the first.
-    Join { id: ItemId, notes: Vec<NoteId> },
+    JoinTunedNotes { id: ItemId, notes: Vec<NoteId> },
     /// Play notes as sung again.
-    Reset {
+    ResetTunedNotes {
         id: ItemId,
         #[serde(default)]
         notes: Vec<NoteId>,
     },
     /// Play the take as recorded and keep its edits (before), or play them
     /// again (after).
-    Bypass { id: ItemId, bypass: bool },
+    BypassTuning { id: ItemId, bypass: bool },
     /// Forget the take's notes and everything asked of them.
-    Clear { id: ItemId },
+    ClearTuning { id: ItemId },
 }
 
 /// Why a tuning action was refused.
@@ -144,20 +148,20 @@ impl TuningAction {
     /// The item it tunes.
     pub fn item(&self) -> ItemId {
         match self {
-            TuningAction::SetNotes { id, .. }
-            | TuningAction::MoveNotes { id, .. }
-            | TuningAction::SetPitch { id, .. }
-            | TuningAction::Snap { id, .. }
-            | TuningAction::SetDrift { id, .. }
-            | TuningAction::SetVibrato { id, .. }
-            | TuningAction::SetFormant { id, .. }
-            | TuningAction::SetGain { id, .. }
-            | TuningAction::SetTime { id, .. }
-            | TuningAction::Split { id, .. }
-            | TuningAction::Join { id, .. }
-            | TuningAction::Reset { id, .. }
-            | TuningAction::Bypass { id, .. }
-            | TuningAction::Clear { id } => *id,
+            TuningAction::SetTunedNotes { id, .. }
+            | TuningAction::MoveTunedNotes { id, .. }
+            | TuningAction::SetTunedPitch { id, .. }
+            | TuningAction::SnapTunedNotes { id, .. }
+            | TuningAction::SetTunedDrift { id, .. }
+            | TuningAction::SetTunedVibrato { id, .. }
+            | TuningAction::SetTunedFormant { id, .. }
+            | TuningAction::SetTunedGain { id, .. }
+            | TuningAction::SetTunedTime { id, .. }
+            | TuningAction::SplitTunedNote { id, .. }
+            | TuningAction::JoinTunedNotes { id, .. }
+            | TuningAction::ResetTunedNotes { id, .. }
+            | TuningAction::BypassTuning { id, .. }
+            | TuningAction::ClearTuning { id } => *id,
         }
     }
 
@@ -166,11 +170,11 @@ impl TuningAction {
         let id = self.item();
         let data = match self {
             // The two that don't need notes to be there.
-            TuningAction::SetNotes { notes, .. } => {
+            TuningAction::SetTunedNotes { notes, .. } => {
                 let item = audio(items, id)?;
                 heard(notes)?.write_into(&item.data)
             }
-            TuningAction::Clear { .. } => clear(&audio(items, id)?.data),
+            TuningAction::ClearTuning { .. } => clear(&audio(items, id)?.data),
             _ => {
                 let tuning = self.apply(&tuning_of(items, id)?)?;
                 tuning.write_into(&audio(items, id)?.data)
@@ -184,53 +188,57 @@ impl TuningAction {
     pub fn apply(&self, tuning: &Tuning) -> Result<Tuning, TuningError> {
         let mut next = tuning.clone();
         match self {
-            TuningAction::SetNotes { notes, .. } => return heard(notes),
-            TuningAction::Clear { .. } => return Ok(Tuning::default()),
-            TuningAction::Bypass { bypass, .. } => next.bypass = *bypass,
-            TuningAction::MoveNotes { notes, semitones, .. } => {
+            TuningAction::SetTunedNotes { notes, .. } => return heard(notes),
+            TuningAction::ClearTuning { .. } => return Ok(Tuning::default()),
+            TuningAction::BypassTuning { bypass, .. } => next.bypass = *bypass,
+            TuningAction::MoveTunedNotes { notes, semitones, .. } => {
                 edit(&mut next, notes, |note| {
                     let shift = note.edit.shift + semitones;
                     within(shift, MAX_SHIFT).then_some(NoteEdit { shift, ..note.edit }).ok_or(TuningError::ShiftOutOfRange { semitones: shift })
                 })?;
             }
-            TuningAction::SetPitch { note, pitch, .. } => {
+            TuningAction::SetTunedPitch { note, pitch, .. } => {
                 edit(&mut next, &[*note], |note| {
                     let shift = pitch - note.sung;
                     within(shift, MAX_SHIFT).then_some(NoteEdit { shift, ..note.edit }).ok_or(TuningError::ShiftOutOfRange { semitones: shift })
                 })?;
             }
-            TuningAction::Snap { notes, snap, .. } => {
+            TuningAction::SnapTunedNotes { notes, snap, doubtful, .. } => {
                 if !snap.is_valid() {
                     return Err(TuningError::BadSnap);
                 }
-                edit(&mut next, notes, |note| Ok(snap.propose(note).edit))?;
+                let all = *doubtful || !notes.is_empty();
+                edit(&mut next, notes, |note| {
+                    let proposed = snap.propose(note);
+                    Ok(if all || proposed.doubt.is_none() { proposed.edit } else { note.edit })
+                })?;
             }
-            TuningAction::SetDrift { notes, amount, .. } => {
+            TuningAction::SetTunedDrift { notes, amount, .. } => {
                 let drift = amount_in_range(*amount)?;
                 edit(&mut next, notes, |note| Ok(NoteEdit { drift, ..note.edit }))?;
             }
-            TuningAction::SetVibrato { notes, amount, .. } => {
+            TuningAction::SetTunedVibrato { notes, amount, .. } => {
                 let vibrato = amount_in_range(*amount)?;
                 edit(&mut next, notes, |note| Ok(NoteEdit { vibrato, ..note.edit }))?;
             }
-            TuningAction::SetFormant { notes, semitones, .. } => {
+            TuningAction::SetTunedFormant { notes, semitones, .. } => {
                 let formant = *semitones;
                 if !within(formant, MAX_FORMANT) {
                     return Err(TuningError::FormantOutOfRange { semitones: formant });
                 }
                 edit(&mut next, notes, |note| Ok(NoteEdit { formant, ..note.edit }))?;
             }
-            TuningAction::SetGain { notes, gain, .. } => {
+            TuningAction::SetTunedGain { notes, gain, .. } => {
                 let gain = *gain;
                 if !(MIN_GAIN..=MAX_GAIN).contains(&gain) {
                     return Err(TuningError::GainOutOfRange { gain });
                 }
                 edit(&mut next, notes, |note| Ok(NoteEdit { gain, ..note.edit }))?;
             }
-            TuningAction::SetTime { note, start, end, .. } => set_time(&mut next, *note, *start, *end)?,
-            TuningAction::Split { note, at, sung, .. } => split(&mut next, *note, *at, *sung)?,
-            TuningAction::Join { notes, .. } => join(&mut next, notes)?,
-            TuningAction::Reset { notes, .. } => edit(&mut next, notes, |_| Ok(NoteEdit::NONE))?,
+            TuningAction::SetTunedTime { note, start, end, .. } => set_time(&mut next, *note, *start, *end)?,
+            TuningAction::SplitTunedNote { note, at, sung, .. } => split(&mut next, *note, *at, *sung)?,
+            TuningAction::JoinTunedNotes { notes, .. } => join(&mut next, notes)?,
+            TuningAction::ResetTunedNotes { notes, .. } => edit(&mut next, notes, |_| Ok(NoteEdit::NONE))?,
         }
         Ok(next)
     }
