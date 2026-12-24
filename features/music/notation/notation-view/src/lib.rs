@@ -28,6 +28,7 @@
 //!   (the note input modes, on keyflow-lang's) are its pure steps, [`keys`]
 //!   their keys.
 
+mod before;
 pub mod engraving;
 pub mod gesture;
 pub mod ink;
@@ -417,6 +418,10 @@ pub fn EngravedPage(
     // Bumped after every input: what the tool draws and says is read again.
     let mut moved = use_signal(|| 0_u64);
     let mut refused = use_signal(|| None::<String>);
+    // The edits made here, counted, and where the page was at each: undo
+    // and redo bring it back with the text.
+    let mut edits = use_signal(|| 0_u64);
+    let before = use_hook(|| Rc::new(RefCell::new(before::Before::default())));
     let mut scroller: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The page, to take the keys: focused when it mounts and on every press.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
@@ -502,6 +507,7 @@ pub fn EngravedPage(
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
     }
     // Another song's pages never stay up, nor what was drawn for it.
     if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {
@@ -609,10 +615,14 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
+        let writes = !commit.is_empty();
         let done = match execute_all {
             Some(all) if commit.len() > 1 => all.call(commit),
             _ => commit.into_iter().try_for_each(|action| execute.call(action)),
         };
+        if writes && done.is_ok() {
+            *edits.write() += 1;
+        }
         refused.set(done.err());
         *moved.write() += 1;
     };
@@ -1445,6 +1455,11 @@ pub fn EngravedPage(
                             }
                             if shadow.peek().is_some() {
                                 shadow.set(None);
+                            }
+                            // Let go out there, nothing would take it away; back on the
+                            // page with the button held, it is drawn again.
+                            if lasso.peek().is_some() {
+                                lasso.set(None);
                             }
                             let mut context = leaving_page.0.context.borrow_mut();
                             context.pointer = None;
