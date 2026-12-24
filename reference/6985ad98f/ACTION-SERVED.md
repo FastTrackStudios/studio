@@ -540,7 +540,7 @@ The transport (not the document) is heard too: `engine.rs: it_plays_a_click_on_e
 | `chart_view.toggle_slur` | changes | a window's own (never leaves it) |
 | `chart_view.toggle_tenuto` | changes | a window's own (never leaves it) |
 | `chart_view.toggle_repitch` | changes | a window's own (never leaves it) |
-| `chart_view.toggle_triplet` | changes | a window's own (never leaves it) |
+| `chart_view.make_tuplet` | changes | a window's own (never leaves it) |
 | `chart_view.toggle_dot` | changes | a window's own (never leaves it) |
 | `chart_view.double_duration` | changes | a window's own (never leaves it) |
 | `chart_view.halve_duration` | changes | a window's own (never leaves it) |
