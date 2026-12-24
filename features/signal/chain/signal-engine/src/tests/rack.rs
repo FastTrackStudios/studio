@@ -113,9 +113,30 @@ fn a_rig_let_go_of_rings_on_then_rests() {
     seat.sound(true);
     play(&mut player, 5);
     seat.sound(false);
-    let heard = play(&mut player, 200);
+    let heard = play(&mut player, 3 * RATE as usize / BLOCK);
     assert!(heard[1_000] > 0.3, "still ringing");
     assert_eq!(heard.last(), Some(&0.0), "and done");
+}
+
+#[test]
+fn a_delays_next_repeat_is_heard_after_a_quiet_second() {
+    let (rack, mut player) = rack(RATE, BLOCK as u32);
+    let mut frame = 0_usize;
+    let every = RATE as usize;
+    let seat = rack
+        .join(Box::new(move |_, left, right| {
+            for (left, right) in left.iter_mut().zip(right) {
+                let repeat = if frame.is_multiple_of(every) { 0.5 } else { 0.0 };
+                (*left, *right) = (repeat, repeat);
+                frame += 1;
+            }
+        }))
+        .expect("a seat");
+    seat.sound(true);
+    play(&mut player, 5);
+    seat.sound(false);
+    let heard = play(&mut player, 3 * every / BLOCK + 1);
+    assert_eq!(heard.iter().filter(|&&sample| sample == 0.5).count(), 3);
 }
 
 #[test]

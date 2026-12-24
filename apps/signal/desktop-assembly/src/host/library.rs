@@ -213,6 +213,17 @@ impl Desktop {
         Ok(())
     }
 
+    /// The rigs renamed on their own pages renamed in the library too.
+    pub(super) fn follow_renames(&self) {
+        let renames = self.state.borrow().tabs.renames();
+        for (id, name, to) in renames {
+            if let Err(why) = self.move_rig(&name, &to) {
+                tracing::warn!(%why, %name, "signal: the rig keeps its name");
+                self.state.borrow_mut().tabs.keep_name(id);
+            }
+        }
+    }
+
     /// Rig `name` to the trash, its tab closed: what [`Self::untrash`]
     /// brings it back by.
     pub(super) fn trash(&self, name: &str) -> Result<String, String> {
