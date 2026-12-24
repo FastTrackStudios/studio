@@ -494,11 +494,10 @@ mod painter {
         /// frame's repainting began (see `FACE_BUDGET`).
         repaint: Vec<String>,
         repaint_from: web_time::Instant,
-        /// The faces' files, as a browser fetched them.
-        files: FaceFiles,
     }
 
     /// A block face in the manifest.
+    #[derive(Clone)]
     struct BlockFaceDef {
         matches: Vec<String>,
         face: String,
@@ -538,9 +537,10 @@ mod painter {
         let path = super::super::faces_dir().join("rig-faces").join("faces.json");
         std::fs::read_to_string(&path).map(|text| parse_block_faces(&text)).unwrap_or_default()
     }
+    /// In a browser: as fetched so far ([`FILES`]).
     #[cfg(target_arch = "wasm32")]
     fn load_block_faces() -> Vec<BlockFaceDef> {
-        Vec::new()
+        FILES.with_borrow(|files| files.block_faces.clone())
     }
 
     /// The block faces a manifest's text (`faces.json`) lists.
@@ -577,23 +577,35 @@ mod painter {
             .unwrap_or_default()
     }
 
-    /// What a browser has fetched of the faces: their catalog, each face's
-    /// markup and sidecar (`None`: on its way), and the faces wanted since.
+    /// What a browser has fetched of the faces: which there are, their
+    /// catalog, each face's markup and sidecar (`None`: on its way), and the
+    /// faces wanted since. The page's: a rig loaded or a page gone to and
+    /// back keeps it.
+    #[cfg(target_arch = "wasm32")]
     #[derive(Default)]
     struct FaceFiles {
+        block_faces: Vec<BlockFaceDef>,
         catalog: Option<String>,
         faces: HashMap<String, Option<(String, std::collections::BTreeMap<frame::document::proto::AssetId, frame::document::proto::Asset>)>>,
         wanted: Vec<String>,
         /// The faces with a sidecar (`pictured.json`): none is asked for
         /// that isn't there.
         pictured: Vec<String>,
-        /// The manifest asked for (once).
+        /// The lists asked for (once), and here.
         asked: bool,
+        listed: bool,
+        /// Goes up with everything that comes in.
+        rev: u64,
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    thread_local! {
+        static FILES: RefCell<FaceFiles> = RefCell::default();
     }
 
     /// Face `face`, live: natively from the faces' folder.
     #[cfg(not(target_arch = "wasm32"))]
-    fn open_block_face(_files: &mut FaceFiles, face: &str) -> Option<frame::live::LiveSurface> {
+    fn open_block_face(face: &str) -> Option<frame::live::LiveSurface> {
         let dir = super::super::faces_dir().join("rig-faces");
         let (markup, catalog) = frame::live::face_paths(&dir, face);
         frame::live::LiveSurface::open(&markup, catalog)
@@ -605,8 +617,8 @@ mod painter {
 
     /// In a browser: from its fetched text, once it is here (else asked for).
     #[cfg(target_arch = "wasm32")]
-    fn open_block_face(files: &mut FaceFiles, face: &str) -> Option<frame::live::LiveSurface> {
-        match files.faces.get(face) {
+    fn open_block_face(face: &str) -> Option<frame::live::LiveSurface> {
+        FILES.with_borrow_mut(|files| match files.faces.get(face) {
             Some(Some((markup, assets))) => frame::live::LiveSurface::from_text(markup, assets.clone(), files.catalog.as_deref())
                 .map_err(|e| tracing::warn!(target: "frame", face, error = %e, "block face did not open"))
                 .ok(),
@@ -616,7 +628,7 @@ mod painter {
                 files.wanted.push(face.to_owned());
                 None
             }
-        }
+        })
     }
 
     /// The labels' fonts: the computer's (old Signal's `system-ui`), else
@@ -669,7 +681,6 @@ mod painter {
                 surfaces: HashMap::new(),
                 repaint: Vec::new(),
                 repaint_from: web_time::Instant::now(),
-                files: FaceFiles::default(),
             }))
         });
         // A change of patch, selection or layout: drawn again (the
@@ -722,50 +733,68 @@ mod painter {
         host(&state, update, rev(), on_pick)
     }
 
-    /// The faces' manifest and catalog (once), then each face the painter
-    /// has asked for, with its sidecar's files, from beside the page
-    /// (`web_face::FACES`): what `open_block_face` opens them from. A face
-    /// that isn't served stays unopened (its block drawn without it).
+    /// The faces' lists (once a page), then every face the painter has asked
+    /// for, together, from beside the page (`web_face::FACES`): what
+    /// `open_block_face` opens them from. A face that isn't served stays
+    /// unopened (its block drawn without it). The fetches are the page's:
+    /// the canvas going away doesn't stop them.
     #[cfg(target_arch = "wasm32")]
     async fn fetch_faces(state: Shared) {
-        use super::super::web_face::{FACES, fetched, fetched_bytes};
+        if FILES.with_borrow_mut(|files| !std::mem::replace(&mut files.asked, true)) {
+            spawn_forever(fetch_lists());
+        }
+        let mut seen = 0;
         loop {
-            let (manifest, wanted) = {
-                let mut s = state.borrow_mut();
-                let manifest = !std::mem::replace(&mut s.files.asked, true);
-                (manifest, std::mem::take(&mut s.files.wanted))
-            };
-            if manifest {
-                let faces = fetched(format!("{FACES}faces.json")).await.map(|text| parse_block_faces(&text)).unwrap_or_default();
-                let catalog = fetched(format!("{FACES}rig-faces.catalog.json")).await;
-                let pictured = fetched(format!("{FACES}pictured.json")).await.and_then(|text| serde_json::from_str(&text).ok());
-                let mut s = state.borrow_mut();
-                s.block_faces = faces;
-                s.files.catalog = catalog;
-                s.files.pictured = pictured.unwrap_or_default();
-                s.dirty = true;
-            }
+            let (rev, wanted) = FILES.with_borrow_mut(|files| (files.rev, if files.listed { std::mem::take(&mut files.wanted) } else { Vec::new() }));
             for face in wanted {
-                let markup = fetched(format!("{FACES}{face}.frame")).await;
-                let mut assets = std::collections::BTreeMap::new();
-                let pictured = state.borrow().files.pictured.contains(&face);
-                if markup.is_some()
-                    && pictured
-                    && let Some(manifest) = fetched(format!("{FACES}{face}.frame.assets/manifest.json")).await
-                    && let Ok(files) = frame::document::io::manifest_files(&manifest)
-                {
-                    for (id, mime, file) in files {
-                        if let Some(bytes) = fetched_bytes(format!("{FACES}{face}.frame.assets/{file}")).await {
-                            assets.insert(id.clone(), frame::document::proto::Asset { id, mime, bytes });
-                        }
-                    }
-                }
+                spawn_forever(fetch_face(face));
+            }
+            if rev != seen {
+                seen = rev;
                 let mut s = state.borrow_mut();
-                s.files.faces.insert(face, markup.map(|markup| (markup, assets)));
+                s.block_faces = load_block_faces();
                 s.dirty = true;
             }
             futures_timer::Delay::new(std::time::Duration::from_millis(60)).await;
         }
+    }
+
+    /// Which faces there are, their catalog, and which have a sidecar.
+    #[cfg(target_arch = "wasm32")]
+    async fn fetch_lists() {
+        use super::super::web_face::{FACES, fetched};
+        let [faces, catalog, pictured] = ["faces.json", "rig-faces.catalog.json", "pictured.json"].map(|file| fetched(format!("{FACES}{file}")));
+        let (faces, catalog, pictured) = futures_util::future::join3(faces, catalog, pictured);
+        FILES.with_borrow_mut(|files| {
+            files.block_faces = faces.map(|text| parse_block_faces(&text)).unwrap_or_default();
+            files.catalog = catalog;
+            files.pictured = pictured.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            files.listed = true;
+            files.rev += 1;
+        });
+    }
+
+    /// Face `face`'s markup, and its sidecar's files together.
+    #[cfg(target_arch = "wasm32")]
+    async fn fetch_face(face: String) {
+        use super::super::web_face::{FACES, fetched, fetched_bytes};
+        let pictures = async {
+            if !FILES.with_borrow(|files| files.pictured.contains(&face)) {
+                return Default::default();
+            }
+            let manifest = fetched(format!("{FACES}{face}.frame.assets/manifest.json")).await.unwrap_or_default();
+            let files = frame::document::io::manifest_files(&manifest).unwrap_or_default();
+            let read = files.into_iter().map(|(id, mime, file)| {
+                let url = format!("{FACES}{face}.frame.assets/{file}");
+                async move { Some((id.clone(), frame::document::proto::Asset { id, mime, bytes: fetched_bytes(url).await? })) }
+            });
+            futures_util::future::join_all(read).await.into_iter().flatten().collect()
+        };
+        let (markup, pictures) = futures_util::future::join(fetched(format!("{FACES}{face}.frame")), pictures);
+        FILES.with_borrow_mut(|files| {
+            files.faces.insert(face, markup.map(|markup| (markup, pictures)));
+            files.rev += 1;
+        });
     }
 
     /// Natively: the widget as a Blitz custom widget, its events Blitz's.
@@ -1725,7 +1754,7 @@ mod painter {
             return false;
         };
         if st.surfaces.get(&c.id).is_none_or(|slot| slot.as_ref().is_none_or(|s| s.face != face)) {
-            let opened = open_block_face(&mut st.files, &face).map(|mut live| {
+            let opened = open_block_face(&face).map(|mut live| {
                 live.set_max_fps(FACE_FPS);
                 BlockSurface {
                     face: face.clone(),
