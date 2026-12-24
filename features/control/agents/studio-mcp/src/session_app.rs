@@ -13,7 +13,7 @@ use crate::Profile;
 /// workflow (docs/session/mcp.md).
 pub const INSTRUCTIONS: &str = "Session, the multitrack app: setlists and songs, the transport, the multitrack mixer (levels, pan, mute and solo, sends, plug-ins on tracks, gain staging, loudness), editing and comping, MIDI, and each song's chart and lyrics. \
 Everything is a named action (`contract.action`, a tool `contract_action`); `actions` searches them, `describe` gives one's schema, `run` calls any, `batch` makes several one undo step, `script` runs Luau as one. \
-Offered now: `multitrack` (reading the set and a song, the transport, the faders, snapshots, measuring, undo and save); `tools` adds `songs` (the set's order, keys and transitions), `mix` (sends, plug-ins and Signal chains, variants), `edit`, `comp`, `midi`, `chart`, `listen`, `transport`, `session`, `devices`, `window`. Lighting is Ignition's and the rig is Signal's (a Signal chain loads on a track like a plug-in: `effects_*`); teams, events and planning are FastTrackStudio's. \
+Offered now: `multitrack` (reading the set and a song, the transport, the faders, snapshots, measuring, undo and save); `tools` adds `songs` (the set's order, keys and transitions), `mix` (sends, plug-ins and Signal chains, variants), `edit`, `comp`, `tuning` (a vocal's notes), `midi`, `chart`, `listen`, `transport`, `session`, `devices`, `window`. Lighting is Ignition's and the rig is Signal's (a Signal chain loads on a track like a plug-in: `effects_*`); teams, events and planning are FastTrackStudio's. \
 Workflow for a song: \
 1. `read_get_setlist` lists the set's songs; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one): its tracks, items, sends, fader and chain edits and renders work on it as it is. What needs the live engine (the chart reads, edit events, the transport) needs the song open: `perform_open_setlist {setlist, from: <entry>}` opens the song at an entry (the first playable without `from`); `perform_go_to_song {entry}` moves a window on to another. `read_get_project` is the song (large: read one part at a time). \
 2. Take a way back before you change the sound: `mix_snapshot_take_snapshot {id, name}` for faders, pans, sends and plug-in state (`mix_snapshot_recall_snapshot` puts it back); `project_history_mark_history {name}` for items and edits. \
@@ -34,6 +34,7 @@ pub const SESSION: Profile = Profile {
         "mix",
         "edit",
         "comp",
+        "tuning",
         "midi",
         "chart",
         "listen",
@@ -89,6 +90,20 @@ A drum kit is its own job: the mix-drums prompt.".into(),
 Before you start, song_notes_read for what is already known about the kit; leave what you found with song_notes_write {text, at}. Then mix_snapshot_take_snapshot {name: \"drum-mix-v1\"}, project_file_save_session, and note what you found in the skill's log.".into(),
         },
         Prompt {
+            name: "edit-drums".into(),
+            description: "Edit a whole song's multitrack drums: set the kit up, detect, preview, quantise phase-locked, listen to what is doubtful, with a way back.".into(),
+            arguments: vec![song(), ("feel".into(), "How tight, where to leave the playing alone, in words (optional).".into(), false)],
+            text: "Edit the drums of {{song}}. Feel: {{feel}}\n\n\
+Every edit cuts all the kit's mics at the same places by the same amount, on an Edit lane; the recording's lane is never touched, and each call is one undo step (history_undo). The song's audio must be here.\n\
+1. Open the song; project_history_mark_history {name: \"before-drum-edit\"}. edit_set_up_kit {group: 1}: the Drums folder's mics as one group, each track's drum read from its name (folder: <track id> when it is called something else). Read back `report`.\n\
+2. edit_detect {group: 1}. Check it: edit_read_judge {group: 1, kinds: [\"unsure\"]}. A drum heard too much or too little: editing_set_detect_settings {id: 1, classes: [\"Snare\"], patch: {sensitivity_db: 3}} (more is more hits), then detect again; hits placed, moved or approved by hand stay.\n\
+3. Before: edit_read_judge {group: 1}: `timing` (average_ms, most_within_ms, lean_ms, worst_ms) for the kit and per drum, measured to the planned lines: straight or triplet per beat, the player's lean taken out, the written drum part's lines where the song has one.\n\
+4. Preview, nothing changed: edit_read_preview {request: {action: \"quantize_events\", group: 1, settings: {strength: 1, tolerance_ms: 3}}}: `before`, `after`, the moves, the places to listen to. Looser: strength 0.8, or a larger tolerance_ms (nearer hits are left alone). Another target: {target: \"Grid\", grid: 16, swing: 58}, or groove: <track id>. A part only: `where` {sections: [\"Verse 1\"]} or {spans: [{from, to}]}, seconds. method: \"stretch\" instead of slicing.\n\
+5. edit_quantize_events with the same fields. Refused with `conflicts`: each names two strokes sent to one place; settle them with edit_fix or edit_place, or leave that stretch out.\n\
+6. edit_read_judge {group: 1}: `after`, and `spots`, the worst first (gap, lost, doubled, off, far_move, stretched, choice, unsure). Go through gap, lost, doubled and off until there are none. A `choice` has its `other` line: edit_place {group: 1, ids: [id], to: {to: {seconds: <other>}}}. One that is right as it is: editing_mark_events {id: 1, ids: [id], mark: {approve: true}}.\n\
+7. project_file_save_session, or a REAPER copy beside the song: project_export_export_project {name: \"<song> (Studio edit)\"}. Report the timing before and after, and list the spots left (count, drum, why): a measurement says where a hit is, not whether it feels right, so those are for a person's ear. comping_play_lane on the source lane and back is the before and after.".into(),
+        },
+        Prompt {
             name: "edit-and-comp".into(),
             description: "Edit a song's items and comp its takes, with a way back at each step.".into(),
             arguments: vec![song(), ("change".into(), "What to edit or comp, in words (a track, a section, what is wrong).".into(), true)],
@@ -98,6 +113,20 @@ Before you start, song_notes_read for what is already known about the kit; leave
 3. Comp: takes of one item go to lanes with takes_explode_takes {item, new_ids}; comping_add_lane, comping_create_comp {id, name, owner}, comping_add_comp_area / comping_comp_whole_lane {comp, lane, start, end, owner}, comping_set_comp_area_fades for the seams. Choose between takes with comp_analysis_rank_takes, comp_analysis_survey_seams and comp_analysis_propose_best_comp (with auto true its actions make a new comp named Auto and choose it, leaving the comp that played as it was); comp_analysis_trim_seam {at} ends a take switch's old take just ahead of the downbeat so it sounds once (apply its actions); comping_set_active_comp picks the comp that plays.\n\
 4. Group the steps that belong together in one undo step (`batch`). Check with read_get_project and listen_listen over the seam. Wrong? history_undo, or project_history_restore_history to the mark.\n\
 5. project_file_save_session. Report each change.".into(),
+        },
+        Prompt {
+            name: "tune-a-vocal".into(),
+            description: "Tune one voice's takes in a song: hear its notes, propose, apply, measure, and list what a person should listen to.".into(),
+            arguments: vec![song(), ("track".into(), "The vocal's track (one voice at a time: a lead or one double, not a choir).".into(), true), ("brief".into(), "How it should come out: natural (the default), tight, or hard; notes to leave alone.".into(), false)],
+            text: "Tune {{track}} in {{song}}. Brief: {{brief}}\n\n\
+You can't judge it by ear: work from the numbers, and say so in the report.\n\
+1. Open the song (perform_open_setlist {setlist, from: <entry>}); read_get_project for the track's audio items (`items`: id, track, position, offset, length) and the song's key. project_history_mark_history {name: \"before-tuning\"}. The tools: tools {sets: [\"tuning\"]}.\n\
+2. tuner_analyse_takes {items: [ids]} hears each item's take and writes down its notes; nothing sounds different yet. Notes are in seconds of the recording: an item plays the ones from its `offset` for its `length`. tuning_read_list_tuned_notes {id}: each note's name, the cents it's off, its confidence.\n\
+3. The scale is the song's key, not the take's best guess: {scale: {root: 0-11, kind: \"major\"}}. tuning_read_propose_tuning {id, snap: {scale, strength: 0.8, within: 8, drift: 0.7, vibrato: 1}} says what a natural tuning would do, note by note, and which are `doubtful` (unsure, outside the scale, between two notes, very short). Changes nothing.\n\
+4. Apply it: tuning_snap_tuned_notes {id, snap}; the doubtful notes stay as they are. Move one of those only when the melody says what it is (the chart, another verse, the double): tuning_set_tuned_pitch {id, note, pitch}. Leave slides, spoken words and breaths. tuning_set_tuned_drift and tuning_set_tuned_vibrato {id, notes, amount} (1 as sung, 0 none) for a note that wanders.\n\
+5. tuning_read_measure_tuning {id}: how far each note landed from where it was asked to be (cents), and how much the voice's colour changed (under 2 dB is hard to hear). A note far off was misheard: tuning_reset_tuned_notes {id, notes: [it]}.\n\
+6. tuning_bypass_tuning {id, bypass: true} plays it as recorded, to compare; tuner_render_tuned_take {id, file: \"<a new full path>.wav\"} writes it. Wrong? history_undo.\n\
+7. project_file_save_session. Report every note moved and by how many cents, the doubtful ones with their time in the song and why, and what you measured. Say a person should listen before it's used.".into(),
         },
         Prompt {
             name: "prep-a-setlist".into(),

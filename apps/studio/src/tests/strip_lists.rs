@@ -138,6 +138,58 @@ fn a_strips_sends_open_and_a_track_picked_there_is_sent_to() {
     assert!(room.engine.project.state().routing.sends()[0].muted, "and in the engine");
 }
 
+/// A press anywhere else in the window shuts a strip's list, the
+/// arrangement above the mixer included.
+#[test]
+fn a_press_on_another_panel_shuts_a_strips_list() {
+    let (_room, _cody, mut window, screen) = mixing();
+    press(&mut window, &screen, "mixer.sends[track=Kick]", 200.0);
+    assert!(window.find("[data-menu]").is_some());
+    window.down((900.0, 300.0), 300.0);
+    window.up((900.0, 300.0), 330.0);
+    settle(&mut window, 400.0);
+    assert!(window.find("[data-menu]").is_none(), "shut");
+}
+
+/// An effect added from a strip opens in a window of its own; `×` puts it
+/// away, its row opens it again and Escape does the same as the `×`.
+#[test]
+fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
+    let (_room, cody, mut window, screen) = mixing();
+    click(&mut window, "[data-fx-add=Track(TrackId(2))]", 200.0);
+    click(&mut window, "[data-menu-item=EQ]", 300.0);
+    settle(&mut window, 400.0);
+    let chains = cody.borrow().project().effects.chains().len();
+    assert_eq!(chains, 1, "the EQ on the kick");
+    assert!(window.find("[data-effect-window]").is_some(), "open as it's added");
+    picture(&mut window, "an-effect.png");
+    click(&mut window, "[data-float-close]", 500.0);
+    settle(&mut window, 550.0);
+    assert!(window.find("[data-effect-window]").is_none(), "closed by its ×");
+    assert_eq!(window.in_runtime(|| (screen.refused)()), None);
+    click(&mut window, "[data-fx-slot-named=EQ]", 700.0);
+    settle(&mut window, 750.0);
+    assert!(window.find("[data-effect-window]").is_some(), "its row opens it again");
+    let escape = || crate::keys::chord("Escape", false, false, false, false).expect("a key");
+    assert!(window.in_runtime(|| screen.key(escape(), false, false)), "Escape is the window's");
+    settle(&mut window, 850.0);
+    assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
+}
+
+/// A menu takes the keys as it opens and gives them back as it goes: after
+/// a pick, with nothing clicked, the keyboard is the window's again.
+#[test]
+fn the_keys_are_the_windows_again_after_a_pick_from_a_menu() {
+    let (_room, _cody, mut window, _screen) = mixing();
+    click(&mut window, "[data-fx-add=Track(TrackId(2))]", 200.0);
+    click(&mut window, "[data-menu-item=EQ]", 300.0);
+    settle(&mut window, 400.0);
+    assert!(window.find("[data-effect-window]").is_some(), "open as it's added");
+    window.key("Escape", 500.0);
+    settle(&mut window, 550.0);
+    assert!(window.find("[data-effect-window]").is_none(), "closed by a key pressed straight after");
+}
+
 /// The strip at the right edge of a small window, over thirty tracks beside
 /// each other: its lists open to the left and up, whole, and the last track
 /// is picked there with the pointer.
@@ -150,12 +202,65 @@ fn the_last_track_is_reached_from_the_rightmost_strip_of_a_small_window() {
     hover(&mut window, "Send to", 300.0);
     hover(&mut window, "T22 … T30", 400.0);
     picture(&mut window, "at-the-edge.png");
-    for list in window.tree().elements.iter().filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some()) {
+    for list in window
+        .tree()
+        .elements
+        .iter()
+        .filter(|element| element.attr("data-menu-flyout").is_some() || element.attr("data-menu").is_some())
+    {
         let (x, y, w, h) = list.rect;
-        assert!(x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5, "a list whole in the window: {:?}", list.rect);
+        assert!(
+            x >= 0.0 && y >= 0.0 && x + w <= 900.5 && y + h <= 620.5,
+            "a list whole in the window: {:?}",
+            list.rect
+        );
         assert_eq!(list.rect, list.shown, "and not cut off");
     }
     pick(&mut window, "T22 … T30", "T30", 500.0);
     let sends = cody.borrow().project().routing.sends().to_vec();
-    assert_eq!(sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(), [(TrackId(10), Some(TrackId(30)))]);
+    assert_eq!(
+        sends.iter().map(|send| (send.from, send.to_track_id())).collect::<Vec<_>>(),
+        [(TrackId(10), Some(TrackId(30)))]
+    );
+}
+
+#[test]
+fn a_strips_group_button_makes_a_group_of_the_selected_tracks_and_opens_it() {
+    let (mut room, cody, mut window, screen) = mixing();
+    let select = |tracks: Vec<TrackId>| timeline::TimelineAction::SelectTracks {
+        tracks,
+        how: timeline::Pick::Only,
+    };
+    window.in_runtime(|| screen.run_action(select(vec![KICK, SNARE]).into()));
+    settle(&mut window, 100.0);
+    press(&mut window, &screen, "mixer.group[track=Kick]", 200.0);
+    picture(&mut window, "new-group.png");
+    click(
+        &mut window,
+        &format!("[data-menu-item={}]", value("New group of the 2 selected tracks")),
+        300.0,
+    );
+    let groups = cody.borrow().project().groups;
+    let (id, group) = groups.all().next().expect("a group");
+    assert_eq!((id.0, group.name.as_str()), (1, "Drums"));
+    assert_eq!(group.members.keys().copied().collect::<Vec<_>>(), [KICK, SNARE]);
+    room.pump();
+    assert_eq!(room.engine.project.state().groups, groups, "and in the engine");
+    // Opened again: the strip's button has its slot, its rows what it links.
+    press(&mut window, &screen, "mixer.group[track=Snare]", 500.0);
+    hover(&mut window, "1 Drums", 600.0);
+    hover(&mut window, "Moves together", 650.0);
+    picture(&mut window, "a-group.png");
+    pick(&mut window, "Moves together", "Pan", 700.0);
+    assert!(
+        !cody
+            .borrow()
+            .project()
+            .groups
+            .get(id)
+            .expect("there")
+            .linked
+            .contains(&group::Family::Pan),
+        "pans move apart again"
+    );
 }

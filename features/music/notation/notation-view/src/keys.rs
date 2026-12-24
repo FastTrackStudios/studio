@@ -11,9 +11,11 @@
 //!
 //! OWNER #953 (key bindings): MuseScore's are the default, on the
 //! recommendation. MuseScore has no keys for "input by duration" or for the
-//! syntax mode; here they are Shift+N and Ctrl+T.
+//! syntax mode; here they are M (or Shift+N) and Ctrl+T.
 
-use chart::ChartViewAction as A;
+use std::borrow::Cow;
+
+use chart::{Articulation, ChartViewAction as A, Push};
 use keyflow_lang::edit::{Mode, Op, Value};
 
 /// Keys held with a key.
@@ -23,6 +25,17 @@ pub struct Held {
     /// Ctrl, or ⌘ on a Mac.
     pub ctrl: bool,
     pub alt: bool,
+}
+
+/// `key` as the chart's table names it, `code` its place on the keyboard
+/// (`Digit3`). Alt with a digit is read by the place: a Mac's Option types
+/// another character there (Option+3 is `£`), and Shift does everywhere.
+#[must_use]
+pub fn named<'a>(key: &'a str, code: &str, held: Held) -> Cow<'a, str> {
+    match code.strip_prefix("Digit") {
+        Some(digit) if held.alt => Cow::Owned(digit.to_owned()),
+        _ => Cow::Borrowed(key),
+    }
 }
 
 /// The action `key` (its name as the window gives it: `a`, `A`,
@@ -38,6 +51,10 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         // report Ctrl+K as `K`): the binding is the lower case's. With Shift
         // held too it's another chord (Ctrl+Shift+K), as the keymap reads it.
         let letter = letter?;
+        // Alt+Shift and a digit: the interval below (0 the tenth).
+        if held.alt && held.shift && !held.ctrl {
+            return interval(letter).filter(|n| *n > 1).map(|n| A::AddInterval { interval: -n });
+        }
         let lower = held.ctrl && !held.shift;
         return character(if lower { letter.to_ascii_lowercase() } else { letter }, held.ctrl, held.alt);
     }
@@ -49,10 +66,14 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("ArrowRight" | "ArrowLeft", false, false, true) => Some(A::ExtendChartSelection { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", false, false, false) => Some(A::StepChart { by: way(forward) }),
         ("ArrowRight" | "ArrowLeft", true, false, false) => Some(A::StepChartBar { by: way(forward) }),
+        ("ArrowRight" | "ArrowLeft", true, false, true) => Some(A::ExtendChartSelectionBar { by: way(forward) }),
+        ("Home", true, false, true) => Some(A::ExtendChartToFirst),
+        ("End", true, false, true) => Some(A::ExtendChartToLast),
         ("Home", true, false, false) => Some(A::ChartToFirst),
         ("End", true, false, false) => Some(A::ChartToLast),
         ("ArrowUp" | "ArrowDown", false, false, false) => Some(A::StepPitch { up }),
         ("ArrowUp" | "ArrowDown", true, false, false) => Some(A::StepOctave { up }),
+        ("ArrowUp" | "ArrowDown", false, true, true) => Some(A::StepDiatonic { up }),
         ("ArrowUp" | "ArrowDown", false, true, false) => Some(A::StepQuality { up }),
         ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
         ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
@@ -62,19 +83,42 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
     }
 }
 
+/// The interval digit `c` adds: 1 to 9 as they read, 0 a tenth.
+fn interval(c: char) -> Option<i8> {
+    match c.to_digit(10)? as i8 {
+        0 => Some(10),
+        n => Some(n),
+    }
+}
+
 /// The action a character typed with Ctrl and Alt held or not runs.
 fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
     let digit = c.to_digit(10).map(|d| d as u8);
-    let note = ('a'..='g').contains(&c.to_ascii_lowercase()).then(|| c.to_ascii_uppercase());
+    // H is B, as German names it.
+    let note = match c.to_ascii_uppercase() {
+        'H' => Some('B'),
+        letter => ('A'..='G').contains(&letter).then_some(letter),
+    };
     match (c, ctrl, alt) {
         ('n', false, false) => Some(A::NoteInputByName),
-        ('N', false, false) => Some(A::NoteInputByDuration),
+        ('N' | 'm' | 'M', false, false) => Some(A::NoteInputByDuration),
+        // Shift held too: Ctrl+I is the window's.
+        ('I', true, false) => Some(A::ToggleRepitch),
+        ('r' | 'R', false, false) => Some(A::RepeatNote),
+        ('a', true, false) => Some(A::SelectWholeChart),
+        ('c', true, false) => Some(A::ChartCopy),
+        ('x', true, false) => Some(A::ChartCut),
+        ('v', true, false) => Some(A::ChartPaste),
+        ('s', false, false) => Some(A::ToggleSlur),
+        ('S', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Staccato }),
+        ('V', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Accent }),
+        ('O', false, false) => Some(A::ToggleChordMark { articulation: Articulation::Marcato }),
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
-        ('3', true, false) => Some(A::ToggleTriplet),
+        ('2'..='9', true, false) => digit.map(|notes| A::MakeTuplet { notes }),
         ('1'..='4', true, true) => digit.map(|voice| A::SetVoice { voice }),
-        ('1'..='9', false, true) => digit.map(|d| A::AddInterval { interval: d as i8 }),
+        ('0'..='9', false, true) => interval(c).map(|interval| A::AddInterval { interval }),
         ('1'..='7', false, false) => digit.map(|digit| A::ChartDigit { digit }),
         ('0', false, false) => Some(A::EnterRest),
         ('.', false, false) => Some(A::ToggleDot),
@@ -90,7 +134,8 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('k' | 'K', false, false) => Some(A::TypeKeyChange),
         ('l', true, false) => Some(A::TypeWords),
         ('e', true, false) => Some(A::TypeCue),
-        ('\'', false, false) => Some(A::TogglePush),
+        ('\'', false, false) => Some(A::TogglePush { by: Push::Eighth }),
+        ('"', false, false) => Some(A::TogglePush { by: Push::Sixteenth }),
         ('/', false, false) => Some(A::ToggleSpelling),
         (_, false, false) => note.map(|letter| if c.is_uppercase() { A::AddToChord { letter } } else { A::ChartLetter { letter } }),
         _ => None,
@@ -139,16 +184,19 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         _ if !input => None,
         A::LeaveChartInput => Some(Op::Escape),
         A::StepChart { by } | A::ExtendChartSelection { by } => Some(if by >= 0 { Op::Next } else { Op::Prev }),
-        A::StepChartBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
-        A::ChartToFirst => Some(Op::First),
-        A::ChartToLast => Some(Op::Last),
+        A::StepChartBar { by } | A::ExtendChartSelectionBar { by } => Some(if by >= 0 { Op::NextBar } else { Op::PrevBar }),
+        A::ChartToFirst | A::ExtendChartToFirst => Some(Op::First),
+        A::ChartToLast | A::ExtendChartToLast => Some(Op::Last),
         A::StepPitch { up } => Some(Op::Semitone(up)),
         A::StepOctave { up } => Some(Op::Octave(up)),
+        A::StepDiatonic { up } => Some(Op::Diatonic(up)),
+        A::RepeatNote => Some(Op::Repeat),
+        A::ToggleRepitch => Some(Op::Repitch),
         A::RespellNote => Some(Op::Respell),
         A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
-        A::ToggleTriplet => Some(Op::Triplet),
+        A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),
         A::ToggleDot => Some(Op::Dot),
         A::DoubleDuration => Some(Op::Double),
         A::HalveDuration => Some(Op::Halve),
@@ -162,7 +210,23 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartLetter { letter } => Some(Op::Letter(letter.to_ascii_uppercase())),
         A::AddToChord { letter } => Some(Op::AddToChord(letter.to_ascii_uppercase())),
         // Normal mode's, whatever the mode: the selection's.
-        A::SwitchNoteTarget | A::ChartRemoveBar | A::TypeChord | A::TypeKeyChange | A::TypeWords | A::TypeCue | A::ToggleChordMark { .. } | A::ToggleSpelling | A::TogglePush | A::InsertBar | A::RenameSection => None,
+        A::SelectWholeChart
+        | A::ChartCopy
+        | A::ChartCut
+        | A::ChartPaste
+        | A::ToggleSlur
+        | A::ToggleTenuto
+        | A::SwitchNoteTarget
+        | A::ChartRemoveBar
+        | A::TypeChord
+        | A::TypeKeyChange
+        | A::TypeWords
+        | A::TypeCue
+        | A::ToggleChordMark { .. }
+        | A::ToggleSpelling
+        | A::TogglePush { .. }
+        | A::InsertBar
+        | A::RenameSection => None,
     }
 }
 
@@ -177,6 +241,8 @@ mod tests {
         // doesn't bind in the chart.
         let ctrl_shift = super::Held { shift: true, ..ctrl };
         assert_eq!(super::action_for("K", ctrl_shift), None);
+        assert_eq!(super::action_for("I", ctrl_shift), Some(super::A::ToggleRepitch));
+        assert_eq!(super::action_for("I", ctrl), None, "Ctrl+I is the window's, whatever its case");
     }
 
     use super::*;
@@ -211,9 +277,32 @@ mod tests {
         assert_eq!(op("0", NONE, Mode::NoteName), Some(Op::Rest));
         assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
-        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Triplet));
+        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Tuplet(3)));
         assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
         assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
+    }
+
+    #[test]
+    fn a_mac_s_option_digits_are_intervals_above_and_below() {
+        let alt_shift = Held { shift: true, ..ALT };
+        // Option+3 types `£`, Option+Shift+3 `‹`: read by the key's place.
+        assert_eq!(op(&named("£", "Digit3", ALT), ALT, Mode::NoteName), Some(Op::Interval(3)));
+        assert_eq!(op(&named("‹", "Digit3", alt_shift), alt_shift, Mode::NoteName), Some(Op::Interval(-3)));
+        assert_eq!(op(&named("º", "Digit0", ALT), ALT, Mode::NoteName), Some(Op::Interval(10)));
+        assert_eq!(op("1", alt_shift, Mode::NoteName), None, "a unison below is the one above");
+        // Without Alt a digit's key is what it types.
+        assert_eq!(named("#", "Digit3", SHIFT), "#");
+        assert_eq!(named("a", "KeyA", ALT), "a");
+    }
+
+    #[test]
+    fn h_m_r_and_the_diatonic_step_are_musescores() {
+        assert_eq!(op("h", NONE, Mode::NoteName), Some(Op::Letter('B')));
+        assert_eq!(op("H", SHIFT, Mode::NoteName), Some(Op::AddToChord('B')));
+        assert_eq!(op("m", NONE, Mode::Normal), Some(Op::Mode(Mode::Duration)));
+        assert_eq!(op("r", NONE, Mode::NoteName), Some(Op::Repeat));
+        assert_eq!(op("I", Held { shift: true, ..CTRL }, Mode::NoteName), Some(Op::Repitch));
+        assert_eq!(op("ArrowUp", Held { shift: true, ..ALT }, Mode::NoteName), Some(Op::Diatonic(true)));
     }
 
     #[test]

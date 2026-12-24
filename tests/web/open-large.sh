@@ -32,7 +32,7 @@ drive --dir "$work/device" init --node "ws://127.0.0.1:$port/sync" --space fixtu
 drive --dir "$work/device" put "$work/files/Studio" >/dev/null
 
 status=0
-for pair in session:session-app ignition:ignition signal:signal; do
+for pair in session:session ignition:ignition signal:signal; do
   node "$root/tests/web/open-large.mjs" "$dx/${pair##*:}/release/web/public" "http://127.0.0.1:$port" "$shots" "${pair%%:*}" || status=1
 done
 exit $status

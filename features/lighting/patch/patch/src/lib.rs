@@ -794,9 +794,13 @@ pub enum PatchAction {
     },
     /// Give a fixture another channel number (its groups follow).
     RenumberFixture { chan: ChanId, to: ChanId },
+    /// Name a fixture.
     SetName { chan: ChanId, name: String },
+    /// Write a fixture's label.
     SetLabel { chan: ChanId, label: String },
+    /// Write the gel in a fixture.
     SetGel { chan: ChanId, gel: String },
+    /// Give a fixture these tags, and no others.
     SetTags { chan: ChanId, tags: Vec<String> },
     /// Make a record one lamp of a fixture patched lamp by lamp (`None`:
     /// the whole fixture).
@@ -811,16 +815,21 @@ pub enum PatchAction {
         #[serde(default)]
         placement: Option<Placement>,
     },
+    /// Add a group of fixtures. Its name mustn't be taken.
     AddFixtureGroup { group: Group },
     /// Set a group's members, in order.
     SetFixtureGroup { name: String, chans: Vec<ChanId> },
+    /// Rename a group of fixtures.
     RenameFixtureGroup { name: String, to: String },
+    /// Take a group away; its fixtures stay patched.
     RemoveFixtureGroup { name: String },
     /// Move a group to `to` in the pool.
     MoveFixtureGroup { name: String, to: usize },
     /// Add a focus point, or move the one with its name.
     SetFocusPoint { point: FocusPoint },
+    /// Take a focus point away.
     RemoveFocusPoint { name: String },
+    /// Name the venue the patch is for.
     SetVenue { venue: String },
     /// Bind the profile's roles to this venue's fixtures (its whole binding,
     /// as its `profile.json` has it). Refused when a role has no name.
@@ -969,8 +978,6 @@ pub enum PatchError {
     PastTheUniverse { chan: ChanId, address: DmxAddress, footprint: u16 },
     #[error("fixture {chan} overlaps fixture {with} in universe {universe}")]
     Conflict { chan: ChanId, with: ChanId, universe: u16 },
-    #[error(transparent)]
-    Fixture(#[from] FixtureError),
     #[error("a group needs a name")]
     NoGroupName,
     #[error("there's already a group called {name}")]
@@ -987,6 +994,11 @@ pub enum PatchError {
     TypeInUse { name: String, chan: ChanId },
     #[error("fixture {chan}'s orientation isn't a rotation (a unit quaternion)")]
     NotARotation { chan: ChanId },
+    /// A fixture type's, written as it writes itself (its own `error`
+    /// word), so it reads back as itself.
+    #[error(transparent)]
+    #[serde(untagged)]
+    Fixture(#[from] FixtureError),
 }
 
 /// The JSON Schema of [`PatchAction`], for the command line's and MCP's lists.

@@ -129,6 +129,7 @@ impl HitDetector for KitFusionDetector {
             .map(|p| Piece {
                 mic: p.mic,
                 trigger: p.trigger,
+                settings: None,
             })
             .collect();
         let settings = Settings {
@@ -141,6 +142,7 @@ impl HitDetector for KitFusionDetector {
             crest_db: input.crest_db,
             retrig_secs: input.retrig_ms / 1000.0,
             trigger_under_db: 28.0,
+            sensitivity_db: 0.0,
         };
         let found = detect_kit(&kit_pieces, input.extra_mics, input.sample_rate, &settings);
         let mut summaries = Vec::with_capacity(found.len());

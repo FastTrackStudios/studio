@@ -1,12 +1,11 @@
 // The three apps' web builds in headless Chrome (docs/apps.md, "Web"): each
 // bundle served at the root of an origin of its own (as the deploy's subdomains
-// are; only the exact path `/` is the site's landing page, the app's home is
-// `/home`), opened on the made-up library at a
+// are: the app is at `/`, and its home's address is `/home`), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
-// Overview. Ignition is its view alone (docs/apps.md, "No launchers"): it
-// lands on the set's live page, the set loaded from the foot's set button,
-// with no Overview, Open, Back or places. Signal opens straight into the rig
+// Overview. Ignition is its view alone (docs/apps.md, "No launchers"): its own
+// window on the busk page, the set loaded from its Home, with no Overview,
+// Open, Back or places. Signal opens straight into the rig
 // (its `/home` names no set: no library, no sign-in): the rig's screen, Load
 // and Unload, its views; a set's address still opens the set's Overview.
 // The console must stay free of errors. Screenshots of the
@@ -18,8 +17,8 @@
 //
 // With APPS_LIVE the apps are the deployed sites, not local bundles: the same
 // walk through the made-up library (`?fixture`), plus what only a deploy has:
-// the landing at exactly `/` (and its Open app link to the app's home), the
-// app everywhere else (`/home`, `/setlists/<id>`, `/auth/callback`), real 404s
+// the app at `/`, `/index.html`, `/home` and every other path that isn't a file
+// (`/setlists/<id>`, `/auth/callback`), one page and no redirect, real 404s
 // for files that aren't there (`/assets`, `/stage`, `/engine`, `/signal`,
 // `/_site`), the headers (COOP/COEP, `.wasm`), config.json, and Sign in going
 // to the issuer with this app's own `/auth/callback` and the issuer's answer
@@ -46,7 +45,7 @@ if (!dx && !live) {
 // labels them, and what each tab's page shows once it's there.
 const APPS = [
   {
-    name: "session", package: "session-app",
+    name: "session", package: "session",
     // Its top-level navigation (docs/apps.md): Home, Setlists and its own place;
     // `foreign` is a link to another app's place.
     places: ["Home", "Setlists", "Sessions"], own: "Sessions", foreign: "/signal",
@@ -61,11 +60,9 @@ const APPS = [
     places: [], own: null, foreign: "/signal",
     // Its view alone: no Overview, Open, Back or places in front of it.
     alone: true,
-    overview: ["Overview"],
-    view: ["Ignition", "Looks", "FX", "Rig"],
-    // Its More: the lighting cue list, the rig's addresses, colour presets.
-    more: true,
-    shows: () => `!!document.getElementById("ignition-stage-frame")`,
+    // Its own window's pages (ignition-pages), by their marks.
+    view: ["Busk", "Show", "Looks", "FX", "Rig"],
+    shows: (tab) => `document.querySelector("[data-page-shown]")?.dataset.pageShown === ${JSON.stringify(tab.toLowerCase())}`,
   },
   {
     name: "signal", package: "signal",
@@ -100,17 +97,14 @@ const types = {
 };
 
 // One app's bundle at the root of an origin of its own, as the deploy serves
-// each on its subdomain: exactly `/` is a placeholder landing with an Open app
-// link to /home; a file is that file; a file that isn't there under a folder of
-// files (assets/, stage/, engine/, signal/, _site/) is a 404; any other path is
-// the app's page (it routes itself).
-const landing = `<!doctype html><title>landing</title><a href="/home">Open app</a>`;
+// each on its subdomain: a file is that file; a file that isn't there under a
+// folder of files (assets/, stage/, engine/, signal/, _site/) is a 404; any
+// other path, `/` too, is the app's page (it routes itself).
 const filesOnly = ["/assets/", "/stage/", "/engine/", "/signal/", "/_site/"];
 function serve(root) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
-    if (url.pathname === "/" || url.pathname === "/index.html") return res.writeHead(200, { ...headers, "content-type": "text/html" }).end(landing);
     const path = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
     // The made-up library has no config.json.
     if (path === "/config.json") return res.writeHead(404, headers).end();
@@ -264,28 +258,49 @@ async function run() {
   const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  // An app that is its view alone (Ignition): the set's live page at once,
-  // the set named on the foot's button and loaded from its sheet; every tab
-  // of the view shows its page; no Overview, Open, Back or places; a link to
-  // another app's place lands on the live page too.
+  // An app that is its view alone (Ignition): its own window, on the busk
+  // page at once, the set loaded; each page opens from the phone's foot or
+  // the desktop's bar; Home lists the set and loads another; no Overview,
+  // Open, Back or places; a link to another app's place lands there too.
   const aloneWalk = async (app, tag, label, origin) => {
-    const landed = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean); return t.includes(${JSON.stringify(app.view[0])}) && document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && t; })()`, 20000);
-    check(`${tag}: lands on the live page, ${app.view.join(" · ")}`, same(landed, app.more ? [...app.view, "More"] : app.view), landed ? landed.join(" · ") : (await pill()).join(" · "));
-    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && ![...document.querySelectorAll("[data-home-pill] [data-home-tab]")].some((b) => b.dataset.homeTab === "Overview")`);
-    check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
-    const named = await until(`document.querySelector("[data-home-press=sets]")?.dataset.homeSetOpen ?? ""`, 10000);
-    check(`${tag}: the set's button names the set`, named === "Sunday Morning", named || "no set button");
-    await press("[data-home-press=sets]");
+    const landed = await until(app.shows(app.view[0]), 20000);
+    check(`${tag}: lands on the busk page`, landed === true);
+    const goTo = (tab) => js(`(() => {
+      const bar = document.querySelector(${JSON.stringify(`[data-page=${tab.toLowerCase()}]`)});
+      const foot = [...document.querySelectorAll(".as-pill-tab")].find((b) => b.innerText.trim() === ${JSON.stringify(tab)});
+      const at = bar ?? foot; at?.click(); return !!at; })()`);
+    const pages = await js(`document.querySelectorAll(".as-pill-tab").length || document.querySelectorAll("[data-ignition-window] [data-page]").length`);
+    check(`${tag}: ${app.view.join(" · ")}`, pages === app.view.length, `${pages} pages`);
+    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && !document.querySelector("[data-home-pill]")`);
+    check(`${tag}: no Overview, Open, Back, places or second foot`, nothingInFront === true);
+    if (label === "desktop") {
+      const tabs = await js(`[...document.querySelectorAll("[data-tab]")].map((b) => b.dataset.tab)`);
+      check(`${tag}: the set's songs are the window's tabs`, tabs.length > 1, tabs.join(" · "));
+    }
+    await press("[data-strip-press=home]");
+    const named = await until(`document.querySelector("[data-ignition-home]")?.innerText.includes("Sunday Morning")`, 10000);
+    check(`${tag}: Home names the set`, named === true);
+    await wait(300);
+    await shot(`${app.name}-${label}-home`);
+    await press("[data-home-press=load-set]");
     const sheet = await until(`(() => { const s = [...document.querySelectorAll("[data-home-sets-sheet] [data-home-set]")].map((b) => b.dataset.homeSet); return s.length && s; })()`, 10000);
-    check(`${tag}: Load a setlist lists the sets and Realtime`, !!sheet && sheet.includes("Sunday Morning") && sheet.includes("realtime"), sheet ? sheet.join(" · ") : "no sheet");
+    check(`${tag}: Load lists the sets and Realtime`, !!sheet && sheet.includes("Sunday Morning") && sheet.includes("realtime"), sheet ? sheet.join(" · ") : "no sheet");
     await wait(400);
     await shot(`${app.name}-${label}-load-a-setlist`);
     await js(`document.querySelector(".ln-scrim")?.click()`);
     await until(`!document.querySelector("[data-home-sets-sheet]")`, 5000);
+    // Another song, from Home: the window follows it, and back.
+    for (const song of ["Paper Boats", "Steady Ground"]) {
+      if (!(await js(`!!document.querySelector("[data-home-song]")`))) await press("[data-strip-press=home]");
+      await until(`!!document.querySelector("[data-home-song]")`, 5000);
+      await js(`[...document.querySelectorAll("[data-home-song]")].find((b) => b.dataset.homeSong === ${JSON.stringify(song)})?.click()`);
+      const open = await until(`!document.querySelector("[data-home-song]") && (document.querySelector("[data-tab-open=true]")?.dataset.tab ?? document.querySelector("[data-strip-press=home]")?.innerText ?? "").includes(${JSON.stringify(song)})`, 10000);
+      check(`${tag}: Home opens ${song}`, open === true);
+    }
     for (const tab of app.view) {
-      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
-      const here = await until(`(document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}) && (${app.shows(tab)})`, 30000);
-      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
+      await goTo(tab);
+      const here = await until(app.shows(tab), 30000);
+      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await js(`document.querySelector("[data-page-shown]")?.dataset.pageShown ?? "none"`)}`);
       if (tab === app.view[0]) {
         const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
         const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
@@ -294,11 +309,11 @@ async function run() {
       } else {
         await wait(400);
       }
-      if (tab === app.view[0] || label === "desktop") await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+      await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
-    const foreign = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])}`, 60000);
-    check(`${tag}: ${app.foreign} (another app's) lands on the live page`, foreign === true, foreign ? "" : `on ${await on()}`);
+    const foreign = await until(app.shows(app.view[0]), 60000);
+    check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);
   };
 
   // An app whose home is its rig (Signal): the rig's screen at once, with no
@@ -312,6 +327,17 @@ async function run() {
     check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
     await wait(600);
     await shot(`${app.name}-${label}-rig`);
+    if (label === "phone") {
+      // Its pages, by the tabs at the foot; back on the first at the end.
+      for (const tab of ["Switches", "Macros", "Browser", "Signal"]) {
+        const pressed = await press(`[data-signal-to=${tab}]`);
+        const here = pressed && (await until(`(document.querySelector("[data-signal-tab=${tab}]")?.innerText.trim().length ?? 0) > 0`, 15000));
+        const across = await js(`document.documentElement.scrollWidth <= innerWidth`);
+        check(`${tag}: ${tab} shows its page, no wider than the phone`, here === true && across === true, pressed ? "" : `no [data-signal-to=${tab}]`);
+        await wait(400);
+        await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+      }
+    }
     if (label === "desktop") {
       await press("[data-signal-load]");
       const loaded = await until(`document.querySelector("[data-signal-rig-row]")?.dataset.signalRigRow === "loaded" || document.querySelector("[data-signal-live=unavailable]")?.innerText`, 30000);
@@ -337,20 +363,18 @@ async function run() {
     const tag = `${app.name} live`;
     const html = (response) => /text\/html/.test(response.headers.get("content-type") ?? "");
     const isolated = (response) => response.headers.get("cross-origin-opener-policy") === "same-origin" && response.headers.get("cross-origin-embedder-policy") === "require-corp";
-    // The landing: exactly `/`, with a link (not a redirect) to the app's home.
+    // The app: `/`, `/index.html`, its home and its deep links are one page,
+    // answered where they're asked (no redirect), whatever the path.
     const root = await fetch(origin + "/", { redirect: "manual" });
     const rootText = await root.text();
-    check(`${tag}: / is the landing (200, html, not a redirect)`, root.status === 200 && html(root), `${root.status} ${root.headers.get("content-type")}`);
-    // Its button: "Open <app>" (or "Open app"), to this site's /home, written
-    // relative or absolute (the product landings, web/site, write it absolute).
-    const homeLink = new RegExp(`href=["'](?:${origin.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")})?/home["']`);
-    check(`${tag}: the landing has an Open app link to /home`, homeLink.test(rootText) && new RegExp(`open (app|${app.name})`, "i").test(rootText));
+    // The app's own page starts its bundle; a landing in front of it wouldn't.
+    const startsApp = /<script[^>]+src=["'][^"']*\/assets\/[^"']+\.js["']/;
+    check(`${tag}: / is the app (200, html, not a redirect)`, root.status === 200 && html(root) && /<title>/.test(rootText) && startsApp.test(rootText), `${root.status} ${root.headers.get("content-type")}`);
     const index = await fetch(origin + "/index.html", { redirect: "manual" });
-    check(`${tag}: /index.html is the landing too`, index.status === 200 && (await index.text()) === rootText, String(index.status));
-    // The app: its home and deep links are its page, whatever the path.
-    const home = await fetch(origin + "/home");
+    check(`${tag}: /index.html is the same page`, index.status === 200 && (await index.text()) === rootText, String(index.status));
+    const home = await fetch(origin + "/home", { redirect: "manual" });
     const homeText = await home.text();
-    check(`${tag}: /home is the app (200, html, not the landing)`, home.status === 200 && html(home) && /<title>/.test(homeText) && homeText !== rootText, `${home.status} ${home.headers.get("content-type")}`);
+    check(`${tag}: /home is the same page`, home.status === 200 && html(home) && homeText === rootText, `${home.status} ${home.headers.get("content-type")}`);
     check(`${tag}: COOP/COEP on / and /home`, isolated(root) && isolated(home), `${root.headers.get("cross-origin-opener-policy")} / ${root.headers.get("cross-origin-embedder-policy")}`);
     for (const path of ["/auth/callback?code=x&state=y", "/setlists/some-id", "/setlists/some-id/lyrics", "/s/some-org/some-token", "/any/other/path"]) {
       const response = await fetch(origin + path);
@@ -452,13 +476,7 @@ async function run() {
           check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
           // The view's first tab at both widths; the rest at the desktop's.
           if (tab === app.view[0] || label === "desktop") {
-            if (app.name === "ignition" && tab === app.view[0]) {
-              // The stage's own page: drawn on WebGPU (SwiftShader here).
-              const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
-              const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
-              check(`${tag}: the stage draws`, stage?.stage === "drawn", stage ? `${stage.stage}, ${stage.pictures} picture(s), fed ${stage.fed}, ${stage.lit} lit` : "no stage");
-              await wait(1500);
-            } else if (app.name === "session") {
+            if (app.name === "session") {
               await wait(800);
             } else {
               await wait(400);
@@ -519,7 +537,7 @@ async function run() {
       const beforeLinks = errors.length;
       await page("Page.navigate", { url: `${origin}/setlists/Sunday%20Morning?fixture` });
       const deep = app.alone
-        ? await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && !!document.querySelector('[data-home-set-open="Sunday Morning"]')`, 60000)
+        ? await until(`${app.shows(app.view[0])} && document.querySelectorAll("[data-tab]").length > 1 && document.querySelector("[data-ignition-window]").innerText.includes("Sunday Morning")`, 60000)
         : await until(`document.body.innerText.includes("Sunday Morning") && !!document.querySelector("[data-home-press=open-view]")`, 60000);
       check(`${app.name}: /setlists/<name> opens that setlist${app.alone ? "'s live page" : "'s Overview"}`, !!deep, deep ? "" : (await js(`document.body.innerText.slice(0, 120)`)).replace(/\s+/g, " "));
       await shot(`${app.name}-desktop-deeplink`);

@@ -1,0 +1,37 @@
+[package]
+name = "audio-editor-canvas"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The audio editor's lanes as one painted widget: a waveform a mic on one time axis, its edges and fades, the hits through all of them, a ruler in bars and seconds"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# Where it looks.
+audio-editor.workspace = true
+# A fade's shape, as it plays.
+item.workspace = true
+# Bars and beats on the ruler.
+tempo-map.workspace = true
+time.workspace = true
+# Text and colours, drawn through Frame's canvas.
+theme.workspace = true
+frame = { workspace = true, features = ["theme", "host-scene"] }
+dioxus.workspace = true
+# The custom widget (`object` with a widget) and the scene it paints.
+dioxus-native-dom.workspace = true
+blitz-dom.workspace = true
+anyrender.workspace = true
+# Drawn into a texture of its own (`Rasterized`): a scroll or a zoom repaints
+# the lanes alone, over the page Blitz kept.
+fts-audio-ui.workspace = true
+kurbo.workspace = true
+peniko.workspace = true
+web-time.workspace = true
+
+# In a browser: the widget in a canvas of its own, painted on the CPU.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-canvas.workspace = true

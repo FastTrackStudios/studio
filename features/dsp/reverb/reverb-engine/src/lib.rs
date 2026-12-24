@@ -38,6 +38,7 @@ use std::sync::Arc;
 use architect::rt::{self, Busy, Collector, GiveBack};
 use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
+use dsp_core::playable;
 use dsp_core::time::{MusicalTime, SyncedTime, TimeMode};
 use parameters::{Normalized, Parameter, ParameterId};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -557,7 +558,7 @@ impl Processor for ReverbProcessor {
         let last = input.channels().saturating_sub(1);
         for (buffer, channel) in [(&mut self.left, 0), (&mut self.right, 1)] {
             for (into, from) in buffer[..frames].iter_mut().zip(input.channel(channel.min(last))) {
-                *into = f64::from(*from);
+                *into = f64::from(playable(*from));
             }
         }
         // The block in runs of the timeline, each at its tempo.

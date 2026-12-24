@@ -30,20 +30,20 @@ impl Engine {
 
     /// Give the engine the app's video (`studio_assembly::video` for
     /// Studio): the video kind played from now on (the graph is followed
-    /// again, so the items already there play), capture into the session,
-    /// and the copies a render plays the song through make theirs the same
-    /// way. Until then a video item plays nothing and `video_capture.*` is
-    /// refused by name.
+    /// again, so the items already there play) and capture into the session.
+    /// Rendering offline, a block waits for the frame it shows, as it waits
+    /// for its sound. The copies a render plays the song through have none:
+    /// only their sound is kept, so nothing is decoded for them. Until then a
+    /// video item plays nothing and `video_capture.*` is refused by name.
     ///
     /// # Errors
     /// Its reader or writer thread didn't start.
     pub fn register_video(&self, making: video_making::VideoMakingRef) -> std::io::Result<()> {
-        let video = making.start()?;
+        let video = making.start(matches!(self.config.output, Output::Offline))?;
         video.set_folder(&self.media_folder.lock().unwrap_or_else(PoisonError::into_inner));
         *self.video.write().unwrap_or_else(PoisonError::into_inner) = Some(video.clone());
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.kinds = crate::parts::media::kinds_keeping(&self.media, mix.rate, &mix.lighting, Some(video.as_ref()), &mix.keep_pitch);
-        mix.video_making = Some(making);
+        mix.kinds = crate::parts::media::kinds_keeping(&self.media, mix.rate, &mix.lighting, Some(video.as_ref()), &mix.keep_pitch, &self.tuner);
         mix.follow(&self.project.state());
         Ok(())
     }

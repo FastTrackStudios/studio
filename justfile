@@ -3,7 +3,7 @@
 #
 # MERGING A PULL REQUEST: `just pr-merge <n>`. Not `gh pr merge` by hand.
 #   It runs the fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the
-#   affected packages, the layout gate), posts each as a commit status on the PR's head (`local/fmt` …
+#   affected packages, the layout gate, Cargo.lock's budget, the gates' own tests), posts each as a commit status on the PR's head (`local/fmt` …
 #   `local/ci-pr`) and one comment with the table, and only if every step passed squash-merges
 #   (admin, pinned to that commit) and cancels the PR's GitHub CI runs. No tests, no rt-check: the
 #   compile is the check. `just pr-verify <n>` is the same without the merge; `just pr-verify-full <n>`
@@ -61,13 +61,14 @@ ci: fmt check test test-gated
 ci-pr:
     cargo check --workspace --all-targets --locked
     python3 -I scripts/layout-gate.py
+    python3 -I scripts/lockfile-budget.py
     python3 -I scripts/ci-tests.py --fast
     python3 -I scripts/rt-check.py
     python3 -I -m unittest discover scripts -p 'test_*.py'
 
-# A commit status per step (`local/fmt` … `local/layout`, then `local/ci-pr`) on the head commit, and one comment with the table.
+# A commit status per step (`local/fmt` … `local/scripts`, then `local/ci-pr`) on the head commit, and one comment with the table.
 # `--only fmt,check` runs just those and posts nothing; `--no-post` posts nothing. Merges nothing.
-# Run pull request <n>'s fast checks here (fmt, check, clippy, layout) and post the result to it
+# Run pull request <n>'s fast checks here (fmt, check, clippy, layout, lockfile, scripts) and post the result to it
 pr-verify n *args:
     python3 -I scripts/pr-verify.py {{n}} {{args}}
 
@@ -461,6 +462,7 @@ ignition-pages-gallery:
         --sizes "Desktop:1440x900,Desktop:1920x1080,iPad:1194x834,iPad:1366x1024,iPhone:844x390,iPhone:390x844" \
         --out docs/ignition/pages
     mv docs/ignition/pages/studio.log target/ignition-gallery/
+    rm -f docs/ignition/pages/last-setlist.json
     du -sh docs/ignition/pages
 
 # One gallery shot taken from a script's moment (the whole app): `just showcase-shot "Three people on one project" --theme ableton`
@@ -582,7 +584,15 @@ install-signal:
 # ~/.local/share/session-linux/<rev>/ and in the launcher.
 # Both: `session` on the PATH (~/.local/bin). No system config.
 install-session:
-    bash scripts/desktop/install-session.sh
+    APP=session bash scripts/desktop/install-app.sh
+
+# Keyflow installed for this person, as Session is (scripts/desktop/install-app.sh).
+# On a Mac the signed Keyflow.app into /Applications/Keyflow.app, the one before
+# kept beside it (ZIP=<Keyflow-…-macos-arm64.zip> installs a build made elsewhere);
+# on Linux ~/.local/share/keyflow-linux/<rev>/ with a launcher entry. Both link
+# ~/.local/bin/keyflow.
+install-keyflow:
+    APP=keyflow bash scripts/desktop/install-app.sh
 
 # The iPhone app: `sim` (debug, for the simulator) or `device` (release,
 # signed by whoever installs it). Prints the .app's path. LIBRARY=<folder>
@@ -671,9 +681,9 @@ stage-into out base:
 # target/dx/<package>/release/web/public. Session: the web audio engine
 # beside it (engine/), for Synced · Follow · Full.
 web-app-session:
-    rm -rf target/dx/session-app/release/web/public
-    cd apps/session && dx bundle --platform web -p session-app --release
-    just engine-into target/dx/session-app/release/web/public/engine
+    rm -rf target/dx/session/release/web/public
+    cd apps/session && dx bundle --platform web -p session-app --bin session --release
+    just engine-into target/dx/session/release/web/public/engine
 
 # Ignition: the stage's page beside it (stage/, at /stage/ of its subdomain). No
 # track audio, so no engine.
@@ -745,6 +755,7 @@ web-app-keyflow:
     rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
     just keyflow-engine-into target/dx/keyflow/release/web/public/engine ../assets
+    cp apps/keyflow/web/service-worker.js target/dx/keyflow/release/web/public/
 
 # Keyflow's sound into `out`: the worklet's module and scripts (web/engine, built
 # for wasm), and the piano, the Salamander Grand `.signalpack`, with its CC-BY

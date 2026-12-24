@@ -105,6 +105,9 @@ pub struct ItemRow {
     pub media: Option<media::MediaId>,
     pub offset: Seconds,
     pub rate: f64,
+    /// How its media plays under it when that isn't its offset and rate
+    /// alone: stretch markers, backwards.
+    pub warp: Option<std::sync::Arc<audio_item::warp::Warp>>,
     /// Its fades' lengths, seconds: drawn as shaded corners with a handle
     /// where each ends (an overlap's crossfade is the two drawn together).
     pub fade_in: f64,
@@ -112,6 +115,19 @@ pub struct ItemRow {
     /// The take lane it's on, when its track has lanes: drawn in that
     /// lane's band when they're shown, and only when it plays when not.
     pub lane: Option<comping::LaneId>,
+}
+
+impl ItemRow {
+    /// Which second of its media plays when.
+    #[must_use]
+    pub fn plays(&self) -> audio_item::warp::Warp {
+        self.warp.as_deref().cloned().unwrap_or_else(|| audio_item::warp::Warp::straight(self.offset.as_seconds(), self.rate))
+    }
+}
+
+/// An item's warp, when its offset and rate don't say it all.
+fn warp_of(item: &item::Item) -> Option<std::sync::Arc<audio_item::warp::Warp>> {
+    (item.reversed || !item.stretch_markers.is_empty()).then(|| std::sync::Arc::new(audio_item::warp::Warp::of(item)))
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -222,6 +238,8 @@ pub struct EnvelopePreview {
 pub struct EnvelopeLaneView {
     pub id: automation::EnvelopeId,
     pub envelope: EnvelopePreview,
+    /// The value under the hand while the lane is dragged; else empty.
+    pub readout: String,
     /// The lane's height, in pixels.
     pub height: f32,
     /// The automation items on it, each with its curve as it plays
@@ -266,6 +284,22 @@ pub fn track_of(guid: &str) -> Option<TrackId> {
 /// last part of its path, without the extension), any other by its kind.
 pub fn item_name(item: &item::Item) -> String {
     item_name_in(item, &show::ShowDocument::default())
+}
+
+/// The rating of the take an item is, on its track's lane; none on no lane.
+#[must_use]
+pub fn rating_of(item: &item::Item) -> Option<item::Rating> {
+    item.take(item.lane?)?.rating
+}
+
+/// `name` with the item's rating before it: its stars, or ✗ for a take
+/// turned down.
+fn starred(item: &item::Item, name: String) -> String {
+    match rating_of(item) {
+        Some(item::Rating::Up(stars)) => format!("{} {name}", "\u{2605}".repeat(usize::from(stars))),
+        Some(item::Rating::Down) => format!("\u{2717} {name}"),
+        None => name,
+    }
 }
 
 /// [`item_name`] with the show at hand: a lighting item playing a cue is
@@ -340,7 +374,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
         .map(|item| {
             let patch = patch_look(item, &rigs);
             let colour = patch.as_ref().and_then(|(_, colour)| *colour);
-            let name: std::sync::Arc<str> = patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name).into();
+            let name: std::sync::Arc<str> = starred(item, patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name)).into();
             ItemRow {
                 id: item.id,
                 guid: item_guid(item.id).into(),
@@ -356,6 +390,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
+                warp: warp_of(item),
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
                 lane: item.lane,
@@ -498,7 +533,8 @@ fn automation_item_views(project: &ProjectState, envelope: &Envelope) -> Vec<Aut
 
 /// Each track's envelopes shown in their own lanes, by the track's key:
 /// what the arrangement interleaves under each track.
-pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLaneView>> {
+/// The one being dragged is drawn as `draft` has it.
+pub fn envelope_lanes(project: &ProjectState, draft: Option<&envelope::Draft>) -> HashMap<String, Vec<EnvelopeLaneView>> {
     let mut lanes: HashMap<String, Vec<EnvelopeLaneView>> = HashMap::new();
     for envelope in project.automation.envelopes().iter().filter(|envelope| envelope.visible) {
         let track = match Target::from_address(&envelope.target) {
@@ -509,9 +545,12 @@ pub fn envelope_lanes(project: &ProjectState) -> HashMap<String, Vec<EnvelopeLan
             _ => automation::track_of(&envelope.target),
         };
         let Some(track) = track else { continue };
+        let drafted = draft.filter(|draft| draft.envelope.id == envelope.id);
+        let envelope = drafted.map_or(envelope, |draft| &draft.envelope);
         lanes.entry(mixer_view_model::guid_of(track.into())).or_default().push(EnvelopeLaneView {
             id: envelope.id,
             envelope: envelope_preview(project, envelope),
+            readout: drafted.map(|draft| draft.readout.clone()).unwrap_or_default(),
             height: envelope.height.map_or(ENVELOPE_LANE_MIN_H, |height| height as f32),
             automation_items: automation_item_views(project, envelope),
         });
@@ -553,13 +592,18 @@ pub enum Edit {
     Engine(Vec<editing_ui::EngineAsk>),
     Timeline(TimelineAction),
     Transport(TransportAction),
+    /// An effect's or a chain's settings saved as a preset, or loaded: the
+    /// engine's, which keeps them.
+    Preset(signal::PresetAction),
 }
 
 impl From<mixer_view_model::Edit> for Edit {
     fn from(edit: mixer_view_model::Edit) -> Edit {
         match edit {
             mixer_view_model::Edit::Project(action) => Edit::Project(action),
+            mixer_view_model::Edit::Together(actions) => Edit::Together(actions),
             mixer_view_model::Edit::Timeline(action) => Edit::Timeline(action),
+            mixer_view_model::Edit::Preset(action) => Edit::Preset(action),
         }
     }
 }
@@ -769,6 +813,8 @@ struct Memo {
     serial: u64,
     /// Its own colour, when its kind gives one (a patch change: its patch's).
     colour: Option<u32>,
+    /// Its take's rating, as its name was made with.
+    rating: Option<item::Rating>,
 }
 
 impl Memo {
@@ -779,7 +825,8 @@ impl Memo {
         Memo {
             data: item.data.clone(),
             kind: item.kind.as_str().into(),
-            name: patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone()).into(),
+            name: starred(item, patch.as_ref().map_or_else(|| item_name_in(item, show), |(name, _)| name.clone())).into(),
+            rating: rating_of(item),
             guid: item_guid(item.id).into(),
             colour: patch.and_then(|(_, colour)| colour),
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
@@ -834,7 +881,7 @@ impl ItemsMemo {
         let rigs = &self.rigs;
         for item in items {
             let made = match self.kept.get_mut(&item.id) {
-                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind => continue,
+                Some(memo) if memo.data.shares(&item.data) && *memo.kind == *item.kind && memo.rating == rating_of(item) => continue,
                 Some(memo) => {
                     self.next += 1;
                     *memo = Memo::of(item, self.next, show, rigs);
@@ -887,6 +934,7 @@ impl ItemsMemo {
                     media: memo.media.clone(),
                     offset: Seconds(item.offset),
                     rate: item.rate,
+                    warp: warp_of(item),
                     fade_in: item.fade_in.seconds,
                     fade_out: item.fade_out.seconds,
                     lane: item.lane,

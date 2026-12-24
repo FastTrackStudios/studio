@@ -133,7 +133,6 @@ pub fn IgnitionHere(
     tab: Tab,
     shows: launcher_model::ignition::Shows,
     feed: Element,
-    status: String,
     #[props(default)] venue: Option<String>,
     /// A laptop's window: the stage and the song's arrangement on the right.
     #[props(default)]
@@ -143,6 +142,7 @@ pub fn IgnitionHere(
     #[props(default)]
     no_set: Option<Element>,
 ) -> Element {
+    use ignition_pages::pages::Pages;
     use launcher_model::ignition::{Ask, IN_THE_SONG};
     let screen: Screen = use_context();
     let start = try_use_context::<IgnitionStart>().and_then(|IgnitionStart(start)| start());
@@ -152,7 +152,25 @@ pub fn IgnitionHere(
     // what's live again at once.
     let crate::lights_busk::ShownDesk(shown_desk) = use_context();
     let crate::lights_busk::DeskLive(live) = use_context();
-    let desk = shown_desk().unwrap_or_default();
+    #[cfg(feature = "phone")]
+    let link = try_use_context::<crate::phone::link::LightsLink>();
+    // The linked machine's desk while a phone drives one, else this app's.
+    #[cfg(feature = "phone")]
+    let theirs = link.as_ref().map(|link| (link.linked, link.desk));
+    #[cfg(not(feature = "phone"))]
+    let theirs: Option<(Signal<bool>, Signal<Option<launcher_model::desk::PhoneDesk>>)> = None;
+    let desk = use_memo(move || match theirs {
+        Some((linked, desk)) if linked() => desk().unwrap_or_default(),
+        _ => shown_desk().unwrap_or_default(),
+    });
+    let desk: ReadSignal<launcher_model::desk::PhoneDesk> = desk.into();
+    let (output, wire) = crate::ignition_window::use_output(&screen);
+    let turning = screen.clone();
+    let on_output = move |()| crate::ignition_window::turn_output(&turning, output);
+    let (transport, playhead) = (screen.transport, screen.playhead);
+    let playing = use_memo(move || transport.read().playing);
+    let at = use_memo(move || f64::from(playhead()));
+    let progress = rsx! { crate::screen::SongProgress {} };
     let pressing = screen.clone();
     let on_desk = move |press: launcher_model::desk::DeskPress| {
         desk_press(&pressing, press);
@@ -168,7 +186,6 @@ pub fn IgnitionHere(
     let tested = (tab == Tab::Rig).then_some(testing).flatten().and_then(|chan| tested_fixture(&screen, chan));
     let testing_screen = screen.clone();
     let on_test = move |press: playback::PlaybackAction| testing_screen.run_action(actions::Action::Playback(press));
-    let at = f64::from((screen.playhead)());
     // Ignition's live pages: the busk's drives and the pages' asks.
     let busk = use_context::<launcher_view::BuskShared>().0;
     let open = try_use_context::<crate::lights_busk::OpenTab>().map(|crate::lights_busk::OpenTab(open)| open);
@@ -213,28 +230,30 @@ pub fn IgnitionHere(
     // (`phone::link`); else the phone's own, the Console's chip opening
     // the connect sheet.
     #[cfg(feature = "phone")]
-    if let Some(link) = try_use_context::<crate::phone::link::LightsLink>() {
+    if let Some(link) = link {
         let sheet = (link.sheet)().then(|| rsx! { crate::phone::link::ConnectSheet {} });
         if (link.linked)() {
-            let (asking, desk) = (link.clone(), (link.desk)());
+            let asking = link.clone();
             let on_light = move |asked: launcher_model::live_fx::LightAsk| asking.ask(asked);
             return rsx! {
                 crate::phone::link::Remote {
-                    launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk, on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                    Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), output: output(), on_output, playing: playing(), progress }
                 }
                 {sheet}
             };
         }
         return rsx! {
             crate::phone::link::Local {
-                launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue }
+                Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), output: output(), on_output, playing: playing(), progress }
             }
             {sheet}
         };
     }
+    let settings = crate::screen::use_open_settings_on(&screen);
+    let on_settings = move |()| settings.call(None);
     let arrangement = wide.then(|| no_set.unwrap_or_else(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} }));
     rsx! {
-        launcher_view::LightsView { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, status, venue, arrangement }
+        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, on_settings, playing: playing(), progress }
     }
 }
 
@@ -426,37 +445,62 @@ fn load_for_home(screen: &Screen, setlist: &SetlistId, entry: EntryId) {
 pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: EntryId, now_ms: f64) -> Result<(), String> {
     match launcher_model::loaded::browse(loaded, setlist, entry) {
         Browse::Read | Browse::Live => Ok(()),
-        Browse::GoTo(entry) => hub.perform(PerformAction::GoToSong { entry }, now_ms),
-        Browse::Open(entry) => open_heard_by_references(hub, setlist, Some(entry), now_ms),
+        Browse::GoTo(entry) => hub.perform_apart(PerformAction::GoToSong { entry }, now_ms).map_err(|why| why.to_string()),
+        Browse::Open(entry) => {
+            // The clock Realtime's effects ran on: the set waits for Play.
+            let clock = &hub.engine().transport;
+            if transport::Transport::state(&**clock).playing {
+                transport::Transport::execute(&**clock, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
+            }
+            open_heard_by_references(hub, setlist, Some(entry), now_ms, Box::new(|_, _| Ok(())))
+        }
     }
 }
 
 /// What a play press on `setlist` from `from` does first, `loaded` what's
-/// loaded now ([`launcher_model::loaded::play`]): `true` when it moved
-/// (opened the set, replacing the loaded one, or went to the song).
+/// loaded now ([`launcher_model::loaded::play`]): `true` when it moves
+/// (opens the set, replacing the loaded one, or goes to the song), apart
+/// from the window's frames, `after` once it's there.
 ///
 /// # Errors
 ///
 /// The performer's refusal (the words).
-pub fn play_from(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, from: Option<EntryId>, now_ms: f64) -> Result<bool, String> {
+pub fn play_from(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, from: Option<EntryId>, now_ms: f64, after: crate::opening::Then) -> Result<bool, String> {
     match from.map(|entry| launcher_model::loaded::play(loaded, setlist, entry)) {
         Some(Play::Here) => Ok(false),
         None if loaded.setlist() == Some(setlist) => Ok(false),
-        Some(Play::GoTo(entry)) => hub.perform(PerformAction::GoToSong { entry }, now_ms).map(|()| true),
-        Some(Play::Open(_)) | None => open_heard_by_references(hub, setlist, from, now_ms).map(|()| true),
+        Some(Play::GoTo(entry)) => hub.perform_apart_then(PerformAction::GoToSong { entry }, now_ms, after).map(|()| true).map_err(|why| why.to_string()),
+        Some(Play::Open(_)) | None => open_heard_by_references(hub, setlist, from, now_ms, after).map(|()| true),
     }
 }
 
 /// Setlist `setlist` opened from `from`, heard by its references (unless
-/// it's heard so already): what replaces the loaded set.
-fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<EntryId>, now: f64) -> Result<(), String> {
+/// it's heard so already): what replaces the loaded set. The engine opens
+/// it apart from the window's frames (a set of 18 songs held them 3.5 s),
+/// `after` once it's open.
+fn open_heard_by_references(hub: &mut Hub, setlist: &SetlistId, from: Option<EntryId>, now: f64, after: crate::opening::Then) -> Result<(), String> {
     let _span = tracing::info_span!("home.load_set", setlist = %setlist.0).entered();
     let hearing = hub.engine().hearing();
     let heard = if hearing.is_reference() { Ok(()) } else { hub.engine().hear(Hearing::Reference).map_err(|why| why.to_string()) };
-    heard.and_then(|()| hub.perform(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now))?;
-    // Ignition's next plain start opens this one (`launch::last_set`).
-    crate::launch::last_set::remember(&setlist.0);
-    Ok(())
+    heard?;
+    let opened = setlist.clone();
+    let then: crate::opening::Then = Box::new(move |hub, now_ms| {
+        // Ignition's next plain start opens this one (`launch::last_set`).
+        crate::launch::last_set::remember(&opened.0);
+        after(hub, now_ms)
+    });
+    hub.perform_apart_then(PerformAction::OpenSetlist { setlist: setlist.clone(), from }, now, then).map_err(|why| why.to_string())
+}
+
+/// The set loaded played from where it is, heard by its references.
+fn play_heard(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
+    hear_references(hub, now_ms)?;
+    hub.perform(PerformAction::PlaySetlist, now_ms)
+}
+
+/// The set loaded heard by its references, unless it's heard so already.
+fn hear_references(hub: &mut Hub, now_ms: f64) -> Result<(), String> {
+    if hub.engine().hearing().is_reference() { Ok(()) } else { hub.perform(PerformAction::Hear { by: Hearing::Reference }, now_ms) }
 }
 
 /// Listen to `setlist` from `from`: heard by its references; the song
@@ -470,27 +514,18 @@ fn listen(screen: &Screen, setlist: &SetlistId, from: Option<EntryId>) {
     let first = {
         let mut hub = hub.borrow_mut();
         let loaded = loaded_now(screen, &hub);
-        play_from(&mut hub, &loaded, setlist, from, now)
+        play_from(&mut hub, &loaded, setlist, from, now, Box::new(play_heard))
     };
-    let moved = match first {
-        Ok(moved) => moved,
-        Err(why) => {
-            let mut refused = screen.refused;
-            refused.set(Some(why));
-            return;
+    let done = match first {
+        // On its way there: played once it's open.
+        Ok(true) => Ok(true),
+        Ok(false) => {
+            let same = from.is_none() || screen.set.peek().current == from;
+            let resume = same && (screen.playhead)() > 0.05;
+            let mut hub = hub.borrow_mut();
+            if same && (playing || resume) { hear_references(&mut hub, now).map(|()| false) } else { play_heard(&mut hub, now).map(|()| true) }
         }
-    };
-    let same = !moved && (from.is_none() || screen.set.peek().current == from);
-    let resume = same && (screen.playhead)() > 0.05;
-    let done = {
-        let mut hub = hub.borrow_mut();
-        let hearing = hub.engine().hearing();
-        let heard = if hearing.is_reference() { Ok(()) } else { hub.perform(PerformAction::Hear { by: Hearing::Reference }, now) };
-        match heard {
-            Err(why) => Err(why),
-            Ok(()) if same && (playing || resume) => Ok(false),
-            Ok(()) => hub.perform(PerformAction::PlaySetlist, now).map(|()| true),
-        }
+        Err(why) => Err(why),
     };
     match done {
         Ok(true) => {}
@@ -619,7 +654,10 @@ pub fn LauncherPanel() -> Element {
                                 &*store,
                                 &setlist,
                                 screen.platform.home.as_ref().map(|places| places.setlists.as_path()),
-                                CHARTS_AHEAD,
+                                // The keys, tempos and lengths the `.song`s don't
+                                // say come as each song is read ([`take_song`]):
+                                // 18 sessions read here held the window 2.6 s.
+                                false,
                             )
                             .map(|mut opened| {
                                 // Ignition's Overview is each song's lighting.
@@ -831,51 +869,32 @@ pub fn LauncherPanel() -> Element {
     let live = showing.is_some() && showing == current;
     let playing = shown.is_some() && order.read().as_ref().map(|order| &order.id) == shown.as_ref() && screen.transport.read().playing;
     let guide = screen.platform.hub.as_ref().is_some_and(|hub| hub.borrow().engine().hearing().guide());
+    // Ignition's pages have their own foot, in the window's.
+    let alone = at.read().app.is_its_view_alone();
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
         // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
-        let alone = at.read().app.is_its_view_alone();
-        match crate::stage_pane::venue_named(&realtime_venue(&screen.project.read())) {
-            // An app that is its view alone (Ignition): its live page as a
-            // set's, the Console and the stage, the set's place offering one.
-            Some((venue, universes)) if alone => rsx! {
+        let stage = crate::stage_pane::venue_named(&realtime_venue(&screen.project.read()));
+        let here = stage.is_some();
+        rsx! {
+            if here && makes_its_own_show(at.read().app, shown.as_ref()) {
                 RealtimeDefaults {}
-                IgnitionHere {
-                    tab,
-                    shows: launcher_model::ignition::Shows::default(),
-                    feed: rsx! {
+            }
+            IgnitionHere {
+                tab,
+                shows: launcher_model::ignition::Shows::default(),
+                feed: rsx! {
+                    if let Some((venue, universes)) = stage {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
-                    },
-                    status: "Realtime · no set loaded".to_owned(),
-                    // What the stage is, in words: the paired venue's name.
-                    venue: Some(realtime_venue_name(&screen.project.read())),
-                    wide: width() > launcher_view::PHONE_WIDTH,
-                    no_set: rsx! { launcher_view::NoSetPanel {} },
-                }
-            },
-            Some((venue, universes)) => rsx! {
-                launcher_view::LightsView {
-                    tab,
-                    start: ignition_start(),
-                    visualizer: Some(visualizer),
-                    feed: rsx! {
-                        div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
-                            crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
-                        }
-                    },
-                    status: format!("Realtime · {} · no set planned", crate::stage_pane::REALTIME_VENUE),
-                    venue: Some(crate::stage_pane::REALTIME_VENUE.to_owned()),
-                }
-            },
-            None => rsx! {
-                launcher_view::LightsView {
-                    tab,
-                    feed: rsx! {},
-                    status: format!("Realtime: venue {} isn't here", crate::stage_pane::REALTIME_VENUE),
-                }
-            },
+                    }
+                },
+                // What the stage is, in words: the paired venue's name.
+                venue: Some(realtime_venue_name(&screen.project.read())),
+                wide: width() > launcher_view::PHONE_WIDTH,
+                no_set: rsx! { launcher_view::NoSetPanel {} },
+            }
         }
     } else {
         sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
@@ -893,7 +912,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone") }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone }
     }
 }
 
@@ -931,12 +950,6 @@ fn unpaired_venue(loading: bool) -> Option<(PathBuf, Vec<u16>)> {
     }
     crate::stage_pane::venue_named(crate::stage_pane::REALTIME_VENUE)
 }
-
-/// Whether a setlist's running order reads each song's chart when it
-/// opens, for the key, tempo and length its `.song` doesn't say. Not on a
-/// phone: its Overview shows at once from the set and the `.song` files,
-/// and what's missing comes as each song is read ([`take_song`]).
-const CHARTS_AHEAD: bool = !cfg!(feature = "phone");
 
 /// How often the songs read are taken in while some are left to read, and
 /// once all are.
@@ -1009,7 +1022,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                         SessionPage::Arrangement => rsx! { crate::screen::ArrangementHere { tcp: Some(PHONE_TRACK_PANEL) } },
                         SessionPage::Mixer => rsx! { crate::screen::MixerPanelHere {} },
                         SessionPage::Fx => rsx! { crate::screen::SignalPanelHere {} },
-                        SessionPage::Editor => rsx! { crate::screen::MidiEditorPanel {} },
+                        SessionPage::Editor => rsx! { crate::screen::EditorPanel {} },
                     }
                 }
             };
@@ -1077,7 +1090,6 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                                 crate::stage_pane::StageLive { key: "{close_up:?}", instance: "launcher".to_owned(), venue: venue.clone(), universes: universes.clone(), close_up, blind }
                             }
                         },
-                        status: format!("{name} · this Studio's lights"),
                         venue: Some(venue.file_stem().map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into_owned())),
                         wide,
                     }
@@ -1087,11 +1099,8 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                 IgnitionHere {
                     tab,
                     shows: read.shows.clone(),
-                    feed: rsx! {},
-                    status: if read.loading {
-                        format!("Loading {}…", read.sheet.title)
-                    } else {
-                        format!("No venue is paired with {}: Lights shows the venue a song's session is paired with.", read.sheet.title)
+                    feed: rsx! {
+                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading…" } else { "No venue" } }
                     },
                     wide,
                 }
@@ -1211,6 +1220,14 @@ pub fn PlaceRailHere() -> Element {
     }
 }
 
+/// Whether Realtime in `app` pairs its default venue and makes its desk, in
+/// the project open: Ignition with no set, where the project is its own. A
+/// song of the set `shown` keeps its venue and desk as they are, and so
+/// does what another app has open.
+fn makes_its_own_show(app: launcher_model::navigation::App, shown: Option<&SetlistId>) -> bool {
+    app.is_its_view_alone() && shown.is_none()
+}
+
 /// Where an app that is its view alone goes when the set its engine shows
 /// changes from `before` to `shown`: onto `shown`; when the set it had open
 /// is closed, Realtime (an empty show). Nothing in another app, or when it
@@ -1279,6 +1296,15 @@ fn starting_at(asked: &str) -> Option<Where> {
 mod starting {
     use launcher_model::navigation::{Opened, Tab};
     use setlist::SetlistId;
+
+    #[test]
+    fn realtime_never_makes_a_desk_in_a_song_of_a_set() {
+        use launcher_model::navigation::App;
+        let sunday = SetlistId("sunday".into());
+        assert!(super::makes_its_own_show(App::Ignition, None));
+        assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday)));
+        assert!(!super::makes_its_own_show(App::default(), None), "Studio's open project");
+    }
 
     #[test]
     fn ignition_follows_the_set_its_title_bar_shows() {
@@ -1566,9 +1592,9 @@ fn step_song(screen: &Screen, order: Option<&RunningOrder>, by: isize) -> bool {
         return false;
     }
     let action = if by < 0 { PerformAction::PreviousSong } else { PerformAction::NextSong };
-    if let Err(why) = hub.perform(action, (screen.platform.now_ms)()) {
+    if let Err(why) = hub.perform_apart(action, (screen.platform.now_ms)()) {
         let mut refused = screen.refused;
-        refused.set(Some(why));
+        refused.set(Some(why.to_string()));
     }
     true
 }

@@ -154,6 +154,19 @@ fn a_refusal_read_back_is_its_own_contracts() {
     );
 }
 
+/// A contract that passes on another's refusal (a listen's render, a
+/// chain's block) writes one `error`, the inner one, and reads it back.
+#[test]
+fn a_refusal_inside_a_refusal_reads_back() {
+    let outside = Refusal::Listen(render::ListenError::Render(render::RenderError::FolderOutside));
+    let layer = Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Tone".into() }));
+    for refusal in [outside, layer] {
+        let sent = serde_json::to_string(&refusal).unwrap();
+        assert_eq!(sent.matches("\"error\"").count(), 1, "{sent}");
+        assert_eq!(serde_json::from_str::<Refusal>(&sent).unwrap(), refusal, "{sent}");
+    }
+}
+
 #[test]
 fn each_action_says_what_it_does() {
     let effect = |json: &str| action(json).map(|action| action.effect());
@@ -300,3 +313,74 @@ fn a_wrapped_action_is_called_by_its_name_with_what_it_is_on() {
 }
 
 mod coverage;
+
+/// Every refusal has its row (the table's `match` has no wildcard: one
+/// without doesn't compile), and every read a row names is a read there is.
+#[test]
+fn every_read_a_refusal_names_is_a_read_in_the_catalog() {
+    for read in crate::refusals::READS {
+        let entry = crate::resolve(CATALOG, read).unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!((entry.effect, entry.name.to_string().as_str()), (Effect::Reads, *read));
+    }
+}
+
+#[test]
+fn a_refusal_says_what_kind_it_is_whether_to_try_again_and_what_to_read() {
+    let reason = |refusal: Refusal| refusal.reason();
+    let missing = reason(Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) }));
+    assert_eq!((missing.class, missing.retry, missing.see), (Class::NotFound, Retry::AfterReading, ["read.get_project"].as_slice()));
+    assert_eq!(reason(Refusal::Track(TrackError::TrackExists { id: TrackId(4) })).class, Class::Conflict);
+    assert_eq!(reason(Refusal::Transport(transport::TransportError::Busy)).retry, Retry::Later { after_ms: 50 });
+    // One contract's inside another's is classed as itself, read where the one asked is.
+    let inside = reason(Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Nope".into() })));
+    assert_eq!((inside.class, inside.see), (Class::NotFound, ["effects_read.list_chains"].as_slice()));
+    // A batch's: the step's, or its own.
+    let step = BatchError::Refused { step: 2, why: alloc::boxed::Box::new(Refusal::Mixer(MixerError::NoSuchTrack { id: TrackId(4) })) };
+    assert_eq!((step.reason(), step.step()), (missing, Some(2)));
+    assert_eq!(BatchError::TooMany { count: 65 }.reason().class, Class::Limit);
+    assert_eq!(BatchError::Stale { expected: 1, now: 2 }.step(), None);
+}
+
+/// A refusal crosses a wire as JSON (an attached agent reads the app's):
+/// one contract's inside another's must read back as itself.
+#[test]
+fn a_refusal_holding_another_contracts_reads_back_as_itself() {
+    use automation::{AutomationError, AutomationItemError};
+    let refusals = [
+        Refusal::Effects(effect_chains::EffectsError::Signal(signal::SignalError::NoSuchLayer { layer: "Nope".into() })),
+        Refusal::Patch(patch::PatchError::Fixture(fixture::FixtureError::NoSuchType { name: "Par".into() })),
+        Refusal::AutomationItems(AutomationItemError::Point(AutomationError::OutOfOrder)),
+        Refusal::Edit(editing::RequestError::Editing(editing::EditingError::BadGrid { grid: 3 })),
+        Refusal::Listen(render::ListenError::Render(render::RenderError::NoRegions)),
+        Refusal::Setlist(setlist::SetlistError::Song(song::SongError::NoTitle)),
+        Refusal::Perform(setlist::PerformError::Setlist(setlist::SetlistError::Song(song::SongError::NoTitle))),
+        Refusal::SongChart(song_chart::SongChartError::Document(chart_document::ChartDocumentError::NoSymbol)),
+        Refusal::MidiDevice(midi_device::MidiDeviceError::Driver { why: "gone".into() }),
+    ];
+    for refusal in refusals {
+        let written = serde_json::to_value(&refusal).unwrap();
+        assert!(written["error"].is_string(), "{written}");
+        assert_eq!(serde_json::from_value::<Refusal>(written.clone()).unwrap(), refusal, "{written}");
+    }
+}
+
+/// The version's own lists name actions there are, each once, and never
+/// one that's going away with nothing said about when.
+#[test]
+fn what_the_api_says_of_actions_is_said_of_actions_there_are() {
+    let known = |name: &str| CATALOG.iter().any(|entry| entry.name.to_string() == name);
+    for (name, since) in ARRIVED {
+        assert!(known(name), "{name} arrived in {since}, and isn't an action");
+        assert!(*since <= API_VERSION, "{name} arrives in {since}, after {API_VERSION}");
+    }
+    for going in DEPRECATED {
+        assert!(known(going.name), "{} isn't an action", going.name);
+        assert!(going.replaced_by.is_none_or(known), "{} is replaced by {:?}, which isn't an action", going.name, going.replaced_by);
+        assert!(going.removed_in > API_VERSION.major, "{} was to be gone in {}", going.name, going.removed_in);
+    }
+    for alias in ALIASES {
+        assert!(!known(alias.old), "{} is an action again: its alias is never asked", alias.old);
+        assert!(known(alias.new), "{} is an alias of {}, which isn't an action", alias.old, alias.new);
+        assert!(alias.removed_in > API_VERSION.major, "the old name {} was to be gone in {}", alias.old, alias.removed_in);
+    }
+}

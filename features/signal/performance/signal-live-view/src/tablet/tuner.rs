@@ -21,9 +21,9 @@ pub fn TunerOverlay() -> Element {
     // Needle position: −50..+50 cents → 0..100%.
     let needle_pct = 50.0 + cents.clamp(-50.0, 50.0);
     let in_tune = r.active && cents.abs() <= IN_TUNE_CENTS;
-    let needle_color = if in_tune { "#22c55e" } else { "#eab308" };
+    let needle_color = if in_tune { super::tokens::LIVE } else { "#eab308" };
     let note_color = if in_tune {
-        "#22c55e"
+        super::tokens::LIVE
     } else if r.active {
         "#e4e4e7"
     } else {

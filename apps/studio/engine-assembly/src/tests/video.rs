@@ -4,10 +4,14 @@
 //! frames through the track's video outlet. The picture in effect at the
 //! clock frame being heard is the frame the item's timing says, and the
 //! offset between the two is 0 offline (`video_outlet`'s rule). Where
-//! there's no decoder (not macOS), the picture stays black.
+//! there's no decoder (not macOS), the picture stays black. The render
+//! waiting for its picture is checked everywhere, with a slow fake decoder.
 
 use super::studio_parts;
-#[cfg(target_os = "macos")]
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
 use std::time::Duration;
 
 use item::{ItemAction, ItemId};
@@ -17,18 +21,20 @@ use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 use video_decoder::card;
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "the picture test runs on macOS"))]
 const HZ: u64 = 48_000;
 const BLOCK: u32 = 480;
 
+fn config() -> Config {
+    Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() }
+}
+
+/// Studio's engine with the card clip on a track.
 fn engine(folder: &std::path::Path) -> Engine {
+    with_card(studio_parts::start(config()).unwrap(), folder)
+}
+
+fn with_card(engine: Engine, folder: &std::path::Path) -> Engine {
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/card.mp4"), folder.join("card.mp4")).unwrap();
-    let engine = studio_parts::start(Config {
-        output: Output::Offline,
-        block_frames: BLOCK,
-        ..Config::default()
-    })
-    .unwrap();
     engine.new_session(folder).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     // From 0.2 s, the whole clip (25 frames at 25 fps), 0.12 s into it.
@@ -42,7 +48,6 @@ fn engine(folder: &std::path::Path) -> Engine {
 }
 
 /// The frame showing at the clock frame being heard, by its colour.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "the picture test runs on macOS"))]
 fn showing(engine: &Engine) -> Option<u64> {
     let frame = engine.picture_at(engine.heard_frame())?;
     let pool = engine.video_pool();
@@ -50,24 +55,12 @@ fn showing(engine: &Engine) -> Option<u64> {
     pool.read(frame, |read| card::number_of(read.pixel(width / 2, height / 2)))
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn the_picture_heard_is_the_frame_the_item_shows_then() {
-    let folder = tempfile::tempdir().unwrap();
-    let engine = engine(folder.path());
+/// Play from 0.25 s and render 30 blocks: at each, the picture showing is
+/// the frame of the item due at what is heard, the first block's too.
+fn assert_each_block_shows_its_frame(engine: &Engine) {
+    engine.transport.execute(TransportAction::Seek { seconds: 0.25 }).unwrap();
+    engine.transport.execute(TransportAction::Play).unwrap();
     let mut samples = Vec::with_capacity(4 * BLOCK as usize);
-    // Play from 0.25 s, let the reader get ahead, and start there again.
-    let start = |engine: &Engine, samples: &mut Vec<f32>| {
-        engine.transport.execute(TransportAction::Seek { seconds: 0.25 }).unwrap();
-        // Already playing is playing.
-        let _ = engine.transport.execute(TransportAction::Play);
-        samples.clear();
-        engine.render_into(u64::from(BLOCK), samples).unwrap();
-    };
-    start(&engine, &mut samples);
-    std::thread::sleep(Duration::from_millis(500));
-    start(&engine, &mut samples);
-    let mut checked = 0;
     for _ in 0..30 {
         samples.clear();
         engine.render_into(u64::from(BLOCK), &mut samples).unwrap();
@@ -79,10 +72,62 @@ fn the_picture_heard_is_the_frame_the_item_shows_then() {
         let at = seconds - 1.0 / HZ as f64;
         let content = 0.12 + (at - 0.2);
         let wanted = video::FrameRate::PAL.frame_at(content) as u64;
-        assert_eq!(showing(&engine), Some(wanted), "at {at:.4} s, {content:.4} s into the clip");
-        checked += 1;
+        assert_eq!(showing(engine), Some(wanted), "at {at:.4} s, {content:.4} s into the clip");
     }
-    assert_eq!(checked, 30);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_picture_heard_is_the_frame_the_item_shows_then() {
+    let folder = tempfile::tempdir().unwrap();
+    assert_each_block_shows_its_frame(&engine(folder.path()));
+}
+
+/// Studio's video with the fake decoder in the system's place, counting the
+/// engines that started one.
+struct FakeVideo {
+    decoder: video_decoder_fake::FakeDecoder,
+    started: AtomicU32,
+}
+
+impl FakeVideo {
+    /// `card.mp4` as it is, each frame taking `pause` to decode.
+    fn slow(pause: Duration) -> Arc<FakeVideo> {
+        let info = video_item::VideoInfo { rate: video::FrameRate::PAL, width: 64, height: 36, pixel_aspect: 1.0, frames: 25, has_audio: true };
+        Arc::new(FakeVideo { decoder: video_decoder_fake::FakeDecoder::new().with("card.mp4", info).slow(pause), started: AtomicU32::new(0) })
+    }
+}
+
+impl video_making::VideoMaking for FakeVideo {
+    fn start(&self, offline: bool) -> std::io::Result<Arc<dyn video_making::Video>> {
+        self.started.fetch_add(1, Ordering::Relaxed);
+        studio_parts::video::decoding_with(Arc::new(self.decoder.clone()), offline)
+    }
+}
+
+#[test]
+fn a_render_waits_for_the_picture_it_shows() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = crate::start(config()).unwrap();
+    // Every frame takes twice as long to decode as a block plays: never
+    // ready by itself.
+    engine.register_video(FakeVideo::slow(Duration::from_millis(20))).unwrap();
+    let engine = with_card(engine, folder.path());
+    assert_each_block_shows_its_frame(&engine);
+}
+
+/// A render of the song's sound plays a copy of it, whose pictures nobody
+/// sees: it starts no video, so it waits for none.
+#[test]
+fn a_render_of_the_sound_decodes_no_picture() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = crate::start(config()).unwrap();
+    let video = FakeVideo::slow(Duration::ZERO);
+    engine.register_video(video.clone()).unwrap();
+    let engine = with_card(engine, folder.path());
+    let (_, frames) = engine.render_song_wav().expect("the song renders");
+    assert!(frames > 0);
+    assert_eq!(video.started.load(Ordering::Relaxed), 1, "the engine's own, and none for the copy");
 }
 
 #[cfg(not(target_os = "macos"))]

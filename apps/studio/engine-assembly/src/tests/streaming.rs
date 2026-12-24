@@ -38,9 +38,9 @@ fn the_streaming_actions_are_served() {
     let prepared = run(&engine, "streaming.prepare_for_sharing", json!({"path": path})).unwrap().unwrap();
     assert_eq!((prepared[0]["title"].clone(), prepared[0]["proxies_made"].clone(), prepared[0]["peaks_made"].clone()), (json!("Same God"), json!(1), json!(1)), "{prepared}");
     assert!(song.join("Media/Proxies/Keys.ogg").is_file());
-    // KNOWN GAP (#1142): the peaks are built but no longer written beside the
-    // media, since peak-store writes only inside the open session's folder.
-    // assert!(song.join("Media/Peaks/Keys.wav.sessionpeaks").is_file());
+    assert!(song.join("Media/Peaks/Keys.wav.sessionpeaks").is_file(), "its peaks go with it, though it isn't the open session");
+    let again = run(&engine, "streaming.prepare_for_sharing", json!({"path": path})).unwrap().unwrap();
+    assert_eq!((again[0]["peaks_made"].clone(), again[0]["peaks_current"].clone()), (json!(0), json!(1)), "{again}");
     let refused = run(&engine, "streaming.prepare_for_sharing", json!({"path": ""}));
     assert!(matches!(refused, Err(Refusal::Streaming(media_streaming::StreamingError::NoPath))), "{refused:?}");
 }

@@ -51,7 +51,10 @@ mod chart_view;
 mod contextual_notation;
 mod chordsheet_corpus;
 mod convert;
+mod edit_notes;
 mod edit_vault;
+mod chord_spellings;
+mod cue_notes;
 mod golden_round_trip;
 mod lrc_lyric_lane;
 mod midi_song_bennie_and_the_jets;
@@ -66,3 +69,7 @@ mod round_trip;
 mod simile_in_parallel_line;
 mod slash_repro;
 mod snapshot_harness;
+
+mod typing;
+
+mod text_traps;

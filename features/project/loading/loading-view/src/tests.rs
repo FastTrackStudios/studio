@@ -129,6 +129,22 @@ fn the_view_draws_the_card_its_stages_and_problems_with_the_style() {
     assert!(html.contains("width:"), "the bar's fill");
 }
 
+/// Ignition's, over its own window: the song and how far, no more.
+#[test]
+fn the_brief_card_is_the_name_and_the_bar() {
+    fn root() -> Element {
+        let progress = use_signal(|| Some(loaded()));
+        rsx! { LoadingOver { progress, app: "Ignition", brief: true } }
+    }
+    let mut dom = VirtualDom::new(root);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("class=\"title\"") && html.contains("class=\"fill\""), "{html}");
+    for gone in ["class=\"stages\"", "class=\"item\"", "class=\"problems\"", "class=\"brand\""] {
+        assert!(!html.contains(gone), "{gone}: {html}");
+    }
+}
+
 #[test]
 fn the_view_draws_nothing_without_a_load() {
     assert_eq!(drawn(None), "");

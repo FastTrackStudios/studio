@@ -39,7 +39,20 @@ const KEYS: &[&str] = &[
     "K",
     "l",
     "L",
+    "h",
+    "H",
+    "m",
+    "M",
+    "r",
+    "R",
+    "i",
+    "I",
     "x",
+    "v",
+    "s",
+    "S",
+    "V",
+    "O",
     "0",
     "1",
     "2",
@@ -95,7 +108,7 @@ fn every_key_the_chart_reads_is_bound_in_its_context_to_the_same_action() {
             (false, false, true),
         ] {
             let shift = key.chars().count() == 1 && key.chars().next().is_some_and(char::is_uppercase) || matches!(*key, "+");
-            for shift in [shift, shift || key.starts_with("Arrow")] {
+            for shift in [shift, shift || key.starts_with("Arrow") || (alt && !ctrl && key.chars().all(|c| c.is_ascii_digit()))] {
                 let Some(chord) = Chord::from_key(key, Modifiers { ctrl, alt, shift, meta }) else {
                     continue;
                 };
@@ -109,9 +122,12 @@ fn every_key_the_chart_reads_is_bound_in_its_context_to_the_same_action() {
                         alt,
                     },
                 );
+                // `r` is record in Session, on a chart's selection too:
+                // Shift+R repeats a note there.
+                let record = *key == "r" && !ctrl && !alt && !meta;
                 let window_set = meta && key.chars().all(|c| c.is_ascii_digit());
                 let keymap = bound(&profile, chord.clone());
-                if window_set || (reads.is_some() && keymap.is_none() && ctrl && alt) {
+                if window_set || record || (reads.is_some() && keymap.is_none() && ctrl && alt) {
                     continue;
                 }
                 if reads != keymap {

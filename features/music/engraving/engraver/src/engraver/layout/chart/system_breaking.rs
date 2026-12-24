@@ -230,7 +230,7 @@ impl ChartLayoutEngine {
     /// each with the clearance the renderer keeps between two symbols.
     pub(super) fn printed_symbols_width(&self, measure: &crate::chart::types::Measure, harmony_style: &HarmonyStyle) -> f64 {
         let spacing = symbol_spacing::SymbolSpacing::new(self.config.spatium, self.config.min_chord_symbol_gap);
-        symbol_spacing::printed_symbols(measure, harmony_style, measure.time_signature, true, &[])
+        symbol_spacing::printed_symbols(measure, harmony_style, measure.time_signature, true, &[], &[])
             .iter()
             .map(|s| s.extent.left + s.extent.right + spacing.clearance)
             .sum()

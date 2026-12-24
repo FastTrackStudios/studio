@@ -504,6 +504,7 @@ fn with_fake_hits(project: &project::ProjectState) -> project::ProjectState {
             heard: Default::default(),
             flags,
             origin: if n.is_multiple_of(32) { Origin::Manual } else { Origin::Auto },
+            found_at: None,
             note: String::new(),
             ride: None,
             placed: None,

@@ -1,0 +1,49 @@
+[package]
+name = "audio-editor-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "The audio editor: an item's track, or a whole kit's mics, on one time axis; every mouse, key and touch gesture item actions and edit requests"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+# What it shows (camera, tool, sides): the window's own view state.
+audio-editor.workspace = true
+# The lanes as one painted widget.
+audio-editor-canvas.workspace = true
+# The items it draws and cuts, which of them play, and how a stretch plays.
+item.workspace = true
+audio-item.workspace = true
+comping.workspace = true
+# The tracks edited as one, their hits, what's asked of the engine.
+editing.workspace = true
+# Where slices meet, and the gaps between them filled as the engine fills them.
+slicing-dsp.workspace = true
+# Which drum a track is, by its name and folders.
+edit-classes-dsp.workspace = true
+project.workspace = true
+track.workspace = true
+# Peaks, and samples below the finest of them.
+media.workspace = true
+theme.workspace = true
+# Bars on the strip's ruler.
+tempo-map.workspace = true
+# The pointer's tool runs on the tool host, as the MIDI editor's.
+tool.workspace = true
+tool-host.workspace = true
+# A number dragged, reset and typed as every other is.
+value-drag.workspace = true
+# The menus.
+components.workspace = true
+# A pinch's step.
+timeline-editing.workspace = true
+dioxus.workspace = true
+peniko.workspace = true
+web-time.workspace = true
+
+[dev-dependencies]
+# The pointer's tool, held to the tool contract's promises.
+tool-conformance.workspace = true

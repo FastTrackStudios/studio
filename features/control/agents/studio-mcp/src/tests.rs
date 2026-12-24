@@ -238,7 +238,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     for never in ["lighting", "lighting_rig", "ignition", "setlist", "core", "more"] {
         assert!(!offered.contains(&never), "{never} is offered: {offered:?}");
     }
-    for set in ["multitrack", "songs", "mix", "edit", "comp", "midi", "chart", "listen", "transport", "session", "devices", "window"] {
+    for set in ["multitrack", "songs", "mix", "edit", "comp", "tuning", "midi", "chart", "listen", "transport", "session", "devices", "window"] {
         assert!(offered.contains(&set), "{set} isn't offered: {offered:?}");
     }
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
@@ -261,8 +261,8 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
         assert!(!listed.contains(&never.to_owned()), "{never} is a start tool");
     }
     // The mixer, editing and comping are one `tools` away.
-    let all = names(&server.tools(&Session::with_sets(["songs", "mix", "edit", "comp", "midi", "chart", "listen"])));
-    for later in ["setlist_add_entry", "setlist_move_entry", "setlist_set_entry_transition", "perform_open_setlist", "routing_add_send", "mix_read_compare_mixes", "effects_add_block", "effects_set_block_parameter", "item_split_item", "comping_create_comp", "edit_level", "edit_read_events", "chart_set_chart_text", "midi_item_add_notes", "mix_variants_add_mix_variant"] {
+    let all = names(&server.tools(&Session::with_sets(["songs", "mix", "edit", "comp", "tuning", "midi", "chart", "listen"])));
+    for later in ["setlist_add_entry", "setlist_move_entry", "setlist_set_entry_transition", "perform_open_setlist", "routing_add_send", "mix_read_compare_mixes", "effects_add_block", "effects_set_block_parameter", "item_split_item", "comping_create_comp", "edit_level", "edit_read_events", "chart_set_chart_text", "midi_item_add_notes", "mix_variants_add_mix_variant", "tuner_analyse_takes", "tuning_snap_tuned_notes", "tuning_read_propose_tuning"] {
         assert!(all.contains(&later.to_owned()), "{later} isn't offered on request");
     }
 }
@@ -277,7 +277,7 @@ fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {
     let mut session = Session::default();
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" }));
     let prompts: Vec<&str> = reply[0]["result"]["prompts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
-    for job in ["mix-a-song", "mix-drums", "edit-and-comp", "prep-a-setlist", "update-chart-and-lyrics", "explain-refusal"] {
+    for job in ["mix-a-song", "mix-drums", "edit-drums", "edit-and-comp", "tune-a-vocal", "prep-a-setlist", "update-chart-and-lyrics", "explain-refusal"] {
         assert!(prompts.contains(&job), "{job}: {prompts:?}");
     }
     assert!(crate::session_prompts().iter().find(|prompt| prompt.name == "mix-drums").unwrap().text.contains("drum-mixing"), "mix-drums points at the workflow");

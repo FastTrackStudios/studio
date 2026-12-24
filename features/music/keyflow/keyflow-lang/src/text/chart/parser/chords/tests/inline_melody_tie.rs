@@ -33,6 +33,20 @@ fn volta_with_a_length() {
 }
 
 #[test]
+fn a_block_keeps_the_signs_written_in_it() {
+    use chord_chart::chart::LayoutBreak;
+    use chord_chart::chart::notations::RepeatMark;
+    let text = "T - X\n#A 120bpm 4/4\n\n[Hook] 3\n<< |: A ; m{ A:41 } >>\n<< [1] \\break Bm :|x3 ; m{ B:41 } >>\n<< [3] E ; m{ E:41 } >>\n";
+    let chart = crate::text::chart::parse_chart(text).expect("parse");
+    let ms = chart.sections[0].measures();
+    assert_eq!(ms[0].start_repeat, RepeatMark::Forward);
+    assert_eq!((ms[1].end_repeat, ms[1].repeat_count, ms[1].starts), (RepeatMark::Backward, 3, Some(LayoutBreak::Line)));
+    let endings: Vec<Option<Vec<u8>>> = ms.iter().map(|m| m.volta_start.as_ref().map(|volta| volta.numbers.clone())).collect();
+    assert_eq!(endings, [None, Some(vec![1]), Some(vec![3])]);
+    assert!(ms.iter().all(|m| m.melodies.len() == 1), "each has its melody");
+}
+
+#[test]
 fn inline_melody_keeps_ties() {
     let text = "T - X\n#A 120bpm 4/4 treble\n\n[Hook] 2\n| A m{ A:44 B:48~ ~B:48 C#:52 } | Bm m{ D:51 } |\n";
     let chart = crate::text::chart::parse_chart(text).expect("parse");

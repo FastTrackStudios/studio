@@ -10,7 +10,7 @@
 
 use chart::{Articulation, BarMark, ChartAction, ChartRefusal, TICKS_PER_WHOLE};
 use chord_chart::Chart;
-use keyflow_lang::edit::{ChordBar, Slot as Line, long_rests};
+use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
 use keyflow_lang::edit::commit::splice_syntax;
 use keyflow_lang::text::chart::{parse_chart, read_chart};
 use keyflow_lang::text::rests::rest_run;
@@ -57,13 +57,17 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             line.events[i].slot = Line::Hold;
             Ok(())
         })?,
-        ChartAction::SetPush { bar, beat, pushed } => chord_line(text, &chart, *bar, *beat, |line, at| {
+        ChartAction::SetPush { bar, beat, pushed, by } => chord_line(text, &chart, *bar, *beat, |line, at| {
             let starts = line.starts();
             let found = starts.iter().position(|start| *start == at).filter(|i| matches!(line.events[*i].slot, Line::Chord(_)));
             let Some(i) = found else { return Err(ChartRefusal::NoChordThere { bar: *bar, beat: *beat }) };
             let Line::Chord(token) = &line.events[i].slot else { unreachable!("found a chord") };
-            let bare = token.trim_start_matches('\'').to_owned();
-            line.events[i].slot = Line::Chord(if *pushed { format!("'{bare}") } else { bare });
+            let moved = match pushed {
+                false => chords::with_push(token, 0),
+                true if by.is_late() => chords::with_pull(token, by.quotes()),
+                true => chords::with_push(token, by.quotes()),
+            };
+            line.events[i].slot = Line::Chord(moved);
             Ok(())
         })?,
         ChartAction::AddBar { after } => add_bar(text, &chart, *after)?,
@@ -293,10 +297,17 @@ fn line_of(text: &str, at: usize) -> (usize, usize) {
     (start, end)
 }
 
-/// Section `s`'s header line (byte range), from its span.
+/// Section `s`'s header line (byte range), from its span. Bars written
+/// under no header (`C F G C` and nothing else) have an empty one, where
+/// it would be written: before the first of them.
 pub(crate) fn header(text: &str, chart: &Chart, s: usize) -> Result<(usize, usize), ChartRefusal> {
-    let span = chart.sections[s].source_span.as_ref().ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?;
-    Ok(line_of(text, span.start))
+    let section = &chart.sections[s];
+    if let Some(span) = &section.source_span {
+        return Ok(line_of(text, span.start));
+    }
+    let first = section.measures().iter().find_map(|m| m.source_span).filter(|_| section.implicit);
+    let (start, _) = line_of(text, first.ok_or_else(|| ChartRefusal::does_not_read("a section has no header"))?.start);
+    Ok((start, start))
 }
 
 /// The drawn sections, as indexes into `chart.sections`.
@@ -536,7 +547,8 @@ fn name_section(text: &str, chart: &Chart, section: u32, name: &str) -> Result<S
     let drawn = sections(chart);
     let s = *drawn.get(section.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchSection { section })?;
     let (start, end) = header(text, chart, s)?;
-    let line = &text[start..end];
+    // Bars with no header yet get one, over them.
+    let line = if start == end { "\n" } else { &text[start..end] };
     let old_name_end = if line.starts_with('[') { line.find(']').map_or(0, |n| n + 1) } else { line.find([' ', '\n']).unwrap_or(line.len()) };
     let rest = &line[old_name_end..];
     // `Chorus (down)`: the name, and a note after the bar count (the old
@@ -626,19 +638,23 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
             let words: Vec<&str> = line.trim_end_matches('\n').split(' ').collect();
             if !line.trim_start().starts_with(';') && words.iter().any(|word| is_key_token(word)) {
                 let written: Vec<&str> = words.iter().map(|word| if is_key_token(word) { token.as_str() } else { word }).collect();
+                let line_edit = ((at, at + line.len()), format!("{}\n", written.join(" ")));
+                if start == end {
+                    return Ok(splice(text, vec![line_edit]));
+                }
                 let section = text[start..end].trim_end_matches('\n');
                 let kept: Vec<&str> = section.split(' ').filter(|word| !is_key_token(word)).collect();
                 return Ok(splice(
                     text,
-                    vec![((at, at + line.len()), format!("{}\n", written.join(" "))), ((start, end), format!("{}\n", kept.join(" ")))],
+                    vec![line_edit, ((start, end), format!("{}\n", kept.join(" ")))],
                 ));
             }
             at += line.len();
         }
     }
-    if place.index == 0 {
+    let (start, end) = header(text, chart, place.section)?;
+    if place.index == 0 && start != end {
         // A section's first bar: the key goes on its header, last.
-        let (start, end) = header(text, chart, place.section)?;
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
         return Ok(splice(text, vec![((start, end), format!("{} {token}\n", kept.join(" ")))]));

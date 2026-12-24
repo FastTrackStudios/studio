@@ -11,6 +11,8 @@ sections (
     scrolling.styx
     views.styx
     midi.styx
+    audio.styx
+    tuning.styx
     chart.styx
     stage.styx
 )

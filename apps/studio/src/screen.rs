@@ -30,6 +30,7 @@ use std::{
 };
 
 use actions::{Action, Request};
+use automation_writing::WritingAction;
 use dioxus::prelude::*;
 use dock::host::{Catalog, Dock, DockHost, Kind, use_dock, use_dock_provider, use_panel};
 use dock_model::dockspace::{Chrome, Dockspace, InstanceId, Place, Share, Side, Zone};
@@ -272,6 +273,8 @@ pub struct Screen {
     /// bar's mode selector (`link_mode`).
     pub link: Signal<transport_link::Following>,
     pub hearing: Signal<setlist::Hearing>,
+    /// The mix against its reference, as the engine has it.
+    pub compared: Signal<reference_compare::Compared>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -324,6 +327,21 @@ pub struct Screen {
     pub mixer: mixer_canvas::Meter,
     /// What the MIDI editor costs, taken into each report.
     pub midi: midi_editor_canvas::Meter,
+    /// What the audio editor's lanes cost, taken into each report.
+    pub audio: audio_editor_canvas::Meter,
+    /// What this window's audio editor shows.
+    pub audio_shown: Signal<audio_editor::AudioView>,
+    /// The audio editor shown: its keys, and what it draws where.
+    pub audio_remote: audio_editor_view::AudioRemote,
+    /// What this window's note editor shows, and whether it's shown rather
+    /// than the audio.
+    pub tuning_shown: Signal<tuning_editor::TuningView>,
+    /// What's sung in each recording it has asked the engine about.
+    pub tuning_heard: Signal<tuning_editor_view::Heard>,
+    /// How many times the engine is hearing a take for it.
+    pub tuning_hearing: Signal<u32>,
+    /// The note editor shown: its keys, and what it draws where.
+    pub tuning_remote: tuning_editor_view::TuningRemote,
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
@@ -335,6 +353,18 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// What the last look for the song's missing files came to, until its
+    /// line is closed.
+    pub missing_media: Signal<Option<media_finding::Finding>>,
+    /// The song's effects that aren't running, as the engine last said.
+    pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
+    /// Which look that was (the engine numbers them).
+    media_look: Rc<Cell<u64>>,
+    /// What the open song is called: its folder's name, or the project
+    /// file's it was opened from. None until it has one.
+    pub song_name: Signal<Option<String>>,
+    /// The folder chooser, while it's open.
+    pub picking: Signal<Option<crate::folder_pick::Pick>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
@@ -436,6 +466,10 @@ pub struct Screen {
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
+    /// How many of those it's still at.
+    pub engine_busy: Signal<usize>,
+    /// What the engine last said to the audio editor's reads.
+    pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -551,6 +585,7 @@ impl Screen {
             playhead: Signal::new(0.0),
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
+            compared: Signal::new(reference_compare::Compared::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -577,11 +612,23 @@ impl Screen {
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
             midi: midi_editor_canvas::Meter::new(),
+            audio: audio_editor_canvas::Meter::default(),
+            audio_shown: Signal::new(audio_editor::AudioView::default()),
+            audio_remote: audio_editor_view::AudioRemote::default(),
+            tuning_shown: Signal::new(tuning_editor::TuningView::default()),
+            tuning_heard: Signal::new(tuning_editor_view::Heard::new()),
+            tuning_hearing: Signal::new(0),
+            tuning_remote: tuning_editor_view::TuningRemote::default(),
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            missing_media: Signal::new(None),
+            effects_not_running: Signal::new(Vec::new()),
+            media_look: Rc::default(),
+            song_name: Signal::new(None),
+            picking: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
@@ -620,6 +667,8 @@ impl Screen {
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
             engine_asks: Rc::default(),
+            engine_busy: Signal::new(0),
+            audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -699,7 +748,9 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: name() }));
         };
-        if let Some(why) = crate::dock_actions::by_screenset_only(action) {
+        // A window floating over the layout is nobody's screenset's: it closes.
+        let floating = matches!(action, workspace::DockAction::ClosePanel { panel } if floats(&dock.space(), &panel.0));
+        if let Some(why) = crate::dock_actions::by_screenset_only(action).filter(|_| !floating) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: name(), why: why.to_owned() }));
         }
         let Some(intent) = crate::dock_actions::intent(action)? else {
@@ -956,6 +1007,8 @@ impl Screen {
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
+            // A person's first save of an imported song: asked where.
+            Err(actions::Refusal::ProjectFile(project_file::ProjectFileError::Untitled)) => self.choose_first_save(),
             Ok(_) => {
                 // Cleared, unless the action itself said something on the
                 // way (a theme that couldn't be found, drawn as it was).
@@ -1014,6 +1067,12 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if *asked == mixer::MixerViewAction::ResetLoudness {
+                if let Some(meters) = &self.meters {
+                    meters.measure_master_afresh();
+                }
+                return Ok(None);
+            }
             return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // The 3D stage's camera: the viewer keys were last pressed in.
@@ -1044,6 +1103,16 @@ impl Screen {
         // A divider, a stack's tabs, a panel shown: this window's layout.
         if let Action::Dock(dock) = &action {
             return self.run_dock(dock).map(|()| None);
+        }
+        // An edit the engine works out (from a key, a menu): off this
+        // thread, then this window's own step. A refusal is said when it's
+        // known.
+        if let Action::Edit(_) = &action
+            && let Some(apart) = self.platform.studio.borrow().apart()
+        {
+            self.platform.studio.borrow().may(action.needs())?;
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, AskedFor::Done);
+            return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
         // and the dock on show follows it.
@@ -1143,6 +1212,46 @@ impl Screen {
         drop(hidden);
         self.redraw();
         Ok(())
+    }
+
+    /// The effect's window drawn over the others, closed; false with none.
+    fn close_top_effect(&self) -> bool {
+        let Some(dock) = self.dock.get() else { return false };
+        let space = dock.space();
+        let top = space.floats.iter().rev().flat_map(|float| float.root.stacks()).flat_map(|stack| stack.tabs.clone()).find(|panel| space.panel(*panel).is_some_and(|panel| panel.kind == EFFECT.into()));
+        let Some(panel) = top else { return false };
+        dock.edit(|space| space.close(panel).ok());
+        self.redraw();
+        true
+    }
+
+    /// Effect `block`'s window: the one it has, brought to the front, or a
+    /// new one; a hosted plug-in's is its own editor.
+    fn open_effect(&self, block: effect_chains::BlockId) {
+        let hosted = self.project.peek().effects.block(block.0).is_some_and(|(_, _, block)| block.kind.processor().format != plugin_host::Format::BuiltIn);
+        if hosted {
+            self.run_action(Action::PluginQuery(plugin_host::PluginQuery::OpenEditor { slot: block.0 }));
+            return;
+        }
+        let Some(dock) = self.dock.get() else { return };
+        let state = block.0.to_string();
+        let space = dock.space();
+        let here = space.of_kind(EFFECT).find(|panel| panel.state == state).map(|panel| panel.id);
+        // Shut and opened again it's the last drawn: over the others.
+        let (count, bounds) = (space.of_kind(EFFECT).count(), here.and_then(|id| space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id)))).map(|float| float.bounds));
+        if let Some(here) = here {
+            dock.edit(|space| space.close(here).ok());
+        }
+        let Some(panel) = dock.open(EFFECT) else { return };
+        dock.set_state(panel, state);
+        let stepped = 28.0 * (count % 6) as f32;
+        dock.edit(|space| {
+            let Some(float) = space.floats.iter().find(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&panel))).map(|float| (float.id, float.bounds)) else { return };
+            let bounds = bounds.unwrap_or(dock_model::dockspace::Rect { x: float.1.x + stepped, y: float.1.y + stepped, ..float.1 });
+            // It was just found there.
+            let _ = space.set_float_bounds(float.0, bounds);
+        });
+        self.redraw();
     }
 
     /// Why `action` can't be done in this window: a screenset it has no
@@ -1276,6 +1385,11 @@ impl Screen {
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
+        }
+        // Escape puts the effect's window on top away first, once no
+        // sequence is waiting for it.
+        if chord.key == "escape" && chord.modifiers == key_bindings::Modifiers::default() && !repeat && self.sequence.borrow().pending().0.is_empty() && self.close_top_effect() {
+            return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
         // release kept for when it comes up; the key goes on to any
@@ -1468,6 +1582,15 @@ impl Screen {
             }
             return;
         }
+        // The audio editor's own keys: the editor shown does them.
+        if let Some(key) = audio_editor::AudioKey::named(&run.name) {
+            self.audio_remote.key(key);
+            return;
+        }
+        if let Some(key) = tuning_editor::TuningKey::named(&run.name) {
+            self.tuning_remote.key(key);
+            return;
+        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1585,6 +1708,106 @@ impl Screen {
         done
     }
 
+    /// What the audio editor asks for, as the actions it is.
+    pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
+        use audio_editor_view::{Ask, Edit as Asked};
+        use timeline_view_model::editing_ui::EngineAsk;
+        match edit {
+            Asked::View(action) => {
+                let next = self.audio_shown.peek().apply(&action);
+                match next {
+                    Ok(next) => {
+                        let mut shown = self.audio_shown;
+                        shown.set(next);
+                    }
+                    Err(why) => {
+                        let mut refused = self.refused;
+                        refused.set(Some(why.to_string()));
+                    }
+                }
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
+            Asked::Engine(asks) => self.run(Edit::Engine(
+                asks.into_iter()
+                    .map(|ask| match ask {
+                        Ask::Editing(action) => EngineAsk::Editing(action),
+                        Ask::Edit(request) => EngineAsk::Edit(request),
+                    })
+                    .collect(),
+            )),
+            Asked::Read { number, query } => self.read_engine(number, *query),
+            Asked::Lanes(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Lanes).collect())),
+            Asked::Audition { from, to, looped } => {
+                use transport::TransportAction;
+                if looped {
+                    self.run(Edit::Transport(TransportAction::SetLoopRange { start: from, end: to }));
+                    self.run(Edit::Transport(TransportAction::SetLooping { on: true }));
+                }
+                self.run(Edit::Transport(TransportAction::Seek { seconds: from }));
+                if !self.transport.peek().playing {
+                    self.run(Edit::Transport(TransportAction::Play));
+                }
+            }
+            Asked::Unloop => self.run(Edit::Transport(transport::TransportAction::SetLooping { on: false })),
+            Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+        }
+    }
+
+    /// What the note editor asks for, as the actions it is.
+    pub fn run_tuning_edit(&self, edit: tuning_editor_view::Edit) {
+        use tuning_editor_view::Edit as Asked;
+        match edit {
+            Asked::View(view) => {
+                let mut shown = self.tuning_shown;
+                shown.set(view);
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Hear(items) => {
+                let request = vocal_tuning::TuningRequest::AnalyseTakes { items, again: false };
+                if self.ask_apart(vec![(Action::Tuner(request), AskedFor::Notes)]) {
+                    let mut hearing = self.tuning_hearing;
+                    hearing += 1;
+                }
+            }
+            Asked::Sung(item) => {
+                let source = self.project.peek().items.get(item).and_then(|item| audio_item::AudioItem::from_data(&item.data)).map(|audio| audio.source);
+                if let Some(source) = source {
+                    self.ask_apart(vec![(Action::TuningRead(vocal_tuning::TuningQuery::GetSungCurve { id: item }), AskedFor::Sung(source))]);
+                }
+            }
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+            Asked::Play => self.run(Edit::Transport(transport::TransportAction::Play)),
+            Asked::Stop => self.run(Edit::Transport(transport::TransportAction::Stop)),
+            Asked::Refused(why) => {
+                let mut refused = self.refused;
+                refused.set(Some(why));
+            }
+        }
+    }
+
+    /// An item, or a folder's tracks, opened in the editor: shown if it
+    /// isn't, never hidden.
+    pub fn open_editor(&self, what: timeline_view_model::tools::Opens) {
+        use timeline_view_model::tools::Opens;
+        let (items, folder) = match what {
+            Opens::Item(item) => (vec![item], None),
+            Opens::Folder(folder) => (Vec::new(), Some(folder)),
+        };
+        // An item's kind with no editor of its own here opens nothing.
+        let known = items.iter().all(|item| self.project.peek().items.get(*item).is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND));
+        if !known {
+            return;
+        }
+        self.run_audio_edit(audio_editor_view::Edit::Select(items));
+        self.run_audio_edit(audio_editor_view::Edit::View(audio_editor::AudioEditorAction::OpenFolder { folder }));
+        if self.dock.get().is_some_and(|dock| !dock.shows(EDITOR)) {
+            // It's in this window's catalog.
+            let _ = self.toggle_panel(EDITOR);
+        }
+    }
+
     /// The commands that are the window's own (Settings, a new project,
     /// the lights to manual): done here; false for any other.
     fn run_window_command(&self, command: key_bindings::Command) -> bool {
@@ -1642,6 +1865,7 @@ impl Screen {
             Edit::Engine(asks) => return self.ask_engine(asks),
             Edit::Timeline(action) => action.into(),
             Edit::Transport(action) => action.into(),
+            Edit::Preset(action) => Action::Presets(action),
         };
         self.run_action(action);
     }
@@ -1826,20 +2050,52 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::EngineAsk;
-        let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
+        self.ask_apart(
+            asks.into_iter()
+                .map(|ask| match ask {
+                    EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
+                    EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+                    EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
+                })
+                .collect(),
+        );
+    }
+
+    /// Each of `asks` run by the engine in order, on a thread of its own;
+    /// answered in [`take_engine_answers`](Self::take_engine_answers). False
+    /// when there's no engine here to ask.
+    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) -> bool {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
-            refused.set(Some("the engine isn't here to listen to the audio".into()));
-            return;
+            refused.set(Some("the engine isn't here to do it".into()));
+            return false;
         };
         let mut held = self.engine_asks.borrow_mut();
-        let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
-        for ask in asks {
-            let (action, folder) = match ask {
-                EngineAsk::Editing(action) => (Action::Editing(action), None),
-                EngineAsk::Edit(request) => (Action::Edit(request), None),
-                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
-            };
-            asking.ask(action, folder);
+        let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
+        let mut busy = self.engine_busy;
+        *busy.write() += asks.len();
+        for (action, asked) in asks {
+            asking.ask(action, asked);
+        }
+        true
+    }
+
+    /// A read for the audio editor, on the same thread, in its turn: what's
+    /// said lands in `audio_reads` with its number.
+    fn read_engine(&self, number: u64, query: editing::EditQuery) {
+        let wanted = if matches!(query, editing::EditQuery::Judge { .. }) { AskedFor::Judged(number) } else { AskedFor::Preview(number) };
+        let Some(apart) = self.platform.studio.borrow().apart() else { return };
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), wanted);
+    }
+
+    /// The rides this window's hand finished, each written as its own step
+    /// here: this person's undo takes it back.
+    fn write_passes(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let passes = hub.borrow().engine().take_passes(by);
+        for step in passes {
+            self.run_actions(step.into_iter().filter_map(named).collect());
         }
     }
 
@@ -1848,24 +2104,158 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        for (answer, folder) in answers {
-            match answer {
-                Ok(Some(value)) => {
-                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
-                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+        let done = answers.iter().filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_))).count();
+        if done > 0 {
+            let mut busy = self.engine_busy;
+            let left = busy.peek().saturating_sub(done);
+            busy.set(left);
+        }
+        for (ran, asked) in answers {
+            if let AskedFor::Preview(number) = asked {
+                // Refused, there's nothing to show: the bar says so by
+                // saying nothing.
+                let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Preview(said) = answer { Some(Rc::new(said)) } else { None });
+                let mut reads = self.audio_reads;
+                reads.write().preview = Some((number, said));
+                continue;
+            }
+            if let AskedFor::Judged(number) = asked {
+                let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Judge(said) = answer { Some(Rc::new(said)) } else { None });
+                let mut reads = self.audio_reads;
+                reads.write().judged = Some((number, said));
+                continue;
+            }
+            if let Some(before) = ran.stepped_from {
+                self.platform.studio.borrow_mut().stepped_apart(before);
+            }
+            if let AskedFor::Notes = asked {
+                let mut hearing = self.tuning_hearing;
+                let left = hearing.peek().saturating_sub(1);
+                hearing.set(left);
+            }
+            match (ran.answer, asked) {
+                (Ok(Some(value)), AskedFor::Sung(source)) => {
+                    if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
+                        let mut heard = self.tuning_heard;
+                        heard.write().insert(source, Rc::new((&curve).into()));
+                    }
+                }
+                (Ok(Some(value)), AskedFor::BestComp(folder)) => {
+                    if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
                         let project = self.platform.studio.borrow().project();
                         if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
                             self.run(edit);
                         }
                     }
                 }
-                Ok(None) => {}
-                Err(why) => {
+                (Ok(Some(value)), AskedFor::Staging) => {
+                    // Set here, not in the engine: one step this window undoes.
+                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                    }
+                }
+                (Ok(Some(value)), AskedFor::MissingMedia) => {
+                    if let Ok(finding) = serde_json::from_value(value) {
+                        self.media_looked_for(finding);
+                    }
+                }
+                (Ok(_), _) => {}
+                (Err(why), _) => {
                     let mut refused = self.refused;
-                    refused.set(Some(why));
+                    refused.set(Some(why.to_string()));
                 }
             }
             self.redraw();
+        }
+    }
+
+    /// What the engine came to looking for a song's media as it opened,
+    /// shown once.
+    fn take_media_finding(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let Some((look, finding)) = hub.borrow().engine().media_finding_after(self.media_look.get()) else { return };
+        self.media_look.set(look);
+        let mut shown = self.missing_media;
+        shown.set((!finding.is_empty()).then_some(finding));
+    }
+
+    /// Which of the song's effects the engine can't run.
+    fn follow_effects(&self) {
+        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else { return };
+        let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
+        let mut shown = self.effects_not_running;
+        if *shown.peek() != now {
+            shown.set(now);
+        }
+    }
+
+    /// The open song's name, as its tab shows it.
+    fn follow_song_name(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let file = { let hub = hub.borrow(); hub.session_folder().or_else(|| hub.engine().imported_from()) };
+        // A folder may have a dot in its name; a project file ends in its kind.
+        let name = file.and_then(|file| if file.is_dir() { file.file_name().map(std::ffi::OsStr::to_owned) } else { file.file_stem().map(std::ffi::OsStr::to_owned) });
+        let name = name.map(|name| name.to_string_lossy().into_owned());
+        let mut shown = self.song_name;
+        if *shown.peek() != name {
+            shown.set(name);
+        }
+    }
+
+    /// Tracks brought to a loudness: the engine listens, off this thread,
+    /// and what it proposes is set as this window's own step.
+    pub fn stage_gains(&self, wanted: gain_staging::MatchLoudness) {
+        let measured = gain_staging::MatchLoudness { dry_run: true, ..wanted };
+        self.ask_apart(vec![(gain_staging::GainStagingAction::MatchLoudness(measured).into(), AskedFor::Staging)]);
+    }
+
+    /// The song's missing files looked for, in `folder` or beside the song,
+    /// off this thread: what is found is played as this window's own step
+    /// ([`media_looked_for`](Self::media_looked_for)), so it undoes here.
+    pub fn look_for_media(&self, folder: Option<&std::path::Path>) {
+        let folder = folder.map(|folder| folder.display().to_string());
+        self.ask_apart(vec![(Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }), AskedFor::MissingMedia)]);
+    }
+
+    /// The answer to [`look_for_media`](Self::look_for_media).
+    fn media_looked_for(&self, finding: media_finding::Finding) {
+        let actions = studio_engine::relinked(&self.platform.studio.borrow().project(), &finding.found);
+        if !actions.is_empty() {
+            self.run_actions(actions.into_iter().filter_map(named).collect());
+        }
+        let mut shown = self.missing_media;
+        shown.set((!finding.is_empty()).then_some(finding));
+    }
+
+    /// The folder the chooser starts in: the one over the song's, where the
+    /// songs beside it are; else where songs are kept; else the disk.
+    #[must_use]
+    pub fn folder_to_start_in(&self) -> std::path::PathBuf {
+        let hub = self.platform.hub.as_ref();
+        let song = hub.and_then(|hub| hub.borrow().engine().imported_from().and_then(|file| file.parent().map(std::path::Path::to_path_buf)).or_else(|| hub.borrow().session_folder()));
+        song.and_then(|folder| folder.parent().map(std::path::Path::to_path_buf))
+            .or_else(|| self.platform.home.as_ref().map(|home| home.home.songs.clone()))
+            .filter(|folder| folder.is_dir())
+            .unwrap_or_else(|| std::path::PathBuf::from("/"))
+    }
+
+    /// The song has no folder of its own yet: the chooser opened on where to
+    /// make one, called as the project file it came from.
+    fn choose_first_save(&self) {
+        let from = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().imported_from());
+        let name = from.as_deref().and_then(std::path::Path::file_stem).map_or_else(|| "Untitled".to_owned(), |stem| stem.to_string_lossy().into_owned());
+        let songs = self.platform.home.as_ref().map(|home| home.home.songs.clone()).filter(|songs| songs.is_dir());
+        let mut picking = self.picking;
+        picking.set(Some(crate::folder_pick::Pick { what: crate::folder_pick::For::FirstSave { name }, at: songs.unwrap_or_else(|| self.folder_to_start_in()) }));
+    }
+
+    /// The folder chosen, used for what it was chosen for.
+    pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
+        match what {
+            crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
+            crate::folder_pick::For::FirstSave { .. } => {
+                self.run_action(project_file::ProjectFileAction::SaveSession { to: Some(folder.display().to_string()) }.into());
+            }
         }
     }
 
@@ -2075,6 +2465,7 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+            self.follow_effects();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -2088,6 +2479,8 @@ impl Screen {
         }
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
+        self.take_media_finding();
+        self.write_passes();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
@@ -2103,6 +2496,7 @@ impl Screen {
             self.platform.studio.borrow_mut().send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+            self.follow_song_name();
             let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
@@ -2170,6 +2564,7 @@ impl Screen {
             report.arrangement = Some(self.arrangement.report());
             report.mixer = Some(self.mixer.report());
             report.midi = Some(self.midi.report());
+            report.audio = Some(self.audio.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -2367,6 +2762,10 @@ impl Screen {
             let following = engine.following();
             let offset = engine.follow_offset_ms();
             let hearing = engine.hearing();
+            let (compared, mut shown) = (engine.compared(), self.compared);
+            if *shown.peek() != compared {
+                shown.set(compared);
+            }
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -2645,6 +3044,19 @@ pub fn App() -> Element {
     // ⌘, and ⌘⇧,: Settings.
     let open_settings = use_open_settings_on(&screen);
     screen.open_settings.set(Some(open_settings));
+    // Every press in the window, for an open menu to shut on.
+    let mut presses = use_signal(|| 0_u64);
+    use_context_provider(|| components::WindowPresses(presses));
+    // The window's body, focused again when a menu that had the keys goes.
+    let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let keys_home = use_callback(move |()| {
+        if let Some(body) = body.peek().clone() {
+            spawn(async move {
+                let _ = body.set_focus(true).await;
+            });
+        }
+    });
+    use_context_provider(|| components::WindowKeys(keys_home));
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -2659,9 +3071,11 @@ pub fn App() -> Element {
             // The window takes keys from the start, before anything in it is
             // clicked (a key otherwise goes nowhere until a click focuses it).
             onmounted: move |evt: MountedEvent| async move {
+                body.set(Some(evt.data()));
                 // A host that can't focus leaves keys to the first click.
                 let _ = evt.set_focus(true).await;
             },
+            onmousedown: move |_| presses += 1,
             // Keys: the profile's (space plays, Ctrl+Z undoes, + zooms…),
             // taken here; the window's own catch (`Hosted`) is for keys
             // pressed on its bars, outside this body.
@@ -2681,6 +3095,8 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
+            crate::missing_media::MissingMediaHere {}
+            crate::effects_not_running::EffectsNotRunningHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -2701,6 +3117,8 @@ pub fn App() -> Element {
             StatusPanelHere {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
+            // A folder chosen (missing files, an imported song's first save).
+            crate::folder_pick::FolderPickHere {}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
             crate::title_bar::TitleMenuHere {}
@@ -2819,6 +3237,51 @@ pub fn SetlistTitleHere(screen: ScreenHandle, #[props(default = true)] songs: bo
         return rsx! {};
     }
     rsx! { SetlistTitleBody { screen, songs } }
+}
+
+/// What Ignition's control bar has at its right end beside the live state:
+/// the phones' chip, the lights on the song or by hand, where the sound
+/// goes and what the window follows. The narrower the window, the fewer.
+#[component]
+pub fn IgnitionStatus(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    if screen.lights_chip.try_peek().is_err() {
+        return rsx! {};
+    }
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let reading = screen.clone();
+    let read_audio = use_callback(move |()| reading.audio_now());
+    let monitoring = screen.clone();
+    let on_monitor = move |on: bool| {
+        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
+    };
+    let syncing = screen.clone();
+    let read_manual = use_callback(move |()| syncing.desk_live().manual);
+    let turning = screen.clone();
+    let on_manual = move |on: bool| {
+        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
+    };
+    rsx! {
+        if screen.lights_chip.read().is_some() && width >= 1180.0 {
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+        }
+        if width >= 1500.0 {
+            crate::audio_face::AudioFace { read: read_audio, on_monitor }
+        }
+        if width >= 1340.0 {
+            crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
+        }
+        if width >= 1100.0 {
+            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+        }
+    }
 }
 
 /// [`SetlistTitleHere`] for a screen that's still there.
@@ -3077,7 +3540,7 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::inspector::InspectorPanel {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
-        kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
+        kind(EDITOR, "Editor", "EDIT", Place::Center, Chrome::Bare, |_| rsx! { EditorPanel {} }),
         kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind(NOTES, "Notes", "NTS", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { NotesPanelHere {} }),
@@ -3092,9 +3555,19 @@ fn catalog() -> Catalog {
         // The bays and the track manager float over the window, as REAPER's windows do.
         kind(key_bindings::command::MEDIA_BAY, "Project Media", "MEDIA", floating(120.0, 90.0, 1040.0, 560.0), Chrome::Bare, |_| rsx! { crate::bays::MediaBayHere {} }),
         kind(key_bindings::command::FX_BAY, "FX Bay", "FX", floating(160.0, 110.0, 900.0, 540.0), Chrome::Bare, |_| rsx! { crate::bays::FxBayHere {} }),
+        // One effect's own window, opened from its row over a strip: which one is its panel's state.
+        kind(EFFECT, "Effect", "FX", floating(220.0, 70.0, 920.0, 700.0), Chrome::Bare, |panel| rsx! { EffectPanelHere { panel } }),
         kind(key_bindings::command::TRACK_MANAGER, "Track Manager", "TRKS", floating(140.0, 100.0, 1080.0, 600.0), Chrome::Bare, |_| rsx! { crate::bays::TrackManagerHere {} }),
         kind(key_bindings::command::ACTION_LIST, "Action List", "ACTS", floating(160.0, 90.0, 1000.0, 640.0), Chrome::Bare, |_| rsx! { crate::action_list::ActionListHere {} }),
     ])
+}
+
+/// The kind of panel an effect's own window is.
+const EFFECT: &str = "effect";
+
+/// Whether panel `id` is in a window floating over the layout.
+fn floats(space: &dock_model::dockspace::Dockspace, id: &str) -> bool {
+    dock_model::dockspace::InstanceId::parse(id).is_some_and(|id| space.floats.iter().any(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id))))
 }
 
 /// A floating window at `x`, `y`, `w` by `h`: where a panel that opens over
@@ -3592,26 +4065,57 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// What an engine ask comes back with, and the editing group it was for.
-type EngineAnswer = (Result<Option<serde_json::Value>, String>, Option<track::TrackId>);
+/// What the window does with an engine's answer.
+#[derive(Debug, Clone)]
+enum AskedFor {
+    /// Nothing: the engine did it.
+    Done,
+    /// The best comp proposed is made, of this editing group.
+    BestComp(track::TrackId),
+    /// The files found are played from where they are.
+    MissingMedia,
+    /// The gains proposed are set.
+    Staging,
+    /// The audio editor draws what a quantise would do, by its number.
+    Preview(u64),
+    /// Its list of what to hear.
+    Judged(u64),
+    /// The note editor has a take's notes, or was refused them.
+    Notes,
+    /// The pitch sung in this recording, for the note editor to draw.
+    Sung(media::MediaId),
+}
+
+/// A read's answer; refused, or not one, none and why in the log.
+fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Option<editing::EditAnswer> {
+    match answer {
+        Ok(value) => value.and_then(|value| serde_json::from_value(value).inspect_err(|why| tracing::warn!(%why, "the engine's answer isn't one")).ok()),
+        Err(why) => {
+            tracing::info!(%why, "the engine refused a read");
+            None
+        }
+    }
+}
+
+/// What an engine ask comes back with, and what it was asked for.
+type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
-    fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+    fn start(apart: crate::studio::Apart) -> EngineAsks {
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, folder) in asked {
-                let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
+            for (action, wanted) in asked {
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((answered, folder));
+                let _ = answer.send((apart.run(action), wanted));
             }
         });
         if let Err(why) = started {
@@ -3620,9 +4124,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+    fn ask(&self, action: Action, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, folder));
+        let _ = self.asks.send((action, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
@@ -4244,6 +4748,48 @@ pub(crate) fn SignalPanelHere() -> Element {
     }
 }
 
+/// One effect's window: the block its panel's state names, while it's there.
+#[component]
+fn EffectPanelHere(panel: InstanceId) -> Element {
+    let screen: Screen = use_context();
+    let dock = use_dock();
+    let mut block = use_signal(|| dock.state(panel).parse::<u64>().unwrap_or_default());
+    // Its panel is given its state just after it's made.
+    use_effect(move || {
+        let _ = dock.sets.read();
+        let state = dock.state(panel).parse::<u64>().unwrap_or_default();
+        if *block.peek() != state {
+            block.set(state);
+        }
+    });
+    let project = screen.project.read();
+    let (chains, tracks) = (project.effects.clone(), project.tracks.clone());
+    drop(project);
+    let owner = chains.block(block()).map(|(owner, ..)| owner);
+    let track = match owner {
+        Some(effect_chains::Owner::Track(track) | effect_chains::Owner::Input(track)) => tracks.get(track).map(|track| track.name.clone()).unwrap_or_default(),
+        Some(effect_chains::Owner::Master) => "Master".to_owned(),
+        Some(effect_chains::Owner::Monitoring) => "Monitoring".to_owned(),
+        Some(effect_chains::Owner::Item(_)) => "Item".to_owned(),
+        None => String::new(),
+    };
+    let (registry, catalog) = use_hook(signal_parts);
+    let running = screen.clone();
+    let execute = use_callback(move |edit: signal_view_model::SignalEdit| run_signal(&running, edit));
+    if screen.platform.hub.is_some() {
+        let reading = screen.clone();
+        let of = use_callback(move |block: String| {
+            let hub = reading.platform.hub.as_ref()?.borrow();
+            hub.engine().effect_feeds(block.parse().ok()?)
+        });
+        let beat = screen.live_beat;
+        use_context_provider(|| signal_view::ReadFeeds { of, beat: beat.into() });
+    }
+    rsx! {
+        signal_view::window::EffectWindow { key: "{block}", chains, block: block(), track, registry, catalog, execute, onshow: move |next: u64| dock.set_state(panel, next.to_string()) }
+    }
+}
+
 #[component]
 fn VideoPanelHere() -> Element {
     let screen: Screen = use_context();
@@ -4327,7 +4873,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         running.run(edit);
         Ok(())
     });
-    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    let (pointing, scrolling, opening) = (screen.clone(), screen.scroll, screen.clone());
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     // Whether the transport plays: the arrangement's play cursor glides only then.
@@ -4356,6 +4902,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 play_position: screen.playhead,
                 playing: Some(playing.into()),
                 execute,
+                on_open: move |what| opening.open_editor(what),
                 track_panel_width: tcp,
                 // The window's title bar carries its commands (`WindowButtons`);
                 // the toolbars are the window's (`toolbars.rs`).
@@ -4430,7 +4977,7 @@ pub fn MixerPanelHere() -> Element {
     let (project_now, timeline_now) = (screen.project, screen.timeline);
     let project = use_memo(move || {
         let project = project_now.read();
-        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), ..project::ProjectState::default() }
+        project::ProjectState { tracks: project.tracks.clone(), mixer: project.mixer.clone(), routing: project.routing.clone(), effects: project.effects.clone(), groups: project.groups.clone(), automation: project.automation.modes_alone(), ..project::ProjectState::default() }
     });
     let timeline = use_memo(move || {
         let timeline = timeline_now.read();
@@ -4453,29 +5000,215 @@ pub fn MixerPanelHere() -> Element {
     use_context_provider(|| signal_view::strip::StripFaces { chains: chains.into(), registry, catalog, execute: signal_execute });
     let mut guis = mixer_view::controls::use_embedded_fx_guis();
     use_hook(|| signal_view::strip::register_strip_faces(&mut guis));
+    // The inserts' presets, and their own windows.
+    let (presets, opening) = (screen.presets, screen.clone());
+    let open = use_callback(move |block: effect_chains::BlockId| opening.open_effect(block));
+    // Gain staging measures: asked of the engine apart, off this thread.
+    let staging = screen.clone();
+    let stage = use_callback(move |wanted| staging.stage_gains(wanted));
+    use_context_provider(|| mixer_view::InsertsHost { presets: presets.into(), open, stage });
+    // A held fader, heard as it moves and written where its strip's mode writes.
+    let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
+    let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
+    use_context_provider(|| mixer_view::TouchHost(touch));
+    // Every fader an envelope moves, where it is now.
+    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let playhead = screen.playhead;
+    let rides = use_memo(move || moves.read().at(f64::from(playhead())));
+    use_context_provider(|| mixer_view::RidesHost(rides.into()));
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();
+    // The master at the right, its inserts' rack as tall as the tracks'.
+    let inserts_shown = use_signal(Vec::new);
+    use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
+    let length = use_memo(move || project_now.read().end());
+    let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        MixerPanel {
-            project,
-            timeline: Some(timeline),
+        div { style: "display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
+            project: project.clone(),
+            timeline: Some(timeline.clone()),
             levels: None,
             execute,
             on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
             meter: Some(screen.mixer.clone()),
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
+        } }
+        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
+        }
+        crate::reference::LoudnessHere { length }
         }
     }
+}
+
+/// The editor panel's kind (its name from when it was the MIDI editor's
+/// alone: saved layouts hold it).
+const EDITOR: &str = "midi editor";
+
+/// The editor of what's selected: a MIDI item's notes, or an audio item's
+/// track, its kit, or the folder opened.
+#[component]
+pub(crate) fn EditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let audio = use_memo(move || {
+        let (project, timeline) = (screen.project.read(), screen.timeline.read());
+        let kind = timeline.presence.items.iter().filter_map(|id| project.items.get(*id)).map(|item| item.kind.as_str()).find(|kind| [audio_item::KIND, midi_item::KIND].contains(kind));
+        match kind {
+            Some(kind) => kind == audio_item::KIND,
+            None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
+        }
+    });
+    // The notes sung on one audio item's track, while they're asked for.
+    let notes = use_memo(move || audio() && screen.tuning_shown.read().open && screen.audio_shown.read().folder.is_none());
+    if notes() {
+        rsx! { TuningEditorPanel {} }
+    } else if audio() {
+        rsx! { AudioEditorPanel {} }
+    } else {
+        rsx! { MidiEditorPanel {} }
+    }
+}
+
+/// The note editor on the selected audio item's track, its notes the
+/// engine's.
+#[component]
+fn TuningEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let asked = screen.tuning_hearing;
+    let hearing = use_memo(move || asked() > 0);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_tuning_edit(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(tuning_editor_view::CONTEXT.to_owned())),
+            tuning_editor_view::TuningEditor {
+                project: screen.project,
+                selected,
+                view: screen.tuning_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                heard: screen.tuning_heard,
+                hearing,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.tuning_remote.clone(),
+            }
+        }
+    }
+}
+
+/// The audio editor on what's selected, its waveforms from the engine's
+/// peaks and media.
+#[component]
+fn AudioEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let listening = use_memo(move || (screen.engine_busy)() > 0);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    let shown = screen.tuning_shown;
+    let notes = use_callback(move |()| {
+        let mut shown = shown;
+        shown.with_mut(|shown| shown.open = true);
+    });
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the audio editor's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(audio_editor_view::CONTEXT.to_owned())),
+            audio_editor_view::AudioEditor {
+                project: screen.project,
+                selected,
+                view: screen.audio_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                busy: listening(),
+                reads: screen.audio_reads,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.audio_remote.clone(),
+                onnotes: move |()| notes.call(()),
+            }
+        }
+    }
+}
+
+/// The faders and pans this window's hand holds while the song plays, each
+/// its touch on the engine's automation writer.
+#[derive(Default)]
+struct FaderTouches(Vec<(parameters::Address, automation_writing::Touch)>);
+
+impl FaderTouches {
+    /// What the hand did, told to the engine; whether what's held is being
+    /// written to envelopes (the strip it holds is in a writing mode). Only
+    /// while it plays: stopped, a level is set once, when it's let go.
+    fn run(&mut self, screen: &Screen, what: mixer_view::Touching) -> bool {
+        let held = match what {
+            mixer_view::Touching::Held(held) if screen.transport.peek().playing => held,
+            mixer_view::Touching::Held(_) | mixer_view::Touching::LetGo => {
+                for (_, touch) in self.0.drain(..) {
+                    let _ = tell(screen, WritingAction::EndTouch { touch, at: None });
+                }
+                return false;
+            }
+        };
+        let mut writing = false;
+        for (id, drag, value) in held {
+            let Some(address) = touched(id, drag) else { continue };
+            let known = self.0.iter().find(|(held, _)| *held == address).map(|(_, touch)| *touch);
+            let touch = known.or_else(|| {
+                let answer = tell(screen, WritingAction::BeginTouch { address: address.clone(), at: None })?;
+                let touch = serde_json::from_value(answer).ok()?;
+                self.0.push((address.clone(), touch));
+                Some(touch)
+            });
+            let Some(touch) = touch else { continue };
+            let _ = tell(screen, WritingAction::TouchValue { touch, value, at: None });
+            writing |= mixer_view_model::modes::writes(screen.project.peek().mode_for(&address));
+        }
+        writing
+    }
+}
+
+/// One writing action run on the engine: its answer, or nothing (no engine
+/// here, or someone else's hand is on the control).
+fn tell(screen: &Screen, action: WritingAction) -> Option<serde_json::Value> {
+    screen.run_on_engine(Action::AutomationWriting(action)).ok().flatten()
+}
+
+/// The parameter a strip's held control is, if the writer holds it: its
+/// volume or its pan.
+fn touched(id: mixer::StripId, drag: mixer_view_model::hit::Drag) -> Option<parameters::Address> {
+    use mixer_view_model::hit::Drag;
+    let holder = match id {
+        mixer::StripId::Track(track) => parameters::Holder::Track(track.0),
+        mixer::StripId::Master(_) => parameters::Holder::Master,
+    };
+    let parameter = match drag {
+        Drag::Volume => parameters::strip::VOLUME,
+        Drag::Pan => parameters::strip::PAN,
+        Drag::Width | Drag::Trim => return None,
+    };
+    Some(parameters::Address::new(holder, parameters::ParameterId::from(parameter)))
 }
 
 /// The MIDI editor on the first MIDI item this person has selected: its
 /// actions through the one `execute`, its pointer our presence, and the
 /// pointers of everyone else over the same track drawn in it.
 #[component]
-pub(crate) fn MidiEditorPanel() -> Element {
+fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.midi_editor);
     // Everyone else's pointer over this item's track, at its tick: a memo,
@@ -4517,7 +5250,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
             div {
                 "data-midi-editor": "none",
                 style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
-                "Select a MIDI item in the arrangement to edit it here."
+                "Select an audio or MIDI item to edit it here."
             }
         };
     };

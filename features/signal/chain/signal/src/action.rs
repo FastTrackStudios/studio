@@ -9,6 +9,7 @@
 //! that those didn't name (modules, layers, macros, a track's effect
 //! settings). Presets are [`crate::PresetAction`].
 
+use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -173,6 +174,7 @@ pub enum ChainAction {
     UngroupModule { layer: String, module: String },
     /// Take a module out with its blocks.
     RemoveModule { layer: String, module: String },
+    /// Rename a module.
     RenameModule { layer: String, module: String, name: String },
     /// Switch every block of a module off, or on.
     BypassModule { layer: String, module: String, bypass: bool },
@@ -193,8 +195,11 @@ pub enum ChainAction {
     /// Rename a layer, and every reference to it (routing, sends, keys,
     /// pieces, macro targets).
     RenameLayer { layer: String, name: String },
+    /// Move a layer to place `to` (0 is first).
     MoveLayer { layer: String, to: u32 },
+    /// Set a layer's gain, in dB (0 leaves it as it is).
     SetLayerGain { layer: String, gain_db: f32 },
+    /// Mute a layer, or let it sound.
     MuteLayer { layer: String, mute: bool },
     /// Show a layer's blocks in another form (a pedalboard, a rack, a
     /// strip: a form factor's id), or the view's own choice (`None`).
@@ -235,6 +240,7 @@ pub enum ChainAction {
     /// Switch the whole chain off, or on. Old `SIGNAL_BYPASS` (which did it
     /// to every instance on the song: one action per chain).
     BypassChain { bypass: bool },
+    /// Rename the chain.
     RenameChain { name: String },
     /// Put another chain in its place, whole. Old `SIGNAL_KIT` (a kit's
     /// chain onto its tracks).
@@ -243,7 +249,9 @@ pub enum ChainAction {
     // ── Macros ──
     /// A new macro knob, at 0, moving nothing yet.
     AddMacro { name: String },
+    /// Take a macro away; what it moved stays where it is.
     RemoveMacro { name: String },
+    /// Rename a macro.
     RenameMacro { name: String, to: String },
     /// Let a macro move a block's parameter.
     AssignMacro { name: String, target: MacroTarget },
@@ -317,6 +325,32 @@ pub enum SignalError {
     FeedsItself { layer: String },
     #[error("preset {id} holds a {holds}, not a {wanted}")]
     WrongLevel { id: String, holds: Level, wanted: Level },
+    /// One of Signal's own that nothing here makes. The chain can't tell
+    /// (it only holds names): the engine's registry does, for a new
+    /// request, never for a session opened. `nearest`: the kinds there are
+    /// that read like it, or all of them when none does.
+    #[error("there's no effect {kind} (block {block}); there is {}", nearest.join(", "))]
+    NoSuchEffect { block: String, kind: String, nearest: Vec<String> },
+    /// A parameter one of Signal's own doesn't have, told as
+    /// [`NoSuchEffect`](Self::NoSuchEffect) is. `has`: every one it has, a
+    /// numbered family written once (`freq_1…freq_24`).
+    #[error("{kind} has no parameter {parameter} (block {block}){}; it has {}", did_you_mean(nearest), listed(has))]
+    UnknownParameter {
+        block: String,
+        kind: String,
+        parameter: String,
+        // Boxed: a refusal is passed about by value, and this is its widest.
+        nearest: Box<[String]>,
+        has: Box<[String]>,
+    },
+}
+
+fn did_you_mean(nearest: &[String]) -> String {
+    if nearest.is_empty() { String::new() } else { alloc::format!(", did you mean {}?", nearest.join(" or ")) }
+}
+
+fn listed(names: &[String]) -> String {
+    if names.is_empty() { "none by name".to_string() } else { names.join(", ") }
 }
 
 /// The levels a chain is composed at, and a preset is saved at.

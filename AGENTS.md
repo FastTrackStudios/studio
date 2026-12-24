@@ -49,8 +49,8 @@ These are `dx bundle` underneath (each app's `Dioxus.toml`); the scripts add sig
 `main` is the one long-lived branch. The rewrite became `main` on 2026-12-11 (#1161); the old `main` is kept unchanged as the branch `legacy`.
 
 - Work on a short-lived branch from `origin/main` (`<type>/<slug>`, for example `docs/app-map`), open a pull request into `main` and title it as a conventional commit, as `git log` shows (`feat(signal): …`, `fix(ci): …`, `docs: …`). A lone PR is squash-merged.
-- `main` takes changes only by pull request. Its ruleset requires the `PR checks` status (next section); the full suite runs on `main` after each merge.
-- **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate; no tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
+- `main` takes changes only by pull request. CI is off by default (next section): check locally, then merge. Never wait for CI.
+- **Merge with `just pr-merge <n>`**, never `gh pr merge` by hand: it runs the PR's fast checks on this machine (fmt, `cargo check --workspace --all-targets`, clippy on the affected packages, the layout gate, `Cargo.lock`'s budget, the gates' own tests; no other tests), posts each as a commit status (`local/*`) and one comment on the PR, and only if all passed squash-merges (admin) and cancels the PR's GitHub CI runs. `just pr-verify <n>` checks without merging; `just pr-verify-full <n>` also runs the tests and rt-check, for before a release. [`docs/agents/local-ci.md`](docs/agents/local-ci.md).
 - Issues carry an `app:` label (session, signal, ignition, keyflow, fasttrackstudio, engine) and a priority: [`docs/agents/issues.md`](docs/agents/issues.md).
 - Releases are tags of `main`, one CalVer version (`YY.M.MICRO`) for every app (`docs/apps.md`, "Versions"); the fleet's `release-workflow` skill has the steps.
 
@@ -75,15 +75,23 @@ target directory named `target`, or kache stops sharing builds. The shell sets
 `CARGO_INCREMENTAL=0` (incremental state is about 19 GB a worktree): turn it on
 only in the owner's main checkout, or for one command with `CARGO_INCREMENTAL=1`.
 
-## CI: `PR checks` on a pull request, the full suite on main
+## CI: off by default, the full suite on a release
+
+A pull request runs nothing on GitHub unless it carries the **`ci`** label; the full
+suite runs on a release tag (`v*`) and by hand (`gh workflow run CI`). The gate for a
+merge is local: the compiler, and the tests of the packages you changed.
 
 `main`'s ruleset requires one status, **`PR checks`** (the job's name in
-`.github/workflows/ci.yml`; never rename or skip it). It is `just ci-pr`:
+`.github/workflows/ci.yml`; never rename it). Without the label it is skipped, which
+counts as passing. With it, it is `just ci-pr`:
 `cargo check --workspace --all-targets`, `cargo xtask layout` held to
 `layout-baseline.txt` (`scripts/layout-gate.py`: a new problem, or a bigger
 recompile count, is red; fewer is fine, so lower the baseline with `just
-layout-baseline`), and the tests of a fast set of packages
-(`scripts/ci-tests.py --fast`). A push to `main` runs every test, the layout
+layout-baseline`), `Cargo.lock` held to `lockfile-budget.txt` (`just
+lockfile-budget`: more outside packages, or more in several versions, is red;
+a dependency that is really needed takes `--record --allow-worse` and its
+reason in the pull request), and the tests of a fast set of packages
+(`scripts/ci-tests.py --fast`). A release tag runs every test, the layout
 gate and clippy (reported only).
 
 - A test that is known to fail is named in `scripts/known-failures.txt`

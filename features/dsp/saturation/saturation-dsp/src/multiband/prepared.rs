@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use dsp_core::modulation::TransportInfo;
+use dsp_core::playable;
 use saturation::{MAX_BANDS, MAX_MOD_SLOTS, MAX_MOD_SOURCES, OversamplingFactor, styles::style_at};
 
 use super::color::{balance, matrix};
@@ -132,6 +133,10 @@ pub struct MultibandProcessor {
     peak_bands: [f64; MAX_BANDS],
 
     monitor: Option<super::monitor::Writer>,
+    /// Each band as it leaves its shaper (both channels' middle), kept while
+    /// a panel looks.
+    kept: [Vec<f32>; MAX_BANDS],
+    keeping: bool,
     // Live meters
     in_peak_meter: f32,
     out_peak_meter: f32,
@@ -183,6 +188,8 @@ impl MultibandProcessor {
             peak_global: 0.0,
             peak_bands: [0.0; MAX_BANDS],
             monitor: None,
+            kept: core::array::from_fn(|_| Vec::with_capacity(prepared.spec.max_block_size)),
+            keeping: false,
             in_peak_meter: 0.0,
             out_peak_meter: 0.0,
         };
@@ -292,6 +299,36 @@ impl MultibandProcessor {
         self.out_peak_meter = 0.0;
     }
 
+    /// Keep each band's output from now on, or stop. Real-time safe.
+    pub fn keep_bands(&mut self, on: bool) {
+        self.keeping = on;
+        for kept in &mut self.kept {
+            kept.clear();
+        }
+    }
+
+    /// Band `band`'s output since the last [`keep_bands`](Self::keep_bands).
+    #[must_use]
+    pub fn kept(&self, band: usize) -> &[f32] {
+        &self.kept[band]
+    }
+
+    /// What band `band`'s dynamics add to its level now, dB (0 past the last).
+    #[must_use]
+    pub fn band_dynamics_db(&self, band: usize) -> f64 {
+        if band < self.band_count {
+            self.bands[band].dynamics_db()
+        } else {
+            0.
+        }
+    }
+
+    /// Where the modulation stands.
+    #[must_use]
+    pub fn modulation(&self) -> super::modulation::ModReadings {
+        self.modulation.readings()
+    }
+
     /// Snapshot live per-band and modulation meters.
     #[must_use]
     pub fn meters(&self) -> MultibandMeters {
@@ -342,7 +379,7 @@ impl MultibandProcessor {
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             if let Some(channels) = key {
                 for ch in channels {
-                    self.modulation.detect_key(f64::from(ch.get(i).copied().unwrap_or_default()));
+                    self.modulation.detect_key(f64::from(playable(ch.get(i).copied().unwrap_or_default())));
                 }
             }
             let [out_l, out_r] = self.process_sample_pair([f64::from(*l), f64::from(*r)]);
@@ -432,6 +469,14 @@ impl MultibandProcessor {
 
         if let Some(monitor) = &mut self.monitor {
             monitor.frame(&band_frames, &self.modulation.source_values());
+        }
+        if self.keeping {
+            for (kept, [l, r]) in self.kept.iter_mut().zip(&band_frames[..self.band_count]) {
+                // Within what was reserved: a longer block keeps its start.
+                if kept.len() < kept.capacity() {
+                    kept.push(f64::midpoint(*l, *r) as f32);
+                }
+            }
         }
         // Global auto-gain (smooth RMS ratio matching wet sum to aligned dry).
         let in_sq = 0.5 * (dry_aligned[0] * dry_aligned[0] + dry_aligned[1] * dry_aligned[1]);

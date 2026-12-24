@@ -136,9 +136,15 @@ impl CanvasModule {
 pub enum CanvasPick {
     Block(String),
     Module(String, Vec<String>),
+    /// A block right-clicked, or pressed for [`HELD`]: its id, and where on
+    /// the grid.
+    Menu(String, (f64, f64)),
     /// Empty grid: nothing.
     Clear,
 }
+
+/// A press this long asks for a block's menu, as a right-click does.
+const HELD: std::time::Duration = std::time::Duration::from_millis(450);
 
 /// What is selected, for the highlight: a block's id or a module's name.
 #[derive(Clone, PartialEq, Debug)]
@@ -432,6 +438,7 @@ mod painter {
         Idle,
         /// One finger down, not moved yet: a tap, unless it moves.
         Pending {
+            since: web_time::Instant,
             at: (f64, f64),
             pan0: (f64, f64),
         },
@@ -570,6 +577,9 @@ mod painter {
         catalog: Option<String>,
         faces: HashMap<String, Option<(String, std::collections::BTreeMap<frame::document::proto::AssetId, frame::document::proto::Asset>)>>,
         wanted: Vec<String>,
+        /// The faces with a sidecar (`pictured.json`): none is asked for
+        /// that isn't there.
+        pictured: Vec<String>,
         /// The manifest asked for (once).
         asked: bool,
     }
@@ -721,15 +731,19 @@ mod painter {
             if manifest {
                 let faces = fetched(format!("{FACES}faces.json")).await.map(|text| parse_block_faces(&text)).unwrap_or_default();
                 let catalog = fetched(format!("{FACES}rig-faces.catalog.json")).await;
+                let pictured = fetched(format!("{FACES}pictured.json")).await.and_then(|text| serde_json::from_str(&text).ok());
                 let mut s = state.borrow_mut();
                 s.block_faces = faces;
                 s.files.catalog = catalog;
+                s.files.pictured = pictured.unwrap_or_default();
                 s.dirty = true;
             }
             for face in wanted {
                 let markup = fetched(format!("{FACES}{face}.frame")).await;
                 let mut assets = std::collections::BTreeMap::new();
+                let pictured = state.borrow().files.pictured.contains(&face);
                 if markup.is_some()
+                    && pictured
                     && let Some(manifest) = fetched(format!("{FACES}{face}.frame.assets/manifest.json")).await
                     && let Ok(files) = frame::document::io::manifest_files(&manifest)
                 {
@@ -777,13 +791,15 @@ mod painter {
                 onpointerup: move |e: PointerEvent| {
                     let picks = {
                         let mut s = up.borrow_mut();
-                        s.up(key(&e), at(&e));
+                        s.up(key(&e), at(&e), e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary));
                         std::mem::take(&mut s.picks)
                     };
                     for pick in picks {
                         on_pick.call(pick);
                     }
                 },
+                // Its own menu instead (`CanvasPick::Menu`).
+                oncontextmenu: move |e: MouseEvent| e.prevent_default(),
                 onpointercancel: move |e: PointerEvent| cancel.borrow_mut().cancel(key(&e)),
                 onwheel: move |e: WheelEvent| {
                     // A page scrolls down for a positive delta; the grid's
@@ -830,7 +846,7 @@ mod painter {
                     mid0: ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0),
                     pan0: self.pan,
                 },
-                None => Gesture::Pending { at, pan0: self.pan },
+                None => Gesture::Pending { since: web_time::Instant::now(), at, pan0: self.pan },
             };
         }
 
@@ -841,7 +857,7 @@ mod painter {
             }
             self.fingers.insert(key, p);
             match self.gesture {
-                Gesture::Pending { at, pan0 } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
+                Gesture::Pending { at, pan0, .. } if ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() > 6.0 => {
                     self.gesture = Gesture::Pan { at, pan0 };
                 }
                 _ => {}
@@ -872,13 +888,18 @@ mod painter {
 
         /// A finger up at `p`: a tap picks what is under it (into
         /// `picks`; true: one was picked).
-        fn up(&mut self, key: u64, p: (f64, f64)) -> bool {
+        fn up(&mut self, key: u64, p: (f64, f64), secondary: bool) -> bool {
             self.fingers.remove(&key);
-            let tapped = matches!(self.gesture, Gesture::Pending { .. });
-            if tapped {
+            let held = match self.gesture {
+                Gesture::Pending { since, .. } => Some(secondary || since.elapsed() >= super::HELD),
+                _ => None,
+            };
+            if let Some(menu) = held {
                 let at = Point::new((p.0 - self.pan.0) / self.zoom, (p.1 - self.pan.1) / self.zoom);
                 let hit = self.hits.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, h)| h.clone());
                 let pick = match hit {
+                    Some(Hit::Cell(id)) if menu && id.starts_with("slot:") => CanvasPick::Clear,
+                    Some(Hit::Cell(id)) if menu => CanvasPick::Menu(id, p),
                     Some(Hit::Cell(id)) => CanvasPick::Block(id),
                     Some(Hit::Module(name, ids)) => CanvasPick::Module(name, ids),
                     Some(Hit::Core) => CanvasPick::Module("Core".into(), super::core_ids(&self.modules)),
@@ -887,7 +908,7 @@ mod painter {
                 self.picks.push(pick);
             }
             self.gesture = Gesture::Idle;
-            tapped
+            held.is_some()
         }
 
         fn cancel(&mut self, key: u64) {
@@ -911,7 +932,7 @@ mod painter {
                 UiEvent::PointerDown(e) => s.down(pointer_key(e.id), at(e.element.x, e.element.y)),
                 UiEvent::PointerMove(e) => s.moved(pointer_key(e.id), at(e.element.x, e.element.y)),
                 UiEvent::PointerUp(e) => {
-                    if s.up(pointer_key(e.id), at(e.element.x, e.element.y)) {
+                    if s.up(pointer_key(e.id), at(e.element.x, e.element.y), e.button == blitz_traits::events::MouseEventButton::Secondary) {
                         drop(s);
                         (self.update)();
                     }

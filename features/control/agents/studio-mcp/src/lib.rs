@@ -75,7 +75,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "multitrack",
-        about: "What every Session task starts and ends with: the set and the song read, the transport, the faders (volume, pan, mute, solo, trim, polarity, a send's level), mix snapshots, measuring and listening, history marks, undo and save",
+        about: "Every Session task's start and end: the set and the song read, the transport, the faders (volume, pan, mute, solo, trim, polarity, a send's level), mix snapshots, measuring and listening, history marks, undo and save",
         ops: &[
             "engine",
             "studio.windows",
@@ -121,7 +121,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "songs",
-        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change (not the teams, events and lineups: those are FastTrackStudio's)",
+        about: "The set's songs and how they play: the library, a setlist's order, keys, arrangements, tempos, notes and transitions, performing it, a song's key change (teams, events and lineups are FastTrackStudio's)",
         ops: &[
             "read.get_library",
             "read.get_setlist_problems",
@@ -157,7 +157,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "ignition",
-        about: "What every lighting task starts and ends with: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song (studio.use_song), reading the project and session, the transport, undo and saving",
+        about: "Every lighting task's start and end: the setlist's songs and which are lit (lighting.setlist), pointing calls at a song (studio.use_song), reading the project and session, the transport, undo and saving",
         ops: &[
             "engine",
             "lighting.setlist",
@@ -179,7 +179,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal",
-        about: "What every rig task starts and ends with: the set and its songs (studio.use_song), the song's sections and where it is, the rigs and the patch changes at sections and bars (signal.*), the song's notes (song_notes.*), playing to hear them fire, every chain and block read, the common edits of a block, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
+        about: "Every rig task's start and end: the set and its songs (studio.use_song), the song's sections and where it is, the rigs and the patch changes at sections and bars (signal.*), the song's notes (song_notes.*), playing to hear them fire, every chain and block read, the common edits of a block, presets of a chain or a block, a song's scenes (mix snapshots), a send's level, undo and save. The rest of a chain's edits are `signal_chain`, sends and outputs `signal_routing`, automation `signal_automation`",
         ops: &[
             "engine",
             "studio.use_song",
@@ -226,7 +226,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "signal_live",
-        about: "Signal's window, live (what `signal mcp` offers attached to the running window): the set's songs and where it is, the rig loaded or not and the patch playing, the profile's patches, each song's cues; choosing a song, stepping or going to a section, playing a patch, Load and Unload, a song's cues rewritten",
+        about: "Signal's running window (`signal mcp` attached to it): the set's songs and where it is, the rig loaded or not and the patch playing, the profile's patches, each song's cues; choosing a song, stepping or going to a section, playing a patch, Load and Unload, a song's cues rewritten",
         ops: &["signal_live"],
     },
     Set {
@@ -290,16 +290,17 @@ pub const SETS: &[Set] = &[
     Set { name: "signal_automation", about: "A parameter changing at a bar: envelopes and their points", ops: &["automation"] },
     Set { name: "transport", about: "Playing, stopping, tempo and the loop", ops: &["transport", "transport_link", "transport_preferences"] },
     Set { name: "mix", about: "Faders, pans, sends, effects, snapshots and mix variants", ops: &["mixer", "routing", "effects", "effects_move", "effects_read", "mix_snapshot", "mix_variants", "mix_read", "group", "vocal_leveling", "presets", "plugin_query"] },
-    Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
+    Set { name: "edit", about: "Tracks, items, tempo, markers and computed edits", ops: &["track", "item", "audio_item", "media_finding", "tempo", "marker", "track_marks", "points_of_interest", "editing", "edit", "edit_read", "timebase", "grouped", "automation", "automation_items", "timeline"] },
     Set { name: "midi", about: "MIDI items and their notes", ops: &["midi_item", "midi_selection", "midi_device"] },
     Set { name: "comp", about: "Takes, lanes and comping", ops: &["comping", "takes", "comp_holds", "comp_analysis", "recording", "recorder", "live_tracks"] },
+    Set { name: "tuning", about: "Tuning a vocal's notes", ops: &["tuning", "tuner", "tuning_read"] },
     Set { name: "chart", about: "The song's chart and key", ops: &["chart", "song_chart", "song_key", "read.get_chart", "read.get_chart_at"] },
-    Set { name: "lighting", about: "Programming a light show: the song, rig, palettes and what's programmed in one read each (lighting.*), placing looks and effects over sections, the offline check and the stage picture; palettes, the desk, lighting items, what was sent, and the effect library (effect_library.*: Luau effects and MAtricks presets)", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
+    Set { name: "lighting", about: "Programming a light show: what's there in one read each (lighting.*), looks and effects over sections, the offline check, the stage picture, palettes, the desk and the effect library", ops: &["lighting", "palette", "desk", "playback", "playback_read", "lighting_item", "lighting_item_read", "setlist_lighting", "lighting_declared", "lights_read", "effect_library"] },
     Set { name: "lighting_rig", about: "The rig and the show by hand: fixtures, the patch, imported venues, fixture types, safety rules, DMX outputs, the cue list and the programmer (big schemas, so apart from `lighting`)", ops: &["patch", "patch_import", "show_import", "desk_convert", "fixture", "show", "light_safety", "hand", "dmx_output", "dmx_output_read"] },
     Set { name: "setlist", about: "Songs, setlists and performing a set", ops: &["setlist", "library", "song_notes", "perform", "set_playback", "read.get_setlists", "read.get_event_report", "read.get_setlist_changes", "read.get_setlist", "read.get_library", "read.get_set_performance", "read.get_followed_song"] },
     Set { name: "listen", about: "Rendering and measuring sound, jobs", ops: &["listen", "analysis", "jobs", "render_ahead", "project_export"] },
-    Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "room", "account"] },
-    Set { name: "window", about: "The window's own: workspace, docks, windows, the arrangement view, keys' commands (only with a window attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"] },
+    Set { name: "session", about: "The session, its people, files and history", ops: &["session", "sync", "connection", "project_file", "project_file_read", "project_history", "project_history_read", "history", "watch", "preview", "room", "account"] },
+    Set { name: "window", about: "Workspace, docks, windows, the arrangement view, keys' commands (with one attached)", ops: &["studio", "workspace", "dock", "windows", "arrangement", "command"] },
     Set { name: "devices", about: "Audio output, key bindings, control surfaces, plug-ins, streaming, video capture", ops: &["audio_output", "key_bindings", "control_surface", "plugin_host", "streaming", "video_item", "video_capture"] },
 ];
 
@@ -427,8 +428,9 @@ pub fn prompts() -> Vec<Prompt> {
 /// What a client is told when it connects.
 pub const INSTRUCTIONS: &str = "Studio, a DAW. Everything it can do is a named action (`contract.action`, e.g. `mixer.set_volume`). \
 Search them with `actions`, read one with `describe`, call any with `run`, and several as one undo step with `batch`. \
+`run` `preview.preview_actions` first to ask what some calls would change and destroy, or why they'd be refused, without doing them. \
 Tool sets (`tools`) offer actions as tools of their own: `core` now, and mix, edit, midi, comp, chart, lighting, setlist, listen, session, window, devices, all. \
-A refusal is structured: `class`, `detail` (the contract's own error), and `see` (what to read before trying again). \
+A refusal is structured: `class` (what kind of no), `retry` (whether trying again can work), `detail` (the contract's own error), and `see` (what to read before trying again). \
 Reads are resources too (studio://read.get_project). `script` runs Luau against the same actions, one undo step a run.";
 
 /// What an Ignition agent is told when it connects: what it can do, and

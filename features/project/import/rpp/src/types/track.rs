@@ -1395,16 +1395,22 @@ impl Track {
                             if envelope.envelope_type.starts_with("AUX") {
                                 envelope.receive = track.receives.len().checked_sub(1);
                             }
+                            // A hardware output's follows its `HWOUT` line.
+                            if envelope.envelope_type.starts_with("HW") {
+                                envelope.hardware_output = track.hardware_outputs.len().checked_sub(1);
+                            }
                             track.envelopes.push(envelope);
                         }
                         continue;
                     }
 
                     if options.parse_fx_chain && (nested_block.name == "FXCHAIN" || nested_block.name == "FXCHAIN_REC") {
+                        // The input chain (`FXCHAIN_REC`) is its own, not the track's.
+                        let into = if nested_block.name == "FXCHAIN_REC" { &mut track.input_fx } else { &mut track.fx_chain };
                         match FxChain::from_block(nested_block) {
-                            Ok(parsed) => track.fx_chain = Some(parsed),
+                            Ok(parsed) => *into = Some(parsed),
                             Err(_) => {
-                                track.fx_chain = Some(FxChain {
+                                *into = Some(FxChain {
                                     window_rect: None,
                                     show: 0,
                                     last_sel: 0,
@@ -1487,8 +1493,9 @@ impl Track {
         while i < lines.len() {
             let line = lines[i].trim();
 
-            // Skip empty lines and comments
-            if line.is_empty() || line.starts_with("//") {
+            // Skip empty lines. REAPER writes no comments: a line of base64
+            // may start with `//`.
+            if line.is_empty() {
                 i += 1;
                 continue;
             }

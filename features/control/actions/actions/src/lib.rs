@@ -14,12 +14,15 @@
 //! - [`Request`]: an action and who it's by ([`session::Author`]): the
 //!   identity the document keys undo on. A request that names nobody is
 //!   [`session::Author::LOCAL`]'s.
+//! - [`preview`]: what some actions would do, asked without doing it.
 //! - [`is_action`]: whether a name is an action, which key bindings and
 //!   control surfaces ask before they hold one.
 //! - [`Refusal`]: why any action was refused, as its own contract's error,
 //!   with the contract's name beside it, so an error read back is the
 //!   right contract's even where two contracts share a word
-//!   (`no_such_track`).
+//!   (`no_such_track`). [`Refusal::reason`]: what a caller can do about
+//!   it, from one table of every error there is ([`Class`], [`Retry`], what
+//!   to read).
 //!
 //! **The two faults this fixes.** The engine read an action as the first
 //! contract's enum that took it (`#[serde(untagged)]`), so a name nobody
@@ -27,6 +30,11 @@
 //! [`ActionError::UnknownAction`], naming it. And an error was written with
 //! no contract and read back as the first contract with that word; here
 //! [`Refusal`] carries its contract.
+//!
+//! **It is an API.** Programs outside Studio call these names, so what may
+//! change under one has a rule ([`API_VERSION`] and its module): a renamed
+//! action keeps its old name ([`ALIASES`]), one going away says so
+//! ([`DEPRECATED`]), and a test compares the table with the one published.
 //!
 //! **Adding an action** to any contract doesn't compile until its line is
 //! in the table at the bottom of this file: its name and its effect. That
@@ -49,6 +57,13 @@ use project::lanes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use session::{Author, Permission};
+
+mod api;
+pub mod preview;
+mod refusals;
+
+pub use api::{ALIASES, API_VERSION, ARRIVED, Alias, ApiVersion, DEPRECATED, Deprecated, alias_in};
+pub use refusals::{Class, Reason, Retry};
 
 /// Reading what the engine holds: the actions that change nothing.
 pub mod read {
@@ -234,6 +249,7 @@ const COMMANDS: &str = "command";
 /// The entry `name` names in `catalog`: `contract.action`, or a bare
 /// action that only one contract has. The keymap's commands answer only
 /// to their whole name (`command.play`): a bare `play` is the transport's.
+/// A name nothing has now is looked for among the old ones ([`ALIASES`]).
 pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry, ActionError> {
     let parsed = action_call::Name::parse(name);
     let mut found = catalog.iter().filter(|entry| {
@@ -245,7 +261,10 @@ pub(crate) fn resolve<'a>(catalog: &'a [Entry], name: &str) -> Result<&'a Entry,
     });
     match (found.next(), found.next()) {
         (Some(entry), None) => Ok(entry),
-        (None, _) => Err(ActionError::UnknownAction { name: name.to_owned() }),
+        (None, _) => match alias_in(ALIASES, name).filter(|alias| alias.new != name) {
+            Some(alias) => resolve(catalog, alias.new),
+            None => Err(ActionError::UnknownAction { name: name.to_owned() }),
+        },
         (Some(first), Some(second)) => Err(ActionError::Ambiguous {
             name: name.to_owned(),
             candidates: [first, second]
@@ -349,6 +368,9 @@ impl Action {
             | Action::Timeline(_)
             | Action::MidiSelection(_)
             | Action::AudioItem(_)
+            | Action::Tuning(_)
+            | Action::Tuner(_)
+            | Action::TuningRead(_)
             | Action::MidiItem(_)
             | Action::Chart(_)
             | Action::ChartView(_)
@@ -359,6 +381,7 @@ impl Action {
             | Action::VideoCapture(_)
             | Action::Recorder(_)
             | Action::Watch(_)
+            | Action::Preview(_)
             | Action::EffectsRead(_)
             | Action::Analysis(_)
             | Action::ProjectExport(_)
@@ -368,6 +391,7 @@ impl Action {
             | Action::Room(_)
             | Action::Listen(_)
             | Action::Streaming(_)
+            | Action::MediaFinding(_)
             | Action::PluginQuery(_)
             | Action::Workspace(_)
             | Action::Dock(_)
@@ -394,6 +418,8 @@ impl Action {
             | Action::DeskConvert(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
+            | Action::Reference(_)
+            | Action::GainStaging(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -496,7 +522,7 @@ impl Action {
     pub fn is_document_edit(&self) -> bool {
         match self {
             Action::History(_) => false,
-            Action::AudioItem(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
+            Action::AudioItem(_) | Action::Tuning(_) | Action::MidiItem(_) | Action::Chart(_) | Action::VideoItem(_) | Action::LightingItem(_) => true,
             other => other.project().is_some(),
         }
     }
@@ -602,6 +628,11 @@ pub enum Refusal {
     #[error(transparent)]
     AudioItem(audio_item::AudioItemError),
     #[error(transparent)]
+    Tuning(vocal_tuning::TuningError),
+    /// A take couldn't be heard, or written.
+    #[error(transparent)]
+    Tuner(vocal_tuning::TunerError),
+    #[error(transparent)]
     MidiItem(midi_item::MidiItemError),
     #[error(transparent)]
     MidiSelection(midi_selection::SelectionError),
@@ -676,6 +707,12 @@ pub enum Refusal {
     /// A touch's: someone else holds the parameter, no such touch.
     #[error(transparent)]
     AutomationWriting(automation_writing::Refused),
+    /// The mix against a reference's: no reference, or nothing to match.
+    #[error(transparent)]
+    Reference(reference_compare::Refused),
+    /// Gain staging's: nothing heard, no such track.
+    #[error(transparent)]
+    GainStaging(gain_staging::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -693,6 +730,9 @@ pub enum Refusal {
     Listen(render::ListenError),
     #[error(transparent)]
     Streaming(media_streaming::StreamingError),
+    /// Looking for missing media's: no such folder.
+    #[error(transparent)]
+    MediaFinding(media_finding::Refused),
     #[error(transparent)]
     VideoCapture(video_decoder::writer::CaptureError),
     #[error(transparent)]
@@ -765,6 +805,16 @@ impl From<project::ProjectError> for Refusal {
     }
 }
 
+/// What a take's own rules refuse is its tuning's refusal, whoever asked.
+impl From<vocal_tuning::TunerError> for Refusal {
+    fn from(why: vocal_tuning::TunerError) -> Refusal {
+        match why {
+            vocal_tuning::TunerError::Refused(why) => Refusal::Tuning(why),
+            why => Refusal::Tuner(why),
+        }
+    }
+}
+
 macro_rules! from_errors {
     ($($variant:ident($error:ty)),*) => {$(
         impl From<$error> for Refusal {
@@ -778,6 +828,7 @@ from_errors!(
     Transport(transport::TransportError),
     Timeline(timeline::TimelineError),
     AudioItem(audio_item::AudioItemError),
+    Tuning(vocal_tuning::TuningError),
     MidiItem(midi_item::MidiItemError),
     MidiSelection(midi_selection::SelectionError),
     Chart(chart::ChartRefusal),
@@ -809,6 +860,7 @@ from_errors!(
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
+    MediaFinding(media_finding::Refused),
     VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
     Workspace(workspace::WorkspaceError),
@@ -821,6 +873,8 @@ from_errors!(
     ProjectFile(project_file::ProjectFileError),
     Jobs(jobs::JobError),
     AutomationWriting(automation_writing::Refused),
+    Reference(reference_compare::Refused),
+    GainStaging(gain_staging::Refused),
     Action(ActionError)
 );
 
@@ -963,6 +1017,9 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "tuning",
+        "tuner",
+        "media_finding",
         "midi_item",
         "chart",
         "video_item",
@@ -1026,6 +1083,7 @@ actions! {
         SplitAtCursor "split_at_cursor" Changes,
         SwapCompArea "swap_comp_area" Changes,
         FlattenComp "flatten_comp" Changes,
+        RateTake "rate_take" Changes,
         MuteSelectedItems "mute_selected_items" Changes,
         SoloSelectedTracks "solo_selected_tracks" Changes,
         MuteSelectedTracks "mute_selected_tracks" Changes,
@@ -1328,6 +1386,7 @@ actions! {
         SetDetectSettings "set_detect_settings" Changes,
         SetNoteMap "set_note_map" Changes,
         SetPlan "set_plan" Changes,
+        AcceptPlaces "accept_places" Changes,
         AddEvent "add_event" Changes,
         RemoveEditEvents "remove_edit_events" Destroys,
         MoveEvent "move_event" Changes,
@@ -1416,6 +1475,7 @@ actions! {
         Gang "gang" Changes,
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
+        SetUpKit "set_up_kit" Changes,
         SetUpLanes "set_up_lanes" Changes,
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
@@ -1430,6 +1490,7 @@ actions! {
         Stretch "stretch" Changes,
         Delete "delete" Destroys,
         RemoveSpan "remove_span" Destroys,
+        FillGaps "fill_gaps" Changes,
         Level "level" Changes,
         FindZones "find_zones" Changes,
         GridFromNotes "grid_from_notes" Changes,
@@ -1456,6 +1517,8 @@ actions! {
         ChangeList "change_list" Reads,
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
+        Judge "judge" Reads,
+        Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
@@ -1510,6 +1573,7 @@ actions! {
     MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
         ScrollMixer "scroll_mixer" Changes,
         ScrollMixerTo "scroll_mixer_to" Changes,
+        ResetLoudness "reset_loudness" Changes,
     }
     // The 3D stage's camera (`lights::StageCameraAction`): what a key bound
     // in the keymap's `stage` context asks of the stage shown. A window's own.
@@ -1529,16 +1593,28 @@ actions! {
         StepChart "step_chart" Changes,
         StepChartBar "step_chart_bar" Changes,
         ExtendChartSelection "extend_chart_selection" Changes,
+        ExtendChartSelectionBar "extend_chart_selection_bar" Changes,
+        ExtendChartToFirst "extend_chart_to_first" Changes,
+        ExtendChartToLast "extend_chart_to_last" Changes,
+        SelectWholeChart "select_whole_chart" Changes,
         ChartToFirst "chart_to_first" Changes,
         ChartToLast "chart_to_last" Changes,
         StepPitch "step_pitch" Changes,
         StepOctave "step_octave" Changes,
+        StepDiatonic "step_diatonic" Changes,
         StepQuality "step_quality" Changes,
         RespellNote "respell_note" Changes,
         ChartDigit "chart_digit" Changes,
         SetVoice "set_voice" Changes,
         AddInterval "add_interval" Changes,
-        ToggleTriplet "toggle_triplet" Changes,
+        RepeatNote "repeat_note" Changes,
+        ChartCopy "chart_copy" Changes,
+        ChartCut "chart_cut" Changes,
+        ChartPaste "chart_paste" Changes,
+        ToggleSlur "toggle_slur" Changes,
+        ToggleTenuto "toggle_tenuto" Changes,
+        ToggleRepitch "toggle_repitch" Changes,
+        MakeTuplet "make_tuplet" Changes,
         ToggleDot "toggle_dot" Changes,
         DoubleDuration "double_duration" Changes,
         HalveDuration "halve_duration" Changes,
@@ -1656,6 +1732,34 @@ actions! {
         SetItemGain "set_item_gain" Changes,
         SetChannelMode "set_channel_mode" Changes,
         Relink "relink" Changes,
+    }
+    // The notes sung in an audio item's take, and what's asked of each.
+    Tuning("tuning", vocal_tuning::TuningAction, vocal_tuning::TuningAction) {
+        SetTunedNotes "set_tuned_notes" Changes,
+        MoveTunedNotes "move_tuned_notes" Changes,
+        SetTunedPitch "set_tuned_pitch" Changes,
+        SnapTunedNotes "snap_tuned_notes" Changes,
+        SetTunedDrift "set_tuned_drift" Changes,
+        SetTunedVibrato "set_tuned_vibrato" Changes,
+        SetTunedFormant "set_tuned_formant" Changes,
+        SetTunedGain "set_tuned_gain" Changes,
+        SetTunedTime "set_tuned_time" Changes,
+        SplitTunedNote "split_tuned_note" Changes,
+        JoinTunedNotes "join_tuned_notes" Changes,
+        ResetTunedNotes "reset_tuned_notes" Changes,
+        BypassTuning "bypass_tuning" Changes,
+        ClearTuning "clear_tuning" Destroys,
+    }
+    // What needs the take heard: its notes found, it written to a file.
+    Tuner("tuner", vocal_tuning::TuningRequest, vocal_tuning::TuningRequest) {
+        AnalyseTakes "analyse_takes" Changes,
+        RenderTunedTake "render_tuned_take" Changes,
+    }
+    TuningRead("tuning_read", vocal_tuning::TuningQuery, vocal_tuning::TuningQuery) {
+        ListTunedNotes "list_tuned_notes" Reads,
+        ProposeTuning "propose_tuning" Reads,
+        MeasureTuning "measure_tuning" Reads,
+        GetSungCurve "get_sung_curve" Reads,
     }
     MidiSelection("midi_selection", midi_selection::SelectionAction, midi_selection::SelectionAction) {
         SelectNotes "select_notes" Changes,
@@ -1862,7 +1966,9 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2101,6 +2207,10 @@ actions! {
         LoadMultitracks "load_multitracks" Changes,
         PrepareForSharing "prepare_for_sharing" Changes,
     }
+    // A song's missing media looked for, beside it or in a folder.
+    MediaFinding("media_finding", media_finding::MediaFindingAction, media_finding::MediaFindingAction) {
+        FindMissing "find_missing" Changes,
+    }
     PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
         ListEffects "list_effects" Reads,
         ListEffectParameters "list_effect_parameters" Reads,
@@ -2216,6 +2326,18 @@ actions! {
         PunchPreview "punch_preview" Changes,
         SetModeOverride "set_mode_override" Changes,
     }
+    // The mix against a reference, at one loudness.
+    Reference("reference", reference_compare::ReferenceAction, reference_compare::ReferenceAction) {
+        HearReference "hear_reference" Changes,
+        Swap "swap" Changes,
+        SetLevel "set_level" Changes,
+        Choose "choose" Changes,
+        Match "match" Changes,
+    }
+    // Tracks brought to a loudness by their trims or faders.
+    GainStaging("gain_staging", gain_staging::GainStagingAction, gain_staging::GainStagingAction) {
+        MatchLoudness "match_loudness" Changes,
+    }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,
         Back "back" Changes,
@@ -2230,6 +2352,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,
@@ -2278,6 +2401,10 @@ actions! {
     }
     Watch("watch", changes::WatchQuery, changes::WatchQuery) {
         ChangesSince "changes_since" Reads,
+    }
+    // What some actions would do, without doing it (#1005).
+    Preview("preview", preview::PreviewAction, preview::PreviewAction) {
+        PreviewActions "preview_actions" Reads,
     }
     Read("read", read::ReadAction, read::ReadAction) {
         GetProject "get_project" Reads,

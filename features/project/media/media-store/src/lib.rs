@@ -24,6 +24,7 @@ use media::{Availability, Decoded, Frames, MediaError, MediaId, MediaInfo, Shape
 use rubato::{FftFixedIn, Resampler};
 use time::SampleRate;
 
+pub mod finding;
 mod loads;
 pub mod resampled;
 pub mod stream;

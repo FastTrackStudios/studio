@@ -31,23 +31,14 @@ mod icons;
 #[allow(dead_code)]
 mod look;
 mod pages {
-    pub mod address;
-    pub mod busk_side;
-    pub mod colours;
-    pub mod console;
-    pub mod desk;
     pub mod detail;
     pub mod fixture_test;
     pub mod home;
-    pub mod lights;
-    pub mod live;
-    pub mod looks;
-    pub mod macros;
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod shared;
     pub mod shows;
-    pub mod starting;
 }
 mod pieces;
 pub mod theme;
@@ -67,16 +58,14 @@ use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
 use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
-pub use chrome::{ChoosingSet, NoSetPanel};
+pub use chrome::{ChoosingSet, NoSetPanel, tab_icon};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, LightShowsView, SignalView};
-pub use pages::desk::{Picked, RigAddresses, RigTest};
-pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset};
+pub use icons::{I, Icon};
+pub use pages::shared::{BuskShared, FEED_ASPECT, LinkChip, Picked, RemoteBusk, RigAddresses, RigTest, feed_height, now_ms, set_clock_offset, use_busk, use_send};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
-pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
-pub use pages::starting::IgnitionStarting;
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
@@ -139,11 +128,35 @@ pub fn page_width(width: f64) -> f64 {
     }
 }
 
+/// What the page the app draws into the Launcher is given of it: the
+/// places, where it is, the set's running order, and its presses (a song
+/// stepped, play, a set loaded). For a page with its own foot
+/// ([`LauncherPage`]'s `foot` off).
+#[derive(Clone, Copy, PartialEq)]
+pub struct InLauncher {
+    pub home: Signal<Launcher>,
+    pub at: Signal<Where>,
+    pub order: Signal<Option<RunningOrder>>,
+    pub press: EventHandler<Press>,
+}
+
+impl InLauncher {
+    /// The song showing and its set, by name; empty for none.
+    #[must_use]
+    pub fn names(self) -> (String, String) {
+        let at = self.at.read();
+        let order = self.order.read();
+        let set = set_name(&at, order.as_ref()).unwrap_or_default();
+        let song = if set.is_empty() { None } else { order.as_ref().and_then(|order| order.songs().get(at.song).map(|row| row.title.clone())) };
+        (song.unwrap_or_default(), set)
+    }
+}
+
 /// The Launcher: `home` what every place lists, `at` where it is, and what
 /// the page on top shows, read by the app as it's opened: `order` a
 /// setlist's running order, `session` a session's facts, `song` the song
 /// on Chart or Lyrics, `page` its chart or lyrics, or on an Ignition tab
-/// (a `LightsView`: the stage's feed and that tab's controls; the app's to
+/// (`ignition-pages`: the stage's feed and that tab's controls; the app's to
 /// draw).
 /// `width` is the page's, for a phone's layout or a desktop's. Every press
 /// goes to `on_does`.
@@ -187,6 +200,10 @@ pub fn LauncherPage(
     /// button only when none is open there.
     #[props(default)]
     set_in_title: bool,
+    /// The Launcher's own foot (the pill, the transport). Off: the page has
+    /// its own, pressing through [`InLauncher`].
+    #[props(default = true)]
+    foot: bool,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
@@ -199,6 +216,7 @@ pub fn LauncherPage(
     let alone = here.app.is_its_view_alone();
     let mut choosing = use_signal(|| false);
     use_context_provider(|| ChoosingSet(choosing));
+    use_context_provider(|| InLauncher { home, at, order, press: on_press });
     // Whose things show: the organization's picked, else mine.
     let listed = Launcher { scope: here.org.clone(), ..home.read().clone() };
     let form = if phone { "phone" } else { "desktop" };
@@ -208,7 +226,7 @@ pub fn LauncherPage(
     // under the window's bar, not over the transport.
     // Realtime too, in an app that is its view alone: its lighting page the same.
     let laid_out = matches!(here.top(), Some(Opened::Setlist(_))) || (alone && matches!(here.top(), Some(Opened::Realtime)));
-    let progress_on_top = !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
+    let progress_on_top = foot && !phone && laid_out && here.tab().is_some_and(Tab::is_lights);
     let shown = match (here.top(), here.tab()) {
         (None, _) => match here.place {
             Place::Home => rsx! { HomeView { home: listed.clone(), phone, lights: here.app.has(TabSet::Ignition), on_press } },
@@ -230,7 +248,7 @@ pub fn LauncherPage(
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
             SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
         },
-        // Ignition's tabs: the app's page (a `LightsView`: the stage's feed
+        // Ignition's tabs: the app's page (`ignition-pages`: the stage's feed
         // and that tab's controls), the whole stage area.
         (Some(Opened::Setlist(_)), Some(tab)) if tab.is_lights() => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
@@ -288,17 +306,19 @@ pub fn LauncherPage(
                 div { class: "content", "data-form": form,
                     main { class: "stage", {shown} }
                 }
-                Foot {
-                    at: here.clone(),
-                    phone,
-                    cued: order.read().as_ref().is_some_and(|order| order.cued),
-                    playing,
-                    guide,
-                    now,
-                    on_now,
-                    progress: progress.clone().filter(|_| here.drives_the_engine() && !progress_on_top),
-                    set_open: (alone && !(set_in_title && !phone && matches!(here.top(), Some(Opened::Setlist(_))))).then(|| SetOpen { name: set_name(&here, order.read().as_ref()), on_choose: EventHandler::new(move |()| choosing.set(true)) }),
-                    on_press,
+                if foot {
+                    Foot {
+                        at: here.clone(),
+                        phone,
+                        cued: order.read().as_ref().is_some_and(|order| order.cued),
+                        playing,
+                        guide,
+                        now,
+                        on_now,
+                        progress: progress.clone().filter(|_| here.drives_the_engine() && !progress_on_top),
+                        set_open: (alone && !(set_in_title && !phone && matches!(here.top(), Some(Opened::Setlist(_))))).then(|| SetOpen { name: set_name(&here, order.read().as_ref()), on_choose: EventHandler::new(move |()| choosing.set(true)) }),
+                        on_press,
+                    }
                 }
             }
             if phone && here.drawer {

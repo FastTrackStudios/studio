@@ -761,7 +761,12 @@ impl Plan {
             if now.detect != group.detect {
                 let patch: DetectPatch =
                     serde_json::from_value(serde_json::to_value(group.detect).expect("settings serialize")).unwrap_or_default();
-                edits.push(E::SetDetectSettings { id, patch });
+                edits.push(E::SetDetectSettings { id, patch, classes: Vec::new(), reset: false });
+            }
+            let classes = group.class_detect.keys().chain(now.class_detect.keys().filter(|class| !group.class_detect.contains_key(*class)));
+            for class in classes.filter(|class| now.class_detect.get(*class) != group.class_detect.get(*class)) {
+                let patch = group.class_detect.get(class).copied().unwrap_or_default();
+                edits.push(E::SetDetectSettings { id, patch, classes: alloc::vec![class.clone()], reset: true });
             }
             if now.note_map != group.note_map {
                 let mut set: alloc_map::BTreeMap<editing::ClassLabel, u8> = group
@@ -783,6 +788,15 @@ impl Plan {
                     id,
                     steps: group.plan.clone(),
                 });
+            }
+            let (had, kept) = (&now.accepted, &group.accepted);
+            let gone: Vec<editing::Accepted> = had.iter().filter(|place| !kept.contains(place)).copied().collect();
+            if !gone.is_empty() {
+                edits.push(E::AcceptPlaces { id, places: gone, again: true });
+            }
+            let new: Vec<editing::Accepted> = kept.iter().filter(|place| !had.contains(place)).copied().collect();
+            if !new.is_empty() {
+                edits.push(E::AcceptPlaces { id, places: new, again: false });
             }
             // Events: the gone ones in one removal, each changed one by its
             // move, mark and placing, new ones added.
@@ -1678,11 +1692,25 @@ impl Plan {
     /// (a type whose name or alias a removed one held), then the patch
     /// again for the fixtures of those (each pass edits only what still
     /// differs), then the show.
+    ///
+    /// Types and fixtures can wait on each other: a type renamed that keeps
+    /// an alias can't come in until the old one goes, which can't go while
+    /// a fixture is patched to it (#1152); two types trade aliases. Then
+    /// the rig (types and patch) goes in whole, and nothing else does.
     fn lighting(&mut self, to: &ProjectState) {
+        let before = self.clone();
         self.fixture_types(to, false);
         self.patch(to);
         self.fixture_types(to, true);
         self.patch(to);
+        // (A paired session has no rig of its own: what differs is refused.)
+        let there = self.state.fixtures == to.fixtures && self.state.patch == to.patch;
+        if !there && self.state.show.venue.is_empty() {
+            *self = before;
+            for action in self.state.rig_actions(&to.fixtures, &to.patch) {
+                self.push(action);
+            }
+        }
         self.show(to);
     }
 

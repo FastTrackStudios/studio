@@ -95,15 +95,15 @@ pub(crate) fn lanes(
                 let values = Values::new()
                     .num("take.index", n as f64)
                     .num("take.count", count as f64)
-                    .flag("take.active", areas.iter().any(|(lane, _, _)| *lane == n))
+                    .flag("take.active", areas.iter().any(|(lane, ..)| *lane == n))
                     .color("track.color", look.track(own))
                     .flag("track.has_color", own.is_some());
                 layers.push(Layer { top: head + each * n as f64, height: each, page: "lane.take", key: key_of(values.key()), values });
             }
-            for (lane, start, end) in areas.iter().copied() {
+            for (lane, start, end, fades) in areas.iter().copied() {
                 let values = Values::new().num("take.index", lane as f64).num("take.count", count as f64);
-                let key = key_of((values.key(), start.to_bits(), end.to_bits()));
-                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades: (0.0, 0.0), key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, detail: None, run: None, plays: true, look: None, name: Arc::from(""), id: Arc::from("") });
+                let key = key_of((values.key(), start.to_bits(), end.to_bits(), fades.0.to_bits(), fades.1.to_bits()));
+                lanes.under.push(Shown { row: lanes.rows.len(), start, length: end - start, page: "comp.area", values, fades, key, fill: None, band: Some((head + each * lane as f64, each)), wave: None, detail: None, run: None, plays: true, look: None, name: Arc::from(""), id: Arc::from("") });
             }
         }
         lanes.rows.push(Row { top: f64::from(*top), height: f64::from(*height) + 1.0, page: "lane.track", key: key_of(values.key()), values, fill: None, head, layers, follow: None, scales: true });
@@ -260,7 +260,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         let drawn_from = (&*item.kind != "folder").then(|| {
             key_of((
                 (&item.guid, &item.track_guid, item.position.as_seconds().to_bits(), item.length.as_seconds().to_bits(), &item.label, item.muted, item.selected, &item.kind),
-                (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0)),
+                (&item.media, item.offset.as_seconds().to_bits(), item.rate.to_bits(), item.fade_in.to_bits(), item.fade_out.to_bits(), item.lane.map(|lane| lane.0), item.warp.as_ref().map(|warp| key_of(format!("{warp:?}")))),
                 (row, band.map(|(a, b)| (a.to_bits(), b.to_bits())), sounds, in_lane.map(|(n, head)| (n, head.to_bits())), colour, offline),
                 (below.fields.get(&*item.guid), below.tempo, below.faces.get(&*item.guid), version, look_key, below.concert, below.pictures.map(|(_, (_, show))| *show)),
             ))
@@ -314,7 +314,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    wave = Some(Arc::new(timeline_lanes::waveform::PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate }));
+                    wave = Some(Arc::new(timeline_lanes::waveform::PeaksWave { peaks, warp: item.plays(), length: item.length.as_seconds() }));
                     (None, version)
                 }
                 None => (None, 0),
@@ -523,7 +523,7 @@ fn envelope_row(look: &Look, lanes: &mut Lanes, view: &EnvelopeLaneView, colour:
         .flag("envelope.bypassed", false)
         .flag("envelope.fx_param", view.envelope.name.contains('/'))
         .num("envelope.value", 0.7)
-        .text("envelope.readout", "")
+        .text("envelope.readout", &view.readout)
         .color("lane.tint", tint);
     let head = Some(arrangement_canvas::Head { page: "tcp.envelope", key: key_of(head_values.key()), values: head_values, meter: None });
     lanes.rows.push(Row { top, height: height + 1.0, page: "lane.envelope", values, key, fill: None, head, layers: Vec::new(), follow: Some(follow), scales: false });
@@ -559,7 +559,7 @@ fn folded_wave(span_row: &Item, spans: &[timeline_view_model::folds::Span], item
         let Some(item) = items.get(id) else { continue };
         let Some(peaks) = item.media.clone().and_then(|media| media::PeakStore::peaks(&**waves.store, media)) else { continue };
         let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
-        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(timeline_lanes::waveform::PeaksWave { peaks, offset: item.offset.as_seconds(), length: item.length.as_seconds(), rate: item.rate });
+        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(timeline_lanes::waveform::PeaksWave { peaks, warp: item.plays(), length: item.length.as_seconds() });
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {
             Some((_, members)) => members.push((at, wave)),

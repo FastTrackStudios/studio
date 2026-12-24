@@ -50,7 +50,9 @@ pub const ACTION_LIST: &str = "action list";
 pub enum Command {
     /// Play, or stop when playing (REAPER 40044).
     PlayStop,
+    /// Play from the playhead.
     Play,
+    /// Stop playing.
     Stop,
     /// Play, or when playing stop where it's heard: a pause (40073, 1008).
     PlayPause,
@@ -60,6 +62,7 @@ pub enum Command {
     GoToEnd,
     /// The playhead to the loop's start, or its end (40632, 40633).
     GoToLoopStart,
+    /// The playhead to the loop's end (40633).
     GoToLoopEnd,
     /// The arrangement following the playhead, or not (40036).
     ToggleFollow,
@@ -67,6 +70,7 @@ pub enum Command {
     ToggleRecording,
     /// Repeat (loop) on or off, over the time selection when there is one (1068).
     ToggleRepeat,
+    /// The metronome on or off.
     ToggleMetronome,
     /// The edit cursor `by` bars on (back when below zero; 40837, 40838).
     MoveCursorBars { by: i32 },
@@ -79,7 +83,9 @@ pub enum Command {
     GoToMarker { number: u32 },
     /// A marker at the edit cursor (40157).
     InsertMarker,
+    /// Take back your last step.
     Undo,
+    /// Do again what undo took back.
     Redo,
     /// The track `by` below the one selected first (above below zero),
     /// selected; with `extend`, added to the selection (40285, 40286, 40421, 40420).
@@ -111,6 +117,9 @@ pub enum Command {
     /// On each selected track, the comp that plays made into plain items
     /// on a lane of its own, which plays then; the comp and its takes stay.
     FlattenComp,
+    /// The selected takes, or the ones playing under the edit cursor on the
+    /// selected tracks, rated 1 to 5 stars; 0 takes their rating away.
+    RateTake { stars: u8 },
     /// The selected items muted, or unmuted when all are (40719).
     MuteSelectedItems,
     /// The selected tracks soloed, or unsoloed when all are (40280).
@@ -119,9 +128,11 @@ pub enum Command {
     MuteSelectedTracks,
     /// Zoom in or out (1012, 1011).
     ZoomIn,
+    /// Zoom the arrangement out.
     ZoomOut,
     /// The tracks drawn taller or shorter: a step of the rows' zoom (40111, 40112).
     ZoomRowsIn,
+    /// The tracks drawn shorter: a step of the rows' zoom (40112).
     ZoomRowsOut,
     /// `z z`: the whole thing, the song start to end across and every
     /// track down. Again, to go back (the owner's `z z`; old Studio's was
@@ -143,6 +154,7 @@ pub enum Command {
     ZoomItems,
     /// `z u` / `z r`: back and forward through the views zoomed to (40848, 40762).
     ZoomBack,
+    /// `z r`: forward to the view zoomed back from (40762).
     ZoomForward,
     /// Snapping on or off (1157).
     ToggleSnap,
@@ -211,7 +223,9 @@ pub enum Command {
     /// The selected notes written with sharps, with flats, or as the key's
     /// rule writes them.
     MidiSpellSharps,
+    /// The selected notes written with flats.
     MidiSpellFlats,
+    /// The selected notes written as the key's rule writes them.
     MidiSpellByRule,
 }
 
@@ -367,6 +381,7 @@ impl Command {
             Command::SplitAtCursor => "command.split_at_cursor",
             Command::SwapCompArea { .. } => "command.swap_comp_area",
             Command::FlattenComp => "command.flatten_comp",
+            Command::RateTake { .. } => "command.rate_take",
             Command::MuteSelectedItems => "command.mute_selected_items",
             Command::SoloSelectedTracks => "command.solo_selected_tracks",
             Command::MuteSelectedTracks => "command.mute_selected_tracks",
@@ -424,6 +439,7 @@ impl Command {
             Command::GoToMarker { number } => call.with("number", Value::Uint(u64::from(number))),
             Command::StepTrack { by, extend } => call.with("by", int(by)).with("extend", Value::Bool(extend)),
             Command::SwapCompArea { back } => call.with("back", Value::Bool(back)),
+            Command::RateTake { stars } => call.with("stars", Value::Uint(u64::from(stars))),
             Command::RecallScreenset { slot } => call.with("slot", Value::Uint(u64::from(slot))),
             Command::CreateNewTracks { tracks } => call.with("tracks", Value::Text(String::from(tracks.slug()))),
             Command::MidiTransposeNotes { semitones } => call.with("semitones", int(semitones)),

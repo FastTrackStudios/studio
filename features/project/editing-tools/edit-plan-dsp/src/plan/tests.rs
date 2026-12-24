@@ -487,3 +487,143 @@ fn a_click_with_its_own_accent_class_is_planned_like_a_backbeat() {
     let unanchored = super::plan(&req, &PlanPreset::drums());
     assert!(!close(target(&unanchored, "a2.2"), at(2, 2.0)));
 }
+
+/// Where every stroke lands: its target, or as far from its leader as played.
+fn lands(plan: &Plan, hits: &[PlayedEvent], id: &str) -> f64 {
+    let time = |id: &str| hits.iter().find(|h| h.id == id).unwrap().time;
+    let mut at = id;
+    while let Some(next) = plan.rides.get(at) {
+        at = next;
+    }
+    plan.targets.get(at).map_or(time(id), |line| time(id) + line - time(at))
+}
+
+#[test]
+fn two_drums_near_one_line_never_meet_or_cross() {
+    // A tom and a kick around beat 3, from a flam to nearly a sixteenth apart.
+    for apart in [0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.23] {
+        for from in [2.90, 2.95, 3.0, 3.05] {
+            let mut hits = Vec::new();
+            (1..=4).for_each(|bar| groove(bar, 0.0, &mut hits));
+            hits.retain(|h| (h.time - at(3, 3.0)).abs() > 0.2);
+            hits.push(hit("tom", "Tom 1", at(3, from)));
+            hits.push(hit("kick", "Kick", at(3, from + apart)));
+            hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+            let plan = plan(&request(hits.clone(), Vec::new()));
+            let gap = lands(&plan, &hits, "kick") - lands(&plan, &hits, "tom");
+            assert!(gap >= 0.0139, "{apart} beats apart from {from}: {:.1} ms apart after", gap * 1000.0);
+        }
+    }
+}
+
+#[test]
+fn a_double_is_a_32nd_apart_and_loose_sixteenths_are_not() {
+    // Two kicks from beat 3 on: how far apart, and the line the second is on.
+    for (apart, line) in [(0.11, 0.125), (0.14, 0.125), (0.16, 0.125), (0.20, 0.25), (0.27, 0.25)] {
+        let mut hits = Vec::new();
+        (1..=4).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 3.0)).abs() > 0.2);
+        hits.push(hit("one", "Kick", at(3, 3.01)));
+        hits.push(hit("two", "Kick", at(3, 3.01 + apart)));
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), Vec::new()));
+        let (one, two) = (lands(&plan, &hits, "one"), lands(&plan, &hits, "two"));
+        assert!((one - at(3, 3.0)).abs() < 0.002, "{apart}: the first at {one:.4}");
+        assert!((two - at(3, 3.0 + line)).abs() < 0.002, "{apart}: the second {:.1} ms after", (two - one) * 1000.0);
+    }
+}
+
+/// Bar 3 with three kicks from beat 2.5 into a snare on 3, played these
+/// ms after 2.5: each stroke's line, in beats after 2.5.
+fn lick(played: [f64; 4], notes: Vec<Note>) -> Vec<f64> {
+    let mut hits = Vec::new();
+    (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+    hits.retain(|h| (h.time - at(3, 2.75)).abs() > 0.45 * BEAT);
+    for (k, ms) in played.iter().enumerate() {
+        hits.push(hit(&format!("q{k}"), if k == 3 { "Snare" } else { "Kick" }, at(3, 2.5) + ms / 1000.0));
+    }
+    hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let plan = plan(&request(hits.clone(), notes));
+    (0..4).map(|k| (lands(&plan, &hits, &format!("q{k}")) - at(3, 2.5)) / BEAT).collect()
+}
+
+#[test]
+fn three_quick_kicks_into_a_snare_are_a_figure_and_the_snare_keeps_its_beat() {
+    let sixth = 1.0 / 6.0;
+    let step = BEAT * 1000.0;
+    // Played as people do: hurried, dragged, the middle early.
+    for loose in [[0.0; 4], [5.0, 10.0, -20.0, -15.0], [-12.0, -5.0, -14.0, -20.0]] {
+        let played = [0.0, sixth, 2.0 * sixth, 0.5].map(|at| at * step);
+        let played = [0, 1, 2, 3].map(|k| played[k] + loose[k]);
+        for notes in [Vec::new(), vec![note("Kick", at(3, 2.5)), note("Snare", at(3, 3.0))]] {
+            let lines = lick(played, notes);
+            for (line, meant) in lines.iter().zip([0.0, sixth, 2.0 * sixth, 0.5]) {
+                assert!((line - meant).abs() < 0.003, "{loose:?}: {lines:?}");
+            }
+        }
+    }
+    // A sixteenth and two thirty-seconds, played so, stay so.
+    let lines = lick([0.0, 0.125, 0.25, 0.5].map(|at| at * step), Vec::new());
+    for (line, meant) in lines.iter().zip([0.0, 0.125, 0.25, 0.5]) {
+        assert!((line - meant).abs() < 0.003, "{lines:?}");
+    }
+}
+
+#[test]
+fn a_stroke_on_its_written_note_is_never_the_one_moved_aside() {
+    // A tom played three quarters of a sixteenth before the snare's beat,
+    // both nearest it; the snare is written there, the tom nowhere.
+    for early in [0.10, 0.12] {
+        let mut hits = Vec::new();
+        (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 2.0)).abs() > 0.2);
+        hits.push(hit("tom", "Tom 1", at(3, 2.0 - early)));
+        hits.push(hit("snare", "Snare", at(3, 2.04)));
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), vec![note("Snare", at(3, 2.0))]));
+        assert!((lands(&plan, &hits, "snare") - at(3, 2.0)).abs() < 0.001, "{early}");
+    }
+}
+
+#[test]
+fn a_written_note_past_another_drums_stroke_pulls_nothing() {
+    // Two kicks and a snare from beat 3 on, each played this late, ms; the
+    // part has the second kick where the snare was played.
+    let lines = |late: [f64; 3], notes: Vec<Note>| {
+        let mut hits = Vec::new();
+        (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 3.25)).abs() > 0.45 * BEAT);
+        for (k, class) in ["Kick", "Kick", "Snare"].iter().enumerate() {
+            hits.push(hit(&format!("q{k}"), class, at(3, 3.0 + 0.25 * k as f64) + late[k] / 1000.0));
+        }
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), notes));
+        [0, 1, 2].map(|k| ((lands(&plan, &hits, &format!("q{k}")) - at(3, 3.0)) / BEAT * 4.0 * 100.0).round() / 100.0)
+    };
+    assert_eq!(lines([12.0, 22.0, -20.0], vec![note("Kick", at(3, 3.5))]), [0.0, 1.0, 2.0]);
+    // With the snare written after it, both were only early: the part wins.
+    let part = vec![note("Kick", at(3, 3.5)), note("Snare", at(3, 3.75))];
+    assert_eq!(lines([0.0, 40.0, 25.0], part), [0.0, 2.0, 3.0]);
+}
+
+#[test]
+fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
+    // A kick 35 ms before a tom, the line before nearest the kick, and the
+    // tom nearer its own.
+    for early in [0.045, 0.050] {
+        let mut hits = Vec::new();
+        (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 2.5)).abs() > 0.45 * BEAT);
+        let tom = at(3, 2.5) - early + 0.030;
+        hits.extend([hit("kick", "Kick", tom - 0.035), hit("tom", "Tom 1", tom)]);
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let played = plan(&request(hits.clone(), Vec::new()));
+        let gap = lands(&played, &hits, "tom") - lands(&played, &hits, "kick");
+        assert!((gap - 0.035).abs() < 0.001, "{early}: {:.1} ms apart after", gap * 1000.0);
+        assert!((lands(&played, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom leads");
+        // The part has the kick: it goes there, and the tom keeps its line.
+        let part = plan(&request(hits.clone(), vec![note("Kick", at(3, 2.25))]));
+        assert!((lands(&part, &hits, "kick") - at(3, 2.25)).abs() < 0.001, "{early}: the kick as written");
+        assert!((lands(&part, &hits, "tom") - at(3, 2.5)).abs() < 0.001, "{early}: the tom on its line");
+    }
+}

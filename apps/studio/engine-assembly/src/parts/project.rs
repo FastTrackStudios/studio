@@ -18,7 +18,7 @@ use set_playback::SetPlayback as _;
 impl Engine {
     /// [`run`](Self::run)'s project actions (its arms, as they were).
     pub(crate) fn run_project(&self, action: &actions::Action, request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action, ActionError, Refusal, read::ReadAction};
+        use actions::{Action, Refusal, read::ReadAction};
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             Action::Track(_)
@@ -61,6 +61,26 @@ impl Engine {
                 self.execute(EngineAction::Project(project)).map(|()| None).map_err(Refusal::from)
             }
             Action::AudioItem(action) => self.execute(EngineAction::AudioItem(action.clone())).map(|()| None).map_err(Refusal::from),
+            Action::Tuning(action) => self.execute(EngineAction::Tuning(action.clone())).map(|()| None).map_err(Refusal::from),
+            // A take heard: its notes, written down as one step; or it tuned, in a file.
+            Action::Tuner(ask) => {
+                let actions = self.tuner.request(self.project.state().items, ask.clone())?;
+                let analysed: Vec<_> = actions
+                    .iter()
+                    .filter_map(|action| match action {
+                        TuningAction::SetTunedNotes { id, notes } => Some(serde_json::json!({ "item": id, "notes": notes.len() })),
+                        _ => None,
+                    })
+                    .collect();
+                if !actions.is_empty() {
+                    let state = self.project.state();
+                    let edits = actions.iter().map(|action| action.to_item_action(&state.items).map(ProjectAction::Item)).collect::<Result<_, _>>()?;
+                    self.project.execute_all(edits).map_err(Refusal::from)?;
+                    self.record(request.by, vec![action.name().to_string()], None);
+                }
+                Ok(Some(serde_json::json!({ "analysed": analysed })))
+            }
+            Action::TuningRead(query) => Ok(answer(serde_json::to_value(self.tuner.answer(self.project.state().items, query.clone())?))),
             Action::MidiItem(action) => self.execute(EngineAction::MidiItem(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::Chart(action) => self.execute(EngineAction::Chart(action.clone())).map(|()| None).map_err(Refusal::from),
             Action::VideoItem(action) => self.execute(EngineAction::VideoItem(action.clone())).map(|()| None).map_err(Refusal::from),
@@ -122,29 +142,25 @@ impl Engine {
                 value["actions"] = serde_json::Value::Array(actions);
                 Ok(Some(value))
             }
-            // What the editing engine doesn't work out yet (each with its reason there).
-            Action::Edit(_) | Action::EditRead(_) if editing_engine::waiting(&action.name().to_string()).is_some() => {
-                Err(Refusal::Action(ActionError::NotServed {
-                    name: action.name().to_string(),
-                }))
-            }
             // A computed edit: worked out against the project and its media,
             // applied as one step, answered with what it came to.
             Action::Edit(edit) => {
-                let outcome = self.editor.edit(self.song(), edit.clone()).map_err(Refusal::Edit)?;
-                let actions = outcome_actions(&outcome);
-                if !actions.is_empty() {
-                    self.project.execute_all(actions).map_err(Refusal::from)?;
+                let worked = self.work_out(self.project.state(), edit)?;
+                if !worked.actions.is_empty() {
+                    self.project.execute_all(worked.actions).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
-                Ok(answer(serde_json::to_value(&outcome)))
+                Ok(Some(worked.answer))
             }
-            Action::EditRead(query) => {
-                let answered = self.editor.read(self.song(), query.clone()).map_err(Refusal::Edit)?;
-                Ok(answer(serde_json::to_value(answered)))
-            }
+            Action::EditRead(query) => self.read_edit(self.project.state(), query).map(Some),
             // What happened since a revision: this engine's change log.
             Action::Watch(changes::WatchQuery::ChangesSince { since }) => Ok(answer(serde_json::to_value(self.changes().since(*since)))),
+            // What some actions would do, tried on a copy (`parts::preview`).
+            Action::Preview(asked) => {
+                // Read first: the log isn't held while the actions are tried.
+                let revision = self.changes().revision();
+                Ok(answer(serde_json::to_value(self.preview(self.project.state(), Some(revision), asked))))
+            }
             _ => unreachable!("routed here by `run`"),
         }
     }
@@ -170,6 +186,7 @@ impl Engine {
     pub fn run_batch(&self, batch: actions::Batch) -> Result<u64, actions::BatchError> {
         use actions::{BatchError, Refusal};
         batch.check()?;
+        history::HistoryStore::close_abandoned(&*self.history, history::When(now_seconds()));
         let now = self.changes().revision();
         if let Some(expected) = batch.if_revision
             && expected != now
@@ -184,6 +201,8 @@ impl Engine {
                 step,
                 name: action.name().to_string(),
             })?;
+            // A batch comes from outside the app only (`parts::outside`).
+            self.check_effects(&state, action).map_err(|why| refused(step, why))?;
             let mine = document_actions(&self.parts(), &state, &engine_action).map_err(|why| refused(step, why.into()))?;
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);
@@ -230,38 +249,100 @@ impl Engine {
         revision
     }
 
-    /// The song as the editor reads it: the project as it is now, each
-    /// track's lanes, its regions as the sections a `where` names.
+    /// What a computed edit comes to for `project`, with nothing changed:
+    /// for whoever holds that copy to make as one step of their own (an
+    /// undo belongs to the copy the step was made on).
+    ///
+    /// # Errors
+    /// What the editing engine refuses, or hasn't built.
+    pub fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<WorkedOut, actions::Refusal> {
+        use editing::Editor as _;
+        served_here(&actions::Action::Edit(edit.clone()))?;
+        let outcome = self.editor.edit(song_of(project), edit.clone()).map_err(actions::Refusal::Edit)?;
+        Ok(WorkedOut {
+            answer: answer_of(&outcome),
+            actions: outcome_actions(&outcome),
+        })
+    }
+
+    /// What `query` reads of `project`.
+    ///
+    /// # Errors
+    /// What the editing engine refuses, or hasn't built.
+    pub fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<serde_json::Value, actions::Refusal> {
+        use editing::Editor as _;
+        served_here(&actions::Action::EditRead(query.clone()))?;
+        let answered = self.editor.read(song_of(project), query.clone()).map_err(actions::Refusal::Edit)?;
+        Ok(serde_json::to_value(answered).expect("our own values serialize"))
+    }
+
+    /// The song as the editor reads it, of the project as it is now.
     pub(crate) fn song(&self) -> editing::Song {
-        let state = self.project.state();
-        editing::Song {
-            lanes: state
-                .compings
-                .all()
-                .iter()
-                .filter_map(|owned| match owned.owner {
-                    Owner::Track(track) => Some((track, owned.comping.clone())),
-                    Owner::Item(_) => None,
-                })
-                .collect(),
-            sections: state
-                .marks
-                .regions()
-                .iter()
-                .filter(|region| !region.name.is_empty())
-                .map(|region| editing::Section {
-                    name: region.name.clone(),
-                    span: editing::Span {
-                        from: region.start,
-                        to: region.end,
-                    },
-                })
-                .collect(),
-            editing: state.editing,
-            tracks: state.tracks,
-            items: state.items,
-            tempo: state.tempo,
-        }
+        song_of(self.project.state())
+    }
+}
+
+/// A computed edit, worked out and not made: the document actions it is,
+/// all one step, and what to tell whoever asked.
+#[derive(Debug, Clone)]
+pub struct WorkedOut {
+    pub actions: Vec<ProjectAction>,
+    pub answer: serde_json::Value,
+}
+
+/// What the editing engine doesn't work out yet is refused by name (each
+/// with its reason there).
+fn served_here(action: &actions::Action) -> Result<(), actions::Refusal> {
+    let name = action.name().to_string();
+    match editing_engine::waiting(&name) {
+        Some(_) => Err(actions::Refusal::Action(actions::ActionError::NotServed { name })),
+        None => Ok(()),
+    }
+}
+
+/// What an edit is answered with: what it came to, and how many actions
+/// it was. The actions themselves (25,000 for a song's kit) are in
+/// `edit_read.preview` for whoever wants them.
+fn answer_of(outcome: &EditOutcome) -> serde_json::Value {
+    serde_json::json!({
+        "report": outcome.report,
+        "notes": outcome.notes,
+        "levels": outcome.levels,
+        "mark": outcome.mark,
+        "made": { "comping": outcome.comping.len(), "items": outcome.items.len(), "editing": outcome.editing.len() },
+    })
+}
+
+/// A project as the editor reads it: each track's lanes, its regions as
+/// the sections a `where` names.
+fn song_of(state: ProjectState) -> editing::Song {
+    editing::Song {
+        lanes: state
+            .compings
+            .all()
+            .iter()
+            .filter_map(|owned| match owned.owner {
+                Owner::Track(track) => Some((track, owned.comping.clone())),
+                Owner::Item(_) => None,
+            })
+            .collect(),
+        sections: state
+            .marks
+            .regions()
+            .iter()
+            .filter(|region| !region.name.is_empty())
+            .map(|region| editing::Section {
+                name: region.name.clone(),
+                span: editing::Span {
+                    from: region.start,
+                    to: region.end,
+                },
+            })
+            .collect(),
+        editing: state.editing,
+        tracks: state.tracks,
+        items: state.items,
+        tempo: state.tempo,
     }
 }
 
@@ -272,6 +353,7 @@ impl From<EngineError> for actions::Refusal {
             EngineError::Transport(why) => why.into(),
             EngineError::Project(why) => why.into(),
             EngineError::AudioItem(why) => why.into(),
+            EngineError::Tuning(why) => why.into(),
             EngineError::MidiItem(why) => why.into(),
             EngineError::Refused(why) => *why,
             EngineError::VideoItem(why) => why.into(),
@@ -304,6 +386,7 @@ pub(crate) fn document_actions(parts: &Parts<'_>, state: &ProjectState, action: 
         EngineAction::Project(ProjectAction::Item(action)) => keep_linked(&state.items, action).into_iter().map(Into::into).collect(),
         EngineAction::Project(action) => vec![action.clone()],
         EngineAction::AudioItem(action) => action.to_item_actions(&state.items)?.into_iter().map(ProjectAction::from).collect(),
+        EngineAction::Tuning(action) => vec![action.to_item_action(&state.items)?.into()],
         // A MIDI edit is the item actions its contract says, against the
         // items and the tempo map as they are.
         EngineAction::MidiItem(action) => action.to_item_actions(&state.items, &state.tempo)?.into_iter().map(ProjectAction::from).collect(),
@@ -324,6 +407,7 @@ pub(crate) fn engine_action_of(action: &actions::Action) -> Option<EngineAction>
     use actions::Action;
     Some(match action {
         Action::AudioItem(action) => EngineAction::AudioItem(action.clone()),
+        Action::Tuning(action) => EngineAction::Tuning(action.clone()),
         Action::MidiItem(action) => EngineAction::MidiItem(action.clone()),
         Action::Chart(action) => EngineAction::Chart(action.clone()),
         Action::VideoItem(action) => EngineAction::VideoItem(action.clone()),

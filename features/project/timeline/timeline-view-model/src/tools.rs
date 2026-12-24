@@ -45,6 +45,8 @@ pub enum Act {
     View(Edit),
     /// The rows' height set to this multiple of the theme's, applied live.
     RowsTo(f32),
+    /// An envelope lane as the drag on it would leave it, drawn live.
+    Draft(Box<crate::envelope::Draft>),
     /// Start typing this track's name (the view's own, never sent).
     Rename(TrackId),
     /// Start typing on a band under the ruler (a tempo, a meter, a key, a
@@ -57,16 +59,26 @@ pub enum Act {
         track: TrackId,
         field: tool::Rect,
     },
+    /// What was double-clicked, opened in its editor (the window's).
+    Open(Opens),
     /// An action by name, as a tool of yours asks for it (`live`: a
     /// preview's, applied as it comes; else part of a commit).
     Call { call: action_call::Call, live: bool },
+}
+
+/// What a double-click opens in an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Item(item::ItemId),
+    /// A folder: what's on the tracks inside it, together.
+    Folder(TrackId),
 }
 
 impl Act {
     /// Whether the view applies it from a preview, as it comes.
     #[must_use]
     pub fn is_live(&self) -> bool {
-        matches!(self, Act::View(_) | Act::RowsTo(_) | Act::Call { live: true, .. })
+        matches!(self, Act::View(_) | Act::RowsTo(_) | Act::Draft(_) | Act::Call { live: true, .. })
     }
 }
 
@@ -251,11 +263,16 @@ pub fn profile(bindings: &Bindings) -> Profile {
         .chain(["volume", "pan"].iter().map(|knob| Pick { over: format!("tcp-row@{knob}"), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() }))
         .chain([
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
+            // Double-clicked, a folder or an item opens in its editor.
+            Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            Pick { over: "item".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
+            Pick { over: "lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
             Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
             // The bands under the ruler, a click or a double-click.
             Pick { over: "band".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Left, clicks: None }, tool: BANDS.to_owned() },
             Pick { over: "envelope-lane@foot".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: LANE_HEIGHT.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: ENVELOPE.to_owned() },
+            Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: ENVELOPE.to_owned() },
             // The middle button pans, wherever in the lanes it's pressed.
             Pick { over: "lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
             Pick { over: "envelope-lane".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Middle, clicks: None }, tool: PAN.to_owned() },
@@ -296,7 +313,8 @@ fn taken(scene: &Scene, geometry: &Geometry, at: Point, keys: Held) -> Option<Gr
     ];
     let does = places.into_iter().filter(|(_, here)| *here).find_map(|(place, _)| scene.bindings.does(place, keys))?;
     let swipe = take.map(|lane| (track, drag::swipe_comp(&scene.project, track), lane));
-    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer)
+    let near = drag::EDGE_PX / scene.pixels_per_second.max(f64::EPSILON);
+    drag::grab(does, hit, edge.map(|(_, edge)| edge), fade.map(|(_, edge)| edge), swipe, pointer).map(|grab| drag::on_seam(&scene.project, grab, near))
 }
 
 /// The lanes' drag: what [`taken`] takes hold of, previewed as it
@@ -805,27 +823,69 @@ fn on_lane(geometry: &Geometry, at: Point) -> Option<(automation::EnvelopeId, to
 /// What a press on an envelope lane took hold of.
 #[derive(Debug, Clone, Copy)]
 enum Holding {
-    /// A point, `index`, pressed at `from` (seconds, lane value).
-    Point { id: automation::EnvelopeId, index: usize, from: (f64, f64), at: Point, height: f64 },
-    /// A line (Ctrl) drawn from `from` to where it's let go.
-    Line { id: automation::EnvelopeId, from: (f64, f64), at: Point, height: f64 },
+    /// A point there, by its index.
+    Point(usize),
+    /// A point the press on the curve made.
+    New,
+    /// A line (Ctrl) drawn from the press to where it's let go.
+    Line,
+}
+
+/// A press on an envelope lane: whose, what it holds, where it was pressed
+/// (on the lanes, and as seconds and lane value) and the lane's height.
+#[derive(Debug, Clone, Copy)]
+struct Pressed {
+    id: automation::EnvelopeId,
+    holds: Holding,
+    at: Point,
+    from: (f64, f64),
+    height: f64,
 }
 
 /// The envelope lane's id.
 pub const ENVELOPE: &str = "fts.envelope";
 
-/// An envelope lane: a press on a point drags it; Shift on no point adds
-/// one there; Ctrl draws a line from there to where it's let go
-/// ([`crate::envelope`]'s maths).
+/// An envelope lane: a press on a point drags it, a press on the curve
+/// makes one and drags that, each drawn as it goes; Alt on a point deletes
+/// it, a double-click resets it to the parameter's default; Shift or a double-click off the curve adds one
+/// there; Ctrl draws a line from there to where it's let go
+/// ([`crate::envelope`]'s maths). Times land on the grid, as items do.
 pub struct Envelope {
     scene: SceneRef,
-    holding: Option<Holding>,
+    holding: Option<Pressed>,
+    /// The envelope whose curve the last press made a point on: the second
+    /// press of a double-click there leaves it.
+    made: Option<automation::EnvelopeId>,
 }
 
 impl Envelope {
     #[must_use]
     pub fn new(scene: SceneRef) -> Envelope {
-        Envelope { scene, holding: None }
+        Envelope { scene, holding: None, made: None }
+    }
+
+    /// What letting go of `held` at `at` does, and the lane height there.
+    fn landing(scene: &Scene, held: &Pressed, at: Point) -> (Option<Edit>, f64) {
+        let pps = scene.pixels_per_second.max(f64::EPSILON);
+        let snapping = crate::snapping::Snapping::of(&scene.timeline.view, crate::ruler(&scene.project), false);
+        let seconds = held.from.0 + (at.x - held.at.x) / pps;
+        let lane = (held.from.1 - (at.y - held.at.y) / (held.height - 4.0).max(1.0)).clamp(0.0, 1.0);
+        let edit = match held.holds {
+            Holding::Point(index) => {
+                let point = scene.project.automation.get(held.id).and_then(|envelope| envelope.points.get(index));
+                point.and_then(|point| {
+                    // Up and down alone, it stays at its own time.
+                    let to = if (at.x - held.at.x).abs() < 1.0 { point.at } else { snapping.place(point.at, point.at + seconds - held.from.0) };
+                    crate::envelope::move_point(&scene.project, held.id, index, to, lane)
+                })
+            }
+            Holding::New => {
+                let to = if (at.x - held.at.x).abs() < 1.0 { held.from.0 } else { snapping.time(seconds) };
+                crate::envelope::add_point(&scene.project, held.id, to, lane)
+            }
+            Holding::Line => crate::envelope::draw_line(&scene.project, held.id, held.from, (seconds, lane)),
+        };
+        (edit, lane)
     }
 }
 
@@ -842,46 +902,48 @@ impl Tool for Envelope {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
         let scene = self.scene.borrow();
-        let pps = scene.pixels_per_second.max(f64::EPSILON);
+        let commit = |edit: Option<Edit>| match edit {
+            Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
+            None => Out::Nothing,
+        };
         match input {
-            Input::Press { at, held: keys, .. } => {
+            Input::Press { at, held: keys, clicks, .. } => {
+                let made = self.made.take();
                 let Some((id, lane, value)) = on_lane(geometry, *at) else { return Out::Nothing };
                 let seconds = geometry.to_unit(Along::X, "seconds", at.x).unwrap_or(0.0);
-                if keys.ctrl || keys.meta {
-                    self.holding = Some(Holding::Line { id, from: (seconds, value), at: *at, height: lane.h });
-                    return Out::Nothing;
-                }
-                match crate::envelope::point_at(&scene.project, id, seconds, value, pps, lane.h) {
-                    Some(index) => {
-                        self.holding = Some(Holding::Point { id, index, from: (seconds, value), at: *at, height: lane.h });
-                        Out::Nothing
-                    }
-                    None if keys.shift => Out::Commit(crate::envelope::add_point(&scene.project, id, seconds, value).into_iter().map(Act::Edit).collect()),
-                    None => Out::Nothing,
-                }
+                let double = *clicks > 1;
+                let point = crate::envelope::point_at(&scene.project, id, seconds, value, scene.pixels_per_second.max(f64::EPSILON), lane.h);
+                let holds = match point {
+                    _ if keys.ctrl || keys.meta => Holding::Line,
+                    Some(_) if double && made == Some(id) => return Out::Nothing,
+                    Some(index) if keys.alt => return commit(crate::envelope::delete_point(&scene.project, id, index)),
+                    Some(index) if double => return commit(crate::envelope::reset_point(&scene.project, id, index)),
+                    Some(index) => Holding::Point(index),
+                    None if keys.shift || double => return commit(crate::envelope::add_point(&scene.project, id, seconds, value)),
+                    None if crate::envelope::on_curve(&scene.project, id, seconds, value, lane.h) => Holding::New,
+                    None => return Out::Nothing,
+                };
+                self.holding = Some(Pressed { id, holds, at: *at, from: (seconds, value), height: lane.h });
+                Out::Nothing
+            }
+            Input::Move { at, .. } => {
+                let Some(held) = &self.holding else { return Out::Nothing };
+                let (edit, lane) = Envelope::landing(&scene, held, *at);
+                let draft = edit.and_then(|edit| crate::envelope::draft(&scene.project, held.id, &edit, lane));
+                Out::Preview { readout: draft.as_ref().map(|draft| draft.readout.clone()), actions: draft.map(|draft| Act::Draft(Box::new(draft))).into_iter().collect() }
             }
             Input::Release { at, .. } => {
-                let edit = match self.holding.take() {
-                    Some(Holding::Point { id, index, from, at: start, height }) => {
-                        let (seconds, value) = (from.0 + (at.x - start.x) / pps, from.1 - (at.y - start.y) / (height - 4.0).max(1.0));
-                        crate::envelope::move_point(&scene.project, id, index, seconds, value)
-                    }
-                    Some(Holding::Line { id, from, at: start, height }) => {
-                        let (seconds, value) = (from.0 + (at.x - start.x) / pps, from.1 - (at.y - start.y) / (height - 4.0).max(1.0));
-                        crate::envelope::draw_line(&scene.project, id, from, (seconds, value.clamp(0.0, 1.0)))
-                    }
-                    None => None,
-                };
-                match edit {
-                    Some(edit) => Out::Commit(vec![Act::Edit(edit)]),
-                    None => Out::Nothing,
+                let Some(held) = self.holding.take() else { return Out::Nothing };
+                if matches!(held.holds, Holding::New) {
+                    self.made = Some(held.id);
                 }
+                commit(Envelope::landing(&scene, &held, *at).0)
             }
             Input::Cancel => {
                 self.holding = None;
                 Out::Cancel
             }
-            Input::Hover { .. } | Input::Move { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+            Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
         }
     }
 }
@@ -1112,11 +1174,14 @@ impl Panel {
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
+            (None, _) if clicks >= 2 => return opened_folder(&scene.project, track),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
             (Some(knob @ ("volume" | "pan")), Some(strip)) if clicks >= 2 => {
                 let drag = if knob == "volume" { mixer_view_model::hit::Drag::Volume } else { mixer_view_model::hit::Drag::Pan };
                 mixed(mixer_view_model::gesture::reset(drag, strip))
             }
+            // A button's second click was a click of its own.
+            (Some(_), _) if clicks >= 2 => return Out::Nothing,
             (Some(knob @ ("volume" | "pan")), _) => {
                 let strip = scene.project.mixer.strip(track);
                 self.knob = Some(if knob == "volume" {
@@ -1220,6 +1285,53 @@ impl Tool for Panel {
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// `track` opened, if it's a folder.
+fn opened_folder(project: &project::ProjectState, track: TrackId) -> Out<Act> {
+    if project.tracks.all().iter().any(|each| each.parent == Some(track)) { Out::Commit(vec![Act::Open(Opens::Folder(track))]) } else { Out::Nothing }
+}
+
+/// The opening tool's id.
+pub const OPEN: &str = "fts.open";
+
+/// A double-click in the lanes: the item there opened in its editor; on a
+/// folder's lane (its children's items drawn as one), the folder.
+pub struct Open {
+    scene: SceneRef,
+}
+
+impl Open {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Open {
+        Open { scene }
+    }
+}
+
+impl Tool for Open {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        OPEN
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => {
+                let under = geometry.at(*at);
+                if let Some(item) = under.iter().filter(|anchor| anchor.kind == "item").find_map(|anchor| item_of_anchor(anchor)) {
+                    return Out::Commit(vec![Act::Open(Opens::Item(item))]);
+                }
+                pointer_at(geometry, *at).0.track.map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
+            }
+            Input::Cancel => Out::Cancel,
+            _ => Out::Nothing,
         }
     }
 }

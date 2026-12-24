@@ -39,12 +39,17 @@ live-tap.workspace = true
 # Each strip's fader, playing its automation.
 strip-fader.workspace = true
 automation-writing.workspace = true
+# The mix against a reference track at one loudness (`reference.*`).
+reference-compare.workspace = true
+# Tracks brought to a loudness (`gain_staging.match_loudness`).
+gain-staging.workspace = true
 automation-writer.workspace = true
 automation.workspace = true
 # Each send's level and pan.
 routing.workspace = true
 item.workspace = true
 audio-item.workspace = true
+vocal-tuning.workspace = true
 # MIDI edits, turned into item actions.
 midi-item.workspace = true
 midi-selection.workspace = true
@@ -105,6 +110,8 @@ null-device.workspace = true
 track-fader.workspace = true
 audio-item-document.workspace = true
 audio-item-player.workspace = true
+# Takes heard, and played tuned.
+vocal-tuning-engine.workspace = true
 midi-item-document.workspace = true
 midi-item-player.workspace = true
 lighting-item-document.workspace = true
@@ -167,6 +174,8 @@ media-store.workspace = true
 peak-store.workspace = true
 # Streaming on this device: its five actions.
 streaming-store.workspace = true
+# A song's missing files looked for (`media_finding.find_missing`).
+media-finding.workspace = true
 media-streaming.workspace = true
 # Computed edits: the editing contract's service, and the engine that does it.
 editing.workspace = true
@@ -236,6 +245,8 @@ group.workspace = true
 # Signal's core and its files, as Studio has them (tests/studio_parts
 # includes the assembly's signal.rs and rig.rs).
 signal-engine.workspace = true
+# What a tuned take is heard as (tests/tuning.rs).
+vocal-tuning-dsp.workspace = true
 signal-dsp.workspace = true
 signal-performance-store.workspace = true
 # Studio's video, registered in the tests as Studio registers it

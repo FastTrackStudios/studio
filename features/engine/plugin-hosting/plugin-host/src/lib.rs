@@ -323,8 +323,11 @@ pub enum Lifecycle {
 pub enum InstanceAction {
     /// Make it ready to process at `rate`, in blocks of at most `max_frames`.
     Activate { instance: InstanceId, rate: u32, max_frames: u32 },
+    /// Let go of what processing needs: it isn't ready until it's activated again.
     Deactivate { instance: InstanceId },
+    /// Start an active instance's sound.
     StartProcessing { instance: InstanceId },
+    /// Stop an instance's sound; it stays active.
     StopProcessing { instance: InstanceId },
 }
 
@@ -592,8 +595,13 @@ pub trait PluginHost {
     /// Every plug-in found so far.
     fn plugins(&self) -> Vec<Descriptor>;
 
-    /// What `id` is.
+    /// What `id` is, or why it isn't one here.
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError>;
+
+    /// What `id` is, if it's here: [`describe`](PluginHost::describe) for
+    /// whoever has an answer for a plug-in that isn't (the graph's plan, asked
+    /// at every edit). Not having one is no error, so it's told as none.
+    fn find(&self, id: PluginId) -> Option<Descriptor>;
 
     /// Make an instance of `id`, inactive. Refused if it's blocked.
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError>;

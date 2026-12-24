@@ -98,9 +98,9 @@ pub fn otsu_db(levels: &[f64]) -> Option<f64> {
 }
 
 /// A mic's confident moments: the loose gate's, kept above the valley
-/// of their levels. With the valley, in dBFS.
+/// of their levels, `sensitivity_db` under it. With that floor, in dBFS.
 #[must_use]
-pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64) -> (Vec<usize>, f64) {
+pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64, sensitivity_db: f64) -> (Vec<usize>, f64) {
     let rate = scan.rate();
     let propose = Gate {
         crest_db,
@@ -113,7 +113,7 @@ pub fn confident(samples: &[f32], scan: &Scan, crest_db: f64) -> (Vec<usize>, f6
         .iter()
         .map(|&t| crate::db(attack_level(samples, rate, t)))
         .collect();
-    let Some(valley) = otsu_db(&levels) else {
+    let Some(valley) = otsu_db(&levels).map(|valley| valley - sensitivity_db) else {
         return (moments, f64::NEG_INFINITY);
     };
     let kept = moments
@@ -164,10 +164,12 @@ pub struct Other<'a> {
 
 /// The piece's hits from its close mic `own` alone, refusing the bleed
 /// `others` (the other close mics, same clock and rate) would put there.
+/// A sensitivity asks half as much more or less over that bleed.
 #[must_use]
-pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db: f64) -> Vec<Hit> {
+pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db: f64, sensitivity_db: f64) -> Vec<Hit> {
     let rate = scan.rate();
-    let (moments, _) = confident(own, scan, crest_db);
+    let (moments, _) = confident(own, scan, crest_db, sensitivity_db);
+    let margin = (MARGIN * crate::gain(-sensitivity_db / 2.0)).max(1.1);
     let gains: Vec<(usize, f64)> = others
         .iter()
         .enumerate()
@@ -188,7 +190,7 @@ pub fn without_trigger(own: &[f32], scan: &Scan, others: &[Other<'_>], crest_db:
             } else {
                 f64::INFINITY
             };
-            (over >= MARGIN).then(|| {
+            (over >= margin).then(|| {
                 // 6 dB over the prediction is the least kept; 18 dB over
                 // is as sure as a mic alone gets.
                 let sure = ((crate::db(over) - 6.0) / 12.0).clamp(0.0, 1.0);

@@ -10,10 +10,16 @@
 //!   restart): then it reads the state again.
 //! - [`Changes`]: the service: `since` for a reader that asks, `applied`
 //!   for one that's told. [`WatchQuery`]: the read a front end calls.
+//! - [`Touched`]: a thing in the document a change adds, changes or takes
+//!   away.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+mod touched;
+
+pub use touched::{How, ThingId, Touched};
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
 
@@ -134,6 +140,7 @@ impl ChangeLog {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum WatchQuery {
+    /// What was done since revision `since` (an answer's `next`), and by whom.
     ChangesSince {
         #[serde(default)]
         since: Option<u64>,

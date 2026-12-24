@@ -18,9 +18,11 @@ use studio::harness::{Harness, Mode, Options};
 /// The phone's screen, points (an iPhone 16 Pro).
 const SCREEN: (u32, u32) = (402, 874);
 
-/// What marks a control showing the view: the Console's badge, the badge
-/// on the other tabs, and the view chips the feed once had.
+/// What marks a control showing the view: the badge, the old pages' own,
+/// and the view chips the feed once had.
 const VIEW_MARKS: [&str; 3] = ["data-console-press=badge", "data-live-press=badge", "data-live-view"];
+
+const BADGE: &str = "[data-console-press=badge]";
 
 /// The view's words, as any of those controls draws them.
 const VIEW_WORDS: [&str; 3] = ["live", "queued", "blind"];
@@ -56,6 +58,18 @@ impl Run {
         self.harness.press("Phone").expect("pressed");
         self.harness.release("Phone").expect("let go");
         self.frame();
+    }
+
+    /// The bottom bar's button `word`, pressed, and its page there.
+    fn go_to(&mut self, word: &str) {
+        let tree = self.harness.people[0].window.tree();
+        let said = tree.elements.iter().filter(|element| element.shown.3 > 0.0 && element.text == word && element.shown.1 > 780.0);
+        let (x, y, w, h) = said.map(|element| element.shown).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or_else(|| panic!("{}: no {word} at the bottom", self.step));
+        self.harness.point_at("Phone", (x + w / 2.0, y + h / 2.0)).expect("the phone's window");
+        self.harness.press("Phone").expect("pressed");
+        self.harness.release("Phone").expect("let go");
+        let page = word.to_lowercase();
+        self.until(word, Duration::from_secs(10), |run| run.has(&format!("[data-page-shown={page}]")));
     }
 
     /// A press held `held` long, as the badge wants.
@@ -179,50 +193,38 @@ fn every_ignition_tab_has_one_live_queued_blind_badge() {
         ..Options::default()
     };
     let mut harness = Harness::open(&first, options).expect("the engine opens a song");
+    harness.engine.open_library(&config);
     harness.join("Phone").expect("the phone's window");
     harness.setlist(&folders.songs.display().to_string(), &folders.setlists.display().to_string(), &set.0).expect("the recital opened");
     let mut run = Run { harness, step: "Open Ignition".to_owned() };
 
-    run.until("the set's Overview", Duration::from_secs(30), |run| run.has("[data-home-press=open-view]"));
-    run.tap("[data-home-press=open-view]");
-    // The Console, or the show page when the song has a show (every song
-    // of the vault's recital does): either has the badge.
-    run.until("the Console or the show page", Duration::from_secs(20), |run| run.has("[data-console]") || run.has("[data-live-press=badge]"));
+    run.until("the live page", Duration::from_secs(30), |run| run.has("[data-page-shown=busk] [data-console]"));
 
-    run.step = "Live".to_owned();
-    run.one_badge("Ignition");
-    // The busk page keeps the Console's look, its transport and bar too.
-    if run.has("[data-console]") {
-        assert!(run.has("[data-foot-look=console] [data-home-transport]"), "the Console's transport in the Console's look");
-    }
-    for tab in ["Looks", "FX", "Rig"] {
-        run.tap(&format!("[data-home-tab={tab}]"));
-        run.until(tab, Duration::from_secs(10), |run| run.has(&format!("[data-home-tab={tab}][data-home-on=page]")));
-        run.one_badge(tab);
-        assert!(!run.has("[data-foot-look=console]"), "{tab}'s transport in Home's look");
+    run.step = "Busk".to_owned();
+    run.one_badge("Busk");
+    for page in ["Show", "Looks", "FX", "Rig"] {
+        run.go_to(page);
+        run.one_badge(page);
+        assert!(run.has("[data-view=Live]"), "{page}: live");
     }
 
-    // Blind, from the Ignition tab's badge (the Console's, or the show
-    // page's when the engine follows the show): a tap only hints; held,
-    // it moves on. Still one badge, on every tab, the screen outlined.
+    // Blind, from the live page's badge: a tap only hints; held, it moves
+    // on. Still one badge, on every page, the page ringed.
     run.step = "Blind".to_owned();
-    run.tap("[data-home-tab=Ignition]");
-    run.until("the Ignition tab again", Duration::from_secs(10), |run| run.has("[data-home-tab=Ignition][data-home-on=page]"));
-    let badge = |run: &Run| if run.has("[data-console-press=badge]") { "[data-console-press=badge]" } else { "[data-live-press=badge]" };
-    run.tap(badge(&run));
+    run.go_to("Busk");
+    run.tap(BADGE);
     for _ in 0..30 {
         run.frame();
     }
-    assert!(!run.has("[data-console-view=Queued]") && !run.has("[data-live-badge=Queued]"), "a tap doesn't change the view");
+    assert!(run.has("[data-view=Live]"), "a tap doesn't change the view");
     for _ in 0..2 {
-        run.hold(badge(&run), Duration::from_millis(900));
+        run.hold(BADGE, Duration::from_millis(900));
     }
-    run.until("Blind", Duration::from_secs(5), |run| run.has("[data-console-view=Blind]") || run.has("[data-live-badge=Blind]"));
-    run.one_badge("Ignition");
-    for tab in ["Looks", "FX", "Rig"] {
-        run.tap(&format!("[data-home-tab={tab}]"));
-        run.until(tab, Duration::from_secs(10), |run| run.has(&format!("[data-home-tab={tab}][data-home-on=page]")));
-        run.one_badge(tab);
-        assert!(run.has("[data-lights-edge=Blind]"), "{tab}: Blind outlines the screen");
+    run.until("Blind", Duration::from_secs(5), |run| run.has("[data-view=Blind]"));
+    run.one_badge("Busk");
+    for page in ["Show", "Looks", "FX", "Rig"] {
+        run.go_to(page);
+        run.one_badge(page);
+        assert!(run.has("[data-view=Blind]"), "{page}: Blind rings the page");
     }
 }

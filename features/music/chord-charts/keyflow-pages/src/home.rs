@@ -62,11 +62,81 @@ pub fn key_hue(key: &str) -> Option<u32> {
     Some((fifths * 30 + 20) % 360)
 }
 
+/// A library with fewer charts than this is looked through, not searched.
+const SEARCHED_FROM: usize = 8;
+
+/// Whether `query` finds a chart called `title`: each of its words is in
+/// the title, in any order, whatever the case and the punctuation (`dont
+/// stop` finds `Don't Stop Me`). An empty query finds everything.
+#[must_use]
+pub fn finds(title: &str, query: &str) -> bool {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).flat_map(char::to_lowercase).collect::<String>();
+    let title = plain(title);
+    plain(query).split_whitespace().all(|word| title.contains(word))
+}
+
+/// The library as Home lists it: the snippets, the charts `query` finds,
+/// and how many charts there are in all.
+#[must_use]
+pub fn listed(library: &[Entry], query: &str) -> (Vec<Entry>, Vec<Entry>, usize) {
+    let (snippets, mut charts): (Vec<Entry>, Vec<Entry>) = library.iter().cloned().partition(|entry| entry.snippet);
+    let all = charts.len();
+    charts.retain(|entry| finds(&entry.title, query));
+    (snippets, charts, all)
+}
+
+/// Home's search over a library of `all` charts, `first` the chart Enter
+/// opens. Nothing for a library short enough to look through.
+#[component]
+pub fn Search(query: Signal<String>, all: usize, first: Option<Entry>) -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut query = query;
+    if all < SEARCHED_FROM {
+        return rsx! {};
+    }
+    // 16 px on a phone, or Safari zooms the page to the field.
+    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (32.0, 13) };
+    rsx! {
+        input {
+            "data-library-search": "",
+            r#type: "search",
+            aria_label: "Find a chart",
+            placeholder: "Find a chart",
+            autocomplete: "off",
+            value: "{query}",
+            style: "width:100%; height:{height}px; box-sizing:border-box; padding:0 12px; margin:0 0 8px; border-radius:10px; border:1px solid rgba(255,255,255,0.14); background:#1D1E22; color:inherit; font-size:{font}px;",
+            oninput: move |event| query.set(event.value()),
+            // Its keys are its own, never the window's.
+            onkeydown: move |event| {
+                event.stop_propagation();
+                match event.key().to_string().as_str() {
+                    "Escape" => query.set(String::new()),
+                    "Enter" => {
+                        if let Some(first) = &first {
+                            keyflow.open(first);
+                        }
+                    }
+                    _ => {}
+                }
+            },
+        }
+    }
+}
+
+/// What Home says when a search finds nothing, or there is nothing.
+#[must_use]
+pub fn nothing(all: usize, query: &str, none: &str) -> String {
+    if all == 0 { none.to_owned() } else { format!("No chart is called “{}”", query.trim()) }
+}
+
 /// Home: the charts, then the snippets.
 #[component]
 pub fn PhoneHome() -> Element {
     let keyflow: Keyflow = use_context();
-    let (snippets, charts): (Vec<Entry>, Vec<Entry>) = keyflow.library.read().iter().cloned().partition(|entry| entry.snippet);
+    let query = use_signal(String::new);
+    let (snippets, charts, all) = listed(&keyflow.library.read(), &query.read());
+    let empty = nothing(all, &query.read(), "No charts yet: New chart makes one");
+    let first = charts.first().cloned();
     rsx! {
         div {
             "data-home": "",
@@ -76,7 +146,8 @@ pub fn PhoneHome() -> Element {
             style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:6px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
             div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
-            Group { name: "Charts", empty: "No charts yet: New chart makes one", entries: charts, crate::import::ImportButton { touch: true } }
+            div { style: "margin-top:12px;", Search { query, all, first } }
+            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
@@ -86,7 +157,7 @@ pub fn PhoneHome() -> Element {
 
 /// A heading and its rows in one rounded card.
 #[component]
-fn Group(name: &'static str, empty: &'static str, entries: Vec<Entry>, children: Element) -> Element {
+fn Group(name: &'static str, empty: String, entries: Vec<Entry>, children: Element) -> Element {
     let count = entries.len();
     rsx! {
         div { style: "display:flex; align-items:center; gap:12px; margin:14px 4px 8px; font-size:13px; color:var(--as-muted);",
@@ -195,6 +266,19 @@ mod tests {
             .line(),
             "4/4 · 0 bars"
         );
+    }
+
+    #[test]
+    fn a_search_finds_a_title_by_its_words_whatever_the_punctuation() {
+        use super::{finds, listed, nothing};
+        assert!(finds("Don't Stop Me", "dont stop") && finds("Don't Stop Me", "ME don"));
+        assert!(!finds("Don't Stop Me", "stop now"));
+        assert!(finds("Steady Ground", "  "), "nothing typed finds everything");
+        let library: Vec<Entry> = ["Steady Ground", "Harbor Lights", "Steady On"].map(|title| Entry { title: title.into(), ..entry("") }).into();
+        let snippet = Entry { snippet: true, ..entry("") };
+        let (snippets, charts, all) = listed(&[library.as_slice(), &[snippet]].concat(), "steady");
+        assert_eq!((snippets.len(), charts.iter().map(|chart| chart.title.as_str()).collect::<Vec<_>>(), all), (1, vec!["Steady Ground", "Steady On"], 3));
+        assert_eq!((nothing(0, "", "None yet"), nothing(3, " tide ", "None yet")), ("None yet".to_owned(), "No chart is called “tide”".to_owned()));
     }
 
     #[test]

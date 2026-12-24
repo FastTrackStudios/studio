@@ -204,6 +204,19 @@ pub fn flyout(list: (f64, f64), row_top: f64, (width, height): (f64, f64), room:
 const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; border-radius:9px; background:#1d1e22; border:1px solid #34363c; \
                           box-shadow:0 10px 28px rgba(0,0,0,0.45); font-family:-apple-system, 'SF Pro Text', system-ui, sans-serif; font-size:13px;";
 
+/// Every press in the window, counted by its root as it bubbles there, for
+/// a [`Menu`] to shut on one outside it: its own layer reaches only as far as
+/// the panel it's drawn in. (No fixed box instead: over a list in a layer of
+/// its own it takes the list's presses under Blitz.)
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowPresses(pub Signal<u64>);
+
+/// Gives the window its keys back: a [`Menu`] takes them as it opens, and
+/// one gone with the focus would leave every key going nowhere until the
+/// next click.
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowKeys(pub Callback<()>);
+
 /// The menu: `rows` in a list `width` wide at `left`, `top` (px, in the
 /// layer it's drawn in). `on_pick` is told a picked row's index (in
 /// [`flatten`]'s count), then `on_close`; a press outside or Escape tells
@@ -222,6 +235,20 @@ pub fn Menu(
     on_close: EventHandler<()>,
 ) -> Element {
     let native = try_use_context::<NativeMenus>();
+    // A press anywhere in the window since it opened, but on it: shut.
+    let presses = try_use_context::<WindowPresses>();
+    let opened = use_hook(|| presses.map(|presses| *presses.0.peek()));
+    use_effect(move || {
+        if presses.map(|presses| (presses.0)()) != opened {
+            on_close.call(());
+        }
+    });
+    let keys_home = try_use_context::<WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
+        }
+    });
     // The platform's own, while it says it can: measured where it drops
     // (the window's points), then handed its rows.
     let mut drawn = use_signal(|| native.is_none());
@@ -319,7 +346,8 @@ pub fn Menu(
                 .fts-menu-item[data-enabled="false"] {{ color: #5d6169; background: transparent; }}
             "#
         }
-        // The press outside the list shuts it.
+        // The press outside the list shuts it: here over what the list is
+        // in, and anywhere else in the window by its root ([`WindowPresses`]).
         div { "data-menu-shade": "", style: "position:absolute; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
         div {
             "data-menu": "",

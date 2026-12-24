@@ -4,8 +4,12 @@
 pub mod leaving;
 pub mod library;
 pub mod live;
+pub mod marks;
+pub mod offline;
+pub mod paper;
 pub mod playback;
 pub mod site;
+pub mod unwritten;
 
 use keyflow_pages::state::Entry;
 

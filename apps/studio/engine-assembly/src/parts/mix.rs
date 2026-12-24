@@ -45,6 +45,12 @@ pub(crate) struct Mix {
     /// window, every frame): that lock is held while the mix follows an
     /// edit, which may open media.
     pub(crate) hearing_now: Arc<Mutex<setlist::Hearing>>,
+    /// The mix against its reference: with it on, the graph follows
+    /// `reference_compare::heard`, the reference alone. The engine's, never
+    /// a song's.
+    pub(crate) compared: reference_compare::Compared,
+    /// [`Mix::compared`], for whoever reads it without the mix's lock.
+    pub(crate) compared_now: Arc<Mutex<reference_compare::Compared>>,
     /// The project last followed in reference mode, and what was heard of
     /// it: made again only when the project changes.
     pub(crate) heard: Option<(ProjectState, Option<Arc<ProjectState>>)>,
@@ -52,6 +58,9 @@ pub(crate) struct Mix {
     /// play rate is a correction, so the audio players keep pitch at it.
     /// A person's varispeed, not following, moves pitch with speed.
     pub(crate) keep_pitch: audio_item_player::KeepPitch,
+    /// Hears takes and plays them tuned: the audio players', and the
+    /// mixdown's copies'.
+    pub(crate) tuner: TunerRef,
     /// The transport chases a leader over the show link (`Engine::chase`):
     /// its rate is a correction, kept from pitch as a followed clock's is.
     pub(crate) chasing: bool,
@@ -111,6 +120,8 @@ pub(crate) struct Mix {
     /// What lighting items play against (the patch, fixture types, the
     /// show's cue lists), set from the project before players follow.
     pub(crate) lighting: LightingSource,
+    /// What its safety rules had held at the last report.
+    pub(crate) safety_told: show_cook::tick::SafetyTotals,
     /// The lighting outlet whose universes are sent, once the graph has one.
     pub(crate) lights: dmx_outlet::Source,
     /// Each track's video outlet, as a display reads it.
@@ -139,9 +150,6 @@ pub(crate) struct Mix {
     /// The built-in effects the app gave the engine (`register_effects`):
     /// none until it does. Shared with the mixdown too.
     pub(crate) built_ins: crate::effects::BuiltInsRef,
-    /// What made the engine's video (`register_video`), for the mixdown's
-    /// copies to make theirs: none until the app registers it.
-    pub(crate) video_making: Option<video_making::VideoMakingRef>,
     /// What effects are made for: the longest block, and its channels.
     pub(crate) max_frames: u32,
     pub(crate) channels: u16,
@@ -359,6 +367,24 @@ impl Mix {
             .collect()
     }
 
+    /// What the lighting safety rules held since the last report, as
+    /// metrics; nothing when they held nothing.
+    pub(crate) fn report_light_safety(&mut self) {
+        let (_, ever) = self.lighting.safety();
+        let was = std::mem::replace(&mut self.safety_told, ever);
+        // A player gone takes its count with it: never less than none.
+        let since = |now: u64, was: u64| now.saturating_sub(was);
+        let (flashes, stopped, dark) = (since(ever.strobe_limited, was.strobe_limited), since(ever.stopped, was.stopped), since(ever.darkened, was.darkened));
+        if flashes + stopped + dark > 0 {
+            tracing::info!(
+                { telemetry::metric::LIGHT_FLASHES_HELD } = flashes,
+                { telemetry::metric::LIGHT_HEADS_STOPPED } = stopped,
+                { telemetry::metric::LIGHT_HEADS_DARK } = dark,
+                "lighting safety report"
+            );
+        }
+    }
+
     /// Say each hosted plug-in newly found silent while it hears sound, once.
     pub(crate) fn say_silent_plugins(&self, project: &ProjectState) {
         let rate = f64::from(self.rate.hz());
@@ -559,7 +585,7 @@ impl Mix {
     /// references alone and no effect anywhere (kept while the project is
     /// the same); `None` when it's heard as it is (not reference mode).
     fn as_heard(&mut self, project: &ProjectState) -> Option<Arc<ProjectState>> {
-        if !self.hearing.is_reference() {
+        if !self.hearing.is_reference() && !self.compared.on {
             self.heard = None;
             return None;
         }
@@ -567,6 +593,17 @@ impl Mix {
             && from == project
         {
             return heard.clone();
+        }
+        if !self.hearing.is_reference() {
+            let heard = reference_compare::heard(project, &self.compared).map(Arc::new);
+            if heard.is_none() {
+                // The reference is gone (another song opened): the mix.
+                self.compared.on = false;
+                self.meters.measure_master_aside(false);
+                *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = self.compared;
+            }
+            self.heard = Some((project.clone(), heard.clone()));
+            return heard;
         }
         let kinds = &self.kinds;
         let mut playback = set_performance::reference_playback(project, |kind| Self::sounds(kinds, kind), self.hearing.guide());
@@ -588,6 +625,21 @@ impl Mix {
         self.monitor = monitor;
         self.heard = None;
         self.follow(project);
+    }
+
+    /// Hear the mix against its reference as `compared` says, from now.
+    pub(crate) fn compare(&mut self, compared: reference_compare::Compared, project: &ProjectState) {
+        if self.compared == compared {
+            return;
+        }
+        let heard = self.compared.on || compared.on;
+        self.compared = compared;
+        self.meters.measure_master_aside(compared.on);
+        *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = compared;
+        self.heard = None;
+        if heard {
+            self.follow(project);
+        }
     }
 
     /// Hear songs `by` from now: the song open followed again as it's now
@@ -825,6 +877,9 @@ impl Mix {
                 self.lighting.set_music(music);
             }
             self.lighting.set_safety(&rig.safety);
+            // What an on-stop leaves where it is: nothing, unless the rules
+            // ask it to keep heads or limit where they point.
+            self.lights.set_steady(super::lighting::steady_channels(&rig));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
@@ -920,10 +975,12 @@ impl Mix {
         changed
     }
 
-    /// The players of `song` (its folder; `project` its project) made ready:
-    /// added to the graph parked, each following its items. Nothing for the
-    /// song open, or one ready already; lighting's are left to the switch.
-    pub(crate) fn prepare_players(&mut self, song: std::path::PathBuf, project: &ProjectState) {
+    /// The players of `song` (its folder as the disk names it; `folder` the
+    /// same as the setlist names it, `project` its project) made ready:
+    /// added to the graph parked, each following its items. Its media is
+    /// loaded already (`prepare_song`). Nothing for the song open, or one
+    /// ready already; lighting's are left to the switch.
+    pub(crate) fn prepare_players(&mut self, song: std::path::PathBuf, folder: &std::path::Path, project: &ProjectState) {
         if self.open_song.as_ref() == Some(&song) || self.ready.contains_key(&song) {
             return;
         }
@@ -952,10 +1009,12 @@ impl Mix {
             let _ = self.graph.park(node, true);
             let mut sounding = followed(project, track, kind, &plays, &self.kinds, &mut checked);
             // Its media from its own folder: the store finds a relative name
-            // from the song open's, which isn't this one yet.
+            // from the song open's, which isn't this one yet. The folder as
+            // the setlist names it, as its media was loaded from: through a
+            // link, another path is another file to the store.
             for item in sounding.iter_mut().filter(|item| item.kind == audio_item::KIND) {
                 let relative = match item.data.get(audio_item::SOURCE) {
-                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(song.join(source).to_string_lossy().into_owned()),
+                    Some(item::KindValue::Text(source)) if std::path::Path::new(source).is_relative() => Some(folder.join(source).to_string_lossy().into_owned()),
                     _ => None,
                 };
                 if let Some(full) = relative {

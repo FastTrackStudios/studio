@@ -10,6 +10,7 @@ use notation_view::{PageState, WindowKeys};
 use crate::actions::{Action, Does, SpaceId};
 use crate::chart::OpenChart;
 use crate::parts;
+use crate::practise::Practice;
 use crate::supply::{Opening, Saving, Supply};
 
 /// What doesn't read in the open chart's text, worked out once a change and
@@ -48,17 +49,32 @@ impl Entry {
             ..chart
         }
     }
+
+    /// The chart it opens on its document `live`: as the document has it
+    /// when that was open already, edited since the entry was read.
+    #[must_use]
+    pub(crate) fn opened_on(&self, live: Option<&crate::live::Live>) -> OpenChart {
+        let mut chart = self.opened();
+        if let Some(live) = live.filter(|live| live.open_already) {
+            chart.follow(&live.project.latest().project);
+        }
+        chart
+    }
 }
 
 /// What the window holds, for its parts.
 #[derive(Clone, Copy)]
 pub struct Keyflow {
     pub chart: Signal<OpenChart>,
+    /// Every chart open, a tab each; the one shown is `chart` ([`crate::tabs`]).
+    pub tabs: Signal<crate::tabs::Tabs>,
     pub spaces: Signal<Spaces>,
     /// Where the engraved page's editing is: what the toolbar lights.
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// The chart whose name is being asked for ([`crate::naming`]), if one is.
+    pub naming: Signal<Option<crate::naming::Naming>>,
     /// The window's size as last measured, logical px; none before the
     /// first measure. How it's arranged follows it ([`crate::arrangement`]).
     pub viewport: Signal<Option<(f64, f64)>>,
@@ -70,19 +86,36 @@ pub struct Keyflow {
     /// The room the chart alone last had, px: the window's width then, and
     /// the height ([`Keyflow::page_height`]).
     pub(crate) stage: Signal<Option<(f64, f64)>>,
+    /// Who this window shows the chart for ([`crate::shown`]): kept from
+    /// one song to the next.
+    pub shown_for: Signal<crate::shown::ShownFor>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
     pub player: Signal<Option<crate::playback::Player>>,
     /// Where the playhead is, seconds, while playing; -1 stopped.
     pub playhead: Signal<f64>,
+    /// Whose playhead it is, joined to a song someone plays.
+    pub follows: Signal<crate::live::Follows>,
     /// Where playing starts again, seconds: where it last stopped, or a
     /// bar pressed while stopped.
     pub resume: Signal<f64>,
     /// The mix: 0 the reference alone, 1 the piano alone, both in the middle.
     pub mix: Signal<f32>,
+    /// The chart's own marks of the person here ([`crate::annotate`]).
+    pub marking: Signal<crate::annotate::Marking>,
+    /// What marks are being made with; none: the page is pressed as ever.
+    pub pen: Signal<Option<notation_view::ink::Pen>>,
+    /// The pen as it was last put away.
+    pub last_pen: Signal<notation_view::ink::Pen>,
+    /// Whether a phone shows the practise controls over its chart.
+    pub practising: Signal<bool>,
+    /// How each chart is practised, by where it came from; none: as it is.
+    pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Whether the chart has a melody to play beside its chords.
+    pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
     pub tempo_mark: Signal<u32>,
     /// How many bars a section the palette adds has.
@@ -103,10 +136,21 @@ pub struct Keyflow {
     pub text_hover: Signal<Option<usize>>,
     /// The Text panel's buffer: the chart's text, its caret and selection.
     pub editor: Signal<chord_chart_view::view::editor_state::EditorState>,
+    /// The text the buffer and the chart last had in common. The buffer
+    /// differs from it by what was typed since, the chart by what was
+    /// changed elsewhere since: each is given to the other over this, so
+    /// neither's older text is ever written over the newer.
+    pub(crate) agreed: Signal<String>,
+    /// What the text's caret has had selected on the chart, oldest first:
+    /// the page says each back a frame or more later, and that is an echo,
+    /// not someone pressing the page ([`Keyflow::echoed`]).
+    pub(crate) text_picked: Signal<Vec<notation_view::gesture::Selected>>,
     /// Whether the Text panel has the keyboard (its editor writes it; a
     /// press on the page clears it): then only the window's Ctrl and Alt
     /// keys are Keyflow's, every other key is the text's.
     pub text_focused: Signal<bool>,
+    /// Counts the times the page was asked to take the keyboard.
+    pub(crate) keys_asked: Signal<u64>,
     /// The page of the chart's text as it last read: what every part
     /// shows while the text is mid-edit and doesn't read.
     pub last_page: Signal<chart::ChartPage>,
@@ -173,8 +217,16 @@ pub(crate) struct Typed {
     last: web_time::Instant,
 }
 
-/// The chart follows typing once the last key was this long ago.
-pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
+/// The chart follows typing once the last key was this long ago, at the
+/// most ([`typing_pause`]).
+pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long typing pauses before the page follows it, when drawing the page
+/// takes `drawing`: every key shows where that is quick, and where it isn't
+/// a run of keys is typed without waiting on it.
+pub(crate) fn typing_pause(drawing: std::time::Duration) -> std::time::Duration {
+    (drawing * 3 / 2).clamp(std::time::Duration::from_millis(30), TYPING_SETTLE)
+}
 
 /// Whatever the typing, the chart follows when its first key is this old
 /// (a long run of keys is never kept from the page for longer).
@@ -191,12 +243,6 @@ pub(crate) fn settled(first: web_time::Instant, last: web_time::Instant, pause: 
 /// latest. Laying it out as notes takes longer than drawing it, and a key
 /// typed meanwhile would wait for it.
 pub const HEARD_SETTLE: std::time::Duration = std::time::Duration::from_millis(600);
-
-/// A chart of fewer bars than this follows each key at once: engraving it
-/// takes a few milliseconds, where 150 bars take about 40 in the release web
-/// build (PERF.md), which a key typed meanwhile would wait for; waiting for a
-/// pause to show a short chart would only be slower for no gain.
-pub const DEFER_TYPING_FROM_BARS: usize = 24;
 
 /// Typing this long after the last key is a new undo step.
 pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -218,7 +264,7 @@ impl Keyflow {
             .or_else(|| library.first().cloned().filter(|_| !home_first))
             .filter(|entry| !entry.unread);
         let live = first.as_ref().zip(opener.as_ref()).and_then(|(entry, opener)| (opener.0)(entry));
-        let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), Entry::opened);
+        let chart = first.as_ref().map_or_else(|| OpenChart::new("Untitled", ""), |entry| entry.opened_on(live.as_ref()));
         let last_page = chart.page().unwrap_or_default();
         let mut spaces = Spaces::of(parts::spaces());
         if first.is_some() {
@@ -230,28 +276,44 @@ impl Keyflow {
         chord_chart_view::lang::set_overlays_enabled(false);
         Keyflow {
             chart: Signal::new(chart),
+            tabs: Signal::new(crate::tabs::Tabs::starting(first.is_some())),
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            naming: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),
             stage: Signal::new(None),
             hints: Signal::new(false),
+            shown_for: Signal::new(crate::shown::ShownFor::default()),
             said: Signal::new(None),
             note: Signal::new(None),
             player: Signal::new(player),
             playhead: Signal::new(-1.0),
+            follows: Signal::default(),
             resume: Signal::new(0.0),
             mix: Signal::new(0.5),
+            marking: Signal::default(),
+            pen: Signal::default(),
+            last_pen: Signal::default(),
+            practising: Signal::default(),
+            practices: Signal::default(),
             has_reference: Signal::new(false),
+            has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
-            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
+            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| {
+                let note = app_frame::song::NoteValue::counted_in(last_page.meter.0.into(), last_page.meter.1.into());
+                app_frame::song::shown_bpm(bpm, note).round() as u32
+            })),
+            agreed: Signal::new(buffer.doc.to_string()),
+            text_picked: Signal::new(Vec::new()),
             editor: Signal::new(buffer),
             // Until the text is pressed: the page's keys work from the start.
             text_focused: Signal::new(false),
+            keys_asked: Signal::new(0),
             text_hover: Signal::new(None),
             library: Signal::new(library),
             last_page: Signal::new(last_page),
@@ -278,6 +340,15 @@ impl Keyflow {
     #[must_use]
     pub fn keys(&self) -> WindowKeys {
         self.keys.peek().clone()
+    }
+
+    /// The keyboard the page's, from the text or whatever else has it.
+    pub fn page_takes_keys(self) {
+        let (mut text, mut asked) = (self.text_focused, self.keys_asked);
+        if *text.peek() {
+            text.set(false);
+        }
+        *asked.write() += 1;
     }
 
     /// The space on show.
@@ -353,6 +424,17 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
+                Action::CutNotes if !self.on_notes() => Some("Select the notes to cut".to_owned()),
+                Action::CopyBars | Action::CutNotes if self.on_notes() => {
+                    // What is pasted next is these, not bars copied before.
+                    let mut clipboard = self.clipboard;
+                    clipboard.set(None);
+                    let cut = action == Action::CutNotes;
+                    self.keys().run(if cut { chart::ChartViewAction::ChartCut } else { chart::ChartViewAction::ChartCopy }).err()
+                }
+                Action::PasteBars if self.clipboard.peek().is_none() => self.keys().run(chart::ChartViewAction::ChartPaste).err(),
+                Action::Transpose(by) if self.on_notes() => self.keys().run(chart::ChartViewAction::StepPitch { up: by > 0 }).err(),
+                Action::CutNotes => None,
                 Action::CopyBars => match self.copy_bars() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -361,6 +443,7 @@ impl Keyflow {
                     Err(why) => Some(why),
                 },
                 Action::PasteBars => self.paste_bars().err(),
+                Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
                 Action::Transpose(by) => self.transpose(by).err(),
                 Action::SaveSnippet => match self.save_snippet() {
@@ -395,17 +478,55 @@ impl Keyflow {
                     self.set_mix(now + 0.1 * f32::from(step));
                     None
                 }
+                Action::Speed(step) => {
+                    self.practise(|now| now.stepped(step));
+                    None
+                }
+                Action::Click => {
+                    self.practise(|now| Practice { click: !now.click, ..now });
+                    None
+                }
+                Action::Plays => {
+                    self.practise(|now| Practice { plays: now.plays.next(), ..now });
+                    None
+                }
+                Action::Loop => self.toggle_loop(),
+                Action::Annotate => {
+                    self.go(SpaceId::Chart);
+                    self.sheet.set(None);
+                    self.toggle_pen();
+                    None
+                }
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
-                Action::NewChart => match self.new_chart() {
-                    Ok(made) => {
-                        // Something to write in: with its bars.
-                        self.bare.set(false);
-                        self.note.set(Some(made));
+                // Made once it has a name ([`Keyflow::new_chart`]).
+                Action::NewChart => {
+                    self.naming.set(Some(crate::naming::Naming::New));
+                    None
+                }
+                // Kept once it has a name ([`Keyflow::copy_chart`]).
+                Action::CopyChart => match self.copy_blocked() {
+                    None => {
+                        self.naming.set(Some(crate::naming::Naming::Copy));
                         None
                     }
-                    Err(why) => Some(why),
+                    why => why,
                 },
+                Action::Print | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
+                Action::CloseTab => self.close_shown(),
+                Action::NextTab => {
+                    self.step_tab(1);
+                    None
+                }
+                Action::PreviousTab => {
+                    self.step_tab(-1);
+                    None
+                }
+                // With the pen out they're the marks' steps.
+                Action::Undo | Action::Redo if self.pen.peek().is_some() => {
+                    self.step_marks(action == Action::Undo);
+                    None
+                }
                 Action::Undo => self.history(project::HistoryAction::Undo),
                 Action::Redo => self.history(project::HistoryAction::Redo),
                 _ => None,
@@ -508,8 +629,8 @@ impl Keyflow {
     /// articulation taken off.
     fn articulate(self, articulation: chart::Articulation) -> Result<(), String> {
         use notation_view::gesture::Selected;
-        // In note input: the input's selected chord.
-        if self.page.peek().input.mode.is_input() {
+        // In note input: the input's selected chord; notes selected: them.
+        if self.page.peek().input.mode.is_input() || self.on_notes() {
             return self.keys().run(chart::ChartViewAction::ToggleChordMark { articulation });
         }
         let (bar, beat) = match self.page.peek().selected {
@@ -533,15 +654,9 @@ impl Keyflow {
         if let Some(why) = refused {
             return Err(why.to_string());
         }
-        // The new section selected, to name it or fill its bars: on the
-        // page, and here at once (the page says so a frame later; a second
+        // The new section selected, to name it or fill its bars (a second
         // add, or Enter, straight after must find it).
-        let selected = notation_view::gesture::Selected::Section(after + 1);
-        let _ = self.keys().select(selected);
-        let mut page = self.page;
-        page.write().selected = selected;
-        let mut selecting = self.selecting;
-        selecting.set(Some(selected));
+        self.select(notation_view::gesture::Selected::Section(after + 1));
         Ok(())
     }
 
@@ -575,6 +690,27 @@ impl Keyflow {
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     }
 
+    /// In note input the last note again; else the selected bars written over
+    /// the ones after them, which are selected then: pressed again, again.
+    fn repeat(self) -> Result<(), String> {
+        use notation_view::gesture::Selected;
+        if self.page.peek().input.mode.is_input() || self.on_notes() {
+            return self.keys().run(chart::ChartViewAction::RepeatNote);
+        }
+        let (from, to) = self.selected_bars().ok_or("Select the bars to repeat")?;
+        let text = self.chart.peek().text.clone();
+        let snippet = chart_editing::snippet_of(&text, from, to, "Repeated").map_err(|why| why.to_string())?;
+        let bars = chart_editing::bars_text(&snippet).map_err(|why| why.to_string())?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar: to + 1, bars }).err());
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        let (first, last) = (to + 1, to + 1 + (to - from));
+        self.select(if first == last { Selected::Bar(first) } else { Selected::Bars { from: first, to: last } });
+        Ok(())
+    }
+
     /// The selected bars one long rest (one a section, when they cross into
     /// another), whatever was written on them.
     fn long_rest(self) -> Result<(), String> {
@@ -596,7 +732,11 @@ impl Keyflow {
     fn mark(self, mark: crate::actions::Mark) -> Result<(), String> {
         use chart::{BarMark, ChartAction};
         use notation_view::gesture::Selected;
+        // Over the notes selected: from the beat the first starts in to the
+        // one the last ends in.
+        let over = self.page.peek().notes.filter(|_| self.on_notes()).map(|notes| notes.over);
         let (from, to, at) = match self.page.peek().selected {
+            _ if let Some([(from, beat), (to, _)]) = over => (from, to, u32::from(beat)),
             Selected::Beat { bar, beat } => (bar, bar, beat),
             Selected::Bar(bar) => (bar, bar, 1),
             Selected::Bars { from, to } => (from.min(to), from.max(to), 1),
@@ -609,18 +749,27 @@ impl Keyflow {
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
         match &mut written {
-            BarMark::Hairpin { bars, .. } => *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX),
+            BarMark::Hairpin { bars, beat, until, .. } => {
+                *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
+                if let Some([(_, first), (_, last)]) = over {
+                    (*beat, *until) = (first, last);
+                }
+            }
             BarMark::Dynamic { beat, .. } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
             _ => {}
         }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
         let on = !mark.on(&crate::palette::marks_on(&text, bar, at));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        if written == BarMark::RepeatBar {
+            // Every bar selected.
+            actions.extend((from + 1..=to).map(|bar| ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on }));
+        }
         if on && range {
             match written {
                 BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
                 BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
-                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
+                BarMark::RepeatBar | BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
             }
         }
         let mut refused = None;
@@ -632,25 +781,47 @@ impl Keyflow {
     /// playing, stop (the playhead stays). Why it can't be heard (no sound
     /// card, the piano still loading) is a note: it plays all the same.
     fn play(self) -> Option<String> {
-        let Some(player) = self.player.peek().clone() else {
-            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
-        };
         if *self.playhead.peek() >= 0.0 {
             return self.stop();
         }
+        let Some(player) = self.player.peek().clone() else {
+            return Some("No sound here: Keyflow's piano plays in the desktop app".to_owned());
+        };
         let from = self
             .selected_bars()
             // The chart alone shows no selection: it plays from its progress bar's place.
             .filter(|_| !self.chart_only())
             .and_then(|(bar, _)| self.last_page.peek().bar(bar).and_then(|bar| bar.plays.first().map(|(start, _)| *start)))
             .unwrap_or(*self.resume.peek());
+        let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
-        player.0.play(from);
+        player.0.play(self.practice_now().to_player(from));
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
         // Playing all the same (the page follows): news, not a refusal.
         note.set(player.0.silent());
         None
+    }
+
+    /// The page at the playhead of who plays the song it's joined to, while
+    /// nothing plays here. Whether it is. Called at the screen's pace.
+    pub(crate) fn follow_joined(self, heard: &mut crate::live::HeardAt) -> bool {
+        use crate::live::Follows;
+        let theirs = self.live.peek().as_ref().and_then(|live| live.playing(heard));
+        let (mut follows, mut playhead, mut resume) = (self.follows, self.playhead, self.resume);
+        let was = *follows.peek();
+        let now = crate::live::follow(was, theirs.is_some(), *playhead.peek() >= 0.0);
+        if now != was {
+            follows.set(now);
+            if was == Follows::Theirs {
+                resume.set(*playhead.peek());
+                playhead.set(-1.0);
+            }
+        }
+        if let (Follows::Theirs, Some(at)) = (now, theirs) {
+            playhead.set(at);
+        }
+        now == Follows::Theirs
     }
 
     /// The chart changed: the player is told it when it settles.
@@ -686,16 +857,27 @@ impl Keyflow {
                 if *has_reference.peek() == heard.references.is_empty() {
                     has_reference.set(!heard.references.is_empty());
                 }
-                player.0.follow(&heard);
+                let mut has_melody = self.has_melody;
+                if *has_melody.peek() != heard.has_melody() {
+                    has_melody.set(heard.has_melody());
+                }
+                let practice = self.practice_now();
+                let at = self.playhead.peek().max(*self.resume.peek());
+                let looped = practice.looped.and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
+                player.0.follow(&heard.practised(practice, looped));
             }
             Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
         }
     }
 
     /// Stop; the playhead stays where it stopped, to play on from there.
-    fn stop(self) -> Option<String> {
-        let player = self.player.peek().clone()?;
-        player.0.stop();
+    pub(crate) fn stop(self) -> Option<String> {
+        if *self.follows.peek() == crate::live::Follows::Theirs {
+            let mut follows = self.follows;
+            follows.set(crate::live::Follows::Apart);
+        } else {
+            self.player.peek().clone()?.0.stop();
+        }
         let (mut playhead, mut resume) = (self.playhead, self.resume);
         let at = *playhead.peek();
         if at >= 0.0 {
@@ -728,10 +910,59 @@ impl Keyflow {
         let mut resume = self.resume;
         resume.set(seconds);
         if *self.playhead.peek() >= 0.0
+            && *self.follows.peek() != crate::live::Follows::Theirs
             && let Some(player) = self.player.peek().clone()
         {
-            player.0.play(seconds);
+            player.0.play(self.practice_now().to_player(seconds));
         }
+    }
+
+    /// How the chart shown is practised, for a page to draw.
+    #[must_use]
+    pub fn practice(&self) -> Practice {
+        self.practices.read().get(&self.chart.read().from).copied().unwrap_or_default()
+    }
+
+    /// [`Self::practice`], for an action or the clock: nothing drawn again.
+    #[must_use]
+    pub fn practice_now(&self) -> Practice {
+        self.practices.peek().get(&self.chart.peek().from).copied().unwrap_or_default()
+    }
+
+    /// The chart shown practised another way, heard at once: playing, it
+    /// plays on from the same place in the song.
+    pub fn practise(self, change: impl FnOnce(Practice) -> Practice) {
+        let (was, from) = (self.practice_now(), self.chart.peek().from.clone());
+        let now = change(was);
+        if now == was {
+            return;
+        }
+        let mut practices = self.practices;
+        practices.write().insert(from, now);
+        self.heard_later();
+        let at = *self.playhead.peek();
+        let Some(player) = self.player.peek().clone().filter(|_| at >= 0.0) else { return };
+        self.tell_player();
+        let to = now.starting(&self.last_page.peek(), at);
+        if now.speed != was.speed || to != at {
+            player.0.play(now.to_player(to));
+        }
+    }
+
+    /// The selected bars, else the section playing, played round; looping
+    /// already, on to the end.
+    fn toggle_loop(self) -> Option<String> {
+        if self.practice_now().looped.is_some() {
+            self.practise(|now| Practice { looped: None, ..now });
+            return None;
+        }
+        let at = self.playhead.peek().max(*self.resume.peek());
+        let bars = self.selected_bars().filter(|(from, to)| from != to && !self.chart_only());
+        let Some(bars) = bars.or_else(|| crate::practise::section_at(&self.last_page.peek(), at)) else {
+            return Some("No bars to loop".to_owned());
+        };
+        self.practise(|now| Practice { looped: Some(bars), ..now });
+        None
     }
 
     /// The library's snippets, in its order: what the palette offers,
@@ -739,6 +970,12 @@ impl Keyflow {
     #[must_use]
     pub fn snippets(&self) -> Vec<Entry> {
         self.library.read().iter().filter(|entry| entry.snippet).cloned().collect()
+    }
+
+    /// Whether notes themselves are selected, not a chord or bars.
+    fn on_notes(self) -> bool {
+        let page = self.page.peek();
+        page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
     /// The selected bars, first to last.
@@ -781,14 +1018,30 @@ impl Keyflow {
         Ok(format!("Kept as a snippet: {name}"))
     }
 
-    /// A new chart, opened: what it's called, said back. Where it goes is the
-    /// app's ([`Supply::place`]), else beside the library's charts.
-    fn new_chart(self) -> Result<String, String> {
+    /// A new chart called `name`, opened, with its bars to write in. Where it
+    /// goes is the app's ([`Supply::place`]), else beside the library's charts.
+    ///
+    /// # Errors
+    ///
+    /// There is nowhere to keep it, in words.
+    pub fn new_chart(self, name: &str) -> Result<(), String> {
+        self.start_chart(&crate::naming::Fresh::named(name))
+    }
+
+    /// [`Keyflow::new_chart`], with its artist, tempo, key and meter as the
+    /// New chart window was given them: written before it's first kept, so
+    /// one refused leaves nothing made.
+    ///
+    /// # Errors
+    ///
+    /// There is nowhere to keep it, or its header can't be written, in words.
+    pub fn start_chart(self, fresh: &crate::naming::Fresh) -> Result<(), String> {
         let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
-        let entry = match place {
-            Some(place) => (place.0)(&self.library.peek())?,
-            None => self.place_beside("Untitled", &new_chart_text)?,
+        let mut entry = match place {
+            Some(place) => (place.0)(&self.library.peek(), &fresh.name)?,
+            None => self.place_beside(&fresh.name, &new_chart_text)?,
         };
+        fresh.write_on(&mut entry)?;
         let title = entry.title.clone();
         if let Some(saved) = self.saved {
             saved.call(OpenChart { revision: 1, ..entry.opened() });
@@ -800,7 +1053,10 @@ impl Keyflow {
         let mut library = self.library;
         library.write().push(listed);
         self.open(&entry);
-        Ok(format!("New chart: {title}"))
+        let (mut bare, mut note) = (self.bare, self.note);
+        bare.set(false);
+        note.set(Some(format!("New chart: {title}")));
+        Ok(())
     }
 
     /// A new chart's entry in the folder of the open chart or the library's
@@ -814,13 +1070,14 @@ impl Keyflow {
                 .chain(library.iter().map(|entry| entry.from.clone()))
                 .filter(|from| !from.is_empty())
                 .find_map(|from| std::path::Path::new(&from).parent().map(std::path::Path::to_path_buf))
+                .or_else(|| self.supply.peek().as_ref().and_then(|supply| supply.folder.clone()))
                 .ok_or("Open a chart from a folder first: a new chart is kept beside it")?
         };
         let taken: Vec<String> = self.library.peek().iter().map(|entry| entry.from.clone()).collect();
         let (title, path) = (1..)
             .map(|n| {
                 let title = if n == 1 { base.to_owned() } else { format!("{base} {n}") };
-                let path = folder.join(format!("{}.kf", title.to_lowercase().replace(' ', "-")));
+                let path = folder.join(format!("{}.kf", crate::naming::filed(&title).to_lowercase().replace(' ', "-")));
                 (title, path)
             })
             .find(|(_, path)| !taken.contains(&path.display().to_string()) && !path.exists())
@@ -920,7 +1177,28 @@ impl Keyflow {
         {
             self.retitle(&page.title);
             self.last_page.set(page);
+            self.keep_beat_in_bar();
         }
+    }
+
+    /// The beat selected, when its bar has just become shorter than that:
+    /// the bar's last beat instead, so that what comes next has a beat to go on.
+    fn keep_beat_in_bar(self) {
+        let notation_view::gesture::Selected::Beat { bar, beat } = self.page.peek().selected else { return };
+        let Some(beats) = self.last_page.peek().bar(bar).map(chart::PageBar::beats).filter(|beats| beat > *beats) else { return };
+        self.select(notation_view::gesture::Selected::Beat { bar, beat: beats });
+    }
+
+    /// `selected` selected on the page, and here at once: the page says so a
+    /// frame later, and what's pressed straight after must find it.
+    pub(crate) fn select(self, selected: notation_view::gesture::Selected) {
+        // A page not mounted yet takes it from here when it is.
+        let _ = self.keys().select(selected);
+        let mut page = self.page;
+        page.write().selected = selected;
+        let (mut selecting, mut picked) = (self.selecting, self.text_picked);
+        selecting.set(Some(selected));
+        picked.set(Vec::new());
     }
 
     /// The chart called what its text calls it (a new chart, its title
@@ -938,28 +1216,9 @@ impl Keyflow {
         }
     }
 
-    /// `entry` opened on the chart space. A song listed but not read is read
-    /// first, with Home saying so, and opened when it has come.
-    pub fn open(mut self, entry: &Entry) {
-        if entry.unread {
-            return self.read_to_open(entry.clone());
-        }
-        // Typing meant for the chart being left is that chart's.
-        self.flush_typed();
-        self.stop_typing();
-        let live = self.opener.peek().clone().and_then(|opener| (opener.0)(entry));
-        self.seen.set(live.as_ref().map_or(0, crate::live::Live::changed));
-        self.live.set(live);
-        self.others.set(Vec::new());
-        self.chart.set(entry.opened());
-        self.bare.set(true);
-        self.last_page.set(self.chart.peek().page().unwrap_or_default());
-        self.go(SpaceId::Chart);
-    }
-
     /// `entry`, listed but not read, read by the app's reader and then opened.
     /// Why it couldn't be is said on Home, with the chart that was open still open.
-    fn read_to_open(self, entry: Entry) {
+    pub(crate) fn read_to_open(self, entry: Entry) {
         let mut opening = self.opening;
         let title = entry.title.clone();
         if matches!(*opening.peek(), Opening::Reading { .. }) {
@@ -1045,17 +1304,101 @@ impl Keyflow {
         self.change_as(false, change);
     }
 
-    /// The Text panel's typing: a burst of keys is one undo step. What was
-    /// typed is the chart's when the typing pauses ([`Keyflow::settle_typed`]),
-    /// or at once when anything else needs the chart as it is
-    /// ([`Keyflow::flush_typed`]); the key itself costs the editor's work and no more.
+    /// The Text panel's buffer holds `text`. What was typed is the chart's
+    /// when the typing pauses ([`Keyflow::settle_typed`]), or at once when
+    /// anything else needs the chart as it is ([`Keyflow::flush_typed`]);
+    /// the key itself costs the editor's work and no more.
     pub fn type_in(mut self, text: String) {
+        if text == *self.agreed.peek() {
+            // The chart's own text come back, or what was typed taken out again.
+            if self.typed.peek().is_some() {
+                self.typed.set(None);
+            }
+            return;
+        }
+        // Said again with nothing typed since (the caret moved, someone's
+        // marks drawn again): the pause goes on.
+        if self.typed.peek().as_ref().is_some_and(|typed| typed.text == text) {
+            return;
+        }
         let now = web_time::Instant::now();
         let first = self.typed.peek().as_ref().map_or(now, |typed| typed.first);
         self.typed.set(Some(Typed { text, first, last: now }));
-        let bars: usize = self.last_page.peek().sections.iter().map(|section| section.bars.len()).sum();
-        if bars < DEFER_TYPING_FROM_BARS {
-            self.flush_typed();
+    }
+
+    /// The chart's text put in the buffer where the chart was changed
+    /// elsewhere (an edit on the page, the palette, someone else's), what's
+    /// typed and not the chart's yet kept over it. Gives where the caret
+    /// went, if the buffer changed.
+    pub(crate) fn text_follows(mut self) -> Option<usize> {
+        use chord_chart_view::view::editor_state::{Changes, Selection, TransactionSpec};
+        let text = self.chart.peek().text.clone();
+        // The chart only caught up with the typing: the buffer has all of it already.
+        if text == *self.agreed.peek() {
+            return None;
+        }
+        let had = self.editor.peek().doc.to_string();
+        let merged = crate::live::rebase(&self.agreed.peek(), &had, &text);
+        self.agreed.set(text);
+        // Only what changed: the caret and the rest stay.
+        let (at, end, put) = crate::live::splice(&had, &merged);
+        if at == end && put.is_empty() {
+            return None;
+        }
+        let caret = self.editor.peek().selection.primary().head;
+        let caret = if caret >= end { caret + put.len() - (end - at) } else { caret.min(at + put.len()) };
+        let spec = TransactionSpec::new()
+            .changes(Changes::replace(at..end, put))
+            .selection(Selection::caret(caret))
+            .user_event("remote");
+        let next = self.editor.peek().update(spec);
+        self.editor.set(next);
+        Some(caret)
+    }
+
+    /// The page went from `before` to `now`: what the status line kept from
+    /// earlier gives way to what the page says of it. A refusal stays while
+    /// the selection it was about does, and what the player says while it plays.
+    pub(crate) fn page_moved(self, before: &PageState, now: &PageState) {
+        let (mut note, mut said) = (self.note, self.said);
+        if speaks(before, now) && *self.playhead.peek() < 0.0 && note.peek().is_some() {
+            note.set(None);
+        }
+        if before.selected != now.selected && said.peek().is_some() {
+            said.set(None);
+        }
+    }
+
+    /// Whether the page saying `selected` is it answering the text's caret.
+    /// Not: it was chosen on the page, and what the text asked for before is past.
+    pub(crate) fn echoed(self, selected: notation_view::gesture::Selected) -> bool {
+        let mut picked = self.text_picked;
+        let at = picked.peek().iter().position(|asked| *asked == selected);
+        match at {
+            Some(0) => {}
+            Some(at) => drop(picked.write().drain(..at)),
+            None if picked.peek().is_empty() => {}
+            None => picked.write().clear(),
+        }
+        at.is_some()
+    }
+
+    /// `selected` (what the text's caret is in) selected on the chart.
+    pub(crate) fn pick_from_text(self, selected: notation_view::gesture::Selected) {
+        // More than a page would ever be behind by: a page not there (Home) says nothing back.
+        const BEHIND: usize = 32;
+        let mut picked = self.text_picked;
+        let shown = picked.peek().last().copied().unwrap_or_else(|| self.page.peek().selected);
+        if selected == notation_view::gesture::Selected::Nothing || selected == shown {
+            return;
+        }
+        // No chart shown (Home): nothing to select on.
+        if self.keys().select(selected).is_ok() {
+            let mut picked = picked.write();
+            if picked.len() >= BEHIND {
+                picked.remove(0);
+            }
+            picked.push(selected);
         }
     }
 
@@ -1068,10 +1411,18 @@ impl Keyflow {
 
     /// What was typed made the chart's now: its page, its document, its save.
     pub fn flush_typed(mut self) {
-        let taken = self.typed.write().take();
-        if let Some(typed) = taken {
-            self.change_as(true, |chart| chart.type_text(typed.text));
+        if self.typed.peek().is_some() {
+            self.typed.set(None);
         }
+        // Read from the buffer itself: a key may be in it that nothing has been told of yet.
+        let mine = self.editor.peek().doc.to_string();
+        let base = self.agreed.peek().clone();
+        if mine == base {
+            return;
+        }
+        let text = crate::live::rebase(&base, &mine, &self.chart.peek().text);
+        self.agreed.set(mine);
+        self.change_as(true, |chart| chart.type_text(text));
     }
 
     /// What was typed made the chart's when the typing has paused, or has
@@ -1081,7 +1432,7 @@ impl Keyflow {
             .typed
             .peek()
             .as_ref()
-            .is_some_and(|typed| settled(typed.first, typed.last, TYPING_SETTLE, web_time::Instant::now()));
+            .is_some_and(|typed| settled(typed.first, typed.last, typing_pause(notation_view::engraving::last_took()), web_time::Instant::now()));
         if due {
             self.flush_typed();
         }
@@ -1291,4 +1642,13 @@ pub fn snippet_file(name: &str, n: u32) -> String {
         .collect();
     let slug = if slug.is_empty() { "snippet".to_owned() } else { slug.join("-") };
     if n <= 1 { format!("{slug}.snippet.kf") } else { format!("{slug}-{n}.snippet.kf") }
+}
+
+/// Whether the page has something of its own to say, going from `before` to
+/// `now`: something selected, or note input moved on. The pointer passing
+/// over the chart isn't, nor a chart just opened.
+pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
+    let moved = before.input != now.input || before.selected != now.selected;
+    let busy = now.selected != notation_view::gesture::Selected::Nothing || now.input.mode != keyflow_lang::edit::Mode::Normal;
+    moved && busy
 }

@@ -225,3 +225,27 @@ fn a_copy_of_the_last_song_never_merges_into_the_next() {
     assert_eq!(fresh.document.state(), next.state(), "the window that followed has the new song");
     assert!(engine.foreign() > 0 && stale.host.foreign() > 0, "both dropped the other's frames");
 }
+
+/// Session's clock starts with the program, Keyflow's in 1970: each still
+/// sees the other while they're here, and no longer than that.
+#[test]
+fn two_clocks_far_apart_see_each_other_until_one_goes_quiet() {
+    const SINCE_1970: f64 = 1_798_000_000_000.0;
+    let network = FakeNetwork::new();
+    let (a, b) = (on(&network, 1), on(&network, 2));
+    let here = |device: &Device| device.host.session().people().len();
+    let both = [a, b];
+    let mut now_ms = 0.0;
+    for _ in 0..20 {
+        now_ms += 1_000.0;
+        // One says so now and then; the other looks at who is here in between.
+        both[0].host.heartbeat(now_ms);
+        both[1].host.receive(now_ms + SINCE_1970);
+        both[1].host.heartbeat(now_ms + SINCE_1970);
+        both[0].host.receive(now_ms);
+        assert_eq!((here(&both[0]), here(&both[1])), (2, 2), "at {now_ms} ms");
+    }
+    // The second stops saying anything: gone, by the first's clock.
+    both[0].host.heartbeat(now_ms + session::PRESENCE_TIMEOUT_MS + 1.0);
+    assert_eq!(here(&both[0]), 1);
+}

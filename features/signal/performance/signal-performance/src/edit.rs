@@ -1,4 +1,4 @@
-//! Building a profile: the stacks layer and its patches, one
+//! Building a profile: the stacks layer, its patches and their blocks, one
 //! [`ProfileEdit`] at a time, each with its rule ([`Profile::edit`]). An
 //! edit that is refused leaves the profile as it was; one that's done
 //! leaves it valid ([`Profile::validate`]): every stack has a patch, the
@@ -11,9 +11,10 @@ use alloc::{format, string::String, vec::Vec};
 
 use serde::{Deserialize, Serialize};
 
+use crate::blocks::{BlockEdit, BlockError, edit_blocks};
 use crate::{Patch, PatchId, Playing, Profile, Stack, StackId, Switch};
 
-/// One change to a profile's stacks and patches.
+/// One change to a profile's stacks, patches and blocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "edit")]
 pub enum ProfileEdit {
@@ -46,6 +47,8 @@ pub enum ProfileEdit {
     MovePatch { stack: StackId, patch: PatchId, into: StackId, to: usize, copy: bool },
     /// The patch a stack plays when it's chosen.
     OpensOn { stack: StackId, patch: PatchId },
+    /// A change to the blocks of patch `patch` ([`BlockEdit`]).
+    Blocks { stack: StackId, patch: PatchId, change: BlockEdit },
 }
 
 /// Where a new patch comes from.
@@ -67,6 +70,9 @@ pub enum PatchFrom {
 pub struct Edited {
     pub stack: Option<StackId>,
     pub patch: Option<PatchId>,
+    /// The block, for an edit of blocks (none left: the patch is empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
 }
 
 /// Why an edit was refused.
@@ -84,6 +90,8 @@ pub enum EditError {
     LastStack,
     #[error("a stack keeps one patch at least")]
     LastPatch,
+    #[error(transparent)]
+    Block(#[from] BlockError),
 }
 
 impl Profile {
@@ -103,7 +111,7 @@ impl Profile {
         match edit {
             ProfileEdit::RenameProfile { name } => {
                 self.name = named(&name)?;
-                Ok(Edited { stack: None, patch: None })
+                Ok(Edited { stack: None, patch: None, block: None })
             }
             ProfileEdit::NewStack { name, colour, from } => self.new_stack(&name, colour, from),
             ProfileEdit::RenameStack { stack, name } => {
@@ -150,6 +158,12 @@ impl Profile {
                 let at = self.stack_at(&stack)?;
                 self.stacks[at].playing_patch = self.patch_at(at, &patch)?;
                 Ok(about(stack, Some(patch)))
+            }
+            ProfileEdit::Blocks { stack, patch, change } => {
+                let at = self.stack_at(&stack)?;
+                let p = self.patch_at(at, &patch)?;
+                let block = edit_blocks(&mut self.stacks[at].patches[p].chain, change)?;
+                Ok(Edited { block, ..about(stack, Some(patch)) })
             }
         }
     }
@@ -202,7 +216,7 @@ impl Profile {
         if &self.playing.stack == stack {
             self.playing = opening(&self.stacks[0]);
         }
-        Ok(Edited { stack: Some(self.playing.stack.clone()), patch: None })
+        Ok(Edited { stack: Some(self.playing.stack.clone()), patch: None, block: None })
     }
 
     fn delete_patch(&mut self, stack: &StackId, patch: &PatchId) -> Result<Edited, EditError> {
@@ -302,7 +316,7 @@ pub fn free_name(base: &str, taken: &[&str]) -> String {
 
 /// What an edit is about.
 fn about(stack: StackId, patch: Option<PatchId>) -> Edited {
-    Edited { stack: Some(stack), patch }
+    Edited { stack: Some(stack), patch, block: None }
 }
 
 /// The stack's opening patch, as the one playing.

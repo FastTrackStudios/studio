@@ -101,6 +101,27 @@ fn mute_silences_a_strip() {
     );
 }
 
+/// REAPER 7.86, measured: a muted folder silences what's inside at any
+/// depth, its sends to tracks outside too (they pass `Off`, not just
+/// nothing through the folder).
+#[test]
+fn a_muted_folder_silences_everything_inside() {
+    let mut inside = Track::new(t(3), "Inside");
+    inside.parent = Some(t(2));
+    let mut folder = Track::new(t(2), "Sub");
+    folder.parent = Some(t(1));
+    let tracks = Tracks::from_tracks([Track::new(t(1), "Folder"), folder, inside, Track::new(t(4), "Outside")]);
+    let muted = Mixer::default().apply(&tracks, &MixerAction::SetMute { id: StripId::Track(t(1)), muted: true }).unwrap();
+    let passes = |mixer: &Mixer| [2, 3, 4].map(|n| mixer.pass(&tracks, &Routing::default(), t(n)));
+    assert_eq!(passes(&muted), [Pass::Off, Pass::Off, Pass::On]);
+    assert_eq!(muted.passes(&tracks, &Routing::default()), Some(vec![Pass::On, Pass::Off, Pass::Off, Pass::On]), "the folder's own mute is its strip's");
+    assert!(!muted.strip(t(3)).muted, "the track's own switch stays as it was");
+    let soloed = muted.apply(&tracks, &MixerAction::SetSolo { id: t(3), soloed: true }).unwrap();
+    assert_eq!(soloed.pass(&tracks, &Routing::default(), t(3)), Pass::Off);
+    let open = muted.apply(&tracks, &MixerAction::SetMute { id: StripId::Track(t(1)), muted: false }).unwrap();
+    assert_eq!(open.passes(&tracks, &Routing::default()), None);
+}
+
 #[test]
 fn polarity_turns_the_mix_over() {
     let flipped = after(SetPolarity { id: t(2).into(), inverted: true });
