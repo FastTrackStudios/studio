@@ -14,10 +14,14 @@ const PAGES: &[&str] = &[
 ];
 
 fn open(words: &str) -> (Headless, Asked) {
-    let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state: State { size: SCREEN, words: words.to_owned() } });
+    open_at(words, SCREEN)
+}
+
+fn open_at(words: &str, size: (u32, u32)) -> (Headless, Asked) {
+    let vdom = VirtualDom::new_with_props(MadeUp, MadeUpProps { state: State { size, words: words.to_owned() } });
     let asked = Asked::default();
     vdom.provide_root_context(asked.clone());
-    let mut window = Headless::new(vdom, SCREEN, 0.0);
+    let mut window = Headless::new(vdom, size, 0.0);
     window.settle(100.0);
     (window, asked)
 }
@@ -58,6 +62,9 @@ fn the_bars_are_pressed_over_a_scrolled_list() {
     }
 }
 
+/// A phone upright and on its side (a small one too), an iPad both ways.
+const SIZES: [(u32, u32); 5] = [SCREEN, (844, 390), (667, 375), (834, 1194), (1194, 834)];
+
 /// A thumb's smallest target, points.
 const THUMB: f32 = 44.0;
 
@@ -68,18 +75,37 @@ fn shown_whole(element: &Element) -> bool {
 #[test]
 fn every_control_is_big_enough_for_a_thumb() {
     let mut small = Vec::new();
-    for page in PAGES {
-        let (window, _) = open(page);
+    for (size, page) in SIZES.iter().flat_map(|size| PAGES.iter().map(move |page| (*size, page))) {
+        let (window, _) = open_at(page, size);
         for element in window.tree().elements.iter().filter(|element| element.tag == "button" && shown_whole(element)) {
             let (_, _, w, h) = element.rect;
             // The narrow side may be a little under (a matrix of dots, five
             // keys in a row); the area may not.
             if h < THUMB - 0.5 || w < THUMB - 4.5 {
-                small.push(format!("{page:?}: {w}x{h} {:?} {:?}", element.attrs, element.text));
+                small.push(format!("{size:?} {page:?}: {w}x{h} {:?} {:?}", element.attrs, element.text));
             }
         }
     }
     small.sort();
     small.dedup();
     assert!(small.is_empty(), "{} too small:\n{}", small.len(), small.join("\n"));
+}
+
+/// A phone on its side: every page inside its window, nothing past an edge.
+#[test]
+fn nothing_runs_off_a_phone_on_its_side() {
+    let mut out = Vec::new();
+    for size in [(844, 390), (667, 375)] {
+        for page in PAGES {
+            let (window, _) = open_at(page, size);
+            // A row of chips scrolls; every other button is in sight, or scrolled down to.
+            for element in window.tree().elements.iter().filter(|element| element.tag == "button" && element.attr("data-desk-cluster").is_none()) {
+                let (x, _, w, _) = element.rect;
+                if x < -0.5 || x + w > size.0 as f32 + 0.5 {
+                    out.push(format!("{size:?} {page:?}: {x}+{w} {:?} {:?}", element.attrs, element.text));
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "{}", out.join("\n"));
 }

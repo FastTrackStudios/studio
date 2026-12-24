@@ -213,6 +213,40 @@ pub enum AudioItemError {
     ManyItems,
 }
 
+/// The paths of the media `items` name, their own and their takes', by any
+/// kind that names its media as an audio item does ([`SOURCE`]), and the
+/// guide a stretched one keeps its phase with.
+pub fn sources<'a>(items: impl IntoIterator<Item = &'a Item>) -> impl Iterator<Item = &'a str> {
+    let data = |item: &'a Item| core::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data));
+    let named = |data: &'a KindData| [SOURCE, GUIDE].into_iter().filter_map(move |field| data.get(field));
+    items.into_iter().flat_map(data).flat_map(named).filter_map(|value| match value {
+        KindValue::Text(source) => Some(source.as_str()),
+        _ => None,
+    })
+}
+
+/// `items`, each source `change` gives another for playing that instead:
+/// their own and their takes', whatever kind names its media as an audio
+/// item does ([`SOURCE`]), and a stretched one's guide.
+pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
+    let changed = |data: &KindData| {
+        let mut made: Option<KindData> = None;
+        for field in [SOURCE, GUIDE] {
+            let Some(KindValue::Text(source)) = data.get(field) else { continue };
+            if let Some(source) = change(source) {
+                made.get_or_insert_with(|| data.clone()).insert(field.into(), KindValue::Text(source));
+            }
+        }
+        made
+    };
+    let of_item = |item: &'a Item| {
+        let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
+        let takes = item.takes.iter().filter_map(|take| changed(&take.data).map(|data| ItemAction::SetTake { id: item.id, take: item::Take { data, ..take.clone() } }));
+        own.into_iter().chain(takes).collect::<Vec<_>>()
+    };
+    items.into_iter().flat_map(of_item).collect()
+}
+
 impl AudioItemAction {
     /// What this comes to as actions on items (one each, a relink as many
     /// as play its media), or why it's refused.
@@ -223,22 +257,7 @@ impl AudioItemAction {
         if to.0.is_empty() {
             return Err(AudioItemError::NoSource);
         }
-        let relinked: Vec<ItemAction> = items
-            .all()
-            .iter()
-            .filter(|item| item.kind == KIND)
-            .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
-            .filter(|(_, audio)| audio.source == *from || audio.guide.as_ref().is_some_and(|guide| guide.source == *from))
-            .map(|(id, mut audio)| {
-                if audio.source == *from {
-                    audio.source.clone_from(to);
-                }
-                if let Some(guide) = audio.guide.as_mut().filter(|guide| guide.source == *from) {
-                    guide.source.clone_from(to);
-                }
-                ItemAction::SetItemData { id, data: audio.to_data() }
-            })
-            .collect();
+        let relinked = sources_changed(items.all().iter().filter(|item| item.kind == KIND), |source| (source == from.0).then(|| to.0.clone()));
         if relinked.is_empty() {
             return Err(AudioItemError::NothingPlays);
         }
@@ -323,6 +342,20 @@ mod tests {
         assert_eq!(Relink { from: "Media/Kick.wav".into(), to: "".into() }.to_item_actions(&items), Err(AudioItemError::NoSource));
         assert_eq!(relink.to_item_action(&items), Err(AudioItemError::ManyItems));
         assert_eq!(SetItemGain { id: ItemId(2), gain: 0.5 }.to_item_actions(&items).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_stretched_items_guide_moves_with_its_media() {
+        let mut stretched = AudioItem::new("Media/Snare.wav");
+        stretched.guide = Some(Guide { source: "Media/Kick.wav".into(), later: 0.25 });
+        let items = Items::from_items([stretched.item(ItemId(1), TrackId(1), 0.0, 1.0)]);
+        assert_eq!(sources(items.all()).collect::<alloc::vec::Vec<_>>(), ["Media/Snare.wav", "Media/Kick.wav"]);
+        let relink = Relink { from: "Media/Kick.wav".into(), to: "Found/Kick.wav".into() };
+        let actions = relink.to_item_actions(&items).unwrap();
+        let [ItemAction::SetItemData { data, .. }] = actions.as_slice() else { panic!("{actions:?}") };
+        let moved = AudioItem::from_data(data).unwrap();
+        assert_eq!(moved.source, "Media/Snare.wav".into());
+        assert_eq!(moved.guide, Some(Guide { source: "Found/Kick.wav".into(), later: 0.25 }));
     }
 
     #[test]

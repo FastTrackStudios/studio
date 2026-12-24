@@ -1241,3 +1241,32 @@ What was slow, and what changed:
 | Typing at 250 ms, the page (80 ms of it the pause) | 239 / 313 |
 | Burst of 12 at 40 ms, the text | 42 / 60 |
 | Palette press, the page | 64 / 105 |
+
+## Keyflow: an edit in a long chart (2026-12-24, battleship)
+
+A made-up chart of eight-bar sections, one chord changed half way down
+(`tests/long_chart_bench.rs`), native, the dev profile, median ms:
+
+| | Read | Lay out | Draw (SVG pieces) | All |
+|---|---|---|---|---|
+| 152 bars, 5 pages, before | 7.0 | 19.6 | 10.6 | 37 |
+| after | 3.9 | 6.7 | 2.9 | 13.5 |
+| 480 bars, 16 pages, before | 19.5 | 78.7 | 63.6 | 162 |
+| after | 13.4 | 22.1 | 9.4 | 45 |
+
+"Before" was on a busier machine (load 140, against 60): reading, which
+didn't change, says how much of the difference is that.
+
+- Each page was drawn by going over the whole chart, and so was the ink that
+  spaces its lines: both go over it once now.
+- A chord symbol was measured afresh for every bar, several times a bar. A
+  style remembers what it measured.
+- Keeping the lines an edit left alone was built, and taken out again: it kept
+  114 of 120, and copying them cost what laying them out does.
+
+In the browser an edit's other pages keep their elements, and the pause after
+a key follows what the last drawing took (30 to 150 ms). In
+`tests/web/keyflow-typing.mjs` (load average 60), against the table above:
+typing at 250 ms, the page 157 / 289; a palette press, the page 51 / 106.
+
+Command: `cargo test -p engraver --lib -- tests::long_chart_bench --ignored --nocapture`

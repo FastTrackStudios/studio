@@ -123,11 +123,17 @@ fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
     format!("{around} {name}")
 }
 
+/// Whether the hits of `class` are looked for.
+fn detects(preset: &Preset, class: &ClassLabel) -> bool {
+    preset.classes.iter().find(|spec| spec.label == *class).is_none_or(|spec| spec.detects)
+}
+
 fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
     let name = called(project, preset, track);
     let held = group.and_then(|group| group.tracks.iter().find(|held| held.track == track));
     let (class, trigger) = match held {
-        Some(held) => (held.classes.first().cloned(), held.key),
+        // On a drum nobody listens for (a hat, a ride), it's on none.
+        Some(held) => (held.classes.iter().find(|class| detects(preset, class)).cloned(), held.key),
         None => (
             class_of(project, preset, track),
             classes::is_key_name(preset, name_of(project, track)),

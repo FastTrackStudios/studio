@@ -90,13 +90,13 @@ fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
         inks: inks(),
         tempo: Rc::new(TempoMap::constant(120.0, TimeSignature::COMMON)),
         grid: None,
-        lanes: (0..lanes)
+        lanes: Rc::new((0..lanes)
             .map(|_| Lane {
                 ink: Color::WHITE,
                 pieces: (0..slices).map(piece).collect(),
                 alone: false,
             })
-            .collect(),
+            .collect()),
         classes: vec![class("Kick", 0), class("Snare", 1)],
         hits: (0..slices * 24).map(hit).collect(),
         moves: Rc::new([]),
@@ -210,7 +210,7 @@ impl Trace for Loud {
 #[test]
 fn a_quiet_mic_is_drawn_as_tall_as_a_loud_one() {
     let tall = |loud: Option<f32>, gain: f64| {
-        let mut lane = sheet(&clicks(Read::Whole), 1, 2).lanes.remove(0);
+        let mut lane = sheet(&clicks(Read::Whole), 1, 2).lanes[0].clone();
         for piece in &mut lane.pieces {
             piece.trace = Some(Rc::new(Loud(loud)));
             piece.gain = gain;

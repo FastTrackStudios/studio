@@ -12,7 +12,8 @@
 //! 4. **Alterations** - Scaled, stacked or inline (b5, #9)
 //! 5. **Bass** - Scaled, after slash (/G, /Bb)
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use kurbo::{Point, Rect};
 use peniko::Color;
@@ -92,6 +93,26 @@ pub struct HarmonyStyle {
     pub text_font_metrics: Option<TextFontMetrics>,
     /// Optional symbol font metrics for symbols.
     pub symbol_font_metrics: Option<TextFontMetrics>,
+    /// How far symbols measured in this style reached, for its clones too: a
+    /// chart asks after the same few chords in every bar, many times over.
+    reaches: Reaches,
+}
+
+/// Symbols measured, by their text.
+type Reaches = Arc<Mutex<HashMap<String, Vec<(MeasuredAs, (f64, f64))>>>>;
+
+/// Everything but its text a symbol's reach is measured by.
+#[derive(PartialEq)]
+struct MeasuredAs {
+    /// Printed in place of the chord's own symbol.
+    shown: Option<String>,
+    vertical_bass: bool,
+    stack: f64,
+    notation: ChordNotation,
+    symbol_set: SymbolSet,
+    sizes: [f64; 4],
+    /// The text's font and the symbols', which metrics are read from.
+    fonts: [Option<usize>; 2],
 }
 
 impl std::fmt::Debug for HarmonyStyle {
@@ -131,11 +152,38 @@ impl Default for HarmonyStyle {
             // Font metrics (use estimation if not provided)
             text_font_metrics: None,
             symbol_font_metrics: None,
+            reaches: Reaches::default(),
         }
     }
 }
 
 impl HarmonyStyle {
+    /// How far left and right of its anchor `symbol` reaches in this style,
+    /// printed as `shown` if that's given: measured by `measure` the first
+    /// time it is asked.
+    pub(crate) fn reach(&self, symbol: &str, shown: Option<&str>, vertical_bass: bool, stack: f64, measure: impl FnOnce() -> (f64, f64)) -> (f64, f64) {
+        let by = MeasuredAs {
+            shown: shown.map(str::to_owned),
+            vertical_bass,
+            stack,
+            notation: self.notation,
+            symbol_set: self.symbol_set,
+            sizes: [self.root_size, self.superscript_scale, self.bass_scale, self.superscript_offset],
+            fonts: [&self.text_font_metrics, &self.symbol_font_metrics].map(|font| font.as_ref().map(TextFontMetrics::font)),
+        };
+        let mut reaches = self.reaches.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, reach)) = reaches.get(symbol).and_then(|measured| measured.iter().find(|(was, _)| *was == by)) {
+            return *reach;
+        }
+        let reach = measure();
+        // An engine kept for good is asked after every chord anyone types.
+        if reaches.len() >= 4096 {
+            reaches.clear();
+        }
+        reaches.entry(symbol.to_owned()).or_default().push((by, reach));
+        reach
+    }
+
     /// Create a standard notation style.
     #[must_use]
     pub fn standard() -> Self {

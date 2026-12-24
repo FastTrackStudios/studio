@@ -1,6 +1,10 @@
 //! The editor's pure half: which tracks are shown, what plays on each, and
 //! what every gesture does.
 
+pub mod cuts;
+#[cfg(test)]
+mod cuts_tests;
+pub mod hits;
 pub mod look;
 pub mod pointer;
 pub mod shown;

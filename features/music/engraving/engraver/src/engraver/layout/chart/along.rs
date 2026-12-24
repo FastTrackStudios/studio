@@ -168,7 +168,7 @@ impl ChartLayoutEngine {
                     content_width: width,
                     clef_width: 0.0,
                     is_final: false,
-                    system_artic_lift: chord_renderer::system_articulation_lift(std::iter::once(measure), spatium),
+                    system_artic_lift: chord_renderer::system_articulation_lift(std::iter::once(measure), plan.pushed_into(Some(measure_idx)), spatium),
                     section_start_dynamic_stack: None,
                     chart_measurements: &chart_measurements,
                     global_section_measure_offset: offsets.get(&section).copied().unwrap_or(0),

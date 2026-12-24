@@ -267,6 +267,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -1815,6 +1816,7 @@ dependencies = [
  "audio-editor-canvas",
  "audio-item",
  "comping",
+ "components",
  "dioxus",
  "edit-classes-dsp",
  "editing",
@@ -1828,6 +1830,7 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "track",
+ "value-drag",
  "web-time",
 ]
 
@@ -12925,6 +12928,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 
@@ -13995,12 +13999,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -22648,6 +22662,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22989,6 +23004,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",
@@ -23222,6 +23238,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23238,7 +23255,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",

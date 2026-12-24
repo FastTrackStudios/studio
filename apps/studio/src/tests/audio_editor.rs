@@ -53,6 +53,22 @@ fn sized(window: &mut Window) {
     window.settle();
 }
 
+/// The left button pressed at `from` and let go at `to`.
+fn drag(window: &mut Window, from: tool::Point, to: tool::Point) {
+    use tool_host::host::Raw;
+    let held = tool::Held::default();
+    let press = Raw::Down {
+        at: from,
+        held,
+        button: tool::Button::Left,
+        clicks: 1,
+    };
+    for raw in [press, Raw::Move { at: to, held }, Raw::Up { at: to, held }] {
+        window.does(|screen| screen.audio_remote.feed(&raw));
+    }
+    window.settle();
+}
+
 /// The lanes drawn now, by name.
 fn lanes(window: &mut Window) -> Vec<String> {
     let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("the editor's drawn");
@@ -105,15 +121,7 @@ fn its_keys_are_the_keymaps_and_a_click_in_it_picks_and_seeks() {
             y: lane.y + lane.h / 2.0,
         }
     };
-    window.does(|screen| {
-        screen.audio_remote.feed(&tool_host::host::Raw::Down {
-            at,
-            held: tool::Held::default(),
-            button: tool::Button::Left,
-            clicks: 1,
-        })
-    });
-    window.settle();
+    drag(&mut window, at, at);
     let picked: Vec<u64> = cody.borrow().timeline().presence.items.iter().map(|item| item.0).collect();
     assert_eq!(picked, [20, 30], "both mics' items at that moment");
 }
@@ -126,4 +134,115 @@ fn what_it_shows_is_the_windows_own() {
     let mut window = Window::open_on(cody, None, "MIDI");
     window.does(|screen| screen.run_audio_edit(audio_editor_view::Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })));
     assert_eq!(window.does(|screen| screen.audio_shown.peek().side), Side::Recorded);
+}
+
+#[test]
+fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Origin};
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let kick = ClassLabel::new("Kick");
+    let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
+    group.tracks = [(2, "Kick"), (3, "Snare")].map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)])).to_vec();
+    group.events = [("k1", 1.0), ("k2", 3.0)].map(|(id, at)| Event::new(EventId(id.into()), kick.clone(), at)).to_vec();
+    super::common::run(&cody, EditingAction::AddEditGroup { group }).expect("the kit");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
+    sized(&mut window);
+    let page = window.html();
+    assert!(page.contains(r#"data-hit-row="Kick""#) && page.contains(r#"data-hits="2""#), "the kick's row counts its hits");
+    let hits = || -> Vec<(f64, Origin)> {
+        let project = cody.borrow().project();
+        project.editing.group(EditGroupId(1)).expect("the kit").events.iter().map(|event| (event.at, event.origin)).collect()
+    };
+    let near = |at: f64, want: f64| (at - want).abs() < 2e-3;
+
+    // The first hit, dragged half a second later.
+    let (from, to) = {
+        let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+        let lane = drawn.of_kind("audio-lane").next().expect("the kick").rect;
+        let item = drawn.of_kind("audio-item").next().expect("its item").rect;
+        let at = |seconds: f64| tool::Point { x: item.x + item.w * seconds / 8.0, y: lane.y + lane.h / 2.0 };
+        (at(1.0), at(1.5))
+    };
+    drag(&mut window, from, to);
+    assert!(near(hits()[0].0, 1.5), "dragged: {:?}", hits());
+
+    // It's still picked: nudged, locked, taken away, each a step of its own.
+    assert!(key(&mut window, "<S-right>"));
+    window.settle();
+    assert!(near(hits()[0].0, 1.51), "nudged: {:?}", hits());
+    assert!(key(&mut window, "<tab>"));
+    window.settle();
+    let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+    let picked: Vec<bool> = drawn.of_kind("audio-hit").map(|hit| hit.flag("selected")).collect();
+    assert_eq!(picked, [false, true], "on to the next");
+    assert!(key(&mut window, "l"));
+    window.settle();
+    assert_eq!(hits()[1].1, Origin::Approved);
+    assert!(key(&mut window, "<delete>"));
+    window.settle();
+    assert_eq!(hits().len(), 1);
+    super::common::run(&cody, project::HistoryAction::Undo).expect("a step to undo");
+    assert_eq!(hits().len(), 2, "one step");
+}
+
+#[test]
+fn a_kit_is_sliced_slipped_and_cut_out_as_one_and_each_is_one_step() {
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody.clone(), None, "MIDI");
+    window.does(|screen| screen.open_editor(Opens::Folder(TrackId(1))));
+    sized(&mut window);
+    // Each mic's slices: where they are, and what of the recording they play.
+    let slices = |track: u64| -> Vec<[f64; 3]> {
+        let project = cody.borrow().project();
+        let mut on: Vec<[f64; 3]> = project.items.on(TrackId(track)).map(|item| [item.position, item.end(), item.offset].map(|at| (at * 1000.0).round() / 1000.0)).collect();
+        on.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        on
+    };
+    let at = |window: &mut Window, seconds: f64| {
+        let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+        let lane = drawn.of_kind("audio-lane").next().expect("the kick").rect;
+        let first = drawn.of_kind("audio-item").next().expect("a slice");
+        let (item, start, length) = (first.rect, first.num("start"), first.num("length"));
+        tool::Point {
+            x: item.x + item.w * (seconds - start) / length,
+            y: lane.y + lane.h / 2.0,
+        }
+    };
+    assert!(key(&mut window, "2"), "the slice tool");
+    window.settle();
+    for seconds in [2.0, 4.0] {
+        let here = at(&mut window, seconds);
+        drag(&mut window, here, here);
+    }
+    assert_eq!(slices(2).len(), 3);
+    assert_eq!(slices(2), slices(3), "both mics, at the same moments");
+    assert_eq!(slices(4).len(), 1, "the bass is no part of the kit");
+
+    assert!(key(&mut window, "3"), "the slip tool");
+    window.settle();
+    let (from, to) = (at(&mut window, 3.0), at(&mut window, 2.5));
+    drag(&mut window, from, to);
+    let slid = slices(2);
+    assert!((slid[1][2] - 2.5).abs() < 0.01, "half a second more of it has gone by: {slid:?}");
+    assert_eq!(slid, slices(3));
+
+    common::run(&cody, project::HistoryAction::Undo).expect("the slip");
+    assert!((slices(3)[1][2] - 2.0).abs() < 0.01, "back in one step");
+    common::run(&cody, project::HistoryAction::Undo).expect("the second cut");
+    assert_eq!((slices(2).len(), slices(3).len()), (2, 2));
+
+    // A slice taken out.
+    assert!(key(&mut window, "1"), "the pointer");
+    window.settle();
+    let here = at(&mut window, 1.0);
+    drag(&mut window, here, here);
+    assert!(key(&mut window, "<delete>"));
+    window.settle();
+    assert_eq!((slices(2).len(), slices(3).len()), (1, 1), "every mic's");
 }

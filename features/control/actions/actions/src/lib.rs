@@ -368,6 +368,7 @@ impl Action {
             | Action::Room(_)
             | Action::Listen(_)
             | Action::Streaming(_)
+            | Action::MediaFinding(_)
             | Action::PluginQuery(_)
             | Action::Workspace(_)
             | Action::Dock(_)
@@ -693,6 +694,9 @@ pub enum Refusal {
     Listen(render::ListenError),
     #[error(transparent)]
     Streaming(media_streaming::StreamingError),
+    /// Looking for missing media's: no such folder.
+    #[error(transparent)]
+    MediaFinding(media_finding::Refused),
     #[error(transparent)]
     VideoCapture(video_decoder::writer::CaptureError),
     #[error(transparent)]
@@ -809,6 +813,7 @@ from_errors!(
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
+    MediaFinding(media_finding::Refused),
     VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
     Workspace(workspace::WorkspaceError),
@@ -963,6 +968,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "media_finding",
         "midi_item",
         "chart",
         "video_item",
@@ -1860,7 +1866,9 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2099,6 +2107,10 @@ actions! {
         LoadMultitracks "load_multitracks" Changes,
         PrepareForSharing "prepare_for_sharing" Changes,
     }
+    // A song's missing media looked for, beside it or in a folder.
+    MediaFinding("media_finding", media_finding::MediaFindingAction, media_finding::MediaFindingAction) {
+        FindMissing "find_missing" Changes,
+    }
     PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
         ListEffects "list_effects" Reads,
         ListEffectParameters "list_effect_parameters" Reads,
@@ -2228,6 +2240,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,
