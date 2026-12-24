@@ -1186,6 +1186,17 @@ impl Keyflow {
         }
     }
 
+    /// Stopped once `at` is past the last bar and its sound, to play from the
+    /// start again; not in a loop, nor under a recording, which may go on.
+    pub(crate) fn stop_at_the_end(self, at: f64) {
+        if self.practice_now().looped.is_some() || *self.has_reference.peek() || !crate::playback::is_over(&self.last_page.peek(), at) {
+            return;
+        }
+        self.stop();
+        let mut resume = self.resume;
+        resume.set(0.0);
+    }
+
     /// Stop; the playhead stays where it stopped, to play on from there.
     pub(crate) fn stop(self) -> Option<String> {
         if *self.follows.peek() == crate::live::Follows::Theirs {

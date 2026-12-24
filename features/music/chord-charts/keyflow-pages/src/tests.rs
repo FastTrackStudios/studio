@@ -3035,6 +3035,17 @@ mod annotating {
 }
 
 #[test]
+fn a_chart_is_over_once_its_last_chord_has_rung() {
+    let page = OpenChart::new("Short", "Short\n#C 120bpm 4/4\n\nVS 2\nC\nG\n")
+        .page()
+        .expect("a page");
+    let over = |at| crate::playback::is_over(&page, at);
+    assert!(!over(0.0) && !over(3.9) && !over(4.5), "to the end of bar 2, and while it rings");
+    assert!(over(6.0));
+    assert!(!crate::playback::is_over(&chart::ChartPage::default(), 9.0), "nothing to end");
+}
+
+#[test]
 fn a_rit_is_played_slower_and_slower_until_a_tempo() {
     use time::Seconds;
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");

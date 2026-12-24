@@ -154,7 +154,11 @@ pub fn KeyflowWindow(
                 said = now;
             }
             match player.0.position() {
-                Some(at) => playhead.set(keyflow.practice_now().from_player(at)),
+                Some(at) => {
+                    let at = keyflow.practice_now().from_player(at);
+                    playhead.set(at);
+                    keyflow.stop_at_the_end(at);
+                }
                 // Stopped by itself (the end): where it stopped is kept.
                 None => {
                     let mut resume = keyflow.resume;

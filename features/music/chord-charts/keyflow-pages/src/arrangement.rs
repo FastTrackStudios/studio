@@ -162,6 +162,16 @@ pub fn sheet_height(detent: Detent, area: f64) -> f64 {
     }
 }
 
+/// Room a phone's keyboard leaves, px, too little to share between the chart
+/// and the text being typed.
+const SHORT: f64 = 240.0;
+
+/// Whether `area` is what a keyboard leaves of a phone's window.
+#[must_use]
+pub fn is_short(area: f64) -> bool {
+    area > 0.0 && area < SHORT
+}
+
 /// A sheet at `detent` pulled `dy` px down (up negative): its height under
 /// the finger, never past the large detent, never gone.
 #[must_use]
@@ -410,6 +420,7 @@ mod tests {
     #[test]
     fn a_sheet_dragged_follows_the_finger_and_settles_as_the_shells_does() {
         let area = 700.0;
+        assert!(is_short(200.0) && !is_short(area) && !is_short(270.0) && !is_short(0.0));
         let medium = sheet_height(Detent::Medium, area);
         assert_eq!(sheet_dragged(Detent::Medium, -100.0, area), medium + 100.0, "pulled up");
         assert_eq!(sheet_dragged(Detent::Medium, 100.0, area), medium - 100.0, "pushed down");
