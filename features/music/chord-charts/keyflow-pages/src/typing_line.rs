@@ -62,6 +62,27 @@ pub fn keys_between(had: &str, now: &str) -> Vec<String> {
         .collect()
 }
 
+/// What the field holds once `now` came of typing over all of `had`, selected
+/// on the page. A browser's field has it selected too; one that can't select
+/// was typed into after it.
+fn typed_over<'a>(had: &str, now: &'a str) -> &'a str {
+    if cfg!(target_arch = "wasm32") {
+        return now;
+    }
+    now.strip_prefix(had).filter(|rest| !rest.is_empty()).unwrap_or(now)
+}
+
+/// Selects all of the field, once it shows the text sent.
+#[cfg(target_arch = "wasm32")]
+const SELECT: &str = r#"
+    const text = await dioxus.recv();
+    for (let frame = 0; frame < 10; frame++) {
+        const field = document.querySelector("[data-touch-typing] input");
+        if (field?.value === text) { field.setSelectionRange(0, text.length); break; }
+        await new Promise((drawn) => requestAnimationFrame(drawn));
+    }
+"#;
+
 /// `typing`'s field, and the keys that write it or leave it.
 #[component]
 pub fn TypingLine(typing: Typing) -> Element {
@@ -73,6 +94,14 @@ pub fn TypingLine(typing: Typing) -> Element {
         let _ = entry;
         if *shown.peek() != text {
             shown.set(text);
+        }
+    }));
+    // Selected on the page is selected here: typing replaces it.
+    #[cfg(target_arch = "wasm32")]
+    use_effect(use_reactive!(|entry, text, selected| {
+        let _ = entry;
+        if selected {
+            let _ = document::eval(SELECT).send(text);
         }
     }));
     // A field over it closed (a chart's name): this one is typed in again.
@@ -90,8 +119,9 @@ pub fn TypingLine(typing: Typing) -> Element {
     let press = move |name: &str| {
         let _ = keyflow.keys().type_key(name, Held::default());
     };
-    let capitals = if matches!(entry, Entry::Chord | Entry::Retype | Entry::Key) {
-        "characters"
+    // A root in capitals and what follows it not: `Dm`. A degree's `b` is a flat.
+    let capitals = if matches!(entry, Entry::Chord | Entry::Retype | Entry::Key) && !keyflow.last_page.peek().in_numbers() {
+        "words"
     } else {
         "none"
     };
@@ -136,11 +166,12 @@ pub fn TypingLine(typing: Typing) -> Element {
                 style: "flex:1 1 0; min-width:0; height:44px; box-sizing:border-box; padding:0 12px; border-radius:9px; border:none; outline:none; background:rgba(255,255,255,0.09); color:inherit; font:600 17px system-ui, sans-serif;",
                 onmounted: move |event: MountedEvent| field.set(Some(event.data())),
                 oninput: move |event: FormEvent| {
-                    let now = event.value();
+                    let mut now = event.value();
                     let had = shown.peek().clone();
                     // All of it selected on the page: one key takes it away.
                     let had = if selected {
                         press("Backspace");
+                        now = typed_over(&had, &now).to_owned();
                         String::new()
                     } else {
                         had
@@ -192,6 +223,14 @@ mod tests {
         assert!(!verse(VERSES).contains(&"typing-verse-below"), "no verse after the last");
         assert_eq!(marks(Entry::Frets), ["typing-silent", "typing-dash"]);
         assert!(marks(Entry::Cue).is_empty());
+    }
+
+    #[test]
+    fn typed_over_a_field_that_cant_select_the_old_is_gone() {
+        assert_eq!(typed_over("C", "CD"), "D");
+        assert_eq!(typed_over("C", "D"), "D");
+        assert_eq!(typed_over("Dm", "D"), "D");
+        assert_eq!(typed_over("", "D"), "D");
     }
 
     #[test]

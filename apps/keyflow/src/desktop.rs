@@ -186,7 +186,7 @@ fn entry(path: &Path) -> Option<Entry> {
             }
         },
         Ok(text) => Some(Entry {
-            title: title_of(&text).unwrap_or_else(stem),
+            title: title_of(&text).unwrap_or_else(|| called(&stem())),
             from: path.display().to_string(),
             text,
             song: None,
@@ -201,8 +201,21 @@ fn entry(path: &Path) -> Option<Entry> {
     }
 }
 
-/// A chart's title: its first line, before the artist (` - `) and a subtitle (` (`).
+/// What a chart nobody has named is called, by its file's name: `untitled-2`
+/// is `Untitled 2`, as the window that made it says.
+fn called(stem: &str) -> String {
+    let spaced = stem.replacen("untitled", keyflow_pages::naming::UNNAMED, 1).replace('-', " ");
+    if keyflow_pages::naming::is_unnamed(&spaced) {
+        spaced
+    } else {
+        stem.to_owned()
+    }
+}
+
+/// A chart's title: its first line, before the artist (` - `) and a subtitle (` (`);
+/// none where nobody has named it.
 fn title_of(text: &str) -> Option<String> {
+    keyflow_pages::naming::title_in(text)?;
     let first = text
         .lines()
         .map(str::trim)

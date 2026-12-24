@@ -4711,6 +4711,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-playback"
+version = "26.12.3"
+dependencies = [
+ "chart-editing",
+ "chart-midi",
+ "effect-chains",
+ "item",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "mixer",
+ "project",
+ "signal",
+ "song-chart",
+ "track",
+]
+
+[[package]]
 name = "chart-reader"
 version = "26.12.3"
 dependencies = [
@@ -12475,8 +12493,10 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
+ "setlist-fake",
  "show-import",
  "signal",
+ "song",
  "song-base",
  "studio-config",
  "tracing",
@@ -12492,6 +12512,7 @@ dependencies = [
  "serde",
  "serde_json",
  "setlist",
+ "setlist-fake",
  "song",
  "song-key",
 ]
@@ -12507,6 +12528,9 @@ dependencies = [
  "launcher-model",
  "playback",
  "setlist",
+ "setlist-fake",
+ "song",
+ "song-key",
  "web-time",
 ]
 
@@ -15205,6 +15229,7 @@ dependencies = [
  "keyflow-lang",
  "kurbo 0.13.1",
  "peniko 0.6.1",
+ "serde_json",
  "tempo-map",
  "theme",
  "tool",
@@ -22719,6 +22744,7 @@ dependencies = [
  "system-video-writer",
  "test-plugins",
  "time 26.12.3",
+ "tracing",
  "transient",
  "transient-engine",
  "transport",
@@ -22784,6 +22810,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-part",
+ "chart-playback",
  "chart-reader",
  "clap-host",
  "click-instrument",

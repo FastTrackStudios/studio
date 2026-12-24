@@ -160,11 +160,10 @@ fn load(pack: PathBuf, sampler: SamplerController, silent: Arc<Mutex<Option<Stri
         if !pack.is_file() {
             return said(Some(format!("No piano: put the Salamander Grand pack at {}", pack.display())));
         }
-        let mut bytes = match std::fs::read(&pack) {
+        let bytes = match std::fs::read(&pack) {
             Ok(bytes) => bytes,
             Err(why) => return said(Some(format!("The piano didn't load: {why}"))),
         };
-        chain::in_tune(&mut bytes);
         let mut bank = SamplerBank::new(RATE);
         let loaded = sampler_dsp::pack_registry::install(&pack.to_string_lossy(), bytes)
             .map_err(Into::into)

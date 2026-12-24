@@ -108,7 +108,8 @@ UIWindowSceneSessionRoleApplication = [{ UISceneConfigurationName = "Default", U
 title = "Keyflow"
 
 # The web build: `just web-app-keyflow`, or live with `just keyflow-serve`.
-# Served at the root of its own subdomain, `/` the app itself. Drive's API is
+# Served at the root of its own subdomain, the app at `/editor`; `/` is its
+# landing page (web/site, docs/web/landing.md). Drive's API is
 # proxied at /studio/api on that origin, named by config.json beside
 # index.html (docs/apps.md, "Web").
 [web]
