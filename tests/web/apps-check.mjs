@@ -447,12 +447,12 @@ async function run() {
       const under = await js(`[...document.querySelectorAll(${JSON.stringify(where)})].map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 43.5 || r.height < 43.5)).map(([r, b]) => (b.dataset.homePress || b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
       check(`${tag}: ${page}'s buttons are a thumb's`, under.length === 0, under.join(", "));
     };
-    if (label === "phone") await small("the Overview", ".ln-setacts button, .bar button, .ln-foot button");
+    await small("the Overview", ".ln-setacts button, .bar button, .ln-foot button");
     for (const tab of ["Chart", "Lyrics"]) {
       await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
       const here = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)} && !!document.querySelector("[data-home-press=play-song]")`, 10000);
       check(`${tag}: ${tab} has the transport`, here === true);
-      if (label === "phone") await small(tab, ".ln-transport button");
+      await small(tab, ".ln-transport button");
       await wait(800);
       await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
@@ -546,6 +546,8 @@ async function run() {
         const tag = `${app.name} ${label}`;
         const before = errors.length;
         await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+        // Session on a phone and a tablet is under a finger.
+        await page("Emulation.setTouchEmulationEnabled", { enabled: !!app.touch && label !== "desktop", maxTouchPoints: 5 });
         const views = app.touch && label !== "desktop" ? app.touch : app.view;
         const t0 = Date.now();
         await page("Page.navigate", { url: `${origin}/home?fixture` });
