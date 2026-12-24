@@ -167,12 +167,14 @@ pub fn settled(song: &Song, group: &EditGroup, settings: &Settings, mut edit: Ed
 /// too near each other for a cut between them.
 fn split(solution: &solve::Solution) -> Vec<(String, String)> {
     let shift = |m: &solve::Moment| m.lands() - m.recorded;
-    let first = |m: &solve::Moment| Some(solution.strokes.get(*m.hits.first()?)?.id.clone());
+    let stroke = |k: Option<&usize>| solution.strokes.get(*k?);
     let mut kept: Vec<&solve::Moment> = solution.moments.iter().filter(|m| !m.deleted).collect();
     kept.sort_by(|a, b| a.recorded.total_cmp(&b.recorded));
     kept.windows(2)
-        .filter(|w| w[1].recorded - w[0].recorded < INSEPARABLE && (shift(w[1]) - shift(w[0])).abs() > AS_PLAYED)
-        .filter_map(|w| Some((first(w[0])?, first(w[1])?)))
+        .filter(|w| (shift(w[1]) - shift(w[0])).abs() > AS_PLAYED)
+        .filter_map(|w| Some((stroke(w[0].hits.last())?, stroke(w[1].hits.first())?)))
+        .filter(|(a, b)| b.recorded - a.recorded < INSEPARABLE)
+        .map(|(a, b)| (a.id.clone(), b.id.clone()))
         .collect()
 }
 
@@ -259,9 +261,11 @@ pub fn cut_with(
         .moments
         .iter()
         .filter(|m| !m.deleted)
-        .map(|m| Hit {
-            at: m.recorded,
-            shift: m.now - m.recorded + m.by,
+        // Every stroke of a moment, so that each one's attack is kept
+        // whole, not the first's alone.
+        .flat_map(|m| {
+            let shift = m.now - m.recorded + m.by;
+            m.hits.iter().filter_map(|k| solution.strokes.get(*k)).map(move |s| Hit { at: s.recorded, shift })
         })
         .collect();
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
