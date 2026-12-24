@@ -326,6 +326,8 @@ pub enum Mark {
     OneBar(u8, u8),
     /// The bar before it again, drawn as the sign for it.
     RepeatBar,
+    /// As many bars before it again, under one sign: 2 or 4.
+    RepeatBars(u8),
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
@@ -376,7 +378,7 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([Mark::RepeatBar, Mark::RepeatStart]);
+        all.extend([Mark::RepeatBar, Mark::RepeatBars(2), Mark::RepeatBars(4), Mark::RepeatStart]);
         all.extend((2..=MOST_TIMES).map(Mark::RepeatEnd));
         all.extend([1, 2, 3].map(Mark::Ending));
         all.extend(Navigation::ALL.map(Mark::Sign));
@@ -402,6 +404,7 @@ impl Mark {
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
             Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
             Mark::RepeatBar => "repeat.bar".into(),
+            Mark::RepeatBars(bars) => format!("repeat.{bars}-bars"),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
@@ -429,6 +432,7 @@ impl Mark {
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
             Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
             Mark::RepeatBar => "Repeat the bar before".into(),
+            Mark::RepeatBars(bars) => format!("Repeat the {bars} bars before, under one sign"),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
@@ -457,6 +461,7 @@ impl Mark {
             Mark::Tempo => format!("♩ = {tempo}"),
             Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
             Mark::RepeatBar => "%".into(),
+            Mark::RepeatBars(bars) => format!("% {bars}"),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
@@ -496,6 +501,7 @@ impl Mark {
                 once: true,
             },
             Mark::RepeatBar => BarMark::RepeatBar,
+            Mark::RepeatBars(bars) => BarMark::RepeatBars { bars },
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },

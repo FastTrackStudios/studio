@@ -1,7 +1,7 @@
 //! The edits that write lines of their own: cues, a new section, the
 //! header; and a chord's accent and staccato.
 
-use chart::{Articulation, ChartAction, ChartRefusal, HeaderField};
+use chart::{Articulation, BarMark, ChartAction, ChartRefusal, HeaderField};
 
 use crate::edit_text;
 
@@ -687,6 +687,51 @@ fn bars_under_no_section_are_edited_like_any_others() {
 }
 
 #[test]
+fn two_bars_become_one_sign_for_the_two_before_them_and_are_written_out_again() {
+    let sign = |bar, on| ChartAction::SetBarMark {
+        bar,
+        mark: BarMark::RepeatBars { bars: 2 },
+        on,
+    };
+    let chart = "Made Up\n#C 100bpm 4/4\n\nVS 4\nC | F | G | Am\n";
+    let signed = edited(chart, sign(3, true));
+    assert!(signed.ends_with("C | F | %%\n"), "{signed}");
+    assert_eq!(crate::bar_marks(&signed, 3), [BarMark::RepeatBars { bars: 2 }]);
+    // From either of its bars.
+    for bar in [3, 4] {
+        assert!(edited(&signed, sign(bar, false)).ends_with("C | F | C | F\n"));
+    }
+    // Written by beats, it stays so.
+    let beats = "Made Up\n#C 100bpm 4/4\n\nVS 4\nC F G Am\n";
+    let by_beats = edited(beats, sign(3, true));
+    assert!(by_beats.ends_with("C F %%\n"), "{by_beats}");
+    assert!(edited(&by_beats, sign(3, false)).ends_with("C F C F\n"));
+    // It needs two bars before it, and two to stand for.
+    for bar in [1, 2, 4] {
+        assert!(crate::edit_text(chart, &sign(bar, true)).is_err(), "{bar}");
+    }
+}
+
+#[test]
+fn bars_under_a_sign_keep_their_music_when_a_bar_they_repeat_changes() {
+    let chart = "Made Up\n#C 100bpm 4/4\n\nVS 4\nC | F | %%\n";
+    let changed = edited(
+        chart,
+        ChartAction::SetChord {
+            bar: 1,
+            beat: 1,
+            chord: "Dm".into(),
+        },
+    );
+    let page = crate::page_of(&changed, &tempo_map::TempoMap::default(), "Made Up").unwrap();
+    let first = |bar: usize| match &page.sections[0].bars[bar].slots[0].kind {
+        chart::SlotKind::Chord { symbol, .. } => symbol.clone(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!([first(0), first(1), first(2), first(3)], ["Dm", "F", "C", "F"], "{changed}");
+}
+
+#[test]
 fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off() {
     const SONG: &str = "Drive\n#C 120bpm 4/4\n\nVS 2\nC | F\n";
     let set = |text: &str, field, value: &str| {
@@ -704,6 +749,7 @@ fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off
         (HeaderField::BarsPerLine, "6", "\\bars_per_line = 6\n", "6"),
         (HeaderField::Paper, "Letter", "\\paper = letter\n", "letter"),
         (HeaderField::Footer, "Second set", "\\footer = \"Second set\"\n", "Second set"),
+        (HeaderField::CourtesySigns, "false", "\\courtesy_signs = false\n", "false"),
         (HeaderField::Fretboards, "guitar", "\\fretboards = guitar\n", "guitar"),
         (
             HeaderField::Frets,

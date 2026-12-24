@@ -1059,6 +1059,7 @@ impl Keyflow {
                     on,
                 }),
                 BarMark::RepeatBar
+                | BarMark::RepeatBars { .. }
                 | BarMark::Dynamic { .. }
                 | BarMark::Tempo { .. }
                 | BarMark::Meter { .. }

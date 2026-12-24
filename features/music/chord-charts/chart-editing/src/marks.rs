@@ -107,6 +107,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             )?
         }
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
+        BarMark::RepeatBars { bars } => repeat_bars(text, chart, bar, u32::from(*bars), on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
         BarMark::Tempo { .. }
@@ -132,7 +133,7 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         });
     }
     if on
-        && *mark == BarMark::RepeatBar
+        && matches!(mark, BarMark::RepeatBar | BarMark::RepeatBars { .. })
         && !drawn_bars(&after)
             .get(bar.wrapping_sub(1) as usize)
             .is_some_and(|measure| measure.simile)
@@ -245,8 +246,13 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     if repeat_start_at(text, start).is_some() {
         marks.push(BarMark::RepeatStart);
     }
-    if is_repeat_sign(music(&text[start..end])) {
-        marks.push(BarMark::RepeatBar);
+    match drawn_bars(&chart)
+        .get(bar.wrapping_sub(1) as usize)
+        .and_then(|measure| measure.simile_run)
+    {
+        Some(run) => marks.extend(u8::try_from(run.bars).ok().map(|bars| BarMark::RepeatBars { bars })),
+        None if is_repeat_sign(music(&text[start..end])) => marks.push(BarMark::RepeatBar),
+        None => {}
     }
     if !first {
         marks.clear();
@@ -571,6 +577,67 @@ fn repeat_bar(text: &str, chart: &Chart, bar: u32, on: bool) -> Result<String, C
     Ok(format!("{}{marks}{new}{}", &text[..start], &text[end..]))
 }
 
+/// Bars `bar` to `bar + bars - 1` as one sign for as many before them, or
+/// those under the sign `bar` is in written out again.
+fn repeat_bars(text: &str, chart: &Chart, bar: u32, bars: u32, on: bool) -> Result<String, ChartRefusal> {
+    let refuse = |why: &str| ChartRefusal::CannotEdit { bar, why: why.to_owned() };
+    let sign = |at: u32| {
+        drawn_bars(chart)
+            .get(at.wrapping_sub(1) as usize)
+            .and_then(|measure| measure.simile_run)
+    };
+    let spanned = |at: u32| span(text, chart, at);
+    if !on {
+        let Some(run) = sign(bar) else { return Ok(text.to_owned()) };
+        let (start, end) = spanned(bar)?;
+        let own = music(&text[start..end]);
+        if own.trim_start_matches('%') != "" {
+            return Err(refuse("the sign is written once for several times: write them one by one first"));
+        }
+        let first = bar - u32::try_from(run.index).unwrap_or(0);
+        let bars = u32::try_from(run.bars).unwrap_or(2);
+        // What each plays: that many bars back, until it's one written out.
+        let written = (first..first + bars).map(|at| {
+            let mut played = at;
+            while let Some(run) = sign(played) {
+                played = played.saturating_sub(u32::try_from(run.bars).unwrap_or(2));
+            }
+            let (a, b) = spanned(played)?;
+            match music(&text[a..b]) {
+                music if is_repeat_sign(music) || music.contains("<<") => {
+                    Err(refuse("a bar it repeats has no chords of its own to write here"))
+                }
+                music => Ok(music.to_owned()),
+            }
+        });
+        let written = written.collect::<Result<Vec<String>, ChartRefusal>>()?;
+        let line = &text[line_start(text, start)..text[end..].find('\n').map_or(text.len(), |at| end + at)];
+        let between = if line.contains('|') { " | " } else { " " };
+        let marks = &text[start..end - own.len()];
+        return Ok(format!("{}{marks}{}{}", &text[..start], written.join(between), &text[end..]));
+    }
+    if sign(bar).is_some() {
+        return Err(refuse("it is under a sign already"));
+    }
+    if bar <= bars || bars_left(chart, bar) < bars as usize {
+        return Err(refuse("a sign needs its bars, and as many before them, in the section"));
+    }
+    let last = bar + bars - 1;
+    let ((start, first_end), (last_start, end)) = (spanned(bar)?, spanned(last)?);
+    if last_start < start || text[start..end].contains('\n') {
+        return Err(refuse("its bars are on two lines of the text: put them on one first"));
+    }
+    if text[start..end].contains("<<") || text[start..end].contains("m{") {
+        return Err(refuse("they have notes of their own: take them out first"));
+    }
+    if spanned(bar - 1).is_ok_and(|at| at.1 > start) || spanned(last + 1).is_ok_and(|at| at.0 < end) {
+        return Err(refuse("its chords are written together with the next bar's"));
+    }
+    let own = music(&text[start..first_end]);
+    let marks = &text[start..first_end - own.len()];
+    Ok(format!("{}{marks}{}{}", &text[..start], "%".repeat(bars as usize), &text[end..]))
+}
+
 /// The tokens written before a bar's first chord (byte range in `bar`, and
 /// the token): what a bar's text opens with that isn't music (its marks,
 /// a key, a cue), a quoted one whole.
@@ -707,7 +774,8 @@ fn token(mark: &BarMark, meter: (u8, u8)) -> String {
         | BarMark::ATempo { .. }
         | BarMark::RepeatStart
         | BarMark::RepeatEnd { .. }
-        | BarMark::RepeatBar => {
+        | BarMark::RepeatBar
+        | BarMark::RepeatBars { .. } => {
             unreachable!("written around the bar, not in it")
         }
     }

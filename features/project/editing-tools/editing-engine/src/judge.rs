@@ -2,15 +2,21 @@
 //! the places worth a listen ([`judge`]): events off their lines or moved
 //! far, sound lost, doubled or silent, slices drawn, detections unsure.
 //! And a request tried on a copy of the song, before and after
-//! ([`preview`]).
+//! ([`preview`]). The gaps it lists are the ones [`fill_gaps`] fills.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use editing::{
-    ClassLabel, EditGroup, EditOutcome, Event, Flag, Judged, Moved, Origin, Patch, Playing, Previewed, RequestError, Settings, Song, Span,
-    Spot, SpotKind, Timing, Where, ZoneKind,
+    ClassLabel, EditGroup, EditOutcome, Event, Flag, GroupTrack, Judged, Moved, Origin, Patch, Playing, Previewed, RequestError, Settings,
+    Song, Span, Spot, SpotKind, Timing, Where, ZoneKind,
 };
+use item::{Item, ItemAction};
 use media::MediaStoreRef;
+use slicing_dsp::{
+    items::plays_backwards,
+    seams::{self, Mic},
+};
+use track::TrackId;
 
 use crate::{cut, lines::Lines, written};
 
@@ -24,8 +30,6 @@ const OFF: (f64, f64) = (8.0, 40.0);
 const FAR_MOVE: f64 = 0.35;
 /// A slice this much slower or faster than recorded can be heard.
 const STRETCHED: f64 = 0.10;
-/// Silence this long between an edited track's slices is a gap, s.
-const GAP: f64 = 0.003;
 
 /// One event against its line.
 pub struct Measured<'g> {
@@ -218,11 +222,12 @@ fn spots(
     let mut silent = BTreeSet::new();
     for track in group.tracks.iter().filter(|t| t.lanes.is_some()) {
         let (source, edit) = (song.source_items(track), song.edit_items(track));
-        for (a, b) in holes(&edit) {
-            // Only where the recording sounds: a stop in the take is its own.
-            let recorded = source.iter().any(|s| s.position < b - GAP && a + GAP < s.end());
-            let own = holes(&source).iter().any(|(c, d)| c - GAP < a && b < d + GAP);
-            if recorded && !own && inside(a) && silent.insert((a * 1000.0) as i64) {
+        let mic = Mic {
+            edit: &edit,
+            source: &source,
+        };
+        for (a, b) in mic.gaps() {
+            if inside(a) && silent.insert((a * 1000.0) as i64) {
                 let ms = (b - a) * 1000.0;
                 out.push(Spot {
                     track: Some(track.track),
@@ -236,19 +241,52 @@ fn spots(
     Ok(out)
 }
 
-/// The silences between `items` (in time order), longer than [`GAP`].
-fn holes(items: &[item::Item]) -> Vec<(f64, f64)> {
-    let mut out = Vec::new();
-    let mut till: Option<f64> = None;
-    for item in items {
-        if let Some(till) = till
-            && item.position - till > GAP
-        {
-            out.push((till, item.position));
-        }
-        till = Some(till.map_or(item.end(), |t| t.max(item.end())));
+/// The gaps the edit left inside `spans` (anywhere, when none) filled on
+/// the tracks that have them, and how many: the very gaps [`judge`] lists,
+/// but those with a stop of the recording inside.
+///
+/// # Errors
+///
+/// A track that plays something backwards, which isn't cut yet.
+pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut cut::Ids) -> Result<(Vec<ItemAction>, usize), RequestError> {
+    let tracks: Vec<&GroupTrack> = group.tracks.iter().filter(|t| t.lanes.is_some()).collect();
+    let lanes: Vec<(Vec<Item>, Vec<Item>)> = tracks.iter().map(|t| (song.edit_items(t), song.source_items(t))).collect();
+    for (track, (edit, source)) in tracks.iter().zip(&lanes) {
+        forwards(track.track, edit)?;
+        forwards(track.track, source)?;
     }
-    out
+    let mics: Vec<Mic> = lanes.iter().map(|(edit, source)| Mic { edit, source }).collect();
+    let playing = song.playing(group);
+    let mut hits: Vec<f64> = group.events.iter().filter_map(|event| playing.plays(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let recorded: Vec<f64> = group.events.iter().map(|event| event.at).collect();
+    // What's drawn out keeps in phase with one that hears the whole kit.
+    let hears_all = |t: &&GroupTrack| !t.key && t.classes.iter().all(|class| class.0 == "Other");
+    let leads = tracks
+        .iter()
+        .position(|t| hears_all(t))
+        .or_else(|| tracks.iter().position(|t| t.reference))
+        .unwrap_or(0);
+    let spans: Vec<(f64, f64)> = spans.iter().map(|span| (span.from, span.to)).collect();
+    Ok(seams::gaps_filled(&mics, &spans, (&hits, &recorded), leads, &mut || ids.take()))
+}
+
+/// Refused when one of `items`, on `track`, plays backwards: a slice of it
+/// would start from the wrong place.
+///
+/// # Errors
+///
+/// Which one it is.
+pub fn forwards(track: TrackId, items: &[Item]) -> Result<(), RequestError> {
+    match plays_backwards(items) {
+        None => Ok(()),
+        Some(item) => Err(RequestError::Refused {
+            why: format!(
+                "track {} plays backwards from {:.2} s, which can't be cut yet: bounce it to a new recording first",
+                track.0, item.position
+            ),
+        }),
+    }
 }
 
 fn counted(spots: &[Spot]) -> BTreeMap<SpotKind, u32> {

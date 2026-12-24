@@ -24,12 +24,16 @@ use crate::judge::{JudgeLine, Judging, LINE, Listed, NARROW};
 use crate::model::asking::Asking;
 use crate::model::cuts;
 use crate::model::hits::{self, Heard, Offer, Picked};
-use crate::model::judging::{self, Place};
+use crate::model::judging::{self, Back, Place};
 use crate::model::overview as strip;
-use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
+use crate::model::pointer::{self, Act, FINGER, Hand, LetGo, Row, Scene, SceneRef, Slice};
 use crate::model::quantise;
 use crate::model::touch::{Fingers, Touched};
-use crate::model::{Shown, look as looking, playing, shown, shown::turned_to, sounding};
+use crate::model::{
+    Shown, look as looking, shown,
+    shown::{laid, recorded, turned_to},
+    sounding,
+};
 use crate::overview::{self, Overview};
 use crate::remote::{AudioRemote, Served};
 use crate::samples::Samples;
@@ -103,8 +107,17 @@ pub fn AudioEditor(
     let look = theme::current::use_look();
     let opened = use_memo(move || shown(&project.read(), &selected.read(), &view.read()));
     let side = use_memo(move || sounding(&project.read(), opened.read().as_ref().and_then(|shown| shown.group)));
+    let kit = use_memo(move || opened.read().as_ref().and_then(|shown| shown.group));
+    let heard = use_memo(move || {
+        let project = project.read();
+        Heard {
+            editing: project.editing.clone(),
+            items: project.items.clone(),
+        }
+    });
+    let compings = use_memo(move || project.read().compings.clone());
     let plays = use_memo(move || {
-        let (project, side) = (project.read(), side());
+        let (heard, compings, side) = (heard.read(), compings.read(), side());
         opened
             .read()
             .as_ref()
@@ -112,11 +125,31 @@ pub fn AudioEditor(
                 shown
                     .mics
                     .iter()
-                    .map(|mic| Rc::new(playing(&project, mic.track, side)))
+                    .map(|mic| Rc::new(laid(&heard.items, &compings, &heard.editing, mic.track, side)))
                     .collect::<Vec<Rc<Vec<Item>>>>()
             })
             .unwrap_or_default()
     });
+    let sources = use_memo(move || {
+        let heard = heard.read();
+        opened
+            .read()
+            .as_ref()
+            .map(|shown| {
+                shown
+                    .mics
+                    .iter()
+                    .map(|mic| Rc::new(recorded(&heard.items, &heard.editing, mic.track)))
+                    .collect::<Vec<Rc<Vec<Item>>>>()
+            })
+            .unwrap_or_default()
+    });
+    let struck = use_memo(move || {
+        let heard = heard.read();
+        let group = kit().and_then(|id| heard.editing.group(id));
+        group.map(hits::struck).unwrap_or_default()
+    });
+    let selection = use_memo(move || selected.read().iter().copied().collect::<BTreeSet<ItemId>>());
 
     let sounds = use_hook(|| {
         stores.map(|stores| Sounds {
@@ -174,14 +207,7 @@ pub fn AudioEditor(
     let send = execute;
 
     // ── the hits ────────────────────────────────────────────────────────
-    let heard = use_memo(move || {
-        let project = project.read();
-        Heard {
-            editing: project.editing.clone(),
-            items: project.items.clone(),
-        }
-    });
-    let marks = use_memo(move || heard.read().marks(opened.read().as_ref().and_then(|shown| shown.group), side()));
+    let marks = use_memo(move || heard.read().marks(kit(), side()));
     let mut picked = use_signal(Picked::new);
     let mut menu = use_signal(|| None::<Opened>);
     // Itself, to give the keys back to once a menu has had them.
@@ -197,20 +223,31 @@ pub fn AudioEditor(
         })
     };
     use_context_provider(|| Refocus(refocus));
-    let made = {
-        let sounds = sounds.clone();
+    let colors = {
         let look = look.clone();
         use_memo(use_reactive!(|(look,)| {
-            let (project, selected, plays, opened) = (project.read(), selected.read(), plays.read(), opened.read());
-            Made(Rc::new(opened.as_ref().map_or_else(Vec::new, |shown| {
-                drawn::lanes(&project, &look, shown, &plays, &selected, sounds.as_ref())
-            })))
+            let (project, opened) = (project.read(), opened.read());
+            opened
+                .as_ref()
+                .map(|shown| drawn::colors(&project, &look, shown))
+                .unwrap_or_default()
         }))
     };
+    // Made when what plays changes; a slice picked only marks them.
+    let unmarked = {
+        let sounds = sounds.clone();
+        use_memo(move || {
+            let (colors, plays, opened) = (colors.read(), plays.read(), opened.read());
+            Made(Rc::new(opened.as_ref().map_or_else(Vec::new, |shown| {
+                drawn::lanes(shown, &colors, &plays, sounds.as_ref())
+            })))
+        })
+    };
+    let made = use_memo(move || Made(drawn::picked_on(&unmarked.read().0, &selection.read())));
 
     // ── what a quantise would do ────────────────────────────────────────
     // The engine works it out on a copy, one at a time, the newest next.
-    let mut trying = use_signal(Asking::default);
+    let mut trying = use_signal(Asking::opened);
     let mut edits = use_signal(|| 0u64);
     use_effect(move || {
         drop(heard.read());
@@ -249,7 +286,7 @@ pub fn AudioEditor(
         }
     });
     // And how the edit stands, the same way.
-    let mut judging_now = use_signal(Asking::default);
+    let mut judging_now = use_signal(Asking::opened);
     let judged_at = use_hook(|| Rc::new(Cell::new(0u64)));
     use_effect(move || {
         let query = {
@@ -282,25 +319,35 @@ pub fn AudioEditor(
             }
         }
     });
-    // Those kept as they are with no hit to lock; the one being heard, and
-    // its row; and whether the first is to be heard once they're known.
-    let mut accepted = use_signal(BTreeSet::<Place>::new);
+    // What it said of this kit, not of the one shown before.
+    let judged = use_memo(move || {
+        let kit = kit()?;
+        let (number, said) = reads.read().judged.clone()?;
+        said.filter(|_| judging_now.read().about(number) == Some(kit))
+    });
+    // Those put back; the one being heard, and its row; and whether the
+    // first is to be heard once they're known.
+    let mut back = use_signal(Vec::<Back>::new);
+    // Done, or refused: from now on the song says which of them stand.
+    use_effect(use_reactive!(|(busy,)| {
+        if !busy && back.peek().iter().any(|back| back.asked) {
+            for back in back.write().iter_mut() {
+                back.asked = false;
+            }
+        }
+    }));
     let mut hearing = use_signal(|| None::<(Place, usize)>);
     let mut waiting = use_signal(|| false);
     let places = use_memo(move || {
         // The last list stays up while the next is worked out: what's been
         // dealt with is out of it at once.
-        let (reads, opened, heard) = (reads.read(), opened.read(), heard.read());
-        let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
-        let judged = reads
-            .judged
-            .as_ref()
-            .and_then(|(_, said)| said.as_ref())
-            .filter(|_| view.read().judging);
+        let (judged, heard) = (judged.read(), heard.read());
+        let group = kit().and_then(|id| heard.editing.group(id));
+        let judged = judged.as_ref().filter(|_| view.read().judging);
         Rc::new(
             group
                 .zip(judged)
-                .map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &accepted.read())),
+                .map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &back.read())),
         )
     });
     // The strip's picture of the song: counted again when the song changes,
@@ -326,7 +373,7 @@ pub fn AudioEditor(
         reads
             .preview
             .as_ref()
-            .filter(|(number, _)| trying.shows(*number))
+            .filter(|(number, _)| trying.shows(*number) && trying.about(*number) == kit())
             .and_then(|(_, said)| said.clone())
     };
 
@@ -364,7 +411,7 @@ pub fn AudioEditor(
     rows.change(|rows| *rows = classes.len());
     live.change(|live| live.inks = Some(drawn::inks(&look)));
     if let Some(shown) = opened.read().as_ref() {
-        let (project, selected, plays) = (project.read(), selected.read(), plays.read());
+        let (project, selection, plays) = (project.read(), selection.read(), plays.read());
         sheet.set(Some(Rc::new(drawn::sheet(
             &project,
             &look,
@@ -383,11 +430,16 @@ pub fn AudioEditor(
         );
         let recorded = side() == Side::Recorded && edited(&project, shown);
         scene.audio = (!recorded).then(|| (plays.clone(), project.items.clone()));
+        scene.recorded.clone_from(&sources.read());
+        scene.struck.clone_from(&struck.read());
         scene.classes.clone_from(&classes);
         scene.marks = marks.read().clone();
         // One an edit took away isn't picked any more.
-        let there = |id: &editing::EventId| scene.marks.iter().any(|mark| mark.id == *id);
-        let still: Picked = picked.read().iter().filter(|id| there(id)).cloned().collect();
+        let still: Picked = {
+            let picked = picked.read();
+            let there = scene.marks.iter().map(|mark| &mark.id).filter(|id| picked.contains(*id));
+            there.cloned().collect()
+        };
         scene.picked = still;
         scene.rows = shown
             .mics
@@ -407,7 +459,7 @@ pub fn AudioEditor(
                     .collect(),
             })
             .collect();
-        scene.selected.clone_from(&selected);
+        scene.selected.clone_from(&selection);
         // What there is to look at, and fitted to once for these tracks.
         let (width, height) = size();
         if width > 0.0 && height > head {
@@ -425,7 +477,7 @@ pub fn AudioEditor(
             let camera = match kept {
                 Some(camera) => camera.held(&extent),
                 None => looking::opening(
-                    looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id)),
+                    looking::span(plays.iter().flat_map(|items| items.iter()), |id| selection.contains(&id)),
                     &extent,
                 ),
             };
@@ -484,11 +536,19 @@ pub fn AudioEditor(
                 let (opened, project) = (opened.peek(), project.peek());
                 let Some(shown) = opened.as_ref() else { return };
                 match offer {
-                    Offer::Slice(at) => Some(Edit::Items(scene.borrow().sliced(kit_row(&scene.borrow()), &[at]))),
+                    Offer::Slice(at) => {
+                        let scene = scene.borrow();
+                        Some(scene.sliced(kit_row(&scene), &[at]))
+                            .filter(|actions| !actions.is_empty())
+                            .map(Edit::Items)
+                    }
+                    Offer::TakeOut(row, at) => Some(scene.borrow().taken_out(row, at))
+                        .filter(|actions| !actions.is_empty())
+                        .map(Edit::Items),
                     Offer::Lock => chosen()
                         .and_then(|(id, picked)| Some(hits::locked(project.editing.group(id)?, &picked)))
                         .map(Edit::Editing),
-                    Offer::Remove => chosen().map(|(id, picked)| Edit::Editing(hits::removed(id, &picked))),
+                    Offer::Remove => hits::deleted(shown.group, &scene.borrow().picked),
                     Offer::Add(class, at) => Some(Edit::Engine(hits::added(&project, shown, side(), class, at))),
                     Offer::Find(class) => Some(Edit::Engine(hits::find(&project, shown, Some(&class)))),
                     Offer::Drum(track, class) => Some(Edit::Editing(hits::mic_changed(&project, shown, track, |held| {
@@ -505,13 +565,16 @@ pub fn AudioEditor(
     let open_menu = {
         let (scene, chosen) = (scene.clone(), chosen.clone());
         move |at: Point, slack: f64| {
-            let (on, class, time) = {
+            let (on, class, time, slice) = {
                 let scene = scene.borrow();
                 let Some(camera) = scene.aim.with(|camera| *camera) else { return };
+                let time = camera.time_at(at.x).max(0.0);
+                let row = camera.lane_at(at.y - scene.head).filter(|_| at.y >= scene.head);
                 (
                     scene.hit_at(at, slack).map(|mark| mark.id.clone()),
                     scene.class_at(at.y).cloned(),
-                    camera.time_at(at.x).max(0.0),
+                    time,
+                    row.filter(|row| !scene.taken_out(*row, time).is_empty()),
                 )
             };
             if let Some(on) = on.as_ref().filter(|on| !scene.borrow().picked.contains(on)) {
@@ -525,7 +588,7 @@ pub fn AudioEditor(
                     .is_some_and(|group| hits::all_locked(group, &picked))
             });
             let cut = on.is_some().then(|| scene.borrow().cut_at(at.x, false).unwrap_or(time));
-            let rows = hits::offers(cut, all_locked, class.as_ref(), time);
+            let rows = hits::offers(cut, all_locked, class.as_ref(), time, slice);
             if !rows.is_empty() {
                 menu.set(Some(Opened { at: (at.x, at.y), rows }));
             }
@@ -590,7 +653,12 @@ pub fn AudioEditor(
                 if let Some(actions) = cut {
                     let tracks: Vec<_> = scene.borrow().rows.iter().map(|row| row.track).collect();
                     let changed = cuts::previewed(&plays.peek(), &tracks, &actions);
-                    lay(Rc::new(drawn::redrawn(&made.peek().0, &changed, &selected.peek(), sounds.as_ref())));
+                    lay(Rc::new(drawn::redrawn(
+                        &made.peek().0,
+                        &changed,
+                        &selection.peek(),
+                        sounds.as_ref(),
+                    )));
                     redrawn.set(true);
                 } else if redrawn.take() && !commits {
                     lay(made.peek().0.clone());
@@ -711,8 +779,12 @@ pub fn AudioEditor(
     });
     {
         let live = live.clone();
+        let heard_in = use_hook(|| Rc::new(Cell::new(None)));
         use_effect(move || {
-            if !judging_shown() && hearing.peek().is_some() {
+            // One heard in another kit is none of this one's.
+            let (now, judging) = (kit(), judging_shown());
+            let elsewhere = heard_in.replace(now) != now;
+            if (elsewhere || !judging) && hearing.peek().is_some() {
                 hearing.set(None);
                 live.change(|live| live.looped = None);
                 if view.peek().looping {
@@ -755,7 +827,7 @@ pub fn AudioEditor(
                     .map(|group| judging::put_back(group, &spot, scene.lead, |event| plays.get(&event.id).copied()))
             };
             if let Some(request) = request {
-                accepted.write().insert(judging::place_of(&spot));
+                back.write().extend(Back::of(&spot, &request));
                 send.call(Edit::Engine(vec![Ask::Edit(request)]));
             }
         })
@@ -768,7 +840,7 @@ pub fn AudioEditor(
         }
     });
     let press_key = {
-        let (scene, live, feed) = (scene.clone(), live.clone(), feed.clone());
+        let (scene, feed) = (scene.clone(), feed.clone());
         use_callback(move |key: AudioKey| {
             let (camera, extent) = {
                 let scene = scene.borrow();
@@ -814,18 +886,16 @@ pub fn AudioEditor(
                     let all = scene.borrow().marks.iter().map(|mark| mark.id.clone()).collect();
                     return pick.call(all);
                 }
-                // A drag under way is let go of, and nothing else.
-                AudioKey::PickNone if live.with(|live| live.marquee.is_some() || !live.carried.is_empty()) => {
-                    return feed(&Raw::Key {
-                        name: "Escape".into(),
-                        held: tool::Held::default(),
-                    });
-                }
-                AudioKey::PickNone if chosen().is_none() => return send.call(Edit::Select(Vec::new())),
-                AudioKey::PickNone => return pick.call(Picked::new()),
-                AudioKey::DeleteHits if chosen().is_none() && !selected.peek().is_empty() && scene.borrow().audio.is_some() => {
-                    let gone = cuts::removed(&selected.peek());
-                    return send.call(Edit::Items(gone));
+                AudioKey::PickNone => {
+                    let what = scene.borrow().lets_go();
+                    return match what {
+                        LetGo::Drag => feed(&Raw::Key {
+                            name: "Escape".into(),
+                            held: tool::Held::default(),
+                        }),
+                        LetGo::Hits => pick.call(Picked::new()),
+                        LetGo::Slices => send.call(Edit::Select(Vec::new())),
+                    };
                 }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
@@ -856,7 +926,7 @@ pub fn AudioEditor(
                 }
                 AudioKey::FillShownGaps => {
                     let span = {
-                        let (plays, selected) = (plays.peek(), selected.peek());
+                        let (plays, selected) = (plays.peek(), selection.peek());
                         looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
                     };
                     let actions = {
@@ -873,7 +943,7 @@ pub fn AudioEditor(
                 _ => {}
             }
             let picked = {
-                let (plays, selected) = (plays.peek(), selected.peek());
+                let (plays, selected) = (plays.peek(), selection.peek());
                 looking::span(plays.iter().flat_map(|items| items.iter()), |id| selected.contains(&id))
             };
             if let Some(next) = looking::key(key, camera, &extent, f64::from(*playhead.peek()), picked) {
@@ -1165,11 +1235,9 @@ pub fn AudioEditor(
     let under = bars + overview::TALL;
     let narrow = page() > 0.0 && page() < NARROW;
     let tall = if narrow { ((size().1 + LINE) * 0.8).max(240.0) } else { size().1 };
-    let more = reads
+    let more = judged
         .read()
-        .judged
         .as_ref()
-        .and_then(|(_, said)| said.as_ref())
         .is_some_and(|said| said.spots.len() >= judging::MOST as usize);
     // Every tool is reached by a finger along the bar.
     let along = if narrow { "auto" } else { "hidden" };

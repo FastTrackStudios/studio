@@ -379,6 +379,16 @@ impl EditGroup {
         self.class_detect.get(class).map_or(group, |own| group.with(own))
     }
 
+    /// What was refused and accepted, by time, each once: one order, however
+    /// a merge brought them together.
+    pub fn sort_judged(&mut self) {
+        self.refused
+            .sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.class.cmp(&b.class)));
+        self.refused.dedup();
+        self.accepted.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.kind.cmp(&b.kind)));
+        self.accepted.dedup();
+    }
+
     /// Whether `track` is one of its tracks.
     #[must_use]
     pub fn has(&self, track: TrackId) -> bool {
@@ -810,6 +820,7 @@ impl Editing {
                 }
                 let mut group = group.clone();
                 group.sort();
+                group.sort_judged();
                 next.groups.push(group);
             }
             EditingAction::RemoveEditGroup { id } => {
@@ -910,7 +921,7 @@ impl Editing {
                 group.accepted.retain(|had| !places.iter().any(|place| place.same(had)));
                 if !again {
                     group.accepted.extend(places);
-                    group.accepted.sort_by(|a, b| a.at.total_cmp(&b.at));
+                    group.sort_judged();
                 }
             }
             EditingAction::AddEvent { id, event } => {
@@ -940,6 +951,7 @@ impl Editing {
                     });
                     group.refused.extend(refused);
                 }
+                group.sort_judged();
                 group.events.retain(|e| !ids.contains(&e.id));
                 // What rode a removed event rides nothing now.
                 for e in &mut group.events {
@@ -1024,7 +1036,7 @@ impl Editing {
                 }
                 let group = next.group_mut(*id)?;
                 let covered = |e: &Event| span.is_none_or(|s| s.contains(e.at)) && (classes.is_empty() || classes.contains(&e.class));
-                group.events.retain(|e| !(e.origin.replaceable() && covered(e)));
+                group.events.retain(|e| !(e.replaceable() && covered(e)));
                 for event in events {
                     if !covered(event) {
                         continue;
@@ -1032,7 +1044,7 @@ impl Editing {
                     let kept = group
                         .events
                         .iter()
-                        .any(|k| !k.origin.replaceable() && k.is_heard_at(&event.class, event.at));
+                        .any(|k| !k.replaceable() && k.is_heard_at(&event.class, event.at));
                     let refused = group
                         .refused
                         .iter()

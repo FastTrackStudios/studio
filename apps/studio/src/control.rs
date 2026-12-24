@@ -75,6 +75,8 @@ enum Ask {
     Apart(Arc<Engine>, Option<session::Permission>),
     /// A step made that way since a version: to be sent to everyone.
     Stepped(sync::Version),
+    /// How many edits it's still working out, and what it last refused.
+    Working,
 }
 
 enum Answer {
@@ -84,6 +86,7 @@ enum Answer {
     Pointed(Result<Value, String>),
     Apart(Result<crate::studio::Apart, Refusal>),
     Stepped,
+    Working(usize, Option<String>),
 }
 
 /// A window drawn again from its state.
@@ -174,6 +177,10 @@ impl Slot {
                     screen.redraw();
                     Answer::Stepped
                 }
+                Ask::Working => {
+                    let (working, refused) = screen.still_working();
+                    Answer::Working(working, refused)
+                }
                 Ask::Point(input) => Answer::Pointed(screen.from(crate::studio::Source::AgentPointer, || point_in(screen, input))),
             };
             // The asker may have stopped waiting: nothing to do then.
@@ -214,6 +221,13 @@ fn window_id(window: usize) -> String {
 
 /// How long a window may take to answer before it's said not to.
 const WINDOW_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long an edit may take to work out before its caller is told it goes
+/// on (a whole kit's hits found in a long song: under a minute).
+const WORKED_OUT_WITHIN: Duration = Duration::from_secs(600);
+
+/// How often a window is asked whether it's done.
+const LOOKED_AT_EVERY: Duration = Duration::from_millis(30);
 
 /// The size a window with no size of its own is drawn at (a headless one).
 const HEADLESS_SIZE: (u32, u32) = (1440, 900);
@@ -599,6 +613,29 @@ fn button_named(button: Option<&str>) -> Result<::tool::Button, String> {
 }
 
 impl Host {
+    /// `answer`, once `window` has done what the audio editor's `action`
+    /// asked of the engine: whoever asked may undo, save or export next, so
+    /// they hear of it when it's in the song. What was refused on the way is
+    /// the answer.
+    fn when_done(&self, window: usize, action: &actions::Action, answer: Option<Value>) -> Result<Option<Value>, Refusal> {
+        let refuse = |why: String| {
+            Err(Refusal::Action(ActionError::BadArguments {
+                name: action.name().to_string(),
+                why,
+            }))
+        };
+        let began = Instant::now();
+        while began.elapsed() < WORKED_OUT_WITHIN {
+            match self.ask(window, Ask::Working) {
+                Some(Answer::Working(0, None)) => return Ok(answer),
+                Some(Answer::Working(0, Some(why))) => return refuse(why),
+                Some(_) => std::thread::sleep(LOOKED_AT_EVERY),
+                None => return refuse(format!("window {window} didn't answer within {WINDOW_ANSWERS_WITHIN:?}")),
+            }
+        }
+        refuse(format!("not done within {WORKED_OUT_WITHIN:?}: it goes on"))
+    }
+
     /// The project as `window` holds it.
     fn held_by(&self, window: usize, by: session::Author) -> Option<project::ProjectState> {
         let read = Request {
@@ -680,6 +717,7 @@ impl agent_socket::Host for Host {
         match ran {
             // Not the window's: the engine's (renders, listens, the set).
             Err(Refusal::Action(ActionError::NotServed { .. })) => self.engine.run(request),
+            Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
             ran => ran,
         }
     }
