@@ -97,7 +97,7 @@
 .gn-viewbar { flex: none; display: flex; flex-direction: row; align-items: center; gap: 6px; height: 56px; box-sizing: border-box; padding: 6px 8px; }
 .gn-viewbar b { flex: 1 1 0px; min-width: 0; padding-left: 4px; font-size: 14px; white-space: nowrap; overflow: hidden; }
 .gn-viewbar .gn-key { min-width: 64px; }
-.gn-viewbar .gn-cell.view { height: 44px; flex-direction: row; justify-content: center; }
+.gn-viewbar .gn-cell.view { flex: none; height: 44px; min-width: 100px; flex-direction: row; justify-content: center; }
 .gn-body.staged > .gn-viewbar { height: 44px; justify-content: flex-end; margin-top: -50px; margin-bottom: 6px; padding: 0 8px; }
 .gn-body.staged > .gn-viewbar .gn-key, .gn-body.staged > .gn-viewbar .gn-cell.view { box-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
 .gn-body.staged .gn-points { margin-top: -58px; margin-bottom: 8px; }
