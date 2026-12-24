@@ -30,6 +30,7 @@
 
 pub mod engraving;
 pub mod gesture;
+pub mod heard;
 pub mod ink;
 pub mod keys;
 mod menu;
@@ -37,7 +38,6 @@ pub mod modes;
 pub mod picks;
 pub mod pictures;
 pub mod playing;
-pub mod heard;
 pub mod shadow;
 pub mod tools;
 

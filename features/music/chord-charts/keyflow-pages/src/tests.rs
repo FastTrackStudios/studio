@@ -783,13 +783,20 @@ mod window {
             let item = crate::playback::heard(&chart).expect("heard").item;
             let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
             let bar = 4 * midi_item::TICKS_PER_QUARTER;
-            let at_bar_two = notes.values().filter(|note| note.start == bar && note.channel < chart_midi::MELODY_CHANNEL);
+            let at_bar_two = notes
+                .values()
+                .filter(|note| note.start == bar && note.channel < chart_midi::MELODY_CHANNEL);
             at_bar_two.map(|note| note.pitch).collect::<Vec<u8>>()
         };
         click(&mut window, "[data-kind=chord][data-bar=2][data-beat=1]", &mut at);
         assert_eq!(struck(), [voiced], "the chord symbol pressed");
 
-        window.in_runtime(|| state().keys().run(ChartViewAction::StepQuality { up: true }).expect("a chart is shown"));
+        window.in_runtime(|| {
+            state()
+                .keys()
+                .run(ChartViewAction::StepQuality { up: true })
+                .expect("a chart is shown")
+        });
         quiet(&mut window, &mut at);
         let stepped = struck();
         assert!(matches!(&stepped[..], [chord] if chord[0] % 12 == 5), "F stepped: {stepped:?}");

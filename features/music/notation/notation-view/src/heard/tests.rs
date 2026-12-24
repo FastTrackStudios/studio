@@ -95,14 +95,14 @@ fn moving_about_a_length_a_mark_and_a_note_taken_out_are_silent() {
 
 #[test]
 fn each_note_entered_is_heard_the_same_one_again_too() {
-    let mut page = Page::new(&["C:44 C:44 E:44 F:44"]);
+    let mut page = Page::new(&["C:54 C:54 E:54 F:54"]);
     page.pick(0, 0);
     assert_eq!(page.heard(A::NoteInputByName), None);
     // Over the C that is there: the chart stays as it was.
-    assert_eq!(page.heard(A::ChartLetter { letter: 'C' }), notes_of(&[60]));
-    assert_eq!(page.heard(A::ChartLetter { letter: 'C' }), notes_of(&[60]));
-    assert_eq!(page.heard(A::ChartLetter { letter: 'G' }), notes_of(&[55]));
-    assert_eq!(page.heard(A::AddToChord { letter: 'B' }), notes_of(&[55, 59]));
+    assert_eq!(page.heard(A::ChartLetter { letter: 'C' }), notes_of(&[72]));
+    assert_eq!(page.heard(A::ChartLetter { letter: 'C' }), notes_of(&[72]));
+    assert_eq!(page.heard(A::ChartLetter { letter: 'G' }), notes_of(&[67]));
+    assert_eq!(page.heard(A::AddToChord { letter: 'B' }), notes_of(&[67, 71]));
     assert!(page.heard(A::StepPitch { up: true }).is_some());
     assert_eq!(page.heard(A::EnterRest), None, "a rest has no sound");
 }

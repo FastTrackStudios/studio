@@ -68,6 +68,9 @@ pub struct Context {
     pub pointer: Option<Point>,
     /// What a drag is doing, until its release.
     pub dragging: Option<Drag>,
+    /// The last input entered what was already there: nothing to write, and
+    /// heard all the same.
+    pub entered_again: bool,
 }
 
 impl Context {
@@ -276,6 +279,7 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// chart_view.…`): the note input modes first, unless Normal mode is
 /// typing something, then Normal mode's. The edit it makes, if any.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
+    context.entered_again = false;
     // The notes selected, first: them changed, or others selected.
     if let Some(done) = picks::run(context, action) {
         return done;
@@ -313,7 +317,13 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         .filter(|_| !typing)
         .and_then(|model| modes::run(model, &entering, action))
     {
+        let from = context.input.state.cursor;
         let edit = context.take(step);
+        // Entered by its name over the same: the place moved on, no more.
+        context.entered_again = edit.is_none()
+            && matches!(action, ChartViewAction::ChartLetter { .. })
+            && matches!(context.input.mode(), Mode::NoteName)
+            && context.input.state.cursor != from;
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
         }

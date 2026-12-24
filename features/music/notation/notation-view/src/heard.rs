@@ -111,7 +111,9 @@ impl On {
                 what: What::Notes(pitches(score, &together)),
             });
         }
-        let Selected::Beat { bar, beat } = context.editing.selected else { return None };
+        let Selected::Beat { bar, beat } = context.editing.selected else {
+            return None;
+        };
         let written = context.page.bar(bar)?;
         let tick = written.beat_ticks() * beat.saturating_sub(1);
         let symbol = written.slots.iter().find_map(|slot| match &slot.kind {
@@ -138,7 +140,8 @@ impl On {
             What::Notes(now) if now.is_empty() => None,
             What::Notes(now) => {
                 let fewer = was.is_some_and(|was| {
-                    was.at == self.at && matches!(&was.what, What::Notes(had) if had.len() > now.len() && now.iter().all(|note| had.contains(note)))
+                    was.at == self.at
+                        && matches!(&was.what, What::Notes(had) if had.len() > now.len() && now.iter().all(|note| had.contains(note)))
                 });
                 (!fewer).then(|| Struck::Notes(now.clone()))
             }
@@ -187,7 +190,11 @@ impl Ear {
         if changed {
             self.text.clone_from(text);
         }
-        match self.wrote.take()? {
+        let again = context.entered_again && self.on != was;
+        let Some(wrote) = self.wrote.take() else {
+            return self.on.as_ref().filter(|_| again)?.struck(None);
+        };
+        match wrote {
             Wrote::Text(_) => self.on.as_ref()?.struck(was.as_ref()),
             Wrote::Chord { bar, beat } => Struck::chord_on(&context.page, bar, beat),
         }

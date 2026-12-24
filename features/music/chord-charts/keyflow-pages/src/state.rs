@@ -490,7 +490,11 @@ impl Keyflow {
                 Action::HearNotes => {
                     let on = !*self.hear_notes.peek();
                     self.hear_notes.set(on);
-                    let told = if on { "Notes are heard as you enter them" } else { "Notes are silent as you enter them" };
+                    let told = if on {
+                        "Notes are heard as you enter them"
+                    } else {
+                        "Notes are silent as you enter them"
+                    };
                     self.note.set(Some(told.to_owned()));
                     None
                 }

@@ -141,7 +141,10 @@ pub fn chord_at(item: &MidiItem, at: i64) -> Vec<u8> {
     }
     let Some(tones) = chords.get(&at) else { return Vec::new() };
     let symbol = item.events.values().find_map(|event| match &event.body {
-        Body::Text { kind: TextKind::Text, text } if event.at == at => Some(text.as_str()),
+        Body::Text {
+            kind: TextKind::Text,
+            text,
+        } if event.at == at => Some(text.as_str()),
         _ => None,
     });
     let lowest = tones.iter().min().copied().unwrap_or(48);
