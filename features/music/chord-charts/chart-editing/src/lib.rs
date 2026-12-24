@@ -21,6 +21,7 @@ mod lines;
 mod marks;
 mod page;
 mod snippet;
+mod syllables;
 mod text;
 mod transpose;
 
@@ -169,6 +170,7 @@ impl Relays {
             | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
             | ChartAction::SetCue { .. }
             | ChartAction::SetArticulation { .. }

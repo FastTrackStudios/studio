@@ -76,6 +76,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
         ChartAction::SetLyric { bar, words } => set_lyric(text, &chart, *bar, words)?,
+        ChartAction::SetSyllables { verse, syllables } => crate::syllables::set_syllables(text, &chart, *verse, syllables)?,
         ChartAction::SetBarMark { bar, mark, on } => crate::marks::set_bar_mark(text, &chart, *bar, mark, *on)?,
         ChartAction::WriteBars { bar, bars } => splice_syntax(text, &chart, bar.saturating_sub(1) as usize, bars)
             .map(|(text, _)| text)
@@ -291,7 +292,7 @@ pub(crate) fn places(text: &str, chart: &Chart) -> Result<Vec<Place>, ChartRefus
 }
 
 /// The byte range of the line holding byte `at`, its newline included.
-fn line_of(text: &str, at: usize) -> (usize, usize) {
+pub(crate) fn line_of(text: &str, at: usize) -> (usize, usize) {
     let start = text[..at.min(text.len())].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at.min(text.len())..].find('\n').map_or(text.len(), |n| at + n + 1);
     (start, end)
@@ -437,7 +438,7 @@ fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
 
 /// The lyric lanes of section block `block`, a verse each: from each
 /// `[lyrics` line to the next, the last to the block's end.
-fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
+pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
     let mut at = block.0;
     let mut starts: Vec<usize> = Vec::new();
     for line in text[block.0..block.1].split_inclusive('\n') {

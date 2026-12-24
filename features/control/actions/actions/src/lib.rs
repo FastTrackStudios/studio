@@ -1560,6 +1560,7 @@ actions! {
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,
         SetLyric "set_lyric" Changes,
+        SetSyllables "set_syllables" Changes,
         SetBarMark "set_bar_mark" Changes,
         WriteBars "write_bars" Changes,
         SetChartText "set_chart_text" Changes,

@@ -2,7 +2,7 @@
 //! line (keyflow's own reading of it: `ChordBar`), its key, meter and
 //! tempo changes, the words sung in it, and when it plays on the song.
 
-use chart::{ChartPage, PageBar, PageSection, Push, Slot, SlotKind};
+use chart::{ChartPage, PageBar, PageSection, Push, Slot, SlotKind, TICKS_PER_WHOLE};
 use chord_chart::Chart;
 use keyflow_lang::edit::{ChordBar, Slot as Line, bars, chords};
 use keyflow_lang::text::bar_times::{BarClock, bar_times};
@@ -52,6 +52,7 @@ pub fn page_of(text: &str, tempo: &TempoMap, title: &str) -> Result<ChartPage, S
                 tempo: tempo_change(&chart, s, i),
                 lyric: words.get(&i).cloned(),
                 verses: verses.iter().filter_map(|(n, words)| Some((*n, words.get(&i)?.clone()))).collect(),
+                sung: sung(section, i, meter),
                 plays: played.iter().filter(|(bar, _)| *bar + 1 == number as usize).map(|(_, at)| *at).collect(),
                 locked: line.locked.clone().or_else(|| measure.read_only.clone()),
             });
@@ -161,6 +162,32 @@ fn tempo_change(chart: &Chart, section: usize, index: usize) -> Option<f64> {
         .iter()
         .find(|change| change.section_index == section && usize::try_from(change.position.total_duration.measure.max(0)).unwrap_or(0) == index)
         .map(|change| change.to_tempo.bpm)
+}
+
+/// The syllables sung in bar `index` of `section`, every verse's. None when
+/// some of its words have no places: which verse is which couldn't be told.
+fn sung(section: &chord_chart::chart::types::ChartSection, index: usize, meter: (u8, u8)) -> Vec<chart::Sung> {
+    let lanes: Vec<_> = section.tracks.iter().filter_map(|track| track.lyrics.as_ref()).collect();
+    if lanes.iter().any(|lane| !lane.timed) {
+        return Vec::new();
+    }
+    let beat = f64::from(TICKS_PER_WHOLE / u32::from(meter.1.max(1)));
+    let here = (1..).zip(lanes).flat_map(|(verse, lane)| lane.syllables.iter().filter(|syllable| syllable.measure_index == index).map(move |syllable| (verse, syllable)));
+    here.map(|(verse, syllable)| chart::Sung {
+        verse,
+        at: settled(f64::from(syllable.beat) * beat),
+        word: format!("{}{}", syllable.text, if syllable.hyphen_after { "-" } else { "" }),
+    })
+    .collect()
+}
+
+/// `ticks` of a beat a lane wrote with three decimals, as the note there
+/// has them: a triplet's 1.333 is a third.
+fn settled(ticks: f64) -> u32 {
+    // A sixteenth triplet of a triplet, a quintuplet's and a septuplet's.
+    let near = [840.0, 2016.0, 1440.0].map(|unit| (ticks / unit).round() * unit);
+    let found = near.into_iter().find(|at| (at - ticks).abs() <= 45.0);
+    found.unwrap_or(ticks).round() as u32
 }
 
 /// The words sung in each bar of a section (by its index in the section):

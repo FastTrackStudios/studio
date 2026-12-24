@@ -761,6 +761,8 @@ parking_lot = "0.12"
 pollster = "0.4.0"
 futures-timer = "3"
 web-time = "1"
+# The system's clipboard as text (no pictures), on Wayland too.
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 png = "0.17"
 # Blitz's fonts find fontconfig at run time (dlopen) rather than linking it,
 # as old Studio's frame-editor did: the dev shell carries no fontconfig.pc.
