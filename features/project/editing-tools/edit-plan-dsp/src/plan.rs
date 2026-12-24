@@ -23,11 +23,14 @@
 //!    leader to a line after the lean: never two strokes on one line,
 //!    never out of order, a written note preferred within [`NOTE_WINDOW`],
 //!    a straight run kept on consecutive lines.
-//! 7. **Between drums** ([`settle`]): what two drums' lines ask of one
+//! 7. **Quick figures** ([`figure`]): more strokes than sixteenths between
+//!    two lines (three kicks into a snare) played evenly between them.
+//! 8. **Between drums** ([`settle`]): what two drums' lines ask of one
 //!    moment settled into what a cut of the whole kit can do.
-//! 8. **Doubts**: only where the two best lines are close, or a move is
+//! 9. **Doubts**: only where the two best lines are close, or a move is
 //!    long.
 
+mod figure;
 mod settle;
 
 use std::collections::{BTreeMap, HashMap};
@@ -284,6 +287,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
         }
         tracing::info!(leaders = solved, "lines");
     }
+    figure::Figures { hits: &hits, beats: &beats, triplet: &triplet, lean_at: &lean_at }.place(&fate, &mut target);
     settle::Settling { hits: &hits, beats: &beats, triplet: &triplet, lean_at: &lean_at, preset }.settle(&mut fate, &mut target);
 
     let _s = tracing::info_span!("rhythm.plan.answer").entered();
