@@ -73,8 +73,8 @@ pub struct Chart {
     /// Initial time signature at the start
     pub initial_time_signature: Option<TimeSignature>,
 
-    /// Initial clef. `None` means the renderer picks its default (typically
-    /// treble for lead-sheet charts).
+    /// The clef the header names; `None`: it names none, and
+    /// [`Chart::clef`] is what the staves open with.
     pub initial_clef: Option<ChartClef>,
 
     /// All time signature changes throughout the song
@@ -115,6 +115,28 @@ impl Chart {
             Some(first) => first.from_tempo.or(self.tempo),
             None => self.tempo,
         }
+    }
+
+    /// The clef the staves open with: the one named, else
+    /// [`Self::clef_of_notes`].
+    #[must_use]
+    pub fn clef(&self) -> ChartClef {
+        self.initial_clef.unwrap_or_else(|| self.clef_of_notes())
+    }
+
+    /// The clef its melodies sit in: treble when most of their notes are
+    /// middle C or higher, else bass; bass for a chart of slashes.
+    #[must_use]
+    pub fn clef_of_notes(&self) -> ChartClef {
+        let octaves = self
+            .sections
+            .iter()
+            .flat_map(ChartSection::measures)
+            .flat_map(|bar| &bar.melodies)
+            .flat_map(|melody| &melody.notes)
+            .filter_map(|note| note.octave);
+        let (high, all) = octaves.fold((0_usize, 0_usize), |(high, all), octave| (high + usize::from(octave >= 4), all + 1));
+        if high * 2 > all { ChartClef::Treble } else { ChartClef::Bass }
     }
 
     /// Create a new empty chart

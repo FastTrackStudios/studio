@@ -128,3 +128,18 @@ fn the_note_is_drawn_as_it_will_be_with_its_sign_ledger_lines_and_dots() {
     input.state.rest = true;
     assert_eq!(ink(&input, 2).shapes.len(), 2, "a rest and its dot, no sign");
 }
+
+/// Notes high over a chart that names no clef leave it in the one its page
+/// showed, named from then on.
+#[test]
+fn a_high_note_entered_keeps_the_page_in_its_clef() {
+    let mut input = entering(Value::Quarter);
+    let page = Page::of(EMPTY);
+    let page = page.clicked(&mut input, page.point(2, 0.0, -4), Put::Add);
+    assert!(page.model.text.contains("#C 120bpm 4/4 bass"), "{}", page.model.text);
+    assert_eq!(page.model.chart.clef(), chord_chart::chart::ChartClef::Bass);
+    // Low ones need no word.
+    let page = Page::of(EMPTY);
+    let page = page.clicked(&mut input, page.point(2, 0.0, 4), Put::Add);
+    assert!(page.model.text.contains("#C 120bpm 4/4\n"), "{}", page.model.text);
+}
