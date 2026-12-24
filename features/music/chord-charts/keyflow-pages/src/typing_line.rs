@@ -77,7 +77,8 @@ pub fn TypingLine(typing: Typing) -> Element {
                     for name in keys_between(&had, &now) {
                         press(&name);
                     }
-                    shown.set(now);
+                    // A space alone went on to the next beat or note: the field starts again.
+                    shown.set(if now.trim().is_empty() { String::new() } else { now });
                 },
                 // Its keys are its own; these are the page's field's.
                 onkeydown: move |event: KeyboardEvent| {
