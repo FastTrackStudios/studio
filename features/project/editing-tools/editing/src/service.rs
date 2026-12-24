@@ -50,6 +50,8 @@ pub struct Song {
     pub items: Items,
     /// Each track's comping (its lanes), where it has one.
     pub lanes: BTreeMap<TrackId, Comping>,
+    /// Each item's own comping (its takes), where it has one.
+    pub takes: BTreeMap<ItemId, Comping>,
     pub tempo: TempoMap,
     pub sections: Vec<Section>,
 }

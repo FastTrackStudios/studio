@@ -15,7 +15,9 @@
 //!    slice before it drawn on to the next (the old `DRUMS_APPLY` close).
 //! 4. **Render** (`slicing-dsp`, the contract's render rule): the same
 //!    pieces on each track's edit lane, from its own source lane, as
-//!    ordinary item actions.
+//!    ordinary item actions. On top of what plays now, only where they
+//!    differ from the pieces that play it: a slice muted, faded, filled or
+//!    taken out by hand elsewhere stays as the hand left it.
 //!
 //! Also here: a stretch put back as recorded, a stretch taken out, and a
 //! group's lanes set up.
@@ -257,6 +259,7 @@ pub fn cut_with(
     stretching: bool,
     ids: &mut Ids,
 ) -> Result<EditOutcome, RequestError> {
+    forwards(song, group)?;
     let lead = settings.lead_ms / 1000.0;
     let xfade = settings.xfade_ms / 1000.0;
     let cutting = Cut { lead, ..Cut::default() };
@@ -289,25 +292,35 @@ pub fn cut_with(
             ..EditOutcome::default()
         });
     };
-    let mut hits: Vec<Hit> = solution
-        .moments
-        .iter()
-        .filter(|m| !m.deleted)
+    let sorted = |mut hits: Vec<Hit>| {
+        hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+        hits.dedup_by(|a, b| (a.at - b.at).abs() < 1e-6);
+        hits
+    };
+    let hit = |m: &solve::Moment, by: f64| -> Vec<Hit> {
+        let shift = m.now - m.recorded + by;
         // Every stroke of a moment, so that each one's attack is kept
         // whole, not the first's alone.
-        .flat_map(|m| {
-            let shift = m.now - m.recorded + m.by;
-            m.hits
-                .iter()
-                .filter_map(|k| solution.strokes.get(*k))
-                .map(move |s| Hit { at: s.recorded, shift })
-        })
-        .collect();
+        let strokes = m.hits.iter().filter_map(|k| solution.strokes.get(*k));
+        strokes.map(|s| Hit { at: s.recorded, shift }).collect()
+    };
+    let mut hits: Vec<Hit> = solution.moments.iter().filter(|m| !m.deleted).flat_map(|m| hit(m, m.by)).collect();
     hits.sort_by(|a, b| a.at.total_cmp(&b.at));
     let unmarked = unmarked(&strokes, edit, &solution, &hits, lead);
     hits.extend(unmarked);
-    hits.sort_by(|a, b| a.at.total_cmp(&b.at));
-    hits.dedup_by(|a, b| (a.at - b.at).abs() < 1e-6);
+    let hits = sorted(hits);
+    // The same, as they play before the edit.
+    let hits_now = sorted(
+        solution
+            .moments
+            .iter()
+            .flat_map(|m| hit(m, 0.0))
+            .chain(strokes.iter().filter(|s| edit.remove.contains(&s.id)).map(|s| Hit {
+                at: s.recorded,
+                shift: s.now - s.recorded,
+            }))
+            .collect(),
+    );
     let reference = tracks.iter().find(|(t, _)| t.reference).or(tracks.first());
     let takes = reference.map_or_else(Vec::new, |(t, lanes)| {
         slicing_dsp::takes::takes_of(&song.on_lane(t.track, Some(lanes.source)))
@@ -317,25 +330,40 @@ pub fn cut_with(
         stretch_only: stretching,
         ..Fill::default()
     };
-    let placed = placement_dsp::placement::place_filled(&hits, span, cutting, (None, None), (&takes, fill));
-    let mut pieces = placed.pieces;
+    let lay = |hits: &[Hit]| placement_dsp::placement::place_filled(hits, span, cutting, (None, None), (&takes, fill)).pieces;
+    let mut pieces = lay(&hits);
+    // What plays now, for the edit to change only what it moves.
+    let mut now = lay(&hits_now);
     // What goes: deleted now, and (on top of what plays now) what an
-    // earlier edit took out, which stays out.
-    let mut gone: Vec<f64> = solution.moments.iter().filter(|m| m.deleted).map(|m| m.recorded).collect();
+    // earlier edit deleted, which stays out.
+    let mut gone: Vec<(f64, bool)> = solution.moments.iter().filter(|m| m.deleted).map(|m| (m.recorded, false)).collect();
     if base == Base::Now {
-        let removed: BTreeSet<&str> = edit.remove.iter().map(String::as_str).collect();
-        let playing = song.playing(group);
         gone.extend(
-            group
-                .events
-                .iter()
-                .filter(|e| !removed.contains(e.id.0.as_str()) && playing.plays(e).is_none())
-                .map(|e| e.at),
+            deleted_before(song, group, edit, &tracks, &hits_now)
+                .into_iter()
+                .map(|at| (at, true)),
         );
     }
-    gone.sort_by(f64::total_cmp);
-    for recorded in gone {
-        pieces = without(pieces, recorded, &hits, lead, xfade)?;
+    gone.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut refused: Vec<(f64, RequestError)> = Vec::new();
+    for (recorded, before) in gone {
+        if before && let Ok(drawn) = without(now.clone(), recorded, &hits_now, lead, xfade) {
+            now = drawn;
+        }
+        match without(pieces.clone(), recorded, &hits, lead, xfade) {
+            Ok(drawn) => pieces = drawn,
+            Err(why) if before => refused.push((recorded + shift_at(&hits_now, recorded), why)),
+            Err(why) => return Err(why),
+        }
+    }
+    // An earlier delete that can't be drawn again matters only where this
+    // edit cuts.
+    if !refused.is_empty() {
+        let changed = slicing_dsp::render::changed(&now, &pieces, xfade);
+        let cut_here = |at: f64| changed.iter().any(|(from, to)| *from <= at && at < *to);
+        if let Some((_, why)) = refused.into_iter().find(|(at, _)| cut_here(*at)) {
+            return Err(why);
+        }
     }
     let joins = Joins { crossfade: xfade };
     let guide = guide(&tracks).map_or_else(Vec::new, |(track, lanes)| song.on_lane(track.track, Some(lanes.source)));
@@ -348,7 +376,11 @@ pub fn cut_with(
             source: song.on_lane(track.track, Some(lanes.source)),
             guide: guide.clone(),
         };
-        items.extend(slicing_dsp::render::render(&lanes, &pieces, span, joins, &mut || ids.take()));
+        let new_id = &mut || ids.take();
+        items.extend(match base {
+            Base::Now => slicing_dsp::render::render_changed(&lanes, &now, &pieces, span, joins, new_id),
+            Base::Recorded => slicing_dsp::render::render(&lanes, &pieces, span, joins, new_id),
+        });
     }
     report.pieces = pieces.len() as u32;
     report.rates = pieces
@@ -362,6 +394,30 @@ pub fn cut_with(
         report,
         ..EditOutcome::default()
     })
+}
+
+/// How far what was recorded at `at` plays from there: as the hit before it
+/// does (the first, before any). `hits` by `at`.
+fn shift_at(hits: &[Hit], at: f64) -> f64 {
+    let after = hits.partition_point(|h| h.at <= at);
+    hits.get(after.saturating_sub(1)).map_or(0.0, |h| h.shift)
+}
+
+/// Where the strokes an earlier edit deleted were recorded: the slice before
+/// each was drawn on over it. One that plays nowhere because its stretch was
+/// taken out (every track silent there) is none of them: nothing is drawn
+/// over a silence a hand made.
+fn deleted_before(song: &Song, group: &EditGroup, edit: &Edit, tracks: &[(&GroupTrack, EditLanes)], hits_now: &[Hit]) -> Vec<f64> {
+    let playing = song.playing(group);
+    let lanes: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.edit))).collect();
+    let sounds = |at: f64| lanes.iter().flatten().any(|item| item.position <= at && at < item.end());
+    group
+        .events
+        .iter()
+        .filter(|e| !edit.remove.contains(&e.id.0) && playing.plays(e).is_none())
+        .map(|e| e.at)
+        .filter(|at| sounds(at + shift_at(hits_now, *at)))
+        .collect()
 }
 
 /// The strokes with no cut of their own (their marker removed: a false
@@ -489,41 +545,16 @@ pub fn revert(song: &Song, group: &EditGroup, spans: &[Span], xfade: f64, ids: &
     items
 }
 
-/// The gaps the edit left inside `spans` (anywhere, when none) filled on
-/// every track, and how many: not the recording's own stops.
-#[must_use]
-pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) -> (Vec<ItemAction>, usize) {
-    let tracks = cut_tracks(group);
-    let edit: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.edit))).collect();
-    let source: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source))).collect();
-    let mics: Vec<&[item::Item]> = edit.iter().map(Vec::as_slice).collect();
-    let recorded = |(from, to): (f64, f64)| {
-        source.iter().any(|items| {
-            let sounds = |at: f64| items.iter().any(|i| i.position <= at && at < i.end());
-            sounds(from) || sounds((from + to) / 2.0) || sounds(to)
-        })
-    };
-    let everywhere = [Span {
-        from: f64::NEG_INFINITY,
-        to: f64::INFINITY,
-    }];
-    let mut gaps: Vec<(f64, f64)> = if spans.is_empty() { &everywhere[..] } else { spans }
+/// Refused when a recording of the kit's plays backwards: set up before
+/// that was looked at, its slices would start from the wrong places.
+///
+/// # Errors
+///
+/// Which one it is.
+pub fn forwards(song: &Song, group: &EditGroup) -> Result<(), RequestError> {
+    cut_tracks(group)
         .iter()
-        .flat_map(|span| slicing_dsp::seams::gaps(&mics, (span.from, span.to)))
-        .filter(|gap| recorded(*gap))
-        .collect();
-    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
-    gaps.dedup();
-    let playing = song.playing(group);
-    let mut hits: Vec<f64> = group.events.iter().filter_map(|event| playing.plays(event)).collect();
-    hits.sort_by(f64::total_cmp);
-    let leads = guide(&tracks)
-        .and_then(|(lead, _)| tracks.iter().position(|(t, _)| t.track == lead.track))
-        .unwrap_or(0);
-    (
-        slicing_dsp::seams::filled(&mics, &hits, &gaps, leads, &mut || ids.take()),
-        gaps.len(),
-    )
+        .try_for_each(|(track, lanes)| crate::judge::forwards(track.track, &song.on_lane(track.track, Some(lanes.source))))
 }
 
 /// `span` taken out of some tracks' edit lanes (all the group's when
