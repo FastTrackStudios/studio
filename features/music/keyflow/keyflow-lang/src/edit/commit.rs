@@ -1029,12 +1029,13 @@ fn check(
 /// music but for the push of the next bar's first chord: a chord pushed over
 /// the barline sounds in the time of what ends the bar before it.
 fn gives_a_push_its_time((was, was_next): (&Measure, Option<&Measure>), (is, is_next): (&Measure, Option<&Measure>)) -> bool {
+    let (over, under) = was.time_signature;
+    // In beats of the bar that gives the time.
     let pushed_by = |next: Option<&Measure>| match next.and_then(|bar| bar.chords.first()).and_then(|chord| chord.push_pull) {
-        Some((true, amount)) => amount.to_beats(),
+        Some((true, amount)) => amount.to_beats() * f64::from(under) / 4.0,
         _ => 0.0,
     };
     let given = (pushed_by(is_next) - pushed_by(was_next)).abs();
-    let (over, under) = was.time_signature;
     let meter = TimeSignature::new(u32::from(over), u32::from(under));
     let mut same = was.clone();
     let give = |last: &mut MusicalDuration, now: MusicalDuration| {
