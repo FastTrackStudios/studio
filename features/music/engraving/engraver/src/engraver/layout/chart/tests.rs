@@ -3140,3 +3140,43 @@ fn a_break_starts_its_line_and_a_page_break_its_page() {
         assert_eq!(lines[2].0 - lines[0].0 + 1, pages, "{mode:?}: {lines:?}");
     }
 }
+
+/// A tempo mark and `rit.` on a section's first bar stand clear of the
+/// section's badge and the note beside it, of each other and of the chord
+/// symbols, in a phone's column and on a printed page.
+#[test]
+fn a_tempo_mark_stands_clear_of_its_section_s_badge() {
+    let engine = ChartLayoutEngine::new(test_style(), Arc::new(Vec::new()), Arc::new(Vec::new()));
+    let chart = keyflow_lang::text::chart::parse_chart(
+        "Tempo - Test\n#G 100bpm 4/4\n\nVS 4\nG\nC\nD\nG\n\n[Last Chorus (half time)] 4 #E\n->84bpm E\nB/D#\nC#m7\nA\n\n\
+         BR 4\nrit 1..+1\n->90bpm Gmaj7#11\nC\nD\nG\n",
+    )
+    .expect("it reads");
+    let phone = ChartLayoutConfig::phone_column(Some(820.0));
+    let column = engine.layout_chart_with_config(&chart, &LayoutMode::ContinuousScroll { width: 402.0 }, &phone);
+    let printed = engine.layout_chart(&chart, &LayoutMode::default());
+    for (layout, scene) in [("phone", column.scene), ("printed", printed.scene)] {
+        let boxes = |is: &dyn Fn(&SceneNode) -> bool| -> Vec<kurbo::Rect> {
+            scene
+                .iter_with_transforms()
+                .filter(|(node, _)| is(node))
+                .filter_map(|(node, world)| {
+                    let own = notation_renderer::ink_box(node)?;
+                    Some((world * node.transform.inverse()).transform_rect_bbox(own))
+                })
+                .collect()
+        };
+        let marks = boxes(&|node| matches!(node.get_element_type(), Some("tempo_change" | "pace")));
+        assert_eq!(marks.len(), 3, "{layout}: two tempos and a rit.");
+        let badges = boxes(&|node| node.id.as_ref().is_some_and(|id| id.element_type == ElementType::RehearsalMark));
+        let symbols = boxes(&|node| node.get_element_type() == Some("chord"));
+        assert!(badges.len() >= 3 && !symbols.is_empty(), "{layout}: {} badges", badges.len());
+        for (n, mark) in marks.iter().enumerate() {
+            for (what, others) in [("badge", &badges), ("symbol", &symbols), ("mark", &marks[..n].to_vec())] {
+                for other in others {
+                    assert!(!mark.overlaps(*other), "{layout}: {mark:?} on a {what} {other:?}");
+                }
+            }
+        }
+    }
+}

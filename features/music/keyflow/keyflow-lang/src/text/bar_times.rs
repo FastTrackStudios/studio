@@ -15,10 +15,8 @@
 //! (`BeatPosition::measure`), and a bar that a repeat plays twice is in the
 //! list twice, once per pass.
 
-use std::collections::BTreeMap;
-
 use chord_chart::chart::notations::RepeatMark;
-use chord_chart::chart::{Measure, RoadSign, Until};
+use chord_chart::chart::{Measure, RoadSign, TempoStretch, Until, bar_tempos};
 
 use crate::text::chart::Chart;
 use crate::text::sections::SectionType;
@@ -63,14 +61,12 @@ pub struct BarTime {
     pub end: f64,
 }
 
-/// One drawn bar: where it is, how long it lasts in quarter notes, and the
-/// tempo changes inside it (`(quarters into the bar, bpm)`).
+/// One drawn bar: where it is, and the tempos it's played at.
 struct Drawn<'c> {
     section: usize,
     index: usize,
     measure: &'c Measure,
-    tempo_at_start: f64,
-    changes: Vec<(f64, f64)>,
+    tempos: Vec<TempoStretch>,
 }
 
 /// Every bar of `chart` in playing order, with its start and end time.
@@ -105,91 +101,34 @@ pub fn bar_times(chart: &Chart, clock: BarClock<'_>) -> Vec<BarTime> {
     out
 }
 
-/// The bars the engraver draws, in score order, each with its tempo.
+/// The bars the engraver draws, in score order, each with its tempos.
 fn drawn_bars(chart: &Chart) -> Vec<Drawn<'_>> {
-    // Tempo changes by (section, bar in section), in written order.
-    let mut changes: BTreeMap<(usize, usize), Vec<(f64, f64)>> = BTreeMap::new();
-    for change in &chart.tempo_changes {
-        let pos = &change.position.total_duration;
-        let bar = usize::try_from(pos.measure).unwrap_or(0);
-        let beat = f64::from(pos.beat.max(0));
-        changes
-            .entry((change.section_index, bar))
-            .or_default()
-            .push((beat, change.to_tempo.bpm));
-    }
-
-    // `chart.tempo` is the tempo in force at the END of the chart (the
-    // parser moves it on at each `->`), so the opening tempo is the one the
-    // first change moved away from.
-    let opening = match chart.tempo_changes.first() {
-        Some(first) => first.from_tempo.as_ref(),
-        None => chart.tempo.as_ref(),
-    };
-    let mut bpm = opening.map(|t| t.bpm).filter(|b| *b > 0.0).unwrap_or(DEFAULT_BPM);
+    let opening = chart.opening_tempo().map(|t| t.bpm).filter(|b| *b > 0.0).unwrap_or(DEFAULT_BPM);
     let mut out = Vec::new();
-    for (s, section) in chart.sections.iter().enumerate() {
-        let drawn = !section.section.section_type.is_compact() && !matches!(section.section.section_type, SectionType::End);
-        for (i, measure) in section.measures().iter().enumerate() {
-            let (n, d) = meter(measure);
-            // A change on the bar's last beat or later (`G /// ->140`) is
-            // written at the next bar's downbeat: carry it there.
-            let mut inside = Vec::new();
-            let mut at_start = bpm;
-            let mut carried = None;
-            for &(beat, to) in changes.get(&(s, i)).into_iter().flatten() {
-                if to <= 0.0 {
-                    continue;
-                }
-                if beat <= 0.0 {
-                    at_start = to;
-                } else if beat < f64::from(n) {
-                    inside.push((beat * 4.0 / f64::from(d), to));
-                } else {
-                    carried = Some(to);
-                    continue;
-                }
-                bpm = to;
-            }
-            if let Some(to) = carried {
-                bpm = to;
-            }
-            if drawn {
-                out.push(Drawn {
+    for ((s, section), tempos) in chart.sections.iter().enumerate().zip(bar_tempos(chart, opening)) {
+        if section.section.section_type.is_compact() || matches!(section.section.section_type, SectionType::End) {
+            continue;
+        }
+        out.extend(
+            section
+                .measures()
+                .iter()
+                .zip(tempos)
+                .enumerate()
+                .map(|(i, (measure, tempos))| Drawn {
                     section: s,
                     index: i,
                     measure,
-                    tempo_at_start: at_start,
-                    changes: inside,
-                });
-            }
-        }
+                    tempos,
+                }),
+        );
     }
     out
 }
 
-/// A bar's meter, with a missing one read as 4/4.
-fn meter(measure: &Measure) -> (u8, u8) {
-    match measure.time_signature {
-        (0, _) | (_, 0) => (4, 4),
-        m => m,
-    }
-}
-
-/// How long a drawn bar lasts at its tempo, changes inside it included.
+/// How long a drawn bar lasts at its tempos.
 fn seconds(bar: &Drawn<'_>) -> f64 {
-    let (n, d) = meter(bar.measure);
-    let quarters = f64::from(n) * 4.0 / f64::from(d);
-    let mut total = 0.0;
-    let mut from = 0.0;
-    let mut bpm = bar.tempo_at_start;
-    for &(at, to) in &bar.changes {
-        let at = at.min(quarters);
-        total += (at - from) * 60.0 / bpm;
-        from = at;
-        bpm = to;
-    }
-    total + (quarters - from) * 60.0 / bpm
+    bar.tempos.iter().map(TempoStretch::seconds).sum()
 }
 
 /// The drawn bars in the order they are played, as `(bar, pass)`.

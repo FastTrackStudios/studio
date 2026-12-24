@@ -442,3 +442,13 @@ fn a_repeat_is_played_as_it_is_written() {
     assert_eq!(first, tune(7680), "the second time the same");
     assert_eq!(read(&item).unwrap(), read(&write(&chart, &written_bars(&chart))).unwrap());
 }
+
+#[test]
+fn a_gradual_tempo_comes_back_from_the_midi() {
+    let (chart, back, text) = round_trip(
+        "Song - Band\n#C 90bpm 4/4\n\nVS 6\nrit 3..+1:2 ->70bpm\nC // F //\nG\na tempo\nC\naccel 1..+0\nF\nG | a tempo@3 C // F //\n",
+    );
+    assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{text}");
+    assert!(shape::shape(&chart).features().contains(&Feature::Pace));
+    assert!(text.contains("\nrit 3..+1:2 ->70bpm\n") && text.contains("\na tempo@3\n"), "{text}");
+}

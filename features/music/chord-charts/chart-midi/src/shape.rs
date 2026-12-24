@@ -37,6 +37,7 @@ pub enum Feature {
     Hairpin,
     KeyChange,
     TempoChange,
+    Pace,
     Lyrics,
     Melody,
     Repeat,
@@ -66,6 +67,7 @@ impl Feature {
             Feature::Hairpin => "hairpins",
             Feature::KeyChange => "key changes",
             Feature::TempoChange => "tempo changes",
+            Feature::Pace => "gradual tempo changes",
             Feature::Lyrics => "lyrics",
             Feature::Melody => "melodies",
             Feature::Repeat => "repeats",
@@ -152,6 +154,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
                 h.kind, h.start_beat, h.end_measure_offset, h.end_beat, h.placement
             ),
         ));
+    }
+    for pace in &m.pace {
+        facts.push((Feature::Pace, pace.written()));
     }
     for melody in &m.melodies {
         facts.push((Feature::Melody, format!("{melody:?}")));

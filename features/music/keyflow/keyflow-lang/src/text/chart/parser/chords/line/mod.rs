@@ -51,6 +51,7 @@ impl<'a> ChartParser<'a> {
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         use crate::text::chart::types::TempoChange;
+        use chord_chart::chart::Pace;
         use chord_chart::chart::commands::Command;
 
         let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
@@ -268,6 +269,12 @@ impl<'a> ChartParser<'a> {
 
             if *token_str == "hairpin" {
                 skip_tokens = Self::inline_hairpin(&mut st, &tokens_str, token_idx);
+                continue;
+            }
+
+            if let Some((pace, read)) = Pace::read(&tokens_str[token_idx..]) {
+                skip_tokens = read - 1;
+                st.current_measure.pace.push(pace);
                 continue;
             }
 

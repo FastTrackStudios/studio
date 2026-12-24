@@ -14,13 +14,14 @@
 use chord_chart::Chart;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
-use chord_chart::chart::{ChartClef, Command, InstrumentGroup, LayoutBreak, RoadSign};
+use chord_chart::chart::{ChartClef, Command, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
+use keyflow_lang::text::bar_times::DEFAULT_BPM;
 use spelling::Spelling;
 
 use crate::beams::beams;
 use crate::harmony::Harmony;
-use crate::rhythm::{self, QUARTER, Ticks, Written};
-use crate::score::{Bar, Head, Kind, Score, Stroke, Sung, Tone, beat, hairpin_end, signature, words};
+use crate::rhythm::{self, QUARTER, Ticks, Written, exact};
+use crate::score::{Bar, Head, Kind, Score, Stroke, Sung, Tone, beat, hairpin_end, signature, span_end, words};
 use crate::xml::Xml;
 use crate::{Exported, Format, Transposed};
 
@@ -42,6 +43,8 @@ pub fn export(chart: &Chart, written: Option<Transposed>) -> Exported {
         part: chart.metadata.part_name.as_deref(),
         current: None,
         wedges: Vec::new(),
+        gradual: Vec::new(),
+        tempos: bar_tempos(score.chart, score.chart.opening_tempo().map_or(DEFAULT_BPM, |tempo| tempo.bpm)),
         said: Said::default(),
         slurs: [0; 5],
     };
@@ -123,7 +126,16 @@ enum Mark {
     Dynamic(DynamicLevel, bool),
     WedgeStarts(HairpinKind, usize, bool),
     WedgeStops(usize),
-    Harmony { harmony: Harmony, hidden: bool },
+    /// A gradual tempo change: its word, and the dashes after it.
+    Gradual(GradualKind, usize),
+    /// Where its dashes end, and the tempo it got to, quarters a minute.
+    GradualStops(usize, f64),
+    /// `a tempo`, and the tempo that is, quarters a minute.
+    ATempo(f64),
+    Harmony {
+        harmony: Harmony,
+        hidden: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -152,6 +164,10 @@ struct Writer<'s, 'c> {
     /// The chord symbol in force, and where its chord stops sounding.
     current: Option<(Harmony, Ticks)>,
     wedges: Vec<Wedge>,
+    /// The gradual tempo changes still open.
+    gradual: Vec<Wedge>,
+    /// Every bar's tempos.
+    tempos: Vec<Vec<Vec<TempoStretch>>>,
     said: Said,
     /// The slurs begun in each voice, for their numbers.
     slurs: [usize; 5],
@@ -541,6 +557,7 @@ impl Writer<'_, '_> {
             ));
         }
         self.wedges(bar, &mut out);
+        self.paces(bar, &mut out);
         self.stops(bar, &mut out);
         self.harmonies(bar, &mut out);
         out.sort_by_key(|(at, _)| *at);
@@ -568,6 +585,54 @@ impl Writer<'_, '_> {
             let ends_here = wedge.ends <= to || last;
             if ends_here {
                 out.push(((wedge.ends - bar.at).min(bar.length), Mark::WedgeStops(wedge.number)));
+            }
+            !ends_here
+        });
+    }
+
+    /// `rit.` with its dashes, and `a tempo`.
+    fn paces(&mut self, bar: &Bar, out: &mut Vec<(Ticks, Mark)>) {
+        let unit = QUARTER * 4 / i64::from(bar.meter.1);
+        let place = self.score.bars.iter().position(|other| other.at == bar.at).unwrap_or(0);
+        let tempos: Vec<TempoStretch> = self
+            .tempos
+            .get(bar.section)
+            .and_then(|bars| bars.get(bar.index))
+            .cloned()
+            .unwrap_or_default();
+        for pace in &bar.measure.pace {
+            let start = ((i64::from(pace.beat().max(1)) - 1) * unit).min(bar.length - 1);
+            match pace {
+                Pace::ATempo { .. } => {
+                    let tempo = tempos.iter().find(|stretch| exact(stretch.at) >= start).or(tempos.last());
+                    out.extend(tempo.map(|tempo| (start, Mark::ATempo(tempo.from))));
+                }
+                Pace::Gradual(gradual) => {
+                    let ends = span_end(
+                        self.score,
+                        place,
+                        gradual.start_beat,
+                        (gradual.end_measure_offset, gradual.end_beat),
+                    );
+                    let number = (1..)
+                        .find(|number| self.gradual.iter().all(|open| open.number != *number))
+                        .unwrap_or(1);
+                    self.gradual.push(Wedge { number, ends });
+                    out.push((start, Mark::Gradual(gradual.kind, number)));
+                }
+            }
+        }
+        let to = bar.at + bar.length;
+        let last = place + 1 == self.score.bars.len();
+        self.gradual.retain(|open| {
+            let ends_here = open.ends <= to || last;
+            if ends_here {
+                let at = (open.ends - bar.at).min(bar.length);
+                let reached = tempos
+                    .iter()
+                    .rfind(|stretch| exact(stretch.at) < at)
+                    .map_or(DEFAULT_BPM, |last| last.to);
+                out.push((at, Mark::GradualStops(open.number, reached)));
             }
             !ends_here
         });
@@ -933,19 +998,31 @@ impl Writer<'_, '_> {
             Mark::Words(Words { above, .. }) | Mark::Dynamic(_, above) | Mark::WedgeStarts(_, _, above) => {
                 vec![("placement", placed(*above))]
             }
-            Mark::WedgeStops(_) => Vec::new(),
-            Mark::Rehearsal(_) | Mark::Tempo(_) | Mark::Swing(_) | Mark::Sign(..) | Mark::Harmony { .. } => vec![("placement", "above")],
+            Mark::WedgeStops(_) | Mark::GradualStops(..) => Vec::new(),
+            Mark::Rehearsal(_)
+            | Mark::Tempo(_)
+            | Mark::Gradual(..)
+            | Mark::ATempo(_)
+            | Mark::Swing(_)
+            | Mark::Sign(..)
+            | Mark::Harmony { .. } => vec![("placement", "above")],
         };
         let xml = &mut self.xml;
         xml.open("direction", &attributes);
         xml.open("direction-type", &[]);
         direction_type(xml, mark, bar.meter);
         xml.close();
+        if let Mark::Gradual(_, number) = mark {
+            xml.open("direction-type", &[]);
+            xml.empty("dashes", &[("type", "start"), ("number", &number.to_string())]);
+            xml.close();
+        }
         if offset > 0 {
             xml.number("offset", offset);
         }
         match mark {
-            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(tempo * beat(bar.meter) as f64 / QUARTER as f64))]),
+            Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
+            Mark::GradualStops(_, tempo) | Mark::ATempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
             Mark::Swing(swing) => {
                 // In twelfths of the beat: 2:1 is a triplet's.
                 let first = (swing * 12.0).round() as i64;
@@ -1030,7 +1107,7 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             if beat(meter) > QUARTER {
                 xml.empty("beat-unit-dot", &[]);
             }
-            xml.text("per-minute", &[], &trimmed(*tempo));
+            xml.text("per-minute", &[], &trimmed(tempo * QUARTER as f64 / beat(meter) as f64));
             xml.close();
         }
         Mark::Swing(_) => xml.text("words", &[], "Swing"),
@@ -1072,6 +1149,9 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             xml.empty("wedge", &[("type", kind), ("number", &number.to_string())]);
         }
         Mark::WedgeStops(number) => xml.empty("wedge", &[("type", "stop"), ("number", &number.to_string())]),
+        Mark::Gradual(kind, _) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], kind.printed()),
+        Mark::ATempo(_) => xml.text("words", &[("font-weight", "normal"), ("font-style", "italic")], "a tempo"),
+        Mark::GradualStops(number, _) => xml.empty("dashes", &[("type", "stop"), ("number", &number.to_string())]),
         Mark::Harmony { .. } => {}
     }
 }

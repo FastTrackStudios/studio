@@ -864,13 +864,13 @@ impl Keyflow {
         let from = chart_editing::long_rest_at(&text, from).map_or(from, |(first, _)| first);
         let to = chart_editing::long_rest_at(&text, to).map_or(to, |(_, last)| last);
         match &mut written {
-            BarMark::Hairpin { bars, beat, until, .. } => {
+            BarMark::Hairpin { bars, beat, until, .. } | BarMark::Gradual { bars, beat, until, .. } => {
                 *bars = u8::try_from(to - from + 1).unwrap_or(u8::MAX);
                 if let Some([(_, first), (_, last)]) = over {
                     (*beat, *until) = (first, last);
                 }
             }
-            BarMark::Dynamic { beat, .. } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
+            BarMark::Dynamic { beat, .. } | BarMark::ATempo { beat } => *beat = u8::try_from(at).unwrap_or(u8::MAX),
             _ => {}
         }
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
@@ -907,7 +907,9 @@ impl Keyflow {
                 | BarMark::Ending { .. }
                 | BarMark::Navigation { .. }
                 | BarMark::Break { .. }
-                | BarMark::Hairpin { .. } => {}
+                | BarMark::Hairpin { .. }
+                | BarMark::Gradual { .. }
+                | BarMark::ATempo { .. } => {}
             }
         }
         let mut refused = None;

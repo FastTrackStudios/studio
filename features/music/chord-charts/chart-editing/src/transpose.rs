@@ -334,7 +334,8 @@ fn chords(text: &str, chart: &Chart) -> Vec<(usize, usize)> {
         let loose = bare.starts_with("\\progression ") || (bare.contains(" = ") && all_chords());
         let words_only = ["dyn ", "dynamic ", "hairpin ", "\\", "[", "count "]
             .iter()
-            .any(|start| bare.starts_with(start));
+            .any(|start| bare.starts_with(start))
+            || chord_chart::chart::Pace::of_line(&bare).is_some();
         // `Intro: | G C |`: the bars are after the name.
         let from = if headers.contains(&at) {
             line.find(": ").unwrap_or(line.len())

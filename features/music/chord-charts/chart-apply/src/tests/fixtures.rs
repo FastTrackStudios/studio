@@ -217,6 +217,7 @@ const MATRIX: &[Row] = &[
     row("key changes", Some(Feature::KeyChange), Yes, Yes, Yes, No, Yes),
     row("meter changes, one-bar and lasting", Some(Feature::Meter), Yes, Yes, Yes, Yes, Yes),
     row("tempo changes", Some(Feature::TempoChange), Yes, Yes, Yes, Yes, Yes),
+    row("rit., rall., accel., a tempo", Some(Feature::Pace), Yes, Yes, Yes, Yes, Yes),
     row(
         "lyric lanes: stamps, hyphens, melisma",
         Some(Feature::Lyrics),

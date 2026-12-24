@@ -173,7 +173,7 @@ fn short_notes_are_beamed_by_the_beat_and_plain_beats_never() {
 
 #[test]
 fn six_eight_counts_dotted_quarters() {
-    let text = "Rocking - Nobody\n#D 60bpm 6/8\n\nVS\nD G\n";
+    let text = "Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n";
     assert_eq!(texts(text, "beat-unit"), ["quarter"]);
     assert_eq!(count(text, "beat-unit-dot"), 1);
     // Heard: quarters a minute.
@@ -346,4 +346,28 @@ fn an_empty_chart_is_still_a_score() {
         }
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
+}
+
+#[test]
+fn a_rit_is_its_word_and_dashes_to_where_it_ends() {
+    let text = format!("{HEAD}VS\nEb\nrit 1..+1 ->72bpm\nAb\nBb\na tempo\nEb\n");
+    let words = texts(&text, "words");
+    assert!(
+        words.iter().any(|word| word == "rit.") && words.iter().any(|word| word == "a tempo"),
+        "{words:?}"
+    );
+    let out = xml(&text);
+    let score = opened(&out);
+    let dashes: Vec<&str> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("dashes"))
+        .filter_map(|node| node.attribute("type"))
+        .collect();
+    assert_eq!(dashes, ["start", "stop"]);
+    let tempos: Vec<&str> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("sound"))
+        .filter_map(|node| node.attribute("tempo"))
+        .collect();
+    assert_eq!(tempos, ["96", "72", "96"], "what it gets to, and back");
 }
