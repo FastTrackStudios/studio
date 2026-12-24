@@ -36,10 +36,12 @@ impl<'a> ChartParser<'a> {
                 }
 
                 // Calculate total beats in the phrase
+                // Its rests are part of it, and a bar with only a melody in it
+                // is a whole bar.
                 let phrase_beats: f64 = measures
                     .iter()
-                    .flat_map(|m| &m.chords)
-                    .map(|chord| chord.duration.to_beats(time_sig))
+                    .map(|measure| Self::measure_beats(measure, time_sig))
+                    .map(|beats| if beats > 0.0 { beats } else { beats_per_measure })
                     .sum();
 
                 // Get section length in measures. Inference fallbacks (in order):
