@@ -946,7 +946,7 @@ pub fn EngravedPage(
                         carried: Some((to, _)), ..
                     } => {
                         let beats = context.page.bar(to.bar as u32 + 1).map_or(96, chart::PageBar::beat_ticks);
-                        format!("Bar {}, beat {}", to.bar + 1, to.tick / beats + 1)
+                        format!("{}, beat {}", context.page.called(to.bar as u32 + 1), to.tick / beats + 1)
                     }
                     _ => under.as_ref().map(|note| touch::said_note(&context, note)).unwrap_or_default(),
                 };

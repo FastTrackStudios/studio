@@ -111,6 +111,10 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
         vec![
             (in_a_bar && !alone, Row::window("Add a bar after", Action::AddBar)),
             (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
+            (
+                one_bar && !alone && page.selected.bar() == Some(1),
+                Row::window("A quarter's pickup before it", Action::Pickup(1, 4)),
+            ),
         ],
         vec![
             (

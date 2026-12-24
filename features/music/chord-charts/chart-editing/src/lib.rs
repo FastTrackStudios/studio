@@ -22,6 +22,7 @@ mod chords_copied;
 mod lines;
 mod marks;
 mod page;
+mod pickup;
 mod snippet;
 mod syllables;
 mod text;
@@ -188,6 +189,7 @@ impl Relays {
         match action {
             ChartAction::AddBar { .. }
             | ChartAction::RemoveBar { .. }
+            | ChartAction::SetPickup { .. }
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. } => Relays { sections: true, key: true },
             ChartAction::SetKey { .. } => Relays {

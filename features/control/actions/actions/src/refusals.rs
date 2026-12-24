@@ -378,7 +378,7 @@ reasons! {
     }
     chart::ChartRefusal {
         NotFound: NoSuchBar NoSuchBeat NoSuchSection;
-        Refused: NoChart NoChordThere NothingToCarry NotAChord NotAKey NotAMark NothingToWrite NoName OnlyBar CannotEdit
+        Refused: NoChart NoChordThere NothingToCarry NotAChord NotAKey NotAMark NothingToWrite NoName NoPickup OnlyBar CannotEdit
             DoesNotRead;
     }
     video_item::VideoItemError {

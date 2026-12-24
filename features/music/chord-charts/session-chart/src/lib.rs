@@ -145,6 +145,7 @@ fn in_a_linked_section(
         ChartAction::AddSection { .. } | ChartAction::SetHeader { .. } => return None,
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
+        | ChartAction::SetPickup { .. }
         | ChartAction::NameSection { .. }
         | ChartAction::MoveSection { .. }
         | ChartAction::SetKey { .. }
@@ -281,6 +282,12 @@ pub fn open(project: &ProjectState) -> Option<ChartDocument> {
 ///
 /// [`ChartRefusal`]: the chart's rule, or a text the edit can't make.
 pub fn edit(project: &ProjectState, action: &ChartAction) -> Result<Vec<ProjectAction>, ChartRefusal> {
+    if let ChartAction::SetPickup { .. } = action {
+        return Err(ChartRefusal::CannotEdit {
+            bar: 1,
+            why: "the chart plays with its song, whose bars say how long each is".to_owned(),
+        });
+    }
     let title = title(project);
     let mut fresh = next_id(project);
     let previous = open(project);

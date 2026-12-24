@@ -364,3 +364,27 @@ fn an_empty_chart_is_still_a_score() {
         assert!(count(text, "measure") >= 1, "a part needs a bar");
     }
 }
+
+#[test]
+fn a_pickup_is_bar_nought_in_the_songs_meter_and_reads_back() {
+    let text = "Song - Nobody\n#C 100bpm 3/4\n\nVS\n<< !T1/4 pickup C ; m{ G:44 } >>\n<< C ; m{ C:52. } >>\nF\n";
+    let out = xml(text);
+    let score = opened(&out);
+    let bars: Vec<_> = score
+        .descendants()
+        .filter(|node| node.has_tag_name("measure"))
+        .map(|bar| (bar.attribute("number").unwrap_or_default(), bar.attribute("implicit")))
+        .collect();
+    assert_eq!(bars, [("0", Some("yes")), ("1", None), ("2", None)]);
+    assert_eq!(texts(text, "beats"), ["3"], "one meter, the song's");
+    let back = keyflow_import::import("song.musicxml", out.as_bytes()).expect("read back").text;
+    assert!(back.contains("!T1/4 pickup"), "{back}");
+    let read = keyflow_lang::text::chart::parse_chart(&back).expect("it reads");
+    let meters: Vec<_> = read
+        .sections
+        .iter()
+        .flat_map(|section| section.measures())
+        .map(|bar| (bar.time_signature, bar.pickup))
+        .collect();
+    assert_eq!(meters, [((1, 4), Some((3, 4))), ((3, 4), None), ((3, 4), None)], "{back}");
+}

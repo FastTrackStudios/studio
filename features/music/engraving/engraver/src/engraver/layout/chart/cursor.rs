@@ -802,6 +802,33 @@ mod tests {
         assert_eq!(measure(4.5), None);
     }
 
+    /// The bar numbers printed, and the time signatures drawn.
+    fn printed(src: &str) -> (Vec<String>, usize) {
+        use crate::engraver::scene::id::ElementType;
+        use crate::engraver::scene::node::SceneNode;
+        fn walk(node: &SceneNode, numbers: &mut Vec<String>, meters: &mut usize) {
+            numbers.extend(node.metadata.get("measure_number").cloned());
+            *meters += usize::from(node.id.as_ref().is_some_and(|id| id.element_type == ElementType::TimeSignature));
+            for child in &node.children {
+                walk(child, numbers, meters);
+            }
+        }
+        let (layout, _) = played(src);
+        let (mut numbers, mut meters) = (Vec::new(), 0);
+        walk(&layout.scene, &mut numbers, &mut meters);
+        (numbers, meters)
+    }
+
+    #[test]
+    fn a_pickup_is_not_counted_and_shows_no_meter_of_its_own() {
+        let song = |bars: &str| format!("Pickup - Test\n#C 120bpm 4/4\n\nVS 4\n{bars}C\nF\n\\break G\nC\n");
+        let plain = printed(&song(""));
+        let with = printed(&song("!T1/4 pickup G_4\n"));
+        assert_eq!(plain.0, ["1", "3"]);
+        assert_eq!(with.0, ["3"], "none at the pickup's own line");
+        assert_eq!(with.1, plain.1, "4/4 once");
+    }
+
     #[test]
     fn before_bar_one_it_is_the_layouts_own_clock() {
         // The count-in's beats, in the header, are on the layout's clock

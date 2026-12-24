@@ -9,6 +9,7 @@
 
 use chart::{BarMark, ChartRefusal};
 use chord_chart::Chart;
+use chord_chart::chart::Measure;
 use keyflow_lang::edit::ChordBar;
 use keyflow_lang::edit::notes::mend_after_bars;
 use keyflow_lang::text::breaks::parse_break;
@@ -23,6 +24,12 @@ type Edit = ((usize, usize), String);
 
 /// An empty bar after bar `after` (0: before the first).
 pub(crate) fn add_bar(text: &str, chart: &Chart, after: u32) -> Result<String, ChartRefusal> {
+    add(text, chart, after, None)
+}
+
+/// A bar after bar `after`: an empty one, or `own` as its text, which isn't
+/// counted.
+pub(crate) fn add(text: &str, chart: &Chart, after: u32, own: Option<&str>) -> Result<String, ChartRefusal> {
     let places = places(text, chart)?;
     let asked = match after {
         0 => places.first().ok_or(ChartRefusal::NoChart)?,
@@ -39,19 +46,26 @@ pub(crate) fn add_bar(text: &str, chart: &Chart, after: u32) -> Result<String, C
     };
     let anchor = &places[at.saturating_sub(1)];
     let measure = &chart.sections[anchor.section].measures()[anchor.index];
+    // After a pickup, a bar as long as those it leads into.
     let meter = if measure.time_signature.0 == 0 {
         (4, 4)
     } else {
-        measure.time_signature
+        measure.drawn_meter()
     };
-    let empty = ChordBar::empty(meter)
-        .to_text()
-        .map_err(|why| ChartRefusal::CannotEdit { bar: after, why })?;
+    let empty = match own {
+        Some(own) => own.to_owned(),
+        None => ChordBar::empty(meter)
+            .to_text()
+            .map_err(|why| ChartRefusal::CannotEdit { bar: after, why })?,
+    };
     // Before the first bar is before its marks too: they stay its own.
     let to = if at == 0 { top_of(text, anchor.line.0) } else { anchor.line.1 };
     let gap = if to == 0 || text[..to].ends_with('\n') { "" } else { "\n" };
     let head = header(text, chart, anchor.section)?;
-    let mut edits = vec![(head, recount(&text[head.0..head.1], 1)), ((to, to), format!("{gap}{empty}\n"))];
+    let mut edits = vec![
+        (head, recount(&text[head.0..head.1], i64::from(own.is_none()))),
+        ((to, to), format!("{gap}{empty}\n")),
+    ];
     // Its place in the section, from 1: the lanes' stamps after it move on.
     let position = if at == 0 { 0 } else { anchor.index + 1 };
     for lane in lanes(text, block(text, chart, anchor.section)?) {
@@ -66,7 +80,10 @@ pub(crate) fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, 
     let places = places(text, chart)?;
     let at = bar.wrapping_sub(1) as usize;
     let place = places.get(at).ok_or(ChartRefusal::NoSuchBar { bar })?;
-    if chart.sections[place.section].measures().len() < 2 {
+    let bars = chart.sections[place.section].measures();
+    // A pickup was never in the section's count.
+    let counted = bars[place.index].pickup.is_none();
+    if bars.len() < 2 || (counted && Measure::counted(bars) < 2) {
         return Err(ChartRefusal::OnlyBar { bar });
     }
     if places.iter().filter(|other| other.line == place.line).count() > 1 {
@@ -79,7 +96,10 @@ pub(crate) fn remove_bar(text: &str, chart: &Chart, bar: u32) -> Result<String, 
     let left = Left::by(text, span(text, chart, bar)?, more);
     let head = header(text, chart, place.section)?;
     let gone = (top_of(text, place.line.0), place.line.1);
-    let mut edits = vec![(head, recount(&text[head.0..head.1], -1)), (gone, String::new())];
+    let mut edits = vec![
+        (head, recount(&text[head.0..head.1], if counted { -1 } else { 0 })),
+        (gone, String::new()),
+    ];
     for lane in lanes(text, block(text, chart, place.section)?) {
         // Its own words go; those after it move back a bar.
         let bar = place.index + 1;

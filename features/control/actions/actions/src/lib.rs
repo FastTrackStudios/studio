@@ -1602,6 +1602,7 @@ actions! {
         SetPush "set_push" Changes,
         AddBar "add_bar" Changes,
         RemoveBar "remove_bar" Destroys,
+        SetPickup "set_pickup" Changes,
         NameSection "name_section" Changes,
         MoveSection "move_section" Changes,
         SetKey "set_key" Changes,

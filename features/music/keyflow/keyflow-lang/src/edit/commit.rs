@@ -592,7 +592,7 @@ pub(crate) fn lead(bar: &str) -> &str {
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
             let starts = crate::text::breaks::parse_break(word).is_some();
-            if !(word.starts_with("->") || meter || ending || key || starts) || word.is_empty() {
+            if !(word.starts_with("->") || word == "pickup" || meter || ending || key || starts) || word.is_empty() {
                 break;
             }
             word.len()

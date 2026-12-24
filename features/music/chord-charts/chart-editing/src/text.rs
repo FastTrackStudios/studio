@@ -89,6 +89,7 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
         })?,
         ChartAction::AddBar { after } => crate::bars::add_bar(text, &chart, *after)?,
         ChartAction::RemoveBar { bar } => crate::bars::remove_bar(text, &chart, *bar)?,
+        ChartAction::SetPickup { numerator, denominator } => crate::pickup::set_pickup(text, &chart, (*numerator, *denominator))?,
         ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,

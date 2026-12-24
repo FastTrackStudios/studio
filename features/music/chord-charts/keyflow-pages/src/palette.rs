@@ -181,6 +181,13 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         },
         Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
+        Section {
+            id: "pickup",
+            title: "Pickup bar (not counted)",
+            cells: crate::actions::PICKUPS
+                .map(|(over, under)| text(Action::Pickup(over, under), &if over == 0 { "None".to_owned() } else { format!("{over}/{under}") }))
+                .into(),
+        },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
         Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
         Section {
@@ -285,6 +292,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::NextTab
         | Action::PreviousTab
         | Action::Transpose(_)
+        | Action::Pickup(..)
         | Action::AddSection(_)
         | Action::Undo
         | Action::Redo

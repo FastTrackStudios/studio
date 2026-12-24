@@ -556,6 +556,8 @@ impl Highlighter {
                 blank(&mut spans, &mut blanked, at, 1, HighlightKind::MeasureSeparator);
             } else if is_repeat_token(word, last) {
                 blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Repeat);
+            } else if word == "pickup" {
+                blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Command);
             } else if is_key_token(word) {
                 blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Key);
             }
