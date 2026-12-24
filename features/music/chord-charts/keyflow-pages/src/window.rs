@@ -81,6 +81,22 @@ pub fn KeyflowWindow(
             });
         }
     });
+    // With no page to have the keyboard (Home), the window has it: what had
+    // it is gone with the page, or with the field just closed.
+    let mut frame = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        let _asked = keyflow.keys_asked.read();
+        let field = keyflow.naming.read().is_some() || *keyflow.transposing.read();
+        if keyflow.space() == SpaceId::Home
+            && !field
+            && let Some(frame) = frame.read().clone()
+        {
+            spawn(async move {
+                // One that can't take it leaves the keys where they are.
+                let _ = frame.set_focus(true).await;
+            });
+        }
+    });
     // Where we are (the page's selection, the text's caret), said to
     // everyone else on the chart as it changes.
     use_effect(move || {
@@ -207,13 +223,15 @@ pub fn KeyflowWindow(
             "data-arrangement": if phone { "phone" } else { "docked" },
             "data-chart-only": "{only}",
             style: "position:absolute; inset:0; {sides} display:flex; outline:none; background:{Grounds::KEYFLOW.seam}; color:{INK}; font-family:system-ui, sans-serif; font-size:13px;",
-            tabindex: "-1",
+            // A press on anything that takes no keys of its own leaves them here.
+            tabindex: "0",
             onresize: move |event: ResizeEvent| {
                 if let Ok(size) = event.get_content_box_size() {
                     keyflow.measured(size.width, size.height);
                 }
             },
             onmounted: move |event: MountedEvent| {
+                frame.set(Some(event.data()));
                 // Measured as it's laid out, and kept so: a resize isn't
                 // always told (headless, or as a window manager places it).
                 spawn(async move {
@@ -590,6 +608,11 @@ fn ChartCentre() -> Element {
         let hinted = crate::link::selected_at(&places, &page, at);
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
+    // What a finger opened is typed in a field of its own ([`crate::typing_line`]).
+    let typed_below = {
+        let page = keyflow.page.read();
+        page.typing.is_some() && (keyflow.phone() || page.touched)
+    };
     rsx! {
         div {
             "data-slot-centre": "chart",
@@ -617,7 +640,8 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
-                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)(),
+                // A field over the page has the keyboard; the page takes it back when that closes.
+                keyboard: (keyflow.naming)().is_none() && !(keyflow.transposing)() && !typed_below,
                 keyboard_asked: (keyflow.keys_asked)(),
                 hint,
                 annotations: keyflow.marking.read().marks.clone(),
