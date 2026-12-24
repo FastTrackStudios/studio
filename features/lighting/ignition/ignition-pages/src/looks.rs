@@ -350,7 +350,7 @@ fn PresetEditor(presets: Vec<ColourPreset>, n: usize, colours: Vec<(String, Stri
                     Icon { name: I::Trash, size: 18 }
                 }
             }
-            div { class: "gn-palettes colour",
+            div { class: "gn-palettes k-colour",
                 for (name , css) in colours {
                     {
                         let place = preset.colours.iter().position(|(each, _)| *each == name);

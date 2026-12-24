@@ -184,8 +184,9 @@ pub fn Palettes(hands: Hands, family: Family) -> Element {
         Family::Hit => "hit",
         _ => "word",
     };
+    let rows = if entries.len() > 5 { "two" } else { "one" };
     rsx! {
-        div { class: "gn-palettes {kind}", "data-desk-family": "{family.name()}",
+        div { class: "gn-palettes k-{kind} {rows}", "data-desk-family": "{family.name()}",
             for entry in entries {
                 if family == Family::Hit {
                     HitPad { key: "{entry.id}", hands, entry }
@@ -269,7 +270,7 @@ pub fn GroupsPage(hands: Hands) -> Element {
                     Seg { mark: "family", options: offered.iter().map(|each| (*each, each.name().to_owned())).collect::<Vec<_>>(), on: now, pick: move |each| family.set(each) }
                     Palettes { hands, family: now }
                     if let (Family::Level, Some(master)) = (now, master) {
-                        Fader { name: "Master", value: master, reads: format!("{}%", (master * 100.0).round()), set: move |value| hands.param(Family::Level, DeskParam::Level, |column| column.level, value, 0.01) }
+                        Fader { name: "Level", value: master, reads: format!("{}%", (master * 100.0).round()), set: move |value| hands.param(Family::Level, DeskParam::Level, |column| column.level, value, 0.01) }
                     }
                     Holding { hands, family: now }
                 }

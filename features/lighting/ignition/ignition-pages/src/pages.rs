@@ -252,12 +252,14 @@ pub fn Pages(
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
-                class: if view != View::Live { "ringed" },
                 if staged {
                     div { class: if matches!(page, Page::Live | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
                 div { class: if staged { "gn-body staged" } else { "gn-body" }, {body} }
                 {song}
+                if view != View::Live {
+                    div { class: "gn-ring v-{view.name().to_lowercase()}" }
+                }
             }
             if layout != Layout::Phone {
                 div { class: "gn-beside",

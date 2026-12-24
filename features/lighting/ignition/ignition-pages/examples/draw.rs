@@ -44,7 +44,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vdom.provide_root_context(asked.clone());
         let mut window = Headless::scaled(vdom, size, 2.0, 0.0);
         window.settle(100.0);
+        // A selector splits at spaces: a `~` stands for one inside a name.
         for selector in steps {
+            let selector = &selector.replace('~', "\u{a0}");
             match window.middle(selector) {
                 Some(at) => {
                     window.down(at, 200.0);

@@ -709,7 +709,7 @@ fn Holds(here: Here) -> Element {
                 Icon { name: I::Mic, size: 18 }
                 "Talking"
             }
-            button { class: if off.is_empty() { "gn-key more" } else { "gn-key more changed" }, "data-console-press": "masters", onclick: move |_| ui.write().more = true,
+            button { class: if off.is_empty() { "gn-key o-more" } else { "gn-key o-more changed" }, "data-console-press": "masters", onclick: move |_| ui.write().more = true,
                 Icon { name: I::Sliders, size: 18 }
                 span { class: "gn-more-words", "More" if !off.is_empty() { i { "{off}" } } }
             }

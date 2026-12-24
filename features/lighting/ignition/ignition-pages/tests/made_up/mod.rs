@@ -5,8 +5,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use dmx_out::{OutputStatus, Protocol, UniverseStatus};
 use ignition_pages::pages::Pages;
 use ignition_pages::shell::{IgnitionFrame, Output};
+use launcher_model::address::{PatchedFixture, PhonePatch};
 use launcher_model::busk::{Busk, Focus, GoMode, Hold, View};
 use launcher_model::desk::{ColourPreset, DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, PhoneDesk, Whose};
 use launcher_model::ignition::{Ask, Cue, Shows};
@@ -122,6 +124,37 @@ pub struct State {
     pub words: String,
 }
 
+/// The rig's addresses: three groups on two universes, two of them over
+/// each other, one with no address.
+fn patch() -> PhonePatch {
+    let one = |chan: u32, name: &str, kind: &str, footprint: u16, address: Option<(u16, u16)>, group: &str| PatchedFixture {
+        chan,
+        name: name.to_owned(),
+        kind: kind.to_owned(),
+        footprint,
+        addresses: address.into_iter().collect(),
+        groups: vec![group.to_owned()],
+        lamps: Vec::new(),
+    };
+    let mut fixtures: Vec<PatchedFixture> = (0..8).map(|n| one(101 + n, &format!("Front wash {}", n + 1), "LED Par RGBW, 8ch", 8, Some((1, 1 + n as u16 * 8)), "Front wash")).collect();
+    fixtures.extend((0..6).map(|n| one(201 + n, &format!("Mover {}", n + 1), "Spot 250, 24ch", 24, Some((1, 101 + n as u16 * 24)), "Movers 1")));
+    fixtures.extend((0..4).map(|n| one(301 + n, &format!("Blinder {}", n + 1), "Two-cell blinder, 2ch", 2, Some((2, 1 + n as u16)), "Blinders")));
+    fixtures.push(one(401, "Hazer", "Hazer, 2ch", 2, None, "Haze lights"));
+    PhonePatch { venue: "Gearbox Theater".to_owned(), fixtures }
+}
+
+/// What the wire says, for an output in this state.
+fn wire(output: &Output) -> OutputStatus {
+    let universe = |universe: u16, protocols: Vec<Protocol>| UniverseStatus { universe, protocols, sent: 1200, usb: None };
+    let fault = matches!(output, Output::Fault(_));
+    OutputStatus {
+        enabled: *output != Output::Off,
+        blind: *output == Output::Blind,
+        universes: vec![universe(1, vec![Protocol::Sacn]), universe(2, if fault { Vec::new() } else { vec![Protocol::Artnet] })],
+        errors: if let Output::Fault(why) = output { vec![why.clone()] } else { Vec::new() },
+    }
+}
+
 /// Everything the pages asked for, in order, as they asked it.
 pub type Asked = Rc<RefCell<Vec<String>>>;
 
@@ -195,6 +228,7 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
         let mut on = shell.home;
         on.set(home);
     });
+    let wire = use_memo(move || Some(wire(&output.read())));
     let say = { let log = log.clone(); move |words: String| log.borrow_mut().push(words) };
     let page = rsx! {
         Pages {
@@ -204,6 +238,10 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
             at: playhead,
             desk: Some(desk.into()),
             manual: manual(),
+            patch: patch(),
+            wire: Some(wire.into()),
+            on_address: { let say = say.clone(); move |press| say(format!("{press:?}")) },
+            on_test: { let say = say.clone(); move |press| say(format!("{press:?}")) },
             venue: "Gearbox Theater",
             output: output(),
             on_output: { let say = say.clone(); move |()| {
