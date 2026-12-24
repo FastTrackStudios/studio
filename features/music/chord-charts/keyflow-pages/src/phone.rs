@@ -57,7 +57,7 @@ impl Keyflow {
     /// progress over it and the transport under it.
     #[must_use]
     pub fn chart_only(&self) -> bool {
-        self.phone() && (self.bare)() && self.space() == SpaceId::Chart && (self.sheet)().is_none() && self.pages_turn()
+        self.phone() && (self.bare)() && (self.touch)().pane.is_none() && self.space() == SpaceId::Chart && (self.sheet)().is_none() && self.pages_turn()
     }
 
     /// Whether a phone's chart is one to read page by page: it has bars, and
@@ -80,7 +80,7 @@ impl Keyflow {
     /// sheet over it, and no notes going in.
     #[must_use]
     pub fn taps_toggle(&self) -> bool {
-        self.phone() && (self.sheet)().is_none() && self.pages_turn() && !self.page.read().input.mode.is_input()
+        self.phone() && (self.sheet)().is_none() && (self.touch)().pane.is_none() && self.pages_turn() && !self.page.read().input.mode.is_input()
     }
 
     /// The width the engraved chart has, px: the window's less the sidebars
@@ -211,6 +211,7 @@ fn Transport() -> Element {
                 TopButton { mark: "next", action: Action::NextSection, icon: navigation::NEXT, label: "Next section" }
             }
             div { style: "flex:1 1 0; display:flex; justify-content:flex-end;",
+                EditButton {}
                 TopButton { mark: "pen", action: Action::Annotate, icon: navigation::PEN, label: Action::Annotate.label() }
                 TopButton { mark: "bars", action: Action::ChartOnly, icon: icons::MORE, label: "Show everything" }
             }
@@ -250,11 +251,30 @@ fn Actions() -> Element {
     let keyflow: Keyflow = use_context();
     let actions = navigation::top_actions(keyflow.space());
     rsx! {
+        if keyflow.space() == SpaceId::Chart && (keyflow.touch)().pane.is_none() {
+            EditButton {}
+        }
         for action in actions.iter().copied() {
             {
                 let (mark, icon) = if action == Action::Undo { ("undo", navigation::UNDO) } else { ("redo", navigation::REDO) };
                 rsx! { TopButton { key: "{action.id()}", mark, action, icon, label: action.label() } }
             }
+        }
+    }
+}
+
+/// Into editing by finger.
+#[component]
+fn EditButton() -> Element {
+    let keyflow: Keyflow = use_context();
+    rsx! {
+        div {
+            "data-phone": "edit",
+            role: "button",
+            "aria-label": "Edit the chart",
+            style: "flex:none; width:{TOUCH}px; height:{TOUCH}px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; border-radius:{TOUCH / 2.0}px; color:var(--as-text); cursor:pointer; touch-action:manipulation;",
+            onclick: move |_| keyflow.choose_pane(crate::touch_edit::Pane::Select),
+            IconView { icon: crate::touch_bar::EDIT, size: 20.0 }
         }
     }
 }
@@ -500,7 +520,9 @@ pub fn PhoneColumn(children: Element) -> Element {
                     if keyflow.space() == SpaceId::Chart && sheet.is_none() {
                         crate::notes::PhoneSaveNote {}
                     }
-                    Said {}
+                    if keyflow.touch_pane().is_none() {
+                        Said {}
+                    }
                 }
             }
             if only {
@@ -517,7 +539,7 @@ pub fn PhoneColumn(children: Element) -> Element {
 /// What the last action refused or has to say (the status line's, which a
 /// phone has none of): over the sheet's top, so a press's answer is seen.
 #[component]
-fn Said() -> Element {
+pub(crate) fn Said() -> Element {
     let keyflow: Keyflow = use_context();
     let said = keyflow.said.read().clone();
     let note = keyflow.note.read().clone();

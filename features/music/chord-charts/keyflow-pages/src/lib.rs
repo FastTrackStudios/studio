@@ -22,6 +22,7 @@ pub mod actions;
 pub mod annotate;
 pub mod arrangement;
 pub mod chart;
+pub mod chord_pad;
 pub mod handout;
 pub mod home;
 pub mod import;
@@ -33,6 +34,7 @@ pub mod navigation;
 pub mod notes;
 pub mod palette;
 pub mod phone;
+pub mod piano;
 pub mod playback;
 pub mod practise;
 pub mod parts;
@@ -43,6 +45,8 @@ pub mod state;
 pub mod supply;
 pub mod tabs;
 pub mod theory;
+pub mod touch_bar;
+pub mod touch_edit;
 pub mod window;
 
 #[cfg(test)]

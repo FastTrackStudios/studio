@@ -185,7 +185,9 @@ pub fn KeyflowWindow(
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     // A phone's chart alone has its own progress and transport ([`PhoneColumn`]), and nothing of the shell's.
     let only = keyflow.chart_only();
-    let foot = (phone && !only).then(|| Foot::of(keyflow, space, playing()));
+    // Edited by finger, its own bar is at the foot.
+    let editing = keyflow.touch_pane().is_some();
+    let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone { "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);" } else { "" };
     rsx! {
@@ -242,13 +244,13 @@ pub fn KeyflowWindow(
                     PhoneColumn {
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
-                            SpaceId::Chart => rsx! { ChartCentre {} },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                         }
                     }
                 } else {
                     match space {
                         SpaceId::Home => rsx! { Home {} },
-                        SpaceId::Chart => rsx! { ChartCentre {} },
+                        SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                     }
                 }
             }
@@ -547,6 +549,9 @@ fn ChartCentre() -> Element {
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
+                extending: (keyflow.touch)().extends,
+                onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
+                onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
                     .others

@@ -38,6 +38,7 @@ pub mod pictures;
 pub mod playing;
 pub mod shadow;
 pub mod tools;
+pub mod touch;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -105,6 +106,10 @@ type Select = Rc<dyn Fn(gesture::Selected)>;
 /// name, words): whether it took it.
 pub(crate) type TypeKey = Rc<dyn Fn(&str, keys::Held) -> bool>;
 
+/// What enters a key of an app's piano on the chart shown, by its MIDI
+/// number, or adds it to the chord of the note entered last.
+type PlayKey = Rc<dyn Fn(i32, bool)>;
+
 /// The chart shown: what runs its actions, what selects on it, and
 /// whether it's editing.
 #[derive(Default)]
@@ -112,6 +117,7 @@ struct Served {
     run: Option<RunAction>,
     select: Option<Select>,
     type_key: Option<TypeKey>,
+    play_key: Option<PlayKey>,
     editing: bool,
 }
 
@@ -164,8 +170,20 @@ impl WindowKeys {
         type_key.is_some_and(|type_key| type_key(name, held))
     }
 
-    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, editing: bool) {
-        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), type_key: Some(type_key.clone()), editing };
+    /// The key `midi` of an app's piano pressed: its note entered where the
+    /// input is, or (`joined`) added to the chord of the one before.
+    ///
+    /// # Errors
+    ///
+    /// No chart is shown to enter it on.
+    pub fn play_key(&self, midi: i32, joined: bool) -> Result<(), String> {
+        let play = self.0.borrow().play_key.clone();
+        play.ok_or_else(|| "no chart is shown in this window".to_owned())?(midi, joined);
+        Ok(())
+    }
+
+    fn serve(&self, run: &RunAction, select: &Select, type_key: &TypeKey, play_key: &PlayKey, editing: bool) {
+        *self.0.borrow_mut() = Served { run: Some(run.clone()), select: Some(select.clone()), type_key: Some(type_key.clone()), play_key: Some(play_key.clone()), editing };
     }
 
     /// The chart that served `run` gone: nothing shown runs them.
@@ -191,6 +209,8 @@ pub struct PageState {
     pub status: String,
     /// What the pointer is over on the chart.
     pub hovered: gesture::Selected,
+    /// Whether the page was last pressed by a finger or a pencil.
+    pub touched: bool,
 }
 
 /// The chart view's tools and what they work over, made once.
@@ -335,6 +355,16 @@ pub fn EngravedPage(
     /// song." (Keyflow's new chart says how to start one.)
     #[props(default)]
     empty: Option<String>,
+    /// A tap selects from what's selected to there, as Shift-pressing does.
+    #[props(default)]
+    extending: bool,
+    /// Told how many fingers tapped the page together (two: undo).
+    #[props(default)]
+    onfingers: Option<EventHandler<usize>>,
+    /// A chord carried by finger from one beat (bar, beat) to another; none:
+    /// chords stay where they are.
+    #[props(default)]
+    onchord: Option<Callback<[(u32, u32); 2], Result<(), String>>>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // The selections' overlays, by what they were made for.
@@ -470,6 +500,15 @@ pub fn EngravedPage(
     let mut shadow = use_signal(|| None::<shadow::Shadow>);
     // The box being dragged, moved by the pointer alone as the shadow is.
     let mut lasso = use_signal(|| None::<Rect>);
+    // The page by finger (`touch`): how near it is, what a finger holds, and
+    // where the page's corner was in the window when it came down.
+    let mut touched = use_signal(|| false);
+    let mut zoom = use_signal(|| 1.0_f64);
+    let mut went_near = use_signal(|| false);
+    let scroll_to = use_signal(|| None::<(f64, f64)>);
+    let mut loupe = use_signal(|| None::<touch::drawn::Loupe>);
+    let hand = use_hook(|| Rc::new(Hand::default()));
+    let near = zoom();
     let showing = {
         let context = tools.context.borrow();
         context.pointer.and_then(|at| context.shadow(&geometry, at))
@@ -485,6 +524,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
+        touched: touched(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -548,8 +588,14 @@ pub fn EngravedPage(
         apply(action.into_iter().collect());
         true
     });
+    let piano = tools.clone();
+    let playing_keys: PlayKey = Rc::new(move |midi, joined| {
+        let action = touch::play(&mut piano.context.borrow_mut(), midi, joined);
+        let mut apply = apply;
+        apply(action.into_iter().collect());
+    });
     if let Some(keys) = &keys {
-        keys.serve(&serving, &selecting, &keying, editing);
+        keys.serve(&serving, &selecting, &keying, &playing_keys, editing);
         *runner.borrow_mut() = Some(serving);
     }
     let leaving = (keys.clone(), runner.clone());
@@ -658,8 +704,8 @@ pub fn EngravedPage(
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
     let turned_to = if whole_pages { playing::page_shown(&page, &geometry, &tops, playhead) } else { None };
     let follow = now.map(|now| match turned_to {
-        Some(top) => (top as i64, 0),
-        None => (now.bar_rect.y as i64, now.bar_rect.h as i64),
+        Some(top) => ((top * near) as i64, 0),
+        None => ((now.bar_rect.y * near) as i64, (now.bar_rect.h * near) as i64),
     });
     // A button held on the page: it doesn't scroll away from under a press
     // (which selects, and seeks) or a drag, and what is pressed is in view.
@@ -682,7 +728,7 @@ pub fn EngravedPage(
     }));
     // Where the editing is (the note input's cursor, else the selection),
     // kept in view as it moves: the page scrolls only when it's off it.
-    let editing_at: Option<(i64, i64)> = {
+    let editing_at: Option<(i64, i64, i64)> = {
         let context = tools.context.borrow();
         let target = if context.input.mode().is_input() {
             let (bar, _) = modes::place(context.input.state.cursor);
@@ -693,7 +739,7 @@ pub fn EngravedPage(
                 other => gesture::rect_of(&geometry, other),
             }
         };
-        target.map(|rect| (rect.y as i64, (rect.y + rect.h) as i64))
+        target.map(|rect| ((rect.y * near) as i64, ((rect.y + rect.h) * near) as i64, (rect.x * near) as i64))
     };
     // The view's own height too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
@@ -701,16 +747,195 @@ pub fn EngravedPage(
     let still = held_down.clone();
     use_effect(use_reactive!(|(editing_at, view_height)| {
         let _ = view_height;
-        let (Some((top, bottom)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else { return };
+        let (Some((top, bottom, left)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
             let span = (top as f64, bottom as f64);
-            if in_view(span, offset.y, view.size.height) {
+            // Nearer than the page is wide: across too.
+            let across = if near > 1.0 { touch::brought_across(left as f64, offset.x, view.size.width) } else { offset.x };
+            let seen = in_view(span, offset.y, view.size.height);
+            if seen && (across - offset.x).abs() < 1.0 {
                 return;
             }
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, brought_in(span, view.size.height)), ScrollBehavior::Instant).await;
+            let down = if seen { offset.y } else { brought_in(span, view.size.height) };
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(if near > 1.0 { across } else { 0.0 }, down), ScrollBehavior::Instant).await;
         });
     }));
+    // Nearer to put notes by finger where a phone's page is too small to aim
+    // at, and back after.
+    let entering = input.is_input() && input != Mode::Syntax && touched();
+    let nearer = touch::near_enough(&geometry);
+    use_effect(use_reactive!(|(entering, nearer)| {
+        let went = *went_near.peek();
+        match (entering, went) {
+            (true, false) if *zoom.peek() == 1.0 => {
+                if let Some(nearer) = nearer {
+                    went_near.set(true);
+                    zoom.set(nearer);
+                }
+            }
+            (false, true) => {
+                went_near.set(false);
+                zoom.set(1.0);
+            }
+            _ => {}
+        }
+    }));
+    // Once the page is drawn as near as it's to be: what was between the
+    // fingers still is.
+    use_effect(move || {
+        let _ = zoom();
+        let (Some((x, y)), Some(data)) = (scroll_to(), scroller.peek().clone()) else { return };
+        spawn(async move {
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(x, y), ScrollBehavior::Instant).await;
+        });
+    });
+    let handles = if touched() && !whole_pages && !reading && pen.is_none() { touch::handles(&tools.context.borrow(), &geometry) } else { None };
+    let act: Rc<dyn Fn(touch::Said)> = {
+        let (tools, geometry, page, hand, held_down) = (tools.clone(), geometry.clone(), page.clone(), hand.clone(), held_down.clone());
+        Rc::new(move |said| {
+            use touch::Said;
+            let (mut apply, mut loupe, mut zoom, mut scroll_to, mut refused, mut moved, mut shadow, mut went_near) = (apply, loupe, zoom, scroll_to, refused, moved, shadow, went_near);
+            let near = *zoom.peek();
+            let on_page = |at: Point| {
+                let from = hand.corner.get();
+                Point { x: (at.x - from.0) / near, y: (at.y - from.1) / near }
+            };
+            // What the finger holds, drawn as it is now, `by` from where it rested.
+            let mut draw = |finger: Point, by: Point| {
+                let held = hand.held.borrow();
+                let Some(held) = held.as_ref() else { return };
+                let context = tools.context.borrow();
+                let under = held.shadow(&context, &geometry, by, near);
+                let word = match held {
+                    touch::Held::Chord { from, .. } => context.page.bar(from.0).and_then(|bar| touch::chord_on(bar, from.1)).unwrap_or_default(),
+                    _ => under.as_ref().map(|note| touch::said_note(&context, note)).unwrap_or_default(),
+                };
+                let drawn = (under.is_some() || !word.is_empty()).then(|| touch::drawn::Loupe { finger, shadow: under.clone(), to: held.chord_to(&geometry), word });
+                drop(context);
+                if *shadow.peek() != under {
+                    shadow.set(under);
+                }
+                if *loupe.peek() != drawn {
+                    loupe.set(drawn);
+                }
+            };
+            match said {
+                Said::Nothing | Said::Wait(_) => {}
+                Said::Rested(finger) | Said::Grabbed(_, finger) => {
+                    let at = on_page(finger);
+                    let held = {
+                        let mut context = tools.context.borrow_mut();
+                        context.pointer = None;
+                        match said {
+                            Said::Grabbed(end, _) => touch::Held::grab(&context, end, at),
+                            _ => touch::Held::begin(&mut context, &geometry, at, touch::REACH / near),
+                        }
+                    };
+                    let held = held.filter(|held| onchord.is_some() || !matches!(held, touch::Held::Chord { .. }));
+                    held_down.set(held.is_some());
+                    *hand.held.borrow_mut() = held;
+                    hand.finger.set((finger.x, finger.y));
+                    draw(finger, Point { x: 0.0, y: 0.0 });
+                    *moved.write() += 1;
+                }
+                Said::Moved(by) => {
+                    let changed = {
+                        let mut held = hand.held.borrow_mut();
+                        let Some(held) = held.as_mut() else { return };
+                        let mut context = tools.context.borrow_mut();
+                        let before = (held.clone(), context.editing.clone(), context.input.state.picks.clone());
+                        held.moved(&mut context, &geometry, by, near);
+                        before != (held.clone(), context.editing.clone(), context.input.state.picks.clone())
+                    };
+                    let from = hand.finger.get();
+                    hand.by.set((by.x, by.y));
+                    draw(Point { x: from.0 + by.x, y: from.1 + by.y }, by);
+                    if changed {
+                        *moved.write() += 1;
+                    }
+                }
+                Said::Lifted | Said::Dropped => {
+                    held_down.set(false);
+                    let held = hand.held.borrow_mut().take();
+                    let under = shadow.peek().clone();
+                    shadow.set(None);
+                    loupe.set(None);
+                    let (Some(held), Said::Lifted) = (held, said) else {
+                        tools.context.borrow_mut().dragging = None;
+                        *moved.write() += 1;
+                        return;
+                    };
+                    let made = held.lifted(&mut tools.context.borrow_mut(), under.as_ref());
+                    match made {
+                        touch::Made::Nothing => *moved.write() += 1,
+                        touch::Made::Edit(action) => apply(vec![action]),
+                        touch::Made::ChordMoved { from, to } => {
+                            let why = onchord.and_then(|onchord| onchord.call([from, to]).err());
+                            if why.is_none() {
+                                tools.context.borrow_mut().editing = gesture::Editing { selected: gesture::Selected::Beat { bar: to.0, beat: to.1 }, typing: None };
+                            }
+                            refused.set(why);
+                            *moved.write() += 1;
+                        }
+                    }
+                }
+                // A chart being read has its taps from the browser (`ontap`).
+                Said::Tapped(_) if ontap.is_some() => {}
+                Said::Tapped(finger) => {
+                    let at = on_page(finger);
+                    let at = if input.is_input() { at } else { touch::aimed(&geometry, at, touch::REACH / near) };
+                    let held = tool::Held { shift: extending && !input.is_input(), ..tool::Held::default() };
+                    let mut commit = tools.host.borrow_mut().input(&geometry, &Raw::Down { at, held, button: tool::Button::Left, clicks: 1 }).commit;
+                    commit.extend(tools.host.borrow_mut().input(&geometry, &Raw::Up { at, held }).commit);
+                    let selected = tools.context.borrow().editing.selected.bar();
+                    if let (Some(onseek), Some(bar), false) = (onseek, selected, held.shift || input.is_input())
+                        && let Some((start, _)) = page.bar(bar).and_then(|b| b.plays.first())
+                    {
+                        onseek.call(*start);
+                    }
+                    apply(commit);
+                }
+                Said::TappedBy(fingers) => {
+                    if let Some(told) = onfingers {
+                        told.call(fingers);
+                    }
+                }
+                Said::Pinched { by, from, to } => {
+                    let (was, corner, scrolled) = match hand.pinch.get() {
+                        Some(began) => began,
+                        None => {
+                            let began = (near, hand.corner.get(), hand.scrolled.get());
+                            hand.pinch.set(Some(began));
+                            began
+                        }
+                    };
+                    let now = (was * by).clamp(touch::ZOOM.0, touch::ZOOM.1);
+                    // What was between the fingers goes where they go.
+                    let on = ((from.x - corner.0) / was, (from.y - corner.1) / was);
+                    let to_corner = (to.x - on.0 * now, to.y - on.1 * now);
+                    hand.corner.set(to_corner);
+                    went_near.set(false);
+                    zoom.set(now);
+                    scroll_to.set(Some(((corner.0 + scrolled.0 - to_corner.0).max(0.0), (corner.1 + scrolled.1 - to_corner.1).max(0.0))));
+                }
+                Said::PinchEnded => {
+                    hand.pinch.set(None);
+                    scroll_to.set(None);
+                    if near < 1.06 {
+                        zoom.set(1.0);
+                    }
+                }
+            }
+        })
+    };
+    *hand.act.borrow_mut() = Some(act);
+    let sideways = if near > 1.0 { "auto" } else { sideways };
+    let snaps = if near > 1.0 { "none" } else { snaps };
+    let scaled = if near == 1.0 { String::new() } else { format!(" transform-origin:0 0; transform:scale({near:.4});") };
+    let (finger_corner, finger_down, finger_moved, finger_up, finger_gone) = (hand.clone(), hand.clone(), hand.clone(), hand.clone(), hand.clone());
+    // The ink's own while a pen is out.
+    let by_finger = pen.is_none();
     let (holding, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down);
     rsx! {
         div {
@@ -762,6 +987,7 @@ pub fn EngravedPage(
                     },
                 }
             }
+            touch::drawn::LoupeOver { loupe, shown: Same(shown.clone()) }
             div {
                 style: "flex:1 1 0; min-height:0; display:flex; flex-direction:row;",
                 onresize: move |event: ResizeEvent| {
@@ -816,7 +1042,7 @@ pub fn EngravedPage(
                     div { "data-engraved-page-none": "", style: "padding:16px;", {problem.clone().unwrap_or_default()} }
                 }
                 div {
-                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
+                    style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;{scaled}",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
                             Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
@@ -853,6 +1079,10 @@ pub fn EngravedPage(
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
                     Lasso { lasso }
+                    touch::drawn::ChordGoes { loupe }
+                    if let Some(at) = handles {
+                        touch::drawn::Handles { at, zoom: near }
+                    }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
                         for (n, on_page) in shown.anchors.iter().enumerate() {
@@ -864,10 +1094,76 @@ pub fn EngravedPage(
                     // published geometry what is under them.
                     div {
                         "data-engraved-press": "",
-                        style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:{over};",
+                        style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:{over}; touch-action:pan-x pan-y; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;",
+                        onpointerdown: move |event: PointerEvent| {
+                            let by_mouse = event.pointer_type() == "mouse";
+                            if *touched.peek() == by_mouse {
+                                touched.set(!by_mouse);
+                            }
+                            let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), *zoom.peek());
+                            finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
+                        },
+                        ontouchstart: move |event: TouchEvent| {
+                            if !by_finger {
+                                return;
+                            }
+                            let down = touch::points(&event);
+                            if let Some(data) = scroller.peek().clone() {
+                                let hand = finger_down.clone();
+                                spawn(async move {
+                                    if let Ok(offset) = data.get_scroll_offset().await {
+                                        hand.scrolled.set((offset.x, offset.y));
+                                    }
+                                });
+                            }
+                            let near = *zoom.peek();
+                            let corner = finger_down.corner.get();
+                            let handle = down.first().and_then(|at| touch::handle_at(handles, Point { x: (at.x - corner.0) / near, y: (at.y - corner.1) / near }, near));
+                            let said = finger_down.fingers.borrow_mut().down(&down, finger_down.now(), handle);
+                            if finger_down.fingers.borrow().are_ours() {
+                                event.prevent_default();
+                            }
+                            // A chart being read isn't edited by resting on it.
+                            if let (touch::Said::Wait(turn), None) = (said, ontap) {
+                                let hand = finger_down.clone();
+                                spawn(async move {
+                                    futures_timer::Delay::new(std::time::Duration::from_millis(touch::HOLD)).await;
+                                    let said = hand.fingers.borrow_mut().rested(turn);
+                                    hand.act(said);
+                                });
+                            }
+                            finger_down.act(said);
+                        },
+                        ontouchmove: move |event: TouchEvent| {
+                            if !by_finger {
+                                return;
+                            }
+                            let said = finger_moved.fingers.borrow_mut().moved(&touch::points(&event));
+                            if finger_moved.fingers.borrow().are_ours() {
+                                event.prevent_default();
+                            }
+                            finger_moved.act(said);
+                        },
+                        ontouchend: move |event: TouchEvent| {
+                            if !by_finger {
+                                return;
+                            }
+                            let ours = finger_up.fingers.borrow().are_ours();
+                            let said = finger_up.fingers.borrow_mut().up(event.touches().len(), finger_up.now());
+                            // No click made of it: it was done here.
+                            if ours || (matches!(said, touch::Said::Tapped(_)) && ontap.is_none()) {
+                                event.prevent_default();
+                                focus();
+                            }
+                            finger_up.act(said);
+                        },
+                        ontouchcancel: move |_| {
+                            let said = finger_gone.fingers.borrow_mut().cancelled();
+                            finger_gone.act(said);
+                        },
                         // A right click takes a note away: no menu over it.
                         oncontextmenu: move |event: MouseEvent| {
-                            if input.is_input() {
+                            if input.is_input() || *touched.peek() {
                                 event.prevent_default();
                             }
                         },
@@ -905,8 +1201,8 @@ pub fn EngravedPage(
                             spawn(async move {
                                 let Some(data) = scroller else { return };
                                 let Ok(offset) = data.get_scroll_offset().await else { return };
-                                match turned(&tops, offset.y, forward) {
-                                    Some(top) => turn_to(data, top, turns).await,
+                                match turned(&tops, offset.y / near, forward) {
+                                    Some(top) => turn_to(data, top * near, turns).await,
                                     // No page that way: a tap like any other.
                                     None => ontap.call(()),
                                 }
@@ -1018,6 +1314,48 @@ pub fn EngravedPage(
             }
             }
         }
+    }
+}
+
+impl PartialEq for Same<Option<Shown>> {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.engraved, &b.engraved),
+            (a, b) => a.is_none() && b.is_none(),
+        }
+    }
+}
+
+/// The hand on the page, between one touch and the next (`touch`).
+#[derive(Default)]
+struct Hand {
+    fingers: RefCell<touch::Fingers>,
+    held: RefCell<Option<touch::Held>>,
+    /// The page's corner in the window, as the last finger came down.
+    corner: std::cell::Cell<(f64, f64)>,
+    /// How far the view was scrolled then.
+    scrolled: std::cell::Cell<(f64, f64)>,
+    /// Where the finger that holds something rested, and how far it has gone.
+    finger: std::cell::Cell<(f64, f64)>,
+    by: std::cell::Cell<(f64, f64)>,
+    /// How near the page was, its corner and the scroll as a pinch began.
+    pinch: std::cell::Cell<Option<(f64, (f64, f64), (f64, f64))>>,
+    /// What does what the fingers say, on the page as it's drawn now.
+    act: RefCell<Option<Rc<dyn Fn(touch::Said)>>>,
+    since: std::cell::OnceCell<web_time::Instant>,
+}
+
+impl Hand {
+    fn act(&self, said: touch::Said) {
+        let act = self.act.borrow().clone();
+        if let Some(act) = act {
+            act(said);
+        }
+    }
+
+    /// Milliseconds, to tell a tap from a rest.
+    fn now(&self) -> f64 {
+        self.since.get_or_init(web_time::Instant::now).elapsed().as_secs_f64() * 1000.0
     }
 }
 
