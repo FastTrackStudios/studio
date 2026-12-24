@@ -1974,12 +1974,11 @@ async function typedOver(origin) {
     check(at("and are said"), await ann.evaluate(`document.body.innerText.includes("isn't a chord")`));
     await ann.shot("refused");
     // The rest itself selected in a new chart, not its beat: a chord key there once stopped the app.
+    // What was typed isn't kept, and leaving would be asked about, for ever.
+    await ann.evaluate(`void (window.onbeforeunload = null)`);
     await ann.open();
     await ann.until(`document.querySelector('.as-round[aria-label="New chart"]')`);
     await ann.click('.as-round[aria-label="New chart"]');
-    await ann.until(`document.activeElement === document.querySelector("[data-name-input]")`);
-    await ann.page("Input.insertText", { text: "Resting" });
-    await ann.click("[data-name-make]");
     const rest = '[data-anchor][data-kind="rest"][data-bar="1"]';
     await ann.until(`document.querySelector('${rest}')`);
     await ann.click('[data-phone="edit"]');
