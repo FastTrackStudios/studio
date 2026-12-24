@@ -60,6 +60,8 @@ parley = { version = "0.12", default-features = false, features = ["std", "bytem
 # The grid's scene painted into a <canvas> (CPU vello), as the arrangement's.
 web-canvas.workspace = true
 futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+# The faces' files, fetched together.
+futures-util.workspace = true
 # A face in a browser: drawn on the CPU from its markup (`tablet::web_face`).
 block-faces = { workspace = true, features = ["face-surface"] }
 # frame's ids in a browser take their randomness from it.
