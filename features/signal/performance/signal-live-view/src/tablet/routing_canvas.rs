@@ -741,13 +741,13 @@ mod painter {
     #[cfg(target_arch = "wasm32")]
     async fn fetch_faces(state: Shared) {
         if FILES.with_borrow_mut(|files| !std::mem::replace(&mut files.asked, true)) {
-            spawn_forever(fetch_lists());
+            dioxus::core::spawn_forever(fetch_lists());
         }
         let mut seen = 0;
         loop {
             let (rev, wanted) = FILES.with_borrow_mut(|files| (files.rev, if files.listed { std::mem::take(&mut files.wanted) } else { Vec::new() }));
             for face in wanted {
-                spawn_forever(fetch_face(face));
+                dioxus::core::spawn_forever(fetch_face(face));
             }
             if rev != seen {
                 seen = rev;
@@ -764,7 +764,7 @@ mod painter {
     async fn fetch_lists() {
         use super::super::web_face::{FACES, fetched};
         let [faces, catalog, pictured] = ["faces.json", "rig-faces.catalog.json", "pictured.json"].map(|file| fetched(format!("{FACES}{file}")));
-        let (faces, catalog, pictured) = futures_util::future::join3(faces, catalog, pictured);
+        let (faces, catalog, pictured) = futures_util::future::join3(faces, catalog, pictured).await;
         FILES.with_borrow_mut(|files| {
             files.block_faces = faces.map(|text| parse_block_faces(&text)).unwrap_or_default();
             files.catalog = catalog;
@@ -790,7 +790,7 @@ mod painter {
             });
             futures_util::future::join_all(read).await.into_iter().flatten().collect()
         };
-        let (markup, pictures) = futures_util::future::join(fetched(format!("{FACES}{face}.frame")), pictures);
+        let (markup, pictures) = futures_util::future::join(fetched(format!("{FACES}{face}.frame")), pictures).await;
         FILES.with_borrow_mut(|files| {
             files.faces.insert(face, markup.map(|markup| (markup, pictures)));
             files.rev += 1;
