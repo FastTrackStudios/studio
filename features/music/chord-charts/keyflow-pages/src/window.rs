@@ -178,6 +178,7 @@ pub fn KeyflowWindow(
             }
         }
     });
+    crate::tabs::use_chart_after_reload(keyflow);
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);
@@ -574,6 +575,8 @@ fn ChartCentre() -> Element {
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
+    // The chart as it was when the page was last pressed.
+    let mut pressed = use_signal(|| None::<u64>);
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
     let playhead = match (keyflow.playhead)() {
@@ -588,7 +591,10 @@ fn ChartCentre() -> Element {
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     rsx! {
-        div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+        div {
+            "data-slot-centre": "chart",
+            style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+            onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -651,9 +657,12 @@ fn ChartCentre() -> Element {
                             selecting.set(None);
                         }
                     }
-                    // Something selected on the page: the keyboard is the
+                    // Something pressed on the page: the keyboard is the
                     // page's again (the text lets go as it loses focus too).
-                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) {
+                    // The page also selects another bar as typing changes the
+                    // bars under it, and the keyboard is the text's then.
+                    let by_press = *pressed.peek() == Some(keyflow.chart.peek().revision);
+                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) && by_press {
                         let mut typing = keyflow.text_focused;
                         if *typing.peek() {
                             typing.set(false);

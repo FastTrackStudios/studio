@@ -98,6 +98,7 @@ deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
 deesser-view = { path = "features/dsp/dynamics/deesser-view" }
 drive-walk = { path = "features/session/drive/drive-walk" }
+ignition-desk = { path = "features/lighting/ignition/ignition-desk" }
 ignition-pages = { path = "features/lighting/ignition/ignition-pages" }
 clean-up-view = { path = "features/items/audio/clean-up-view" }
 item-editing = { path = "features/project/editing-tools/item-editing" }

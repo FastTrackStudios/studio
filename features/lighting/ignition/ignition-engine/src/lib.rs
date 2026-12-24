@@ -5,35 +5,37 @@
 //! by (`show_cook::live_items`, the desk as one more item: `desk_items`).
 //!
 //! The engine's lighting part (apps/studio/engine-assembly `parts/lighting.rs`,
-//! `lighting_item_player::LightingSource`) does this beside a song's
-//! timeline and the DMX wire; here there is no song: the desk is the show,
-//! and time is the page's clock.
+//! `lighting_item_player::LightingSource`) does this over the DMX wire. Here
+//! time is the page's clock, or, with a song's show loaded ([`song`]), the
+//! song's: the show plays under the desk as on the app, and while the song
+//! is stopped the show is held where it was and the desk plays on.
 //!
 //! The busk's drives are done as apps/studio's `lights_busk::drive` does
-//! them, for what reaches the desk: holds, saved looks, release, hits,
-//! fills and builds (a library effect a column hasn't added to it),
-//! the factory library's looks, presets and plans (`library`),
-//! speed, the Macros page's presses, the masters. Not yet: colour presets
-//! (palette schemes), lead points, the talking light, freeze, song cues
-//! and the energy-relative shaping of Ignition's library looks.
+//! them (what an ask changes of the desk is `ignition-desk`'s, for both),
+//! and the pages' other asks as its `ask` ([`Ignition::ask`]). Not here:
+//! the stage view's (`View`, `Audition`), another venue, AUTO's planner
+//! (it's the busk's holder's).
 
+mod asks;
 pub mod library;
-pub mod phone;
 mod song;
 pub mod venue;
+mod wire;
 
 use std::sync::Arc;
 
 use launcher_model::busk::{Busk, BuskPress, Drive};
-use launcher_model::desk::{DeskParam, DeskPress, FxRun};
-use playback::{ColumnId, Desk, DeskAction, EntryId, Live, Owner, Param, PlaybackAction};
+use launcher_model::desk::{DeskParam, DeskPress, FxRun, PhoneDesk};
+use launcher_model::live_fx::FxItem;
+use playback::{ColumnId, Desk, EntryId, Live, Owner, Param, PlaybackAction};
 use show_cook::Stage;
 use show_cook::live::Frame;
-use show_cook::live_items::{ItemLights, PlayingItems};
+use show_cook::live_items::{ItemLights, PlayingItems, ShowAs, prepare_overlay};
 use show_cook::tick::Evaluate as _;
 use tempo_map::TempoMap;
 use time::SampleRate;
 
+pub use song::At;
 pub use venue::{Rig, VenueError};
 
 /// DMX frames a second.
@@ -69,13 +71,41 @@ pub struct Ignition {
     /// The venue's palettes as read, under any the desk added: what a
     /// song's show has laid over its own.
     venue_palettes: palette::Palettes,
-    /// A song's show, played in place of the desk when there is one.
-    song: Option<song::Song>,
-    /// Presses are being batched (a drive's many column presses): the
-    /// lights are built again once at the end, not after each.
+    /// What plays under the desk: a song's show, or nothing.
+    under: song::Under,
+    /// The stage, desk and palettes the rig opened with, kept while a
+    /// song's own stand in their place.
+    home: Option<(Arc<Stage>, Desk, palette::Palettes)>,
+    /// What the lights need made again after a press.
+    due: Due,
+    /// Presses are being batched (a drive's many column presses): that is
+    /// done once at the end, not after each.
     batching: bool,
-    /// A press changed what's live while batching.
-    dirty: bool,
+    /// The busk is held by the page ([`Ignition::asks_from_page`]), which
+    /// runs its clock.
+    paged: bool,
+    /// The hits and fills down since when, and the releases waiting for
+    /// theirs to play out ([`HIT_PLAYS_FOR`]), milliseconds.
+    down: Vec<(FxItem, f64)>,
+    later: Vec<(f64, FxItem, Drive)>,
+    history: desk_items::look_history::LookHistory,
+    /// What the frame goes out through: the grand master, a freeze.
+    wire: wire::Wire,
+    /// Counted up by each change of the desk, its palettes or what's live.
+    changes: u64,
+}
+
+/// How long a hit or fill plays at least, milliseconds: a tap's release
+/// waits this long after its press.
+const HIT_PLAYS_FOR: f64 = 600.0;
+
+/// What of the lights is made again: the desk's part over the show, or all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+enum Due {
+    #[default]
+    Nothing,
+    Desk,
+    All,
 }
 
 impl Ignition {
@@ -96,7 +126,8 @@ impl Ignition {
         let stage = Arc::new(stage);
         let tempo = TempoMap::default();
         let live = Live::default();
-        let lights = build(&stage, &desk, &live, &palettes, &tempo, rate);
+        let lights = ItemLights::silent(stage.clone(), rate, HZ);
+        let wire = wire::Wire::of(&patch, &fixtures);
         let effects = library
             .effects()
             .filter(|e| !e.preset && e.alias.is_none())
@@ -121,18 +152,23 @@ impl Ignition {
             },
             effects,
             venue_palettes,
-            song: None,
+            under: song::Under::default(),
+            home: None,
+            due: Due::default(),
             batching: false,
-            dirty: false,
+            paged: false,
+            down: Vec::new(),
+            later: Vec::new(),
+            history: desk_items::look_history::LookHistory::default(),
+            wire,
+            changes: 0,
         };
-        ignition.walk_in();
+        // Colour slots for the desk, as the app gives a show with none.
+        ignition.repaint(&ignition_desk::edits::default_scheme(&ignition.palettes));
+        ignition.build();
+        // As the app opens: never a hold at launch, the show is seen.
+        ignition.busk.hold = None;
         ignition
-    }
-
-    /// As apps/studio's launcher, opening Ignition: never a hold at
-    /// launch, the show is seen (a hold over it only while pressed).
-    fn walk_in(&mut self) {
-        self.busk.hold = None;
     }
 
     /// The desk.
@@ -155,28 +191,55 @@ impl Ignition {
 
     /// The desk as Ignition's pages read it.
     #[must_use]
-    pub fn phone_desk(&self) -> launcher_model::desk::PhoneDesk {
-        let mut desk = phone::desk_of(&self.desk, &self.palettes, &self.live);
-        desk.library.clone_from(&self.effects);
+    pub fn phone_desk(&self) -> PhoneDesk {
+        let mut desk = ignition_desk::desk_of(&self.desk, &self.palettes, &self.live);
+        ignition_desk::fill(&mut desk, &self.desk, &self.palettes, self.effects.clone());
+        (desk.can_undo, desk.can_redo) = self.history.can(&self.desk);
         desk
     }
 
-    /// The frame at `now` (milliseconds on the page's clock), after what
-    /// the busk runs on time has moved.
+    /// Goes up with each change of what [`Self::phone_desk`] says.
+    #[must_use]
+    pub const fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The desk's frame at `now` (milliseconds on the page's clock), after
+    /// what the busk runs on time has moved.
     pub fn frame(&mut self, now: f64) -> &Frame {
+        self.frame_or_song(now, At::default())
+    }
+
+    /// The frame at `now` (milliseconds on the page's clock), with `song`
+    /// where the song is when its show is loaded.
+    pub fn frame_or_song(&mut self, now: f64, song: At) -> &Frame {
         let started = *self.started.get_or_insert(now);
-        let drives = self.busk.tick(now);
-        self.drive(drives);
         let wall_dt = ((now - self.last).max(0.0) / 1000.0) as f32;
         self.last = now;
-        let seconds = ((now - started) / 1000.0).max(0.0);
+        let clock = (now - started).max(0.0) / 1000.0;
+        if let Some(shift) = self.under.follow(clock, song) {
+            // The show is held, or goes on from where the song is: what the
+            // hands hold is moved with the clock it's timed on.
+            song::shift(&mut self.live, shift);
+            self.due = self.due.max(if self.under.cut { Due::All } else { Due::Desk });
+            self.rebuild();
+        }
+        let (due, later) = std::mem::take(&mut self.later).into_iter().partition(|(at, ..)| *at <= now);
+        self.later = later;
+        let mut drives: Vec<Drive> = Vec::from_iter(due).into_iter().map(|(_, _, drive)| drive).collect();
+        if !self.paged {
+            drives.extend(self.busk.tick(now));
+        }
+        if !drives.is_empty() {
+            self.drive(drives);
+        }
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "a frame number from a non-negative time"
         )]
-        let k = (seconds * f64::from(HZ)) as u64;
-        self.lights.evaluate_with(k, wall_dt)
+        let k = (self.under.at * f64::from(HZ)) as u64;
+        self.wire.out(self.lights.evaluate_with(k, wall_dt), self.live.masters.intensity)
     }
 
     /// A press on the desk, by the contract's rule; the lights have it
@@ -185,11 +248,16 @@ impl Ignition {
     /// # Errors
     /// The press doesn't apply (`playback::PlaybackError`).
     pub fn press(&mut self, press: &PlaybackAction) -> Result<(), playback::PlaybackError> {
-        let now = self.seconds();
-        let live = desk_items::expire(&self.live, &[], &self.tempo, now);
+        if let PlaybackAction::Freeze { level } = press {
+            self.wire.freeze(*level);
+            return Ok(());
+        }
+        let now = self.under.at;
+        let live = desk_items::expire_from(&self.live, self.under.starts(), &self.tempo, now);
         let next = live.apply(&self.desk, press, &self.by, now)?;
         if next != self.live {
             self.live = next;
+            self.due = self.due.max(Due::Desk);
             self.rebuild();
         }
         Ok(())
@@ -201,117 +269,268 @@ impl Ignition {
         self.drive(drives);
     }
 
-    /// Seconds on the desk's clock (since the first frame).
-    fn seconds(&self) -> f64 {
-        self.started.map_or(0.0, |started| ((self.last - started) / 1000.0).max(0.0))
-    }
-
-    /// The lights built again from what's pressed now, the fades running
-    /// carried over.
+    /// What's due made, unless presses are being batched.
     fn rebuild(&mut self) {
         if self.batching {
-            self.dirty = true;
             return;
         }
-        self.build_now();
+        if std::mem::take(&mut self.due) == Due::All {
+            self.build();
+        } else {
+            self.lay_desk();
+        }
     }
 
-    /// The lights built now, whatever is batching.
-    fn build_now(&mut self) {
-        let mut next = build(&self.stage, &self.desk, &self.live, &self.palettes, &self.tempo, self.rate);
+    /// The desk's part of the lights made again and laid over the show; all
+    /// of it when a hold takes presses of the show's out, or gives them back.
+    fn lay_desk(&mut self) {
+        self.changes += 1;
+        let holds = desk_items::holds(&self.live, self.under.starts(), &self.tempo);
+        let cuts = holds.keys().any(|column| self.under.starts().contains_key(column));
+        if cuts || self.under.cut {
+            self.build();
+            return;
+        }
+        let item = desk_items::item(&self.desk, &self.live, &self.palettes, &holds, &self.tempo, DESK);
+        let mut overlay = prepare_overlay(&self.stage, &self.under.lists, item, &self.tempo, self.lights.start())
+            .showing(self.shown(), playback::RESYNC_SECONDS);
+        self.lights.take_hand(&mut overlay);
+    }
+
+    /// The lights built from what's pressed now, the fades running carried
+    /// over.
+    fn build(&mut self) {
+        self.changes += 1;
+        self.due = Due::Nothing;
+        let holds = desk_items::holds(&self.live, self.under.starts(), &self.tempo);
+        self.under.cut = holds.keys().any(|column| self.under.starts().contains_key(column));
+        let items: Vec<item::Item> = self
+            .under
+            .items
+            .iter()
+            .map(|item| desk_items::resolve_item(item, &self.desk, &self.palettes, &holds, &self.tempo))
+            .collect();
+        let item = desk_items::item(&self.desk, &self.live, &self.palettes, &holds, &self.tempo, DESK);
+        let playing = PlayingItems {
+            stage: self.stage.clone(),
+            lists: &self.under.lists,
+            items: &items,
+            tempo: &self.tempo,
+            rate: self.rate,
+            hz: HZ,
+            hand: None,
+        };
+        let lights = ItemLights::rebuild(&playing, 0);
+        let overlay = prepare_overlay(&self.stage, &self.under.lists, item, &self.tempo, lights.start())
+            .showing(self.shown(), playback::RESYNC_SECONDS);
+        let mut next = lights.with_overlay(overlay).with_safety(&self.under.safety);
         next.carry_from(&mut self.lights);
         self.lights = next;
     }
 
-    /// What a busk elsewhere asked of the desk (a page's Console, holding
-    /// the busk itself), done as this engine's own busk's would be.
-    pub fn drive_from_page(&mut self, drives: Vec<Drive>) {
-        self.drive(drives);
+    /// How the show under the desk is seen now.
+    const fn shown(&self) -> ShowAs {
+        if self.live.over_show {
+            ShowAs::Hidden
+        } else if self.live.manual || self.under.held() {
+            ShowAs::Held
+        } else {
+            ShowAs::Seen
+        }
     }
 
-    /// What the busk asks, done (apps/studio `lights_busk::drive_with`,
-    /// for what reaches the desk).
+    /// `steps` of the palettes', those that apply: laid on the stage.
+    fn repaint(&mut self, steps: &[palette::PaletteAction]) {
+        if steps.is_empty() {
+            return;
+        }
+        for step in steps {
+            match self.palettes.apply(step) {
+                Ok(next) => self.palettes = next,
+                Err(why) => tracing::debug!(?step, %why, "a palette edit that doesn't apply"),
+            }
+        }
+        self.lay_palettes();
+        // The show's own clips are coloured by them too.
+        self.due = Due::All;
+        self.rebuild();
+    }
+
+    fn lay_palettes(&mut self) {
+        let mut stage = Stage::clone(&self.stage);
+        light_show::contract::lay_palettes(&self.palettes, &mut stage.profile, &mut stage.palettes, &mut stage.beams);
+        self.stage = Arc::new(stage);
+    }
+
+    /// What the pages of a page holding the busk itself asked, its busk as
+    /// it stands there (it runs its clock).
+    pub fn asks_from_page(&mut self, busk: Option<Busk>, asks: Vec<launcher_model::live_fx::LightAsk>) {
+        if let Some(busk) = busk {
+            self.busk = busk;
+            self.paged = true;
+        }
+        self.batched(|ignition| asks.into_iter().for_each(|one| ignition.ask(one)));
+    }
+
+    /// What the busk asks, done (apps/studio `lights_busk::drive_with`).
     fn drive(&mut self, drives: Vec<Drive>) {
         self.batched(|ignition| ignition.drive_each(drives));
     }
 
     /// `work` with every rebuild it asks for done once, at its end.
-    fn batched(&mut self, work: impl FnOnce(&mut Ignition)) {
-        let outer = !self.batching;
-        self.batching = true;
-        work(self);
+    fn batched<T>(&mut self, work: impl FnOnce(&mut Ignition) -> T) -> T {
+        let outer = !std::mem::replace(&mut self.batching, true);
+        let done = work(self);
         if outer {
             self.batching = false;
-            if std::mem::take(&mut self.dirty) {
-                self.build_now();
+            if self.due > Due::Nothing {
+                self.rebuild();
             }
         }
+        done
     }
 
     fn drive_each(&mut self, drives: Vec<Drive>) {
+        let relay = self.busk.talking && drives.iter().any(|d| d.replaces_stage() || *d == Drive::Talking(true));
+        let held = drives.iter().any(|d| matches!(d, Drive::Hold { .. }));
+        let cues = match self.busk.cues {
+            launcher_model::busk::SongCues::All => playback::SongCues::All,
+            launcher_model::busk::SongCues::Hits => playback::SongCues::Hits,
+            launcher_model::busk::SongCues::Off => playback::SongCues::Off,
+        };
+        let switched = drives.iter().any(|d| matches!(d, Drive::SongCues(_)));
         for one in drives {
-            let desk = self.phone_desk();
-            match one {
-                Drive::Hold { hold, fade } => match self.desk.look_named(hold.name()).map(|look| look.id) {
-                    Some(look) => self.quietly(&PlaybackAction::RecallLook {
-                        look,
-                        energy: self.busk.energy,
-                        focus: self.busk.focus,
-                        fade: (fade > 0.0).then_some(fade),
-                        keep: Vec::new(),
-                    }),
-                    None => desk.hold_presses(hold, fade).into_iter().for_each(|one| self.desk_press(one)),
-                },
-                Drive::Look { look, energy, focus, fade } => {
-                    if let Some(look) = self.look_on_desk(&look) {
-                        self.quietly(&PlaybackAction::RecallLook {
-                            look,
-                            energy,
-                            focus,
-                            fade: (fade > 0.0).then_some(fade),
-                            keep: Vec::new(),
-                        });
-                    }
-                }
-                Drive::Release => self.desk_press(DeskPress::ReleaseAll),
-                // A hold let go: what it took, then the show seen again.
-                Drive::HoldOff { hold } => {
-                    let mut columns: Vec<u32> = self.live.columns.iter().filter(|(_, c)| c.locked).map(|(id, _)| id.0).collect();
-                    columns.extend(desk.hold_columns(hold));
-                    columns.sort_unstable();
-                    columns.dedup();
-                    columns
-                        .into_iter()
-                        .for_each(|column| self.desk_press(DeskPress::Release { column }));
-                    self.quietly(&PlaybackAction::HoldOverShow { on: false });
-                }
-                Drive::Hit { item, down } | Drive::Fill { item, down } => self.run_fx(desk.item_presses(&item, down)),
-                Drive::Build { item, strength } => {
-                    if strength <= 0.0 {
-                        self.run_fx(desk.item_presses(&item, true));
-                    }
-                    desk.strength_presses(&item, strength)
-                        .into_iter()
-                        .for_each(|one| self.desk_press(one));
-                }
-                Drive::BuildEnd { item } => self.run_fx(desk.item_presses(&item, false)),
-                Drive::Speed(by) => desk.speed_presses(by).into_iter().for_each(|one| self.desk_press(one)),
-                Drive::Desk(presses) => presses.into_iter().for_each(|one| self.desk_press(one)),
-                Drive::Masters(m) => self.quietly(&PlaybackAction::SetMasters {
-                    intensity: Some(m.intensity),
-                    fx_size: Some(m.fx_size),
-                    fx_speed: Some(m.fx_speed),
-                }),
-                // Not yet here (see the crate's doc).
-                Drive::Talking(_)
-                | Drive::Freeze(_)
-                | Drive::Colour { .. }
-                | Drive::Leads(_)
-                | Drive::View(_)
-                | Drive::Audition(_)
-                | Drive::SongCues(_) => {}
-            }
+            self.drive_one(one);
         }
+        if relay {
+            self.talking(true);
+        }
+        if switched || cues != playback::SongCues::All {
+            self.lock(cues);
+        }
+        if held {
+            // Every column a hold has live, so no cue of the song's takes one back.
+            self.lock(playback::SongCues::Off);
+            self.quietly(&PlaybackAction::HoldOverShow { on: true });
+        }
+    }
+
+    fn lock(&mut self, cues: playback::SongCues) {
+        for lock in self.live.locks_for(&self.desk, cues) {
+            self.quietly(&lock);
+        }
+    }
+
+    fn talking(&mut self, on: bool) {
+        let presses = ignition_desk::talking(&self.patch, &self.palettes, &self.phone_desk(), &self.busk.leads, on);
+        self.desk_presses(presses);
+    }
+
+    fn recall(&mut self, look: playback::LookId, (energy, focus, fade): (f32, f32, f32)) {
+        self.quietly(&PlaybackAction::RecallLook {
+            look,
+            energy,
+            focus,
+            fade: (fade > 0.0).then_some(fade),
+            keep: Vec::new(),
+        });
+    }
+
+    fn drive_one(&mut self, drive: Drive) {
+        match drive {
+            Drive::Hold { hold, fade } => match self.desk.look_named(hold.name()).map(|look| look.id) {
+                Some(look) => self.recall(look, (self.busk.energy, self.busk.focus, fade)),
+                None => self.desk_presses(self.phone_desk().hold_presses(hold, fade)),
+            },
+            Drive::Look { look, energy, focus, fade } => {
+                if let Some(id) = self.look_on_desk(&look) {
+                    self.recall(id, (energy, focus, fade));
+                    let leads = self.busk.leads.clone();
+                    let front = ignition_desk::aimed(&self.patch, &self.palettes, &self.phone_desk(), &look, focus, &leads);
+                    self.desk_presses(front);
+                }
+            }
+            Drive::Release => self.desk_press(DeskPress::ReleaseAll),
+            // A hold let go: what it took, then the show seen again.
+            Drive::HoldOff { hold } => {
+                let mut columns: Vec<u32> = self.live.columns.iter().filter(|(_, c)| c.locked).map(|(id, _)| id.0).collect();
+                columns.extend(self.phone_desk().hold_columns(hold));
+                columns.sort_unstable();
+                columns.dedup();
+                self.desk_presses(columns.into_iter().map(|column| DeskPress::Release { column }));
+                self.quietly(&PlaybackAction::HoldOverShow { on: false });
+            }
+            Drive::Hit { ref item, down } | Drive::Fill { ref item, down } => {
+                if self.plays_out(item, down, &drive) {
+                    self.hit(item, down);
+                }
+            }
+            Drive::Build { item, strength } => {
+                let desk = self.phone_desk();
+                if strength <= 0.0 {
+                    self.run_fx(desk.item_presses(&item, true));
+                }
+                self.desk_presses(desk.strength_presses(&item, strength));
+            }
+            Drive::BuildEnd { item } => self.run_fx(self.phone_desk().item_presses(&item, false)),
+            Drive::Speed(by) => self.desk_presses(self.phone_desk().speed_presses(by)),
+            Drive::Desk(presses) => self.desk_presses(presses),
+            Drive::Masters(m) => self.quietly(&PlaybackAction::SetMasters {
+                intensity: Some(m.intensity),
+                fx_size: Some(m.fx_size),
+                fx_speed: Some(m.fx_speed),
+            }),
+            Drive::Freeze(level) => self.quietly(&PlaybackAction::Freeze { level }),
+            Drive::Colour { preset, colour } => {
+                if let Some(preset) = self.phone_desk().presets.get(preset) {
+                    self.repaint(&ignition_desk::edits::colour_preset(&self.palettes, preset, colour));
+                }
+            }
+            Drive::Leads(leads) => {
+                let desk = self.phone_desk();
+                let lit = ignition_desk::lead_groups(&self.patch, &self.palettes, &desk, &leads);
+                self.desk_presses(desk.focus_layer(self.busk.focus, &lit));
+                self.desk_presses(desk.lead_aim(&leads));
+            }
+            Drive::Talking(false) => self.talking(false),
+            // Laid on once, over whatever the others took (`drive_each`).
+            Drive::Talking(true) | Drive::SongCues(_) => {}
+            // The stage view's own.
+            Drive::View(_) | Drive::Audition(_) => {}
+        }
+    }
+
+    /// Whether a hit's or fill's press or release is done now: a tap's
+    /// release waits until the hit has played out.
+    fn plays_out(&mut self, item: &FxItem, down: bool, drive: &Drive) -> bool {
+        if down {
+            self.later.retain(|(_, waiting, _)| waiting != item);
+            self.down.retain(|(was, _)| was != item);
+            self.down.push((item.clone(), self.last));
+            return true;
+        }
+        let Some(at) = self.down.iter().find(|(was, _)| was == item).map(|(_, at)| at + HIT_PLAYS_FOR) else {
+            return true;
+        };
+        if self.last < at {
+            self.later.push((at, item.clone(), drive.clone()));
+            return false;
+        }
+        self.down.retain(|(was, _)| was != item);
+        true
+    }
+
+    /// A hit or fill, on the roles a library look's energy and focus reach
+    /// and as strong as its curve says; on the whole desk for another look.
+    fn hit(&mut self, item: &FxItem, down: bool) {
+        let desk = self.phone_desk();
+        let Some((groups, strength)) = ignition_desk::shaped(&self.patch, &self.busk) else {
+            self.run_fx(desk.item_presses(item, down));
+            return;
+        };
+        self.run_fx(desk.item_presses_on(item, down, &groups));
+        let level = if down { strength } else { 1.0 };
+        self.desk_presses(self.phone_desk().strength_presses_on(item, level, &groups));
     }
 
     /// The desk's look named `name`: seeded from the factory library first
@@ -368,51 +587,13 @@ impl Ignition {
     /// A library effect added to `column` as an entry (an FX palette for
     /// it when there's none): the entry's number.
     fn add_effect_entry(&mut self, column: u32, effect: &str) -> Option<u32> {
-        let found = self
-            .palettes
-            .palettes
-            .iter()
-            .find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect))
-            .map(|p| p.name.clone());
-        let name = found.unwrap_or_else(|| {
-            let fx = palette::Fx {
-                effect: effect.to_owned(),
-                ..palette::Fx::default()
-            };
-            self.palettes
-                .palettes
-                .push(palette::Palette::new(effect.to_owned(), palette::Body::Fx(fx)));
-            effect.to_owned()
-        });
-        let into = self.desk.column(ColumnId(column))?;
-        let id = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
-        let entry = playback::Entry {
-            id: EntryId(id),
-            name: if into.entries.iter().any(|e| e.name == effect) {
-                format!("{effect} {id}")
-            } else {
-                effect.to_owned()
-            },
-            content: playback::Content::Palette {
-                palette: palette::PaletteRef {
-                    kind: palette::PaletteKind::Fx,
-                    name,
-                },
-            },
-            mode: playback::Mode::Latch,
-            releases_all: false,
-            tags: Vec::new(),
-        };
-        self.desk = self
-            .desk
-            .apply(&DeskAction::AddDeskEntry {
-                column: ColumnId(column),
-                entry,
-                index: usize::MAX,
-            })
-            .ok()?;
-        self.rebuild();
+        let (edits, id) = ignition_desk::edits::effect(&self.desk, &self.palettes, column, effect)?;
+        self.edit(edits);
         Some(id)
+    }
+
+    fn desk_presses(&mut self, presses: impl IntoIterator<Item = DeskPress>) {
+        self.batched(|ignition| presses.into_iter().for_each(|one| ignition.desk_press(one)));
     }
 
     /// A press on the phone's desk (apps/studio `launcher::desk_press`).
@@ -452,6 +633,7 @@ impl Ignition {
                 let refresh = matches!(press, DeskPress::RefreshDesk).then_some(&self.desk);
                 self.desk = make_desk(&mut stage, &self.patch, &self.fixtures, &mut self.palettes, &self.scenes, refresh);
                 self.stage = Arc::new(stage);
+                self.due = Due::All;
                 self.rebuild();
                 return;
             }
@@ -495,25 +677,6 @@ fn make_desk(
         Some(desk) => desk_items::refreshed(desk, &made.desk),
         None => made.desk,
     }
-}
-
-/// The desk's lights: the desk as an item, evaluated live.
-fn build(stage: &Arc<Stage>, desk: &Desk, live: &Live, palettes: &palette::Palettes, tempo: &TempoMap, rate: SampleRate) -> ItemLights {
-    let items = desk_items::played(&[], desk, live, palettes, tempo, DESK);
-    let lists = show_cook::items::lists(&[]);
-    ItemLights::rebuild(
-        &PlayingItems {
-            stage: stage.clone(),
-            lists: &lists,
-            items: &items,
-            tempo,
-            rate,
-            hz: HZ,
-            hand: None,
-        },
-        0,
-    )
-    .with_safety(&light_safety::SafetyRules::default())
 }
 
 #[cfg(test)]

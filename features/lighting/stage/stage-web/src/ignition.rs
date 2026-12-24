@@ -2,10 +2,12 @@
 //! made from the venue the stage read, the first time the holding page
 //! presses something, and from then on what lights the stage.
 //!
-//! The holding page posts `{busk: <BuskPress>}` (Ignition's busk),
-//! `{drives: [<Drive>]}` (what its own Console's busk asked of the desk) or
-//! `{press: <PlaybackAction>}` (the desk), as JSON values. The host
-//! element says how it went: `data-ignition` (`ready · <columns>
+//! The holding page posts `{asks: [<LightAsk>], state: <Busk>}` (what its
+//! pages asked, with its busk as it stands; none, only to have the desk),
+//! `{busk: <BuskPress>}` (this engine's own busk) or `{press:
+//! <PlaybackAction>}` (the desk), as JSON values. The desk goes back to it
+//! as it changes: `{desk: "<PhoneDesk>", manual: <bool>}`, JSON text. The
+//! host element says how it went: `data-ignition` (`ready · <columns>
 //! columns`, or `failed: …`).
 
 use std::cell::RefCell;
@@ -21,9 +23,8 @@ thread_local! {
     static IGNITION: RefCell<Option<Ignition>> = const { RefCell::new(None) };
     /// The universes the engine writes, handed to the feed.
     static UNIVERSES: RefCell<Option<stage_3d::DmxUniverses>> = const { RefCell::new(None) };
-    /// Where the song was last said to be, held while no song plays: a
-    /// show that is stopped stays lit as it was.
-    static HELD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// The desk last handed to the holding page (`Ignition::changes`), and when.
+    static TOLD: std::cell::Cell<(u64, f64)> = const { std::cell::Cell::new((0, 0.0)) };
 }
 
 struct Files {
@@ -31,6 +32,9 @@ struct Files {
     texts: BTreeMap<String, String>,
     profile: Option<String>,
 }
+
+/// How often at most the desk is handed to the holding page, milliseconds.
+const TELL_EVERY: f64 = 80.0;
 
 /// Keeps what the stage read of venue `venue`, for the engine.
 pub(crate) fn keep(venue: &str, texts: BTreeMap<String, String>, profile: Option<String>) {
@@ -55,8 +59,8 @@ pub(crate) fn heard(data: &JsValue) -> bool {
         play_show(field("show").as_ref());
         return true;
     }
-    let (busk, press, drives) = (field("busk"), field("press"), field("drives"));
-    if busk.is_none() && press.is_none() && drives.is_none() {
+    let (busk, press, asks) = (field("busk"), field("press"), field("asks"));
+    if busk.is_none() && press.is_none() && asks.is_none() {
         return false;
     }
     let json = |value: &JsValue| {
@@ -72,11 +76,12 @@ pub(crate) fn heard(data: &JsValue) -> bool {
                 Err(why) => tracing::warn!(%why, "stage-web: a busk press that doesn't read"),
             }
         }
-        // What the holding page's Console asked of the desk (it holds the busk).
-        if let Some(drives) = &drives {
-            match serde_json::from_str::<Vec<launcher_model::busk::Drive>>(&json(drives)) {
-                Ok(drives) => ignition.drive_from_page(drives),
-                Err(why) => tracing::warn!(%why, "stage-web: drives that don't read"),
+        // What the holding page's pages asked (it holds the busk).
+        if let Some(asks) = &asks {
+            let state = field("state").and_then(|state| serde_json::from_str(&json(&state)).ok());
+            match serde_json::from_str::<Vec<launcher_model::live_fx::LightAsk>>(&json(asks)) {
+                Ok(asks) => ignition.asks_from_page(state, asks),
+                Err(why) => tracing::warn!(%why, "stage-web: asks that don't read"),
             }
         }
         if let Some(press) = &press {
@@ -111,7 +116,6 @@ fn play_show(show: Option<&JsValue>) {
         tracing::warn!("stage-web: a show without its texts");
         return;
     };
-    HELD.set(0.0);
     let started = js_sys::Date::now();
     with_engine(|ignition| match ignition.play_song(&song, &file) {
         Ok(items) => crate::page::mark(
@@ -131,9 +135,8 @@ pub(crate) fn step(now: f64) {
     IGNITION.with(|ignition| {
         let mut ignition = ignition.borrow_mut();
         let Some(ignition) = ignition.as_mut() else { return };
-        let seconds = crate::page::song().unwrap_or_else(|| HELD.get());
-        HELD.set(seconds);
-        let frame = ignition.frame_or_song(now, seconds);
+        tell(ignition, now);
+        let frame = ignition.frame_or_song(now, crate::page::song_at());
         UNIVERSES.with(|universes| {
             if let Some(universes) = universes.borrow().as_ref() {
                 for (number, levels) in frame.numbers.iter().zip(frame.levels.iter()) {
@@ -144,6 +147,24 @@ pub(crate) fn step(now: f64) {
             }
         });
     });
+}
+
+/// The desk handed to the holding page when it changed.
+fn tell(ignition: &Ignition, now: f64) {
+    let (told, at) = TOLD.get();
+    if ignition.changes() == told || now - at < TELL_EVERY {
+        return;
+    }
+    TOLD.set((ignition.changes(), now));
+    let Ok(desk) = serde_json::to_string(&ignition.phone_desk()) else {
+        return;
+    };
+    let message = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&message, &"desk".into(), &desk.into());
+    let _ = js_sys::Reflect::set(&message, &"manual".into(), &ignition.live().manual.into());
+    if let Some(Ok(Some(parent))) = web_sys::window().map(|window| window.parent()) {
+        let _ = parent.post_message(&message, "*");
+    }
 }
 
 /// `then` with the engine, made the first time.

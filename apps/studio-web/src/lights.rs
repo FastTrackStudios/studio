@@ -5,9 +5,8 @@
 //! `stage/`), held in a frame and fetched only when an Ignition tab first
 //! opens. It can't be a wasm-split chunk of this page: Bevy and Frame's
 //! GPU renderer don't build into one binary (docs/web.md, "Ignition's
-//! stage"). This page tells it where the song is and, once the browser
-//! runs Ignition, posts its lighting engine's universes (an `ArrayBuffer`,
-//! each universe as its number, u16 little endian, and 512 levels).
+//! stage"). This page tells it where the song is, and it lights itself:
+//! the desk its pages show and press is that engine's ([`crate::stage_link`]).
 //!
 //! **The split.** Ignition's code that lives in this page (the stage's
 //! frame now; its desk, busk and effects as they come) is reached only
@@ -17,10 +16,14 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use launcher_model::busk::Drive;
+use launcher_model::desk::DeskPress;
+use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
 use song_arrangement::Ask;
 
 use crate::library::Library;
+use crate::stage_link::{StageHeard, StageLink, post, use_clock, use_stage_link};
 
 /// Where the stage's page is served, beside this app's files (`<base>/stage/`):
 /// an absolute path, because the page itself may be at `/setlists/<id>`.
@@ -42,6 +45,10 @@ pub fn LightsTab(
     #[props(default)]
     progress: Option<Element>,
     #[props(default)] folder: Option<String>,
+    /// The song shown, as its session has it.
+    project: ReadSignal<project::ProjectState>,
+    /// Moves the song shown to where a cue is, seconds.
+    on_seek: Callback<f64>,
     /// The song a laptop's arrangement shows and plays (none: a phone's
     /// page, which has no arrangement).
     #[props(default)]
@@ -50,18 +57,32 @@ pub fn LightsTab(
     #[props(default)]
     on_open: Option<EventHandler<Tab>>,
 ) -> Element {
-    // The busk page's asks: what its busk (the page's, shared) asks of the
-    // desk goes to the stage page's engine; a page asked for opens.
-    let on_light = EventHandler::new(move |ask: launcher_model::live_fx::LightAsk| match ask {
-        launcher_model::live_fx::LightAsk::Drives(drives) => post_drives(&drives),
-        launcher_model::live_fx::LightAsk::Open(tab) => {
+    let link = use_stage_link();
+    // One handle for its life: a new one each render would re-render the pages.
+    let desk = use_hook(|| ReadSignal::from(link.desk));
+    // The song's sections: its cues, and what AUTO changes looks on.
+    let cues = use_memo(move || launcher_home::cues(&project.read()));
+    // Read by the clock, which outlives a render.
+    let mut plays = use_hook(|| CopyValue::new(false));
+    plays.set(playing);
+    use_clock(link, move || {
+        let at = plays().then(|| *at.peek())?;
+        cues.peek().iter().rposition(|cue| cue.at <= at).map(|n| n as i64)
+    });
+    let on_light = EventHandler::new(move |ask: LightAsk| match ask {
+        LightAsk::Open(tab) => {
             if let Some(open) = on_open {
                 open.call(tab);
             }
         }
-        // Not wired on the web yet: the desk's looks, effects, tags and
-        // presets, and AUTO's planner, which read the desk the page hasn't.
-        _ => {}
+        ask => link.ask(ask),
+    });
+    let on_desk = EventHandler::new(move |press: DeskPress| link.ask(LightAsk::Drives(vec![Drive::Desk(vec![press])])));
+    let on_ask = EventHandler::new(move |ask: launcher_model::ignition::Ask| match ask {
+        launcher_model::ignition::Ask::Cue(to) => on_seek.call(to),
+        launcher_model::ignition::Ask::Manual(on) => post(&format!(r#"{{"press":{{"action":"set_manual","on":{on}}}}}"#)),
+        // The song names its one show; the web loads no other.
+        launcher_model::ignition::Ask::Load(_) => {}
     });
     let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
     // The show the song names, when its file is in the library: played on the stage at the song's seconds.
@@ -71,19 +92,26 @@ pub fn LightsTab(
     let shows = show.as_ref().map_or_else(Default::default, |show| launcher_model::ignition::Shows {
         names: vec![show.name.clone()],
         loaded: Some(show.name.clone()),
-        ..Default::default()
+        cues: cues(),
+        playback: true,
     });
     rsx! {
         ignition_pages::pages::Pages {
             tab,
             shows,
             at,
+            desk: Some(desk),
+            manual: (link.manual)(),
             // A browser sends no DMX.
             output: ignition_pages::shell::Output::Off,
             playing,
             progress,
-            feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
+            // The song stays loaded while it's stopped: the stage is told it stopped, or its clock stands still.
+            feed: rsx! { IgnitionStage { org, seconds: seconds.filter(|_| playing), at, show, library: library.clone() } },
+            feed_stays: true,
             on_light,
+            on_desk,
+            on_ask,
             arrangement: arranged.map(|arranged| rsx! { IgnitionArrangement { arranged } }),
         }
     }
@@ -208,6 +236,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stopped_song_is_told_as_stopped_and_where() {
+        assert_eq!(song_word(Some(1.5), 1.5), r#"{"song":1.5,"at":1.5}"#);
+        assert_eq!(song_word(None, 1.5), r#"{"song":null,"at":1.5}"#);
+    }
+
+    #[test]
     fn an_arrangements_asks_are_the_pages_seek_and_play() {
         assert_eq!(asked(Ask::Seek(-1.0), 3.0), Asked::Seek(0.0));
         assert_eq!(asked(Ask::Nudge { ms: 500.0 }, 3.0), Asked::Seek(3.5));
@@ -224,13 +258,22 @@ mod tests {
 /// The stage's frame: the page's one way into Ignition's code (see the
 /// module's note on the split).
 #[component(lazy)]
-pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<crate::library::SongShow>, library: Library) -> Element {
+pub fn IgnitionStage(
+    org: Option<String>,
+    /// The song's seconds while it plays; stopped, none.
+    seconds: Option<f64>,
+    at: ReadSignal<f64>,
+    show: Option<crate::library::SongShow>,
+    library: Library,
+) -> Element {
     let src = match &org {
         Some(org) => format!("{}?org={org}{}", stage(), lights_query()),
         None => format!("{}?fixture{}", stage(), lights_query()),
     };
     // Where the song is, told to the stage as it moves.
-    use_effect(use_reactive!(|(seconds,)| post_song(seconds)));
+    use_effect(use_reactive!(|(seconds,)| {
+        post(&song_word(seconds, at()));
+    }));
     // The song's show, read from Drive, and posted to the stage once it listens (it says so).
     let texts = use_resource(use_reactive!(|(show, library)| async move {
         use drive_access::DriveAccess as _;
@@ -248,18 +291,18 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
         };
         Some((read(show.session).await?, read(show.file).await?))
     }));
-    let ready = use_signal(|| 0_u32);
+    let link: StageLink = use_stage_link();
     // Heard while the frame is on screen: Home and a stage turned off take it away.
-    use_hook(|| {
-        Rc::new(StageHeard::new(move || {
-            let mut ready = ready;
-            ready += 1;
-        }))
-    });
+    use_hook(|| Rc::new(StageHeard::new(link)));
     use_effect(move || {
-        let _ = ready();
+        // A stage just opened hears it all again: the desk made, then the show under it.
+        if (link.ready)() == 0 {
+            return;
+        }
+        link.send(Vec::new());
         if let Some(texts) = texts.read().as_ref() {
-            post_show(texts.as_ref());
+            let show = texts.as_ref().map(|(song, show)| serde_json::json!({ "song": song, "show": show }));
+            post(&serde_json::json!({ "show": show }).to_string());
         }
     });
     rsx! {
@@ -273,76 +316,11 @@ pub fn IgnitionStage(org: Option<String>, seconds: Option<f64>, show: Option<cra
     }
 }
 
-/// The stage's page listened to for as long as this lives.
-struct StageHeard {
-    #[cfg(target_arch = "wasm32")]
-    heard: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
-}
-
-impl StageHeard {
-    /// `then` called each time the stage's page says it listens (`{stage: "ready"}`).
-    #[cfg(target_arch = "wasm32")]
-    fn new(then: impl Fn() + 'static) -> Self {
-        use wasm_bindgen::JsCast as _;
-        let heard = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
-            let said = js_sys::Reflect::get(&event.data(), &"stage".into())
-                .ok()
-                .and_then(|word| word.as_string());
-            if said.as_deref() == Some("ready") {
-                then();
-            }
-        });
-        if let Some(window) = web_sys::window() {
-            let _ = window.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref());
-        }
-        Self { heard }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn new(_then: impl Fn() + 'static) -> Self {
-        Self {}
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Drop for StageHeard {
-    fn drop(&mut self) {
-        use wasm_bindgen::JsCast as _;
-        if let Some(window) = web_sys::window() {
-            let _ = window.remove_event_listener_with_callback("message", self.heard.as_ref().unchecked_ref());
-        }
-    }
-}
-
-/// `{"show": {song, show}}` (the song's session text and its show file's) posted to
-/// the stage's frame, or `{"show": null}` when the song has none.
-fn post_show(texts: Option<&(String, String)>) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use wasm_bindgen::JsCast as _;
-        let Some(frame) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("ignition-stage-frame"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlIFrameElement>().ok())
-            .and_then(|frame| frame.content_window())
-        else {
-            return;
-        };
-        let show = match texts {
-            Some((song, file)) => {
-                let both = js_sys::Object::new();
-                let _ = js_sys::Reflect::set(&both, &"song".into(), &song.as_str().into());
-                let _ = js_sys::Reflect::set(&both, &"show".into(), &file.as_str().into());
-                both.into()
-            }
-            None => wasm_bindgen::JsValue::NULL,
-        };
-        let message = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(&message, &"show".into(), &show);
-        let _ = frame.post_message(&message, "*");
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = texts;
+/// Where the song is, as the stage's page reads it: `song` its seconds
+/// while it plays, else null, and `at` where it is either way.
+fn song_word(playing: Option<f64>, at: f64) -> String {
+    let song = playing.map_or_else(|| "null".to_owned(), |seconds| seconds.to_string());
+    format!(r#"{{"song":{song},"at":{at}}}"#)
 }
 
 /// `&lights=…` passed on, when this page was opened with one.
@@ -368,50 +346,4 @@ fn lights_query() -> String {
     }
     #[cfg(not(target_arch = "wasm32"))]
     String::new()
-}
-
-/// `{"drives": [...]}` posted to the stage's frame: what the page's busk
-/// asked of the desk, done by Ignition's engine there.
-fn post_drives(drives: &[launcher_model::busk::Drive]) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use wasm_bindgen::JsCast as _;
-        let Some(frame) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("ignition-stage-frame"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlIFrameElement>().ok())
-            .and_then(|frame| frame.content_window())
-        else {
-            return;
-        };
-        let Ok(text) = serde_json::to_string(drives) else { return };
-        let Ok(value) = js_sys::JSON::parse(&text) else { return };
-        let message = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(&message, &"drives".into(), &value);
-        let _ = frame.post_message(&message, "*");
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = drives;
-}
-
-/// `{"song": seconds | null}` posted to the stage's frame.
-fn post_song(seconds: Option<f64>) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use wasm_bindgen::JsCast as _;
-        let Some(frame) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id("ignition-stage-frame"))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlIFrameElement>().ok())
-            .and_then(|frame| frame.content_window())
-        else {
-            return;
-        };
-        let message = js_sys::Object::new();
-        let song = seconds.map_or(wasm_bindgen::JsValue::NULL, wasm_bindgen::JsValue::from_f64);
-        let _ = js_sys::Reflect::set(&message, &"song".into(), &song);
-        let _ = frame.post_message(&message, "*");
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = seconds;
 }
