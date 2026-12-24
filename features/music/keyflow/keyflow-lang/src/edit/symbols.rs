@@ -18,10 +18,13 @@ pub fn written_bar(score: &Score, bar: usize) -> usize {
 pub fn symbol_in(score: &Score, bar: usize, ticks: &Range<u32>) -> Option<(Pos, String)> {
     let bar = written_bar(score, bar);
     let line = score.chords.get(bar)?;
-    line.starts().into_iter().zip(&line.events).find_map(|(tick, event)| match &event.slot {
-        Slot::Chord(token) if ticks.contains(&tick) => Some((Pos { bar, tick }, token.clone())),
-        _ => None,
-    })
+    line.starts()
+        .into_iter()
+        .zip(&line.events)
+        .find_map(|(tick, event)| match &event.slot {
+            Slot::Chord(token) if ticks.contains(&tick) => Some((Pos { bar, tick }, token.clone())),
+            _ => None,
+        })
 }
 
 /// The chord symbol at `at` taken out: the chord before it in its bar
@@ -31,7 +34,11 @@ pub fn take(score: &mut Score, at: Pos) -> Outcome {
         Ok(line) => line,
         Err(why) => return Outcome::refuse(why),
     };
-    let found = line.starts().iter().position(|start| *start == at.tick).filter(|i| matches!(line.events[*i].slot, Slot::Chord(_)));
+    let found = line
+        .starts()
+        .iter()
+        .position(|start| *start == at.tick)
+        .filter(|i| matches!(line.events[*i].slot, Slot::Chord(_)));
     let Some(i) = found else { return Outcome::refuse("No chord there") };
     let before = line.events[..i].iter().rev().find(|event| event.slot != Slot::Hold);
     if before.is_some_and(|event| matches!(event.slot, Slot::Chord(_))) {

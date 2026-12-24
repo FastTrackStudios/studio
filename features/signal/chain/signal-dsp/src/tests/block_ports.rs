@@ -6,19 +6,26 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
-use plugin_processors::BlockProcessor;
-use plugin_processors::param::ParamSpec;
 use crate::block::{BuildContext, Built, Unavailable};
 use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
-use signal::Block as BlockSpec;
-use signal::Layer as LaneSpec;
-use signal::Chain as Preset;
-use signal::LayerSend as SendSpec;
 use crate::{Backend, BlockFactory, BuiltinFactory, Processor};
+use plugin_processors::BlockProcessor;
+use plugin_processors::param::ParamSpec;
+use signal::Block as BlockSpec;
 use signal::BlockKind;
+use signal::Chain as Preset;
+use signal::Layer as LaneSpec;
+use signal::LayerSend as SendSpec;
 use signal::platform::Platforms;
 
 const SR: f32 = 48_000.0;

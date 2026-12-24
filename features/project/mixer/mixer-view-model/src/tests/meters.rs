@@ -37,7 +37,11 @@ fn a_meter_falling_comes_to_rest_and_then_stays_there() {
 #[test]
 fn each_strip_falls_from_its_own_last_levels() {
     let (a, b) = (StripId::Track(TrackId(1)), StripId::Track(TrackId(2)));
-    let loud = Levels { peak_left: 1.0, peak_right: 1.0, ..Levels::default() };
+    let loud = Levels {
+        peak_left: 1.0,
+        peak_right: 1.0,
+        ..Levels::default()
+    };
     let before = vec![(a, loud), (b, Levels::default())];
     // Read in another order, both silent now.
     let now = shown_all(&before, &[(b, Levels::default()), (a, Levels::default())], 0.1);
@@ -45,7 +49,11 @@ fn each_strip_falls_from_its_own_last_levels() {
     assert_eq!(now[1].0, a);
     assert!(now[1].1.peak_left > 0.5 && now[1].1.peak_left < 1.0, "a falls from where it was");
     let new = StripId::Track(TrackId(3));
-    assert_eq!(shown_all(&before, &[(new, loud)], 0.1), vec![(new, loud)], "a new strip shows its reading");
+    assert_eq!(
+        shown_all(&before, &[(new, loud)], 0.1),
+        vec![(new, loud)],
+        "a new strip shows its reading"
+    );
 }
 
 /// Frames every `frame_ms` (each `jitter_ms` early or late in turn) for a
@@ -62,9 +70,21 @@ fn readings(frame_ms: f64, jitter_ms: f64, hz: u32) -> usize {
 
 #[test]
 fn the_meters_are_read_at_their_rate_and_never_more_than_once_a_frame() {
-    assert_eq!(readings(1_000.0 / 60.0, 0.0, DEFAULT_HZ), 60, "60 Hz on a 60 Hz window: every frame");
-    assert_eq!(readings(1_000.0 / 60.0, 1.0, DEFAULT_HZ), 60, "frames a little early or late still each read");
-    assert_eq!(readings(1_000.0 / 120.0, 0.0, DEFAULT_HZ), 60, "60 Hz on a 120 Hz window: every other frame");
+    assert_eq!(
+        readings(1_000.0 / 60.0, 0.0, DEFAULT_HZ),
+        60,
+        "60 Hz on a 60 Hz window: every frame"
+    );
+    assert_eq!(
+        readings(1_000.0 / 60.0, 1.0, DEFAULT_HZ),
+        60,
+        "frames a little early or late still each read"
+    );
+    assert_eq!(
+        readings(1_000.0 / 120.0, 0.0, DEFAULT_HZ),
+        60,
+        "60 Hz on a 120 Hz window: every other frame"
+    );
     assert_eq!(readings(1_000.0 / 60.0, 0.0, 120), 60, "faster than the window: once a frame");
     assert_eq!(readings(1_000.0 / 60.0, 0.0, 15), 15);
     let at_144 = readings(1_000.0 / 144.0, 0.0, DEFAULT_HZ);

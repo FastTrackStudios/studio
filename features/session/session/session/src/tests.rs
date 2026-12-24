@@ -72,7 +72,10 @@ fn joining_lists_the_person_and_their_device() {
 #[test]
 fn joining_is_refused_twice_with_a_second_leader_with_no_name_or_another_role() {
     let session = room();
-    assert_eq!(session.apply(CARTER, &join("Carter", Role::Member)), Err(SessionError::AlreadyHere { author: CARTER }));
+    assert_eq!(
+        session.apply(CARTER, &join("Carter", Role::Member)),
+        Err(SessionError::AlreadyHere { author: CARTER })
+    );
     assert_eq!(
         session.apply(author(4, 40), &join("Lee", Role::Leader)),
         Err(SessionError::LeaderAlreadyHere { leader: PersonId(1) })
@@ -176,7 +179,10 @@ fn presence_is_refused_off_the_timeline_from_nobody_or_at_no_rate() {
     assert!(matches!(room().apply(CARTER, &set(presence)), Err(SessionError::NotATime { .. })));
     let mut presence = Presence::default();
     presence.timeline.time_selection = Some(Range { start: 4.0, end: 2.0 });
-    assert_eq!(room().apply(CARTER, &set(presence)), Err(SessionError::EmptyRange { start: 4.0, end: 2.0 }));
+    assert_eq!(
+        room().apply(CARTER, &set(presence)),
+        Err(SessionError::EmptyRange { start: 4.0, end: 2.0 })
+    );
     let presence = Presence {
         playhead: Some(Playhead {
             playing: true,
@@ -209,7 +215,10 @@ fn following_is_refused_for_nobody_yourself_and_circles() {
         session.apply(GUEST, &Follow { whom: Some(PersonId(7)) }),
         Err(SessionError::NoSuchPerson { person: PersonId(7) })
     );
-    assert_eq!(session.apply(GUEST, &Follow { whom: Some(PersonId(3)) }), Err(SessionError::FollowingThemselves));
+    assert_eq!(
+        session.apply(GUEST, &Follow { whom: Some(PersonId(3)) }),
+        Err(SessionError::FollowingThemselves)
+    );
     let session = after(&session, GUEST, Follow { whom: Some(PersonId(2)) });
     let session = after(&session, CARTER, Follow { whom: Some(PersonId(1)) });
     assert_eq!(
@@ -242,7 +251,11 @@ fn the_leader_hands_out_roles_and_hands_over_the_lead() {
         },
     );
     assert_eq!(session.leader(), Some(PersonId(2)));
-    assert_eq!(session.person(PersonId(1)).map(|person| person.role), Some(Role::Member), "Cody hands over");
+    assert_eq!(
+        session.person(PersonId(1)).map(|person| person.role),
+        Some(Role::Member),
+        "Cody hands over"
+    );
 }
 
 #[test]
@@ -301,7 +314,11 @@ fn only_the_leader_hands_out_roles_and_only_to_someone_here() {
             role: Role::Guest,
         },
     );
-    assert_eq!(demoted.person(PersonId(9)).map(|person| person.role), Some(Role::Guest), "the agent follows its person");
+    assert_eq!(
+        demoted.person(PersonId(9)).map(|person| person.role),
+        Some(Role::Guest),
+        "the agent follows its person"
+    );
 }
 
 #[test]
@@ -327,7 +344,10 @@ fn playing_together_is_the_leaders_call_and_anyones_without_one() {
         })
     );
     let unled = after(&room(), CODY, Leave);
-    assert!(after(&unled, CARTER, SetTogether { together: true }).together, "with no leader, a member may");
+    assert!(
+        after(&unled, CARTER, SetTogether { together: true }).together,
+        "with no leader, a member may"
+    );
     assert_eq!(
         unled.apply(GUEST, &SetTogether { together: true }),
         Err(SessionError::NotAllowed {
@@ -353,21 +373,44 @@ fn what_each_role_may_do() {
         );
     }
     let session = room();
-    assert_eq!(session.check(GUEST, Permission::Edit), Err(SessionError::NotAllowed { person: PersonId(3), what: Permission::Edit }));
+    assert_eq!(
+        session.check(GUEST, Permission::Edit),
+        Err(SessionError::NotAllowed {
+            person: PersonId(3),
+            what: Permission::Edit
+        })
+    );
     assert_eq!(session.check(CARTER, Permission::Edit), Ok(()));
-    assert_eq!(session.check(author(8, 80), Permission::Edit), Err(SessionError::NotHere { author: author(8, 80) }));
+    assert_eq!(
+        session.check(author(8, 80), Permission::Edit),
+        Err(SessionError::NotHere { author: author(8, 80) })
+    );
 }
 
 #[test]
 fn the_quiet_expire() {
-    let session = after(&room(), CARTER, SetPresence { presence: Presence::default(), at_ms: 5_000.0 });
+    let session = after(
+        &room(),
+        CARTER,
+        SetPresence {
+            presence: Presence::default(),
+            at_ms: 5_000.0,
+        },
+    );
     let later = session.expire(PRESENCE_TIMEOUT_MS + 4_000.0);
-    assert_eq!(later.people().iter().map(|person| person.id).collect::<Vec<_>>(), [PersonId(2)], "only Carter spoke lately");
+    assert_eq!(
+        later.people().iter().map(|person| person.id).collect::<Vec<_>>(),
+        [PersonId(2)],
+        "only Carter spoke lately"
+    );
 }
 
 #[test]
 fn an_author_is_a_person_on_a_device_and_each_has_its_own_peer() {
-    let peers: Vec<u64> = [author(1, 10), author(1, 11), author(2, 10), Author::LOCAL].iter().map(Author::peer).collect();
+    let peers: Vec<u64> = [author(1, 10), author(1, 11), author(2, 10), Author::LOCAL]
+        .iter()
+        .map(Author::peer)
+        .collect();
     for (n, peer) in peers.iter().enumerate() {
         assert!(!peers[n + 1..].contains(peer), "{peers:?}");
     }
@@ -380,7 +423,14 @@ fn an_action_reads_as_json() {
     assert_eq!(action, Follow { whom: Some(PersonId(2)) });
     let action: SessionAction =
         serde_json::from_str(r#"{"action": "join", "name": "Lee", "role": "guest", "device": "browser", "at_ms": 0}"#).unwrap();
-    assert!(matches!(action, Join { kind: PersonKind::Human, role: Role::Guest, .. }));
+    assert!(matches!(
+        action,
+        Join {
+            kind: PersonKind::Human,
+            role: Role::Guest,
+            ..
+        }
+    ));
     let refused = serde_json::to_value(SessionError::FollowingThemselves).unwrap();
     assert_eq!(refused, serde_json::json!({"error": "following_themselves"}));
 }

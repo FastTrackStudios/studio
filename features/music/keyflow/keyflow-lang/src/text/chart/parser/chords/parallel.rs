@@ -418,9 +418,14 @@ impl<'a> ChartParser<'a> {
         if inner.contains('|') {
             return None;
         }
-        let meter = crate::edit::commit::lead(inner).split_whitespace().find_map(|word| word.strip_prefix("!T"))?;
+        let meter = crate::edit::commit::lead(inner)
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix("!T"))?;
         let (numerator, denominator) = Self::parse_time_signature(meter)?;
-        Some(self.time_signature.replace(TimeSignature::new(numerator.into(), denominator.into())))
+        Some(
+            self.time_signature
+                .replace(TimeSignature::new(numerator.into(), denominator.into())),
+        )
     }
 
     fn merge_parallel_branch_measure(merged: &mut Measure, branch_measure: Measure) {
@@ -474,7 +479,10 @@ impl<'a> ChartParser<'a> {
 
         let melody = measure.melodies.into_iter().next().expect("one melody");
         let cue = melody.cue;
-        let bar_of = |notes| Melody { cue, ..Melody::with_notes(notes) };
+        let bar_of = |notes| Melody {
+            cue,
+            ..Melody::with_notes(notes)
+        };
         let mut split: Vec<Measure> = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         // What the lane opens with is its first bar's.

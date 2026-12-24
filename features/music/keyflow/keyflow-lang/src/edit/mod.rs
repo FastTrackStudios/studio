@@ -36,12 +36,12 @@ mod insert;
 pub mod long_rests;
 pub mod music;
 pub mod notes;
-pub mod rhythm;
 pub mod respell;
+pub mod rhythm;
 pub mod select;
 pub mod symbols;
 
 pub use chords::{ChordBar, ChordEvent, Slot};
 pub use input::{InputState, Mode, Op, Outcome, Pos, Put, Score, Target, bars, replays, sections};
-pub use notes::{Change, Pick};
 pub use music::{Bar, Duration, Event, EventKind, Pitch, TICKS_PER_WHOLE, Value};
+pub use notes::{Change, Pick};

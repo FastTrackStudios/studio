@@ -34,9 +34,16 @@ pub struct Visited {
 impl NoteIndex {
     #[must_use]
     pub fn of(content: &MidiItem) -> NoteIndex {
-        let mut order: Vec<(i64, i64, u8, NoteId)> = content.notes.iter().map(|(id, note)| (note.start, note.end(), note.pitch, *id)).collect();
+        let mut order: Vec<(i64, i64, u8, NoteId)> = content
+            .notes
+            .iter()
+            .map(|(id, note)| (note.start, note.end(), note.pitch, *id))
+            .collect();
         order.sort_unstable_by_key(|(start, _, _, id)| (*start, *id));
-        let ends = order.chunks(BLOCK).map(|block| block.iter().map(|(_, end, _, _)| *end).max().unwrap_or(i64::MIN)).collect();
+        let ends = order
+            .chunks(BLOCK)
+            .map(|block| block.iter().map(|(_, end, _, _)| *end).max().unwrap_or(i64::MIN))
+            .collect();
         let longest = order.iter().map(|(start, end, _, _)| end - start).max().unwrap_or(0);
         NoteIndex { order, ends, longest }
     }
@@ -93,7 +100,9 @@ mod tests {
     fn many(n: u64) -> MidiItem {
         let mut content = MidiItem::new();
         for k in 0..n {
-            content.notes.insert(NoteId(k), Note::new(k as i64 * 240, 240, 36 + (k % 60) as u8, 100));
+            content
+                .notes
+                .insert(NoteId(k), Note::new(k as i64 * 240, 240, 36 + (k % 60) as u8, 100));
         }
         content
     }
@@ -104,9 +113,19 @@ mod tests {
         // A long note from the start, crossing everything.
         content.notes.insert(NoteId(5000), Note::new(0, 1_000_000, 60, 100));
         let index = NoteIndex::of(&content);
-        for (from, to, low, high) in [(0, 0, 0, 127), (24_000, 30_000, 40, 80), (239_000, 300_000, 0, 127), (-10, -1, 0, 127)] {
+        for (from, to, low, high) in [
+            (0, 0, 0, 127),
+            (24_000, 30_000, 40, 80),
+            (239_000, 300_000, 0, 127),
+            (-10, -1, 0, 127),
+        ] {
             let (found, _) = index.within((from, to), (low, high));
-            let brute: Vec<NoteId> = content.notes.iter().filter(|(_, n)| n.end() >= from && n.start <= to && (low..=high).contains(&n.pitch)).map(|(id, _)| *id).collect();
+            let brute: Vec<NoteId> = content
+                .notes
+                .iter()
+                .filter(|(_, n)| n.end() >= from && n.start <= to && (low..=high).contains(&n.pitch))
+                .map(|(id, _)| *id)
+                .collect();
             assert_eq!(found, brute, "{from}..{to} on {low}..{high}");
         }
     }
@@ -117,8 +136,18 @@ mod tests {
         // Four bars on screen, near the end.
         let from = 90_000 * 240;
         let (found, visited) = index.within((from, from + 4 * 3840), (0, 127));
-        assert_eq!(found.len(), 66, "64 sixteenths over four bars, the one starting at its end and the one ending at its start (both edges count)");
-        assert!(visited.notes <= found.len() + 2 * BLOCK, "only the blocks the view crosses are read: {visited:?}");
-        assert!(visited.blocks <= found.len() / BLOCK + 3, "the blocks found by binary search, not every one before: {visited:?}");
+        assert_eq!(
+            found.len(),
+            66,
+            "64 sixteenths over four bars, the one starting at its end and the one ending at its start (both edges count)"
+        );
+        assert!(
+            visited.notes <= found.len() + 2 * BLOCK,
+            "only the blocks the view crosses are read: {visited:?}"
+        );
+        assert!(
+            visited.blocks <= found.len() / BLOCK + 3,
+            "the blocks found by binary search, not every one before: {visited:?}"
+        );
     }
 }

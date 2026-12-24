@@ -7,11 +7,11 @@
 
 use std::path::PathBuf;
 
+use crate::chordsheet::ast::{Item, LineKind};
+use crate::chordsheet::{ImportOptions, import_str, parse, to_chart};
 use chord_chart::chart::Chart;
 use chord_chart::chart::notations::RepeatMark;
 use chord_chart::sections::SectionType;
-use crate::chordsheet::ast::{Item, LineKind};
-use crate::chordsheet::{ImportOptions, import_str, parse, to_chart};
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);

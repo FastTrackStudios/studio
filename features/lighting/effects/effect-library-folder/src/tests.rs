@@ -8,7 +8,6 @@ fn scratch(tag: &str) -> PathBuf {
     folder
 }
 
-
 #[test]
 fn a_write_lands_in_the_folder_and_plays() {
     let folder = scratch("writes");

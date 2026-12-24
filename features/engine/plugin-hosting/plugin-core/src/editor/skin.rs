@@ -34,10 +34,7 @@ impl Skin {
     /// `border` and `panel` stay neutral on purpose: tinting the fills as well
     /// as the accent makes the suite look like a set of unrelated plugins.
     pub const fn accented(accent: &'static str) -> Skin {
-        Skin {
-            accent,
-            ..Skin::NEUTRAL
-        }
+        Skin { accent, ..Skin::NEUTRAL }
     }
 }
 

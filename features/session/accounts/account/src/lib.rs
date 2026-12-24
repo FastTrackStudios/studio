@@ -218,7 +218,9 @@ impl AccountState {
     /// Signing out makes `local` me again.
     pub fn apply(&self, action: &AccountAction, local: &Me) -> Result<AccountState, AccountError> {
         match action {
-            AccountAction::SignIn if self.signed_in => Err(AccountError::AlreadySignedIn { name: self.me.name.clone() }),
+            AccountAction::SignIn if self.signed_in => Err(AccountError::AlreadySignedIn {
+                name: self.me.name.clone(),
+            }),
             AccountAction::SignIn => Ok(self.clone()),
             AccountAction::SignOut | AccountAction::Refresh if !self.signed_in => Err(AccountError::NotSignedIn),
             AccountAction::SignOut => Ok(AccountState {

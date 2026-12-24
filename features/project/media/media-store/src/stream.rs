@@ -76,7 +76,10 @@ impl Reader {
                 }
             })?
         };
-        Ok(Reader { shared, thread: Some(thread) })
+        Ok(Reader {
+            shared,
+            thread: Some(thread),
+        })
     }
 
     /// Keep `window` filled from `source` from now on. Never waits on a
@@ -86,7 +89,11 @@ impl Reader {
         listed.retain(|window| window.strong_count() > 0);
         listed.push(Arc::downgrade(&window));
         drop(listed);
-        self.shared.given.lock().unwrap_or_else(PoisonError::into_inner).push((window, source));
+        self.shared
+            .given
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((window, source));
     }
 
     /// The windows it fills, and the memory they hold for their frames.
@@ -102,7 +109,13 @@ impl Reader {
 
     /// The windows the reader holds now.
     fn listed(&self) -> Vec<Arc<Window>> {
-        self.shared.listed.lock().unwrap_or_else(PoisonError::into_inner).iter().filter_map(Weak::upgrade).collect()
+        self.shared
+            .listed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect()
     }
 }
 
@@ -130,14 +143,22 @@ fn pass(shared: &Shared, windows: &mut Vec<Reading>, scratch: &mut Vec<f32>) -> 
     // The windows least read ahead of where they're wanted first, a little
     // each (after a locate, every clip at the new place gets its next
     // frames before any gets more); then everyone a piece.
-    let mut urgent: Vec<(u64, usize)> = windows.iter().enumerate().map(|(n, (window, _))| (window.ahead(), n)).filter(|(ahead, _)| *ahead < URGENT).collect();
+    let mut urgent: Vec<(u64, usize)> = windows
+        .iter()
+        .enumerate()
+        .map(|(n, (window, _))| (window.ahead(), n))
+        .filter(|(ahead, _)| *ahead < URGENT)
+        .collect();
     urgent.sort_unstable();
     let mut read = 0;
     for (_, n) in urgent {
         let (window, source) = &mut windows[n];
         read += window.fill(source.as_mut(), scratch, URGENT);
     }
-    read + windows.iter_mut().map(|(window, source)| window.fill(source.as_mut(), scratch, PIECE)).sum::<u64>()
+    read + windows
+        .iter_mut()
+        .map(|(window, source)| window.fill(source.as_mut(), scratch, PIECE))
+        .sum::<u64>()
 }
 
 /// A WAV file read where it's asked, as [`crate::read_wav`] reads it
@@ -182,7 +203,12 @@ impl Frames for WavFrames {
             hound::SampleFormat::Float => fill(self.reader.samples::<f32>().map(|sample| sample.ok()), &mut into[..wanted]),
             hound::SampleFormat::Int => {
                 let full_scale = (1_i64 << (self.spec.bits_per_sample - 1)) as f32;
-                fill(self.reader.samples::<i32>().map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)), &mut into[..wanted])
+                fill(
+                    self.reader
+                        .samples::<i32>()
+                        .map(|sample| sample.ok().map(|sample| sample as f32 / full_scale)),
+                    &mut into[..wanted],
+                )
             }
         };
         read / channels

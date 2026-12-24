@@ -5,10 +5,26 @@ use super::chords::{Slot, parts, pull_of};
 use super::input::{InputState, Outcome, Pos, Score};
 
 /// Each sharp's other name. A white key's (`E#`) goes one way: `F` stays.
-const SHARPS: [(&str, &str); 7] = [("C#", "Db"), ("D#", "Eb"), ("F#", "Gb"), ("G#", "Ab"), ("A#", "Bb"), ("E#", "F"), ("B#", "C")];
+const SHARPS: [(&str, &str); 7] = [
+    ("C#", "Db"),
+    ("D#", "Eb"),
+    ("F#", "Gb"),
+    ("G#", "Ab"),
+    ("A#", "Bb"),
+    ("E#", "F"),
+    ("B#", "C"),
+];
 
 /// Each flat's.
-const FLATS: [(&str, &str); 7] = [("Db", "C#"), ("Eb", "D#"), ("Gb", "F#"), ("Ab", "G#"), ("Bb", "A#"), ("Cb", "B"), ("Fb", "E")];
+const FLATS: [(&str, &str); 7] = [
+    ("Db", "C#"),
+    ("Eb", "D#"),
+    ("Gb", "F#"),
+    ("Ab", "G#"),
+    ("Bb", "A#"),
+    ("Cb", "B"),
+    ("Fb", "E"),
+];
 
 /// `token` by its other name, its marks and quality kept: the root and the
 /// bass both from sharps to flats, or both back (the root says which). None
@@ -49,7 +65,8 @@ pub fn respell(score: &mut Score, at: Pos) -> Outcome {
 impl InputState {
     /// J while chord symbols are entered: the selected one respelled.
     pub(super) fn respell_symbol(&self, score: &mut Score) -> Outcome {
-        self.selected.map_or_else(|| Outcome::refuse("Nothing selected to respell"), |at| respell(score, at))
+        self.selected
+            .map_or_else(|| Outcome::refuse("Nothing selected to respell"), |at| respell(score, at))
     }
 }
 
@@ -59,7 +76,14 @@ mod tests {
 
     #[test]
     fn a_chord_goes_to_its_other_name_and_back() {
-        let pairs = [("C#7", "Db7"), ("F#/A#", "Gb/Bb"), ("'G#m7", "'Abm7"), ("D/F#", "D/Gb"), ("A#6/9", "Bb6/9"), ("C#'", "Db'")];
+        let pairs = [
+            ("C#7", "Db7"),
+            ("F#/A#", "Gb/Bb"),
+            ("'G#m7", "'Abm7"),
+            ("D/F#", "D/Gb"),
+            ("A#6/9", "Bb6/9"),
+            ("C#'", "Db'"),
+        ];
         for (sharp, flat) in pairs {
             assert_eq!(other_name(sharp).as_deref(), Some(flat));
             assert_eq!(other_name(flat).as_deref(), Some(sharp));

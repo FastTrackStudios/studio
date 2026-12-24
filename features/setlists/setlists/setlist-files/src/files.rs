@@ -136,18 +136,28 @@ pub struct MemoryFiles {
 impl MemoryFiles {
     /// These files, with their texts where known.
     pub fn new(files: impl IntoIterator<Item = (PathBuf, Option<String>)>) -> MemoryFiles {
-        MemoryFiles { files: RwLock::new(files.into_iter().collect()) }
+        MemoryFiles {
+            files: RwLock::new(files.into_iter().collect()),
+        }
     }
 
     /// `path`'s text, now known (a file fetched); the file added if it
     /// wasn't listed.
     pub fn fill(&self, path: &Path, text: String) {
-        self.files.write().unwrap_or_else(PoisonError::into_inner).insert(path.to_path_buf(), Some(text));
+        self.files
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), Some(text));
     }
 
     /// Every file, and whether its text is here.
     pub fn listed(&self) -> Vec<(PathBuf, bool)> {
-        self.files.read().unwrap_or_else(PoisonError::into_inner).iter().map(|(path, text)| (path.clone(), text.is_some())).collect()
+        self.files
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(path, text)| (path.clone(), text.is_some()))
+            .collect()
     }
 
     fn with<T>(&self, read: impl FnOnce(&BTreeMap<PathBuf, Option<String>>) -> T) -> T {
@@ -243,7 +253,10 @@ mod tests {
     #[test]
     fn a_folder_lists_what_is_directly_under_it() {
         let files = files();
-        assert_eq!(files.entries(Path::new("/s")).unwrap(), [PathBuf::from("/s/Setlists"), PathBuf::from("/s/Songs")]);
+        assert_eq!(
+            files.entries(Path::new("/s")).unwrap(),
+            [PathBuf::from("/s/Setlists"), PathBuf::from("/s/Songs")]
+        );
         assert_eq!(files.entries(Path::new("/s/Songs/A")).unwrap().len(), 2);
         assert!(files.entries(Path::new("/nowhere")).is_err());
         assert!(files.is_dir(Path::new("/s/Songs")) && !files.is_file(Path::new("/s/Songs")));
@@ -264,7 +277,10 @@ mod tests {
     #[test]
     fn a_file_not_fetched_is_there_but_says_so_when_read() {
         let files = files();
-        assert_eq!(files.read(Path::new("/s/Songs/A/A.session")).unwrap_err().kind(), ErrorKind::Unsupported);
+        assert_eq!(
+            files.read(Path::new("/s/Songs/A/A.session")).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
         files.fill(Path::new("/s/Songs/A/A.session"), "session".to_owned());
         assert_eq!(files.read(Path::new("/s/Songs/A/A.session")).unwrap(), "session");
     }
@@ -273,9 +289,14 @@ mod tests {
     fn writes_moves_and_removals_change_what_is_there() {
         let files = files();
         files.write(Path::new("/s/Setlists/y.setlist"), "new").unwrap();
-        files.rename(Path::new("/s/Setlists/y.setlist"), Path::new("/s/Setlists/z.setlist")).unwrap();
+        files
+            .rename(Path::new("/s/Setlists/y.setlist"), Path::new("/s/Setlists/z.setlist"))
+            .unwrap();
         assert_eq!(files.read(Path::new("/s/Setlists/z.setlist")).unwrap(), "new");
         files.remove(Path::new("/s/Setlists/z.setlist")).unwrap();
-        assert_eq!(files.remove(Path::new("/s/Setlists/z.setlist")).unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(
+            files.remove(Path::new("/s/Setlists/z.setlist")).unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
     }
 }

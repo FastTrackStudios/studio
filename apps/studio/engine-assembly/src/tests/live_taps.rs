@@ -10,6 +10,7 @@ use super::studio_parts;
 
 use std::path::Path;
 
+use crate::{Config, Engine, EngineAction, Output};
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
 use audio_item::AudioItem;
@@ -17,7 +18,6 @@ use item::{ItemAction, ItemId};
 use mixer::{MixerAction, StripId};
 use project::ProjectAction;
 use serde_json::{Value, json};
-use crate::{Config, Engine, EngineAction, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
@@ -176,21 +176,38 @@ fn trim_is_applied_before_the_chain() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sine_track(dir.path());
     run(&engine, "mixer.set_trim", json!({"id": 1, "db": -12.0})).unwrap();
-    let points = [json!({"track": 1, "at": "input"}), json!({"track": 1, "at": "pre_fx"}), post_fader()];
+    let points = [
+        json!({"track": 1, "at": "input"}),
+        json!({"track": 1, "at": "pre_fx"}),
+        post_fader(),
+    ];
     for point in &points {
         run(&engine, "listen.open_live_tap", json!({"point": point, "keep_s": 2.0})).unwrap();
     }
     engine.render_wav(u64::from(RATE)).unwrap();
     let read = run(&engine, "listen.read_live_taps", json!({"seconds": 0.5})).unwrap().unwrap();
     let rms = |at: &str| {
-        let reading = read.as_array().expect("a list").iter().find(|r| r["state"]["tap"]["point"]["at"] == json!(at)).unwrap_or_else(|| panic!("{at}: {read}"));
+        let reading = read
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|r| r["state"]["tap"]["point"]["at"] == json!(at))
+            .unwrap_or_else(|| panic!("{at}: {read}"));
         reading["figures"]["rms_dbfs"].as_f64().expect("measured")
     };
     // A full-scale sine's RMS is -3.01 dBFS; then -12 dB, then -6 dB more.
     let sine = 20.0 * (1.0 / 2_f64.sqrt()).log10();
     assert!((rms("input") - sine).abs() < 1e-3, "the input is untrimmed: {}", rms("input"));
-    assert!((rms("pre_fx") - (sine - 12.0)).abs() < 1e-3, "trimmed before the chain: {}", rms("pre_fx"));
-    assert!((rms("post_fader") - (sine - 18.0)).abs() < 1e-2, "trim and fader both: {}", rms("post_fader"));
+    assert!(
+        (rms("pre_fx") - (sine - 12.0)).abs() < 1e-3,
+        "trimmed before the chain: {}",
+        rms("pre_fx")
+    );
+    assert!(
+        (rms("post_fader") - (sine - 18.0)).abs() < 1e-2,
+        "trim and fader both: {}",
+        rms("post_fader")
+    );
 }
 
 /// The master's live meter and `listen.measure_mix` read the same
@@ -200,12 +217,27 @@ fn trim_is_applied_before_the_chain() {
 fn the_live_meter_agrees_with_measure_mix() {
     let dir = tempfile::tempdir().unwrap();
     let engine = sine_track(dir.path());
-    let measured = run(&engine, "listen.measure_mix", json!({"tracks": [1], "span": {"from": 0.0, "to": 3.0}})).unwrap().unwrap();
-    let master = measured["rows"].as_array().expect("rows").iter().find(|row| row["track"].is_null()).unwrap_or_else(|| panic!("the master's row: {measured}"));
+    let measured = run(
+        &engine,
+        "listen.measure_mix",
+        json!({"tracks": [1], "span": {"from": 0.0, "to": 3.0}}),
+    )
+    .unwrap()
+    .unwrap();
+    let master = measured["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["track"].is_null())
+        .unwrap_or_else(|| panic!("the master's row: {measured}"));
     let offline = master["figures"]["loudness"]["integrated_lufs"].as_f64().expect("measured");
     engine.render_wav(3 * u64::from(RATE)).unwrap();
     let live = engine.levels().master().loudness.expect("the master measures loudness");
-    assert!((f64::from(live.integrated) - offline).abs() < 0.1, "live {} against offline {offline}", live.integrated);
+    assert!(
+        (f64::from(live.integrated) - offline).abs() < 0.1,
+        "live {} against offline {offline}",
+        live.integrated
+    );
     // By hand: a 1 kHz sine at -X dBFS on both sides reads -X LUFS (EBU
     // Tech 3341 case 1: K-weighting's gain at 1 kHz meets the -0.691
     // offset); the fader puts it at -6.02 dBFS a side.
@@ -225,16 +257,23 @@ fn either_side_of_a_reverb_and_a_delay_reads_what_goes_in_and_what_rings_on() {
         engine
             .execute(EngineAction::Project(ProjectAction::Effects(effect_chains::EffectsAction {
                 owner: effect_chains::Owner::Track(TrackId(1)),
-                action: signal::ChainAction::ReplaceChain { chain: signal::Chain::serial("Main", vec![block]) },
+                action: signal::ChainAction::ReplaceChain {
+                    chain: signal::Chain::serial("Main", vec![block]),
+                },
             })))
             .expect("the chain");
-        let points = [json!({"track": 1, "at": "pre_fx"}), json!({"track": 1, "at": {"fx_out": {"place": 1}}})];
+        let points = [
+            json!({"track": 1, "at": "pre_fx"}),
+            json!({"track": 1, "at": {"fx_out": {"place": 1}}}),
+        ];
         for point in &points {
             run(&engine, "listen.open_live_tap", json!({"point": point, "keep_s": 1.0})).unwrap();
         }
         let levels = || {
             points.each_ref().map(|point| {
-                let read = run(&engine, "listen.read_live_taps", json!({"point": point, "seconds": 0.15})).unwrap().unwrap();
+                let read = run(&engine, "listen.read_live_taps", json!({"point": point, "seconds": 0.15}))
+                    .unwrap()
+                    .unwrap();
                 read[0]["figures"]["rms_dbfs"].as_f64().unwrap_or(-120.0).max(-120.0)
             })
         };

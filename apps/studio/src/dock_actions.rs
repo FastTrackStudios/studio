@@ -20,20 +20,52 @@ use workspace::{DockAction, DockError, WorkspaceAction};
 #[must_use]
 pub fn named(intent: &DockIntent) -> Option<Action> {
     let action: Action = match intent {
-        DockIntent::Share { split, share } => DockAction::SetSplitShare { split: split_id(*split), share: share_of(*share) }.into(),
-        DockIntent::EdgeSize { side, size } => WorkspaceAction::SetEdgeSize { side: side_of(*side), size: *size }.into(),
-        DockIntent::EdgeShown { side, shown } => WorkspaceAction::SetEdgeShown { side: side_of(*side), shown: shown_of(*shown) }.into(),
-        DockIntent::Chrome { stack, chrome } => DockAction::SetStackChrome { stack: stack_id(*stack), chrome: chrome_of(*chrome) }.into(),
+        DockIntent::Share { split, share } => DockAction::SetSplitShare {
+            split: split_id(*split),
+            share: share_of(*share),
+        }
+        .into(),
+        DockIntent::EdgeSize { side, size } => WorkspaceAction::SetEdgeSize {
+            side: side_of(*side),
+            size: *size,
+        }
+        .into(),
+        DockIntent::EdgeShown { side, shown } => WorkspaceAction::SetEdgeShown {
+            side: side_of(*side),
+            shown: shown_of(*shown),
+        }
+        .into(),
+        DockIntent::Chrome { stack, chrome } => DockAction::SetStackChrome {
+            stack: stack_id(*stack),
+            chrome: chrome_of(*chrome),
+        }
+        .into(),
         DockIntent::Show { panel } => DockAction::ShowPanel { panel: panel_id(*panel) }.into(),
         DockIntent::Maximize { panel } => DockAction::MaximizePanel { panel: panel_id(*panel) }.into(),
         DockIntent::Close { panel } => DockAction::ClosePanel { panel: panel_id(*panel) }.into(),
         DockIntent::Open { kind } => DockAction::OpenPanel { kind: kind.clone() }.into(),
-        DockIntent::Duplicate { panel, copy } => DockAction::DuplicatePanel { panel: panel_id(*panel), copy: panel_id(*copy) }.into(),
-        DockIntent::FloatBounds { float, bounds } => DockAction::SetFloatBounds { float: workspace::FloatId(float.to_string()), bounds: rect_of(*bounds) }.into(),
-        DockIntent::Move { panel, place } => DockAction::MovePanel { panel: panel_id(*panel), place: place_of(*place) }.into(),
-        DockIntent::Attach { panel, beside, side, px } => {
-            DockAction::AttachPanel { panel: panel_id(*panel), beside: panel_id(*beside), side: side_of(*side), px: *px }.into()
+        DockIntent::Duplicate { panel, copy } => DockAction::DuplicatePanel {
+            panel: panel_id(*panel),
+            copy: panel_id(*copy),
         }
+        .into(),
+        DockIntent::FloatBounds { float, bounds } => DockAction::SetFloatBounds {
+            float: workspace::FloatId(float.to_string()),
+            bounds: rect_of(*bounds),
+        }
+        .into(),
+        DockIntent::Move { panel, place } => DockAction::MovePanel {
+            panel: panel_id(*panel),
+            place: place_of(*place),
+        }
+        .into(),
+        DockIntent::Attach { panel, beside, side, px } => DockAction::AttachPanel {
+            panel: panel_id(*panel),
+            beside: panel_id(*beside),
+            side: side_of(*side),
+            px: *px,
+        }
+        .into(),
         DockIntent::Save => WorkspaceAction::SaveScreenset.into(),
         DockIntent::Recall { .. } | DockIntent::SaveAs { .. } | DockIntent::Arrange => return None,
     };
@@ -51,16 +83,36 @@ pub fn named(intent: &DockIntent) -> Option<Action> {
 pub fn intent(action: &DockAction) -> Result<Option<DockIntent>, DockError> {
     action.check()?;
     let intent = match action {
-        DockAction::MovePanel { panel, place } => DockIntent::Move { panel: panel_of(panel)?, place: model_place(place)? },
-        DockAction::AttachPanel { panel, beside, side, px } => DockIntent::Attach { panel: panel_of(panel)?, beside: panel_of(beside)?, side: model_side(*side), px: *px },
+        DockAction::MovePanel { panel, place } => DockIntent::Move {
+            panel: panel_of(panel)?,
+            place: model_place(place)?,
+        },
+        DockAction::AttachPanel { panel, beside, side, px } => DockIntent::Attach {
+            panel: panel_of(panel)?,
+            beside: panel_of(beside)?,
+            side: model_side(*side),
+            px: *px,
+        },
         DockAction::OpenPanel { kind } => DockIntent::Open { kind: kind.clone() },
-        DockAction::DuplicatePanel { panel, copy } => DockIntent::Duplicate { panel: panel_of(panel)?, copy: panel_of(copy)? },
+        DockAction::DuplicatePanel { panel, copy } => DockIntent::Duplicate {
+            panel: panel_of(panel)?,
+            copy: panel_of(copy)?,
+        },
         DockAction::ClosePanel { panel } => DockIntent::Close { panel: panel_of(panel)? },
         DockAction::ShowPanel { panel } => DockIntent::Show { panel: panel_of(panel)? },
         DockAction::MaximizePanel { panel } => DockIntent::Maximize { panel: panel_of(panel)? },
-        DockAction::SetStackChrome { stack, chrome } => DockIntent::Chrome { stack: stack_of(stack)?, chrome: model_chrome(*chrome) },
-        DockAction::SetSplitShare { split, share } => DockIntent::Share { split: split_of(split)?, share: model_share(*share) },
-        DockAction::SetFloatBounds { float, bounds } => DockIntent::FloatBounds { float: float_of(float)?, bounds: model_rect(*bounds) },
+        DockAction::SetStackChrome { stack, chrome } => DockIntent::Chrome {
+            stack: stack_of(stack)?,
+            chrome: model_chrome(*chrome),
+        },
+        DockAction::SetSplitShare { split, share } => DockIntent::Share {
+            split: split_of(split)?,
+            share: model_share(*share),
+        },
+        DockAction::SetFloatBounds { float, bounds } => DockIntent::FloatBounds {
+            float: float_of(float)?,
+            bounds: model_rect(*bounds),
+        },
         DockAction::TogglePanelKind { .. } => return Ok(None),
     };
     Ok(Some(intent))
@@ -78,8 +130,14 @@ pub fn by_screenset_only(action: &DockAction) -> Option<&'static str> {
         | DockAction::OpenPanel { .. }
         | DockAction::DuplicatePanel { .. }
         | DockAction::ClosePanel { .. }
-        | DockAction::SetStackChrome { .. } => Some("panels stay where their screenset puts them in this window (a layout changes by screenset)"),
-        DockAction::ShowPanel { .. } | DockAction::MaximizePanel { .. } | DockAction::SetSplitShare { .. } | DockAction::SetFloatBounds { .. } | DockAction::TogglePanelKind { .. } => None,
+        | DockAction::SetStackChrome { .. } => {
+            Some("panels stay where their screenset puts them in this window (a layout changes by screenset)")
+        }
+        DockAction::ShowPanel { .. }
+        | DockAction::MaximizePanel { .. }
+        | DockAction::SetSplitShare { .. }
+        | DockAction::SetFloatBounds { .. }
+        | DockAction::TogglePanelKind { .. } => None,
     }
 }
 
@@ -89,8 +147,14 @@ pub fn by_screenset_only(action: &DockAction) -> Option<&'static str> {
 #[must_use]
 pub fn edge(action: &WorkspaceAction) -> Option<DockIntent> {
     match action {
-        WorkspaceAction::SetEdgeSize { side, size } => Some(DockIntent::EdgeSize { side: model_side(*side), size: *size }),
-        WorkspaceAction::SetEdgeShown { side, shown } => Some(DockIntent::EdgeShown { side: model_side(*side), shown: model_shown(*shown) }),
+        WorkspaceAction::SetEdgeSize { side, size } => Some(DockIntent::EdgeSize {
+            side: model_side(*side),
+            size: *size,
+        }),
+        WorkspaceAction::SetEdgeShown { side, shown } => Some(DockIntent::EdgeShown {
+            side: model_side(*side),
+            shown: model_shown(*shown),
+        }),
         _ => None,
     }
 }
@@ -102,7 +166,9 @@ pub fn refusal(error: &model::DockError) -> DockError {
         model::DockError::NoPanel(id) => DockError::NoPanel { panel: panel_id(*id) },
         model::DockError::NoStack(id) => DockError::NoStack { stack: stack_id(*id) },
         model::DockError::NoSplit(id) => DockError::NoSplit { split: split_id(*id) },
-        model::DockError::NoFloat(id) => DockError::NoFloat { float: workspace::FloatId(id.to_string()) },
+        model::DockError::NoFloat(id) => DockError::NoFloat {
+            float: workspace::FloatId(id.to_string()),
+        },
     }
 }
 
@@ -110,8 +176,15 @@ pub fn refusal(error: &model::DockError) -> DockError {
 /// (the progress bar is the top edge's panel).
 #[must_use]
 pub fn progress_toggled(top: model::Shown) -> WorkspaceAction {
-    let shown = if top == model::Shown::Open { workspace::Shown::Hidden } else { workspace::Shown::Open };
-    WorkspaceAction::SetEdgeShown { side: workspace::Side::Top, shown }
+    let shown = if top == model::Shown::Open {
+        workspace::Shown::Hidden
+    } else {
+        workspace::Shown::Open
+    };
+    WorkspaceAction::SetEdgeShown {
+        side: workspace::Side::Top,
+        shown,
+    }
 }
 
 fn panel_id(id: model::InstanceId) -> workspace::PanelId {
@@ -207,7 +280,12 @@ fn model_chrome(chrome: workspace::Chrome) -> model::Chrome {
 }
 
 fn rect_of(rect: model::Rect) -> workspace::Rect {
-    workspace::Rect { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+    workspace::Rect {
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+    }
 }
 
 fn model_rect(rect: workspace::Rect) -> model::Rect {
@@ -219,7 +297,10 @@ fn place_of(place: model::Place) -> workspace::Place {
         model::Place::Center => workspace::Place::Center,
         model::Place::Edge(side) => workspace::Place::Edge(side_of(side)),
         model::Place::Float(bounds) => workspace::Place::Float(rect_of(bounds)),
-        model::Place::Stack(stack, zone) => workspace::Place::Stack { stack: stack_id(stack), zone: zone_of(zone) },
+        model::Place::Stack(stack, zone) => workspace::Place::Stack {
+            stack: stack_id(stack),
+            zone: zone_of(zone),
+        },
     }
 }
 
@@ -235,7 +316,10 @@ fn model_place(place: &workspace::Place) -> Result<model::Place, DockError> {
 fn zone_of(zone: model::Zone) -> workspace::Zone {
     match zone {
         model::Zone::Tab => workspace::Zone::Tab,
-        model::Zone::Split(side, share) => workspace::Zone::Split { side: side_of(side), share: share_of(share) },
+        model::Zone::Split(side, share) => workspace::Zone::Split {
+            side: side_of(side),
+            share: share_of(share),
+        },
     }
 }
 

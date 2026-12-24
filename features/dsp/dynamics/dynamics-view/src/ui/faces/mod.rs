@@ -29,10 +29,7 @@ use crate::ui::profile_handle::handle_for;
 /// the `profile` parameter's values are in.
 #[must_use]
 pub fn profile_ids() -> Vec<&'static str> {
-    dynamics_dsp::comp::profiles::all_profiles()
-        .iter()
-        .map(|p| p.id())
-        .collect()
+    dynamics_dsp::comp::profiles::all_profiles().iter().map(|p| p.id()).collect()
 }
 
 /// The profile id a `profile` param index selects.
@@ -86,25 +83,14 @@ pub fn rail_items(profile_index: usize) -> Vec<ShellItem> {
         .enumerate()
         .map(|(index, category)| {
             let is_active = active == Some(index);
-            let badge = if is_active {
-                profile_badge(active_id)
-            } else {
-                category.badge
-            };
+            let badge = if is_active { profile_badge(active_id) } else { category.badge };
             let names: Vec<&str> = category
                 .profiles
                 .iter()
-                .filter_map(|id| {
-                    dynamics_dsp::comp::profiles::profile_by_id(id)
-                        .map(eq::profiles::core::Profile::name)
-                })
+                .filter_map(|id| dynamics_dsp::comp::profiles::profile_by_id(id).map(eq::profiles::core::Profile::name))
                 .collect();
             let label = if names.len() > 1 {
-                format!(
-                    "{} — {} (click again to cycle)",
-                    category.label,
-                    names.join(" · ")
-                )
+                format!("{} — {} (click again to cycle)", category.label, names.join(" · "))
             } else {
                 format!("{} — {}", category.label, names.join(""))
             };
@@ -134,9 +120,7 @@ pub fn rail_click_target(profile_index: usize, clicked_category: usize) -> usize
         return profile_index;
     };
     let next_id = match ::comp::profiles::category_of(active_id) {
-        Some((current, variant)) if current == clicked_category => {
-            category.profiles[(variant + 1) % category.profiles.len()]
-        }
+        Some((current, variant)) if current == clicked_category => category.profiles[(variant + 1) % category.profiles.len()],
         _ => category.profiles[0],
     };
     ::comp::profiles::profile_index(next_id).unwrap_or(profile_index)
@@ -159,20 +143,14 @@ pub const fn preferred_editor_size(_profile_index: usize) -> (u32, u32) {
     // a unit. A window that changes shape under you while you are browsing is
     // worse than a graph with less height, so Main wears the rack's size too
     // and the window only moves when you ask it to with a size preset.
-    (
-        crate::ui::control_view::EDITOR_W,
-        crate::ui::control_view::EDITOR_H,
-    )
+    (crate::ui::control_view::EDITOR_W, crate::ui::control_view::EDITOR_H)
 }
 
 /// The editor size for a profile *and* a chosen form: the form decides, except
 /// for Responsive, which defers to the face.
 #[must_use]
 pub fn editor_size_for(profile_index: usize, form: fts_audio_ui::EditorForm) -> (u32, u32) {
-    form.editor_size(
-        crate::ui::control_view::RAIL_W,
-        preferred_editor_size(profile_index),
-    )
+    form.editor_size(crate::ui::control_view::RAIL_W, preferred_editor_size(profile_index))
 }
 
 /// Height of a stage row's header strip, in CSS px.
@@ -193,10 +171,7 @@ pub fn preferred_row_height(profile_index: usize, row_w: f64) -> f64 {
     let face_w = (row_w - crate::ui::control_view::RAIL_W).max(1.0);
     match units::design_for(profile_id_for_index(profile_index)) {
         Some(design) => {
-            let scale = (face_w / design.w).clamp(
-                crate::ui::hardware::panel_svg::MIN_SCALE,
-                crate::ui::hardware::panel_svg::MAX_SCALE,
-            );
+            let scale = (face_w / design.w).clamp(crate::ui::hardware::panel_svg::MIN_SCALE, crate::ui::hardware::panel_svg::MAX_SCALE);
             (design.h * scale).max(160.0)
         }
         // The FTS surface (graph) is flexible; give it its standard box.
@@ -209,12 +184,7 @@ pub fn preferred_row_height(profile_index: usize, row_w: f64) -> f64 {
 ///
 /// Headers included when more than one stage is up, scaled down together when
 /// the total passes the resize bound so the proportions hold.
-pub fn stack_row_heights(
-    params: &crate::ui::params::CompParams,
-    rows: &[usize],
-    row_w: f64,
-    sidecar_mask: u64,
-) -> (Vec<f64>, f64) {
+pub fn stack_row_heights(params: &crate::ui::params::CompParams, rows: &[usize], row_w: f64, sidecar_mask: u64) -> (Vec<f64>, f64) {
     let with_headers = rows.len() > 1;
     // A row with its sidecar open keeps the face at the width the sidecar
     // leaves it; the row is at least tall enough for a usable EQ.
@@ -226,13 +196,11 @@ pub fn stack_row_heights(
             } else {
                 row_w
             };
-            preferred_row_height(params.stage(si).resolved_profile_index(), face_w).max(
-                if sidecar_mask & (1 << si.min(63)) != 0 {
-                    220.0
-                } else {
-                    0.0
-                },
-            ) + if with_headers { ROW_HEADER_H } else { 0.0 }
+            preferred_row_height(params.stage(si).resolved_profile_index(), face_w).max(if sidecar_mask & (1 << si.min(63)) != 0 {
+                220.0
+            } else {
+                0.0
+            }) + if with_headers { ROW_HEADER_H } else { 0.0 }
         })
         .collect();
     let total: f64 = heights.iter().sum();
@@ -260,11 +228,7 @@ pub fn stack_editor_size_rows(
     let (base_w, single_h) = editor_size_for(params.stage(focused).resolved_profile_index(), form);
     // An open sidecar extends the window to the RIGHT — the faces keep
     // their size and the EQ column takes the new width.
-    let w = if sidecar_mask != 0 {
-        base_w + SIDECAR_W as u32
-    } else {
-        base_w
-    };
+    let w = if sidecar_mask != 0 { base_w + SIDECAR_W as u32 } else { base_w };
     if rows.len() <= 1 && sidecar_mask == 0 {
         return (w, single_h);
     }
@@ -335,14 +299,8 @@ impl FaceContext {
         if control_id.is_empty() {
             return ParamHandle::inert("Not wired", 0.5);
         }
-        handle_for(
-            self.profile,
-            control_id,
-            self.ui.params.clone(),
-            self.stage,
-            self.ctx.clone(),
-        )
-        .unwrap_or_else(|| panic!("{} has no drivable control {control_id}", self.profile.id()))
+        handle_for(self.profile, control_id, self.ui.params.clone(), self.stage, self.ctx.clone())
+            .unwrap_or_else(|| panic!("{} has no drivable control {control_id}", self.profile.id()))
     }
 }
 

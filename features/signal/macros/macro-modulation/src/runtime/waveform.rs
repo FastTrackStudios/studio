@@ -18,12 +18,7 @@ use std::f64::consts::TAU;
 /// # Returns
 /// Bipolar value in `[-1.0, 1.0]`.
 #[must_use]
-pub fn evaluate_waveform(
-    waveform: LfoWaveform,
-    phase: f64,
-    pulse_width: f64,
-    held_value: f64,
-) -> f64 {
+pub fn evaluate_waveform(waveform: LfoWaveform, phase: f64, pulse_width: f64, held_value: f64) -> f64 {
     match waveform {
         LfoWaveform::Sine => (phase * TAU).sin(),
 
@@ -83,20 +78,14 @@ mod tests {
         assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.0, 0.5, HELD), 1.0);
         assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.25, 0.5, HELD), 1.0);
         assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.5, 0.5, HELD), -1.0);
-        assert_eq!(
-            evaluate_waveform(LfoWaveform::Square, 0.75, 0.5, HELD),
-            -1.0
-        );
+        assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.75, 0.5, HELD), -1.0);
     }
 
     #[test]
     fn square_asymmetric_pulse_width() {
         // 75% duty cycle: high for first 75%, low for last 25%
         assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.5, 0.75, HELD), 1.0);
-        assert_eq!(
-            evaluate_waveform(LfoWaveform::Square, 0.8, 0.75, HELD),
-            -1.0
-        );
+        assert_eq!(evaluate_waveform(LfoWaveform::Square, 0.8, 0.75, HELD), -1.0);
     }
 
     #[test]
@@ -118,22 +107,13 @@ mod tests {
 
     #[test]
     fn sample_and_hold_returns_held_value() {
-        assert_eq!(
-            evaluate_waveform(LfoWaveform::SampleAndHold, 0.3, PW, 0.42),
-            0.42
-        );
-        assert_eq!(
-            evaluate_waveform(LfoWaveform::SampleAndHold, 0.7, PW, -0.8),
-            -0.8
-        );
+        assert_eq!(evaluate_waveform(LfoWaveform::SampleAndHold, 0.3, PW, 0.42), 0.42);
+        assert_eq!(evaluate_waveform(LfoWaveform::SampleAndHold, 0.7, PW, -0.8), -0.8);
     }
 
     #[test]
     fn step_sequence_returns_held_value() {
-        assert_eq!(
-            evaluate_waveform(LfoWaveform::StepSequence, 0.1, PW, 0.55),
-            0.55
-        );
+        assert_eq!(evaluate_waveform(LfoWaveform::StepSequence, 0.1, PW, 0.55), 0.55);
     }
 
     #[test]
@@ -142,10 +122,7 @@ mod tests {
         for waveform in LfoWaveform::ALL {
             for &phase in &phases {
                 let val = evaluate_waveform(*waveform, phase, PW, 0.5);
-                assert!(
-                    (-1.0..=1.0).contains(&val),
-                    "{waveform:?} at phase {phase} = {val}"
-                );
+                assert!((-1.0..=1.0).contains(&val), "{waveform:?} at phase {phase} = {val}");
             }
         }
     }

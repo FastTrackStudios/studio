@@ -46,8 +46,15 @@ pub fn EffectWindow(
     };
     let chain = chains.chain(owner).expect("its owner's chain");
     let view = chain_view(chain, owner, &own_face, &catalog, FormFactor::Panel);
-    let Some(shown) = view.block(&layer, &now.id).cloned() else { return rsx! {} };
-    let order: Vec<u64> = chain.lanes.iter().flat_map(|layer| &layer.blocks).filter_map(|block| block.id.parse().ok()).collect();
+    let Some(shown) = view.block(&layer, &now.id).cloned() else {
+        return rsx! {};
+    };
+    let order: Vec<u64> = chain
+        .lanes
+        .iter()
+        .flat_map(|layer| &layer.blocks)
+        .filter_map(|block| block.id.parse().ok())
+        .collect();
     let at = order.iter().position(|each| *each == block).unwrap_or(0);
     let (before, after) = (at.checked_sub(1).and_then(|at| order.get(at)).copied(), order.get(at + 1).copied());
     let bypassed = now.bypass;
@@ -64,7 +71,10 @@ pub fn EffectWindow(
             {
                 return;
             }
-            compare.set(Compare { on_b: !was.on_b, other: Some(now.clone()) });
+            compare.set(Compare {
+                on_b: !was.on_b,
+                other: Some(now.clone()),
+            });
         }
     };
     let bypass = {
@@ -74,7 +84,13 @@ pub fn EffectWindow(
         }
     };
     let button = "min-width:32px; height:28px; padding:0 10px; display:flex; align-items:center; justify-content:center; border:none; border-radius:6px; font-size:12px; font-weight:600;";
-    let lit = |on: bool| if on { "background:#3b82f6; color:#ffffff;" } else { "background:#27272a; color:#d4d4d8;" };
+    let lit = |on: bool| {
+        if on {
+            "background:#3b82f6; color:#ffffff;"
+        } else {
+            "background:#27272a; color:#d4d4d8;"
+        }
+    };
     let step = |to: Option<u64>| if to.is_some() { "opacity:1;" } else { "opacity:0.35;" };
 
     let (a, b) = if on_b { ("#71717a", "#60a5fa") } else { ("#60a5fa", "#71717a") };

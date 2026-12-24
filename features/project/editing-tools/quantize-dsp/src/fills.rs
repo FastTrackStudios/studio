@@ -194,11 +194,7 @@ impl Shape {
 #[must_use]
 pub fn fills(hits: &[(Bank, f64)], beats: &[Beat], rules: &FillRules) -> Vec<Fill> {
     let shapes = shapes(hits, beats);
-    let per_bar = beats
-        .iter()
-        .map(|b| b.in_bar)
-        .max()
-        .map_or(4, |m| m.saturating_add(1));
+    let per_bar = beats.iter().map(|b| b.in_bar).max().map_or(4, |m| m.saturating_add(1));
     let around = AROUND_BARS.saturating_mul(usize::try_from(per_bar).unwrap_or(4));
     let marked: Vec<Vec<&'static str>> = beats
         .iter()
@@ -213,22 +209,14 @@ pub fn fills(hits: &[(Bank, f64)], beats: &[Beat], rules: &FillRules) -> Vec<Fil
                     .iter()
                     .zip(&shapes)
                     .enumerate()
-                    .filter(|(j, (b, _))| {
-                        (*j > i) == after
-                            && *j != i
-                            && b.in_bar == beat.in_bar
-                            && j.abs_diff(i) <= around
-                    })
+                    .filter(|(j, (b, _))| (*j > i) == after && *j != i && b.in_bar == beat.in_bar && j.abs_diff(i) <= around)
                     .map(|(_, (_, s))| *s)
                     .collect()
             };
             match (mode(&side(false)), mode(&side(true))) {
                 (Some(before), Some(after)) => {
                     let later = reasons(*shape, after, rules);
-                    reasons(*shape, before, rules)
-                        .into_iter()
-                        .filter(|w| later.contains(w))
-                        .collect()
+                    reasons(*shape, before, rules).into_iter().filter(|w| later.contains(w)).collect()
                 }
                 (Some(one), None) | (None, Some(one)) => reasons(*shape, one, rules),
                 (None, None) => Vec::new(),
@@ -306,13 +294,9 @@ fn shapes(hits: &[(Bank, f64)], beats: &[Beat]) -> Vec<Shape> {
         if time >= beat.start + beat.length - beat.length / SLOTS / 2.0 {
             continue;
         }
-        let slot = ((time - beat.start) / beat.length * SLOTS)
-            .round()
-            .clamp(0.0, SLOTS - 1.0);
+        let slot = ((time - beat.start) / beat.length * SLOTS).round().clamp(0.0, SLOTS - 1.0);
         let slot = num_traits::ToPrimitive::to_u32(&slot).unwrap_or(0);
-        shape.bits |= 1_u64
-            .checked_shl(bank.shift().saturating_add(slot))
-            .unwrap_or(0);
+        shape.bits |= 1_u64.checked_shl(bank.shift().saturating_add(slot)).unwrap_or(0);
         shape.count = shape.count.saturating_add(1);
     }
     shapes
@@ -359,13 +343,8 @@ pub fn weights(moments: &[Moment], settings: &editing::Settings) -> Vec<f64> {
     moments
         .iter()
         .map(|m| {
-            let leads =
-                lead.is_some_and(|lead| m.classes.iter().any(|p| p.eq_ignore_ascii_case(lead)));
-            if leads {
-                m.relative_db + LEADS
-            } else {
-                m.relative_db
-            }
+            let leads = lead.is_some_and(|lead| m.classes.iter().any(|p| p.eq_ignore_ascii_case(lead)));
+            if leads { m.relative_db + LEADS } else { m.relative_db }
         })
         .collect()
 }
@@ -452,11 +431,7 @@ mod tests {
             .enumerate()
             .filter(|(i, _)| !skip(*i))
             .map(|(_, b)| {
-                let piece = if b.in_bar % 2 == 0 {
-                    piece("Kick")
-                } else {
-                    piece("Snare")
-                };
+                let piece = if b.in_bar % 2 == 0 { piece("Kick") } else { piece("Snare") };
                 (piece, b.start + 0.004)
             })
             .collect()
@@ -486,10 +461,7 @@ mod tests {
         assert!((fill.from - 15.0).abs() < 1e-9 && (fill.to - 16.0).abs() < 1e-9);
         assert!(fill.why.contains(&"toms") && fill.why.contains(&"busier"));
         assert!(fill.holds(15.6, 0.5));
-        assert!(
-            !fill.holds(15.99, 0.5),
-            "a landing pushed early is the next bar's"
-        );
+        assert!(!fill.holds(15.99, 0.5), "a landing pushed early is the next bar's");
     }
 
     /// A snare run in sixteenths on beat 4 — no toms — is a fill too.
@@ -516,11 +488,7 @@ mod tests {
                 hits.push((piece("Snare"), f64::from(k).mul_add(0.125, beat.start)));
             }
         }
-        assert!(
-            fills(&hits, &beats, &DRUMS).is_empty(),
-            "{:?}",
-            fills(&hits, &beats, &DRUMS)
-        );
+        assert!(fills(&hits, &beats, &DRUMS).is_empty(), "{:?}", fills(&hits, &beats, &DRUMS));
     }
 
     /// A kick moved off the beat is a variation of the groove, not a fill.

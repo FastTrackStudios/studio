@@ -72,7 +72,11 @@ impl WebCarrier {
     /// The carrier the gateway let in as `me`, messages up to `max` bytes.
     #[must_use]
     pub fn welcomed(me: PeerId, max: usize) -> WebCarrier {
-        WebCarrier { me, max, shared: Arc::default() }
+        WebCarrier {
+            me,
+            max,
+            shared: Arc::default(),
+        }
     }
 
     fn shared(&self) -> MutexGuard<'_, Shared> {
@@ -168,7 +172,10 @@ impl Carrier for WebCarrier {
 
     fn send(&self, to: To, bytes: Vec<u8>) -> Result<(), CarrierError> {
         if bytes.len() > self.max {
-            return Err(CarrierError::TooLarge { bytes: bytes.len(), max: self.max });
+            return Err(CarrierError::TooLarge {
+                bytes: bytes.len(),
+                max: self.max,
+            });
         }
         let mut shared = self.shared();
         let frame = match to {
@@ -197,8 +204,25 @@ mod tests {
         carrier.heard(&Down::Joined(PeerId(1)).encode(), 0.0);
         carrier.heard(&Down::Joined(PeerId(1)).encode(), 0.0);
         carrier.heard(&Down::Joined(PeerId(9)).encode(), 0.0);
-        carrier.heard(&Down::Received { from: PeerId(1), bytes: vec![5] }.encode(), 0.0);
-        assert_eq!(carrier.receive(), [Event::Joined { peer: PeerId(1) }, Event::Received { from: PeerId(1), bytes: vec![5] }], "once each, never itself");
+        carrier.heard(
+            &Down::Received {
+                from: PeerId(1),
+                bytes: vec![5],
+            }
+            .encode(),
+            0.0,
+        );
+        assert_eq!(
+            carrier.receive(),
+            [
+                Event::Joined { peer: PeerId(1) },
+                Event::Received {
+                    from: PeerId(1),
+                    bytes: vec![5]
+                }
+            ],
+            "once each, never itself"
+        );
         assert_eq!(carrier.peers(), [PeerId(1)]);
         carrier.closed("the gateway went");
         assert_eq!(carrier.receive(), [Event::Left { peer: PeerId(1) }]);
@@ -209,11 +233,27 @@ mod tests {
     fn sends_are_queued_as_frames_and_refused_as_the_contract_says() {
         let carrier = WebCarrier::welcomed(PeerId(9), 4);
         carrier.heard(&Down::Joined(PeerId(1)).encode(), 0.0);
-        assert_eq!(carrier.send(To::Peer(PeerId(2)), vec![1]), Err(CarrierError::NoSuchPeer { peer: PeerId(2) }));
-        assert_eq!(carrier.send(To::Everyone, vec![0; 5]), Err(CarrierError::TooLarge { bytes: 5, max: 4 }));
+        assert_eq!(
+            carrier.send(To::Peer(PeerId(2)), vec![1]),
+            Err(CarrierError::NoSuchPeer { peer: PeerId(2) })
+        );
+        assert_eq!(
+            carrier.send(To::Everyone, vec![0; 5]),
+            Err(CarrierError::TooLarge { bytes: 5, max: 4 })
+        );
         carrier.send(To::Peer(PeerId(1)), vec![1]).expect("there");
         carrier.send(To::Everyone, vec![2]).expect("everyone");
-        assert_eq!(carrier.take_outgoing(), [Up::ToPeer { peer: PeerId(1), bytes: vec![1] }.encode(), Up::ToEveryone(vec![2]).encode()]);
+        assert_eq!(
+            carrier.take_outgoing(),
+            [
+                Up::ToPeer {
+                    peer: PeerId(1),
+                    bytes: vec![1]
+                }
+                .encode(),
+                Up::ToEveryone(vec![2]).encode()
+            ]
+        );
         assert!(carrier.take_outgoing().is_empty());
     }
 

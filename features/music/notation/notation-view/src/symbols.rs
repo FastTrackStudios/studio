@@ -34,7 +34,9 @@ pub fn on_page(page: &ChartPage, selected: Selected) -> bool {
     let Selected::Beat { bar, beat } = selected else { return false };
     page.bar(bar).is_some_and(|bar| {
         let on = beat_of(bar.beat_ticks(), beat);
-        bar.slots.iter().any(|slot| on.contains(&slot.at) && matches!(slot.kind, SlotKind::Chord { .. }))
+        bar.slots
+            .iter()
+            .any(|slot| on.contains(&slot.at) && matches!(slot.kind, SlotKind::Chord { .. }))
     })
 }
 
@@ -47,13 +49,18 @@ fn beat_of(ticks: u32, beat: u32) -> std::ops::Range<u32> {
 impl Context {
     /// Ticks of a beat of bar `bar` (from 1).
     fn beat_ticks(&self, bar: u32) -> u32 {
-        self.page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1)
+        self.page
+            .bar(bar)
+            .map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks)
+            .max(1)
     }
 
     /// The chord symbol on the beat selected, as written, and where. None
     /// with notes selected.
     fn symbol(&self) -> Option<(Pos, String)> {
-        let Selected::Beat { bar, beat } = self.editing.selected else { return None };
+        let Selected::Beat { bar, beat } = self.editing.selected else {
+            return None;
+        };
         if !self.input.state.picks.is_empty() {
             return None;
         }
@@ -82,7 +89,10 @@ impl Context {
 
     /// The chord symbol `under` a press at `at`, to be dragged.
     pub(crate) fn grab(&self, geometry: &Geometry, under: &[&str], at: Point) -> Option<Grabbed> {
-        let anchor = under.iter().filter_map(|id| geometry.get(id)).find(|anchor| anchor.kind == "chord")?;
+        let anchor = under
+            .iter()
+            .filter_map(|id| geometry.get(id))
+            .find(|anchor| anchor.kind == "chord")?;
         let from = modes::pos(&self.model.as_deref()?.score, anchor.num("bar") as u32, anchor.num("tick") as i32);
         Some(Grabbed { from, at })
     }
@@ -96,15 +106,24 @@ impl Context {
         let (bar, tick) = under(geometry, at)?;
         let beat = tick / self.beat_ticks(bar) + 1;
         let score = &self.model.as_deref()?.score;
-        let from = Pos { bar: symbols::written_bar(score, grabbed.from.bar), ..grabbed.from };
-        let to = Pos { bar: symbols::written_bar(score, bar as usize - 1), tick: (beat - 1) * self.beat_ticks(bar) };
+        let from = Pos {
+            bar: symbols::written_bar(score, grabbed.from.bar),
+            ..grabbed.from
+        };
+        let to = Pos {
+            bar: symbols::written_bar(score, bar as usize - 1),
+            tick: (beat - 1) * self.beat_ticks(bar),
+        };
         // On the beat it's in already: where it is.
         if from.bar == to.bar && beat_of(self.beat_ticks(bar), beat).contains(&from.tick) {
             return None;
         }
         let edit = self.rewrite(|score| symbols::carry(score, from, to));
         if edit.is_some() {
-            self.editing = Editing { selected: Selected::Beat { bar, beat }, typing: None };
+            self.editing = Editing {
+                selected: Selected::Beat { bar, beat },
+                typing: None,
+            };
         }
         edit
     }
@@ -121,10 +140,15 @@ fn away(rect: Rect, at: Point) -> f64 {
 /// The bar (from 1) nearest `at`, over or under its staff too, and the tick
 /// there: between two places drawn, by how far along it is.
 fn under(geometry: &Geometry, at: Point) -> Option<(u32, u32)> {
-    let bar = geometry.of_kind("bar").min_by(|a, b| away(a.rect, at).total_cmp(&away(b.rect, at)))?;
+    let bar = geometry
+        .of_kind("bar")
+        .min_by(|a, b| away(a.rect, at).total_cmp(&away(b.rect, at)))?;
     let number = bar.num("number") as u32;
-    let mut places: Vec<(f64, f64)> =
-        geometry.of_kind("beat").filter(|slot| slot.num("bar") as u32 == number).map(|slot| (slot.rect.x, slot.num("tick"))).collect();
+    let mut places: Vec<(f64, f64)> = geometry
+        .of_kind("beat")
+        .filter(|slot| slot.num("bar") as u32 == number)
+        .map(|slot| (slot.rect.x, slot.num("tick")))
+        .collect();
     places.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (beats, unit) = (bar.num("beats"), bar.num("unit"));
     let length = if beats > 0.0 && unit > 0.0 { 1920.0 * beats / unit } else { 1920.0 };
@@ -153,7 +177,11 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
                 KEPT.set(None);
                 return None;
             };
-            let edit = if action == A::ChartCut { context.rewrite(|score| symbols::take(score, at)) } else { None };
+            let edit = if action == A::ChartCut {
+                context.rewrite(|score| symbols::take(score, at))
+            } else {
+                None
+            };
             if edit.is_some() || action == A::ChartCopy {
                 context.said = Some(format!("{token} {}", if edit.is_some() { "cut" } else { "copied" }));
             }

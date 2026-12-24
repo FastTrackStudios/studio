@@ -4,9 +4,9 @@
 //! latency-aligned dry path, mutes on closed knobs, glides rather than
 //! clicks — and its tabulated curves are its equations.
 
+use crate::bluebox::{Bluebox, BlueboxParams, Cal};
 use dsp_core::num::{count_to_f64, f64_to_index};
 use saturation::SatFreq;
-use crate::bluebox::{Bluebox, BlueboxParams, Cal};
 
 const SR: f64 = 48_000.0;
 

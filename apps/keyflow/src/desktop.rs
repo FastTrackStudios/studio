@@ -51,7 +51,11 @@ pub fn main() -> ExitCode {
     {
         asked = std::env::split_paths(&charts).collect();
     }
-    let home = if asked.is_empty() { own_folder(dirs::document_dir(), dirs::home_dir()) } else { None };
+    let home = if asked.is_empty() {
+        own_folder(dirs::document_dir(), dirs::home_dir())
+    } else {
+        None
+    };
     asked.extend(home.clone());
     let (library, open) = library(&asked);
     let control = std::env::var("KEYFLOW_CONTROL").unwrap_or_else(|_| format!("keyflow-{}", std::process::id()));
@@ -258,7 +262,12 @@ fn window() -> Element {
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
-        Supply { marks: Some(marks), folder, keyboard: Some(keyflow_desktop_assembly::keyboards()), ..Default::default() }
+        Supply {
+            marks: Some(marks),
+            folder,
+            keyboard: Some(keyflow_desktop_assembly::keyboards()),
+            ..Default::default()
+        }
     });
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }

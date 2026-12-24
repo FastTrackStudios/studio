@@ -19,7 +19,8 @@ fn plays(host: &HostRef, name: &str) -> bool {
 fn picture(run: &mut Run, name: &str) {
     let Some(folder) = std::env::var_os("SIGNAL_SHOTS") else { return };
     let now = run.now();
-    run.window.settle_until_quiet(now, Duration::from_millis(300), Duration::from_secs(3));
+    run.window
+        .settle_until_quiet(now, Duration::from_millis(300), Duration::from_secs(3));
     let picture = run.window.pixels();
     headless_window::write_png(&std::path::Path::new(&folder).join(format!("tabs-{name}.png")), &picture).expect("a picture");
 }
@@ -33,7 +34,10 @@ fn press(run: &mut Run, keys: &str) {
 /// The tab of rig `name`: whether it's the one shown.
 fn tab(run: &Run, name: &str) -> Option<bool> {
     let tree = run.window.tree();
-    tree.elements.iter().find(|element| element.attr("data-tab") == Some(name)).map(|element| element.attr("data-tab-open") == Some("true"))
+    tree.elements
+        .iter()
+        .find(|element| element.attr("data-tab") == Some(name))
+        .map(|element| element.attr("data-tab-open") == Some("true"))
 }
 
 #[test]
@@ -54,7 +58,9 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     picture(&mut run, "new-rig");
     run.tap("[data-template=Bass]");
     run.tap("[data-new-rig-create]");
-    run.until("its tab, playing", SOON, |run| plays(&host, "Bass") && tab(run, "Bass") == Some(true));
+    run.until("its tab, playing", SOON, |run| {
+        plays(&host, "Bass") && tab(run, "Bass") == Some(true)
+    });
     assert!(!run.has("[data-new-rig]"), "the window's gone");
     assert_eq!(tab(&run, "Worship Guitar"), Some(false));
     assert_eq!(*rigs.borrow(), ["Worship Guitar", "Bass"]);
@@ -62,7 +68,9 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     run.step = "the keys go between them, making nothing again";
     run.until("no loading screen", SOON, |run| !run.has("[data-signal-loading]"));
     press(&mut run, "cmd+1");
-    run.until("the guitar", SOON, |run| plays(&host, "Worship Guitar") && tab(run, "Worship Guitar") == Some(true));
+    run.until("the guitar", SOON, |run| {
+        plays(&host, "Worship Guitar") && tab(run, "Worship Guitar") == Some(true)
+    });
     press(&mut run, "cmd+0");
     run.until("Home", SOON, |run| run.has("[data-signal-home]"));
     picture(&mut run, "home");
@@ -139,5 +147,7 @@ fn the_stage_shows_what_plays_steps_through_patches_and_panics() {
 
     run.step = "Escape goes back";
     press(&mut run, "Escape");
-    run.until("the rig's page", SOON, |run| !run.has("[data-signal-stage]") && run.has("[data-foot=stage]"));
+    run.until("the rig's page", SOON, |run| {
+        !run.has("[data-signal-stage]") && run.has("[data-foot=stage]")
+    });
 }

@@ -51,7 +51,11 @@ pub struct Section {
 }
 
 fn cell(action: Action, face: Face) -> Cell {
-    Cell { name: action.label(), action, face }
+    Cell {
+        name: action.label(),
+        action,
+        face,
+    }
 }
 
 fn text(action: Action, words: &str) -> Cell {
@@ -81,11 +85,17 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         .map(|(n, (name, numeral))| Cell {
             name: format!("{} ({numeral})", shown(&name)),
             action: Action::Degree(u8::try_from(n + 1).expect("seven degrees")),
-            face: Face::Chord { name: shown(&name), numeral },
+            face: Face::Chord {
+                name: shown(&name),
+                numeral,
+            },
         })
         .collect();
     chords.push(text(Action::TypeChord, "…"));
-    let mut rhythm: Vec<Cell> = NOTE_VALUES.iter().map(|&value| cell(Action::Note(value), Face::Glyph(Glyph::Note(value)))).collect();
+    let mut rhythm: Vec<Cell> = NOTE_VALUES
+        .iter()
+        .map(|&value| cell(Action::Note(value), Face::Glyph(Glyph::Note(value))))
+        .collect();
     rhythm.extend([
         cell(Action::Dot, Face::Glyph(Glyph::Dot)),
         cell(Action::Tie, Face::Glyph(Glyph::Tie)),
@@ -106,7 +116,8 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
-    let hairpins = [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
+    let hairpins =
+        [Swell::Crescendo, Swell::Diminuendo].map(|swell| cell(Action::Mark(Mark::Hairpin(swell)), Face::Glyph(Glyph::Hairpin(swell))));
     vec![
         Section { id: "chords", title: "Chords in the key", cells: chords },
         Section { id: "rhythm", title: "Rhythm", cells: rhythm },
@@ -191,9 +202,15 @@ pub fn matching(sections: Vec<Section>, query: &str) -> Vec<Section> {
         return sections;
     }
     let found = |cell: &Cell| {
-        [cell.name.clone(), cell.action.label(), cell.action.id(), cell.action.key().to_owned(), cell.action.web_key().unwrap_or_default().to_owned()]
-            .iter()
-            .any(|said| said.to_lowercase().contains(&query))
+        [
+            cell.name.clone(),
+            cell.action.label(),
+            cell.action.id(),
+            cell.action.key().to_owned(),
+            cell.action.web_key().unwrap_or_default().to_owned(),
+        ]
+        .iter()
+        .any(|said| said.to_lowercase().contains(&query))
     };
     sections
         .into_iter()
@@ -313,7 +330,10 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
         return format!("Bar {bar}, beat {}", at.tick / beat + 1);
     }
-    let over = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. })).map(|notes| notes.over);
+    let over = state
+        .notes
+        .filter(|_| matches!(state.selected, Selected::Beat { .. }))
+        .map(|notes| notes.over);
     match state.selected {
         _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
         _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
@@ -393,10 +413,22 @@ pub fn Palette() -> Element {
     let numbers = page.in_numbers();
     // Every cell of every palette is this square, or a little over: the
     // columns share what's left of the panel's width evenly.
-    let (side, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32 + 4, 6) } else { (38, 4) };
-    let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
+    let (side, gap) = if keyflow.phone() {
+        (crate::arrangement::TOUCH as u32 + 4, 6)
+    } else {
+        (38, 4)
+    };
+    let (search_h, search_font, header_pad) = if keyflow.phone() {
+        (crate::arrangement::TOUCH, 16, 12)
+    } else {
+        (26.0, 12, 4)
+    };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
-    let first_found = shown_sections.iter().flat_map(|section| &section.cells).map(|cell| cell.action).next();
+    let first_found = shown_sections
+        .iter()
+        .flat_map(|section| &section.cells)
+        .map(|cell| cell.action)
+        .next();
     // The selected bar's marks, lit: the first bar of a range, the
     // dynamic on the selected beat, or where the notes selected start.
     let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));

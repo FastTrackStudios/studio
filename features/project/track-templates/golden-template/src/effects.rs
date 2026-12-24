@@ -127,8 +127,8 @@ pub fn mapping(old: &str) -> Option<&'static Mapping> {
 /// Note values as the rewrite's time-synced parameters number them
 /// (`dsp-core` `time::LABELS`, the order old Studio's plug-ins used too).
 pub const NOTES: [&str; 21] = [
-    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D", "1/32T", "1/64", "1/64D",
-    "1/64T",
+    "1/1", "1/1D", "1/1T", "1/2", "1/2D", "1/2T", "1/4", "1/4D", "1/4T", "1/8", "1/8D", "1/8T", "1/16", "1/16D", "1/16T", "1/32", "1/32D",
+    "1/32T", "1/64", "1/64D", "1/64T",
 ];
 
 /// A setting's value text in the rewrite's words, where old Studio's differ.
@@ -163,7 +163,12 @@ pub fn index_of(parameters: &[Parameter], name: &str) -> Option<usize> {
     }
     let (base, n) = name.rsplit_once(' ')?;
     let n: usize = n.parse().ok()?;
-    parameters.iter().enumerate().filter(|(_, parameter)| parameter.name == base).nth(n.checked_sub(1)?).map(|(at, _)| at)
+    parameters
+        .iter()
+        .enumerate()
+        .filter(|(_, parameter)| parameter.name == base)
+        .nth(n.checked_sub(1)?)
+        .map(|(at, _)| at)
 }
 
 /// `fx` as a slot of the rewrite's (id `BlockId(0)`: whoever adds it picks
@@ -184,7 +189,13 @@ pub fn map(fx: &Fx, filled: &dyn Fn(&str) -> String) -> Result<Mapped, Unmapped>
     let mut dropped = Vec::new();
     let mut set = |index: usize, value: f64| match slot.params.binary_search_by_key(&(index as u32), |param| param.index) {
         Ok(at) => slot.params[at].value = value,
-        Err(at) => slot.params.insert(at, ParamValue { index: index as u32, value }),
+        Err(at) => slot.params.insert(
+            at,
+            ParamValue {
+                index: index as u32,
+                value,
+            },
+        ),
     };
     let mut settings: Vec<(String, String)> = fx.set.iter().map(|(name, value)| (name.clone(), filled(value))).collect();
     if let Some(pattern) = &fx.rest_off {
@@ -206,11 +217,17 @@ pub fn map(fx: &Fx, filled: &dyn Fn(&str) -> String) -> Result<Mapped, Unmapped>
             value: value.clone(),
             why,
         };
-        if let Some((.., why)) = NOT_IN_THE_REWRITE.iter().find(|(effect, old, _)| *effect == fx.effect && *old == name) {
+        if let Some((.., why)) = NOT_IN_THE_REWRITE
+            .iter()
+            .find(|(effect, old, _)| *effect == fx.effect && *old == name)
+        {
             dropped.push(drop((*why).into()));
             continue;
         }
-        let new_name = RENAMED.iter().find(|(effect, old, _)| *effect == fx.effect && *old == name).map_or(name.as_str(), |(.., new)| new);
+        let new_name = RENAMED
+            .iter()
+            .find(|(effect, old, _)| *effect == fx.effect && *old == name)
+            .map_or(name.as_str(), |(.., new)| new);
         let Some(index) = index_of(&parameters, new_name) else {
             dropped.push(drop(format!("{} has no parameter {new_name}", mapping.id)));
             continue;

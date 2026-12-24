@@ -141,7 +141,11 @@ fn StackRow(stack: Stack, on: bool, cursor: usize, song_colour: String) -> Eleme
 /// is the one up.
 #[component]
 fn RotationDot(lit: bool) -> Element {
-    let style = if lit { format!("background: {INK_2};") } else { format!("border: 1.25px solid {INK_3}; box-sizing: border-box;") };
+    let style = if lit {
+        format!("background: {INK_2};")
+    } else {
+        format!("border: 1.25px solid {INK_3}; box-sizing: border-box;")
+    };
     rsx! {
         span { style: "width: {pick(lit, 12, 5)}px; height: 5px; border-radius: 999px; flex-shrink: 0; {style}" }
     }
@@ -182,7 +186,9 @@ fn consume_context_now<T: Clone + 'static>() -> Option<T> {
 
 /// Load's and Unload's look.
 fn rig_button() -> String {
-    format!("flex-shrink: 0; height: 36px; padding: 0 14px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;")
+    format!(
+        "flex-shrink: 0; height: 36px; padding: 0 14px; border-radius: {R}; border: 1px solid {RULE_STRONG}; background: {FILL}; color: {INK}; font-family: {FONT}; font-size: 14px; font-weight: 650; cursor: pointer;"
+    )
 }
 
 /// Under the profile: where its rig plays, and Load or Unload.

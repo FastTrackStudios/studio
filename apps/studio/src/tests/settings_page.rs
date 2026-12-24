@@ -51,9 +51,22 @@ fn the_seek_preroll_is_shown_and_its_switches_and_wait_send_the_projects_changes
     let mut window = headless_window::Headless::new(vdom, (900, 1300), 0.0);
     window.settle(16.0);
     let _ = window.pixels();
-    assert!(window.find("[data-settings-toggle=seek-preroll][data-settings-on=true]").is_some(), "on for playback");
-    assert!(window.find("[data-settings-toggle=seek-preroll-live][data-settings-on=false]").is_some(), "off with live input");
-    assert!(window.find("[data-settings-pick=seek-preroll-ms-150][data-settings-on=true]").is_some(), "150 ms, Signal's lead");
+    assert!(
+        window.find("[data-settings-toggle=seek-preroll][data-settings-on=true]").is_some(),
+        "on for playback"
+    );
+    assert!(
+        window
+            .find("[data-settings-toggle=seek-preroll-live][data-settings-on=false]")
+            .is_some(),
+        "off with live input"
+    );
+    assert!(
+        window
+            .find("[data-settings-pick=seek-preroll-ms-150][data-settings-on=true]")
+            .is_some(),
+        "150 ms, Signal's lead"
+    );
     let out = std::path::Path::new(crate::tests::target_tmpdir()).join("settings");
     std::fs::create_dir_all(&out).expect("a folder for the picture");
     headless_window::write_png(&out.join("seek-preroll.png"), &window.pixels()).expect("pictured");
@@ -62,6 +75,10 @@ fn the_seek_preroll_is_shown_and_its_switches_and_wait_send_the_projects_changes
     press(&mut window, "[data-settings-pick=seek-preroll-ms-300]", 300.0);
     assert_eq!(
         *asked.0.borrow(),
-        [AudioChange::SeekPrerollPlayback(false), AudioChange::SeekPrerollLiveInput(true), AudioChange::SeekPrerollLength(300)]
+        [
+            AudioChange::SeekPrerollPlayback(false),
+            AudioChange::SeekPrerollLiveInput(true),
+            AudioChange::SeekPrerollLength(300)
+        ]
     );
 }

@@ -54,7 +54,10 @@ impl Pedal {
 
     /// The edges since the last take.
     pub(crate) fn take_edges(&self) -> Vec<Edge> {
-        lock(&self.edges).as_ref().map(|edges| edges.try_iter().collect()).unwrap_or_default()
+        lock(&self.edges)
+            .as_ref()
+            .map(|edges| edges.try_iter().collect())
+            .unwrap_or_default()
     }
 
     /// A press for the rig's pages.

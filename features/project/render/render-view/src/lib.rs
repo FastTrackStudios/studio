@@ -214,7 +214,9 @@ pub fn past_line(report: &RenderReport) -> String {
         0 | 1 => String::new(),
         n => format!(" and {} more", n - 1),
     };
-    let loudness = first.filter(|row| row.integrated != "–").map_or_else(String::new, |row| format!(" · {} LUFS-I, peak {}", row.integrated, row.peak));
+    let loudness = first
+        .filter(|row| row.integrated != "–")
+        .map_or_else(String::new, |row| format!(" · {} LUFS-I, peak {}", row.integrated, row.peak));
     format!("{name}{more}{loudness} · {}", report.format)
 }
 
@@ -396,15 +398,40 @@ fn Charts(file: FileReport) -> Element {
     let momentary = loudness_line(&file, &file.series.momentary, w, loud_h);
     let short_term = loudness_line(&file, &file.series.short_term, w, loud_h);
     let stats = file.stats.clone();
-    let band = stats.as_ref().map(|stats| (loudness_y(stats.range_low_lufs + stats.range_lu, loud_h), loudness_y(stats.range_low_lufs, loud_h)));
+    let band = stats.as_ref().map(|stats| {
+        (
+            loudness_y(stats.range_low_lufs + stats.range_lu, loud_h),
+            loudness_y(stats.range_low_lufs, loud_h),
+        )
+    });
     let integrated = stats.as_ref().map(|stats| loudness_y(stats.integrated_lufs, loud_h));
     let x_of = |s: f64| if file.length_s > 0.0 { s / file.length_s * w } else { 0.0 };
-    let regions: Vec<(f64, f64, String)> = if show_regions() { file.marks.iter().filter_map(|mark| Some((x_of(mark.at_s), x_of(mark.end_s?), mark.name.clone()))).collect() } else { Vec::new() };
-    let markers: Vec<(f64, String)> = if show_markers() { file.marks.iter().filter(|mark| mark.end_s.is_none()).map(|mark| (x_of(mark.at_s), mark.name.clone())).collect() } else { Vec::new() };
-    let grid: Vec<(f64, i32)> = (0..=10).map(|n| -6 * n).map(|lufs| (loudness_y(f64::from(lufs), loud_h), lufs)).collect();
+    let regions: Vec<(f64, f64, String)> = if show_regions() {
+        file.marks
+            .iter()
+            .filter_map(|mark| Some((x_of(mark.at_s), x_of(mark.end_s?), mark.name.clone())))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let markers: Vec<(f64, String)> = if show_markers() {
+        file.marks
+            .iter()
+            .filter(|mark| mark.end_s.is_none())
+            .map(|mark| (x_of(mark.at_s), mark.name.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let grid: Vec<(f64, i32)> = (0..=10)
+        .map(|n| -6 * n)
+        .map(|lufs| (loudness_y(f64::from(lufs), loud_h), lufs))
+        .collect();
     let said = hover().and_then(|x| readout(&file, x / width() * w, w));
     let hover_x = hover().map(|x| x / width() * w);
-    let legend = stats.as_ref().map_or_else(String::new, |stats| format!("LUFS-I {}  LRA {:.1}", render_page::lufs(stats.integrated_lufs), stats.range_lu));
+    let legend = stats.as_ref().map_or_else(String::new, |stats| {
+        format!("LUFS-I {}  LRA {:.1}", render_page::lufs(stats.integrated_lufs), stats.range_lu)
+    });
     rsx! {
         div { "data-render-charts": "{file.path}", style: "display:flex; flex-direction:column; gap:4px;",
             div { style: "display:flex; gap:16px; align-items:center; color:{FAINT};",
@@ -519,7 +546,11 @@ pub fn step(shown: usize, count: usize, by: isize) -> usize {
 
 /// A column's style: the file's name wide and left, the numbers right.
 fn cell_style(column: usize) -> &'static str {
-    if column == 0 { "flex:3; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" } else { "flex:1; text-align:right;" }
+    if column == 0 {
+        "flex:3; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"
+    } else {
+        "flex:1; text-align:right;"
+    }
 }
 
 #[cfg(test)]

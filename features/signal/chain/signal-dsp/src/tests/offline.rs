@@ -9,26 +9,33 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use plugin_processors::BlockProcessor;
 use crate::block::ParamChange;
 use crate::graph::{self, BuildOptions};
 use crate::host::NoHost;
+use crate::offline::CurveAt;
 use crate::offline::align::{self, AlignApply};
 use crate::offline::level::{self, Amounts, Knobs, Segment};
+use crate::{BlockFactory, BuiltinFactory, Processor};
+use plugin_processors::BlockProcessor;
+use signal::Block as BlockSpec;
+use signal::Chain as Preset;
 use signal::offline::Analysis;
-use crate::offline::CurveAt;
 use signal::offline::Curve;
 use signal::offline::Playback;
 use signal::offline::Range;
 use signal::offline::State;
-use signal::Block as BlockSpec;
-use signal::Chain as Preset;
-use crate::{BlockFactory, BuiltinFactory, Processor};
 
 // ── Counting allocations on this thread ─────────────────────────────────
 // The test program's one global allocator: it also counts for

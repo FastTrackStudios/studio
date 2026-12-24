@@ -386,13 +386,8 @@ impl StereoOversampler {
     /// When `use_key` is `true`, `key_l` and `key_r` are upsampled alongside
     /// `left` and `right` and passed into `process_fn`; otherwise `process_fn`
     /// receives `None` for the key slices.
-    pub fn process_block<F>(
-        &mut self,
-        left: &mut [f64],
-        right: &mut [f64],
-        key: Option<(&[f64], &[f64])>,
-        mut process_fn: F,
-    ) where
+    pub fn process_block<F>(&mut self, left: &mut [f64], right: &mut [f64], key: Option<(&[f64], &[f64])>, mut process_fn: F)
+    where
         F: FnMut(&mut [f64], &mut [f64], Option<(&[f64], &[f64])>),
     {
         let n = left.len();
@@ -419,8 +414,12 @@ impl StereoOversampler {
                 let n2 = n * 2;
                 let n4 = n * 4;
                 self.stage1.upsample(left, right, &mut self.buf2_l[..n2], &mut self.buf2_r[..n2]);
-                self.stage2
-                    .upsample(&self.buf2_l[..n2], &self.buf2_r[..n2], &mut self.buf4_l[..n4], &mut self.buf4_r[..n4]);
+                self.stage2.upsample(
+                    &self.buf2_l[..n2],
+                    &self.buf2_r[..n2],
+                    &mut self.buf4_l[..n4],
+                    &mut self.buf4_r[..n4],
+                );
                 // 2-sample alignment pad at 4x -> total latency = 11/2 + 11/4 + 2/4 + 11/4 + 11/2 = 17 exact.
                 for i in 0..n4 {
                     self.buf4_l[i] = self.align_main[0].tick(self.buf4_l[i], 2);
@@ -428,8 +427,12 @@ impl StereoOversampler {
                 }
                 let os_key = if let Some((kl, kr)) = key {
                     self.stage1.upsample_key(kl, kr, &mut self.key2_l[..n2], &mut self.key2_r[..n2]);
-                    self.stage2
-                        .upsample_key(&self.key2_l[..n2], &self.key2_r[..n2], &mut self.key4_l[..n4], &mut self.key4_r[..n4]);
+                    self.stage2.upsample_key(
+                        &self.key2_l[..n2],
+                        &self.key2_r[..n2],
+                        &mut self.key4_l[..n4],
+                        &mut self.key4_r[..n4],
+                    );
                     for i in 0..n4 {
                         self.key4_l[i] = self.align_key[0].tick(self.key4_l[i], 2);
                         self.key4_r[i] = self.align_key[1].tick(self.key4_r[i], 2);
@@ -439,8 +442,12 @@ impl StereoOversampler {
                     None
                 };
                 process_fn(&mut self.buf4_l[..n4], &mut self.buf4_r[..n4], os_key);
-                self.stage2
-                    .downsample(&self.buf4_l[..n4], &self.buf4_r[..n4], &mut self.buf2_l[..n2], &mut self.buf2_r[..n2]);
+                self.stage2.downsample(
+                    &self.buf4_l[..n4],
+                    &self.buf4_r[..n4],
+                    &mut self.buf2_l[..n2],
+                    &mut self.buf2_r[..n2],
+                );
                 self.stage1.downsample(&self.buf2_l[..n2], &self.buf2_r[..n2], left, right);
             }
             OversampleFactor::X8 => {
@@ -448,10 +455,18 @@ impl StereoOversampler {
                 let n4 = n * 4;
                 let n8 = n * 8;
                 self.stage1.upsample(left, right, &mut self.buf2_l[..n2], &mut self.buf2_r[..n2]);
-                self.stage2
-                    .upsample(&self.buf2_l[..n2], &self.buf2_r[..n2], &mut self.buf4_l[..n4], &mut self.buf4_r[..n4]);
-                self.stage3
-                    .upsample(&self.buf4_l[..n4], &self.buf4_r[..n4], &mut self.buf8_l[..n8], &mut self.buf8_r[..n8]);
+                self.stage2.upsample(
+                    &self.buf2_l[..n2],
+                    &self.buf2_r[..n2],
+                    &mut self.buf4_l[..n4],
+                    &mut self.buf4_r[..n4],
+                );
+                self.stage3.upsample(
+                    &self.buf4_l[..n4],
+                    &self.buf4_r[..n4],
+                    &mut self.buf8_l[..n8],
+                    &mut self.buf8_r[..n8],
+                );
                 // 6-sample alignment pad at 8x -> total latency = (44+22+11+6+11+22+44)/8 = 20 exact.
                 for i in 0..n8 {
                     self.buf8_l[i] = self.align_main[0].tick(self.buf8_l[i], 6);
@@ -459,10 +474,18 @@ impl StereoOversampler {
                 }
                 let os_key = if let Some((kl, kr)) = key {
                     self.stage1.upsample_key(kl, kr, &mut self.key2_l[..n2], &mut self.key2_r[..n2]);
-                    self.stage2
-                        .upsample_key(&self.key2_l[..n2], &self.key2_r[..n2], &mut self.key4_l[..n4], &mut self.key4_r[..n4]);
-                    self.stage3
-                        .upsample_key(&self.key4_l[..n4], &self.key4_r[..n4], &mut self.key8_l[..n8], &mut self.key8_r[..n8]);
+                    self.stage2.upsample_key(
+                        &self.key2_l[..n2],
+                        &self.key2_r[..n2],
+                        &mut self.key4_l[..n4],
+                        &mut self.key4_r[..n4],
+                    );
+                    self.stage3.upsample_key(
+                        &self.key4_l[..n4],
+                        &self.key4_r[..n4],
+                        &mut self.key8_l[..n8],
+                        &mut self.key8_r[..n8],
+                    );
                     for i in 0..n8 {
                         self.key8_l[i] = self.align_key[0].tick(self.key8_l[i], 6);
                         self.key8_r[i] = self.align_key[1].tick(self.key8_r[i], 6);
@@ -472,10 +495,18 @@ impl StereoOversampler {
                     None
                 };
                 process_fn(&mut self.buf8_l[..n8], &mut self.buf8_r[..n8], os_key);
-                self.stage3
-                    .downsample(&self.buf8_l[..n8], &self.buf8_r[..n8], &mut self.buf4_l[..n4], &mut self.buf4_r[..n4]);
-                self.stage2
-                    .downsample(&self.buf4_l[..n4], &self.buf4_r[..n4], &mut self.buf2_l[..n2], &mut self.buf2_r[..n2]);
+                self.stage3.downsample(
+                    &self.buf8_l[..n8],
+                    &self.buf8_r[..n8],
+                    &mut self.buf4_l[..n4],
+                    &mut self.buf4_r[..n4],
+                );
+                self.stage2.downsample(
+                    &self.buf4_l[..n4],
+                    &self.buf4_r[..n4],
+                    &mut self.buf2_l[..n2],
+                    &mut self.buf2_r[..n2],
+                );
                 self.stage1.downsample(&self.buf2_l[..n2], &self.buf2_r[..n2], left, right);
             }
         }
@@ -488,7 +519,12 @@ mod tests {
 
     #[test]
     fn impulse_latency_is_exact_for_all_oversampling_rates() {
-        for factor in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+        for factor in [
+            OversampleFactor::Off,
+            OversampleFactor::X2,
+            OversampleFactor::X4,
+            OversampleFactor::X8,
+        ] {
             let mut os = StereoOversampler::new(128, factor);
             let mut left = [0.0; 128];
             let mut right = [0.0; 128];
@@ -512,7 +548,12 @@ mod tests {
 
     #[test]
     fn dc_and_passband_sine_are_unity_across_all_oversampling_rates() {
-        for factor in [OversampleFactor::Off, OversampleFactor::X2, OversampleFactor::X4, OversampleFactor::X8] {
+        for factor in [
+            OversampleFactor::Off,
+            OversampleFactor::X2,
+            OversampleFactor::X4,
+            OversampleFactor::X8,
+        ] {
             let mut os = StereoOversampler::new(512, factor);
             let mut left = [1.0; 512];
             let mut right = [1.0; 512];

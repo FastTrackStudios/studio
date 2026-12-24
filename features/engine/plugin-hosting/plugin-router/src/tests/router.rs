@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use crate::{Backend, PluginRouter, Sandbox, Setup};
 use plugin_host::{Format, InstanceAction, PlacedBecause, Placement, Placing, PluginHost, Purpose};
 use plugin_host_fake::{FakeHost, gain};
-use crate::{Backend, PluginRouter, Sandbox, Setup};
 
 fn backend(host: &Arc<FakeHost>) -> Backend {
     Backend {
@@ -75,8 +75,19 @@ fn in_a_mix_a_clap_plugin_runs_in_the_sandbox() {
             max_frames: 64,
         })
         .unwrap();
-    assert!(router.instance(instance).unwrap().lifecycle.apply(&InstanceAction::StartProcessing { instance }).is_ok());
-    assert_eq!(router.instance(instance).unwrap().id, instance, "the router's id, not the sandbox's");
+    assert!(
+        router
+            .instance(instance)
+            .unwrap()
+            .lifecycle
+            .apply(&InstanceAction::StartProcessing { instance })
+            .is_ok()
+    );
+    assert_eq!(
+        router.instance(instance).unwrap().id,
+        instance,
+        "the router's id, not the sandbox's"
+    );
 }
 
 #[test]
@@ -101,12 +112,21 @@ fn a_sandbox_that_can_t_take_the_format_leaves_it_in_the_engine_and_says_why() {
     let router = routed(&engine, Some((&sandbox, Vec::new())), Purpose::Mix);
     let placed = router.placement(gain(), Purpose::Mix).unwrap();
     assert_eq!(placed.placement, Placement::InProcess);
-    assert!(matches!(placed.because, PlacedBecause::NoSandbox { ref why } if why.contains("clap")), "{placed:?}");
+    assert!(
+        matches!(placed.because, PlacedBecause::NoSandbox { ref why } if why.contains("clap")),
+        "{placed:?}"
+    );
     router.instantiate(gain()).unwrap();
     assert!(made_one(&engine));
     let none = routed(&engine, None, Purpose::Mix);
-    assert!(matches!(none.placement(gain(), Purpose::Mix).unwrap().because, PlacedBecause::NoSandbox { .. }));
-    assert!(none.set_placement(plugin_host_fake::tone(), Placement::Sandboxed).is_err(), "a built-in stays in");
+    assert!(matches!(
+        none.placement(gain(), Purpose::Mix).unwrap().because,
+        PlacedBecause::NoSandbox { .. }
+    ));
+    assert!(
+        none.set_placement(plugin_host_fake::tone(), Placement::Sandboxed).is_err(),
+        "a built-in stays in"
+    );
 }
 
 #[test]
@@ -133,7 +153,11 @@ impl plugin_audio::PluginSound for Asked {
         self.host.processor(instance, rate)
     }
 
-    fn offline_sound(&self, instance: plugin_host::InstanceId, rate: f32) -> Result<Box<dyn processor::Processor>, plugin_host::PluginError> {
+    fn offline_sound(
+        &self,
+        instance: plugin_host::InstanceId,
+        rate: f32,
+    ) -> Result<Box<dyn processor::Processor>, plugin_host::PluginError> {
         self.offline.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.sound(instance, rate)
     }
@@ -143,17 +167,29 @@ impl plugin_audio::PluginSound for Asked {
 fn an_offline_sound_is_the_sandboxs_offline_one() {
     use plugin_audio::PluginSound as _;
     let (engine, sandbox) = (Arc::new(FakeHost::new()), Arc::new(FakeHost::new()));
-    let asked = Arc::new(Asked { host: sandbox.clone(), offline: Default::default() });
+    let asked = Arc::new(Asked {
+        host: sandbox.clone(),
+        offline: Default::default(),
+    });
     let router = PluginRouter::new(Setup {
         formats: vec![(Format::Clap, backend(&engine))],
         sandbox: Some(Sandbox {
-            backend: Backend { sound: asked.clone(), ..backend(&sandbox) },
+            backend: Backend {
+                sound: asked.clone(),
+                ..backend(&sandbox)
+            },
             formats: vec![Format::Clap],
         }),
         purpose: Purpose::Mix,
     });
     let instance = router.instantiate(gain()).unwrap();
-    router.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 64 }).unwrap();
+    router
+        .execute(InstanceAction::Activate {
+            instance,
+            rate: 48_000,
+            max_frames: 64,
+        })
+        .unwrap();
     drop(router.sound(instance, 48_000.0).unwrap());
     assert_eq!(asked.offline.load(std::sync::atomic::Ordering::Relaxed), 0);
     drop(router.offline_sound(instance, 48_000.0).unwrap());

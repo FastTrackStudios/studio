@@ -26,7 +26,12 @@ pub(super) fn shrink(scene: &mut SceneNode) {
         inside || kind(node) != Some(ElementType::Rest)
     });
     // A beamed note's stem is drawn apart from it, in the bar's own places.
-    let columns: Vec<f64> = scene.children.iter().filter(|node| is_note(node)).map(|node| node.transform.translation().x).collect();
+    let columns: Vec<f64> = scene
+        .children
+        .iter()
+        .filter(|node| is_note(node))
+        .map(|node| node.transform.translation().x)
+        .collect();
     for node in &mut scene.children {
         if node.metadata.contains_key("beamed") {
             shrink_beam(node, &columns);
@@ -51,7 +56,10 @@ fn stem(command: &PaintCommand) -> Option<(f64, f64, f64)> {
 }
 
 fn first_stem(node: &SceneNode) -> Option<(f64, f64, f64)> {
-    node.commands.iter().find_map(stem).or_else(|| node.children.iter().find_map(first_stem))
+    node.commands
+        .iter()
+        .find_map(stem)
+        .or_else(|| node.children.iter().find_map(first_stem))
 }
 
 /// A note, a chord or a rest, drawn about its own column.
@@ -84,16 +92,26 @@ fn shrink_column(node: &mut SceneNode) {
 fn shrink_beam(node: &mut SceneNode, columns: &[f64]) {
     let mut stems = Vec::new();
     each_command(node, &mut |command| stems.extend(stem(command)));
-    let (Some(&(first_x, _, first_y)), Some(&(last_x, _, last_y))) = (stems.first(), stems.last()) else { return };
+    let (Some(&(first_x, _, first_y)), Some(&(last_x, _, last_y))) = (stems.first(), stems.last()) else {
+        return;
+    };
     let shortest = stems.iter().map(|(_, head, end)| (head - end).abs()).fold(f64::INFINITY, f64::min);
     let up = stems[0].1 > stems[0].2;
     let down = shortest * (1.0 - SCALE) * if up { 1.0 } else { -1.0 };
     // A stem stands off its column by the head's width, now a smaller one.
     let column = columns.iter().copied().filter(|x| *x <= first_x).fold(f64::NEG_INFINITY, f64::max);
-    let left = if column.is_finite() { (first_x - column) * (1.0 - SCALE) } else { 0.0 };
+    let left = if column.is_finite() {
+        (first_x - column) * (1.0 - SCALE)
+    } else {
+        0.0
+    };
     // The beams' thickness and the space between them shrink about the line
     // through the stems' ends.
-    let slope = if (last_x - first_x).abs() < 1e-6 { 0.0 } else { (last_y - first_y) / (last_x - first_x) };
+    let slope = if (last_x - first_x).abs() < 1e-6 {
+        0.0
+    } else {
+        (last_y - first_y) / (last_x - first_x)
+    };
     let base = first_y - slope * first_x;
     let rest = 1.0 - SCALE;
     let beams = Affine::new([1.0, rest * slope, 0.0, SCALE, -left, rest * base + down]);
@@ -132,7 +150,12 @@ mod tests {
     use peniko::Color;
 
     fn head(y: f64) -> PaintCommand {
-        PaintCommand::Glyph { codepoint: '\u{e0a4}', position: Point::new(0.0, y), size: 5.0, color: Color::BLACK }
+        PaintCommand::Glyph {
+            codepoint: '\u{e0a4}',
+            position: Point::new(0.0, y),
+            size: 5.0,
+            color: Color::BLACK,
+        }
     }
 
     fn column(kind: ElementType, x: f64, commands: Vec<PaintCommand>) -> SceneNode {
@@ -147,12 +170,17 @@ mod tests {
         scene.add_child(column(
             ElementType::Chord,
             30.0,
-            vec![head(5.0), PaintCommand::line(Point::new(5.6, 4.0), Point::new(5.6, -13.5), Color::BLACK, 0.6)],
+            vec![
+                head(5.0),
+                PaintCommand::line(Point::new(5.6, 4.0), Point::new(5.6, -13.5), Color::BLACK, 0.6),
+            ],
         ));
         shrink(&mut scene);
         let note = &scene.children[0];
         assert!((note.transform.translation().x - 30.0).abs() < 1e-9);
-        let PaintCommand::Glyph { position, size, .. } = &note.commands[0] else { panic!("head") };
+        let PaintCommand::Glyph { position, size, .. } = &note.commands[0] else {
+            panic!("head")
+        };
         assert!((position.y - 5.0).abs() < 1e-9 && (size - 3.5).abs() < 1e-9);
         let (x, from, to) = stem(&note.commands[1]).expect("stem");
         assert!((x - 5.6 * SCALE).abs() < 1e-9 && (from - 4.0).abs() < 1e-9 && (to - (4.0 - 17.5 * SCALE)).abs() < 1e-9);
@@ -161,10 +189,19 @@ mod tests {
     #[test]
     fn rests_around_the_cue_are_not_drawn_and_those_in_it_are() {
         let mut scene = SceneNode::new();
-        for kind in [ElementType::Rest, ElementType::Note, ElementType::Rest, ElementType::Note, ElementType::Rest] {
+        for kind in [
+            ElementType::Rest,
+            ElementType::Note,
+            ElementType::Rest,
+            ElementType::Note,
+            ElementType::Rest,
+        ] {
             scene.add_child(column(kind, 0.0, vec![head(0.0)]));
         }
         shrink(&mut scene);
-        assert_eq!(scene.children.iter().filter_map(kind).collect::<Vec<_>>(), [ElementType::Note, ElementType::Rest, ElementType::Note]);
+        assert_eq!(
+            scene.children.iter().filter_map(kind).collect::<Vec<_>>(),
+            [ElementType::Note, ElementType::Rest, ElementType::Note]
+        );
     }
 }

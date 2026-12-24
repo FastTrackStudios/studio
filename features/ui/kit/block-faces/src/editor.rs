@@ -46,12 +46,19 @@ impl BlockEditor {
     /// # Errors
     /// When the faces aren't there, the block has no face, or its face's
     /// file doesn't open.
-    pub fn open(dir: &Path, kind: &str, pick: Pick<'_>, params: &[(String, f64)], on_edit: impl Fn(String, f64) + Send + Sync + 'static) -> Result<Self, String> {
+    pub fn open(
+        dir: &Path,
+        kind: &str,
+        pick: Pick<'_>,
+        params: &[(String, f64)],
+        on_edit: impl Fn(String, f64) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let set = set(dir);
         let manifest = std::fs::read_to_string(set.join("faces.json")).map_err(|e| format!("faces.json: {e}"))?;
         let doc: serde_json::Value = serde_json::from_str(&manifest).map_err(|e| format!("faces.json: {e}"))?;
         let face = crate::choice::editor_face_in(&doc, kind, pick).ok_or_else(|| format!("a {kind} block has no face"))?;
-        let scene = frame::document::io::load_surface(set.join(format!("{}.frame", face.face))).map_err(|e| format!("{}: {e}", face.face))?;
+        let scene =
+            frame::document::io::load_surface(set.join(format!("{}.frame", face.face))).map_err(|e| format!("{}: {e}", face.face))?;
         let catalog_text = std::fs::read_to_string(set.join("rig-faces.catalog.json")).map_err(|e| format!("the faces' catalog: {e}"))?;
         let catalog: Arc<Catalog> = Arc::new(serde_json::from_str(&catalog_text).map_err(|e| format!("the faces' catalog: {e}"))?);
         let held: Held = Arc::new(Mutex::new(params.to_vec()));
@@ -66,7 +73,13 @@ impl BlockEditor {
             }
         });
         let handle = editor.handle();
-        let opened = Self { editor, face, handle, catalog, held };
+        let opened = Self {
+            editor,
+            face,
+            handle,
+            catalog,
+            held,
+        };
         opened.show(params);
         Ok(opened)
     }

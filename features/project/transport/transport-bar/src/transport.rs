@@ -6,8 +6,8 @@
 
 use dioxus::prelude::*;
 use lucide_dioxus::{
-    Circle as RecordIcon, Mic as ArmIcon, Pause as PauseIcon, Play as PlayIcon,
-    Repeat2 as LoopIcon, SkipBack as BackIcon, SkipForward as ForwardIcon,
+    Circle as RecordIcon, Mic as ArmIcon, Pause as PauseIcon, Play as PlayIcon, Repeat2 as LoopIcon, SkipBack as BackIcon,
+    SkipForward as ForwardIcon,
 };
 
 /// Transport control bar component.
@@ -96,7 +96,11 @@ pub fn TransportControlBar(
     // whichever reads better.
     let ink_on = |ground: ::theme::Color| {
         let (light, dark) = (palette.chrome.text_bright, palette.chrome.surface_deep);
-        if light.contrast(ground) >= dark.contrast(ground) { light.css() } else { dark.css() }
+        if light.contrast(ground) >= dark.contrast(ground) {
+            light.css()
+        } else {
+            dark.css()
+        }
     };
     let edge_colour = palette.chrome.border.css();
     let ring = tokens.button_on.css();
@@ -128,9 +132,7 @@ pub fn TransportControlBar(
              padding:0 4px; text-align:center; line-height:1; font-size:{label}px;"
         )
     } else {
-        format!(
-            "display:flex; align-items:center; justify-content:center; gap:12px; padding:0; font-size:{label}px;"
-        )
+        format!("display:flex; align-items:center; justify-content:center; gap:12px; padding:0; font-size:{label}px;")
     };
     // Each cell is a real button (a role and a label for assistive
     // tech), reset to draw exactly as the old cells did.
@@ -175,8 +177,7 @@ pub fn TransportControlBar(
     } else {
         format!("background:{};", tokens.ground.css())
     };
-    let (back_word, forward_word, back_aria, forward_aria) =
-        skip_words(wide_play, skip_song, forward_armed);
+    let (back_word, forward_word, back_aria, forward_aria) = skip_words(wide_play, skip_song, forward_armed);
 
     rsx! {
         div {
@@ -323,21 +324,13 @@ enum Look {
 
 /// The skip cells' words and labels: back, forward, back's label,
 /// forward's label.
-const fn skip_words(
-    wide_play: bool,
-    skip_song: bool,
-    forward_armed: bool,
-) -> (&'static str, &'static str, &'static str, &'static str) {
+const fn skip_words(wide_play: bool, skip_song: bool, forward_armed: bool) -> (&'static str, &'static str, &'static str, &'static str) {
     match (wide_play, skip_song, forward_armed) {
         (false, _, _) => ("Back", "Advance", "Back", "Advance"),
         (true, _, true) => (
             if skip_song { "Song" } else { "Section" },
             "Load next?",
-            if skip_song {
-                "Restart the song"
-            } else {
-                "Previous section"
-            },
+            if skip_song { "Restart the song" } else { "Previous section" },
             "Load the next song: tap again",
         ),
         (true, true, false) => ("Song", "Song", "Restart the song", "Skip to the next song"),

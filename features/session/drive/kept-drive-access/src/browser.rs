@@ -64,7 +64,11 @@ mod page {
 
         async fn patience(&self) {
             let waited = js_sys::Promise::new(&mut |done, _| {
-                let set = web_sys::window().and_then(|window| window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, PATIENCE_MS).ok());
+                let set = web_sys::window().and_then(|window| {
+                    window
+                        .set_timeout_with_callback_and_timeout_and_arguments_0(&done, PATIENCE_MS)
+                        .ok()
+                });
                 debug_assert!(set.is_some(), "a page has a timer");
             });
             let _ = JsFuture::from(waited).await;

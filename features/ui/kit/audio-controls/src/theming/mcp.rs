@@ -409,8 +409,7 @@ pub struct StripState {
 }
 
 /// The engine's evaluation function: `(ctx, layout, w, h, state)`.
-pub type LayoutEngineFn =
-    dyn Fn(&str, &str, f32, f32, StripState) -> Option<McpLayout> + Send + Sync;
+pub type LayoutEngineFn = dyn Fn(&str, &str, f32, f32, StripState) -> Option<McpLayout> + Send + Sync;
 
 #[derive(Clone)]
 pub struct LayoutEngine(pub std::sync::Arc<LayoutEngineFn>);
@@ -421,14 +420,7 @@ impl LayoutEngine {
     /// selection switches the Anti-Theme's name field to its light variant).
     /// `None` = the theme has no WALTER program for this context/layout
     /// (callers fall back to the baked layouts).
-    pub fn layout_at(
-        &self,
-        ctx: &str,
-        name: &str,
-        w: f32,
-        h: f32,
-        state: StripState,
-    ) -> Option<McpLayout> {
+    pub fn layout_at(&self, ctx: &str, name: &str, w: f32, h: f32, state: StripState) -> Option<McpLayout> {
         (self.0)(ctx, name, w, h, state)
     }
 }
@@ -466,13 +458,7 @@ impl McpTheme {
             colors: McpColors::default(),
             params: vec![
                 ThemeParam::new("mcp_show_pan", "Show pan knob", 1.0, 0.0, 1.0),
-                ThemeParam::new(
-                    "mcp_strip_width",
-                    "Strip width (0 = layout default)",
-                    0.0,
-                    0.0,
-                    128.0,
-                ),
+                ThemeParam::new("mcp_strip_width", "Strip width (0 = layout default)", 0.0, 0.0, 128.0),
             ],
             skin: None,
         }

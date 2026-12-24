@@ -47,7 +47,11 @@ impl Lanes {
         for item in song.on_lane(track.track, Some(lanes.edit)) {
             let Some(file) = source_of(&item) else { continue };
             let (a, b) = (item.content_time(item.position), item.content_time(item.end()));
-            let slice = Slice { from: a.min(b), to: a.max(b), item: item.clone() };
+            let slice = Slice {
+                from: a.min(b),
+                to: a.max(b),
+                item: item.clone(),
+            };
             edit.entry(file.into()).or_default().push((slice, 0.0));
         }
         for slices in edit.values_mut() {

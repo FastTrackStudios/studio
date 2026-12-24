@@ -52,7 +52,11 @@ pub fn link(agents: Agents, linking: Linking) -> Result<Linked, String> {
     let device = Device {
         id: device_id(&linking.name),
         name: linking.name.clone(),
-        platform: if cfg!(target_os = "ios") { Platform::Ios } else { Platform::Desktop },
+        platform: if cfg!(target_os = "ios") {
+            Platform::Ios
+        } else {
+            Platform::Desktop
+        },
         app: "Signal".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         access: linking.access,
@@ -62,13 +66,23 @@ pub fn link(agents: Agents, linking: Linking) -> Result<Linked, String> {
     };
     tracing::info!(relay = %linking.relay, id = %device.id, access = linking.access.name(), "signal: agents reach this window through the hub");
     let open: Open = Arc::new(|| json!({ "app": "Signal" }));
-    device_link::link::spawn(relay_url(&linking.relay), linking.pass, device, answer(agents, linking.access), open)
+    device_link::link::spawn(
+        relay_url(&linking.relay),
+        linking.pass,
+        device,
+        answer(agents, linking.access),
+        open,
+    )
 }
 
 /// A device's id from its name: the same every start, so an agent's choice
 /// survives the iPad's app being reopened.
 fn device_id(name: &str) -> String {
-    let slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
     let slug = slug.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
     format!("signal-{slug}")
 }
@@ -97,7 +111,10 @@ pub fn answer(agents: Agents, access: Access) -> Answer {
         }
         match action {
             actions::Action::SignalLive(live) => agents.ask(live).map_err(|why| fault("refused", why.to_string())),
-            _ => Err(fault("not_served", format!("{name} isn't Signal's window's (it runs signal_live.*)"))),
+            _ => Err(fault(
+                "not_served",
+                format!("{name} isn't Signal's window's (it runs signal_live.*)"),
+            )),
         }
     })
 }
@@ -119,7 +136,6 @@ fn ops(access: Access) -> Vec<Value> {
         .map(|entry| json!({ "name": entry.name.to_string(), "effect": effect_name(entry.effect), "description": format!("Signal's window: {}", entry.name), "input": { "type": "object" } }))
         .collect()
 }
-
 
 /// The hub on this computer (the stage computer's Signal, `--hub`): the
 /// owner's devices on this network link to it behind `pass`, and
@@ -151,9 +167,17 @@ mod tests {
         let (agents, _window) = Agents::new();
         let answer = answer(agents, Access::Read);
         let listed = answer(&json!({ "ops": {} })).expect("listed");
-        let names: Vec<&str> = listed.as_array().into_iter().flatten().filter_map(|op| op["name"].as_str()).collect();
+        let names: Vec<&str> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|op| op["name"].as_str())
+            .collect();
         assert!(names.contains(&"signal_live.get_state"), "{names:?}");
-        assert!(!names.contains(&"signal_live.play_patch"), "a change isn't offered to read access: {names:?}");
+        assert!(
+            !names.contains(&"signal_live.play_patch"),
+            "a change isn't offered to read access: {names:?}"
+        );
         let refused = answer(&json!({ "op": { "name": "signal_live.play_patch", "args": { "patch": "Lead" } } })).expect_err("read only");
         assert_eq!(refused["class"], "not_allowed");
         let refused = answer(&json!({ "op": { "name": "transport.play", "args": {} } })).expect_err("not the window's");

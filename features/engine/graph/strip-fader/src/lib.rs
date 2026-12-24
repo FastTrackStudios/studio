@@ -133,7 +133,12 @@ pub struct Gains {
 }
 
 impl Gains {
-    pub const SILENT: Gains = Gains { ll: 0.0, lr: 0.0, rl: 0.0, rr: 0.0 };
+    pub const SILENT: Gains = Gains {
+        ll: 0.0,
+        lr: 0.0,
+        rl: 0.0,
+        rr: 0.0,
+    };
 
     fn of(matrix: Matrix) -> Gains {
         Gains {
@@ -258,7 +263,13 @@ impl Lanes {
     /// Whether it moves anything.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.volume.is_none() && self.trim.is_none() && self.vca.is_none() && self.pan.is_none() && self.pan_pre_fx.is_none() && self.mute.is_none() && self.width.is_none()
+        self.volume.is_none()
+            && self.trim.is_none()
+            && self.vca.is_none()
+            && self.pan.is_none()
+            && self.pan_pre_fx.is_none()
+            && self.mute.is_none()
+            && self.width.is_none()
     }
 
     /// The matrix at `seconds` on the timeline, for a strip set to
@@ -287,7 +298,11 @@ impl Lanes {
     /// trim, pan, pre-FX pan, mute, width; `None` with no envelope).
     fn values_at(&self, seconds: f64, block: f64, cursors: &mut Cursors) -> [Option<f64>; 6] {
         let at = |lane: &Option<Lane>, cursor: &mut curve::Cursor| {
-            lane.as_ref().and_then(|lane| cursor.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value)))
+            lane.as_ref().and_then(|lane| {
+                cursor
+                    .value_in_blocks(&lane.points, seconds, block)
+                    .map(|value| lane.scaling.gain(value))
+            })
         };
         let trim = at(&self.trim, &mut cursors.trim);
         let vca = &mut cursors.vca;
@@ -299,7 +314,10 @@ impl Lanes {
         let vca_mute = self.vca_mute().map(|lane| level(lane, &mut cursors.vca_mute));
         [
             at(&self.volume, &mut cursors.volume),
-            self.with_vca(trim, |lane| vca.value_in_blocks(&lane.points, seconds, block).map(|value| lane.scaling.gain(value))),
+            self.with_vca(trim, |lane| {
+                vca.value_in_blocks(&lane.points, seconds, block)
+                    .map(|value| lane.scaling.gain(value))
+            }),
             at(&self.pan, &mut cursors.pan),
             at(&self.pan_pre_fx, &mut cursors.pan_pre_fx),
             both_muting(own_mute, vca_mute),
@@ -341,7 +359,11 @@ impl Lanes {
             settings.pan
         };
         let pan = (knob + pan.unwrap_or(0.0) + pan_pre_fx.unwrap_or(0.0)).clamp(-1.0, 1.0);
-        let knob_width = if self.width_replaces && self.width.is_some() { 1.0 } else { settings.width };
+        let knob_width = if self.width_replaces && self.width.is_some() {
+            1.0
+        } else {
+            settings.width
+        };
         let width = (knob_width * width.unwrap_or(1.0)).clamp(-1.0, 1.0);
         (Gains::of(settings.matrix_at(volume, pan, width)), false)
     }
@@ -527,7 +549,9 @@ impl StripFaderProcessor {
     /// An event with `playing` (a locate) fades out, then in; one without
     /// (play starting: nothing before it) fades in only.
     fn declick(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let starts = inputs.get::<Timeline>(2).and_then(|events| events.iter().map(|event| (event.offset, event.playing)).next_back());
+        let starts = inputs
+            .get::<Timeline>(2)
+            .and_then(|events| events.iter().map(|event| (event.offset, event.playing)).next_back());
         if self.declick.is_none() && starts.is_none() {
             return;
         }

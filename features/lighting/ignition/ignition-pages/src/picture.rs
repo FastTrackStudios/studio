@@ -51,13 +51,20 @@ const DRAWN: [&str; 7] = ["back", "towers", "wash", "bars", "beams", "floor", "k
 
 /// How `look` lights the stage at `energy`, in its own preset's colours.
 fn lit(library: &Library, look: &Look, energy: f32, own: &[(String, String)]) -> Vec<Lit> {
-    let near = look.steps.iter().min_by(|a, b| (a.at - energy).abs().total_cmp(&(b.at - energy).abs()));
+    let near = look
+        .steps
+        .iter()
+        .min_by(|a, b| (a.at - energy).abs().total_cmp(&(b.at - energy).abs()));
     let slots = library.presets.get(&look.default_preset).map(|preset| &preset.slots);
     DRAWN
         .iter()
         .filter_map(|role| {
             let level = near?.levels.get(*role).copied().filter(|level| *level > 0.0)?;
-            let colour = look.colour_slots.get(*role).and_then(|slot| slots?.get(slot)).map_or_else(|| "#ffffff".to_owned(), |name| css(name, own));
+            let colour = look
+                .colour_slots
+                .get(*role)
+                .and_then(|slot| slots?.get(slot))
+                .map_or_else(|| "#ffffff".to_owned(), |name| css(name, own));
             Some(Lit { role, level, colour })
         })
         .collect()
@@ -115,11 +122,30 @@ enum Shape {
 /// Each shape's words, the plainest first: the first that fits wins.
 const SHAPES: [(Shape, &[&str]); 10] = [
     (Shape::Strobe, &["strobe", "stutter", "flicker", "chaos"]),
-    (Shape::Sparkle, &["sparkle", "glimmer", "twinkle", "random", "candle", "ember", "rain", "fire"]),
+    (
+        Shape::Sparkle,
+        &["sparkle", "glimmer", "twinkle", "random", "candle", "ember", "rain", "fire"],
+    ),
     (Shape::Rise, &["rise", "build", "climb", "swell", "surge", "bloom"]),
     (Shape::Fall, &["fall", "drop", "decay", "ring"]),
-    (Shape::Move, &["ballyhoo", "sweep", "circle", "fan", "figure", "can can", "searchlight", "drift", "nod"]),
-    (Shape::Chase, &["chase", "knight", "alternate", "block", "bounce", "run", "step", "call"]),
+    (
+        Shape::Move,
+        &[
+            "ballyhoo",
+            "sweep",
+            "circle",
+            "fan",
+            "figure",
+            "can can",
+            "searchlight",
+            "drift",
+            "nod",
+        ],
+    ),
+    (
+        Shape::Chase,
+        &["chase", "knight", "alternate", "block", "bounce", "run", "step", "call"],
+    ),
     (Shape::Colour, &["rainbow", "colour", "color", "hue"]),
     (Shape::Wave, &["wave", "breathe", "ripple", "sine", "breath", "tide"]),
     (Shape::Flash, &["flash", "hit", "blast", "stab", "blinder", "bump", "snap", "slam"]),
@@ -132,7 +158,10 @@ impl Shape {
         if name == "off" {
             return Shape::Off;
         }
-        SHAPES.iter().find(|(_, words)| words.iter().any(|word| name.contains(word))).map_or(Shape::Pulse, |(shape, _)| *shape)
+        SHAPES
+            .iter()
+            .find(|(_, words)| words.iter().any(|word| name.contains(word)))
+            .map_or(Shape::Pulse, |(shape, _)| *shape)
     }
 
     /// Drawn in 48 by 20.
@@ -147,7 +176,9 @@ impl Shape {
             Shape::Rise => r#"<path d="M4 17c18 0 30-4 38-14v14"/>"#,
             Shape::Fall => r#"<path d="M5 17V3c6 10 18 14 38 14"/>"#,
             Shape::Strobe => r#"<path d="M4 17V4h3v13h5V4h3v13h5V4h3v13h5V4h3v13h5V4h3v13h5"/>"#,
-            Shape::Colour => r#"<path d="M14 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM24 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM34 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/>"#,
+            Shape::Colour => {
+                r#"<path d="M14 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM24 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM34 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/>"#
+            }
             Shape::Flash => r#"<path d="M4 17h14l4-14 4 14h18"/>"#,
         }
     }

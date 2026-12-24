@@ -40,16 +40,8 @@ impl Uses {
     /// Every name this view declares that the spec lacks.
     #[must_use]
     pub fn check(&self) -> Vec<Unknown> {
-        let tokens = self
-            .tokens
-            .iter()
-            .filter(|n| spec::token(n).is_none())
-            .map(|n| Unknown::Token(n));
-        let parts = self
-            .parts
-            .iter()
-            .filter(|n| spec::part(n).is_none())
-            .map(|n| Unknown::Part(n));
+        let tokens = self.tokens.iter().filter(|n| spec::token(n).is_none()).map(|n| Unknown::Token(n));
+        let parts = self.parts.iter().filter(|n| spec::part(n).is_none()).map(|n| Unknown::Part(n));
         let fields = self
             .fields
             .iter()
@@ -67,8 +59,7 @@ impl Uses {
     /// Whether this view declares `part` (or the family it belongs to).
     #[must_use]
     pub fn asks_for(&self, part: &str) -> bool {
-        self.parts.contains(&part)
-            || spec::part(part).is_some_and(|p| p.family && self.parts.contains(&p.name))
+        self.parts.contains(&part) || spec::part(part).is_some_and(|p| p.family && self.parts.contains(&p.name))
     }
 }
 
@@ -86,11 +77,7 @@ mod tests {
         };
         assert_eq!(
             uses.check(),
-            vec![
-                Unknown::Token("mutee"),
-                Unknown::Part("mcp.strips"),
-                Unknown::Field("track.nam"),
-            ]
+            vec![Unknown::Token("mutee"), Unknown::Part("mcp.strips"), Unknown::Field("track.nam"),]
         );
     }
 

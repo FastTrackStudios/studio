@@ -14,11 +14,11 @@
 use song_map::Resolve;
 use std::collections::{BTreeMap, BTreeSet};
 
+use fixture::Attribute;
 use light_colour::preset::{ColorSplit, Ref};
 use light_patch::Selection;
 use light_show::cue::MibMode;
 use light_show::{Cue, CueList, Recipe, RecipeApply, RecipeRef, Trigger};
-use fixture::Attribute;
 use song_map::{Bars, SongMap};
 
 use crate::generate::{Kind, kind_of};

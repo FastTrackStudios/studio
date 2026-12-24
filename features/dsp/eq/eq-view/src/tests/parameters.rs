@@ -22,7 +22,9 @@ fn every_contract_parameter_is_the_plugins_own_in_every_stage() {
     let band_2_shape = eq::band_id(eq::id::BAND_SHAPE, 1);
     for stage in 0..eq::MAX_STAGES {
         for described in eq::parameters() {
-            let ParameterId::Name(bare) = &described.id else { panic!("named ids only") };
+            let ParameterId::Name(bare) = &described.id else {
+                panic!("named ids only")
+            };
             let id = eq::stage_id(stage, bare);
             let Some((_, ptr, _)) = map.iter().find(|(at, _, _)| *at == id) else {
                 wrong.push(format!("{id}: not in the plug-in"));
@@ -30,7 +32,13 @@ fn every_contract_parameter_is_the_plugins_own_in_every_stage() {
             };
             // SAFETY: `params` outlives `map` and every pointer in it.
             let (name, default, low, high, steps) = unsafe {
-                (ptr.name().to_string(), ptr.default_plain_value(), ptr.preview_plain(0.0), ptr.preview_plain(1.0), ptr.step_count())
+                (
+                    ptr.name().to_string(),
+                    ptr.default_plain_value(),
+                    ptr.preview_plain(0.0),
+                    ptr.preview_plain(1.0),
+                    ptr.step_count(),
+                )
             };
             let close = |a: f64, b: f32| (a - f64::from(b)).abs() <= 1e-3 * a.abs().max(1.0);
             if name != described.name {
@@ -41,14 +49,21 @@ fn every_contract_parameter_is_the_plugins_own_in_every_stage() {
                 // The one default the contract differs on: the plug-in's 3 (a Low Cut).
                 assert!(default_differs && default == 3.0 && described.default == 2.0, "{id}: {default}");
             } else if default_differs || !close(described.min, low) || !close(described.max, high) {
-                wrong.push(format!("{id}: {low}..{high} from {default}, the contract says {}..{} from {}", described.min, described.max, described.default));
+                wrong.push(format!(
+                    "{id}: {low}..{high} from {default}, the contract says {}..{} from {}",
+                    described.min, described.max, described.default
+                ));
             }
             let switch = steps.is_none() && low == 0.0 && high == 1.0 && described.step_count() == Some(2);
             if !switch && steps.map(|s| s as u32 + 1) != described.step_count() {
                 wrong.push(format!("{id}: {steps:?} steps, the contract says {:?}", described.step_count()));
             }
             // A stepped one (a choice, a switch) is its ends and its steps.
-            let curve = if described.step_count().is_some() { &[][..] } else { &[0.1_f32, 0.25, 0.5, 0.8][..] };
+            let curve = if described.step_count().is_some() {
+                &[][..]
+            } else {
+                &[0.1_f32, 0.25, 0.5, 0.8][..]
+            };
             for &n in curve {
                 let plain = unsafe { ptr.preview_plain(n) };
                 let theirs = described.plain(Normalized::new(f64::from(n)));

@@ -31,7 +31,20 @@ use crate::symbols;
 pub const ID: &str = "keyflow.chart";
 
 /// The kinds of anchor a press lands on.
-pub const PRESSABLE: &[&str] = &["bar", "beat", "chord", "note", "rest", "cue", "text", "dynamic", "mark", "section", "lyrics", "measure-number"];
+pub const PRESSABLE: &[&str] = &[
+    "bar",
+    "beat",
+    "chord",
+    "note",
+    "rest",
+    "cue",
+    "text",
+    "dynamic",
+    "mark",
+    "section",
+    "lyrics",
+    "measure-number",
+];
 
 /// What the tool works over and where it is, shared with the view: the
 /// view keeps `page` and `model` current; the tool keeps the rest.
@@ -114,7 +127,12 @@ const SIDEWAYS_FROM: f64 = 12.0;
 
 impl ChartTool {
     pub fn new(context: Shared) -> ChartTool {
-        ChartTool { context, label: None, symbol: None, pressed: None }
+        ChartTool {
+            context,
+            label: None,
+            symbol: None,
+            pressed: None,
+        }
     }
 
     /// The status line: the mode, the selection, what is typed.
@@ -124,7 +142,11 @@ impl ChartTool {
             // A field open in note input (a chord retyped): what's typed.
             (None, Some(_)) if context.input.mode().is_input() && context.editing.typing.is_some() => {
                 let typing = context.editing.typing.as_ref().expect("checked");
-                let typed = if typing.selected { format!("[{}] (selected: typing replaces it)", typing.text) } else { typing.text.clone() };
+                let typed = if typing.selected {
+                    format!("[{}] (selected: typing replaces it)", typing.text)
+                } else {
+                    typing.text.clone()
+                };
                 format!("Typing the {}: {typed} · Enter writes it, Esc leaves it", typing.entry.name())
             }
             (None, Some(model)) if context.input.mode().is_input() => modes::status(model, &context.input),
@@ -170,13 +192,28 @@ impl ChartTool {
                 if across.abs() > SIDEWAYS_FROM.max(up.abs())
                     && let Some((to, line)) = context.place_under(geometry, note, at).filter(|(to, _)| *to != note.pos()) =>
             {
-                context.dragging = Some(Drag::Carry { from: note.pos(), to, copy: held.ctrl, line });
+                context.dragging = Some(Drag::Carry {
+                    from: note.pos(),
+                    to,
+                    copy: held.ctrl,
+                    line,
+                });
             }
-            Some((_, step)) if step > 0.0 => context.dragging = Some(Drag::Notes { by: (up / step).round() as i32, step }),
+            Some((_, step)) if step > 0.0 => {
+                context.dragging = Some(Drag::Notes {
+                    by: (up / step).round() as i32,
+                    step,
+                })
+            }
             Some(_) => {}
             None => {
                 let Some(model) = context.model.clone() else { return };
-                let rect = Rect { x: at.x.min(pressed.at.x), y: at.y.min(pressed.at.y), w: across.abs(), h: up.abs() };
+                let rect = Rect {
+                    x: at.x.min(pressed.at.x),
+                    y: at.y.min(pressed.at.y),
+                    w: across.abs(),
+                    h: up.abs(),
+                };
                 let mut picks = picks::boxed(geometry, &model.score, rect);
                 picks.extend(&pressed.adding);
                 keyflow_lang::edit::notes::settle(&model.score, &mut picks);
@@ -256,12 +293,13 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
     let mut entering = context.input.clone();
     if context.has_notes() {
         entering = picks::entering(&entering, context.model.as_deref(), context.input.state.picks[0]);
-    } else if !was_input
-        && let Some((bar, tick)) = start_of(context.editing.selected, &context.page)
-    {
+    } else if !was_input && let Some((bar, tick)) = start_of(context.editing.selected, &context.page) {
         // The input's cursor, and what it acts on (a chord's quality
         // stepped, say), is the selection's.
-        let at = keyflow_lang::edit::Pos { bar: bar as usize - 1, tick };
+        let at = keyflow_lang::edit::Pos {
+            bar: bar as usize - 1,
+            tick,
+        };
         entering.state.cursor = at;
         // A bar's notes picked with it aren't notes selected.
         entering.state.picks.clear();
@@ -277,7 +315,11 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         context.editing.typing = gesture::Typing::new(gesture::Entry::Retype, &had);
         return None;
     }
-    if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
+    if let Some(step) = model
+        .as_deref()
+        .filter(|_| !typing)
+        .and_then(|model| modes::run(model, &entering, action))
+    {
         let edit = context.take(step);
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
@@ -288,7 +330,11 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         return None;
     }
     let out = gesture::run(&context.page, &context.editing, action);
-    context.said = if typing || out.action.is_some() { None } else { why_nothing(action, was_input).map(Into::into) };
+    context.said = if typing || out.action.is_some() {
+        None
+    } else {
+        why_nothing(action, was_input).map(Into::into)
+    };
     context.editing = out.editing;
     context.pick_bars();
     out.action
@@ -329,13 +375,26 @@ impl Tool for ChartTool {
                     _ => 0.0,
                 };
                 for anchor in picks::drawn(geometry, &model.score, &context.input.state.picks) {
-                    let rect = Rect { y: anchor.rect.y - up, ..anchor.rect };
-                    marks.push(mark(&format!("selected-{}", anchor.id.as_str()), "notation.selection", rect, vec![("person.is_me".into(), Value::Flag(true))]));
+                    let rect = Rect {
+                        y: anchor.rect.y - up,
+                        ..anchor.rect
+                    };
+                    marks.push(mark(
+                        &format!("selected-{}", anchor.id.as_str()),
+                        "notation.selection",
+                        rect,
+                        vec![("person.is_me".into(), Value::Flag(true))],
+                    ));
                 }
             }
             for bar in context.editing.selected.bars() {
                 if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
-                    marks.push(mark(&format!("selected-{bar}"), "notation.selection", anchor.rect, vec![("person.is_me".into(), Value::Flag(true))]));
+                    marks.push(mark(
+                        &format!("selected-{bar}"),
+                        "notation.selection",
+                        anchor.rect,
+                        vec![("person.is_me".into(), Value::Flag(true))],
+                    ));
                 }
             }
         }
@@ -347,7 +406,17 @@ impl Tool for ChartTool {
             marks.push(mark("caret", "notation.caret", caret, vec![("typing".into(), Value::Flag(typing))]));
             if let Some(typed) = typed_of(&context.editing, &context.input) {
                 let width = 60.0_f64.max(9.0 * typed.chars().count() as f64 + 24.0);
-                marks.push(mark("typing", "notation.typing", Rect { x: caret.x, y: caret.y - 30.0, w: width, h: 26.0 }, vec![("typed".into(), Value::Text(typed.into()))]));
+                marks.push(mark(
+                    "typing",
+                    "notation.typing",
+                    Rect {
+                        x: caret.x,
+                        y: caret.y - 30.0,
+                        w: width,
+                        h: 26.0,
+                    },
+                    vec![("typed".into(), Value::Text(typed.into()))],
+                ));
             }
         }
         marks
@@ -355,9 +424,20 @@ impl Tool for ChartTool {
 
     fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<ChartAction> {
         match input {
-            Input::Press { at, anchors, held, button, clicks, .. } => {
+            Input::Press {
+                at,
+                anchors,
+                held,
+                button,
+                clicks,
+                ..
+            } => {
                 let held = held_of(*held);
-                let under: Vec<&str> = anchors.iter().map(String::as_str).filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))).collect();
+                let under: Vec<&str> = anchors
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str())))
+                    .collect();
                 let mut context = self.context.borrow_mut();
                 if let Some((shadow, model)) = context.shadow(geometry, *at).zip(context.model.clone()) {
                     // On the staff in note input: MuseScore's clicks.
@@ -375,10 +455,17 @@ impl Tool for ChartTool {
                 }
                 if context.input.mode().is_input() {
                     // Elsewhere in note input a press moves the cursor to the place pressed.
-                    let place = under.iter().find_map(|id| geometry.get(id)).filter(|a| a.num("bar") > 0.0 || a.kind == "bar");
+                    let place = under
+                        .iter()
+                        .find_map(|id| geometry.get(id))
+                        .filter(|a| a.num("bar") > 0.0 || a.kind == "bar");
                     let model = context.model.clone();
                     if let (Some(model), Some(anchor)) = (model, place) {
-                        let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
+                        let bar = if anchor.kind == "bar" {
+                            anchor.num("number")
+                        } else {
+                            anchor.num("bar")
+                        } as u32;
                         if let Some(step) = modes::press(&model, &context.input, modes::pos(&model.score, bar, anchor.num("tick") as i32)) {
                             let edit = context.take(step);
                             drop(context);
@@ -397,14 +484,23 @@ impl Tool for ChartTool {
                     if *clicks >= 2 {
                         return Out::Nothing;
                     }
-                    let one_of_many = !held.shift && !held.ctrl && context.input.state.picks.len() > 1 && context.input.state.picks.iter().any(|had| had.covers(pick));
+                    let one_of_many = !held.shift
+                        && !held.ctrl
+                        && context.input.state.picks.len() > 1
+                        && context.input.state.picks.iter().any(|had| had.covers(pick));
                     if !one_of_many {
                         context.press_note(model, pick, held);
                     }
                     if *button == Button::Left {
                         // A rest has nowhere to be dragged.
                         let step = if picks::is_pitched(&model.score, pick) { rect.h / 2.0 } else { 0.0 };
-                        self.pressed = Some(Pressed { at: *at, note: Some((pick, step)), one_of_many, before, adding: Vec::new() });
+                        self.pressed = Some(Pressed {
+                            at: *at,
+                            note: Some((pick, step)),
+                            one_of_many,
+                            before,
+                            adding: Vec::new(),
+                        });
                     }
                     return Out::Nothing;
                 }
@@ -414,7 +510,13 @@ impl Tool for ChartTool {
                 self.symbol = if plain { context.grab(geometry, &under, *at) } else { None };
                 if *button == Button::Left && *clicks < 2 && self.symbol.is_none() && !under.iter().any(|id| id.starts_with("section:")) {
                     let adding = if held.shift || held.ctrl { before.1.clone() } else { Vec::new() };
-                    self.pressed = Some(Pressed { at: *at, note: None, one_of_many: false, before, adding });
+                    self.pressed = Some(Pressed {
+                        at: *at,
+                        note: None,
+                        one_of_many: false,
+                        before,
+                        adding,
+                    });
                 }
                 // A second click on a selected section's label has already
                 // begun its rename (typed fresh, replacing the name); the
@@ -489,7 +591,10 @@ impl Tool for ChartTool {
                 }
                 let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
                 self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
-                if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {
+                if anchors
+                    .iter()
+                    .any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str())))
+                {
                     Out::Cursor("pointer".into())
                 } else {
                     Out::Nothing
@@ -505,12 +610,22 @@ impl Tool for ChartTool {
 }
 
 fn mark(name: &str, page: &str, rect: Rect, fields: Vec<(String, Value)>) -> Mark {
-    Mark { name: name.into(), page: page.into(), rect, fields, hit: None }
+    Mark {
+        name: name.into(),
+        page: page.into(),
+        rect,
+        fields,
+        hit: None,
+    }
 }
 
 /// The interface's keys held, as the input modes read them (⌘ is Ctrl).
 pub fn held_of(held: tool::Held) -> Held {
-    Held { shift: held.shift, ctrl: held.ctrl || held.meta, alt: held.alt }
+    Held {
+        shift: held.shift,
+        ctrl: held.ctrl || held.meta,
+        alt: held.alt,
+    }
 }
 
 /// Where an input mode entered from `selected` starts: its bar (from 1)
@@ -554,9 +669,17 @@ fn typed_of(editing: &Editing, input: &NoteInput) -> Option<String> {
 /// the bar.
 fn slot_at(geometry: &Geometry, bar: u32, from: impl Fn(&tool::Anchor) -> bool) -> Option<Rect> {
     let parent = format!("bar:{bar}");
-    let mut slots: Vec<&tool::Anchor> = geometry.of_kind("beat").filter(|a| a.parent.as_deref() == Some(parent.as_str())).collect();
+    let mut slots: Vec<&tool::Anchor> = geometry
+        .of_kind("beat")
+        .filter(|a| a.parent.as_deref() == Some(parent.as_str()))
+        .collect();
     slots.sort_by(|a, b| a.num("tick").total_cmp(&b.num("tick")));
-    slots.iter().find(|a| from(a)).or(slots.last()).map(|a| a.rect).or_else(|| geometry.get(&parent).map(|a| a.rect))
+    slots
+        .iter()
+        .find(|a| from(a))
+        .or(slots.last())
+        .map(|a| a.rect)
+        .or_else(|| geometry.get(&parent).map(|a| a.rect))
 }
 
 #[cfg(test)]

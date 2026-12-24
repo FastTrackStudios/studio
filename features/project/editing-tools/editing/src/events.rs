@@ -192,7 +192,11 @@ impl Event {
     /// within [`SAME_STROKE`] of where it is or of where it was first heard.
     #[must_use]
     pub fn is_heard_at(&self, class: &ClassLabel, at: f64) -> bool {
-        &self.class == class && [Some(self.at), self.found_at].into_iter().flatten().any(|mine| (mine - at).abs() < SAME_STROKE)
+        &self.class == class
+            && [Some(self.at), self.found_at]
+                .into_iter()
+                .flatten()
+                .any(|mine| (mine - at).abs() < SAME_STROKE)
     }
 
     #[must_use]

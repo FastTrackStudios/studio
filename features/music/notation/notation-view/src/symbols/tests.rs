@@ -33,10 +33,14 @@ fn on(context: &RefCell<Context>, bar: u32, beat: u32, action: ChartViewAction) 
 fn chords(context: &RefCell<Context>, bar: usize) -> String {
     let model = context.borrow().model.clone().expect("a model");
     let line = &model.score.chords[bar - 1];
-    let named = line.starts().into_iter().zip(&line.events).filter_map(|(tick, event)| match &event.slot {
-        Slot::Chord(token) => Some(format!("{token}@{}", tick * 4 / TICKS_PER_WHOLE + 1)),
-        _ => None,
-    });
+    let named = line
+        .starts()
+        .into_iter()
+        .zip(&line.events)
+        .filter_map(|(tick, event)| match &event.slot {
+            Slot::Chord(token) => Some(format!("{token}@{}", tick * 4 / TICKS_PER_WHOLE + 1)),
+            _ => None,
+        });
     named.collect::<Vec<_>>().join(" ")
 }
 
@@ -75,17 +79,43 @@ fn geometry() -> Geometry {
     for bar in 1..=3_u32 {
         let left = f64::from(bar - 1) * 400.0;
         let number = Field::Num(f64::from(bar));
-        let staff = Rect { x: left, y: 100.0, w: 400.0, h: 40.0 };
+        let staff = Rect {
+            x: left,
+            y: 100.0,
+            w: 400.0,
+            h: 40.0,
+        };
         anchors.push(Anchor::new(format!("bar:{bar}").as_str(), "bar", staff).with("number", number.clone()));
         for beat in 0..4_u32 {
-            let slot = Rect { x: left + f64::from(beat) * 100.0, w: 100.0, ..staff };
+            let slot = Rect {
+                x: left + f64::from(beat) * 100.0,
+                w: 100.0,
+                ..staff
+            };
             let slot = Anchor::new(format!("beat:{bar}.{}", beat * 480).as_str(), "beat", slot).with("bar", number.clone());
-            anchors.push(slot.with("tick", Field::Num(f64::from(beat * 480))).with("beat", Field::Num(f64::from(beat + 1))));
+            anchors.push(
+                slot.with("tick", Field::Num(f64::from(beat * 480)))
+                    .with("beat", Field::Num(f64::from(beat + 1))),
+            );
         }
     }
-    let chord = Anchor::new("chord:1.960", "chord", Rect { x: 200.0, y: 70.0, w: 40.0, h: 16.0 }).with("bar", Field::Num(1.0));
+    let chord = Anchor::new(
+        "chord:1.960",
+        "chord",
+        Rect {
+            x: 200.0,
+            y: 70.0,
+            w: 40.0,
+            h: 16.0,
+        },
+    )
+    .with("bar", Field::Num(1.0));
     anchors.push(chord.with("tick", Field::Num(960.0)).with("beat", Field::Num(3.0)));
-    Geometry { view: "keyflow".into(), anchors, ..Geometry::default() }
+    Geometry {
+        view: "keyflow".into(),
+        anchors,
+        ..Geometry::default()
+    }
 }
 
 #[test]
@@ -95,9 +125,22 @@ fn a_chord_symbol_dragged_to_another_beat_is_moved_there_in_one_edit() {
     let from = Point { x: 210.0, y: 78.0 };
     let mut drag = |to: Point| {
         let anchors = geometry.at(from).into_iter().map(|a| a.id.to_string()).collect();
-        let press = Input::Press { at: from, mark: None, anchors, held: tool::Held::default(), button: Button::Left, clicks: 1 };
+        let press = Input::Press {
+            at: from,
+            mark: None,
+            anchors,
+            held: tool::Held::default(),
+            button: Button::Left,
+            clicks: 1,
+        };
         tool.input(&geometry, &press);
-        match tool.input(&geometry, &Input::Release { at: to, held: tool::Held::default() }) {
+        match tool.input(
+            &geometry,
+            &Input::Release {
+                at: to,
+                held: tool::Held::default(),
+            },
+        ) {
             Out::Commit(actions) => actions,
             _ => Vec::new(),
         }

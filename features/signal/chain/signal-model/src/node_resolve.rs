@@ -62,12 +62,12 @@ pub struct Resolved {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[expect(clippy::large_enum_variant, reason = "a resolved node is built once; boxing the leaf would change every reader")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a resolved node is built once; boxing the leaf would change every reader"
+)]
 pub enum ResolvedContent {
-    Leaf {
-        block_type: crate::block::BlockType,
-        block: Block,
-    },
+    Leaf { block_type: crate::block::BlockType, block: Block },
     Children(Vec<Resolved>),
 }
 
@@ -117,21 +117,10 @@ impl Report {
 ///
 /// [`ResolveError::NoSuchNode`] if the root is absent, [`ResolveError::Cycle`]
 /// if the tree references itself. Everything else is reported, not failed.
-pub fn resolve(
-    library: &NodeLibrary,
-    root: &NodeId,
-    variant: Option<&VariantId>,
-) -> Result<(Resolved, Report), ResolveError> {
+pub fn resolve(library: &NodeLibrary, root: &NodeId, variant: Option<&VariantId>) -> Result<(Resolved, Report), ResolveError> {
     let mut report = Report::default();
     let mut path = Vec::new();
-    let resolved = resolve_node(
-        library,
-        root,
-        variant,
-        &Inherited::default(),
-        &mut path,
-        &mut report,
-    )?;
+    let resolved = resolve_node(library, root, variant, &Inherited::default(), &mut path, &mut report)?;
     Ok((resolved, report))
 }
 
@@ -160,15 +149,11 @@ fn resolve_node(
     if path.contains(id) {
         return Err(ResolveError::Cycle { at: id.clone() });
     }
-    let node = library
-        .get(id)
-        .ok_or_else(|| ResolveError::NoSuchNode(id.clone()))?;
+    let node = library.get(id).ok_or_else(|| ResolveError::NoSuchNode(id.clone()))?;
 
     // The variant asked for, else the node's own default. `default_variant`
     // already falls back to the first when the default id has gone missing.
-    let chosen = variant
-        .and_then(|v| node.variant(v))
-        .or_else(|| node.default_variant());
+    let chosen = variant.and_then(|v| node.variant(v)).or_else(|| node.default_variant());
 
     let content = match &node.content {
         Content::Leaf { block_type, block } => ResolvedContent::Leaf {
@@ -188,11 +173,7 @@ fn resolve_node(
                 // recalls the chain with a different amp in it.
                 let child = replacement_for(library, &scope.replacements, child).unwrap_or(child);
                 // A child nothing has named uses its own default.
-                let child_variant = scope
-                    .selections
-                    .iter()
-                    .find(|s| &s.node == child)
-                    .map(|s| &s.variant);
+                let child_variant = scope.selections.iter().find(|s| &s.node == child).map(|s| &s.variant);
                 match resolve_node(library, child, child_variant, &scope, path, report) {
                     Ok(resolved) => children.push(resolved),
                     // A dangling reference is a hole, not a failure: play the
@@ -269,10 +250,7 @@ fn resolve_node(
 ///
 /// The nearer variant wins, so a Layer can pick a capture its Engine also
 /// picked differently — the same precedence overrides have.
-fn effective_selections(
-    variant: Option<&crate::node::Variant>,
-    inherited: &[Selection],
-) -> Vec<Selection> {
+fn effective_selections(variant: Option<&crate::node::Variant>, inherited: &[Selection]) -> Vec<Selection> {
     let own = variant.map_or(&[][..], |v| v.selections.as_slice());
     let mut out = own.to_vec();
     for selection in inherited {
@@ -288,18 +266,12 @@ fn effective_selections(
 ///
 /// Inherited ones come last, so a nearer variant's replacement of the same
 /// node wins — the same precedence as selections.
-fn effective_replacements(
-    variant: Option<&crate::node::Variant>,
-    inherited: &[Override],
-) -> Vec<Override> {
+fn effective_replacements(variant: Option<&crate::node::Variant>, inherited: &[Override]) -> Vec<Override> {
     let mut out: Vec<Override> = variant
         .map(|v| {
             v.overrides
                 .iter()
-                .filter(|ov| {
-                    matches!(ov.op, NodeOverrideOp::ReplaceRef { id: _ })
-                        && ov.path.segments().len() == 1
-                })
+                .filter(|ov| matches!(ov.op, NodeOverrideOp::ReplaceRef { id: _ }) && ov.path.segments().len() == 1)
                 .cloned()
                 .collect()
         })
@@ -317,11 +289,7 @@ fn effective_replacements(
 ///
 /// A replacement the library does not hold is ignored rather than followed
 /// into a hole: the original child still plays.
-fn replacement_for<'a>(
-    library: &'a NodeLibrary,
-    replacements: &[Override],
-    child: &'a NodeId,
-) -> Option<&'a NodeId> {
+fn replacement_for<'a>(library: &'a NodeLibrary, replacements: &[Override], child: &'a NodeId) -> Option<&'a NodeId> {
     replacements.iter().find_map(|ov| {
         let NodeOverrideOp::ReplaceRef { id: with } = &ov.op else {
             return None;
@@ -331,8 +299,7 @@ fn replacement_for<'a>(
             return None;
         };
         let wanted = segment_id(segment)?;
-        let names_child =
-            child.as_str() == wanted || library.get(child).is_some_and(|n| &n.name == wanted);
+        let names_child = child.as_str() == wanted || library.get(child).is_some_and(|n| &n.name == wanted);
         if !names_child {
             return None;
         }
@@ -427,15 +394,10 @@ fn find_descendant<'a>(node: &'a mut Resolved, wanted: &str) -> Option<&'a mut R
     };
     // Breadth first among siblings, so a direct child always beats a deeper
     // namesake — the nearer answer is the one an author meant.
-    if let Some(index) = children
-        .iter()
-        .position(|c| c.id.as_str() == wanted || c.name == wanted)
-    {
+    if let Some(index) = children.iter().position(|c| c.id.as_str() == wanted || c.name == wanted) {
         return children.get_mut(index);
     }
-    children
-        .iter_mut()
-        .find_map(|child| find_descendant(child, wanted))
+    children.iter_mut().find_map(|child| find_descendant(child, wanted))
 }
 
 /// A readable rendering of a path, for a report a person has to act on.
@@ -456,10 +418,9 @@ fn describe(path: &NodePath) -> String {
 
 const fn segment_id(segment: &NodePathSegment) -> Option<&String> {
     match segment {
-        NodePathSegment::Engine { id }
-        | NodePathSegment::Layer { id }
-        | NodePathSegment::Module { id }
-        | NodePathSegment::Block { id } => Some(id),
+        NodePathSegment::Engine { id } | NodePathSegment::Layer { id } | NodePathSegment::Module { id } | NodePathSegment::Block { id } => {
+            Some(id)
+        }
         // A parameter is handled by the caller; a raw segment addresses
         // nothing structural.
         NodePathSegment::Parameter { id: _ } | NodePathSegment::Raw { text: _ } => None,
@@ -479,11 +440,7 @@ fn set_parameter(node: &mut Resolved, param: &str, value: f32) -> bool {
     let ResolvedContent::Leaf { block, .. } = &mut node.content else {
         return false;
     };
-    let Some(index) = block
-        .parameters()
-        .iter()
-        .position(|p| p.id() == param || p.name() == param)
-    else {
+    let Some(index) = block.parameters().iter().position(|p| p.id() == param || p.name() == param) else {
         return false;
     };
     block.set_parameter_value(index, value);
@@ -551,11 +508,7 @@ mod tests {
 
     fn param_of(resolved: &Resolved, node: &NodeId, param: &str) -> Option<f32> {
         match &resolved.find(node)?.content {
-            ResolvedContent::Leaf { block, .. } => block
-                .parameters()
-                .iter()
-                .find(|p| p.id() == param)
-                .map(|p| p.value().get()),
+            ResolvedContent::Leaf { block, .. } => block.parameters().iter().find(|p| p.id() == param).map(|p| p.value().get()),
             ResolvedContent::Children(_) => None,
         }
     }
@@ -563,16 +516,8 @@ mod tests {
     #[test]
     fn a_tree_resolves_to_its_leaves_in_order() {
         let mut lib = NodeLibrary::new();
-        let comp = Node::leaf(
-            "Comp",
-            crate::block::BlockType::Compressor,
-            block_with("threshold", -40.0),
-        );
-        let amp = Node::leaf(
-            "AC30",
-            crate::block::BlockType::Amp,
-            block_with("gain", 0.5),
-        );
+        let comp = Node::leaf("Comp", crate::block::BlockType::Compressor, block_with("threshold", -40.0));
+        let amp = Node::leaf("AC30", crate::block::BlockType::Amp, block_with("gain", 0.5));
         let chain = Node::container("Worship", Role::Preset, Combine::Serial)
             .with_child(&comp)
             .with_child(&amp);
@@ -590,11 +535,7 @@ mod tests {
     #[test]
     fn an_override_reaches_one_parameter_of_one_block() {
         let mut lib = NodeLibrary::new();
-        let verb = Node::leaf(
-            "VERB 1",
-            crate::block::BlockType::Reverb,
-            block_with("mix", 0.08),
-        );
+        let verb = Node::leaf("VERB 1", crate::block::BlockType::Reverb, block_with("mix", 0.08));
         let verb_id = verb.id.clone();
 
         // "Ambient": the same reverb, wetter. The block itself is untouched.
@@ -603,9 +544,7 @@ mod tests {
         let mut ambient = ambient;
         ambient.overrides.push(Override::set(
             NodePath::new(vec![
-                NodePathSegment::Block {
-                    id: "VERB 1".into(),
-                },
+                NodePathSegment::Block { id: "VERB 1".into() },
                 NodePathSegment::Parameter { id: "mix".into() },
             ]),
             0.35,
@@ -626,11 +565,7 @@ mod tests {
         assert!(report.is_clean());
 
         // And the stored node is unchanged — one thing on disk, many voicings.
-        assert_eq!(
-            lib.get(&verb_id)
-                .map(|n| matches!(n.content, Content::Leaf { .. })),
-            Some(true)
-        );
+        assert_eq!(lib.get(&verb_id).map(|n| matches!(n.content, Content::Leaf { .. })), Some(true));
         let (again, _) = resolve(&lib, &root, None).expect("resolves");
         assert_eq!(param_of(&again, &verb_id, "mix"), Some(0.08));
     }
@@ -640,11 +575,7 @@ mod tests {
         let mut lib = NodeLibrary::new();
 
         // A pedal with two captures. Its "High" variant pushes the drive.
-        let pedal = Node::leaf(
-            "Drive",
-            crate::block::BlockType::Drive,
-            block_with("drive", 0.2),
-        );
+        let pedal = Node::leaf("Drive", crate::block::BlockType::Drive, block_with("drive", 0.2));
         let pedal_id = pedal.id.clone();
         let mut high = Variant::new("High");
         high.overrides.push(Override::set(
@@ -680,20 +611,13 @@ mod tests {
         let mut a = Node::container("A", Role::Module, Combine::Serial);
         let mut b = Node::container("B", Role::Module, Combine::Serial);
         // A -> B -> A. Reachable from a hand-edited styx file.
-        a.content = Content::Children {
-            nodes: vec![b.id.clone()],
-        };
-        b.content = Content::Children {
-            nodes: vec![a.id.clone()],
-        };
+        a.content = Content::Children { nodes: vec![b.id.clone()] };
+        b.content = Content::Children { nodes: vec![a.id.clone()] };
         let root = a.id.clone();
         lib.insert(a);
         lib.insert(b);
 
-        assert!(matches!(
-            resolve(&lib, &root, None),
-            Err(ResolveError::Cycle { .. })
-        ));
+        assert!(matches!(resolve(&lib, &root, None), Err(ResolveError::Cycle { .. })));
     }
 
     #[test]
@@ -710,11 +634,7 @@ mod tests {
         lib.insert(chain); // `absent` is deliberately never inserted.
 
         let (resolved, report) = resolve(&lib, &root, None).expect("still resolves");
-        assert_eq!(
-            resolved.leaves().len(),
-            1,
-            "the rest of the rig still plays"
-        );
+        assert_eq!(resolved.leaves().len(), 1, "the rest of the rig still plays");
         assert_eq!(report.missing, vec![absent_id]);
     }
 
@@ -723,25 +643,15 @@ mod tests {
     #[test]
     fn replace_ref_swaps_which_node_sits_at_a_position() {
         let mut lib = NodeLibrary::new();
-        let fender = Node::leaf(
-            "Fender Clean",
-            crate::block::BlockType::Amp,
-            block_with("gain", 0.3),
-        );
-        let ac30 = Node::leaf(
-            "AC30",
-            crate::block::BlockType::Amp,
-            block_with("gain", 0.7),
-        );
+        let fender = Node::leaf("Fender Clean", crate::block::BlockType::Amp, block_with("gain", 0.3));
+        let ac30 = Node::leaf("AC30", crate::block::BlockType::Amp, block_with("gain", 0.7));
         let fender_id = fender.id.clone();
         let ac30_id = ac30.id.clone();
 
         // The chain holds the Fender by default.
         let mut ambient = Variant::new("Ambient");
         ambient.overrides.push(Override {
-            path: NodePath::new(vec![NodePathSegment::Block {
-                id: "Fender Clean".into(),
-            }]),
+            path: NodePath::new(vec![NodePathSegment::Block { id: "Fender Clean".into() }]),
             op: NodeOverrideOp::ReplaceRef { id: "AC30".into() },
         });
         let ambient_id = ambient.id.clone();
@@ -796,11 +706,7 @@ mod tests {
     #[test]
     fn a_library_round_trips_through_styx() {
         let mut lib = NodeLibrary::new();
-        let amp = Node::leaf(
-            "AC30",
-            crate::block::BlockType::Amp,
-            block_with("gain", 0.7),
-        );
+        let amp = Node::leaf("AC30", crate::block::BlockType::Amp, block_with("gain", 0.7));
         let mut lead = Variant::new("Lead");
         lead.overrides.push(Override::set(
             NodePath::new(vec![
@@ -839,9 +745,7 @@ mod tests {
         // surfaced instead of swallowed.
         stale.overrides.push(Override::set(
             NodePath::new(vec![
-                NodePathSegment::Block {
-                    id: "Shimmer".into(),
-                },
+                NodePathSegment::Block { id: "Shimmer".into() },
                 NodePathSegment::Parameter { id: "mix".into() },
             ]),
             0.5,

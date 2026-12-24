@@ -16,7 +16,10 @@ const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
 
 fn host() -> AuHost {
-    AuHost::new(Setup { editors: true, shown: None })
+    AuHost::new(Setup {
+        editors: true,
+        shown: None,
+    })
 }
 
 /// Apple's AUDelay: aufx, dely, appl.
@@ -61,7 +64,12 @@ fn its_sound_fully_dry_is_its_input_and_a_block_never_allocates() {
     let host = host();
     let instance = host.instantiate(delay()).unwrap();
     let parameters = host.parameters(instance).unwrap();
-    let mix = parameters.iter().find(|parameter| parameter.name.to_lowercase().contains("dry")).expect("a dry/wet mix").id.clone();
+    let mix = parameters
+        .iter()
+        .find(|parameter| parameter.name.to_lowercase().contains("dry"))
+        .expect("a dry/wet mix")
+        .id
+        .clone();
     host.set_value(instance, mix, Normalized::new(0.0)).unwrap();
     host.execute(InstanceAction::Activate {
         instance,

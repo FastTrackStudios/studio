@@ -41,10 +41,7 @@ type GroupMap = HashMap<String, Vec<(u8, String, String, Option<f64>)>>;
 /// Panics if the hardcoded regular expressions cannot be compiled.
 #[must_use]
 pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, GainStageGroup> {
-    let amp_entries: Vec<&NamFileEntry> = entries
-        .values()
-        .filter(|e| e.kind == NamFileKind::AmpModel)
-        .collect();
+    let amp_entries: Vec<&NamFileEntry> = entries.values().filter(|e| e.kind == NamFileKind::AmpModel).collect();
 
     let mut groups = GroupMap::new();
     let mut grouped_hashes = std::collections::HashSet::new();
@@ -56,12 +53,10 @@ pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, Ga
             let prefix = caps[1].to_string();
             let num: u8 = caps[2].parse().unwrap_or(0);
             let label = format!("Gain {}", &caps[2]);
-            groups.entry(slugify(&prefix)).or_default().push((
-                num,
-                label,
-                entry.hash.clone(),
-                entry.gain,
-            ));
+            groups
+                .entry(slugify(&prefix))
+                .or_default()
+                .push((num, label, entry.hash.clone(), entry.gain));
             grouped_hashes.insert(&entry.hash);
         }
     }
@@ -76,12 +71,10 @@ pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, Ga
             let group_key = format!("{}_{}_{}", &caps[1], &caps[3], &caps[4]);
             let aggr: u8 = caps[2].parse().unwrap_or(0);
             let label = format!("aggr{aggr}");
-            groups.entry(slugify(&group_key)).or_default().push((
-                aggr,
-                label,
-                entry.hash.clone(),
-                entry.gain,
-            ));
+            groups
+                .entry(slugify(&group_key))
+                .or_default()
+                .push((aggr, label, entry.hash.clone(), entry.gain));
             grouped_hashes.insert(&entry.hash);
         }
     }
@@ -96,12 +89,10 @@ pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, Ga
             let prefix = caps[1].to_string();
             let num: u8 = caps[2].parse().unwrap_or(0);
             let label = format!("Gain {num}");
-            groups.entry(slugify(&prefix)).or_default().push((
-                num,
-                label,
-                entry.hash.clone(),
-                entry.gain,
-            ));
+            groups
+                .entry(slugify(&prefix))
+                .or_default()
+                .push((num, label, entry.hash.clone(), entry.gain));
             grouped_hashes.insert(&entry.hash);
         }
     }
@@ -133,17 +124,11 @@ pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, Ga
         });
         let group_key = slugify(&dir_key);
         for (i, entry) in dir_entries.iter().enumerate() {
-            let label = entry
-                .filename
-                .strip_suffix(".nam")
-                .unwrap_or(&entry.filename)
-                .to_string();
-            groups.entry(group_key.clone()).or_default().push((
-                i as u8,
-                label,
-                entry.hash.clone(),
-                entry.gain,
-            ));
+            let label = entry.filename.strip_suffix(".nam").unwrap_or(&entry.filename).to_string();
+            groups
+                .entry(group_key.clone())
+                .or_default()
+                .push((i as u8, label, entry.hash.clone(), entry.gain));
         }
     }
 
@@ -189,13 +174,7 @@ pub fn auto_group(entries: &HashMap<String, NamFileEntry>) -> HashMap<String, Ga
 fn slugify(s: &str) -> String {
     s.to_lowercase()
         .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
+        .map(|c| if c.is_alphanumeric() || c == '-' { c } else { '-' })
         .collect::<String>()
         .split('-')
         .filter(|s| !s.is_empty())
@@ -273,10 +252,7 @@ mod tests {
         for aggr in 0..=2 {
             let name = format!("Revv_Red_aggr{aggr}_mid_noPedal.nam");
             let hash = format!("revv_{aggr}");
-            entries.insert(
-                hash.clone(),
-                make_entry(&hash, &name, Some(f64::from(aggr) * 3.0)),
-            );
+            entries.insert(hash.clone(), make_entry(&hash, &name, Some(f64::from(aggr) * 3.0)));
         }
 
         let groups = auto_group(&entries);

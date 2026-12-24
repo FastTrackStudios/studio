@@ -3,9 +3,9 @@
 //! with the look rendering once, and switching back draws it as it was.
 //! (The arrangement's own is in `timeline-view/src/tests/themes.rs`.)
 
+use crate::{Mounted, light_look};
 use theme::Look;
 use view_shell::View;
-use crate::{Mounted, light_look};
 
 fn switching_the_look_redraws(view: View, size: (u32, u32)) {
     let mut mounted = Mounted::sized(view, view_fixtures::song(), size);
@@ -14,9 +14,15 @@ fn switching_the_look_redraws(view: View, size: (u32, u32)) {
     let (_, _, after) = mounted.pixels();
     let changed = before.chunks(4).zip(after.chunks(4)).filter(|(a, b)| a != b).count();
     let pixels = before.len() / 4;
-    assert!(changed * 5 > pixels, "{view:?}: a fifth of the pixels or more change: {changed} of {pixels}");
+    assert!(
+        changed * 5 > pixels,
+        "{view:?}: a fifth of the pixels or more change: {changed} of {pixels}"
+    );
     assert!(!reads.is_empty(), "{view:?} draws with the look");
-    assert!(reads.values().all(|n| *n == 1), "{view:?}: each part that reads the look renders once: {reads:?}");
+    assert!(
+        reads.values().all(|n| *n == 1),
+        "{view:?}: each part that reads the look renders once: {reads:?}"
+    );
     mounted.set_look(Look::fts());
     assert_eq!(mounted.pixels().2, before, "{view:?}: back in the default, drawn as it was");
 }

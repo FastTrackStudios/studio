@@ -39,7 +39,10 @@ pub const NOTES: [&str; 21] = [
 /// The tempo `held` carries, else [`DEFAULT_TEMPO`].
 #[must_use]
 pub fn tempo(held: &Held) -> f64 {
-    held.get(TEMPO).copied().filter(|bpm| bpm.is_finite() && *bpm > 0.0).unwrap_or(DEFAULT_TEMPO)
+    held.get(TEMPO)
+        .copied()
+        .filter(|bpm| bpm.is_finite() && *bpm > 0.0)
+        .unwrap_or(DEFAULT_TEMPO)
 }
 
 /// Note value `index` (into [`NOTES`]) in quarter notes.
@@ -55,7 +58,11 @@ pub fn note_beats(index: f64) -> f64 {
 #[must_use]
 pub fn typed_beats(text: &str) -> Option<f64> {
     let t = text.trim().to_ascii_lowercase();
-    let (body, flavour) = if let Some(body) = t.strip_suffix("dotted").or_else(|| t.strip_suffix('.')).or_else(|| t.strip_suffix('d')) {
+    let (body, flavour) = if let Some(body) = t
+        .strip_suffix("dotted")
+        .or_else(|| t.strip_suffix('.'))
+        .or_else(|| t.strip_suffix('d'))
+    {
         (body, 1.5)
     } else if let Some(body) = t.strip_suffix("triplet").or_else(|| t.strip_suffix('t')) {
         (body, 2.0 / 3.0)
@@ -272,7 +279,12 @@ impl Face {
             return Some(FileEdit::Asset(Some(path.to_string())));
         }
         let field = spec.state.as_ref()?;
-        let mut state: serde_json::Value = files.state.as_deref().and_then(|s| serde_json::from_str(s).ok()).filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+        let mut state: serde_json::Value = files
+            .state
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .filter(serde_json::Value::is_object)
+            .unwrap_or_else(|| serde_json::json!({}));
         state[field.as_str()] = serde_json::Value::String(path.to_string());
         Some(FileEdit::State(Some(state.to_string())))
     }
@@ -290,7 +302,11 @@ impl Face {
             let (lo, hi) = (v.range.0.min(v.range.1), v.range.0.max(v.range.1));
             (v.address.clone(), v.law.to_face(self.viewed(v, held)).clamp(lo, hi))
         });
-        self.controls.iter().map(|c| (c.address.clone(), self.shown(c, held))).chain(views).collect()
+        self.controls
+            .iter()
+            .map(|c| (c.address.clone(), self.shown(c, held)))
+            .chain(views)
+            .collect()
     }
 
     /// What view `v` reads of `held`, in its parameter's units: the tempo,
@@ -314,9 +330,9 @@ impl Face {
         if c.role == Role::Bypass {
             return c.clamp(held.get(BYPASS).copied().unwrap_or(1.0));
         }
-        c.writes.first().map_or(c.default, |(param, law)| {
-            c.clamp(law.to_face(self.schema.value(held, param)))
-        })
+        c.writes
+            .first()
+            .map_or(c.default, |(param, law)| c.clamp(law.to_face(self.schema.value(held, param))))
     }
 
     /// The engine's edits for control `address` moved to `value` (its own

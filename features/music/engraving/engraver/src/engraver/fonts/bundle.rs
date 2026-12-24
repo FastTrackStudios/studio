@@ -134,7 +134,12 @@ impl ChartFontBundle {
         use kurbo::Shape as _;
         // A music font's em is four staff spaces.
         const EM_SPACES: f64 = 4.0;
-        if let Some(known) = self.outlines.lock().ok().and_then(|outlines| outlines.inks.get(&codepoint).copied()) {
+        if let Some(known) = self
+            .outlines
+            .lock()
+            .ok()
+            .and_then(|outlines| outlines.inks.get(&codepoint).copied())
+        {
             return known;
         }
         let ink = self.cut_glyph(codepoint, EM_SPACES).map(|path| {
@@ -183,7 +188,11 @@ impl ChartFontBundle {
             .split(',')
             .map(|name| name.trim().trim_matches(['"', '\'']))
             .find_map(|name| fonts.iter().find(|(known, _)| *known == name).map(|(_, data)| data.clone()));
-        let sans = if italic { self.freesans_oblique_font_data.clone() } else { self.freesans_font_data.clone() };
+        let sans = if italic {
+            self.freesans_oblique_font_data.clone()
+        } else {
+            self.freesans_font_data.clone()
+        };
         let face = named.unwrap_or_else(|| sans.clone());
         let (Ok(face), Ok(sans)) = (skrifa::FontRef::new(face.as_slice()), skrifa::FontRef::new(sans.as_slice())) else {
             return (kurbo::BezPath::new(), 0.0);
@@ -197,7 +206,11 @@ impl ChartFontBundle {
             if let Some(path) = SMuFLFont::outline_of(font, c, font_size) {
                 out.extend(kurbo::Affine::translate((x, 0.0)) * path);
             }
-            x += f64::from(font.glyph_metrics(size, skrifa::prelude::LocationRef::default()).advance_width(glyph).unwrap_or(0.0));
+            x += f64::from(
+                font.glyph_metrics(size, skrifa::prelude::LocationRef::default())
+                    .advance_width(glyph)
+                    .unwrap_or(0.0),
+            );
         }
         (out, x)
     }

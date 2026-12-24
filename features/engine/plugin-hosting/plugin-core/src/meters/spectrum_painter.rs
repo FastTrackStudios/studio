@@ -116,26 +116,17 @@ const COLOR_BG: Color = Color::from_rgb8(14, 14, 16);
 
 /// Standard frequency grid positions (Hz).
 const GRID_FREQS: &[f64] = &[
-    20.0, 30.0, 50.0, 100.0, 200.0, 300.0, 500.0, 1_000.0, 2_000.0, 3_000.0, 5_000.0, 10_000.0,
-    20_000.0,
+    20.0, 30.0, 50.0, 100.0, 200.0, 300.0, 500.0, 1_000.0, 2_000.0, 3_000.0, 5_000.0, 10_000.0, 20_000.0,
 ];
 
 /// Major frequencies get slightly brighter grid lines and ticks.
-const MAJOR_FREQS: &[f64] = &[
-    20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0,
-];
+const MAJOR_FREQS: &[f64] = &[20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0];
 
 /// Build the per-column display values from a bin slice.
 ///
 /// Returns a `Vec<f64>` of length `n_cols`. Each entry is the display dB value
 /// (with slope applied), or `f64::NEG_INFINITY` if no valid bins exist.
-fn build_display_cols(
-    bins: &[f32],
-    n_cols: usize,
-    fft_size: usize,
-    sample_rate: f64,
-    cfg: &SpectrumConfig,
-) -> Vec<f64> {
+fn build_display_cols(bins: &[f32], n_cols: usize, fft_size: usize, sample_rate: f64, cfg: &SpectrumConfig) -> Vec<f64> {
     let n_bins = bins.len();
     let log_min = cfg.min_freq.max(1.0).log2();
 
@@ -272,14 +263,7 @@ fn build_path(cols: &[f64], cfg: &SpectrumConfig, w: f64, h: f64) -> Option<BezP
 }
 
 impl SceneOverlay for SpectrumPainter {
-    fn paint(
-        &mut self,
-        scene: &mut Scene,
-        transform: Affine,
-        width: u32,
-        height: u32,
-        _scale: f64,
-    ) {
+    fn paint(&mut self, scene: &mut Scene, transform: Affine, width: u32, height: u32, _scale: f64) {
         let w = width as f64;
         let h = height as f64;
         if w < 1.0 || h < 1.0 {
@@ -290,13 +274,7 @@ impl SceneOverlay for SpectrumPainter {
 
         // ── Background ────────────────────────────────────────────────────────
         if cfg.draw_background {
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                COLOR_BG,
-                None,
-                &Rect::new(0.0, 0.0, w, h),
-            );
+            scene.fill(Fill::NonZero, transform, COLOR_BG, None, &Rect::new(0.0, 0.0, w, h));
         }
         let fs = self.state.sample_rate.load(Ordering::Relaxed) as f64;
         let fft_size = self.state.fft_size.load(Ordering::Relaxed);

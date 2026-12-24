@@ -10,8 +10,8 @@
 //! drawn on a panel is the transfer function the audio thread applies
 //! rather than a drawing of one.
 
-use saturation::profiles::{Character, Controls, Profile, Voicing};
 use saturation::SatFreq;
+use saturation::profiles::{Character, Controls, Profile, Voicing};
 
 /// A centred trim: 0.5 is `at_noon`, and the ends reach `lo` and `hi`.
 fn trim(knob: f32, at_noon: f32, lo: f32, hi: f32) -> f32 {
@@ -219,7 +219,6 @@ mod tests {
         }
     }
 
-
     // ── The mapping ──────────────────────────────────────────────────────
 
     use crate::digital::{BITS_OFF, DigitalStage};
@@ -419,7 +418,13 @@ mod tests {
     #[test]
     fn the_clipper_holds_a_low_tone_at_its_ceiling_and_passes_one_under_it() {
         let tone = |level: f32, i: usize| level * (std::f32::consts::TAU * 60.0 * i as f32 / 48_000.0).sin();
-        let (mut pre, mut digital) = engine("clip", Controls { drive: 0.0, ..Controls::default() });
+        let (mut pre, mut digital) = engine(
+            "clip",
+            Controls {
+                drive: 0.0,
+                ..Controls::default()
+            },
+        );
         let mut over = 0.0f32;
         for i in 0..48_000 {
             let y = digital.process(0, pre.process(0, tone(4.0, i)));
@@ -428,8 +433,17 @@ mod tests {
             }
         }
         let ceiling = profile_by_id("clip").unwrap().voicing.headroom;
-        assert!((over - ceiling).abs() < 1.0e-3, "a tone 12 dB over peaks at {over}, the ceiling is {ceiling}");
-        let (mut pre, mut digital) = engine("clip", Controls { drive: 0.0, ..Controls::default() });
+        assert!(
+            (over - ceiling).abs() < 1.0e-3,
+            "a tone 12 dB over peaks at {over}, the ceiling is {ceiling}"
+        );
+        let (mut pre, mut digital) = engine(
+            "clip",
+            Controls {
+                drive: 0.0,
+                ..Controls::default()
+            },
+        );
         let mut worst = 0.0f32;
         for i in 0..48_000 {
             let x = tone(0.25, i);
@@ -440,5 +454,4 @@ mod tests {
         }
         assert!(worst < 1.0e-4, "a tone 12 dB under is changed by {worst}");
     }
-
 }

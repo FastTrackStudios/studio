@@ -158,12 +158,18 @@ impl Link {
 
     /// CLAP's id for `parameter`, and its description.
     pub fn find(&self, parameter: &ParameterId) -> Option<(u32, Parameter)> {
-        lock(&self.parameters).iter().find(|(_, described)| described.id == *parameter).cloned()
+        lock(&self.parameters)
+            .iter()
+            .find(|(_, described)| described.id == *parameter)
+            .cloned()
     }
 
     /// The description of CLAP's parameter `id`.
     pub fn by_clap(&self, id: u32) -> Option<Parameter> {
-        lock(&self.parameters).iter().find(|(clap, _)| *clap == id).map(|(_, parameter)| parameter.clone())
+        lock(&self.parameters)
+            .iter()
+            .find(|(clap, _)| *clap == id)
+            .map(|(_, parameter)| parameter.clone())
     }
 
     pub fn sent(&self, id: u32) -> Option<f64> {
@@ -248,7 +254,11 @@ pub(crate) fn describe(info: &ParamInfo) -> Parameter {
     let name = String::from_utf8_lossy(info.name).trim().to_string();
     let mut parameter = Parameter::new(
         info.id.get(),
-        if name.is_empty() { format!("Parameter {}", info.id.get()) } else { name },
+        if name.is_empty() {
+            format!("Parameter {}", info.id.get())
+        } else {
+            name
+        },
         Unit::Number { decimals: 2 },
         min,
         max,
@@ -270,7 +280,12 @@ mod place_tests {
     use super::ParameterIn;
 
     fn value(at: u64, value: f64, automated: bool) -> ParameterIn {
-        ParameterIn { id: 0, value, at, automated }
+        ParameterIn {
+            id: 0,
+            value,
+            at,
+            automated,
+        }
     }
 
     /// Queued in the order they arrive, each placed as `place` says.
@@ -291,7 +306,18 @@ mod place_tests {
         // The envelope's -12 dB queued, then the slot's own 0 dB set for the same frame.
         assert_eq!(queue(&[value(0, -12.0, true), value(0, 0.0, false)]), [0.0, -12.0]);
         assert_eq!(queue(&[value(0, 0.0, false), value(0, -12.0, true)]), [0.0, -12.0]);
-        assert_eq!(queue(&[value(5, 1.0, false), value(5, 2.0, false), value(5, 9.0, true), value(5, 3.0, false)]), [1.0, 2.0, 3.0, 9.0]);
-        assert_eq!(queue(&[value(9, 9.0, true), value(4, 4.0, false), value(4, 5.0, true), value(1, 1.0, true)]), [1.0, 4.0, 5.0, 9.0]);
+        assert_eq!(
+            queue(&[
+                value(5, 1.0, false),
+                value(5, 2.0, false),
+                value(5, 9.0, true),
+                value(5, 3.0, false)
+            ]),
+            [1.0, 2.0, 3.0, 9.0]
+        );
+        assert_eq!(
+            queue(&[value(9, 9.0, true), value(4, 4.0, false), value(4, 5.0, true), value(1, 1.0, true)]),
+            [1.0, 4.0, 5.0, 9.0]
+        );
     }
 }

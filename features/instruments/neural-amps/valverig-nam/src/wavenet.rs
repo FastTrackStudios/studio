@@ -31,8 +31,7 @@ use crate::engine::{self, Engine};
 use crate::error::{Error, Result};
 use crate::film::Film;
 use crate::format::{
-    FilmConfig, GatingMode, LayerArrayConfig, LayerConfig, MAX_HISTORY_FLOATS, PostStackHeadConfig,
-    WaveNetConfig, film_site,
+    FilmConfig, GatingMode, LayerArrayConfig, LayerConfig, MAX_HISTORY_FLOATS, PostStackHeadConfig, WaveNetConfig, film_site,
 };
 use crate::fused::{FusedLayers, PlainLayer};
 use crate::gating::Nonlinearity;
@@ -72,9 +71,7 @@ fn check_layer_array(a: &LayerArrayConfig) -> Result<()> {
         }
     }
     if !a.head1x1.active && a.films[film_site::HEAD1X1_POST].active {
-        return Err(Error::Config(
-            "Do not use post-head 1x1 FiLM if there is no head 1x1".into(),
-        ));
+        return Err(Error::Config("Do not use post-head 1x1 FiLM if there is no head 1x1".into()));
     }
     if a.layers.is_empty() {
         return Err(Error::Config("layer array has no layers".into()));
@@ -89,42 +86,17 @@ impl Layer {
     /// FiLM site.
     fn new(a: &LayerArrayConfig, l: &LayerConfig, r: &mut WeightReader<'_>) -> Result<Self> {
         let gated = l.gating_mode != GatingMode::None;
-        let z_channels = if gated {
-            2 * a.bottleneck
-        } else {
-            a.bottleneck
-        };
+        let z_channels = if gated { 2 * a.bottleneck } else { a.bottleneck };
 
-        let conv = Conv1D::new(
-            a.channels,
-            z_channels,
-            l.kernel_size,
-            true,
-            l.dilation,
-            a.groups_input,
-            r,
-        )?;
-        let input_mixin =
-            Conv1x1::new(a.condition_size, z_channels, false, a.groups_input_mixin, r)?;
+        let conv = Conv1D::new(a.channels, z_channels, l.kernel_size, true, l.dilation, a.groups_input, r)?;
+        let input_mixin = Conv1x1::new(a.condition_size, z_channels, false, a.groups_input_mixin, r)?;
         let layer1x1 = if a.layer1x1.active {
-            Some(Conv1x1::new(
-                a.bottleneck,
-                a.channels,
-                true,
-                a.layer1x1.groups,
-                r,
-            )?)
+            Some(Conv1x1::new(a.bottleneck, a.channels, true, a.layer1x1.groups, r)?)
         } else {
             None
         };
         let head1x1 = if a.head1x1.active {
-            Some(Conv1x1::new(
-                a.bottleneck,
-                a.head1x1.out_channels,
-                true,
-                a.head1x1.groups,
-                r,
-            )?)
+            Some(Conv1x1::new(a.bottleneck, a.head1x1.out_channels, true, a.head1x1.groups, r)?)
         } else {
             None
         };
@@ -158,12 +130,7 @@ impl Layer {
             head1x1,
             z: Buf::new(),
             output_next_layer: Buf::new(),
-            nonlinearity: Nonlinearity::new(
-                l.gating_mode,
-                l.activation.clone(),
-                l.secondary_activation.clone(),
-                a.bottleneck,
-            ),
+            nonlinearity: Nonlinearity::new(l.gating_mode, l.activation.clone(), l.secondary_activation.clone(), a.bottleneck),
             bottleneck: a.bottleneck,
             films,
         })
@@ -286,8 +253,7 @@ impl Layer {
             let src = f.output.left(n);
             let rows = self.z.rows();
             for c in 0..n {
-                self.z.data_mut()[c * rows..c * rows + bn]
-                    .copy_from_slice(&src[c * bn..(c + 1) * bn]);
+                self.z.data_mut()[c * rows..c * rows + bn].copy_from_slice(&src[c * bn..(c + 1) * bn]);
             }
         }
         if let Some(c) = &mut self.layer1x1 {
@@ -358,14 +324,7 @@ impl Layers {
 
     /// Run the chain over `n` frames of `input`, adding every layer's skip
     /// output to `skips`.
-    fn process(
-        &mut self,
-        arena: &mut Arena,
-        input: &Buf,
-        condition: &Buf,
-        skips: &mut Buf,
-        n: usize,
-    ) {
+    fn process(&mut self, arena: &mut Arena, input: &Buf, condition: &Buf, skips: &mut Buf, n: usize) {
         match self {
             Layers::Each(layers) => {
                 let mut input = input;
@@ -383,12 +342,7 @@ impl Layers {
     /// The last layer's output.
     fn output(&self) -> &Buf {
         match self {
-            Layers::Each(layers) => {
-                &layers
-                    .last()
-                    .expect("layer array has at least one layer")
-                    .output_next_layer
-            }
+            Layers::Each(layers) => &layers.last().expect("layer array has at least one layer").output_next_layer,
             Layers::Fused(f) => f.output(),
         }
     }
@@ -435,11 +389,7 @@ struct LayerArray {
 /// Skip channels a layer array accumulates: the width of each layer's head
 /// output, which the optional `head1x1` sets when it is active.
 fn head_output_size(p: &LayerArrayConfig) -> usize {
-    if p.head1x1.active {
-        p.head1x1.out_channels
-    } else {
-        p.bottleneck
-    }
+    if p.head1x1.active { p.head1x1.out_channels } else { p.bottleneck }
 }
 
 impl LayerArray {
@@ -448,11 +398,7 @@ impl LayerArray {
     fn new(p: &LayerArrayConfig, r: &mut WeightReader<'_>) -> Result<Self> {
         let head_output_size = head_output_size(p);
         let rechannel = Conv1x1::new(p.input_size, p.channels, false, 1, r)?;
-        let layers = p
-            .layers
-            .iter()
-            .map(|l| Layer::new(p, l, r))
-            .collect::<Result<Vec<_>>>()?;
+        let layers = p.layers.iter().map(|l| Layer::new(p, l, r)).collect::<Result<Vec<_>>>()?;
         let head_rechannel = Conv1D::new(
             head_output_size,
             p.head_size,
@@ -491,17 +437,12 @@ impl LayerArray {
     /// Every convolution the array runs through `Conv1D`, in execution
     /// order: the layers', unless they have been fused, and the head's.
     fn convs(&self) -> impl Iterator<Item = &Conv1D> {
-        self.layers
-            .convs()
-            .chain(std::iter::once(&self.head_rechannel))
+        self.layers.convs().chain(std::iter::once(&self.head_rechannel))
     }
 
     /// The reference's `get_receptive_field`: how far back the array reaches.
     fn receptive_field(&self) -> Result<usize> {
-        self.convs().try_fold(
-            0usize,
-            |acc, c| Ok(acc.saturating_add(c.receptive_field()?)),
-        )
+        self.convs().try_fold(0usize, |acc, c| Ok(acc.saturating_add(c.receptive_field()?)))
     }
 
     fn set_max_buffer_size(&mut self, arena: &mut Arena, n: usize) {
@@ -522,26 +463,14 @@ impl LayerArray {
     /// The skip accumulator starts from the previous array's head output, or
     /// from zero for the first array, following `_process_first` and
     /// `Process` upstream, which differ only in that seeding.
-    fn process(
-        &mut self,
-        arena: &mut Arena,
-        inputs: &Buf,
-        condition: &Buf,
-        head_inputs: Option<&Buf>,
-        n: usize,
-    ) {
+    fn process(&mut self, arena: &mut Arena, inputs: &Buf, condition: &Buf, head_inputs: Option<&Buf>, n: usize) {
         match head_inputs {
             Some(h) => self.head_inputs.left_mut(n).copy_from_slice(h.left(n)),
             None => self.head_inputs.zero_left(n),
         }
         self.rechannel.process(inputs, n);
-        self.layers.process(
-            arena,
-            &self.rechannel.output,
-            condition,
-            &mut self.head_inputs,
-            n,
-        );
+        self.layers
+            .process(arena, &self.rechannel.output, condition, &mut self.head_inputs, n);
         self.head_rechannel.process(arena, &self.head_inputs, n);
     }
 
@@ -579,14 +508,10 @@ struct Head {
 /// The `Head` constructor's own checks, which need only the config.
 fn check_head(p: &PostStackHeadConfig) -> Result<()> {
     if p.kernel_sizes.is_empty() {
-        return Err(Error::Config(
-            "WaveNet Head: kernel_sizes must be non-empty".into(),
-        ));
+        return Err(Error::Config("WaveNet Head: kernel_sizes must be non-empty".into()));
     }
     if p.kernel_sizes.contains(&0) {
-        return Err(Error::Config(
-            "WaveNet Head: kernel_sizes entries must be >= 1".into(),
-        ));
+        return Err(Error::Config("WaveNet Head: kernel_sizes entries must be >= 1".into()));
     }
     Ok(())
 }
@@ -597,11 +522,7 @@ impl Head {
         let mut convs = Vec::with_capacity(n);
         let mut cin = p.in_channels;
         for (i, &k) in p.kernel_sizes.iter().enumerate() {
-            let cout = if i + 1 == n {
-                p.out_channels
-            } else {
-                p.channels
-            };
+            let cout = if i + 1 == n { p.out_channels } else { p.channels };
             convs.push(Conv1D::new(cin, cout, k, true, 1, 1, r)?);
             cin = cout;
         }
@@ -614,11 +535,7 @@ impl Head {
 
     /// The reference's `receptive_field()`: one, plus `k - 1` per convolution.
     fn receptive_field(&self) -> usize {
-        1 + self
-            .convs
-            .iter()
-            .map(|c| c.kernel_size() - 1)
-            .sum::<usize>()
+        1 + self.convs.iter().map(|c| c.kernel_size() - 1).sum::<usize>()
     }
 
     fn set_max_buffer_size(&mut self, arena: &mut Arena, n: usize) {
@@ -638,19 +555,14 @@ impl Head {
             } else {
                 let (prev, cur) = self.convs.split_at_mut(i);
                 let in_ch = cur[0].in_channels();
-                self.activation
-                    .apply(&mut prev[i - 1].output.data_mut()[..in_ch * n]);
+                self.activation.apply(&mut prev[i - 1].output.data_mut()[..in_ch * n]);
                 cur[0].process(arena, &prev[i - 1].output, n);
             }
         }
     }
 
     fn last_output(&self) -> &Buf {
-        &self
-            .convs
-            .last()
-            .expect("head has at least one conv")
-            .output
+        &self.convs.last().expect("head has at least one conv").output
     }
 
     fn has_cached_prewarm_state(&self) -> bool {
@@ -706,9 +618,7 @@ pub(crate) struct WaveNet {
 /// the one the reference reports.
 fn check_shape(cfg: &WaveNetConfig, condition_dsp: Option<&dyn Engine>) -> Result<usize> {
     if cfg.layer_arrays.is_empty() {
-        return Err(Error::Config(
-            "WaveNet requires at least one layer array".into(),
-        ));
+        return Err(Error::Config("WaveNet requires at least one layer array".into()));
     }
     let last_head_size = cfg.layer_arrays.last().expect("checked above").head_size;
     let out_channels = match &cfg.head {
@@ -783,11 +693,7 @@ fn check_shape(cfg: &WaveNetConfig, condition_dsp: Option<&dyn Engine>) -> Resul
                 return Err(Error::Config(format!(
                     "layer array {i} accumulates {accumulator} skip channels ({}), but the \
                      preceding array's head produces {incoming}",
-                    if p.head1x1.active {
-                        "head1x1.out_channels"
-                    } else {
-                        "bottleneck"
-                    }
+                    if p.head1x1.active { "head1x1.out_channels" } else { "bottleneck" }
                 )));
             }
         }
@@ -915,10 +821,7 @@ impl WaveNet {
     /// How many of the layer arrays run fused.
     #[cfg(test)]
     pub(crate) fn fused_arrays(&self) -> usize {
-        self.layer_arrays
-            .iter()
-            .filter(|a| matches!(a.layers, Layers::Fused(_)))
-            .count()
+        self.layer_arrays.iter().filter(|a| matches!(a.layers, Layers::Fused(_))).count()
     }
 
     /// Whether a steady state has been cached, letting a later reset skip the
@@ -928,24 +831,14 @@ impl WaveNet {
         // state is outside the cache's reach, so restoring only the
         // convolution histories would not be a steady state at all.
         self.condition_dsp.is_none()
-            && self
-                .layer_arrays
-                .iter()
-                .all(LayerArray::has_cached_prewarm_state)
-            && self
-                .post_stack_head
-                .as_ref()
-                .is_none_or(Head::has_cached_prewarm_state)
+            && self.layer_arrays.iter().all(LayerArray::has_cached_prewarm_state)
+            && self.post_stack_head.as_ref().is_none_or(Head::has_cached_prewarm_state)
     }
 
     /// Everything between the input and the output, with `condition_input`
     /// already filled and the result left in `output_buf`.
     fn run_core(&mut self, n: usize) {
-        debug_assert!(
-            n <= self.max_buffer,
-            "block of {n} exceeds max buffer {}",
-            self.max_buffer
-        );
+        debug_assert!(n <= self.max_buffer, "block of {n} exceeds max buffer {}", self.max_buffer);
         let Self {
             condition_dsp,
             condition_input,
@@ -961,9 +854,7 @@ impl WaveNet {
 
         match condition_dsp {
             // With no condition DSP the conditioning signal is the input itself.
-            None => condition_output
-                .left_mut(n)
-                .copy_from_slice(condition_input.left(n)),
+            None => condition_output.left_mut(n).copy_from_slice(condition_input.left(n)),
             Some(dsp) => dsp.process_buf(condition_input, condition_output, n),
         }
 
@@ -973,20 +864,11 @@ impl WaveNet {
             } else {
                 let (prev, cur) = layer_arrays.split_at_mut(i);
                 let p = &prev[i - 1];
-                cur[0].process(
-                    arena,
-                    p.layer_outputs(),
-                    condition_output,
-                    Some(p.head_outputs()),
-                    n,
-                );
+                cur[0].process(arena, p.layer_outputs(), condition_output, Some(p.head_outputs()), n);
             }
         }
 
-        let final_head = layer_arrays
-            .last()
-            .expect("checked at construction")
-            .head_outputs();
+        let final_head = layer_arrays.last().expect("checked at construction").head_outputs();
         if let Some(head) = post_stack_head {
             let dst = scaled_head_scratch.left_mut(n);
             let src = final_head.left(n);
@@ -994,9 +876,7 @@ impl WaveNet {
                 dst[i] = *head_scale * src[i];
             }
             head.process(arena, scaled_head_scratch, n);
-            output_buf
-                .left_mut(n)
-                .copy_from_slice(head.last_output().left(n));
+            output_buf.left_mut(n).copy_from_slice(head.last_output().left(n));
         } else {
             let dst = output_buf.left_mut(n);
             let src = final_head.left(n);
@@ -1062,20 +942,11 @@ impl WaveNet {
         }
         let a = &self.layer_arrays[0];
         let c = a.rechannel.out_channels();
-        if c == 0
-            || a.rechannel.in_channels() != 1
-            || !a.rechannel.is_plain()
-            || !a.rechannel.bias().is_empty()
-        {
+        if c == 0 || a.rechannel.in_channels() != 1 || !a.rechannel.is_plain() || !a.rechannel.bias().is_empty() {
             return None;
         }
         let head = &a.head_rechannel;
-        if head.in_channels() != c
-            || head.out_channels() != 1
-            || !head.is_plain()
-            || head.dilation() != 1
-            || head.bias().len() != 1
-        {
+        if head.in_channels() != c || head.out_channels() != 1 || !head.is_plain() || head.dilation() != 1 || head.bias().len() != 1 {
             return None;
         }
         let Layers::Each(each) = &a.layers else {
@@ -1231,9 +1102,7 @@ impl Engine for WaveNet {
         // silently reading the wrong frames.
         debug_assert_eq!(input.rows(), self.in_channels);
         debug_assert_eq!(output.rows(), self.out_channels);
-        self.condition_input
-            .left_mut(n)
-            .copy_from_slice(input.left(n));
+        self.condition_input.left_mut(n).copy_from_slice(input.left(n));
         self.run_core(n);
         output.left_mut(n).copy_from_slice(self.output_buf.left(n));
     }
@@ -1255,9 +1124,7 @@ mod tests {
                 "gated": false, "head_bias": false
             }], "head": null, "head_scale": 0.02}
         }))?;
-        let ArchConfig::WaveNet(cfg) = file.config else {
-            panic!()
-        };
+        let ArchConfig::WaveNet(cfg) = file.config else { panic!() };
         WaveNet::new(cfg, &file.weights)
     }
 
@@ -1268,14 +1135,8 @@ mod tests {
     #[test]
     fn the_weight_array_must_be_exactly_consumed() {
         assert!(wavenet(vec![1], 3, SMALL).is_ok());
-        assert!(matches!(
-            wavenet(vec![1], 3, SMALL - 1),
-            Err(Error::WeightCount { .. })
-        ));
-        assert!(matches!(
-            wavenet(vec![1], 3, SMALL + 1),
-            Err(Error::WeightCount { .. })
-        ));
+        assert!(matches!(wavenet(vec![1], 3, SMALL - 1), Err(Error::WeightCount { .. })));
+        assert!(matches!(wavenet(vec![1], 3, SMALL + 1), Err(Error::WeightCount { .. })));
     }
 
     #[test]
