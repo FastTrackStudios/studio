@@ -407,22 +407,21 @@ pub(crate) struct Cooking {
     /// The lighting kind's player part, as the graph describes it.
     pub(crate) plays: Option<project_graph::Plays>,
     pub(crate) rate: time::SampleRate,
-    /// Each song's lights, and a copy ready to offer (taken whole, so a
-    /// switch copies nothing; another copy made after, off the switch).
+    /// Each song's lights, taken whole when it comes in (a switch copies
+    /// nothing) and built again after, off the switch.
     pub(crate) cooked: Arc<Mutex<Kept>>,
     /// The engine's mix, for the effect library its stage lays in (weak:
     /// the mix keeps this, to build songs again when the library changes).
     pub(crate) mix: std::sync::Weak<Mutex<Mix>>,
 }
 
-/// Each song's lights by folder, its copy ready to offer, and what they
-/// were built from.
+/// Each song's lights by folder, and what they were built from.
 type Kept = std::collections::HashMap<std::path::PathBuf, Song>;
 
 /// A song's lights built ahead.
 pub(crate) struct Song {
-    cooked: lighting_item_player::Cooked,
-    spare: Option<lighting_item_player::Cooked>,
+    /// `None` from its coming in until they're built again.
+    cooked: Option<lighting_item_player::Cooked>,
     /// Its project, to build it again from.
     project: Arc<ProjectState>,
     /// The library's files it plays, as they were ([`library_stamp`]).
@@ -437,14 +436,27 @@ impl Cooking {
     /// `project`'s lights (the song in `folder`) built now, kept for when
     /// it comes in. Nothing for a song with no lighting items.
     fn cook(&self, folder: &Path, project: &ProjectState) {
-        self.cook_shared(Self::key(folder), Arc::new(project.clone()));
+        let (key, project) = (Self::key(folder), Arc::new(project.clone()));
+        if let Some(song) = self.cooked_from(&key, project) {
+            self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(key, song);
+        }
     }
 
-    fn cook_shared(&self, key: std::path::PathBuf, project: Arc<ProjectState>) {
-        let Some(plays) = &self.plays else { return };
+    /// The song at `key` built again from `project`, the one it was built
+    /// from: nothing if it was built from a newer one, or let go, meanwhile.
+    fn cook_shared(&self, key: &Path, project: Arc<ProjectState>) {
+        let Some(song) = self.cooked_from(key, project) else { return };
+        let mut songs = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = songs.get_mut(key).filter(|kept| Arc::ptr_eq(&kept.project, &song.project)) {
+            *kept = song;
+        }
+    }
+
+    fn cooked_from(&self, key: &Path, project: Arc<ProjectState>) -> Option<Song> {
+        let plays = self.plays.as_ref()?;
         let timeline = lighting_timeline(&project, plays);
         if timeline.is_empty() {
-            return;
+            return None;
         }
         let rig = show_import::pairing::rig(&project);
         let mut stage = show_cook::Stage::from_project(&rig.patch, &rig.fixtures, &rig.show);
@@ -457,7 +469,7 @@ impl Cooking {
         };
         // What its per-frame effects hear, worked out now (as the song open's is).
         if stage.per_frame.is_some() {
-            let analysed = crate::song_analysis::kept_analysis(&key, &project, &mut Default::default());
+            let analysed = crate::song_analysis::kept_analysis(key, &project, &mut Default::default());
             stage.music = Some(Arc::new(crate::song_analysis::music(&project, analysed.as_deref())));
         }
         let song = lighting_item_player::Cook {
@@ -469,17 +481,8 @@ impl Cooking {
             desk: &project.show.desk,
             palettes: &project.show.palettes,
         };
-        let cooked = self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ);
-        let spare = Some(cooked.clone());
-        self.cooked.lock().unwrap_or_else(PoisonError::into_inner).insert(
-            key,
-            Song {
-                cooked,
-                spare,
-                project,
-                stamp,
-            },
-        );
+        let cooked = Some(self.source.cook(song, self.rate, show_player::DEFAULT_RATE_HZ));
+        Some(Song { cooked, project, stamp })
     }
 
     fn library(&self) -> Option<Arc<Traced<effect_library_folder::FolderLibrary>>> {
@@ -508,34 +511,27 @@ impl Cooking {
                 .0
                 .with(|library| library_stamp(library, &lighting_timeline(&project, plays), &project));
             if now != stamp {
-                self.cook_shared(key, project);
+                self.cook_shared(&key, project);
             }
         }
     }
 
-    /// The song's lights built ahead, a copy, taken whole: the one kept
-    /// stays for its next coming in, and its next copy is made on a thread
-    /// of its own (off the switch). With no copy ready, one is made now.
+    /// The song's lights built ahead, taken whole: those for its next
+    /// coming in are built again on a thread of their own (off the switch),
+    /// so a set holds each song's lights once.
     fn take(&self, folder: &Path) -> Option<lighting_item_player::Cooked> {
         let key = Self::key(folder);
-        let mut cooked = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
-        let Song { cooked: kept, spare, .. } = cooked.get_mut(&key)?;
-        let taken = spare.take().unwrap_or_else(|| kept.clone());
-        drop(cooked);
-        let again = self.cooked.clone();
-        let spawned = std::thread::Builder::new().name("setlist lights copy".into()).spawn(move || {
-            let mut cooked = again.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(Song {
-                cooked: kept,
-                spare: spare @ None,
-                ..
-            }) = cooked.get_mut(&key)
-            {
-                *spare = Some(kept.clone());
-            }
-        });
+        let mut songs = self.cooked.lock().unwrap_or_else(PoisonError::into_inner);
+        let song = songs.get_mut(&key)?;
+        let taken = song.cooked.take()?;
+        let project = song.project.clone();
+        drop(songs);
+        let again = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("setlist lights again".into())
+            .spawn(move || again.cook_shared(&key, project));
         if let Err(why) = spawned {
-            tracing::warn!(%why, "no thread to copy the song's lights: the next switch copies them");
+            tracing::warn!(%why, "no thread to build the song's lights again: its next coming in builds them");
         }
         Some(taken)
     }
@@ -742,7 +738,7 @@ impl set_performance::Engine for SetStage {
             return Ok(());
         }
         // The song left: its lights built again from it as it was left (an
-        // edit while it played), replacing the copy kept.
+        // edit while it played), replacing those kept.
         if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.as_path() != folder) {
             let (session, lighting) = (self.session.clone(), self.lighting.clone());
             let spawned = std::thread::Builder::new().name("setlist lights".into()).spawn(move || {

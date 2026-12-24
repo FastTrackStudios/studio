@@ -37,8 +37,10 @@ pub mod modes;
 pub mod picks;
 pub mod pictures;
 pub mod playing;
+mod regroup;
 mod rhythm;
 pub mod shadow;
+pub mod similar;
 pub mod symbols;
 pub mod tools;
 

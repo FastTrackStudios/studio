@@ -488,7 +488,21 @@ pub enum EventKind {
 
 /// The articulations a melody note can carry, by name, as the melody
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
-pub const MARKS: [&str; 7] = ["staccato", "accent", "tenuto", "marcato", "staccatissimo", "fall", "fermata"];
+/// `tremolo1` to `tremolo3` are its strokes: a note has one at most.
+pub const MARKS: [&str; 12] = [
+    "staccato",
+    "accent",
+    "tenuto",
+    "marcato",
+    "staccatissimo",
+    "fall",
+    "fermata",
+    "cross",
+    "ghost",
+    "tremolo1",
+    "tremolo2",
+    "tremolo3",
+];
 
 /// The most notes a chord of notes holds.
 pub const CHORD: usize = 8;
@@ -503,7 +517,7 @@ pub struct Event {
     /// Tied into the next note.
     pub tie: bool,
     /// Its articulations ([`MARKS`], a bit each).
-    pub marks: u8,
+    pub marks: u16,
     /// A slur starts on it (`(`).
     pub slur_start: bool,
     /// A slur ends on it (`)`).
@@ -842,7 +856,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
 /// How a bar of `beats` beats of 1/`denominator` groups them, as rests
 /// show it: 4 as 2+2, 5 as 3+2, 6/8 (and 9/8, 12/8) in threes, 6/4 as
 /// 3+3, 7/8 as 2+2+3, 7/4 as 4+3; any other, as one group.
-fn groups(beats: u32, denominator: u32) -> Vec<u32> {
+pub(super) fn groups(beats: u32, denominator: u32) -> Vec<u32> {
     match (beats, denominator) {
         (n, 8) if n > 3 && n.is_multiple_of(3) => vec![3; (n / 3) as usize],
         (4, _) => vec![2, 2],
@@ -870,7 +884,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         dots: u8::from(note.dotted),
         tuplet: note.tuplet,
     };
-    let mut marks = 0u8;
+    let mut marks = 0u16;
     for name in &note.articulations {
         let bit = MARKS
             .iter()
@@ -953,7 +967,9 @@ fn pitch_text(p: Pitch) -> String {
 }
 
 /// How a mark is written after a note.
-const MARK_TEXT: [&str; 7] = ["-.", "->", "--", "-^", "-!", "-fall", "-fermata"];
+const MARK_TEXT: [&str; MARKS.len()] = [
+    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3",
+];
 
 /// `event` as Keyflow writes it in a melody: a note (`F#:44.~-.`), a rest,
 /// or a chord of notes (`<C:4 E:4 G:4>2`).
