@@ -626,14 +626,17 @@ pub fn TuningEditor(
     // A finger on a note is the pointer; anywhere else one pans, two pinch
     // and a tap is a click.
     let fingers = use_hook(|| Rc::new(RefCell::new(Fingers::default())));
+    let began = use_hook(web_time::Instant::now);
+    let clock = move || began.elapsed().as_secs_f64() * 1000.0;
     let noted = use_hook(|| Rc::new(Cell::new(None::<i32>)));
     let touched: Rc<dyn Fn(Touched)> = {
         let (scene, feed) = (scene.clone(), feed.clone());
         Rc::new(move |touched: Touched| {
             let Some((camera, extent)) = scene.borrow().looks() else { return };
             match touched {
-                Touched::Nothing => {}
-                Touched::Tap((x, y)) => {
+                // A finger on a note never gets here, so nothing's carried.
+                Touched::Nothing | Touched::Carry { .. } | Touched::Drop(_) | Touched::Dropped => {}
+                Touched::Tap((x, y)) | Touched::Long((x, y)) => {
                     let (at, held) = (Point { x, y }, tool::Held::NONE);
                     feed(&Raw::Down {
                         at,
@@ -696,12 +699,9 @@ pub fn TuningEditor(
             let asked = {
                 let mut fingers = fingers.borrow_mut();
                 match phase {
-                    Phase::Down => {
-                        fingers.press(id, (on.x, on.y));
-                        Touched::Nothing
-                    }
+                    Phase::Down => fingers.press(id, (on.x, on.y), clock(), false),
                     Phase::Move => fingers.slide(id, (on.x, on.y)),
-                    Phase::Up => fingers.lift(id),
+                    Phase::Up => fingers.lift(id, (on.x, on.y), clock()),
                     Phase::Gone => {
                         fingers.gone();
                         Touched::Nothing
