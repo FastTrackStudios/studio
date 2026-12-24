@@ -267,10 +267,10 @@
 .ln[data-home-finger="on"] .ln-foot:not([data-foot-look="console"]) .ln-tr { width: 48px; height: 48px; border-radius: 24px; }
 .ln[data-home-finger="on"] .ln-tabs .tab.fav span { font-size: 11px; }
 /* Lyrics under a finger: the whole page down to the transport, to read from a stand. */
-[data-home-finger=on] .content .body.ln-songbody:has([data-home-lyrics]) { display: flex; flex-direction: column; padding-bottom: 140px; }
-[data-home-finger=on] .ln-songbody > .ln-page:has([data-home-lyrics]) { flex: 1 1 0; min-height: 0; }
-[data-home-finger=on] .ln-chart:has([data-home-lyrics]) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-[data-home-finger=on] [data-home-lyrics] { flex: 1 1 0; min-height: 0; height: auto !important; }
+.content .body.ln-songbody.ln-fills { display: flex; flex-direction: column; padding-bottom: 140px; }
+.content .body.ln-fills > .ln-page { flex: 1 1 0; min-height: 0; }
+.content .body.ln-fills .ln-chart { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.content .body.ln-fills [data-home-lyrics] { flex: 1 1 0; min-height: 0; height: auto !important; }
 
 /* The pill's sets, a dot each, under it at the window's very bottom (a
    phone: in the home indicator's band, --ln-dots-room deep). Not presses

@@ -253,3 +253,55 @@ fn now_playing_says_the_time_and_how_far_through() {
     };
     assert_eq!((unknown.clock().as_str(), unknown.through()), ("0:05", 0.0));
 }
+
+#[cfg(test)]
+mod lyrics_fill {
+    use dioxus::prelude::*;
+
+    #[component]
+    fn Lyrics(form: String, fills: bool) -> Element {
+        let song = launcher_model::SongSheet {
+            title: "Paper Boats".into(),
+            ..launcher_model::SongSheet::default()
+        };
+        // The app's page: as high as it says, unless the launcher has it fill.
+        let page = rsx! { div { "data-home-lyrics": "live", style: "position:relative; width:300px; height:520px; overflow:hidden;",
+            div { "data-words": "", style: "position:relative; width:100%; height:100%;" }
+        } };
+        rsx! {
+            style { {crate::STYLE} }
+            style { {crate::APP_STYLE} }
+            style { {crate::HOME_STYLE} }
+            style { {crate::LAUNCHER_STYLE} }
+            div { class: "ln", style: "position:absolute; inset:0;",
+                div { class: "ln-main", style: "position:absolute; inset:0;",
+                    div { class: "content", "data-form": form,
+                        crate::pages::detail::SongView { song, page, on_press: move |_| {}, fills }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The words' height in a window that size.
+    fn words(form: &str, size: (u32, u32), fills: bool) -> f32 {
+        let vdom = VirtualDom::new_with_props(Lyrics, LyricsProps { form: form.into(), fills });
+        let mut window = headless_window::Headless::new(vdom, size, 0.0);
+        window.settle(0.0);
+        window.settle(500.0);
+        window.find("[data-words]").expect("the lyrics").3
+    }
+
+    #[test]
+    fn under_a_finger_the_lyrics_reach_down_to_the_transport_in_the_app_too() {
+        for (form, size) in [("phone", (402, 874)), ("desktop", (820, 1180))] {
+            let (kept, filled) = (words(form, size, false), words(form, size, true));
+            assert!((kept - 520.0).abs() < 1.0, "{form}: as high as the page says, {kept}");
+            let room = f64::from(size.1) - 140.0;
+            assert!(
+                f64::from(filled) > room - 120.0 && f64::from(filled) <= room,
+                "{form}: {filled} of {room}"
+            );
+        }
+    }
+}

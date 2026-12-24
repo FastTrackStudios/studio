@@ -294,7 +294,7 @@ pub fn LauncherPage(
             Place::Rig => rsx! { SignalView { home: listed.clone(), phone, on_press } },
         },
         (Some(Opened::Setlist(_)), Some(Tab::Chart | Tab::Lyrics)) => rsx! {
-            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone() }
+            SongView { song: song(), page: page.clone(), on_press, progress: progress.clone(), fills: finger && here.tab() == Some(Tab::Lyrics) }
         },
         // Ignition's tabs: the app's page (`ignition-pages`: the stage's feed
         // and that tab's controls), the whole stage area.
