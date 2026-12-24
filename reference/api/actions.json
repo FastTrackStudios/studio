@@ -1,5 +1,5 @@
 {
-"version": "1.6",
+"version": "1.7",
 "contracts": {
 "account": {
  "actions": {
@@ -273,6 +273,7 @@
 },
 "chart_view": {
  "actions": {
+  "add_grace_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
   "add_interval": {"effect":"changes","input":{"properties":{"interval":{"format":"int8","maximum":127,"minimum":-128,"type":"integer"}},"required":["interval"],"type":"object"},"since":"1.0"},
   "add_to_chord": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.0"},
   "chart_copy": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
@@ -341,7 +342,7 @@
  },
  "definitions": {
   "Articulation": {"oneOf":[{"const":"accent","type":"string"},{"const":"staccato","type":"string"},{"const":"marcato","type":"string"},{"const":"fermata","type":"string"},{"const":"stop","type":"string"}]},
-  "NoteMark": {"oneOf":[{"const":"cross","type":"string"},{"const":"ghost","type":"string"},{"const":"tremolo","type":"string"},{"const":"staccatissimo","type":"string"},{"const":"fall","type":"string"}]},
+  "NoteMark": {"oneOf":[{"const":"cross","type":"string"},{"const":"ghost","type":"string"},{"const":"tremolo","type":"string"},{"const":"staccatissimo","type":"string"},{"const":"fall","type":"string"},{"const":"flam","type":"string"},{"const":"drag","type":"string"}]},
   "Push": {"oneOf":[{"const":"eighth","type":"string"},{"const":"sixteenth","type":"string"},{"const":"late_eighth","type":"string"},{"const":"late_sixteenth","type":"string"}]}
  }
 },
@@ -455,6 +456,7 @@
  "actions": {
   "add_comp_area": {"effect":"changes","input":{"properties":{"area":{"$ref":"#/$defs/Area"},"comp":{"$ref":"#/$defs/CompId"},"owner":{"$ref":"#/$defs/Owner"}},"required":["comp","area","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "add_lane": {"effect":"changes","input":{"properties":{"at":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"lane":{"$ref":"#/$defs/Lane"},"owner":{"$ref":"#/$defs/Owner"}},"required":["lane","owner"],"type":"object"},"needs":"edit","since":"1.0"},
+  "audition_lane": {"effect":"changes","input":{"properties":{"lane":{"anyOf":[{"$ref":"#/$defs/LaneId"},{"type":"null"}],"default":null},"owner":{"$ref":"#/$defs/Owner"}},"required":["owner"],"type":"object"},"needs":"edit","since":"1.7"},
   "clear_comp": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/CompId"},"owner":{"$ref":"#/$defs/Owner"}},"required":["id","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "comp_whole_lane": {"effect":"changes","input":{"properties":{"comp":{"$ref":"#/$defs/CompId"},"end":{"format":"double","type":"number"},"lane":{"$ref":"#/$defs/LaneId"},"owner":{"$ref":"#/$defs/Owner"},"start":{"format":"double","type":"number"}},"required":["comp","lane","start","end","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "create_comp": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/CompId"},"name":{"type":"string"},"owner":{"$ref":"#/$defs/Owner"}},"required":["id","name","owner"],"type":"object"},"needs":"edit","since":"1.0"},

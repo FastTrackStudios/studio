@@ -28,6 +28,8 @@ type Place = (MediaId, u64);
 struct Shelf {
     /// None: nothing there to read.
     tiles: HashMap<Place, Option<Tile>>,
+    /// How long each recording read from is, s; none, it can't be read.
+    lengths: HashMap<MediaId, Option<f64>>,
     held: usize,
     wanted: VecDeque<Place>,
     /// Being read now.
@@ -48,8 +50,9 @@ impl Shared {
         self.shelf.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn keep(&self, place: Place, tile: Option<Tile>) {
+    fn keep(&self, place: Place, tile: Option<Tile>, length: Option<f64>) {
         let mut shelf = self.shelf();
+        shelf.lengths.insert(place.0.clone(), length);
         if shelf.held > KEPT {
             // What's on screen is asked for again at once.
             shelf.tiles.clear();
@@ -99,13 +102,22 @@ impl Reader {
         }
     }
 
-    fn read(&mut self, (id, n): &Place) -> Option<Tile> {
+    /// The tile there, and how long its recording is, s.
+    fn read(&mut self, (id, n): &Place) -> (Option<Tile>, Option<f64>) {
         // A file that can't be read is drawn from its peaks: the item says it's offline.
-        let frames = self
+        let Some(frames) = self
             .open
             .entry(id.clone())
             .or_insert_with(|| self.store.read(id.clone()).ok())
-            .as_mut()?;
+            .as_mut()
+        else {
+            return (None, None);
+        };
+        let length = (frames.rate() > 0).then(|| frames.frames() as f64 / f64::from(frames.rate()));
+        (Reader::tile(frames.as_mut(), *n), length)
+    }
+
+    fn tile(frames: &mut dyn Frames, n: u64) -> Option<Tile> {
         let from = n * TILE;
         let count = frames.frames().saturating_sub(from).min(TILE) as usize;
         let channels = frames.channels().max(1);
@@ -131,8 +143,8 @@ impl Samples {
             std::thread::Builder::new().name("audio-editor-samples".into()).spawn(move || {
                 let mut reader = Reader::new(store);
                 while let Some(place) = shared.next() {
-                    let tile = reader.read(&place);
-                    shared.keep(place, tile);
+                    let (tile, length) = reader.read(&place);
+                    shared.keep(place, tile, length);
                 }
             })
         };
@@ -156,8 +168,8 @@ impl Samples {
         }
         if let Some(reader) = &mut self.here {
             drop(shelf);
-            let tile = reader.read(&place);
-            self.shared.keep(place, tile.clone());
+            let (tile, length) = reader.read(&place);
+            self.shared.keep(place, tile.clone(), length);
             return Ok(tile);
         }
         if shelf.reading.as_ref() != Some(&place) && !shelf.wanted.contains(&place) {
@@ -169,6 +181,17 @@ impl Samples {
             self.shared.woken.notify_one();
         }
         Err(Waiting)
+    }
+
+    /// How long `id` is, s: `Err` while it's on its way (its first tile
+    /// says), `Ok(None)` when it can't be read.
+    pub fn length(&mut self, id: &MediaId) -> Result<Option<f64>, Waiting> {
+        let known = |samples: &Samples| samples.shared.shelf().lengths.get(id).copied();
+        if let Some(length) = known(self) {
+            return Ok(length);
+        }
+        self.tile(id, 0)?;
+        known(self).ok_or(Waiting)
     }
 }
 
