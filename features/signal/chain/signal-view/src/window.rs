@@ -85,9 +85,9 @@ pub fn EffectWindow(
             div { style: "flex:0 0 40px; display:flex; align-items:center; gap:6px; padding:0 8px;",
                 button { "data-effect-before": "", title: "The effect before", style: "{button} {lit(false)} {step(before)}", onclick: move |_| if let Some(before) = before { onshow.call(before) }, "‹" }
                 button { "data-effect-after": "", title: "The effect after", style: "{button} {lit(false)} {step(after)}", onclick: move |_| if let Some(after) = after { onshow.call(after) }, "›" }
-                div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px;",
-                    span { style: "font-weight:600;", "{name}" }
-                    span { style: "color:#a1a1aa; margin-left:8px;", "{track}" }
+                div { style: "flex:1 1 0; min-width:0; display:flex; gap:8px; overflow:hidden; white-space:nowrap; font-size:13px;",
+                    div { style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:600;", "{name}" }
+                    div { style: "flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#a1a1aa;", "{track}" }
                 }
                 button { "data-effect-compare": "{on_b}", title: "Compare two settings", style: "{button} {lit(false)}", onclick: flip,
                     span { style: "color:{a};", "A" }

@@ -158,6 +158,8 @@ pub enum Menu {
     Icon,
     Fx,
     Sends,
+    /// Every list the strip has, one inside each row: a right press on it.
+    Strip,
 }
 
 impl Menu {
@@ -172,6 +174,7 @@ impl Menu {
             Menu::Group => "groups",
             Menu::Icon => "icon",
             Menu::Fx => "fx",
+            Menu::Strip => "strip",
             Menu::Sends => "sends",
         }
     }

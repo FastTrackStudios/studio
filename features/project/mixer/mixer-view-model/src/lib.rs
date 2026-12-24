@@ -49,6 +49,7 @@ pub mod modes;
 pub mod output;
 pub mod pointer;
 pub mod rack;
+pub mod rides;
 pub mod sends;
 
 /// One channel strip as the mixer draws it: old `daw_proto::Track`'s

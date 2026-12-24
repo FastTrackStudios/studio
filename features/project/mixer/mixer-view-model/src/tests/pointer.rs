@@ -50,6 +50,17 @@ fn a_press_names_its_strip_and_hit_area_by_the_anchors_under_it() {
 }
 
 #[test]
+fn a_right_press_anywhere_on_a_strip_opens_all_it_has() {
+    let mut tool = MixerTool::new(scene());
+    for on in [vec!["strip:1@fader".to_owned(), "strip:1".to_owned()], vec!["strip:1".to_owned()], vec!["step:1".to_owned()]] {
+        let input = Input::Press { at: Point { x: 10.0, y: 5.0 }, mark: None, anchors: on.clone(), held: Held::NONE, button: tool::Button::Right, clicks: 1 };
+        let out = tool.input(&tool::Geometry::default(), &input);
+        assert_eq!(out, Out::Commit(vec![Act::Open { guid: "1".into(), menu: Menu::Strip }]), "{on:?}");
+        assert_eq!(moved(&mut tool, 40.0, Held::NONE), Out::Nothing, "nothing held");
+    }
+}
+
+#[test]
 fn a_button_is_one_edit_on_the_press() {
     let mut tool = MixerTool::new(scene());
     let out = press(&mut tool, "mute", 0.0, Held::NONE, 1);

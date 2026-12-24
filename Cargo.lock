@@ -14501,10 +14501,12 @@ name = "mixer-view-model"
 version = "26.12.3"
 dependencies = [
  "automation",
+ "curve",
  "effect-chains",
  "group",
  "key-bindings",
  "mixer",
+ "parameters",
  "plugin-host",
  "project",
  "routing",

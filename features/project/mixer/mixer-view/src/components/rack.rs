@@ -40,6 +40,12 @@ pub(super) struct Naming {
 pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, host: Option<InsertsHost>, mut open: Signal<Vec<BlockId>>, mut naming: Signal<Option<Naming>>) {
     match ask {
         Ask::Edit(edit) => run(execute, "inserts", edit),
+        Ask::Added(block, edit) => {
+            run(execute, "inserts", edit);
+            if let Some(host) = host {
+                host.open.call(block);
+            }
+        }
         Ask::Open(block) => {
             if let Some(host) = host {
                 host.open.call(block);

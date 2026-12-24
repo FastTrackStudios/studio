@@ -319,8 +319,8 @@ pub fn Menu(
                 .fts-menu-item[data-enabled="false"] {{ color: #5d6169; background: transparent; }}
             "#
         }
-        // The press outside the list shuts it.
-        div { "data-menu-shade": "", style: "position:absolute; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
+        // The press outside the list shuts it, anywhere in the window.
+        div { "data-menu-shade": "", style: "position:fixed; inset:0; z-index:58;", onmousedown: move |_| on_close.call(()) }
         div {
             "data-menu": "",
             tabindex: "0",

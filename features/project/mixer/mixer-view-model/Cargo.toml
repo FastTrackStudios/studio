@@ -20,6 +20,9 @@ effect-chains.workspace = true
 timeline.workspace = true
 # A strip's automation mode.
 automation.workspace = true
+# What its fader shows while an envelope plays it.
+curve.workspace = true
+parameters.workspace = true
 # An insert: the block added, its effect's id, its presets.
 signal.workspace = true
 plugin-host.workspace = true

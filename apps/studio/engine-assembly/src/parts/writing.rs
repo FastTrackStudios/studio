@@ -41,6 +41,9 @@ pub(crate) struct Writing {
     /// The envelopes a touch in a writing mode writes that the document
     /// hasn't: each added with its first pass, as one step.
     made: Mutex<BTreeMap<automation::EnvelopeId, automation::Envelope>>,
+    /// The transport as the writer last heard it, and on which frame of the
+    /// engine's clock.
+    heard: Mutex<Option<(transport::TransportState, u64)>>,
 }
 
 /// How long a window's values with no gesture around them stay quiet
@@ -58,6 +61,7 @@ impl Default for Writing {
             unkept: Mutex::default(),
             settings,
             made: Mutex::default(),
+            heard: Mutex::default(),
         }
     }
 }
@@ -96,6 +100,28 @@ impl Writing {
             shown.insert(instance);
         } else {
             shown.remove(&instance);
+        }
+    }
+}
+
+/// What the transport did between two looks at it (`before` on frame `from`
+/// of the engine's clock, `after` on frame `until`), and where on the
+/// timeline that was: a stop or a jump is where the playhead had got to.
+fn moved(before: &transport::TransportState, from: u64, after: &transport::TransportState, until: u64) -> Option<(Moved, f64)> {
+    let was = |clock: u64| before.rate.seconds(before.position_at(clock)).0;
+    match (before.playing, after.playing) {
+        (false, true) => Some((Moved::Play, after.rate.seconds(after.position_at(until)).0)),
+        (true, false) => Some((Moved::Stop, was(from))),
+        (false, false) => None,
+        (true, true) => {
+            if let Some(jump) = before.loop_jump_in(from, until) {
+                return Some((Moved::Wrap, was(jump.saturating_sub(1))));
+            }
+            // Where it would have been by now, had nothing moved it. A new
+            // play rate or tempo carries on from where it was, to the sample.
+            let off = before.position_at(until).0.abs_diff(after.position_at(until).0);
+            let ran = until.saturating_sub(from);
+            (before != after && off > ran.max(2)).then(|| (Moved::Locate, was(from)))
         }
     }
 }
@@ -187,6 +213,7 @@ impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
     pub(crate) fn run_writing(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let actions::Action::AutomationWriting(action) = action else { unreachable!("routed here by `run`") };
+        self.hear_transport();
         let now = |at: Option<f64>| at.unwrap_or_else(|| self.playhead());
         let writer = &self.writing.writer;
         let answer = match action {
@@ -230,6 +257,7 @@ impl Engine {
     /// stable id), and the quiet touches of controllers without touch
     /// sense ended. Only instances with an open editor are asked.
     pub fn writing_tick(&self) {
+        self.hear_transport();
         let at = self.playhead();
         let shown = self.writing.open_editors.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let changed = if shown.is_empty() { Vec::new() } else { self.editors_changes(&shown) };
@@ -289,13 +317,20 @@ impl Engine {
             .collect()
     }
 
-    /// The transport moved: the writer hears it (a pass ends at a stop or
-    /// a locate; write mode starts on play).
-    pub(crate) fn writer_heard(&self, moved: Moved) {
+    /// What the transport did since the writer last looked, told to it (a
+    /// pass ends at a stop, a locate or a loop's end; write mode starts on
+    /// play). Read from the transport itself: a window, the setlist or an
+    /// outside player moves it without an action of the engine's.
+    pub(crate) fn hear_transport(&self) {
+        use transport::Transport as _;
+        let (state, clock) = (self.transport.sent(), self.transport.now());
+        let before = self.writing.heard.lock().unwrap_or_else(PoisonError::into_inner).replace((state, clock));
+        let (before, from) = before.unwrap_or((transport::TransportState { playing: false, ..state }, clock));
+        let Some((moved, at)) = moved(&before, from, &state, clock) else { return };
         if moved == Moved::Play {
             self.follow_writer();
         }
-        self.writing.writer.transport(moved, self.playhead());
+        self.writing.writer.transport(moved, at);
         // A refused write is the project's own refusal, already reported there.
         let _ = self.deliver_writing();
     }
@@ -383,6 +418,16 @@ impl Engine {
         }
         let mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         let mut holds = self.writing.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let effect = match effect {
+            // The hand says the fader's value; the engine trims by the
+            // difference from the strip's own, which it plays already.
+            Effect::Trim(value) => match own_value(&self.project.state(), address) {
+                Some(own) if which == 1 => Effect::Trim(value - own),
+                Some(own) if own > 0.0 => Effect::Trim(value / own),
+                _ => Effect::Hold(value),
+            },
+            other => other,
+        };
         let hold = holds.entry(fader).or_default();
         hold.return_frames = (self.writing.settings.return_seconds * f64::from(mix.rate.hz())).round() as u32;
         let slot = if which == 0 { &mut hold.volume } else { &mut hold.pan };

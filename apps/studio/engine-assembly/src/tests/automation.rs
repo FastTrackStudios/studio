@@ -411,9 +411,9 @@ fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step(
     super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
     super_run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }));
     engine.transport.execute(TransportAction::Play).unwrap();
-    engine.writer_heard(automation_writing::Transport::Play);
     ride(&engine);
     assert!(engine.project.state().automation.envelopes().is_empty(), "read writes nothing");
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5, "nor edits the strip as it's held");
     super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
     let before = engine.project.state().automation.clone();
     ride(&engine);
@@ -424,6 +424,43 @@ fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step(
     assert_eq!(written.value_at(1.0), Some(0.5), "and back after it");
     super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
     assert_eq!(engine.project.state().automation, before, "one undo takes both back");
+}
+
+/// Played from a window (its transport, no action of the engine's), a
+/// fader held in trim/read is heard at the value the hand holds, and back
+/// at its own once let go, with nothing in the document.
+#[test]
+fn a_fader_held_while_it_plays_is_heard_at_the_hands_value() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut wav = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..4 * RATE {
+        wav.write_sample(LEVEL).expect("write");
+    }
+    wav.finalize().expect("finish the wav");
+    let engine = playing(256);
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }));
+    super_run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 4.0) }));
+    let level = |engine: &Engine| {
+        let wav = engine.render_wav(u64::from(RATE / 2)).expect("renders");
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+        reader.samples::<f32>().last().expect("sound").expect("a sample")
+    };
+    let own = level(&engine);
+    let writing = |action: WritingAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::AutomationWriting(action) }).expect("writes");
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let touch = writing(WritingAction::BeginTouch { address: volume, at: None }).expect("a touch");
+    let touch: automation_writing::Touch = serde_json::from_value(touch).expect("a touch");
+    writing(WritingAction::TouchValue { touch, value: 0.25, at: None });
+    let held = level(&engine);
+    writing(WritingAction::EndTouch { touch, at: None });
+    let after = level(&engine);
+    assert!((held / own - 0.5).abs() < 1e-3, "heard at the hand's: {held} against {own}");
+    assert!((after / own - 1.0).abs() < 1e-3, "and back: {after}");
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5);
 }
 
 fn super_run(engine: &Engine, action: ProjectAction) {

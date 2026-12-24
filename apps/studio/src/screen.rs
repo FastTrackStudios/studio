@@ -709,7 +709,9 @@ impl Screen {
         let Some(dock) = self.dock.get() else {
             return Err(actions::Refusal::Action(actions::ActionError::NotServed { name: name() }));
         };
-        if let Some(why) = crate::dock_actions::by_screenset_only(action) {
+        // A window floating over the layout is nobody's screenset's: it closes.
+        let floating = matches!(action, workspace::DockAction::ClosePanel { panel } if floats(&dock.space(), &panel.0));
+        if let Some(why) = crate::dock_actions::by_screenset_only(action).filter(|_| !floating) {
             return Err(actions::Refusal::Action(actions::ActionError::BadArguments { name: name(), why: why.to_owned() }));
         }
         let Some(intent) = crate::dock_actions::intent(action)? else {
@@ -1155,6 +1157,17 @@ impl Screen {
         Ok(())
     }
 
+    /// The effect's window drawn over the others, closed; false with none.
+    fn close_top_effect(&self) -> bool {
+        let Some(dock) = self.dock.get() else { return false };
+        let space = dock.space();
+        let top = space.floats.iter().rev().flat_map(|float| float.root.stacks()).flat_map(|stack| stack.tabs.clone()).find(|panel| space.panel(*panel).is_some_and(|panel| panel.kind == EFFECT.into()));
+        let Some(panel) = top else { return false };
+        dock.edit(|space| space.close(panel).ok());
+        self.redraw();
+        true
+    }
+
     /// Effect `block`'s window: the one it has, brought to the front, or a
     /// new one; a hosted plug-in's is its own editor.
     fn open_effect(&self, block: effect_chains::BlockId) {
@@ -1315,6 +1328,11 @@ impl Screen {
         let context = self.key_context.borrow_mut().take().unwrap_or_default();
         if keyboard_focus::typing() || used {
             return false;
+        }
+        // Escape puts the effect's window on top away first, once no
+        // sequence is waiting for it.
+        if chord.key == "escape" && chord.modifiers == key_bindings::Modifiers::default() && !repeat && self.sequence.borrow().pending().0.is_empty() && self.close_top_effect() {
+            return true;
         }
         // A held binding (`z`, the zoom tool): run as its key goes down, its
         // release kept for when it comes up; the key goes on to any
@@ -3201,6 +3219,11 @@ fn catalog() -> Catalog {
 /// The kind of panel an effect's own window is.
 const EFFECT: &str = "effect";
 
+/// Whether panel `id` is in a window floating over the layout.
+fn floats(space: &dock_model::dockspace::Dockspace, id: &str) -> bool {
+    dock_model::dockspace::InstanceId::parse(id).is_some_and(|id| space.floats.iter().any(|float| float.root.stacks().iter().any(|stack| stack.tabs.contains(&id))))
+}
+
 /// A floating window at `x`, `y`, `w` by `h`: where a panel that opens over
 /// the window opens.
 fn floating(x: f32, y: f32, w: f32, h: f32) -> Place {
@@ -4608,6 +4631,11 @@ pub fn MixerPanelHere() -> Element {
     let (touching, touches) = (screen.clone(), use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(FaderTouches::default()))));
     let touch = use_callback(move |what: mixer_view::Touching| touches.borrow_mut().run(&touching, what));
     use_context_provider(|| mixer_view::TouchHost(touch));
+    // Every fader an envelope moves, where it is now.
+    let moves = use_memo(move || mixer_view_model::rides::Rides::of(&project_now.read()));
+    let playhead = screen.playhead;
+    let rides = use_memo(move || moves.read().at(f64::from(playhead())));
+    use_context_provider(|| mixer_view::RidesHost(rides.into()));
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();

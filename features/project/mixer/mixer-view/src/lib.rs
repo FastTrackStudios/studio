@@ -27,7 +27,7 @@ mod prelude {
 
 pub use components::mixer::{ChannelStripPreview, MixerPanel};
 pub use components::rack::InsertsHost;
-pub use components::touch::{TouchHost, Touching};
+pub use components::touch::{RidesHost, TouchHost, Touching};
 pub use remote::MixerRemote;
 
 /// What the mixer draws with: the pages it asks a pack for and the fields

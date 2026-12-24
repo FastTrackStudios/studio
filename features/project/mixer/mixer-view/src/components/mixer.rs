@@ -440,6 +440,8 @@ pub fn MixerPanel(
             }
             MeterCopy { guids: shown.iter().map(|(track, ..)| track.guid.clone()).collect::<Vec<_>>(), meters: meters.clone() }
 
+            super::touch::RideCopy { meters: meters.clone(), drafts, scene: super::touch::Shared(scene.clone()) }
+
             // The tracks' inserts, over their strips.
             super::rack::InsertRack {
                 project: project.clone(),
@@ -533,7 +535,8 @@ pub fn MixerPanel(
                         surface_top.set(client.y - on.y);
                         origin.set((client.x - on.x, client.y - on.y));
                         let at = tool::Point { x: on.x + scroll.get(), y: on.y };
-                        let raw = tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button: tool::Button::Left, clicks: 1 };
+                        let button = if evt.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) { tool::Button::Right } else { tool::Button::Left };
+                        let raw = tool_host::host::Raw::Down { at, held: held_of(evt.modifiers()), button, clicks: 1 };
                         let effects = tools.borrow_mut().input(&aimed.borrow(), &raw);
                         apply(effects, (on.x, on.y));
                     }
@@ -664,6 +667,17 @@ fn rows_of(which: hit::Menu, project: &ProjectState, track: track::TrackId, pick
         hit::Menu::Automation => edits(modes::automation_menu(project, track.into(), picked)),
         hit::Menu::PanMode => edits(modes::pan_menu(project, track.into(), picked)),
         hit::Menu::Fx => inserts::chain_menu(project, effect_chains::Owner::Track(track), picked, &super::rack::presets()),
+        hit::Menu::Strip => {
+            let lists = [
+                ("Output", hit::Menu::Output),
+                ("Sends", hit::Menu::Sends),
+                ("Inserts", hit::Menu::Fx),
+                ("Automation", hit::Menu::Automation),
+                ("Pan", hit::Menu::PanMode),
+                ("Groups", hit::Menu::Group),
+            ];
+            lists.into_iter().map(|(label, which)| Row::Sub(label.into(), rows_of(which, project, track, picked))).collect()
+        }
         // The input's list is its own (`input_menu`); icons' lands with #856.
         hit::Menu::Input | hit::Menu::Icon => Vec::new(),
     }

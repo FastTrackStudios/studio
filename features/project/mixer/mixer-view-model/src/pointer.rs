@@ -225,9 +225,15 @@ impl Tool for MixerTool {
 
     fn input(&mut self, _: &Geometry, input: &Input) -> Out<Act> {
         match input {
-            Input::Press { at, anchors, held, clicks, .. } => {
+            Input::Press { at, anchors, held, clicks, button, .. } => {
                 self.grab = None;
                 let Some(spot) = spot(anchors) else { return Out::Nothing };
+                // A right press anywhere on a strip: all it has, in a list.
+                if *button == tool::Button::Right {
+                    let (Spot::Step { guid } | Spot::Strip { guid } | Spot::Area { guid, .. }) = spot;
+                    let track = self.strip(&guid).is_some_and(|strip| strip.is_track());
+                    return if track { Out::Commit(vec![Act::Open { guid, menu: hit::Menu::Strip }]) } else { Out::Nothing };
+                }
                 match spot {
                     Spot::Step { guid } => match self.strip(&guid) {
                         Some(strip) if strip.is_folder && *clicks < 2 => Out::Commit(vec![Act::Fold { guid }]),
@@ -276,10 +282,11 @@ impl Tool for MixerTool {
     }
 }
 
-/// The profile that gives the mixer's tool every left press on a strip or
-/// its step.
+/// The profile that gives the mixer's tool every left and right press on a
+/// strip or its step.
 #[must_use]
 pub fn profile() -> tool::Profile {
-    let pick = |over: &str| tool::Pick { over: over.into(), held: None, on: tool::Trigger::default(), tool: MIXER.into() };
-    tool::Profile { name: "mixer".into(), picks: vec![pick("step"), pick("strip")] }
+    let pick = |over: &str, button| tool::Pick { over: over.into(), held: None, on: tool::Trigger::Press { button, clicks: None }, tool: MIXER.into() };
+    let buttons = [tool::Button::Left, tool::Button::Right];
+    tool::Profile { name: "mixer".into(), picks: buttons.into_iter().flat_map(|button| [pick("step", button), pick("strip", button)]).collect() }
 }

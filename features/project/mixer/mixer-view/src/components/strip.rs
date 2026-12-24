@@ -54,6 +54,12 @@ pub fn strip_width(look: &Look) -> f32 {
     look.pages.theme_of(STRIP).and_then(|t| t.authored_size(STRIP)).map_or(86.0, |(w, _)| w as f32)
 }
 
+/// A gain as a strip's readout says it: dB, or `-inf`.
+pub(crate) fn level_label(gain: f64) -> String {
+    let db = if gain > 0.0 { 20.0 * gain.log10() } else { f64::NEG_INFINITY };
+    if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() }
+}
+
 /// A meter reading (amplitude) as a meter's travel, 0 to 1: the meters'
 /// scale (`level-scale`).
 pub(crate) fn travel(level: f32) -> f64 {
@@ -66,8 +72,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
     let own = track.color.map(|c| Color::rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
     let colour = look.track(own);
     let tint = own.map_or(look.mixer.strip, |_| colour.mix(Color::rgb(0, 0, 0), 0.3));
-    let db = if track.volume > 0.0 { 20.0 * track.volume.log10() } else { f64::NEG_INFINITY };
-    let label = if db.is_finite() { format!("{db:.1}") } else { "-inf".to_owned() };
+    let label = level_label(track.volume);
     let peak = levels.hold_left.max(levels.hold_right);
     let values = Values::new()
         .text("track.name", &track.name)

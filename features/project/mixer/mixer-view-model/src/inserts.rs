@@ -23,6 +23,8 @@ use crate::list::{MOST, Row, folded};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     Edit(Edit),
+    /// This block added, its window opened with it.
+    Added(BlockId, Edit),
     /// Its window: the face of one of ours, a plug-in's own editor.
     Open(BlockId),
     /// Its controls shown in the strip, under its row, or put away.
@@ -66,11 +68,22 @@ pub fn block_name(block: &Block) -> String {
     // A block of ours named by its id (`eq`) wasn't named by anyone.
     if given.is_empty() || processor.strip_prefix("fts:") == Some(given) {
         return match &block.kind {
-            BlockKind::Plugin(plugin) if !plugin.name.is_empty() => plugin.name.clone(),
+            BlockKind::Plugin(plugin) if !plugin.name.is_empty() => product(&plugin.name).to_owned(),
             _ => effect_name(&processor).to_owned(),
         };
     }
-    given.to_owned()
+    product(given).to_owned()
+}
+
+/// A plug-in's own name in what a host lists it as: `Comp 3` of
+/// `VST3: Comp 3 (Maker)`. A name nobody's host wrote stays as it is.
+fn product(listed: &str) -> &str {
+    const FORMATS: [&str; 9] = ["VST3", "VST3i", "VST", "VSTi", "CLAP", "CLAPi", "AU", "AUi", "AAX"];
+    let Some((_, name)) = listed.split_once(": ").filter(|(format, _)| FORMATS.contains(format)) else { return listed };
+    match name.find(" (") {
+        Some(maker) if maker > 0 && name.ends_with(')') => &name[..maker],
+        _ => name,
+    }
 }
 
 fn effects(owner: Owner, action: ChainAction) -> ProjectAction {
@@ -104,7 +117,7 @@ pub fn add(project: &ProjectState, owner: Owner, processor: &str) -> Option<(Blo
 pub fn add_menu(project: &ProjectState, owner: Owner, presets: &Presets) -> Vec<Row<Ask>> {
     let mut rows: Vec<Row<Ask>> = OFFERED
         .iter()
-        .filter_map(|(id, name)| Some(Row::Pick { label: (*name).into(), checked: false, edit: Ask::Edit(add(project, owner, id)?.1) }))
+        .filter_map(|(id, name)| add(project, owner, id).map(|(block, edit)| Row::Pick { label: (*name).into(), checked: false, edit: Ask::Added(block, edit) }))
         .collect();
     let more = rows.split_off(MOST);
     rows.push(Row::Sub("More".into(), more));
@@ -324,6 +337,12 @@ mod tests {
         done(&song, add(&song, KICK, "fts:comp").map(|(_, edit)| edit))
     }
 
+    #[test]
+    fn a_plug_ins_row_is_its_own_name_not_its_format_or_maker() {
+        let names = ["VST3: Comp 3 (Maker)", "CLAP: Verb", "VSTi: Keys (Maker) (32 out)", "Vocal: Air (wide)", "EQ"];
+        assert_eq!(names.map(product), ["Comp 3", "Verb", "Keys", "Vocal: Air (wide)", "EQ"]);
+    }
+
     fn on(project: &ProjectState, owner: Owner) -> Vec<String> {
         crate::fx_rows(project, owner).into_iter().map(|row| row.name).collect()
     }
@@ -340,7 +359,7 @@ mod tests {
     }
 
     fn edit(ask: Ask) -> Option<Edit> {
-        if let Ask::Edit(edit) = ask { Some(edit) } else { None }
+        if let Ask::Edit(edit) | Ask::Added(_, edit) = ask { Some(edit) } else { None }
     }
 
     #[test]
