@@ -74,7 +74,14 @@ library's, followed by `resolve` and the reference, not yet by the engine:
 
 A venue's `safety.json` sets `venue_ceiling_hz` and protected fixtures; the
 safety clamp applies it after everything else, on every frame. A look's
-Strobe step on a venue with a ceiling of 8 Hz plays at 8 Hz at most. (Wired.)
+Strobe step on a venue with a ceiling of 8 Hz plays at 8 Hz at most: its light,
+the dimmer and the colour together, so a colour that flickers to black counts
+too. A fixture's own shutter strobe is held open under a ceiling below 22 Hz,
+since no fixture profile says how fast it goes: flash the dimmer instead.
+(Wired.)
+
+A rule in `safety.json` that names a group, role or tag the rig hasn't got holds
+nobody, and is shown as the pairing's error.
 
 `movement` says where moving heads may point, whatever a show asks for. A
 venue with an audience in front of its movers has something like:
@@ -100,7 +107,9 @@ venue with an audience in front of its movers has something like:
 - **`margin_deg`** keeps the edge of the beam out as well as its middle: at
   least half the fixture's beam angle.
 - **`max_deg_per_second`** is needed with a zone. Set it at or below what the
-  heads can do, so that where they're told to be is where they are.
+  heads can do, so that where they're told to be is where they are. When the
+  engine starts, nobody knows where the heads point: one with a zone is dark
+  for as long as its furthest turn takes at this speed.
 - **`pan` and `tilt`** (`{"from_deg": -90, "to_deg": 90}`) limit how far they
   turn, from the head's centre.
 
@@ -109,7 +118,8 @@ What's being held shows in `lights_read.safety`: panic, strobes off, and how
 many flashes, levels and heads were held in the last frame and since the
 engine started. Nothing is limited until someone says so. A fixture under test
 (`playback.test_fixture`) and a frozen stage are above all of this, as they
-are above the strobe ceiling. (Wired.)
+are above the strobe ceiling. Let go, and back from blind, a head with a zone
+is dark until it has had the time to turn back at its speed. (Wired.)
 
 ## Unmapped findings
 

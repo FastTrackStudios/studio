@@ -59,6 +59,7 @@ const KINDS: &[Kind] = &[
     kind("modulation", modulation::parameters, Some("profile")),
     kind("pitch", pitch::parameters, Some("algo")),
     kind("unison", unison::parameters, Some("algo")),
+    kind("pitch-correction", pitch_correction::parameters, None),
     kind("transient", transient::parameters, None),
     kind("drum-trigger", drum_trigger::parameters, Some("algorithm")),
     kind("nam", nam::parameters, None),

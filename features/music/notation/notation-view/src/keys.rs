@@ -259,6 +259,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleBeam
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
+        | A::AddGraceNote
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
         | A::TypeChord

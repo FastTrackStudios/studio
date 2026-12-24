@@ -189,7 +189,7 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("add a note to the chord", "Shift+A to G after a note"),
     ("a second voice", "Ctrl+Alt+2, then notes"),
     ("respell a note", "J after a note"),
-    ("longer or shorter", "W / Q after a note"),
+    ("longer or shorter", "W / Q before the letter"),
     ("move in note input", "→ / ←, Ctrl → / ← by bar"),
     ("leave note input", "Escape"),
 ];

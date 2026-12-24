@@ -100,6 +100,30 @@ entries (
 )
 ```
 
+A song entry also holds what **this date** does with it (`SongPlan`), each
+left out at its default, which asks for nothing (the song as its session
+has it):
+
+```text
+{id 2, song know-me, title "Know Me", click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"}), show busk, words none, capo 2, count-in 1, reference "https://…"}
+```
+
+- **What's heard** with the band: `click` and `guide` (`true`), `tracks`
+  (`all`, `none`, or the stem groups that play).
+- **`rigs`**: a seat's preset for this song, by library and the path in it.
+- **`show`**: the lights (`song`, `generated`, `busk`, `none`); **`words`**:
+  what's projected (`lyrics`, `lyrics-and-titles`, `none`).
+- **`capo`** (a fret, to 11) and **`count-in`** (bars, to 8).
+- **`reference`**: where to hear it. `add_reference_song` adds a song by its
+  title and a link before the library has it: the entry shows the title, is
+  `NotInLibrary`, and becomes the song once one is made from that title.
+
+These are the plan. Nothing in the engine acts on them yet: `Followed` (the
+song playing) carries them for whoever serves each (the click to in-ears
+#1020, stems #1011, rigs #1016). `setlist::gaps` says what a set still needs:
+an open seat, a song that isn't here, a seat with nothing to read on some of
+its songs.
+
 Events, people and teams are files there too (below).
 
 Every file: a `version` line, one field a line in a fixed order, defaults left

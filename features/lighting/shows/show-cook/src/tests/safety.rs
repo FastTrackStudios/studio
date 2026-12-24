@@ -250,6 +250,16 @@ fn house_of(speed: f32, last: Attribute, rest: &[(u16, u8)]) -> (Arc<Stage>, Saf
 /// Cues of the head at full, panned to 180, at each of `tilts`, a second
 /// apart.
 fn aimed(stage: &Arc<Stage>, tilts: &[f32], rules: &SafetyRules) -> ItemLights {
+    let mut lights = starting(stage, tilts, rules);
+    // Long enough at its first aim to be there, wherever it was.
+    for _ in 0..5 * HZ {
+        lights.evaluate(0);
+    }
+    lights
+}
+
+/// [`aimed`], as the engine starts.
+fn starting(stage: &Arc<Stage>, tilts: &[f32], rules: &SafetyRules) -> ItemLights {
     let list = show::CueListId(1);
     let cue = |tilt: f32| {
         let value = |attr, value| light_show::CueValue { chan: 3, attr, value };
@@ -438,4 +448,28 @@ fn the_beam_kept_out_of_a_zone_is_the_one_a_focus_point_is_aimed_with() {
             assert!(along > 1.0 - 1e-9, "hung at {place:?} as {mount:?}, aimed at {point:?}: {along}");
         }
     }
+}
+
+/// A song's lights on one track, the next song's on another: the heads go on
+/// from where the first song had them.
+#[test]
+fn the_next_songs_lights_on_another_track_go_on_from_where_the_heads_are() {
+    let (stage, rules) = house(200.0);
+    let wire = crate::live_items::Wire::default();
+    let mut first = aimed(&stage, &[0.0], &rules).with_wire(wire.clone());
+    assert_eq!(head(first.evaluate(1)).1.round(), 0.0);
+    let mut next = starting(&stage, &[100.0], &rules).with_wire(wire.clone());
+    // Its track's player plays nothing now.
+    let mut silent = ItemLights::silent(stage.clone(), SampleRate::constant(48_000), HZ);
+    silent.carry_from(&mut first);
+    drop(first);
+    let (_, tilt, level) = head(next.evaluate(0));
+    assert!((tilt - 5.0).abs() < 0.1 && level == 255, "one frame's turn on, lit: {tilt} {level}");
+    // The player gone altogether: the same.
+    drop(next);
+    let (_, tilt, _) = head(starting(&stage, &[0.0], &rules).with_wire(wire.clone()).evaluate(0));
+    assert!(tilt.abs() < 0.1, "back: {tilt}");
+    // Nothing left: nobody knows.
+    drop(wire);
+    assert_eq!(head(starting(&stage, &[0.0], &rules).evaluate(0)).2, 0);
 }

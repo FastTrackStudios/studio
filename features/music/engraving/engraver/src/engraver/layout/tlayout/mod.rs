@@ -147,6 +147,7 @@ pub mod keysig;
 pub mod lyrics;
 pub mod measure;
 pub mod note;
+pub mod note_marks;
 pub mod rehearsal_mark;
 pub mod repeat_signs;
 pub mod rest;
@@ -179,6 +180,7 @@ pub use harmony::{
 pub use keysig::{ClefContext, KeySigParams, KeySigType, layout_keysig};
 pub use measure::{MeasureParams, layout_measure, layout_system};
 pub use note::{Accidental, NoteDuration, NoteHeadType, NoteParams, layout_note, note_shape};
+pub use note_marks::NoteMarks;
 pub use rehearsal_mark::{
     MarginLabelParams, RehearsalMarkLayoutData, RehearsalMarkParams, RehearsalMarkStyle, layout_margin_label, layout_rehearsal_mark,
     layout_section_label, themes as rehearsal_themes,

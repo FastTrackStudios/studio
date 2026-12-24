@@ -186,7 +186,9 @@ pub fn KeyflowWindow(
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     // A phone's chart alone has its own progress and transport ([`PhoneColumn`]), and nothing of the shell's.
     let only = keyflow.chart_only();
-    let foot = (phone && !only).then(|| Foot::of(keyflow, space, playing()));
+    // Edited by finger, its own bar is at the foot.
+    let editing = keyflow.touch_pane().is_some();
+    let foot = (phone && !only && !editing).then(|| Foot::of(keyflow, space, playing()));
     // A phone on its side: clear of the notch beside it.
     let sides = if phone {
         "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);"
@@ -248,13 +250,13 @@ pub fn KeyflowWindow(
                     PhoneColumn {
                         match space {
                             SpaceId::Home => rsx! { PhoneHome {} },
-                            SpaceId::Chart => rsx! { ChartCentre {} },
+                            SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                         }
                     }
                 } else {
                     match space {
                         SpaceId::Home => rsx! { Home {} },
-                        SpaceId::Chart => rsx! { ChartCentre {} },
+                        SpaceId::Chart => rsx! { crate::touch_bar::OverBar { ChartCentre {} } },
                     }
                 }
             }
@@ -390,6 +392,7 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
             }
             NewTab { title: "New chart", onpress: move |_| keyflow.run(Action::NewChart) }
             TitleSpace {}
+            telemetry_view::SettingsButton {}
             span { style: "flex:none; padding:0 12px; font-size:12px; font-weight:700; letter-spacing:0.04em; color:{ACCENT_TEXT};", "Keyflow" }
         }
     }
@@ -444,6 +447,10 @@ fn ControlBar() -> Element {
         rsx! { path { d: "M3 4h10M3 7h8M3 10h10M3 13h6", fill: "none", stroke: ink(text), stroke_width: "1.3", stroke_linecap: "round" } };
     let inspector_glyph = rsx! { circle { cx: "8", cy: "8", r: "5.5", fill: "none", stroke: ink(inspector), stroke_width: "1.4" } path { d: "M8 7.2v4M8 4.8v.2", stroke: ink(inspector), stroke_width: "1.6", stroke_linecap: "round" } };
     let titled = |action: Action| action.tip(&action.label());
+    let narrow = keyflow
+        .viewport
+        .read()
+        .is_some_and(|(width, _)| width < crate::arrangement::LANDSCAPE_UNDER);
     rsx! {
         TitleDrag { style: "position:relative; width:100%; height:100%; display:flex; align-items:center; gap:6px; padding:0 8px; box-sizing:border-box; min-width:0;",
             div { style: "flex:1 1 0; display:flex; align-items:center; justify-content:flex-start; min-width:0;",
@@ -464,7 +471,10 @@ fn ControlBar() -> Element {
                     key: EventHandler::new(move |key: String| keyflow.set_key(key)),
                 },
             }
-            MixPill {}
+            // With nothing to mix, an upright tablet has the room for its buttons.
+            if (keyflow.has_reference)() || !narrow {
+                MixPill {}
+            }
             crate::practise::PractisePill {}
             Pill {
                 {pill_button("annotate", titled(Action::Annotate), pen_out.then_some(ACCENT), pen_glyph, run(Action::Annotate))}
@@ -524,7 +534,7 @@ fn ChartCentre() -> Element {
         Some(Ok((text, page))) => (text.clone(), page.clone()),
         Some(Err(_)) | None => (chart.text.clone(), page),
     };
-    let execute = use_callback(move |action: ChartAction| {
+    let execute_all = use_callback(move |actions: Vec<ChartAction>| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
                 Some(Err(why)) => why.clone(),
@@ -532,9 +542,10 @@ fn ChartCentre() -> Element {
             });
         }
         let mut refused = None;
-        keyflow.change(|chart| refused = chart.apply(&action).err());
+        keyflow.change(|chart| refused = actions.iter().find_map(|action| chart.apply(action).err()));
         refused.map_or(Ok(()), |why| Err(why.to_string()))
     });
+    let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
@@ -556,6 +567,7 @@ fn ChartCentre() -> Element {
                 text,
                 page,
                 execute,
+                execute_all,
                 revision: chart.revision,
                 song: shown_for.titled(&chart.title),
                 // A phone's top bar names the song already: its line says how the changes are kept.
@@ -577,6 +589,9 @@ fn ChartCentre() -> Element {
                 pen: keyflow.annotating(),
                 onannotate: move |action: annotations::AnnotationAction| keyflow.annotate(action),
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
+                extending: (keyflow.touch)().extends,
+                onfingers: move |fingers: usize| keyflow.touch_tapped(fingers),
+                onchord: use_callback(move |moved: [(u32, u32); 2]| keyflow.move_chord(moved)),
                 onmenu: (!keyflow.phone()).then(|| EventHandler::new(move |at: (f64, f64)| crate::menu::open(keyflow, at))),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
                 others: keyflow
@@ -592,6 +607,7 @@ fn ChartCentre() -> Element {
                     })
                     .collect::<Vec<_>>(),
                 onstate: move |mut state: PageState| {
+                    keyflow.touch_began(keyflow.page.peek().touched, state.touched);
                     // A selection made here the page hasn't caught up with:
                     // its older word doesn't undo it.
                     let mut selecting = keyflow.selecting;

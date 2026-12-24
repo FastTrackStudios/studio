@@ -91,7 +91,10 @@ pub fn Frame(
     let layout = viewport.map_or(layout, |app_shell::ui::ViewportSize(size)| layout.fitted(size().0));
     let shown = |slot: Slot| layout.slot(slot).showing().and_then(|id| registry.get(id).copied());
     let (toolbar, left, right, status) = (shown(Slot::Toolbar), shown(Slot::Left), shown(Slot::Right), shown(Slot::Status));
-    let sides = left.is_some() || right.is_some();
+    // Docked, the centre stands in the same place with and without sidebars:
+    // one hidden or shown doesn't build the page again.
+    let sides = !phone || left.is_some() || right.is_some();
+    let beside = (left.is_some() || right.is_some()).then_some("centre");
     let (left_w, right_w) = (layout.left.width, layout.right.width);
     rsx! {
         AppShell { title, window, top_bar, keymap, theme, form, destinations, destination, on_destination, action, accessory,
@@ -114,7 +117,7 @@ pub fn Frame(
                                 PartHere { key: "{part.id}", part }
                             }
                         }
-                        div { "data-slot": "centre", style: "position:relative; flex:1 1 0; min-width:0; min-height:0;", {children} }
+                        div { "data-slot": beside, style: "position:relative; flex:1 1 0; min-width:0; min-height:0;", {children} }
                         if let Some(part) = right {
                             div { "data-slot": "right", "data-part": part.id, style: "flex:none; width:{right_w}px; min-height:0; display:flex; flex-direction:column; overflow:hidden; background:{grounds.panel}; border-left:1px solid {grounds.rule};",
                                 PartHere { key: "{part.id}", part }

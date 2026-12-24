@@ -5,11 +5,12 @@ use crate::text::{
     Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, series_from_text, setlist_from_text,
     setlist_to_text, song_from_text, song_to_text,
 };
-use people::{Org, OrgId, PersonKey};
+use people::{Org, OrgId, PersonKey, SeatId};
 use proptest::prelude::*;
 use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Published, Recurrence,
-    Setlist, SetlistId, Slot, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
+    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, Takes, TimeOfDay, Tracks, Transition,
+    VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -133,6 +134,7 @@ fn sunday() -> Setlist {
                         key: Some(Key::major(2)),
                         tempo: None,
                         part: None,
+                        plan: SongPlan::default(),
                     },
                 )
             },
@@ -159,6 +161,7 @@ fn sunday() -> Setlist {
                     }),
                     tempo: Some(128.5),
                     part: None,
+                    plan: SongPlan::default(),
                 },
             ),
         ],
@@ -703,6 +706,48 @@ fn times() -> impl Strategy<Value = TimeOfDay> {
     (0u8..24, 0u8..60).prop_map(|(hour, minute)| TimeOfDay { hour, minute })
 }
 
+fn plans() -> impl Strategy<Value = SongPlan> {
+    // A group called `none` or `all` is still a name.
+    let group = prop_oneof![words(), Just("none".to_string()), Just("all".to_string())];
+    let only = proptest::collection::vec(group, 1..3).prop_map(|groups| Tracks::Only { groups });
+    let tracks = prop_oneof![Just(Tracks::All), Just(Tracks::None), only];
+    let hears = (any::<bool>(), any::<bool>(), tracks).prop_map(|(click, guide, tracks)| Hears { click, guide, tracks });
+    let presets = (ids(), paths()).prop_map(|(library, path)| PresetRef { library, path });
+    let rigs = (proptest::sample::subsequence(people::seats(), 0..3), presets).prop_map(|(seats, preset)| {
+        let on = |seat: people::Seat| SeatRig {
+            seat: seat.id,
+            preset: preset.clone(),
+        };
+        seats.into_iter().map(on).collect()
+    });
+    let show = proptest::sample::select(vec![
+        ShowChoice::None,
+        ShowChoice::FromSong,
+        ShowChoice::Generated,
+        ShowChoice::Busk,
+    ]);
+    let shown = proptest::sample::select(vec![Words::None, Words::Lyrics, Words::LyricsAndTitles]);
+    let count_in = proptest::option::of(0..=setlist::COUNT_IN_MAX);
+    (
+        hears,
+        rigs,
+        show,
+        shown,
+        0..=setlist::CAPO_MAX,
+        count_in,
+        proptest::option::of(words()),
+    )
+        .prop_map(|(hears, rigs, show, words, capo, count_in, reference)| SongPlan {
+            hears,
+            rigs,
+            show,
+            words,
+            capo,
+            count_in,
+            reference: reference.unwrap_or_default(),
+        })
+}
+
 fn pieces() -> impl Strategy<Value = Piece> {
     prop_oneof![
         (
@@ -710,16 +755,18 @@ fn pieces() -> impl Strategy<Value = Piece> {
             proptest::option::of(words()).prop_map(Option::unwrap_or_default),
             proptest::option::of("[A-Za-z]{1,6}"),
             proptest::option::of(keys()),
-            proptest::option::of(1.0..999.0f64)
+            proptest::option::of(1.0..999.0f64),
+            plans()
         )
-            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song {
+            .prop_map(|(song, title, arrangement, key, tempo, plan)| Piece::Song {
                 song: SongId(song),
                 title,
                 artist: None,
                 arrangement,
                 key,
                 tempo,
-                part: None
+                part: None,
+                plan
             }),
         words().prop_map(|name| Piece::Section { name }),
         (
@@ -847,6 +894,7 @@ fn an_entrys_artist_is_written_and_read_back_and_an_old_entry_has_none() {
             key: None,
             tempo: None,
             part: None,
+            plan: SongPlan::default(),
         },
         notes: String::new(),
         colour: None,
@@ -861,6 +909,55 @@ fn an_entrys_artist_is_written_and_read_back_and_an_old_entry_has_none() {
         panic!("a song")
     };
     assert_eq!(artist, &None, "a file from before artists reads");
+}
+
+#[test]
+fn what_a_date_plans_for_a_song_is_written_and_read_back() {
+    let mut set = sunday();
+    let Some(Piece::Song { plan, .. }) = set.entries.get_mut(2).map(|entry| &mut entry.piece) else {
+        panic!("a song")
+    };
+    *plan = SongPlan {
+        hears: Hears {
+            click: false,
+            guide: false,
+            tracks: Tracks::Only {
+                groups: vec!["Keys".into(), "BGVs".into()],
+            },
+        },
+        rigs: vec![SeatRig {
+            seat: SeatId::new("guitar"),
+            preset: PresetRef {
+                library: "user".into(),
+                path: path("Chains/Lead"),
+            },
+        }],
+        show: ShowChoice::Busk,
+        words: Words::LyricsAndTitles,
+        capo: 2,
+        count_in: Some(1),
+        reference: "https://example.com/listen".into(),
+    };
+    let text = setlist_to_text(&set);
+    let heard = r#"click false, guide false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset "Chains/Lead"})"#;
+    let shown = r#"show busk, words lyrics-and-titles, capo 2, count-in 1, reference "https://example.com/listen""#;
+    let line = format!(r#"{{id 3, song drive-to-la, title "Drive To LA", {heard}, {shown}}}"#);
+    assert!(text.contains(&line), "{text}");
+    assert_eq!(setlist_from_text(&text).unwrap(), set);
+    let at = text.lines().position(|one| one.contains(&line)).unwrap() as u32 + 1;
+    for (field, wrong) in [
+        ("show busk", "show disco"),
+        ("words lyrics-and-titles", "words big"),
+        (r#"tracks ("Keys" "BGVs")"#, "tracks some"),
+        ("click false", "click no"),
+        ("capo 2", "capo high"),
+    ] {
+        let why = setlist_from_text(&text.replace(field, wrong)).unwrap_err();
+        assert!(why.line == at && matches!(why.problem, Problem::Expected { .. }), "{wrong}: {why}");
+    }
+    // Its rules hold on reading too.
+    let high = setlist_from_text(&text.replace("capo 2", "capo 12")).unwrap_err();
+    assert!(matches!(high.problem, Problem::Refused { .. }), "{high}");
 }
 
 #[test]

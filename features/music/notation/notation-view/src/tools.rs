@@ -73,6 +73,9 @@ pub struct Context {
     /// The words the page draws, and which is selected.
     pub words: std::sync::Arc<[crate::engraving::Word]>,
     pub word: Option<syllables::Spot>,
+    /// The rest of an edit that is several (bars taken out), after the one
+    /// given back: whoever does that one takes these too.
+    pub more: Vec<ChartAction>,
 }
 
 impl Context {
@@ -176,7 +179,7 @@ impl ChartTool {
     /// else nothing to write.
     fn after(&self, action: Option<ChartAction>) -> Out<ChartAction> {
         match action {
-            Some(action) => Out::Commit(vec![action]),
+            Some(action) => Out::Commit(std::iter::once(action).chain(self.context.borrow_mut().more.drain(..)).collect()),
             None => Out::Nothing,
         }
     }
@@ -286,7 +289,8 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 
 /// A chart view's action (a key the keymap bound, `session do
 /// chart_view.…`): the note input modes first, unless Normal mode is
-/// typing something, then Normal mode's. The edit it makes, if any.
+/// typing something, then Normal mode's. The edit it makes, if any, and
+/// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
     // A word selected, or a syllable's field.
     if let Some(done) = syllables::run(context, action) {
@@ -359,7 +363,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
 pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static str> {
     use ChartViewAction as A;
     match action {
-        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } if in_input => Some("Leave note input (Esc) and select the notes first"),
+        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } | A::AddGraceNote if in_input => {
+            Some("Leave note input (Esc) and select the notes first")
+        }
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
         A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
         A::EnterSpace => Some("A silent space is entered in note input: press N first"),
@@ -367,6 +373,7 @@ pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static s
         | A::ToggleSlur
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
+        | A::AddGraceNote
         | A::ToggleDot
         | A::EnterRest
         | A::MakeTuplet { .. }

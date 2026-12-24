@@ -19,6 +19,8 @@ dioxus.workspace = true
 # The family's window: its slots, bars and transport.
 app-frame.workspace = true
 app-shell.workspace = true
+# The Settings button (the telemetry switch), drawn where the app has it to show.
+telemetry-view.workspace = true
 # The look the page's marks are drawn in: the family's, in Keyflow's accent.
 theme.workspace = true
 fts-theme.workspace = true

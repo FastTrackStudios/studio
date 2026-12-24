@@ -53,11 +53,13 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("chart.set_syllables", ApiVersion::new(1, 7)),
+    ("comping.audition_lane", ApiVersion::new(1, 7)),
     ("chart_view.select_whole_chord", ApiVersion::new(1, 6)),
     ("chart_view.select_similar", ApiVersion::new(1, 6)),
     ("chart_view.select_similar_in_range", ApiVersion::new(1, 6)),
     ("chart_view.exchange_voices", ApiVersion::new(1, 6)),
     ("chart_view.toggle_note_mark", ApiVersion::new(1, 6)),
+    ("chart_view.add_grace_note", ApiVersion::new(1, 6)),
     ("chart_view.regroup_rhythms", ApiVersion::new(1, 6)),
     ("chart_view.extend_to_next_note", ApiVersion::new(1, 6)),
     ("chart_view.insert_note", ApiVersion::new(1, 5)),

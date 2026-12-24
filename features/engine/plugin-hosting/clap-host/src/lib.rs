@@ -57,6 +57,9 @@ mod handlers;
 mod instance;
 mod link;
 pub mod main_thread;
+// The VST3 host's, compiled here too: no library is both hosts' to hold it.
+#[path = "../../vst3-host/src/reload_copy.rs"]
+mod reload_copy;
 pub mod scan;
 
 use std::{
@@ -80,6 +83,7 @@ use crate::{
     audio::Making,
     link::{Link, QUEUE},
     main_thread::MainThread,
+    reload_copy::Copies,
     scan::Helper,
 };
 
@@ -123,6 +127,8 @@ pub struct Inner {
     /// its own.
     scanning: AtomicBool,
     next: AtomicU64,
+    /// The copies rebuilt bundles are loaded from.
+    copies: Copies,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -146,6 +152,7 @@ impl ClapHost {
             scanned: AtomicBool::new(false),
             scanning: AtomicBool::new(false),
             next: AtomicU64::new(1),
+            copies: Copies::default(),
         }))
     }
 
@@ -561,6 +568,8 @@ impl PluginHost for ClapHost {
 /// the new build's audio half goes to it on a lock-free queue and takes
 /// over at the next block, the transport running. A new build with other
 /// ports, or one that refuses the state, is reported and the old one kept.
+/// So is a bundle that can't be copied: the report says why for each
+/// instance, and names no copy.
 impl Reloading for ClapHost {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
         let bundle = PathBuf::from(&path);
@@ -584,15 +593,23 @@ impl Reloading for ClapHost {
         if instances.is_empty() {
             return Err(ReloadError::NoInstances { path });
         }
-        let copy = copy_bundle(&bundle).map_err(|_| ReloadError::NotABundle { path: path.clone() })?;
         let mut report = ReloadReport {
             path: path.clone(),
-            copy: copy.display().to_string(),
+            copy: String::new(),
             instances: instances.len() as u32,
             reloaded: 0,
             failed: Vec::new(),
             state_bytes: 0,
         };
+        let copied = match self.copies.copy(&bundle) {
+            Ok(copied) => copied,
+            Err(why) => {
+                report.failed = instances.into_iter().map(|instance| (instance, why.clone())).collect();
+                return Ok(report);
+            }
+        };
+        let copy = copied.bundle().to_path_buf();
+        report.copy = copy.display().to_string();
         for instance in instances {
             let from = copy.clone();
             let original = bundle.clone();
@@ -606,6 +623,7 @@ impl Reloading for ClapHost {
                 Err(why) => report.failed.push((instance, why)),
             }
         }
+        self.main.call(move |state| state.keep_copy(copied));
         Ok(report)
     }
 }
@@ -641,33 +659,6 @@ fn reload_one(state: &mut main_thread::State, instance: InstanceId, copy: &Path,
         let _ = state.open_editor(instance);
     }
     Ok((link, saved.len() as u64))
-}
-
-/// `bundle` copied to a fresh path in the temporary folder, as a bundle.
-fn copy_bundle(bundle: &Path) -> std::io::Result<PathBuf> {
-    static COPIES: AtomicU64 = AtomicU64::new(0);
-    let folder =
-        std::env::temp_dir()
-            .join("studio-clap-reload")
-            .join(format!("{}-{}", std::process::id(), COPIES.fetch_add(1, Ordering::Relaxed)));
-    std::fs::create_dir_all(&folder)?;
-    let name = bundle.file_name().ok_or_else(|| std::io::Error::other("a bundle with no name"))?;
-    let copy = folder.join(name);
-    copy_all(bundle, &copy)?;
-    Ok(copy)
-}
-
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-    if from.is_dir() {
-        std::fs::create_dir_all(to)?;
-        for entry in std::fs::read_dir(from)? {
-            let entry = entry?;
-            copy_all(&entry.path(), &to.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        std::fs::copy(from, to).map(|_| ())
-    }
 }
 
 /// Its instances' sound, as every format's host gives it.
