@@ -23,6 +23,18 @@ An edit works on the selected items. With none selected it takes what plays on t
 | Tab, Shift Tab | to the next / previous note or word |
 | E | Clean Up |
 
+## Mouse
+
+| On | Do | For |
+|---|---|---|
+| an item's gain line (selected items) | drag, Shift drag, double-click | gain, fine gain, back to 0 dB |
+| a fade or its handle | Alt drag, Shift click | its curve, the next shape |
+| an item's edge | Alt drag | stretch, pitch kept |
+| a crossfade | drag its middle, its edge | move it, widen it |
+| where two items touch | Ctrl drag | move the edit point |
+
+Several selected items, and whole groups, go together. Items and edges snap to the grid, their neighbours and the edit cursor; hold Ctrl or Shift for free.
+
 ## Clean Up
 
 A page each for **Silence**, **Breaths** (clicks and noise too), **Tighten** and **Level**. It works on the selection, or on whole selected tracks. What it would do is listed as the settings change: press a line to hear it there, switch it off to leave it alone. **Put Back** takes the found gains off and closes the cuts.
@@ -35,5 +47,6 @@ Tighten follows the kick and snare's close mics, one lead part, or the grid. *Sl
 
 ## Not yet
 
+- A stretched or trimmed edge can't be dragged on open take lanes.
 - Closing up moves items, not markers or automation.
 - Time can't be moved on a track where a comp plays: flatten the comp first.
