@@ -11,8 +11,9 @@
 //! moments of a block). Meanwhile this thread plays blocks into it: sound
 //! on every sound input, a storm of notes and note-offs on every MIDI
 //! input, the transport's timeline with its tempo moving. Threads spinning
-//! on every core load the machine throughout, so the two threads are
-//! preempted at any point. Any allocation or free on this thread while a
+//! load the machine throughout (one a core, at most eight;
+//! `NO_ALLOCATION_LOAD` says how many), so the two threads are preempted at
+//! any point. Any allocation or free on this thread while a
 //! block is processed is a failure, reported with the call site (its
 //! backtrace, our frames).
 //!
@@ -625,12 +626,22 @@ fn sweep_metronome() -> Option<String> {
     found
 }
 
+/// How many threads spin: a core each, but no more than [`MOST_SPINNERS`],
+/// unless `NO_ALLOCATION_LOAD` says.
+fn spinners() -> usize {
+    let asked = std::env::var("NO_ALLOCATION_LOAD").ok().and_then(|n| n.parse().ok());
+    asked.unwrap_or_else(|| thread::available_parallelism().map_or(4, usize::from).min(MOST_SPINNERS))
+}
+
+/// With one on each of 32 cores, in a full run on a shared computer, the
+/// sweep went past 17 minutes and held most of the machine for all of it.
+const MOST_SPINNERS: usize = 8;
+
 #[test]
 fn no_built_in_allocates_or_frees_on_the_audio_thread_while_every_parameter_moves_under_load() {
     let rounds: usize = std::env::var("NO_ALLOCATION_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
     let stop = Arc::new(AtomicBool::new(false));
-    let cores = thread::available_parallelism().map_or(4, usize::from);
-    let load: Vec<_> = (0..cores)
+    let load: Vec<_> = (0..spinners())
         .map(|_| {
             let stop = stop.clone();
             thread::spawn(move || {
