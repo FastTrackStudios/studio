@@ -125,14 +125,14 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section {
             id: "accidentals",
             title: "Accidentals",
-           
+
             cells: vec![text(Action::Accidental(-1), "♭"), text(Action::Accidental(0), "♮"), text(Action::Accidental(1), "♯")],
         },
         Section { id: "sections", title: "Sections", cells: SectionKind::ALL.iter().map(|kind| text(Action::AddSection(*kind), kind.face())).collect() },
         Section {
             id: "bars",
             title: "Bars and sections",
-           
+
             cells: vec![
                 icon(Action::AddBar, "M4 5v14M20 5v14M12 8v8M8 12h8"),
                 icon(Action::RemoveBar, "M4 5v14M20 5v14M8 12h8"),
@@ -149,7 +149,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section {
             id: "structure",
             title: "Song structure",
-           
+
             cells: vec![
                 icon(Action::SectionAgain, "M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3"),
                 icon(Action::UnlinkSection, "M10 8H7a4 4 0 0 0 0 8h3M14 8h3a4 4 0 0 1 0 8h-3M12 3v3M12 18v3"),
@@ -163,7 +163,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section {
             id: "signs",
             title: "Road signs",
-           
+
             cells: of(|m| matches!(m, Mark::Sign(Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine)))
                 .into_iter()
                 .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
@@ -176,7 +176,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section {
             id: "snippets",
             title: "Snippets",
-           
+
             cells: snippets
                 .iter()
                 .take(9)
