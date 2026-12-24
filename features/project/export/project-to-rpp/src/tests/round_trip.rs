@@ -734,3 +734,49 @@ fn a_js_sliders_envelope_is_written_with_its_effect_in_the_sliders_own_units() {
         assert_eq!((&after.points, after.range), (&before.points, before.range), "read back the same");
     }
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): on the
+/// master ReaEQ, one of its gains enveloped, then JS volume, its slider
+/// enveloped; a track recording through ReaEQ, a gain moved, then JS
+/// volume at -6 dB. The
+/// master's chain is written as the project's `<MASTERFXLIST>`, the input
+/// chain as the track's `<FXCHAIN_REC>`, each with its effects' states and
+/// envelopes, and both read back as they were.
+#[test]
+fn the_masters_effects_and_an_input_chain_are_written_back() {
+    use effect_chains::Owner;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-master-and-input-effects.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let track = first.tracks.all()[0].id;
+    let slots = |owner: Owner| -> Vec<String> {
+        let chain = first.effects.chain(owner).unwrap_or_else(|| panic!("{owner:?}'s chain"));
+        effect_chains::slots::slots_of(chain).expect("a plain list").iter().map(|slot| slot.effect.0.clone()).collect()
+    };
+    assert_eq!(slots(Owner::Master).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Master));
+    assert!(slots(Owner::Master)[1].starts_with("js:"), "{:?}", slots(Owner::Master));
+    assert_eq!(slots(Owner::Input(track)).len(), 2, "ReaEQ, then JS volume: {:?}", slots(Owner::Input(track)));
+    assert!(first.effects.chain(Owner::Track(track)).is_none(), "the track's own chain is empty");
+    assert_eq!(first.automation.envelopes().len(), 2, "the master's two parameter envelopes");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(
+        !said.iter().any(|what| matches!(what, What::Effects { .. } | What::Envelopes { .. })),
+        "every effect and envelope is written: {said:?}"
+    );
+    let text = &written.text;
+    let at = |chunk: &str| text.find(chunk).unwrap_or_else(|| panic!("{chunk} in:\n{text}"));
+    assert!(text.contains("  MASTER_FX 1\n  <MASTERFXLIST\n"), "{text}");
+    assert!(at("<MASTERFXLIST") < at("<VST \"VST: ReaEQ") && at("<VST \"VST: ReaEQ") < at("<JS utility/volume") && at("<JS utility/volume") < at("<TRACK"), "{text}");
+    assert!(text.contains("<PARMENV 1 0 1 0.25"), "ReaEQ's gain over its range:\n{text}");
+    assert!(text.contains("<PARMENV 1 -150 150 0"), "the slider's own range:\n{text}");
+    let input = &text[at("<FXCHAIN_REC")..];
+    assert!(at("<TRACK") < at("<FXCHAIN_REC"), "{text}");
+    assert!(input.contains("<VST \"VST: ReaEQ") && input.contains("<JS utility/volume \"\"\n        -6 0 "), "{input}");
+    assert!(!text.contains("<FXCHAIN\n"), "no chain of the track's own:\n{text}");
+
+    let second = read(text);
+    assert_eq!(second.effects, first.effects, "the same chains:\n{text}");
+    assert_eq!(second.automation, first.automation, "the same envelopes:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

@@ -247,6 +247,23 @@ fn open_with_eq(file: &ReaperProject, studio_eq: bool) -> Opened {
             parts.effects.push(owned);
             parts.envelopes.extend(envelopes);
         }
+        // FXCHAIN_REC: what the track records through. REAPER gives an
+        // input effect no envelopes, so any read are kept as they come.
+        if let Some(chain) = &from.input_fx {
+            let (owned, envelopes) = carry::chain(
+                Chain::Input(id),
+                &chain.nodes,
+                carry::Inputs {
+                    channels: from.channel_count,
+                    key_source: None,
+                },
+                &mut numbers,
+                &place,
+                &mut notes,
+            );
+            parts.effects.push(owned);
+            parts.envelopes.extend(envelopes);
+        }
         parts.envelopes.extend(carry::envelopes(
             Some(id),
             &from.envelopes,
