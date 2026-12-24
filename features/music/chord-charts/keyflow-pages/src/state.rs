@@ -84,6 +84,8 @@ pub struct Keyflow {
     pub help: Signal<bool>,
     /// The chart whose name is being asked for ([`crate::naming`]), if one is.
     pub naming: Signal<Option<crate::naming::Naming>>,
+    /// Whether the key to transpose to is being asked ([`crate::transposing`]).
+    pub transposing: Signal<bool>,
     /// Where the chart's right-click menu is open, the window's px
     /// ([`crate::menu`]); none: it isn't.
     pub(crate) menu: Signal<Option<(f64, f64)>>,
@@ -299,6 +301,7 @@ impl Keyflow {
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
             naming: Signal::new(None),
+            transposing: Signal::new(false),
             menu: Signal::new(None),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
@@ -475,6 +478,10 @@ impl Keyflow {
                 Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
                 Action::Transpose(by) => self.transpose(by).err(),
+                Action::TransposeTo => {
+                    self.transposing.set(true);
+                    None
+                }
                 Action::SaveSnippet => match self.save_snippet() {
                     Ok(kept) => {
                         self.note.set(Some(kept));
@@ -783,14 +790,35 @@ impl Keyflow {
         })
     }
 
-    /// The whole chart `by` semitones up: its keys, chords and written
-    /// notes. A song's recording stays as it is.
+    /// The bars or the section selected `by` semitones up, their chords and
+    /// notes; none selected, the whole chart, its keys too. A song's
+    /// recording stays as it is.
     fn transpose(self, by: i8) -> Result<(), String> {
+        self.apply_transposed(&chart::ChartAction::TransposeChart {
+            semitones: by,
+            bars: self.bars_to_transpose(),
+        })
+    }
+
+    /// The whole chart, or `bars` of it, in the key on `key`.
+    pub(crate) fn transpose_to(self, key: &str, way: chart::Way, bars: Option<chart::BarRange>) -> Result<(), String> {
+        self.apply_transposed(&chart::ChartAction::TransposeChartTo {
+            key: key.to_owned(),
+            way,
+            bars,
+        })
+    }
+
+    fn apply_transposed(self, action: &chart::ChartAction) -> Result<(), String> {
         self.flush_typed();
-        let text = chart_editing::transpose(&self.chart.peek().text, by).map_err(|why| why.to_string())?;
         let mut refused = None;
-        self.change(|chart| refused = chart.apply(&chart::ChartAction::SetChartText { text }).err());
+        self.change(|chart| refused = chart.apply(action).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// The bars, or the section's bars, selected to transpose alone.
+    pub(crate) fn bars_to_transpose(self) -> Option<chart::BarRange> {
+        self.whole_bars().map(|(from, to)| chart::BarRange { from, to })
     }
 
     /// The bars kept written over the bars from the selected one; chords
@@ -1453,7 +1481,7 @@ impl Keyflow {
         if *self.text_focused.peek()
             && matches!(
                 Action::for_window_key(name, ctrl, alt, shift),
-                Some(Action::Transpose(_) | Action::PasteAsNewBars)
+                Some(Action::Transpose(_) | Action::TransposeTo | Action::PasteAsNewBars)
             )
         {
             return false;

@@ -236,6 +236,8 @@ impl OpenChart {
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. }
             | ChartAction::SetKey { .. }
+            | ChartAction::TransposeChart { .. }
+            | ChartAction::TransposeChartTo { .. }
             | ChartAction::SetLyric { .. }
             | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }

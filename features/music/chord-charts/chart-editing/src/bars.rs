@@ -168,20 +168,20 @@ fn loose_ends_off(text: String, around: &[&Measure], bar: u32) -> Result<String,
     mend_after_bars(&text).map_err(|why| cannot(bar, why))
 }
 
-fn read(text: &str) -> Result<std::sync::Arc<Chart>, ChartRefusal> {
+pub(crate) fn read(text: &str) -> Result<std::sync::Arc<Chart>, ChartRefusal> {
     read_chart(text).map_err(ChartRefusal::does_not_read)
 }
 
-fn cannot(bar: u32, why: impl Into<String>) -> ChartRefusal {
+pub(crate) fn cannot(bar: u32, why: impl Into<String>) -> ChartRefusal {
     ChartRefusal::CannotEdit { bar, why: why.into() }
 }
 
-fn number(index: usize) -> u32 {
+pub(crate) fn number(index: usize) -> u32 {
     u32::try_from(index + 1).unwrap_or(u32::MAX)
 }
 
 /// Page bar `bar`'s place among the drawn bars, from 0.
-fn index(bars: &[&Measure], bar: u32) -> Result<usize, ChartRefusal> {
+pub(crate) fn index(bars: &[&Measure], bar: u32) -> Result<usize, ChartRefusal> {
     let at = bar.wrapping_sub(1) as usize;
     if at < bars.len() {
         Ok(at)
@@ -306,7 +306,7 @@ struct Run {
 }
 
 /// The drawn bars of section `section` of `chart`, from 0.
-fn bars_of(chart: &Chart, section: usize) -> Range<usize> {
+pub(crate) fn bars_of(chart: &Chart, section: usize) -> Range<usize> {
     let before: usize = chart.sections[..section]
         .iter()
         .filter(|s| drawn(s))
@@ -345,18 +345,20 @@ fn in_sections(chart: &Chart, bars: Range<usize>) -> Vec<Run> {
 const LINE_AGAIN: &str = "its line is played again (`x2`): write the line out first";
 
 /// What an edit changes among the drawn bars, from 0.
-enum Touched {
+pub(crate) enum Touched {
     /// These go.
     Taken(Range<usize>),
     /// New ones go before `place`, in section `section`.
     Before { place: usize, section: usize },
+    /// These stay where they are and play something else.
+    Changed(Range<usize>),
 }
 
 impl Touched {
     /// Whether bars played together (a line and its `x2`) come apart.
     fn parts(&self, bars: &Range<usize>) -> bool {
         match self {
-            Touched::Taken(taken) => {
+            Touched::Taken(taken) | Touched::Changed(taken) => {
                 let some = taken.start < bars.end && bars.start < taken.end;
                 some && !(taken.start <= bars.start && bars.end <= taken.end)
             }
@@ -368,7 +370,7 @@ impl Touched {
     /// whether all of it goes.
     fn sections(&self, chart: &Chart) -> Vec<(usize, usize, bool)> {
         match self {
-            Touched::Taken(taken) => in_sections(chart, taken.clone())
+            Touched::Taken(taken) | Touched::Changed(taken) => in_sections(chart, taken.clone())
                 .into_iter()
                 .map(|run| (run.section, run.bars.start, run.whole))
                 .collect(),
@@ -382,7 +384,7 @@ impl Touched {
 /// itself) gets the bars it plays, a line played again (`x2`) only in part
 /// changed is written as often as it is played. Every bar plays as it did;
 /// what can't be written out so is left as it was.
-fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Result<String, ChartRefusal> {
+pub(crate) fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Result<String, ChartRefusal> {
     let plays = replays(chart);
     let measures = drawn_bars(chart);
     // The bar a section that is a name alone plays first.
@@ -400,6 +402,11 @@ fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Result<String, C
         let source = section_of(chart, home).0;
         let mine = changed.iter().find(|(at, ..)| *at == section);
         let needs = match mine {
+            // Only a bar that would play something other than the one it
+            // plays again.
+            _ if let Touched::Changed(bars) = &touched => own
+                .clone()
+                .any(|bar| plays[bar].is_some_and(|home| bars.contains(&bar) != bars.contains(&home))),
             Some((_, _, whole)) => !whole,
             None => changed.iter().any(|&(at, from, whole)| {
                 let theirs = bars_of(chart, at);
@@ -587,7 +594,7 @@ fn joined(text: &str, among: Range<usize>, bar: u32) -> Result<String, ChartRefu
 
 /// The bar after `to` written out when it's a `%` of one of bars `from` to
 /// `to`, or a `.` for their last chord: what it repeats goes.
-fn sign_written_out(text: &str, from: u32, to: u32) -> Result<String, ChartRefusal> {
+pub(crate) fn sign_written_out(text: &str, from: u32, to: u32) -> Result<String, ChartRefusal> {
     let chart = read(text)?;
     let bars = drawn_bars(&chart);
     let sign = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).is_some_and(|measure| measure.simile);
@@ -596,6 +603,24 @@ fn sign_written_out(text: &str, from: u32, to: u32) -> Result<String, ChartRefus
         return set_bar_mark(text, &chart, to + 1, &BarMark::RepeatBar, false);
     }
     Ok(dot_written_out(text, &bars, to as usize))
+}
+
+/// `text` where bars `from` to `to` are written so that they can change and
+/// the ones beside them not: no line, section or `%` plays both.
+pub(crate) fn set_apart(text: &str, from: u32, to: u32) -> Result<String, ChartRefusal> {
+    let chart = read(text)?;
+    let changed = index(&drawn_bars(&chart), from)?..index(&drawn_bars(&chart), to)? + 1;
+    let mut text = on_their_own(text, &chart, Touched::Changed(changed))?;
+    if drawn_bars(&*read(&text)?)[from as usize - 1].simile {
+        text = set_bar_mark(&text, &*read(&text)?, from, &BarMark::RepeatBar, false)?;
+    }
+    text = dot_written_out(&text, &drawn_bars(&*read(&text)?), from as usize - 1);
+    text = sign_written_out(&text, from, to)?;
+    text = apart(&text, from - 1)?;
+    text = apart(&text, to)?;
+    let after = read(&text)?;
+    kept(&chart, &after, from, Some)?;
+    Ok(text)
 }
 
 /// `text` with bar `at` (from 0), when it's a `.` alone, written as the
@@ -619,7 +644,7 @@ fn dot_written_out(text: &str, bars: &[&Measure], at: usize) -> String {
 /// `text` with bar `bar` and the one after it written apart, when they are
 /// written as one (`%2`, a chord pushed over the barline on a line with no
 /// barlines): each on a line of its own.
-fn apart(text: &str, bar: u32) -> Result<String, ChartRefusal> {
+pub(crate) fn apart(text: &str, bar: u32) -> Result<String, ChartRefusal> {
     let chart = read(text)?;
     let bars = drawn_bars(&chart);
     let at = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).and_then(|measure| measure.source_span);
@@ -668,15 +693,15 @@ fn apart(text: &str, bar: u32) -> Result<String, ChartRefusal> {
 
 /// A piece of the text that is a bar, or bars written as one (`R1*4`).
 #[derive(Debug, Clone)]
-struct Cell {
-    bars: Range<usize>,
-    start: usize,
-    end: usize,
+pub(crate) struct Cell {
+    pub(crate) bars: Range<usize>,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// Every piece of the text that is a bar, in order; a bar with none of its
 /// own (an `x2`'s second time) is in no cell.
-fn cells(bars: &[&Measure]) -> Vec<Cell> {
+pub(crate) fn cells(bars: &[&Measure]) -> Vec<Cell> {
     let mut out: Vec<Cell> = Vec::new();
     for (at, measure) in bars.iter().enumerate() {
         let Some(own) = measure.source_span else { continue };
@@ -1102,15 +1127,15 @@ fn put_in(text: &str, bars: &[&Measure], anchor: usize, after: bool, new: &[Stri
 
 /// What is in force from a bar's start: its key, tempo and meter.
 #[derive(Debug, Clone, PartialEq)]
-struct Force {
-    key: Option<String>,
-    tempo: Option<f64>,
-    meter: (u8, u8),
+pub(crate) struct Force {
+    pub(crate) key: Option<String>,
+    pub(crate) tempo: Option<f64>,
+    pub(crate) meter: (u8, u8),
 }
 
 impl Force {
     /// In every drawn bar of `chart`.
-    fn all(chart: &Chart) -> Vec<Force> {
+    pub(crate) fn all(chart: &Chart) -> Vec<Force> {
         let mut key = chart
             .key_changes
             .first()
@@ -1284,7 +1309,7 @@ fn signs_kept(had: &[&Measure], have: &[&Measure], edge: u32) -> Result<(), Char
 
 /// Whether `now` is `was`: its music, its marks. `beside` the edit its
 /// repeat signs may be its neighbour's that went.
-fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
+pub(crate) fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
     let plain = |measure: &Measure, sign: bool| {
         let mut measure = measure.clone();
         measure.hairpins.clear();

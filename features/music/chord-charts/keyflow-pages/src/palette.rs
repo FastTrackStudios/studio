@@ -149,6 +149,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::RemoveBar, "M4 5v14M20 5v14M8 12h8"),
                 icon(Action::RenameSection, "M4 5h16v14H4zM9 16l3-8 3 8M10 13.5h4"),
                 text(Action::KeyChange, "♯♭"),
+                icon(Action::TransposeTo, "M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"),
                 icon(Action::Transpose(1), "M12 19V5M6 11l6-6 6 6"),
                 icon(Action::Transpose(-1), "M12 5v14M6 13l6 6 6-6"),
                 icon(Action::CopyBars, "M9 9h11v11H9zM15 9V4H4v11h5"),
@@ -290,6 +291,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::NextTab
         | Action::PreviousTab
         | Action::Transpose(_)
+        | Action::TransposeTo
         | Action::AddSection(_)
         | Action::Undo
         | Action::Redo
