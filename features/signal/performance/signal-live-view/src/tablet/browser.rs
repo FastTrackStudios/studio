@@ -1012,6 +1012,7 @@ mod tests {
                 "patches",
                 "profiles",
                 "Time",
+                "new",
                 "block-delay",
                 "block-reverb",
                 "captures-amp",

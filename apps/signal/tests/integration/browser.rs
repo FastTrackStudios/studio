@@ -31,6 +31,19 @@ fn write(path: &Path, value: &serde_json::Value) {
     std::fs::write(path, value.to_string()).expect("written");
 }
 
+/// Tap `selector`, in the list `over` is in: scrolled to first.
+fn tap_in(run: &mut Run, over: &str, selector: &str) {
+    for _ in 0..40 {
+        if run.window.middle(selector).is_some() {
+            break;
+        }
+        let (at, now) = (run.window.middle(over).expect("the list"), run.now());
+        run.window.wheel(at, 2.0, now);
+        run.frame();
+    }
+    run.tap(selector);
+}
+
 #[test]
 fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     let root = tempfile::tempdir().expect("a folder");
@@ -88,7 +101,7 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     });
 
     run.step = "a block preset of a kind the patch hasn't";
-    run.tap("[data-browser-kind=block-flanger]");
+    tap_in(&mut run, "[data-browser-kind]", "[data-browser-kind=block-flanger]");
     run.until("the flanger presets", Duration::from_secs(10), |run| {
         run.has("[data-browser-thing=jet]")
     });
@@ -145,7 +158,7 @@ fn a_new_block_is_added_and_another_put_in_its_place() {
     run.until("blocks, and nothing else", Duration::from_secs(10), |run| {
         run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]")
     });
-    run.tap("[data-browser-thing=tremolo]");
+    tap_in(&mut run, "[data-browser-thing]", "[data-browser-thing=trem]");
     run.until("the tremolo", Duration::from_secs(10), |_| {
         names(&home).contains(&"Tremolo".to_owned())
     });

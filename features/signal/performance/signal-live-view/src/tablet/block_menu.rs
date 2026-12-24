@@ -253,7 +253,14 @@ mod tests {
     #[test]
     fn every_item_of_the_menu_does_something() {
         let chain = chain();
-        for item in items(&chain, &chain.lanes[0].blocks[1], None) {
+        let patch = Patch {
+            id: signal_performance::PatchId("lead".into()),
+            name: "Lead".into(),
+            chain,
+            variations: Vec::new(),
+            modules: Vec::new(),
+        };
+        for item in items(&patch, &patch.chain.lanes[0].blocks[1], None) {
             if let Item::Run { id, .. } | Item::Delete { id, .. } = item {
                 assert!(Act::named(&id).is_some(), "{id}");
             }

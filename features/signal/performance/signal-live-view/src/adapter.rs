@@ -1906,7 +1906,7 @@ mod tests {
         after_on(guitar, |rig, _| {
             let (block, name) = (String::from("delay"), String::from("Long"));
             let kept = |rig: &Rig| rig.profile.peek().playing_patch().variations.len();
-            rig.edit_variations(VariationEdit::Keep {
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Keep {
                 block: block.clone(),
                 name: name.clone(),
             });
@@ -1915,12 +1915,12 @@ mod tests {
             let was = delay(rig);
             rig.replace("delay");
             rig.place_block(signal_performance::blocks::starting("chorus", "new", "New").expect("a chorus"));
-            rig.edit_variations(VariationEdit::Recall {
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Recall {
                 block: block.clone(),
                 name: name.clone(),
             });
             assert_eq!(delay(rig), was);
-            rig.edit_variations(VariationEdit::Forget { block, name });
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Forget { block, name });
             assert_eq!(kept(rig), 0);
             assert!(rig.undo());
             assert_eq!(kept(rig), 1);
