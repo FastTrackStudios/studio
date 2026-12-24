@@ -324,10 +324,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
 /// The tooltip: the cell's name and its key, when it has one.
 #[must_use]
 pub fn tooltip(cell: &Cell) -> String {
-    match cell.action.key_here() {
-        "palette" | "" => cell.name.clone(),
-        key => format!("{} ({key})", cell.name),
-    }
+    cell.action.tip(&cell.name)
 }
 
 /// The palette panel: where the selection is, the search, then every
@@ -350,6 +347,7 @@ pub fn Palette() -> Element {
     let (side, gap) = if keyflow.phone() { (crate::arrangement::TOUCH as u32 + 4, 6) } else { (38, 4) };
     let (search_h, search_font, header_pad) = if keyflow.phone() { (crate::arrangement::TOUCH, 16, 12) } else { (26.0, 12, 4) };
     let shown_sections = matching(sections(key, numbers, tempo(), &snippets), &query());
+    let first_found = shown_sections.iter().flat_map(|section| &section.cells).map(|cell| cell.action).next();
     let nothing = matches!(state.selected, Selected::Nothing);
     // The selected bar's marks, lit: the first bar of a range, the
     // dynamic on the selected beat, or where the notes selected start.
@@ -361,6 +359,8 @@ pub fn Palette() -> Element {
         Selected::Section(_) | Selected::Nothing => Vec::new(),
     };
     let at = match state.selected {
+        _ if let Some([(from, _), (to, _)]) = notes.map(|notes| notes.over).filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
+        _ if let Some([(bar, from), (_, to)]) = notes.map(|notes| notes.over).filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
         Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
         Selected::Bar(bar) => format!("Bar {bar}"),
         Selected::Bars { from, to } => format!("Bars {from}–{to}"),
@@ -377,11 +377,23 @@ pub fn Palette() -> Element {
                     value: "{query}",
                     style: "flex:1 1 0; min-width:0; height:{search_h}px; box-sizing:border-box; padding:0 8px; border-radius:6px; border:1px solid {RIM}; background:{PILL}; color:{INK}; font-size:{search_font}px;",
                     oninput: move |event| query.set(event.value()),
-                    // The field's keys are its own, never the window's.
+                    // The field's keys are its own, never the window's:
+                    // Enter puts the first found, Escape clears it, and
+                    // done with it the keys are the page's again.
                     onkeydown: move |event| {
                         event.stop_propagation();
-                        if event.key().to_string() == "Escape" {
-                            query.set(String::new());
+                        let searched = !query.peek().trim().is_empty();
+                        match event.key().to_string().as_str() {
+                            "Enter" => {
+                                if let Some(action) = first_found.filter(|_| searched) {
+                                    query.set(String::new());
+                                    keyflow.run(action);
+                                    keyflow.page_takes_keys();
+                                }
+                            }
+                            "Escape" if searched => query.set(String::new()),
+                            "Escape" => keyflow.page_takes_keys(),
+                            _ => {}
                         }
                     },
                 }
@@ -431,6 +443,7 @@ pub fn Palette() -> Element {
                                             if event.key().to_string() == "Enter" {
                                                 keyflow.run(Action::Mark(Mark::Tempo));
                                             }
+                                            back_to_the_page(keyflow, &event);
                                         },
                                     }
                                 }
@@ -449,7 +462,10 @@ pub fn Palette() -> Element {
                                             }
                                         },
                                         // Its keys are its own.
-                                        onkeydown: move |event| event.stop_propagation(),
+                                        onkeydown: move |event| {
+                                            event.stop_propagation();
+                                            back_to_the_page(keyflow, &event);
+                                        },
                                     }
                                     "bars"
                                 }
@@ -466,6 +482,14 @@ pub fn Palette() -> Element {
                 }
             }
         }
+    }
+}
+
+/// Enter or Escape in a palette's own field: done with it, the keys the
+/// page's again.
+fn back_to_the_page(keyflow: Keyflow, event: &KeyboardEvent) {
+    if matches!(event.key().to_string().as_str(), "Enter" | "Escape") {
+        keyflow.page_takes_keys();
     }
 }
 

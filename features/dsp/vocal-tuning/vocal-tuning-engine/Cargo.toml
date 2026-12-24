@@ -1,0 +1,29 @@
+[package]
+name = "vocal-tuning-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Hears takes off the audio thread and plays, renders and measures them tuned: the vocal tuning contract's Tuner, on the engine's media"
+
+[package.metadata.style]
+kind = "impl"
+
+[dependencies]
+architect.workspace = true
+vocal-tuning.workspace = true
+vocal-tuning-dsp.workspace = true
+audio-item.workspace = true
+item.workspace = true
+media.workspace = true
+# How far the listening is, in the bottom bar.
+jobs.workspace = true
+# A tuned take written to a file.
+hound.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+media = { workspace = true, features = ["fake"] }
+jobs = { workspace = true, features = ["fake"] }
+track.workspace = true
+tempfile = "3"

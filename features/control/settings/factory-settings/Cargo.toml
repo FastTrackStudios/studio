@@ -15,3 +15,4 @@ key-profiles.workspace = true
 
 [dev-dependencies]
 actions.workspace = true
+tuning-editor.workspace = true

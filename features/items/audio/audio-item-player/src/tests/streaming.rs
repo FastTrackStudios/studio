@@ -419,6 +419,9 @@ fn follow_with(store: &Arc<Store>, items: &[&Item]) -> AudioItemPlayerProcessor 
         landings: Default::default(),
         voices: Default::default(),
         missing: Default::default(),
+        tuner: Arc::new(vocal_tuning::FakeTuner::new()),
+        tuned: Default::default(),
+        room: Default::default(),
     };
     let tempo = tempo_map::TempoMap::default();
     let timebases = timebase::Timebases::default();

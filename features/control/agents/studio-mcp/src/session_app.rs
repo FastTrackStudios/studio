@@ -13,7 +13,7 @@ use crate::Profile;
 /// workflow (docs/session/mcp.md).
 pub const INSTRUCTIONS: &str = "Session, the multitrack app: setlists and songs, the transport, the multitrack mixer (levels, pan, mute and solo, sends, plug-ins on tracks, gain staging, loudness), editing and comping, MIDI, and each song's chart and lyrics. \
 Everything is a named action (`contract.action`, a tool `contract_action`); `actions` searches them, `describe` gives one's schema, `run` calls any, `batch` makes several one undo step, `script` runs Luau as one. \
-Offered now: `multitrack` (reading the set and a song, the transport, the faders, snapshots, measuring, undo and save); `tools {sets: [\"drums\"]}` adds `drums` (a kit's hits found, previewed, quantised and judged: the edit-drums prompt), and others `songs` (the set's order, keys and transitions), `mix` (sends, plug-ins and Signal chains, variants), `edit`, `comp`, `midi`, `chart`, `listen`, `transport`, `session`, `devices`, `window`. Lighting is Ignition's and the rig is Signal's (a Signal chain loads on a track like a plug-in: `effects_*`); teams, events and planning are FastTrackStudio's. \
+Offered now: `multitrack` (reading the set and a song, the transport, the faders, snapshots, measuring, undo and save); `tools {sets: [\"drums\"]}` adds `drums` (a kit's hits found, previewed, quantised and judged: the edit-drums prompt), and others `songs` (the set's order, keys and transitions), `mix` (sends, plug-ins and Signal chains, variants), `edit`, `comp`, `tuning` (a vocal's notes), `midi`, `chart`, `listen`, `transport`, `session`, `devices`, `window`. Lighting is Ignition's and the rig is Signal's (a Signal chain loads on a track like a plug-in: `effects_*`); teams, events and planning are FastTrackStudio's. \
 Workflow for a song: \
 1. `read_get_setlist` lists the set's songs; `studio_use_song {song: \"<title>\"}` points every later call at that song, open or not (none: the open one): its tracks, items, sends, fader and chain edits and renders work on it as it is. `read_get_tracks` is its tracks, a line each, and `read_get_items {tracks, from, to}` a stretch of its items: `read_get_project` is the whole song at once, millions of characters when its drums are cut. What needs the live engine (the chart reads, edit events, the transport) needs the song open: `perform_open_setlist {setlist, from: <entry>}` opens the song at an entry (the first playable without `from`); `perform_go_to_song {entry}` moves a window on to another. `read_get_project` is the song (large: read one part at a time). \
 2. Take a way back before you change the sound: `mix_snapshot_take_snapshot {id, name}` for faders, pans, sends and plug-in state (`mix_snapshot_recall_snapshot` puts it back); `project_history_mark_history {name}` for items and edits. \
@@ -35,6 +35,7 @@ pub const SESSION: Profile = Profile {
         "mix",
         "edit",
         "comp",
+        "tuning",
         "midi",
         "chart",
         "listen",
@@ -113,6 +114,20 @@ Every edit cuts all the kit's mics at the same places by the same amount, on an 
 3. Comp: takes of one item go to lanes with takes_explode_takes {item, new_ids}; comping_add_lane, comping_create_comp {id, name, owner}, comping_add_comp_area / comping_comp_whole_lane {comp, lane, start, end, owner}, comping_set_comp_area_fades for the seams. Choose between takes with comp_analysis_rank_takes, comp_analysis_survey_seams and comp_analysis_propose_best_comp (with auto true its actions make a new comp named Auto and choose it, leaving the comp that played as it was); comp_analysis_trim_seam {at} ends a take switch's old take just ahead of the downbeat so it sounds once (apply its actions); comping_set_active_comp picks the comp that plays.\n\
 4. Group the steps that belong together in one undo step (`batch`). Check with read_get_project and listen_listen over the seam. Wrong? history_undo, or project_history_restore_history to the mark.\n\
 5. project_file_save_session. Report each change.".into(),
+        },
+        Prompt {
+            name: "tune-a-vocal".into(),
+            description: "Tune one voice's takes in a song: hear its notes, propose, apply, measure, and list what a person should listen to.".into(),
+            arguments: vec![song(), ("track".into(), "The vocal's track (one voice at a time: a lead or one double, not a choir).".into(), true), ("brief".into(), "How it should come out: natural (the default), tight, or hard; notes to leave alone.".into(), false)],
+            text: "Tune {{track}} in {{song}}. Brief: {{brief}}\n\n\
+You can't judge it by ear: work from the numbers, and say so in the report.\n\
+1. Open the song (perform_open_setlist {setlist, from: <entry>}); read_get_project for the track's audio items (`items`: id, track, position, offset, length) and the song's key. project_history_mark_history {name: \"before-tuning\"}. The tools: tools {sets: [\"tuning\"]}.\n\
+2. tuner_analyse_takes {items: [ids]} hears each item's take and writes down its notes; nothing sounds different yet. Notes are in seconds of the recording: an item plays the ones from its `offset` for its `length`. tuning_read_list_tuned_notes {id}: each note's name, the cents it's off, its confidence.\n\
+3. The scale is the song's key, not the take's best guess: {scale: {root: 0-11, kind: \"major\"}}. tuning_read_propose_tuning {id, snap: {scale, strength: 0.8, within: 8, drift: 0.7, vibrato: 1}} says what a natural tuning would do, note by note, and which are `doubtful` (unsure, outside the scale, between two notes, very short). Changes nothing.\n\
+4. Apply it: tuning_snap_tuned_notes {id, snap}; the doubtful notes stay as they are. Move one of those only when the melody says what it is (the chart, another verse, the double): tuning_set_tuned_pitch {id, note, pitch}. Leave slides, spoken words and breaths. tuning_set_tuned_drift and tuning_set_tuned_vibrato {id, notes, amount} (1 as sung, 0 none) for a note that wanders.\n\
+5. tuning_read_measure_tuning {id}: how far each note landed from where it was asked to be (cents), and how much the voice's colour changed (under 2 dB is hard to hear). A note far off was misheard: tuning_reset_tuned_notes {id, notes: [it]}.\n\
+6. tuning_bypass_tuning {id, bypass: true} plays it as recorded, to compare; tuner_render_tuned_take {id, file: \"<a new full path>.wav\"} writes it. Wrong? history_undo.\n\
+7. project_file_save_session. Report every note moved and by how many cents, the doubtful ones with their time in the song and why, and what you measured. Say a person should listen before it's used.".into(),
         },
         Prompt {
             name: "prep-a-setlist".into(),

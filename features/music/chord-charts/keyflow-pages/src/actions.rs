@@ -806,6 +806,16 @@ impl Action {
         self.key_on(cfg!(target_arch = "wasm32"))
     }
 
+    /// `name` with the key that does this after it, as a tooltip says it:
+    /// `Tie (T)`, or `name` alone when no key does.
+    #[must_use]
+    pub fn tip(self, name: &str) -> String {
+        match self.key_here() {
+            "palette" | "" => name.to_owned(),
+            key => format!("{name} ({key})"),
+        }
+    }
+
     /// The action a browser's second key asks for ([`Action::web_key`]):
     /// Alt and Shift held, no Ctrl or ⌘, `code` the key's place
     /// (`KeyT`, `Digit1`).

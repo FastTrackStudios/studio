@@ -286,3 +286,27 @@ fn linking_a_family_again_leaves_a_track_of_the_vca_alone_out_of_it() {
         .fold(volume, |project, family| after(&project, choice(&links(&project), family)));
     assert_eq!(back.groups, project.groups);
 }
+
+/// A balance group from the tracks picked: a fader up takes the others down,
+/// and the list turns that off and on.
+#[test]
+fn a_balance_group_is_made_from_the_tracks_picked_and_switched_in_its_list() {
+    let project = project();
+    let unity = [KICK, SNARE].into_iter().fold(project, |project, track| {
+        project.apply(&MixerAction::SetVolume { id: track.into(), gain: 1.0 }.into()).expect("sets")
+    });
+    let made = after(&unity, choice(&groups::menu(&unity, KICK, &[KICK, SNARE]), "New balance group of them"));
+    let gains = |project: &ProjectState| {
+        let moved = project
+            .apply(&ProjectAction::Grouped {
+                grouped: MixerAction::SetVolume { id: KICK.into(), gain: 2.0 },
+            })
+            .expect("moves");
+        [KICK, SNARE].map(|track| (moved.mixer.strip(track).gain * 1e6).round() / 1e6)
+    };
+    assert_eq!(gains(&made), [2.0, 0.5]);
+    let list = |project: &ProjectState| inside(&groups::menu(project, KICK, &[]), "1 Drums").to_vec();
+    let (on, off) = choice(&list(&made), "Balance the volumes");
+    assert!(on);
+    assert_eq!(gains(&after(&made, (on, off))), [2.0, 2.0], "together again");
+}

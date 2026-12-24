@@ -107,7 +107,7 @@ fn Tool(action: Action, label: String, lit: bool, #[props(default)] wide: bool, 
     let keyflow: Keyflow = use_context();
     let (bg, ink) = if lit { (ACCENT, "#ffffff") } else { ("transparent", INK) };
     let width = if wide { "auto" } else { "26px" };
-    let title = format!("{} ({})", action.label(), action.key_here());
+    let title = action.tip(&action.label());
     rsx! {
         div {
             "data-tool": "{action.id()}",
@@ -748,6 +748,8 @@ fn Status() -> Element {
     let errors = use_context::<crate::state::Problems>().0.read().iter().filter(|problem| problem.error).count();
     let said = keyflow.said.read().clone().or_else(|| keyflow.note.read().clone()).unwrap_or(state.status);
     let mode = mode_name(state.input.mode);
+    // The mode is said beside it.
+    let said = said.strip_prefix("Normal mode · ").unwrap_or(&said);
     let errors = if errors == 1 {
         "1 error".to_owned()
     } else {
