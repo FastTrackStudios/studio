@@ -704,12 +704,25 @@ fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<Stri
     };
     let rest = format!("{}{}", &text[..moved.0], &text[moved.1..]);
     let (head, tail) = rest.split_at(at);
+    // A blank line between the sections, however the last one ended.
+    let apart = text[..moved.0].ends_with("\n\n") || text[moved.0..moved.1].ends_with("\n\n");
+    let gap = |s: &str| if apart && !s.ends_with("\n\n") { "\n" } else { "" };
     let mut out = ensure(head);
     if head.is_empty() {
         out.clear();
+    } else {
+        out.push_str(gap(head));
     }
     out.push_str(&moved_text);
+    if tail.is_empty() {
+        out.truncate(out.trim_end().len() + 1);
+    } else {
+        out.push_str(gap(&moved_text));
+    }
     out.push_str(tail);
+    if insert_at < moved.0 && moved.1 == text.len() {
+        out.truncate(out.trim_end().len() + 1);
+    }
     Ok(out)
 }
 

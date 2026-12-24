@@ -42,10 +42,12 @@ pub(crate) fn remove(text: &str, from: u32, to: u32) -> Result<String, ChartRefu
     if first == 0 && last + 1 == before.len() {
         return Err(cannot(from, "a chart keeps at least one bar"));
     }
-    played_elsewhere(&chart, first..last + 1)?;
     let runs = in_sections(&chart, first..last + 1);
+    let text = &on_their_own(text, &chart, Touched::Taken(first..last + 1))?;
+    let now = read(text)?;
+    played_elsewhere(&now, first..last + 1)?;
     for run in runs.iter().filter(|run| !run.whole) {
-        its_own(&chart, run.bars.clone())?;
+        its_own(&now, run.bars.clone())?;
     }
     let taken = to - from + 1;
 
@@ -102,8 +104,15 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     // Where the bars go: the first of them will be this one, from 0.
     let place = if after { anchor + 1 } else { anchor };
     let (section, in_section) = section_of(&chart, anchor);
-    played_elsewhere(&chart, bars_of(&chart, section))?;
-    its_own(&chart, bars_of(&chart, section))?;
+    let text = &on_their_own(text, &chart, Touched::Before { place, section })?;
+    let now = read(text)?;
+    its_own(&now, bars_of(&now, section))?;
+    if drawn_bars(&now)
+        .get(place)
+        .is_some_and(|measure| !after && measure.plays_back.is_some())
+    {
+        return Err(cannot(bar, LINE_AGAIN));
+    }
     let cells = match typed.trim() {
         "" => vec![
             ChordBar::empty(meter_at(text, &chart, anchor, after))
@@ -119,6 +128,7 @@ pub(crate) fn insert(text: &str, at: At, typed: &str) -> Result<String, ChartRef
     if before.get(place).is_some_and(|measure| measure.simile) {
         text = set_bar_mark(&text, &*read(&text)?, next, &BarMark::RepeatBar, false)?;
     }
+    text = dot_written_out(&text, &drawn_bars(&*read(&text)?), place);
     text = apart(&text, next - 1)?;
     let of_section = bars_of(&chart, section);
     text = spans_moved(&text, of_section.clone(), place..place, added as i64)?;
@@ -260,7 +270,11 @@ pub fn section_again(text: &str, section: u32) -> Result<String, ChartRefusal> {
     if chart.sections[at].source_span.is_none() || bars.is_empty() {
         return Err(cannot(number(bars.start), "it's under no section's name: name its section first"));
     }
-    let copied = format!("{}\n\n{own}\n{}", &text[..start + own.len()], &text[start + own.len()..]);
+    let copied = format!(
+        "{}\n\n{own}\n{}",
+        &text[..start + own.len()],
+        text[start + own.len()..].strip_prefix('\n').unwrap_or_default()
+    );
     let copied = in_force_again(&copied, number(bars.end), &Force::at(&chart, bars.start))?;
     let after = read(&copied)?;
     if drawn_bars(&after).len() != drawn_bars(&chart).len() + bars.len() {
@@ -318,6 +332,165 @@ fn in_sections(chart: &Chart, bars: Range<usize>) -> Vec<Run> {
         .collect()
 }
 
+const LINE_AGAIN: &str = "its line is played again (`x2`): write the line out first";
+
+/// What an edit changes among the drawn bars, from 0.
+enum Touched {
+    /// These go.
+    Taken(Range<usize>),
+    /// New ones go before `place`, in section `section`.
+    Before { place: usize, section: usize },
+}
+
+impl Touched {
+    /// Whether bars played together (a line and its `x2`) come apart.
+    fn parts(&self, bars: &Range<usize>) -> bool {
+        match self {
+            Touched::Taken(taken) => {
+                let some = taken.start < bars.end && bars.start < taken.end;
+                some && !(taken.start <= bars.start && bars.end <= taken.end)
+            }
+            Touched::Before { place, .. } => bars.start < *place && *place < bars.end,
+        }
+    }
+
+    /// Each section changed: itself, the first bar in it that is, and
+    /// whether all of it goes.
+    fn sections(&self, chart: &Chart) -> Vec<(usize, usize, bool)> {
+        match self {
+            Touched::Taken(taken) => in_sections(chart, taken.clone())
+                .into_iter()
+                .map(|run| (run.section, run.bars.start, run.whole))
+                .collect(),
+            Touched::Before { place, section } => vec![(*section, *place, false)],
+        }
+    }
+}
+
+/// `text` with what the edit would change elsewhere written out first: a
+/// section that plays a changed one again by its name (or is changed
+/// itself) gets the bars it plays, a line played again (`x2`) only in part
+/// changed is written as often as it is played. Every bar plays as it did;
+/// what can't be written out so is left as it was.
+fn on_their_own(text: &str, chart: &Chart, touched: Touched) -> Result<String, ChartRefusal> {
+    let plays = replays(chart);
+    let measures = drawn_bars(chart);
+    // The bar a section that is a name alone plays first.
+    let recalls = |section: usize| {
+        let bars = bars_of(chart, section);
+        let first = measures.get(bars.start).filter(|_| !bars.is_empty())?;
+        first.replays.and(plays[bars.start])
+    };
+    let changed = touched.sections(chart);
+    let mut out = text.to_owned();
+    let drawn_sections = (0..chart.sections.len()).filter(|at| drawn(&chart.sections[*at]));
+    for section in drawn_sections.rev() {
+        let Some(home) = recalls(section) else { continue };
+        let own = bars_of(chart, section);
+        let source = section_of(chart, home).0;
+        let mine = changed.iter().find(|(at, ..)| *at == section);
+        let needs = match mine {
+            Some((_, _, whole)) => !whole,
+            None => changed.iter().any(|&(at, from, whole)| {
+                let theirs = bars_of(chart, at);
+                let (first_read, moved_from) = match recalls(at) {
+                    Some(home) => (section_of(chart, home).0, home + (from - theirs.start)),
+                    None => (at, from),
+                };
+                let ends = bars_of(chart, first_read).end;
+                let played = |bar: usize| bar >= moved_from || bar + 1 == ends;
+                at < section
+                    && first_read == source
+                    && !(whole && recalls(at).is_some())
+                    && own.clone().any(|bar| plays[bar].is_some_and(played))
+            }),
+        };
+        if needs && let Some(written) = section_written_out(&out, section, source)? {
+            out = written;
+        }
+    }
+    while let Some(written) = line_written_out(&out, &touched)? {
+        out = written;
+    }
+    if out == text {
+        return Ok(out);
+    }
+    let after = read(&out)?;
+    let as_it_was = drawn_bars(&after).len() == measures.len() && kept(chart, &after, 1, Some).is_ok();
+    Ok(if as_it_was { out } else { text.to_owned() })
+}
+
+/// `text` with section `section`, a name alone, given the bars of section
+/// `source` that it plays; none when it doesn't read so.
+fn section_written_out(text: &str, section: usize, source: usize) -> Result<Option<String>, ChartRefusal> {
+    let chart = read(text)?;
+    let (own, theirs) = (bars_of(&chart, section), bars_of(&chart, source));
+    let (_, from) = header(text, &chart, source)?;
+    let block = block(text, &chart, source)?;
+    let to = lanes(text, block).first().map_or(block.1, |lane| lane.0);
+    let mut body = text[from.min(to)..to].trim_end();
+    // A comment after its bars is over the next section.
+    while let Some((before, last)) = body.rsplit_once('\n')
+        && last.trim_start().starts_with(';')
+    {
+        body = before.trim_end();
+    }
+    let (start, end) = header(text, &chart, section)?;
+    let line = text[start..end].trim_end();
+    // `INST 4 = VS`: whose bars it plays, now said by its own.
+    let line = line.split_once(" = ").map_or(line, |(own, _)| own.trim_end());
+    let more = theirs.len() as i64 - own.len() as i64;
+    let written = format!("{}{}\n{body}\n{}", &text[..start], recount(line, more), &text[end..]);
+    if read(&written).is_err() {
+        return Ok(None);
+    }
+    Ok(match more {
+        0 => Some(written),
+        1.. => without_bars(&written, section, own.end..own.start + theirs.len()).ok(),
+        _ => None,
+    })
+}
+
+/// `text` with the first line played again (`x2`) that `touched` takes
+/// apart written as often as it is played; none when there is none.
+fn line_written_out(text: &str, touched: &Touched) -> Result<Option<String>, ChartRefusal> {
+    let chart = read(text)?;
+    let measures = drawn_bars(&chart);
+    let mut at = 0;
+    while at < measures.len() {
+        let Some(back) = measures[at].plays_back.filter(|back| *back > 0) else {
+            at += 1;
+            continue;
+        };
+        let start = at.saturating_sub(back);
+        while measures
+            .get(at)
+            .is_some_and(|measure| measure.plays_back.is_some_and(|back| at - back < at && at - back >= start))
+        {
+            at += 1;
+        }
+        if !touched.parts(&(start..at)) {
+            continue;
+        }
+        let Some(own) = measures[start].source_span else { return Ok(None) };
+        let (from, end) = (line_start(text, own.start), line_end(text, own.start));
+        let line = &text[from..end];
+        let (music, comment) = line.split_at(chord_chart::syntax::comment_start(line).unwrap_or(line.len()));
+        let again = music.trim_end().rsplit_once(' ').and_then(|(music, times)| {
+            let times: usize = times.strip_prefix('x')?.parse().ok()?;
+            Some((music.trim_end(), times))
+        });
+        let Some((music, times)) = again else { return Ok(None) };
+        let mut out = format!("{music}{}{comment}", if comment.is_empty() { "" } else { " " });
+        for _ in 1..times {
+            out.push('\n');
+            out.push_str(music);
+        }
+        return Ok(Some(format!("{}{out}{}", &text[..from], &text[end..])));
+    }
+    Ok(None)
+}
+
 /// Refused when a bar outside `bars` plays one of them again (a section
 /// recalled by its name alone, a line's `x2`): there is no text to change
 /// but the one both play.
@@ -328,7 +501,7 @@ fn played_elsewhere(chart: &Chart, bars: Range<usize>) -> Result<(), ChartRefusa
         if let Some(home) = measure.plays_back.and_then(|back| at.checked_sub(back))
             && bars.contains(&at) != bars.contains(&home)
         {
-            return Err(cannot(number(at), "its line is played again (`x2`): write the line out first"));
+            return Err(cannot(number(at), LINE_AGAIN));
         }
         if let Some(home) = recalled.get(at).copied().flatten()
             && bars.contains(&home)
@@ -403,7 +576,7 @@ fn joined(text: &str, among: Range<usize>, bar: u32) -> Result<String, ChartRefu
 }
 
 /// The bar after `to` written out when it's a `%` of one of bars `from` to
-/// `to`: what it repeats goes.
+/// `to`, or a `.` for their last chord: what it repeats goes.
 fn sign_written_out(text: &str, from: u32, to: u32) -> Result<String, ChartRefusal> {
     let chart = read(text)?;
     let bars = drawn_bars(&chart);
@@ -412,7 +585,25 @@ fn sign_written_out(text: &str, from: u32, to: u32) -> Result<String, ChartRefus
     if sign(to + 1) && repeated.is_some_and(|bar| bar >= from) {
         return set_bar_mark(text, &chart, to + 1, &BarMark::RepeatBar, false);
     }
-    Ok(text.to_owned())
+    Ok(dot_written_out(text, &bars, to as usize))
+}
+
+/// `text` with bar `at` (from 0), when it's a `.` alone, written as the
+/// chord it plays again.
+fn dot_written_out(text: &str, bars: &[&Measure], at: usize) -> String {
+    let own = |at: usize| {
+        let span = bars.get(at)?.source_span?;
+        text.get(span.start..span.start + span.len)
+    };
+    let (Some("."), Some(span)) = (own(at), bars.get(at).and_then(|bar| bar.source_span)) else {
+        return text.to_owned();
+    };
+    let chord = (0..at).rev().map(own).find(|cell| *cell != Some(".")).flatten();
+    // More than one chord before it: the one it is has its own length.
+    match chord.filter(|chord| !chord.contains(char::is_whitespace)) {
+        Some(chord) => format!("{}{chord}{}", &text[..span.start], &text[span.start + 1..]),
+        None => text.to_owned(),
+    }
 }
 
 /// `text` with bar `bar` and the one after it written apart, when they are
@@ -1066,6 +1257,10 @@ fn same(was: &Measure, now: &Measure, beside: bool) -> bool {
         let mut measure = measure.clone();
         measure.hairpins.clear();
         measure.end_barline = BarlineStyle::default();
+        // A line's `x2` counts on its last bar; written out, it doesn't.
+        if measure.end_repeat != RepeatMark::Backward {
+            measure.repeat_count = 1;
+        }
         // How long an ending is follows its repeat.
         if let Some(volta) = &mut measure.volta_start {
             volta.length_measures = 1;

@@ -149,6 +149,12 @@ fn a_sign_for_the_bar_before_is_written_out_when_that_goes() {
 }
 
 #[test]
+fn a_dot_for_the_chord_before_is_that_chord_when_it_goes_or_moves_off() {
+    assert_eq!(with("VS 3\nG . D\n", 2, "C"), "VS 4\nG\nC\nG D\n");
+    assert_eq!(without("VS 4\nG . . D\n", 1, 1), "VS 3\nG . D\n");
+}
+
+#[test]
 fn a_long_rest_is_as_long_as_the_bars_left_of_it() {
     let rests = "VS 8\nG\nR1*6\nC\n";
     assert_eq!(without(rests, 3, 4), "VS 6\nG\nR1*4\nC\n");
@@ -159,25 +165,43 @@ fn a_long_rest_is_as_long_as_the_bars_left_of_it() {
 }
 
 #[test]
-fn a_line_played_again_or_a_section_recalled_is_refused_unless_all_of_it_goes() {
+fn a_line_played_again_is_written_out_when_one_of_its_bars_changes() {
     let twice = "VS 5\nG | C x2\nD\n";
-    assert!(why_not(twice, &ChartAction::RemoveBars { from: 2, to: 3 }).contains("x2"));
+    assert_eq!(without(twice, 2, 3), "VS 3\nG\nC\nD\n");
     assert_eq!(without(twice, 1, 4), "VS 1\nD\n");
+    assert_eq!(without(twice, 5, 5), "VS 4\nG | C x2\n");
     assert_eq!(with(twice, 5, "Em"), "VS 6\nG | C x2\nEm\nD\n");
-    assert!(
-        why_not(
-            twice,
-            &ChartAction::InsertBars {
-                before: 2,
-                bars: "Em".into()
-            }
-        )
-        .contains("x2")
+    assert_eq!(with(twice, 2, "Em"), "VS 6\nG | Em | C\nG | C\nD\n");
+    assert_eq!(
+        with("VS 4\n\"Tracks\" G C x2\n", 4, "D"),
+        "VS 5\n\"Tracks\" G C\n\"Tracks\" G\nD\nC\n"
     );
-    let recalled = "VS 2\nG\nC\n\nCH 2\nD\nEm\n\nVS 2\n";
-    assert!(why_not(recalled, &ChartAction::RemoveBars { from: 1, to: 1 }).contains("plays it again"));
-    assert_eq!(without(recalled, 4, 4), "VS 2\nG\nC\n\nCH 1\nD\n\nVS 2\n");
-    assert_eq!(without(recalled, 5, 6), "VS 2\nG\nC\n\nCH 2\nD\nEm\n\n");
+}
+
+#[test]
+fn a_section_that_plays_a_changed_one_again_gets_its_bars_and_keeps_its_music() {
+    let recalled = "VS 2\nG\nC\n[lyrics lrc]\n@1 Oh\n\nCH 2\nD\nEm\n\nVS 2\n";
+    assert_eq!(without(recalled, 1, 1), "VS 1\nC\n\nCH 2\nD\nEm\n\nVS 2\nG\nC\n");
+    // The one that is a name alone: only it changes.
+    assert_eq!(
+        with(recalled, 6, "Am"),
+        "VS 2\nG\nC\n[lyrics lrc]\n@1 Oh\n\nCH 2\nD\nEm\n\nVS 3\nG\nAm\nC\n"
+    );
+    // What it plays goes, or it does itself, or neither.
+    assert_eq!(without("VS 2\nG\nC\n\nCH 1\nD\n\nVS 2\n", 1, 2), "CH 1\nD\n\nVS 2\nG\nC\n");
+    assert_eq!(
+        without("VS 2\nG\nC\n\nCH 2\nD\nEm\n\nVS 2\n", 4, 4),
+        "VS 2\nG\nC\n\nCH 1\nD\n\nVS 2\n"
+    );
+    assert_eq!(
+        without("VS 2\nG\nC\n\nCH 2\nD\nEm\n\nVS 2\n", 5, 6),
+        "VS 2\nG\nC\n\nCH 2\nD\nEm\n\n"
+    );
+    // Another's first bars.
+    assert_eq!(
+        without("VS 3\nG\nC\nD\n\nINST 2 = VS\n\nCH 1\nEm\n", 1, 1),
+        "VS 2\nC\nD\n\nINST 2\nG\nC\n\nCH 1\nEm\n"
+    );
 }
 
 #[test]
@@ -268,7 +292,11 @@ fn a_bar_is_added_and_removed_in_a_chart_with_repeats_elsewhere() {
             ] {
                 match edit_text(&text, &action) {
                     Ok(made) => assert_eq!(bars(&made), now, "{chart} {action:?}\n{made}"),
-                    Err(why) => println!("{chart} {action:?}: {why}"),
+                    // Notes on over the barline, or two bars written as one: said of the bar asked for.
+                    Err(why) => assert!(
+                        why.to_string().contains("put a barline between them first"),
+                        "{chart} {action:?}: {why}"
+                    ),
                 }
             }
         }
