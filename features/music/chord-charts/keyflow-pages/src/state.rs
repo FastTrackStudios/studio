@@ -213,8 +213,16 @@ pub(crate) struct Typed {
     last: web_time::Instant,
 }
 
-/// The chart follows typing once the last key was this long ago.
+/// The chart follows typing once the last key was this long ago, at the
+/// most ([`typing_pause`]).
 pub const TYPING_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long typing pauses before the page follows it, when drawing the page
+/// takes `drawing`: every key shows where that is quick, and where it isn't
+/// a run of keys is typed without waiting on it.
+pub(crate) fn typing_pause(drawing: std::time::Duration) -> std::time::Duration {
+    (drawing * 3 / 2).clamp(std::time::Duration::from_millis(30), TYPING_SETTLE)
+}
 
 /// Whatever the typing, the chart follows when its first key is this old
 /// (a long run of keys is never kept from the page for longer).
@@ -1344,7 +1352,7 @@ impl Keyflow {
             .typed
             .peek()
             .as_ref()
-            .is_some_and(|typed| settled(typed.first, typed.last, TYPING_SETTLE, web_time::Instant::now()));
+            .is_some_and(|typed| settled(typed.first, typed.last, typing_pause(notation_view::engraving::last_took()), web_time::Instant::now()));
         if due {
             self.flush_typed();
         }

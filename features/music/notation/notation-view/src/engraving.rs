@@ -175,8 +175,8 @@ pub struct Page {
     pub area: (f64, f64, f64, f64),
 }
 
-/// One element's drawing on a page, as SVG.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One element's drawing on a page, as SVG: told from another by its key.
+#[derive(Debug, Clone)]
 pub struct Piece {
     /// Named by what it draws, so the same drawing keeps its name whatever
     /// is added or taken out before it (drawn twice, the second is its own).
@@ -184,7 +184,20 @@ pub struct Piece {
     pub svg: String,
 }
 
+impl PartialEq for Piece {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
 impl Page {
+    /// Whether it is drawn as `other` is, wherever each is placed: a picture
+    /// of the one is the other's.
+    #[must_use]
+    pub fn drawn_as(&self, other: &Page) -> bool {
+        (self.width, self.height, self.area) == (other.width, other.height, other.area) && self.pieces == other.pieces
+    }
+
     /// The page as one SVG document, sized in pixels, on white.
     #[must_use]
     pub fn svg(&self) -> String {
@@ -230,7 +243,8 @@ pub struct Word {
 /// A chart engraved: its pages and their geometry.
 #[derive(Clone)]
 pub struct Engraved {
-    pub pages: Vec<Page>,
+    /// Shared: an edit's other pages are the same ones to whoever holds them.
+    pub pages: Vec<std::sync::Arc<Page>>,
     pub geometry: Geometry,
     /// The chart as the engraver's paint tier draws it, for a Frame page's
     /// slot (`engraving_canvas`): the same engraver a MIDI item's notation
@@ -274,6 +288,17 @@ fn engine() -> Result<&'static ChartLayoutEngine, String> {
         })
         .as_ref()
         .map_err(Clone::clone)
+}
+
+/// How long the last engraving took, microseconds, whichever chart's.
+// layout:allow(static) a measurement of this machine, read to pace what asks for the next one
+static TOOK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long the last engraving took on this machine: what a view paces its
+/// next asks by. Zero before the first.
+#[must_use]
+pub fn last_took() -> std::time::Duration {
+    std::time::Duration::from_micros(TOOK.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// `text` engraved for `room`, with what it publishes. `revision`
@@ -334,7 +359,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     let drawings = writer.pages(&layout.scene, sheets.iter().map(|page| SvgExportConfig::for_page(page.x_offset, page.y_offset, page.width, page.height).drawing_only()));
     for (page, drawn) in sheets.into_iter().zip(drawings) {
         let (width, height) = (page.width * scale, page.height * scale);
-        pages.push(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) });
+        pages.push(std::sync::Arc::new(Page { top, width, height, pieces: pieces(drawn), area: (page.x_offset, page.y_offset, page.width, page.height) }));
         top += height + gap;
     }
     let size = (pages.iter().map(|p| p.width).fold(0.0, f64::max), (top - gap).max(0.0));
@@ -354,6 +379,8 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
     let painted = engraving_canvas::record(&layout.scene, None).ok().map(std::sync::Arc::new);
     #[cfg(target_arch = "wasm32")]
     let painted = None;
+    let took = started.elapsed();
+    TOOK.store(took.as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
     Ok(Engraved {
         pages,
         geometry,
@@ -361,7 +388,7 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
         scene: std::sync::Arc::new(layout.scene),
         paths: std::sync::Arc::new(paths),
         words: words.into(),
-        millis: started.elapsed().as_secs_f64() * 1_000.0,
+        millis: took.as_secs_f64() * 1_000.0,
     })
 }
 
@@ -497,7 +524,7 @@ fn sheets(layout: &ChartLayoutResult, room: Room) -> Vec<Sheet> {
 /// Scene coordinates (points, pages offset) to the view's pixels.
 struct Placing<'a> {
     sheets: Vec<Sheet>,
-    pages: &'a [Page],
+    pages: &'a [std::sync::Arc<Page>],
     /// Pixels a point.
     scale: f64,
 }
@@ -531,7 +558,7 @@ impl Placing<'_> {
 fn anchors(
     layout: &ChartLayoutResult,
     room: Room,
-    pages: &[Page],
+    pages: &[std::sync::Arc<Page>],
     text: &str,
     lines: &[(ChordBar, usize)],
     sections: &[u32],
