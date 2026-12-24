@@ -264,6 +264,10 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// The chart's text as written, where `text` is it at another pitch, bar
+    /// for bar (a transposing instrument's part): notes copied are its.
+    #[props(default)]
+    written: Option<String>,
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
@@ -463,11 +467,15 @@ pub fn EngravedPage(
         asking.borrow_mut().ask(&drawer, &song, &text, revision, fit, &look);
     }
     let model = use_memo(use_reactive((&text,), move |(text,)| Model::read(&text).ok().map(Rc::new)));
+    let as_written = use_memo(use_reactive((&written,), move |(written,)| {
+        Model::read(&written?).ok().map(Rc::new)
+    }));
     // What the tool works over, kept current.
     {
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        context.written = as_written.read().clone();
     }
     // Another song's pages never stay up, nor what was drawn for it.
     if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {

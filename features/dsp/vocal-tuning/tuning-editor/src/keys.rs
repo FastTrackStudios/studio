@@ -28,6 +28,8 @@ pub enum TuningKey {
     PickAll,
     PickNone,
     Snap,
+    /// To the grid, in time.
+    Quantise,
     PutBack,
     /// Cut the picked notes at the playhead.
     Split,
@@ -40,7 +42,7 @@ pub enum TuningKey {
 }
 
 impl TuningKey {
-    pub const ALL: [TuningKey; 27] = [
+    pub const ALL: [TuningKey; 28] = [
         TuningKey::ZoomIn,
         TuningKey::ZoomOut,
         TuningKey::RowsTaller,
@@ -57,6 +59,7 @@ impl TuningKey {
         TuningKey::PickAll,
         TuningKey::PickNone,
         TuningKey::Snap,
+        TuningKey::Quantise,
         TuningKey::PutBack,
         TuningKey::Split,
         TuningKey::Join,
@@ -90,6 +93,7 @@ impl TuningKey {
             TuningKey::PickAll => "tuning_editor.pick_all",
             TuningKey::PickNone => "tuning_editor.pick_none",
             TuningKey::Snap => "tuning_editor.snap",
+            TuningKey::Quantise => "tuning_editor.quantise",
             TuningKey::PutBack => "tuning_editor.put_back",
             TuningKey::Split => "tuning_editor.split",
             TuningKey::Join => "tuning_editor.join",
@@ -109,6 +113,15 @@ impl TuningKey {
     pub fn named(name: &str) -> Option<TuningKey> {
         TuningKey::ALL.into_iter().find(|key| key.name() == name)
     }
+}
+
+/// The grid notes are moved to in time, and how far.
+#[derive(Clone, Copy)]
+pub struct ToGrid<'a> {
+    /// The line nearest a second of the song.
+    pub nearest: &'a dyn Fn(f64) -> f64,
+    /// How far each note goes to it: 1 all the way.
+    pub strength: f64,
 }
 
 /// What a key comes to.
@@ -174,10 +187,10 @@ impl Scene {
     }
 }
 
-/// What `key` does to `scene`, the playhead at `playhead`; `scale` and
-/// `snap` as the editor's bar has them.
+/// What `key` does to `scene`, the playhead at `playhead`; `scale`,
+/// `snap` and `to_grid` as the editor's bar has them.
 #[must_use]
-pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: Snap) -> Does {
+pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: Snap, to_grid: ToGrid<'_>) -> Does {
     let Some((camera, extent)) = scene.looks() else {
         return Does::Nothing;
     };
@@ -242,6 +255,11 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
                 })
                 .collect(),
         ),
+        TuningKey::Quantise => {
+            let sure = scene.blobs.iter().filter(|blob| blob.doubt.is_none()).map(|blob| blob.key);
+            let notes: Picked = if picked.is_empty() { sure.collect() } else { picked.clone() };
+            tune(gesture::quantised(takes, &notes, to_grid.nearest, to_grid.strength))
+        }
         TuningKey::PutBack if picked.is_empty() => Does::Nothing,
         TuningKey::PutBack => tune(
             items()

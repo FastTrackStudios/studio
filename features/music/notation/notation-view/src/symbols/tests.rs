@@ -152,3 +152,14 @@ fn a_chord_symbol_dragged_to_another_beat_is_moved_there_in_one_edit() {
     assert_eq!((chords(&context, 1), chords(&context, 2)), ("C#7@1".into(), "G@1 F#/A#@2".into()));
     assert_eq!(context.borrow().editing.selected, Selected::Beat { bar: 2, beat: 2 });
 }
+
+#[test]
+fn what_is_copied_from_a_part_is_the_chart_as_its_written() {
+    let context = page();
+    let part = CHART.replace("C#7", "D#7").replace("F#/A#", "G#/B#");
+    let written = context.borrow().model.clone();
+    context.borrow_mut().written = written;
+    context.borrow_mut().model = Some(Rc::new(Model::read(&part).expect("reads")));
+    assert_eq!(on(&context, 1, 3, ChartViewAction::ChartCopy), 0);
+    assert_eq!(context.borrow().said.as_deref(), Some("F#/A# copied"));
+}

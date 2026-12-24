@@ -54,6 +54,9 @@ pub struct Context {
     pub page: ChartPage,
     /// The chart as note input reads it, when its text reads.
     pub model: Option<Rc<Model>>,
+    /// The chart as written, bar for bar this one, while the page shows it
+    /// at another pitch: what's copied is what's there.
+    pub written: Option<Rc<Model>>,
     /// Normal mode's selection and what's typed.
     pub editing: Editing,
     /// The bar a reach over bars began at ([`Context::reach_bars`]): it
@@ -72,6 +75,11 @@ pub struct Context {
 }
 
 impl Context {
+    /// The chart notes and symbols are copied from.
+    pub(crate) fn copied_from(&self) -> Option<&Rc<Model>> {
+        self.written.as_ref().or(self.model.as_ref())
+    }
+
     /// The note a click at `at` enters, in note input: what the page shows
     /// under the pointer, and what a press puts. None where a press does
     /// something else: while chord symbols are entered (from the keys, a

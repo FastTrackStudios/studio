@@ -528,9 +528,9 @@ fn ChartCentre() -> Element {
     // the chart's; one that can't be moved shows as written, and says why.
     let moved = use_memo(move || (keyflow.shown_for)().of(&keyflow.chart.read()));
     let shown_for = (keyflow.shown_for)();
-    let (text, page) = match &*moved.read() {
-        Some(Ok((text, page))) => (text.clone(), page.clone()),
-        Some(Err(_)) | None => (chart.text.clone(), page),
+    let (text, page, written) = match &*moved.read() {
+        Some(Ok((text, page))) => (text.clone(), page.clone(), Some(chart.text.clone())),
+        Some(Err(_)) | None => (chart.text.clone(), page, None),
     };
     let execute = use_callback(move |action: ChartAction| {
         if let Some(name) = (keyflow.shown_for)().name() {
@@ -563,6 +563,7 @@ fn ChartCentre() -> Element {
                 width: keyflow.chart_room(),
                 text,
                 page,
+                written,
                 execute,
                 revision: chart.revision,
                 song: shown_for.titled(&chart.title),

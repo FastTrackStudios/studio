@@ -369,7 +369,7 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
     }
     match action {
         A::ChartCopy | A::ChartCut => {
-            let model = context.model.clone()?;
+            let model = context.copied_from()?.clone();
             match notes::copy(&model.score, &context.input.state.picks) {
                 Ok(phrase) => {
                     let notes = phrase.notes();

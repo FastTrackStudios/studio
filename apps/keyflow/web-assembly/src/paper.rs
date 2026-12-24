@@ -2,7 +2,7 @@
 //! dialog (which saves a PDF too), and a file handed to the browser to save.
 
 use dioxus::prelude::*;
-use keyflow_pages::handout::HandOut;
+use keyflow_pages::handout::{HandOut, Handed, Handing};
 
 /// The browser's print dialog and its downloads.
 pub struct Browser;
@@ -54,20 +54,29 @@ const SAVE: &str = r#"
 "#;
 
 impl HandOut for Browser {
-    fn print(&self, title: &str, pages: Vec<String>) {
-        if let Err(why) = document::eval(PRINT).send((title, pages)) {
-            tracing::warn!(%why, "the pages didn't reach the print dialog");
-        }
+    fn print(&self, title: &str, pages: Vec<String>, _beside: &str) -> Handing {
+        // At once, in the press that asked: a browser won't later.
+        handed(document::eval(PRINT).send((title, pages)), "Not printed")
     }
 
-    fn save(&self, name: &str, kind: &str, bytes: &[u8]) {
+    fn save(&self, name: &str, kind: &str, bytes: &[u8], _beside: &str) -> Handing {
         // Text goes over as text, the rest as its numbers.
         let sent = match std::str::from_utf8(bytes) {
             Ok(text) => document::eval(SAVE).send((name, kind, text)),
             Err(_) => document::eval(SAVE).send((name, kind, bytes)),
         };
-        if let Err(why) = sent {
-            tracing::warn!(%why, "the file didn't reach the browser");
-        }
+        handed(sent, "Not saved")
     }
+}
+
+/// How it went: the browser has it, or it never reached it (`not`).
+fn handed<E: std::fmt::Display>(sent: Result<(), E>, not: &str) -> Handing {
+    let how = match sent {
+        Ok(()) => Handed::Over,
+        Err(why) => {
+            tracing::warn!(%why, "the chart didn't reach the browser");
+            Handed::Not(format!("{not}: {why}"))
+        }
+    };
+    Box::pin(std::future::ready(how))
 }
