@@ -843,3 +843,16 @@ fn a_chart_nobody_has_named_is_named_above_what_it_begins_with() {
         (format!("Blaze\n{bass}").as_str(), "bass")
     );
 }
+
+#[test]
+fn a_chart_named_by_a_fraction_keeps_its_name() {
+    let named = edited(
+        "#C 120bpm 4/4\n\nVS 2\nC\nF\n",
+        ChartAction::SetHeader {
+            field: HeaderField::Title,
+            value: "24/7".into(),
+        },
+    );
+    assert_eq!(named, "24/7\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");
+    assert_eq!(crate::header_of(&named).title, "24/7");
+}
