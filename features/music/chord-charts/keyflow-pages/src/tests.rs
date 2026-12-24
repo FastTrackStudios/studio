@@ -1716,6 +1716,88 @@ mod import {
         assert!(why.contains("folder"), "{why}");
     }
 
+    /// What a browser tab keeps: the page is loaded again over it.
+    #[derive(Default)]
+    struct OneTab(std::cell::RefCell<Option<String>>);
+
+    impl crate::supply::Remembers for OneTab {
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set(&self, _: &str, _: &str) {}
+        fn get_here(&self, _: &str) -> Option<String> {
+            self.0.borrow().clone()
+        }
+        fn set_here(&self, _: &str, value: &str) {
+            *self.0.borrow_mut() = Some(value.to_owned());
+        }
+    }
+
+    #[test]
+    fn a_page_loaded_again_shows_the_chart_it_showed() {
+        thread_local! {
+            static TAB: std::rc::Rc<OneTab> = std::rc::Rc::default();
+            static HOME_FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+        }
+        #[component]
+        fn Loaded() -> Element {
+            let library: Vec<Entry> = ["Steady", "Lantern"]
+                .map(|title| Entry {
+                    title: title.into(),
+                    from: format!("{title}.kf"),
+                    text: super::CHART.into(),
+                    song: None,
+                    snippet: false,
+                    unread: false,
+                })
+                .into();
+            let supply = Supply {
+                home_first: HOME_FIRST.with(std::cell::Cell::get),
+                memory: Some(crate::supply::Memory(TAB.with(Clone::clone))),
+                ..Supply::default()
+            };
+            rsx! { KeyflowWindow { title: "Keyflow", library, open: None, supply: Some(supply), size: Some((402.0, 874.0)), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+        }
+        let load = || {
+            let mut window = Headless::new(VirtualDom::new(Loaded), (402, 874), 0.0);
+            window.settle(10.0);
+            window.settle(20.0);
+            (window, OPENED.with(std::cell::Cell::get).expect("its state"))
+        };
+        let shown = |window: &mut Headless, keyflow: Keyflow| window.in_runtime(|| (keyflow.space(), keyflow.chart.peek().from.clone()));
+        // A window of its own starts on Home.
+        let (mut window, keyflow) = load();
+        assert_eq!(shown(&mut window, keyflow).0, crate::actions::SpaceId::Home);
+        window.in_runtime(|| {
+            let lantern = keyflow.library.peek()[1].clone();
+            keyflow.open(&lantern);
+        });
+        window.settle(30.0);
+        // Loaded again: the chart, on a phone too.
+        let (mut window, mut keyflow) = load();
+        assert_eq!(
+            shown(&mut window, keyflow),
+            (crate::actions::SpaceId::Chart, "Lantern.kf".to_owned())
+        );
+        // Left for Home, it's Home that comes back.
+        window.in_runtime(|| keyflow.go(crate::actions::SpaceId::Home));
+        window.settle(30.0);
+        let (mut window, keyflow) = load();
+        assert_eq!(shown(&mut window, keyflow).0, crate::actions::SpaceId::Home);
+        // Where the library's first chart is up from the start: the other, still.
+        window.in_runtime(|| {
+            let lantern = keyflow.library.peek()[1].clone();
+            keyflow.open(&lantern);
+        });
+        window.settle(30.0);
+        HOME_FIRST.with(|first| first.set(false));
+        let (mut window, keyflow) = load();
+        assert_eq!(
+            shown(&mut window, keyflow),
+            (crate::actions::SpaceId::Chart, "Lantern.kf".to_owned())
+        );
+    }
+
     #[test]
     fn a_long_library_is_searched_and_a_short_one_is_not() {
         #[component]

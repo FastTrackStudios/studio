@@ -894,6 +894,12 @@ async function person(origin, size, tag) {
   };
   await page("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.scale, mobile: size.mobile });
   const open = async () => {
+    // A visit of its own, as in a new tab: only a reload comes back to what the tab showed.
+    if (await evaluate(`location.origin === ${JSON.stringify(new URL(origin).origin)}`)) {
+      await evaluate("sessionStorage.clear()");
+      await page("Page.navigate", { url: "about:blank" });
+      await until(`location.href === "about:blank"`);
+    }
     await page("Page.navigate", { url: `${origin}/${tag === "written" ? "?fixture" : ""}` });
     return until(`document.querySelector("[data-keyflow-window]")`, 40000);
   };
@@ -1838,12 +1844,60 @@ async function newChartsText(origin) {
   }
 }
 
+// The page loaded again (a reload, or a phone that had let it go) comes back to what it showed.
+async function reloads(origin, size) {
+  const at = (what) => `${size.name}, a reload: ${what}`;
+  const ann = await person(origin, size, "reload");
+  const shown = () => ann.evaluate(`(document.querySelector("[data-home]") ? "home" : "chart") + document.querySelectorAll('[data-anchor][data-kind="bar"]').length`);
+  // Home, by the phone's pill (a tap on the chart alone brings it) or the window's tab.
+  const home = async () => {
+    if (size.mobile && !(await ann.evaluate(`!!document.querySelector('.as-pill [role=tab]')`))) {
+      for (const type of ["touchStart", "touchEnd"]) await ann.page("Input.dispatchTouchEvent", { type, touchPoints: type === "touchStart" ? [{ x: size.width / 2, y: size.height / 2 }] : [] });
+      await ann.until(`document.querySelector('.as-pill [role=tab]')`, 5000);
+      await nowait(400);
+    }
+    await ann.click('.as-pill [role=tab][aria-label="Home"], [data-tab="Home"]');
+    await ann.until(`document.querySelector("[data-home]")`, 5000);
+  };
+  const reload = async () => {
+    await ann.page("Page.reload", {});
+    await nowait(500);
+    await ann.until(`document.querySelector("[data-keyflow-window]")`, 40000);
+    await nowait(1500);
+  };
+  try {
+    await ann.open();
+    await nowait(1500);
+    const started = await shown();
+    await home();
+    await ann.until(`document.querySelector('[data-library-kind="chart"]')`);
+    const other = await ann.evaluate(`(() => { const all = [...document.querySelectorAll('[data-library-kind="chart"]')]; all.at(-1).dataset.checked = "other"; return all.length; })()`);
+    check(at("the library has another chart"), other > 1, String(other));
+    await ann.click('[data-checked="other"]');
+    check(at("a chart opens"), await ann.until(ann.engraved));
+    await nowait(500);
+    const was = await shown();
+    await reload();
+    await ann.until(ann.engraved, 5000);
+    check(at("it comes back to the chart"), was !== "chart0" && (await shown()) === was, `${was} -> ${await shown()}`);
+    await ann.shot("again");
+    await home();
+    check(at("Home is up"), await ann.evaluate(`!!document.querySelector("[data-home]")`));
+    await nowait(300);
+    await reload();
+    check(at("left from Home, it starts as a new visit does"), (await shown()) === started, `${started} -> ${await shown()}`);
+    check(at("the console has no errors"), ann.errors.length === 0, ann.errors.slice(0, 3).join(" | "));
+  } finally {
+    await ann.close();
+  }
+}
+
 await mkdir(shots, { recursive: true });
 const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,written,new-text,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,written,new-text,reload,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1854,6 +1908,7 @@ await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only 
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 if (part("written")) await written(origin).catch((why) => check("written: it went through", false, String(why?.stack ?? why)));
 if (part("new-text")) await newChartsText(origin).catch((why) => check("new chart's text: it went through", false, String(why?.stack ?? why)));
+for (const name of ["phone", "desktop"]) if (part("reload")) await reloads(origin, sized(name)).catch((why) => check(`${name}, a reload: it went through`, false, String(why?.stack ?? why)));
 if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
 if (process.env.DRIVE_NODE) {

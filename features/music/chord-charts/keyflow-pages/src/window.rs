@@ -178,6 +178,7 @@ pub fn KeyflowWindow(
             }
         }
     });
+    crate::tabs::use_chart_after_reload(keyflow);
     use_hook(move || {
         if let Some(ready) = ready {
             ready.call(keyflow);

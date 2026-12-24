@@ -48,6 +48,16 @@ pub struct Supply {
 pub trait Remembers {
     fn get(&self, what: &str) -> Option<String>;
     fn set(&self, what: &str, value: &str);
+    /// What this window had, before its page was loaded again; none where a
+    /// window doesn't outlast what it shows.
+    fn get_here(&self, what: &str) -> Option<String> {
+        let _ = what;
+        None
+    }
+    /// Kept as long as this window is.
+    fn set_here(&self, what: &str, value: &str) {
+        let _ = (what, value);
+    }
 }
 
 /// What remembers them: equal to itself only.
