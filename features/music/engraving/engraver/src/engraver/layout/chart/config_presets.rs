@@ -36,7 +36,7 @@ impl ChartLayoutConfig {
                 top: 36.0,    // Reduced top for header closer to top
                 right: 50.0,  // Standard right margin
                 bottom: 50.0, // Standard bottom margin
-                left: 72.0,   // Extra left margin for section labels
+                left: 80.0,   // Section labels, clear of the edge a printer can't reach
             },
             spatium: 5.0,
             // System spacing: 40pt (8 spatiums). Doubled from 20pt to leave a

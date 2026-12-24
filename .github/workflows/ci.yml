@@ -34,7 +34,7 @@
 # Local checks (`just pr-merge`, docs/agents/local-ci.md): our own agents run these same steps on
 # their machine before merging (fmt, `cargo check`, clippy, the layout gate; the tests are `just
 # pr-verify-full`'s, before a release) and post each as a commit status on the PR's head (`local/fmt` …
-# `local/layout`, then `local/ci-pr`). The first step of `PR checks` reads them
+# `local/scripts`, then `local/ci-pr`). The first step of `PR checks` reads them
 # (scripts/local-gate.py); when `local/ci-pr` and every other `local/*` status is green and was
 # posted by fts-forge[bot] or the owner, every later step is skipped, so the job still reports
 # `PR checks`, green, in seconds and uses no hosted minutes. Anything else (a fork, no statuses, a
@@ -141,6 +141,9 @@ jobs:
         if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: |
           $IN python3 -I scripts/layout-gate.py
+      - name: Cargo.lock, no more outside packages than lockfile-budget.txt
+        if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
+        run: python3 -I scripts/lockfile-budget.py
       - name: The fast set's tests
         if: ${{ !cancelled() && env.LOCAL_CI_SKIP != 'true' }}
         run: $IN python3 -I scripts/ci-tests.py --fast

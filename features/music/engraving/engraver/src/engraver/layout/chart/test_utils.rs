@@ -120,38 +120,6 @@ pub struct DeadVerticalSpace {
     pub height: f64,
 }
 
-fn text_bounds(text: &str, font_size: f64, position: Point, anchor: TextAnchor) -> Rect {
-    let width = text.chars().count() as f64 * font_size * 0.48;
-    let (x0, x1) = match anchor {
-        TextAnchor::Start => (position.x, position.x + width),
-        TextAnchor::Middle => (position.x - width * 0.5, position.x + width * 0.5),
-        TextAnchor::End => (position.x - width, position.x),
-    };
-    Rect::new(x0, position.y - font_size * 0.65, x1, position.y + font_size * 0.1)
-}
-
-fn paint_collision_bounds(command: &PaintCommand) -> Option<Rect> {
-    match command {
-        PaintCommand::Text {
-            text,
-            font_size,
-            position,
-            anchor,
-            ..
-        } => Some(text_bounds(text, *font_size, *position, *anchor)),
-        PaintCommand::Glyph { position, size, .. } => {
-            let half = size * 0.6;
-            Some(Rect::new(
-                position.x - half,
-                position.y - half,
-                position.x + half,
-                position.y + half,
-            ))
-        }
-        other => other.bounding_box(),
-    }
-}
-
 pub fn visual_collision_items(scene: &SceneNode) -> Vec<VisualCollisionItem> {
     scene
         .iter_with_transforms()
@@ -167,7 +135,7 @@ pub fn visual_collision_items(scene: &SceneNode) -> Vec<VisualCollisionItem> {
             node.commands
                 .iter()
                 .filter_map(move |command| {
-                    let bounds = transform.transform_rect_bbox(paint_collision_bounds(command)?);
+                    let bounds = transform.transform_rect_bbox(super::notation_renderer::command_collision_rect(command)?);
                     (!bounds.is_zero_area()).then(|| VisualCollisionItem {
                         node_index,
                         element_type: id.element_type,

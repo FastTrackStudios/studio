@@ -306,7 +306,7 @@ conformed to stereo 24-bit 48 kHz).
 | Stretch | slider | **Re-samples the IR**, changing both inherent decay time and frequency content; low = shorter decay, high = longer. | 59 / 60, 0–16 | id 14 `imp_stretch` (0.25–4.0) | ✅ |
 | Tail | **Envelope / Gate** | Tail shaping applied when DECAY < 100% (at 100% no shape is applied). Envelope: decreasing ramp shortens the IR per DECAY. Gate: abruptly truncates the IR per DECAY. | 61 / 62, 0–1 (0 Envelope, 1 Gate) | id 12 `imp_tail` | ✅ |
 | Direction | **Forward / Reverse** | Forward: standard decay. Reverse: backward reverb decay heard following the input. | 63 / 64, 0–1 (0 Forward, 1 Reverse) | id 15 `imp_direction` | ✅ |
-| Feedback | slider | Wet signal fed back **into the Pre-Delay** for added reflections and ring; effect strongly depends on the Pre-Delay knob position. | 65 / 66, 0–15 | id 16 `imp_feedback` | ✅ (verify the pre-delay-loop topology vs plain wet feedback) |
+| Feedback | slider | Wet signal fed back **into the Pre-Delay** for added reflections and ring; effect strongly depends on the Pre-Delay knob position. | 65 / 66, 0–15 | id 16 `imp_feedback` | ✅ fades at every setting: the loop divides by the IR's strongest frequency, at most 0.85 a trip (verify the pre-delay-loop topology vs plain wet feedback) |
 | (Decay knob) | 0–100% | Scales the IR length via the Tail function. | 3 / 4 | id 11 `imp_decay` (0.01–1.0) | ✅ |
 
 **Behavioral facts:** Spillover is **not functional** for Impulse (pedal
