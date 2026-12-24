@@ -134,6 +134,10 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     assert!(near(drawn.position - kick.position, 1.079 - 0.995));
     assert!(near(drawn.offset, 0.995 + (1.079 - 0.995)));
     assert!(near(drawn.rate, (1.295 - 1.079) / (1.349 - 1.079)));
+    // The recording plays on 5 ms into the stretch, the two crossfaded: a
+    // stretch starting bare is a click.
+    assert!(near(kick.end() - drawn.position, 0.005), "{kick:?}");
+    assert!(near(kick.fade_out.seconds, 0.005) && near(drawn.fade_in.seconds, 0.005));
     // The old fades: the kick's out and the snare's in, each 4 ms.
     assert!(near(drawn.fade_out.seconds, 0.004) && near(snare.fade_in.seconds, 0.004));
 }
@@ -156,12 +160,19 @@ fn rendered(items: &[Item]) -> Vec<Rendered> {
     let mut out: Vec<Rendered> = Vec::new();
     let mut last: Option<&Item> = None;
     for item in items {
+        // One copy's spans sound together for the crossfade between them.
+        let over = last.map_or(0.0, |l| (l.end() - item.position).max(0.0));
         let content = item.length * item.rate;
-        let joins_last = last.is_some_and(|l| near(l.end(), item.position) && near(l.offset + l.length * l.rate, item.offset) && l.data == item.data);
+        let joins_last = last.is_some_and(|l| {
+            near(over, if over > 0.0 { item.fade_in.seconds } else { 0.0 })
+                && item.position <= l.end() + 1e-9
+                && near(l.offset + (item.position - l.position) * l.rate, item.offset)
+                && l.data == item.data
+        });
         match out.last_mut() {
             Some(r) if joins_last => {
-                r.length += item.length;
-                r.natural += content;
+                r.length += item.length - over;
+                r.natural += content - over * last.map_or(1.0, |l| l.rate);
                 r.slowest = r.slowest.min(item.rate);
                 r.fastest = r.fastest.max(item.rate);
             }
@@ -397,4 +408,30 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
     assert!(a.iter().any(|(at, _, offset, _)| near(*at, 0.615) && near(*offset, 1.5 + 0.595)));
     assert!(a.iter().any(|(at, _, _, _)| near(*at, 2.0)));
     assert!(a.iter().any(|(_, _, _, rate)| *rate < 1.0));
+}
+
+#[test]
+fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
+    // Items end to end, some shorter than two crossfades, as a sampler's
+    // trigger track is left; the pieces' edges fall on, and just beside,
+    // their joins.
+    let (mut at, mut source) = (0.0, Vec::new());
+    for k in 0..40_u32 {
+        let length = 0.007 + 0.013 * f64::from(k % 7) + 0.000_1 * f64::from(k * k % 11) / 3.0;
+        source.push(slice(u64::from(k) + 1, "t1.wav", (at, length, at)));
+        at += length;
+    }
+    let lanes = lanes(source.clone());
+    let edges: Vec<f64> = (0..20).map(|k| source[2 * k].position + if k % 3 == 0 { 1e-13 } else { 0.0 }).chain([at]).collect();
+    let pieces: Vec<Piece> = edges
+        .windows(2)
+        .map(|w| Piece { start: w[0], end: w[1], shift: 0.0, drawn_to: None, drawn_from: None, crossfade: None })
+        .collect();
+    for crossfade in [0.003, 0.004, 0.010, 0.017] {
+        for action in render(&lanes, &pieces, (0.0, at), Joins { crossfade }, &mut ids()) {
+            let ItemAction::AddItem { item } = action else { continue };
+            assert!(item.is_valid(), "{item:?}");
+            assert!(item.length > 1e-6, "a sliver: {item:?}");
+        }
+    }
 }

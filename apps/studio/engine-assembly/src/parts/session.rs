@@ -202,6 +202,7 @@ impl Engine {
         let mut actions = self.project.state().clearing_actions();
         actions.extend(building);
         self.project.execute_all(actions)?;
+        *self.imported.lock().unwrap_or_else(PoisonError::into_inner) = is("rpp").then(|| path.to_path_buf());
         Ok(Open::Imported(not_carried))
     }
 
