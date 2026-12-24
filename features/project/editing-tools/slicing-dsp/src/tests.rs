@@ -432,3 +432,29 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
     assert!(a.iter().any(|(at, _, _, _)| near(*at, 2.0)));
     assert!(a.iter().any(|(_, _, _, rate)| *rate < 1.0));
 }
+
+#[test]
+fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
+    // Items end to end, some shorter than two crossfades, as a sampler's
+    // trigger track is left; the pieces' edges fall on, and just beside,
+    // their joins.
+    let (mut at, mut source) = (0.0, Vec::new());
+    for k in 0..40_u32 {
+        let length = 0.007 + 0.013 * f64::from(k % 7) + 0.000_1 * f64::from(k * k % 11) / 3.0;
+        source.push(slice(u64::from(k) + 1, "t1.wav", (at, length, at)));
+        at += length;
+    }
+    let lanes = lanes(source.clone());
+    let edges: Vec<f64> = (0..20).map(|k| source[2 * k].position + if k % 3 == 0 { 1e-13 } else { 0.0 }).chain([at]).collect();
+    let pieces: Vec<Piece> = edges
+        .windows(2)
+        .map(|w| Piece { start: w[0], end: w[1], shift: 0.0, drawn_to: None, drawn_from: None, crossfade: None })
+        .collect();
+    for crossfade in [0.003, 0.004, 0.010, 0.017] {
+        for action in render(&lanes, &pieces, (0.0, at), Joins { crossfade }, &mut ids()) {
+            let ItemAction::AddItem { item } = action else { continue };
+            assert!(item.is_valid(), "{item:?}");
+            assert!(item.length > 1e-6, "a sliver: {item:?}");
+        }
+    }
+}

@@ -117,12 +117,13 @@ fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
 }
 
 /// Fades brought to fit an item `length` long: neither negative, together
-/// no longer than it (both shortened alike).
+/// no longer than it (both shortened alike, to a hair under it: an item's
+/// rule has no room for a rounding over).
 #[must_use]
 pub fn fitted(fade_in: f64, fade_out: f64, length: f64) -> (Fade, Fade) {
     let (fade_in, fade_out) = (fade_in.max(0.0), fade_out.max(0.0));
     let total = fade_in + fade_out;
-    let scale = if total > length && total > 0.0 { length / total } else { 1.0 };
+    let scale = if total > length && total > 0.0 { length / total * (1.0 - 1e-12) } else { 1.0 };
     (Fade::linear(fade_in * scale), Fade::linear(fade_out * scale))
 }
 

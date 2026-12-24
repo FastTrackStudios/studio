@@ -48,7 +48,9 @@ pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), jo
         let reach_back = if k == 0 || piece.crossfade.is_some() { 0.0 } else { fade_in };
         let (from, to) = (piece.start - reach_back - piece.shift, piece.end - piece.shift);
         let warp = Warp::of(piece);
-        let under: Vec<&Item> = lanes.source.iter().filter(|c| c.end() > from && c.position < to).collect();
+        // Not one the piece only touches: a sliver of it would take the
+        // piece's fade from the item that sounds there.
+        let under: Vec<&Item> = lanes.source.iter().filter(|c| c.end() > from + EDGE && c.position < to - EDGE).collect();
         for (n, source) in under.iter().enumerate() {
             let (a, b) = (source.position.max(from), source.end().min(to));
             let offset = source.content_time(a);

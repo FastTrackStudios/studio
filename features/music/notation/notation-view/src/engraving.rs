@@ -355,8 +355,18 @@ pub fn engrave(text: &str, revision: u64, room: Room) -> Result<Engraved, String
 pub fn highlight(engraved: &Engraved, ids: &[&str], color: peniko::Color) -> Option<anyrender::Scene> {
     let mut root = engraver::scene::SceneNode::new();
     let mut notes = std::collections::HashSet::new();
-    for id in ids {
-        let Some(path) = engraved.paths.get(*id) else { continue };
+    let chosen: std::collections::HashSet<&[usize]> = ids.iter().filter_map(|id| engraved.paths.get(*id)).map(Vec::as_slice).collect();
+    // A chord every one of whose heads is chosen is drawn whole, with its
+    // stem and flag; else only the heads.
+    let whole = |path: &[usize]| {
+        let above = (1..path.len()).rev().find(|n| node_at(&engraved.scene, &path[..*n]).is_some_and(|(node, _)| node.metadata.contains_key(metadata_keys::TICK)))?;
+        let (node, _) = node_at(&engraved.scene, &path[..above])?;
+        let mut heads = Vec::new();
+        heads_in(node, &mut path[..above].to_vec(), &mut heads);
+        (!heads.is_empty() && heads.iter().all(|head| chosen.contains(head.as_slice()))).then_some(above)
+    };
+    let drawn: std::collections::BTreeSet<&[usize]> = ids.iter().filter_map(|id| engraved.paths.get(*id)).map(|path| &path[..whole(path).unwrap_or(path.len())]).collect();
+    for path in drawn {
         if let Some((node, parent)) = node_at(&engraved.scene, path) {
             notes_in(node, &mut notes);
             let mut placed = engraver::scene::SceneNode::new().with_transform(parent);
@@ -383,6 +393,18 @@ fn notes_in(node: &engraver::scene::SceneNode, notes: &mut std::collections::Has
     }
     for child in &node.children {
         notes_in(child, notes);
+    }
+}
+
+/// The paths of the noteheads drawn in `node`, which is at `path`.
+fn heads_in(node: &engraver::scene::SceneNode, path: &mut Vec<usize>, heads: &mut Vec<Vec<usize>>) {
+    if node.metadata.contains_key(metadata_keys::HEAD) {
+        heads.push(path.clone());
+    }
+    for (i, child) in node.children.iter().enumerate() {
+        path.push(i);
+        heads_in(child, path, heads);
+        path.pop();
     }
 }
 
@@ -559,9 +581,22 @@ fn anchors(
     }
     // The marks the engraver names, each in the bar under it.
     let mut counts = std::collections::HashMap::<&str, usize>::new();
+    let mut heads: Vec<Head> = Vec::new();
     for element in selectables(layout) {
         if element.kind == Kind::Bar {
             continue;
+        }
+        if matches!(element.kind, Kind::Note | Kind::Rest)
+            && let Some(path) = &element.node
+        {
+            match drawn_note(layout, path, element.bounds, &placing, &bars) {
+                Drawn::Head(head) => {
+                    heads.push(Head { voice: element.voice.unwrap_or(0), ..head });
+                    continue;
+                }
+                Drawn::Inside => continue,
+                Drawn::Other => {}
+            }
         }
         let rect = placing.rect(element.bounds.x0, element.bounds.y0, element.bounds.x1, element.bounds.y1);
         let bar = bar_under(&bars, &rect);
@@ -639,7 +674,100 @@ fn anchors(
         }
         out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: parent.map(|bar| format!("bar:{bar}").into()), fields });
     }
+    // The noteheads and rests, those of one chord from its lowest up: each
+    // is named by its place in the music (`note:5.0.240.1`, bar, voice, tick
+    // and which note of the chord), so a selection outlives a re-engraving.
+    heads.sort_by_key(|h| (h.bar, h.voice, h.tick, h.line));
+    let mut at = (0, 0, 0);
+    let mut nth = 0;
+    for head in heads {
+        nth = if (head.bar, head.voice, head.tick) == at { nth + 1 } else { 0 };
+        at = (head.bar, head.voice, head.tick);
+        let Head { bar, voice, tick, line, rect, path } = head;
+        let kind = if line.is_some() { "note" } else { "rest" };
+        let id = if line.is_some() { format!("note:{bar}.{voice}.{tick}.{nth}") } else { format!("rest:{bar}.{voice}.{tick}") };
+        if !made.insert(id.clone()) {
+            continue;
+        }
+        let named = format!("bar:{bar}");
+        let unit = bars.iter().find(|a| a.id == named).map_or(4.0, |a| a.num("unit"));
+        let mut fields = vec![
+            ("bar".into(), Value::Num(bar as f64)),
+            ("tick".into(), Value::Num(f64::from(tick))),
+            ("beat".into(), Value::Num(beat_of(tick, unit as u8))),
+            ("voice".into(), Value::Num(f64::from(voice))),
+        ];
+        if let Some(line) = line {
+            fields.push(("line".into(), Value::Num(f64::from(line))));
+            fields.push(("nth".into(), Value::Num(f64::from(nth))));
+        }
+        paths.insert(id.clone(), path);
+        out.push(Anchor { id: id.into(), kind: kind.into(), rect, parent: Some(format!("bar:{bar}").into()), fields });
+    }
     out
+}
+
+/// A notehead or a rest the page draws, and where its music is.
+struct Head {
+    bar: usize,
+    voice: u8,
+    tick: i32,
+    /// The staff line a notehead is on (0 the middle, up); none for a rest.
+    line: Option<i32>,
+    rect: Rect,
+    path: Vec<usize>,
+}
+
+/// What a node drawn as a note or a rest is to someone pressing it.
+enum Drawn {
+    /// A notehead of its own, or a whole rest.
+    Head(Head),
+    /// A chord around its heads, or a rest's glyph in its rest: what it's
+    /// around, or in, is pressed instead.
+    Inside,
+    /// Neither: a mark the engraver files with the notes.
+    Other,
+}
+
+/// The node at `path`, drawn as a note or rest in `ink`: which it is, and where. Its
+/// bar is the one whose staff it stands on, however far above or below the
+/// staff its ledger lines put it.
+fn drawn_note(layout: &ChartLayoutResult, path: &[usize], ink: kurbo::Rect, placing: &Placing, bars: &[Anchor]) -> Drawn {
+    let Some((node, parent)) = node_at(&layout.scene, path) else { return Drawn::Other };
+    let ticks = |path: &[usize]| node_at(&layout.scene, path).and_then(|(node, _)| node.metadata.get(metadata_keys::TICK)?.parse::<i32>().ok());
+    let above = || (1..path.len()).rev().find_map(|n| ticks(&path[..n]));
+    let origin = parent * node.transform;
+    let on_staff = |x: f64| {
+        let at = origin * kurbo::Point::new(x, 0.0);
+        bar_under(bars, &placing.rect(at.x, at.y, at.x, at.y))
+    };
+    let head: Option<Vec<f64>> = node.metadata.get(metadata_keys::HEAD).and_then(|at| at.split(',').map(|n| n.parse().ok()).collect());
+    if let Some([x, width, space]) = head.as_deref().and_then(|at| <[f64; 3]>::try_from(at).ok()) {
+        let line = node.metadata.get("pitch-line").and_then(|line| line.parse::<i32>().ok());
+        let (Some(line), Some(tick), Some(bar)) = (line, above(), on_staff(x + width / 2.0)) else { return Drawn::Other };
+        // A head is a space high, around its line.
+        let half = space / 2.0;
+        let y = -f64::from(line) * half;
+        let at = origin.transform_rect_bbox(kurbo::Rect::new(x, y - half, x + width, y + half));
+        return Drawn::Head(Head { bar, voice: 0, tick, line: Some(line), rect: placing.rect(at.x0, at.y0, at.x1, at.y1), path: path.to_vec() });
+    }
+    if holds_a_head(node) {
+        return Drawn::Inside;
+    }
+    let is_rest = |node: &engraver::scene::SceneNode| node.id.as_ref().is_some_and(|id| id.element_type == engraver::scene::id::ElementType::Rest);
+    if !is_rest(node) {
+        return Drawn::Other;
+    }
+    let Some(tick) = ticks(path) else {
+        return if above().is_some() { Drawn::Inside } else { Drawn::Other };
+    };
+    let Some(bar) = on_staff(ink.center().x - origin.translation().x) else { return Drawn::Other };
+    Drawn::Head(Head { bar, voice: 0, tick, line: None, rect: placing.rect(ink.x0, ink.y0, ink.x1, ink.y1), path: path.to_vec() })
+}
+
+/// Whether a notehead is drawn inside `node`.
+fn holds_a_head(node: &engraver::scene::SceneNode) -> bool {
+    node.children.iter().any(|child| child.metadata.contains_key(metadata_keys::HEAD) || holds_a_head(child))
 }
 
 /// Each drawn bar's section, from 1 (the chart page's sections: the

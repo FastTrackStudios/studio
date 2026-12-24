@@ -51,6 +51,7 @@ mod chart_view;
 mod contextual_notation;
 mod chordsheet_corpus;
 mod convert;
+mod edit_notes;
 mod edit_vault;
 mod golden_round_trip;
 mod lrc_lyric_lane;
