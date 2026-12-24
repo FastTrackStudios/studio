@@ -691,7 +691,9 @@ pub enum GroupAction {
         #[serde(default)]
         linked: Option<BTreeSet<Family>>,
     },
+    /// Take a group away; its tracks stay.
     DeleteGroup { id: GroupId },
+    /// Rename a group.
     RenameGroup { id: GroupId, name: String },
     /// Let a group gang, or not. Its VCA applies either way.
     SetGroupEnabled { id: GroupId, enabled: bool },
@@ -699,6 +701,7 @@ pub enum GroupAction {
     SetLinked { id: GroupId, linked: BTreeSet<Family> },
     /// Add a track to a group with one role in every linked family.
     AddMember { id: GroupId, track: TrackId, role: Role },
+    /// Take a track out of a group.
     RemoveMember { id: GroupId, track: TrackId },
     /// A member's role: in every linked family (`family` none), or in one
     /// (`role` none takes it out of that family).

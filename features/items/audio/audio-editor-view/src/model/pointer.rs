@@ -12,7 +12,8 @@ use item::{Item, ItemAction, ItemId, Items};
 use tool::{Anchor, Button, Geometry, Input, Out, Pick, Profile, Rect, Tool, Trigger};
 use track::TrackId;
 
-use super::cuts::{self, Edge, Ids};
+use super::cuts::{self, Ids};
+use slicing_dsp::seams::{self, Edge};
 use super::hits::{Mark, Picked, within};
 use crate::Edit;
 
@@ -227,7 +228,11 @@ impl Scene {
     pub fn filled(&self, row: usize, span: (f64, f64)) -> Vec<ItemAction> {
         let Some((_, items)) = &self.audio else { return Vec::new() };
         let hits: Vec<f64> = self.marks.iter().map(|mark| mark.at).collect();
-        cuts::filled(&self.mics(row), &hits, span, &mut Ids::after(items))
+        // What's drawn out keeps in phase with one that hears the whole kit.
+        let hears_all = |n: &usize| self.rows.get(*n).is_some_and(|row| row.class.as_ref().is_none_or(|class| class.0 == "Other"));
+        let leads = self.together(row).iter().position(hears_all).unwrap_or(0);
+        let (mics, mut ids) = (self.mics(row), Ids::after(items));
+        seams::filled(&mics, &hits, &seams::gaps(&mics, span), leads, &mut || ids.take())
     }
 
     /// The edge under the pointer, near enough to take hold of.

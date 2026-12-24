@@ -101,7 +101,7 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
 /// track's source lane) playing with its content does: the same track for
 /// every mic, so their phases stay as they were to one another. Nothing
 /// there (or not audio): it goes by itself.
-fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
+pub(crate) fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
     let at = source.position + (item.offset - source.offset) / source.rate;
     let Some(leads) = guide.iter().find(|lead| lead.position <= at + GRAIN && at < lead.end()) else { return };
     // Both at one speed, or there is no one distance between them.

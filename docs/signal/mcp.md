@@ -167,6 +167,31 @@ Two tools in one shape, the same in every app's MCP
 The song's own are in the song file at once; an anchored one is in the
 session text (`points-of-interest`) once saved.
 
+## What an agent can't put in a chain
+
+A chain holds any name, so a misspelt one would be kept and do nothing. The
+engine checks a request from outside the app before it runs
+(`Engine::run_from_outside`, over `effect_making::Vocabulary`), on the open song,
+on a song named by `studio_use_song` and in a batch, over MCP and HTTP alike:
+
+- **A built-in kind that doesn't exist** (`effects.add_block`, `replace_block`,
+  `add_layer`, `replace_chain`, a rig's patches in `signal_set_rig`) is refused
+  as `no_such_effect`, with the nearest kinds there are in `nearest` (all of
+  them when none is near).
+- **A parameter a built-in doesn't have** (`effects.set_block_parameter`,
+  `edit_block`, `assign_macro`, or in a block's `params`) is refused as
+  `unknown_parameter`, with `nearest` and everything it `has` (a numbered family
+  once: `freq_1…freq_24`). By name or by number; a block on an `algorithm` has
+  that algorithm's.
+- `block` says which: a block's id, or `7/clean/clean/eq-1` for one inside the
+  rig on block 7.
+
+Not refused: a third-party plug-in this machine lacks, and its parameters (a
+session may name one from another machine); an EQ's and a NAM's old parameter
+names, which still play; and anything a chain already holds when it is
+written again. Opening a session never asks: one saved with a kind nobody makes
+opens as it is, and `check-a-rig` finds it.
+
 ## The jobs (each a prompt)
 
 | Prompt | The calls, in order |
@@ -175,7 +200,7 @@ session text (`points-of-interest`) once saved.
 | `program-song-changes {song, changes}` | `signal_song`, `signal_rigs` → `signal_change {changes: [{at: {section, nth}, sound}…]}` → `signal_check`, `signal_changes` → `project_file_save_session` → hear it: `transport_seek`, `transport_play`, `read_get_rigs`, `transport_stop` |
 | `write-song-notes {song, note, where}` | `song_notes_read` → `song_notes_write {text, at?}` → `song_notes_read` → save |
 | `make-a-preset {song, from, name, onto}` | `effects_read_get_chain` → `presets_save_chain_preset` (or `_block_`, `_layer_`, `_module_`) → `presets_load_chain_preset` (answers the chain), `effects_replace_chain` with it (block ids renumbered) → `presets_rename_preset`, `presets_delete_preset` → save |
-| `check-a-rig {song}` | `signal_check`, `signal_changes`, `signal_rigs` → `effects_read_list_chains`, per block: kinds that don't exist, plug-ins that may be missing, blocks off → sends followed to an output → levels → a report, no changes |
+| `check-a-rig {song}` | `signal_check`, `signal_changes`, `signal_rigs` → `effects_read_list_chains`, per block: kinds that don't exist (in an old session), plug-ins that may be missing, blocks off → sends followed to an output → levels → a report, no changes |
 
 ## Proved on a recital song (2026-12-11)
 
@@ -211,7 +236,7 @@ home, data and runtime folders are the test's own. All eight tests, 7.2 s.
   deleted, a missing one refused.
 - **scenes**: a scene per section (`mix_snapshot_*`), recalled by number,
   updated, renamed, saved and found again.
-- **check-a-rig**: a kind nobody made, a ghost plug-in and a bypassed block
+- **check-a-rig**: a kind nobody made (in a session saved with it; added now, it's refused), a ghost plug-in and a bypassed block
   found from the chains alone; a send's level changed and read back.
 - **attach**: with only a Studio running, `signal mcp` refuses and names it;
   `--start` starts a headless Signal; with a newer Studio beside it, the next
@@ -275,10 +300,8 @@ left.
 - **Missing plug-ins** can't be told from the engine: `plugin_query.*` isn't
   served by a headless engine; check-a-rig flags every `plugin` block not
   marked unloaded.
-- **Unknown kinds and parameters aren't refused** by `effects.add_block`,
-  `effects.set_block_parameter` or `signal_set_rig`; the check is the agent's.
-- **A refusal of a missing layer** reaches an attached client as the class
-  `no_such_layer`, not as words.
+- **An algorithm that doesn't exist isn't refused**: it may be one this
+  machine hasn't downloaded, so its parameters aren't checked either.
 - **Levels**: `listen_measure_mix` needs the song's audio; a library copied
   without its media measures silence.
 - **Shared files touched** (the integrator's): `read.get_rigs` is one new
