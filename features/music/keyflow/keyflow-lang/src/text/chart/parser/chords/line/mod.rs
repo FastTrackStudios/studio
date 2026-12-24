@@ -51,6 +51,7 @@ impl<'a> ChartParser<'a> {
         default_melody_octave: Option<u8>,
     ) -> Result<Vec<Measure>, String> {
         use crate::text::chart::types::TempoChange;
+        use chord_chart::chart::Pace;
         use chord_chart::chart::commands::Command;
 
         let time_sig = self.time_signature.unwrap_or(TimeSignature::common_time());
@@ -274,6 +275,12 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            if let Some((pace, read)) = Pace::read(&tokens_str[token_idx..]) {
+                skip_tokens = read - 1;
+                st.current_measure.pace.push(pace);
+                continue;
+            }
+
             if *token_str == "\\octave" {
                 if let Some(next) = tokens_str.get(token_idx + 1) {
                     line_melody_octave = next.parse::<u8>().ok().or(line_melody_octave);
@@ -326,6 +333,12 @@ impl<'a> ChartParser<'a> {
             // A break is the bar's that comes after it.
             if let Some(starts) = crate::text::breaks::parse_break(token_str) {
                 st.current_measure.starts = Some(starts);
+                continue;
+            }
+
+            // So is a barline, which closes that bar.
+            if let Some(line) = crate::text::barlines::parse_barline(token_str) {
+                st.current_measure.end_barline = line;
                 continue;
             }
 

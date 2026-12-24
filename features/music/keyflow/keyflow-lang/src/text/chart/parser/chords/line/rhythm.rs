@@ -559,6 +559,10 @@ impl<'a> ChartParser<'a> {
         for (index, measure) in st.measures[first..].iter_mut().enumerate() {
             measure.rest_run = (bars > 1).then_some(RestRun { index, bars });
         }
+        // The barline written before it closes the last of its bars.
+        if let Some([opens, .., closes]) = st.measures.get_mut(first..) {
+            closes.end_barline = std::mem::take(&mut opens.end_barline);
+        }
     }
 
     /// A standalone space (`s1`, `s4`, …) as a rhythm element. Returns `false`
