@@ -33,6 +33,9 @@ pub struct ChartParser<'a> {
     /// four-bar row is an editing convenience, not a musical boundary, and a
     /// `%` at the start of the second row means the last bar of the first.
     carried_measure: Option<chord_chart::chart::types::Measure>,
+    /// That bar and those before it, as many as a sign for several bars
+    /// (`%%`) can stand for.
+    carried_bars: Vec<chord_chart::chart::types::Measure>,
     /// Bars already written by earlier lines of the section currently being
     /// parsed. `parse_section_measures` refreshes this before each chord line
     /// so positions computed inside a single-line parse (e.g. key changes)
@@ -45,6 +48,17 @@ pub struct ChartParser<'a> {
     /// Reading one bar of a line that holds a `<< … >>` block: a `.` there
     /// repeats the chord of the bar before it in the line.
     in_parallel_part: bool,
+    /// The words of the chord line being read that are no music, skipped.
+    skipped: Vec<String>,
+    /// Every line with skipped words, as written, in reading order.
+    unread: Vec<Unread>,
+}
+
+/// A line of the chart with words that don't read, left off the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    pub line: String,
+    pub words: Vec<String>,
 }
 
 impl<'a> ChartParser<'a> {
@@ -58,9 +72,12 @@ impl<'a> ChartParser<'a> {
             chart_letter_votes: 0,
             chart_degree_votes: 0,
             carried_measure: None,
+            carried_bars: Vec::new(),
             section_bars_before: 0,
             line_texts: Vec::new(),
             in_parallel_part: false,
+            skipped: Vec::new(),
+            unread: Vec::new(),
         }
     }
 }
@@ -80,12 +97,18 @@ impl<'a> std::ops::DerefMut for ChartParser<'a> {
 }
 
 pub fn parse_chart(input: &str) -> Result<Chart, String> {
+    parse_telling(input).map(|(chart, _)| chart)
+}
+
+/// [`parse_chart`], and what of the text isn't on its page.
+pub(crate) fn parse_telling(input: &str) -> Result<(Chart, Vec<Unread>), String> {
     let mut chart = Chart::new();
-    {
+    let unread = {
         let mut parser = ChartParser::new(&mut chart);
         parser.parse(input)?;
-    }
-    Ok(chart)
+        parser.unread
+    };
+    Ok((chart, unread))
 }
 
 /// Parse a `.kf` document (potentially multi-block) and return the resulting
@@ -138,4 +161,5 @@ pub mod exporter;
 pub mod parser;
 mod shared;
 
+pub(crate) use shared::read_telling;
 pub use shared::{read_chart, read_document};

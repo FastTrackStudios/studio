@@ -243,7 +243,8 @@ pub enum LayoutBreak {
     Page,
 }
 
-/// A bar's place in a multi-measure rest.
+/// A bar's place in a multi-measure rest, or under a sign that repeats
+/// several bars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Facet)]
 pub struct RestRun {
     /// Which of its bars this is, from 0.
@@ -423,6 +424,11 @@ pub struct Measure {
     /// have said so.
     pub simile: bool,
 
+    /// This measure is one of the two or four a single sign stands for
+    /// (`%%`, `%%%%`): each plays the bar that many before it. `simile` is
+    /// set as well.
+    pub simile_run: Option<RestRun>,
+
     /// The multi-measure rest this bar is part of, written `R1*4`. Each of
     /// its bars is here, a whole bar's rest, so playback and the bars' count
     /// see them; the page draws them as one wide rest with its number.
@@ -522,6 +528,7 @@ impl Measure {
             time_signature: (4, 4), // Default to 4/4
             repeat_count: 1,        // Default to no repeat
             simile: false,
+            simile_run: None,
             rest_run: None,
             starts: None,
             text_cues: Vec::new(),

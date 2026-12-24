@@ -657,15 +657,25 @@ impl Writer<'_, '_> {
             let before = self.lines_before(bar, at, at == section.bars.start);
             let run = self.rest_run(at, section.bars.end);
             let mut words = self.marks(bar, at);
+            let sign = self.bars_repeat(at, section.bars.clone());
             // The last bar's final line and a repeat's own need no saying.
-            let closes = at + run.max(1) - 1;
+            let closes = at + sign.unwrap_or(run).max(1) - 1;
             if let Some(line) = self.part.bars[closes]
                 .line
                 .filter(|_| closes + 1 < self.part.bars.len() && self.signs.backward[closes].is_none())
             {
                 words.insert(0, (0, line.to_owned()));
             }
-            let (text, alone) = if run > 1 {
+            let (text, alone) = if let Some(bars) = sign {
+                (
+                    format!(
+                        "{}{}",
+                        words.iter().map(|(_, text)| format!("{text} ")).collect::<String>(),
+                        "%".repeat(bars)
+                    ),
+                    true,
+                )
+            } else if run > 1 {
                 (
                     format!(
                         "{}{}",
@@ -690,7 +700,7 @@ impl Writer<'_, '_> {
             } else {
                 line.push(text);
             }
-            at += run.max(1);
+            at += sign.unwrap_or(run.max(1));
         }
         if !line.is_empty() {
             let _ = writeln!(out, "{}", line.join("  "));
@@ -766,6 +776,24 @@ impl Writer<'_, '_> {
             if hairpin.opens { '<' } else { '>' },
             if hairpin.above { " above" } else { "" }
         )
+    }
+
+    /// How many bars the sign that opens at `at` repeats, where the bars
+    /// under it say nothing more and what it repeats is in the section.
+    fn bars_repeat(&self, at: usize, section: std::ops::Range<usize>) -> Option<usize> {
+        let bars = &self.part.bars;
+        let (count, 0) = bars[at].simile_run? else { return None };
+        let bare = |bar: &Bar| {
+            bar.words.is_empty() && bar.signs.is_empty() && bar.dynamics.is_empty() && bar.hairpins.is_empty() && bar.tempos.is_empty()
+        };
+        let after = at + 1..at + count;
+        (at >= section.start + count
+            && at + count <= section.end
+            && !(at..at + count).any(|place| self.signs.any(place))
+            && after
+                .clone()
+                .all(|place| bare(&bars[place]) && bars[place].simile_run == Some((count, place - at))))
+        .then_some(count)
     }
 
     /// How many bars from `at` rest as one long rest.
