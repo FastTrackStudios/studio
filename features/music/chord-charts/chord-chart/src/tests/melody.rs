@@ -126,6 +126,9 @@ fn articulations_by_name() {
         ("C:44-trem3", "tremolo3"),
         ("C:44-flam", "flam"),
         ("C:44-drag", "drag"),
+        ("C:44-lv", "let-ring"),
+        ("C:44-up", "stem-up"),
+        ("C:44-down", "stem-down"),
         ("C:44-grace:B3", "grace:B3"),
         ("C:44-grace:Bb3.F##4", "grace:Bb3.F##4"),
     ] {

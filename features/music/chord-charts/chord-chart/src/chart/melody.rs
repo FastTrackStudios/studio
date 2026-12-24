@@ -799,6 +799,13 @@ pub fn beams(ends: impl IntoIterator<Item = (bool, bool)>) -> Vec<(usize, usize)
     out
 }
 
+/// Whether the stem of a note, or of the notes under one beam, goes up by
+/// itself: `lines` is how far above the staff's middle line they are, summed.
+#[must_use]
+pub const fn stem_up(lines: i32) -> bool {
+    lines <= 0
+}
+
 /// The ends of a beam written by hand that `note` has.
 fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(if note.beam_start { "[" } else { "" })?;
@@ -806,7 +813,7 @@ fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 /// The articulation marks a note may carry after it, LilyPond's spellings.
-const ARTICULATION_MARKS: [(&str, &str); 14] = [
+const ARTICULATION_MARKS: [(&str, &str); 17] = [
     ("-fermata", "fermata"),
     ("-fall", "fall"),
     ("-.", "staccato"),
@@ -821,6 +828,9 @@ const ARTICULATION_MARKS: [(&str, &str); 14] = [
     ("-trem3", "tremolo3"),
     ("-flam", "flam"),
     ("-drag", "drag"),
+    ("-lv", "let-ring"),
+    ("-up", "stem-up"),
+    ("-down", "stem-down"),
 ];
 
 /// The pitches of a grace note's mark, first to last: `grace:B3.C#4` is a B

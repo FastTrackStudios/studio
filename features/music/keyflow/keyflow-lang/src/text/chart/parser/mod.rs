@@ -35,6 +35,9 @@ use crate::text::sections::{MeasureExpression, SectionType};
 use crate::text::time::TimeSignatureExt;
 use chord_chart::syntax::comment_start;
 
+/// The most bars a section's heading can ask for.
+const MOST_SECTION_BARS: usize = 1000;
+
 impl<'a> ChartParser<'a> {
     /// The text's lines, trimmed, without their comments.
     ///
@@ -79,7 +82,8 @@ impl<'a> ChartParser<'a> {
         expr: &MeasureExpression,
     ) -> Option<usize> {
         let memory = self.section_measure_memory.get(section_type).copied();
-        let resolved = expr.resolve(memory);
+        // More bars than any song has is a number still being typed.
+        let resolved = expr.resolve(memory).map(|count| count.min(MOST_SECTION_BARS));
 
         // Only update memory for absolute expressions (not relative +N or -N)
         if let Some(count) = resolved

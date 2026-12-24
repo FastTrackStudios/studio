@@ -18,6 +18,7 @@
 
 extern crate alloc;
 
+mod syllables;
 pub mod view;
 
 use alloc::format;
@@ -26,6 +27,7 @@ use alloc::{string::String, vec::Vec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub use self::syllables::{Sung, Syllable, VERSES};
 pub use self::view::ChartViewAction;
 
 /// Ticks of a whole note: a bar's places are counted in these, a whole
@@ -83,6 +85,9 @@ pub struct PageBar {
     /// is sung from the bar.
     #[serde(default)]
     pub verses: Vec<(u32, String)>,
+    /// Every syllable of it, each verse's, where it's sung.
+    #[serde(default)]
+    pub sung: Vec<Sung>,
     /// When it plays on the song, seconds: once, or once a pass of a repeat.
     #[serde(default)]
     pub plays: Vec<(f64, f64)>,
@@ -171,6 +176,9 @@ pub enum ChartAction {
     /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
     /// on that beat; `2. ` before it makes them the second verse's.
     SetLyric { bar: u32, words: String },
+    /// Syllables of verse `verse` (from 1), each written at its own place;
+    /// the other words of their bars and the other verses stay as they are.
+    SetSyllables { verse: u32, syllables: Vec<Syllable> },
     /// A mark on bar `bar` (a dynamic, a tempo or meter change, a repeat
     /// sign, an ending, a D.S.), or taken off it (`on` false). A mark of the
     /// same kind already there is replaced: a bar has one dynamic, one tempo.
@@ -287,10 +295,12 @@ pub enum NoteMark {
     Flam,
     /// `-drag`: two of them, in a flam's place.
     Drag,
+    /// `-lv`: left to ring (laissez vibrer), a tie into nothing.
+    LetRing,
 }
 
 impl NoteMark {
-    pub const ALL: [NoteMark; 7] = [
+    pub const ALL: [NoteMark; 8] = [
         NoteMark::Cross,
         NoteMark::Ghost,
         NoteMark::Tremolo,
@@ -298,6 +308,7 @@ impl NoteMark {
         NoteMark::Fall,
         NoteMark::Flam,
         NoteMark::Drag,
+        NoteMark::LetRing,
     ];
 }
 
@@ -756,6 +767,7 @@ impl ChartPage {
                 Ok(())
             }
             ChartAction::SetLyric { bar: number, .. } => bar(*number).map(|_| ()),
+            ChartAction::SetSyllables { verse, syllables } => self.check_syllables(*verse, syllables),
             ChartAction::SetBarMark { bar: number, mark, .. } => {
                 bar(*number)?;
                 check_mark(mark)

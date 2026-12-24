@@ -7,6 +7,9 @@ use theme::Look;
 #[derive(Clone, Copy)]
 pub struct Refocus(pub Callback<()>);
 
+/// How tall what a finger presses is.
+pub const FINGER: f64 = 44.0;
+
 /// A button of the toolbar: an icon's path, or a word.
 #[component]
 pub fn Press(
@@ -15,6 +18,9 @@ pub fn Press(
     #[props(default)] word: Option<String>,
     #[props(default)] on: bool,
     #[props(default)] off: bool,
+    /// A finger's size.
+    #[props(default)]
+    tall: bool,
     onpress: EventHandler<()>,
 ) -> Element {
     let look: std::sync::Arc<Look> = theme::current::use_look();
@@ -26,6 +32,8 @@ pub fn Press(
     };
     let faded = if off { "0.35" } else { "1" };
     let wide = if word.is_some() { "0 10px" } else { "0 7px" };
+    // Its sides are padded: an icon's is as wide as it's tall.
+    let (high, least) = if tall { (FINGER, FINGER - 14.0) } else { (28.0, 28.0) };
     rsx! {
         div {
             "data-press": "{name}",
@@ -33,7 +41,7 @@ pub fn Press(
             role: "button",
             "aria-label": "{name}",
             title: "{name}",
-            style: "flex:none; height:28px; min-width:28px; padding:{wide}; display:flex; align-items:center; justify-content:center; border-radius:6px; \
+            style: "flex:none; height:{high}px; min-width:{least}px; padding:{wide}; display:flex; align-items:center; justify-content:center; border-radius:6px; \
                     background:{ground}; color:{ink}; opacity:{faded}; font-size:12px; white-space:nowrap; cursor:pointer;",
             onclick: move |event: MouseEvent| {
                 event.stop_propagation();
@@ -219,6 +227,11 @@ pub mod icon {
     pub const FADE: &str = "M2 13C7 13 9 3 14 3M2 3c5 0 7 10 12 10";
     pub const FILL: &str = "M2 4h3.5v8H2M14 4h-3.5v8H14M7 8h2";
     pub const LOOP: &str = "M11 2.5 13.5 5 11 7.5M13 5H5a2.5 2.5 0 0 0-2.5 2.5V8M5 13.5 2.5 11 5 8.5M3 11h8a2.5 2.5 0 0 0 2.5-2.5V8";
+    pub const PREVIOUS: &str = "M10 3 5 8l5 5";
+    pub const NEXT: &str = "M6 3l5 5-5 5";
+    pub const ACCEPT: &str = "M3 8.5 6.5 12 13 4.5";
+    pub const PUT_BACK: &str = "M5.5 2.5 2.5 5.5l3 3M3 5.5h6.5a4 4 0 0 1 0 8H5";
+    pub const CLOSE: &str = "M4 4l8 8M12 4l-8 8";
     pub const FOLLOW: &str = "M4 2v12M7 5l4 3-4 3M13 2v12";
 }
 

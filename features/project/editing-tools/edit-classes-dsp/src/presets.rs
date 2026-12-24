@@ -99,6 +99,46 @@ pub fn drums() -> Preset {
     }
 }
 
+/// What a percussion track with no instrument in its name is.
+pub const HITS: &str = "Hits";
+
+/// Percussion, and any part struck or plucked that a kit doesn't name: a
+/// class an instrument, every mic of it the same one, all of them found. A
+/// name nothing claims is found as [`HITS`].
+#[must_use]
+pub fn percussion() -> Preset {
+    let hits = ClassLabel::new(HITS);
+    let shaken = |label: &str, tokens: &[&str], contains: &[&str]| ClassSpec {
+        consistency: Some(50.0),
+        ..class(label, tokens, contains)
+    };
+    let skin = |label: &str, contains: &[&str], band: (f64, f64)| ClassSpec {
+        band_hz: Some(band),
+        ..shaken(label, &[], contains)
+    };
+    Preset {
+        name: "percussion".to_owned(),
+        classes: vec![
+            shaken("Shaker", &["shk"], &["shaker", "maraca", "cabasa", "egg", "ganza"]),
+            shaken("Tambourine", &["tamb"], &["tambo", "pandeiro"]),
+            shaken("Claps", &[], &["clap", "snap"]),
+            skin("Congas", &["conga", "tumba", "quinto"], (90.0, 350.0)),
+            skin("Bongos", &["bongo"], (200.0, 600.0)),
+            skin("Djembe", &["djembe", "doumbek", "darbuka"], (60.0, 300.0)),
+            skin("Cajon", &["cajon"], (60.0, 250.0)),
+            skin("Timbales", &["timbale"], (150.0, 500.0)),
+            shaken("Bells", &["bell"], &["cowbell", "agogo", "triangle"]),
+            shaken("Blocks", &["block"], &["woodblock", "clave", "guiro", "temple block"]),
+            shaken(HITS, &[], &[]),
+        ],
+        fallback: Some(hits),
+        group_folders: words(&["percussion", "perc"]),
+        key_tokens: words(&["trig", "trigger"]),
+        parked: words(&["unused"]),
+        ..Preset::default()
+    }
+}
+
 trait Relabel {
     fn with_label_and_words(self, label: &str, tokens: &[&str], contains: &[&str]) -> ClassSpec;
 }
@@ -117,7 +157,7 @@ impl Relabel for ClassSpec {
 /// Every preset shipped, by name.
 #[must_use]
 pub fn all() -> Vec<Preset> {
-    vec![Preset::plain(), drums()]
+    vec![Preset::plain(), drums(), percussion()]
 }
 
 /// A shipped preset by its name.

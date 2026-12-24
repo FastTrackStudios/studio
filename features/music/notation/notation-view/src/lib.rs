@@ -28,6 +28,7 @@
 //!   (the note input modes, on keyflow-lang's) are its pure steps, [`keys`]
 //!   their keys.
 
+mod before;
 pub mod engraving;
 pub mod gesture;
 pub mod ink;
@@ -41,6 +42,7 @@ mod regroup;
 mod rhythm;
 pub mod shadow;
 pub mod similar;
+pub mod syllables;
 pub mod symbols;
 pub mod tools;
 pub mod touch;
@@ -417,6 +419,10 @@ pub fn EngravedPage(
     // Bumped after every input: what the tool draws and says is read again.
     let mut moved = use_signal(|| 0_u64);
     let mut refused = use_signal(|| None::<String>);
+    // The edits made here, counted, and where the page was at each: undo
+    // and redo bring it back with the text.
+    let mut edits = use_signal(|| 0_u64);
+    let before = use_hook(|| Rc::new(RefCell::new(before::Before::default())));
     let mut scroller: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     // The page, to take the keys: focused when it mounts and on every press.
     let mut root: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
@@ -502,6 +508,7 @@ pub fn EngravedPage(
         let mut context = tools.context.borrow_mut();
         context.page = page.clone();
         context.model = model.read().clone();
+        before.borrow_mut().shown(&mut context, &song, &text, *edits.peek());
     }
     // Another song's pages never stay up, nor what was drawn for it.
     if last.borrow().as_ref().is_some_and(|shown| shown.song != song) {
@@ -527,6 +534,7 @@ pub fn EngravedPage(
         *last.borrow_mut() = None;
     }
     let shown = last.borrow().clone();
+    tools.context.borrow_mut().words = shown.as_ref().map(|shown| shown.engraved.words.clone()).unwrap_or_default();
     // A drawing asked for and not back yet: what's shown is of the text
     // before (a harness waits on it, never on a clock).
     let drawing = {
@@ -539,6 +547,9 @@ pub fn EngravedPage(
     let size = geometry.size;
     // Last pressed by a finger or a pencil, not a mouse.
     let mut touched = use_signal(|| false);
+    // The finger has come up since: what's around the page may move for it
+    // now, not from under it.
+    let mut lifted = use_signal(|| false);
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -588,7 +599,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
-        touched: touched(),
+        touched: touched() && lifted(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -596,7 +607,7 @@ pub fn EngravedPage(
         }
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
-    let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let editing = input.is_input() || selected != gesture::Selected::Nothing || tools.context.borrow().word.is_some();
     let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => {
@@ -609,10 +620,14 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
+        let writes = !commit.is_empty();
         let done = match execute_all {
             Some(all) if commit.len() > 1 => all.call(commit),
             _ => commit.into_iter().try_for_each(|action| execute.call(action)),
         };
+        if writes && done.is_ok() {
+            *edits.write() += 1;
+        }
         refused.set(done.err());
         *moved.write() += 1;
     };
@@ -770,7 +785,10 @@ pub fn EngravedPage(
     // Ours is drawn as itself: the tool's box for it isn't.
     // Pages being read show no selection.
     let marks = if whole_pages || marked.iter().any(Option::is_some) {
-        marks.into_iter().filter(|(_, mark)| mark.page != "notation.selection").collect()
+        marks
+            .into_iter()
+            .filter(|(_, mark)| mark.page != "notation.selection" || mark.name == syllables::MARK)
+            .collect()
     } else {
         marks
     };
@@ -1262,6 +1280,7 @@ pub fn EngravedPage(
                             let by_mouse = event.pointer_type() == "mouse";
                             if *touched.peek() == by_mouse {
                                 touched.set(!by_mouse);
+                                lifted.set(false);
                             }
                             let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), pinched.peek().unwrap_or(unpinched));
                             finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
@@ -1319,10 +1338,16 @@ pub fn EngravedPage(
                                 focus();
                             }
                             finger_up.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         ontouchcancel: move |_| {
                             let said = finger_gone.fingers.borrow_mut().cancelled();
                             finger_gone.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         // A right click takes a note away in note input: no
                         // menu over it. Elsewhere the window's, on what's there.
@@ -1445,6 +1470,11 @@ pub fn EngravedPage(
                             }
                             if shadow.peek().is_some() {
                                 shadow.set(None);
+                            }
+                            // Let go out there, nothing would take it away; back on the
+                            // page with the button held, it is drawn again.
+                            if lasso.peek().is_some() {
+                                lasso.set(None);
                             }
                             let mut context = leaving_page.0.context.borrow_mut();
                             context.pointer = None;

@@ -26,6 +26,18 @@ fn ties_and_slurs_cross_barlines() {
     );
 }
 
+/// A slur inside another keeps its own two ends, and the outer arches over
+/// it: in one bar, and with both begun in the bar before.
+#[test]
+fn a_slur_inside_another_is_two_arcs() {
+    picture(
+        "slurs-inside-slurs",
+        0.3,
+        "Slurs - Test\n#C 96bpm 4/4 treble\n\nVS 3\n\
+         << C ; m{ (C:54 (D:54 E:54) F:54) } >>\n<< F ; m{ (A:44 C:54 (D:54 C:54 } >>\n<< G ; m{ B:44) A:44 G:42) } >>\n",
+    );
+}
+
 /// A hairpin is one wedge from its first beat to its last, over barlines.
 #[test]
 fn a_hairpin_is_one_wedge() {
@@ -133,6 +145,23 @@ fn accents_stand_under_their_chords() {
         0.56,
         "Accents - Test\n#D 120bpm 4/4\n\n[Hits] 2\n>F_4 >F_4 r8 >F_8 >C_4 | C_8 >G_4. >F_2\n\n\
          VS 2\nF_2. C_4 ~ | C_8 G_4. F_2\n\nBR 4\nG | Em // >'D // | G | A\n\nPRE 2\n>'G / >'G / >'G / >'G / | C\n",
+    );
+}
+
+/// Eighths are beamed by the meter's groups: threes in 12/8, 9/8, 6/8 and
+/// 3/8, two, two and three in 7/8, three and two in 5/8.
+#[test]
+fn eighths_beam_by_the_meters_groups() {
+    picture(
+        "beams-by-meter",
+        0.45,
+        "Meters - Test\n#C 96bpm 12/8 treble\n\nVS 6\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 D:48 E:48 F:48 } >>\n\
+         T9/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 }\n\
+         T7/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 }\n\
+         T5/8 C m{ E:48 F:48 G:48 A:48 G:48 }\n\
+         T3/8 C m{ E:48 F:48 G:48 }\n\
+         T6/8 C m{ E:48 F:416 G:416 A:48 G:48 F:44 }\n",
     );
 }
 
