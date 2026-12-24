@@ -218,15 +218,20 @@ struct Folder {
     /// The history file, written on a thread of its own: an edit never
     /// waits for the disk.
     store: writer::Writer,
-    /// What's been queued for the history file (encoded version), so what's
-    /// appended is exactly what it lacks.
-    kept: Vec<u8>,
+    /// What's been queued for the history file, so what's appended is
+    /// exactly what it lacks.
+    kept: Upto,
+    /// The number the last append queued was given.
+    last_append: u64,
     /// What the history file is known to have: where appending starts
     /// again after a write that failed.
-    confirmed: std::sync::Arc<Mutex<Vec<u8>>>,
+    confirmed: std::sync::Arc<Mutex<Upto>>,
     /// Set by an append that failed; the next change appends from
     /// `confirmed`, so nothing is lost.
     append_failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// To do once the changes they came after are written
+    /// ([`SessionHistory::once_written`]), an append having failed.
+    once_written: std::sync::Arc<Mutex<Vec<Then>>>,
     /// Updates appended since the last snapshot: one is taken every
     /// [`SNAPSHOT_EVERY`].
     since_snapshot: i64,
@@ -235,6 +240,18 @@ struct Folder {
     /// when the song's text holds its lighting itself.
     show: Option<String>,
 }
+
+/// The document up to an append to the history file.
+#[derive(Clone)]
+struct Upto {
+    /// Which append: a later one holds everything an earlier one does.
+    append: u64,
+    /// The document's version there, encoded.
+    version: Vec<u8>,
+}
+
+/// Something to do once a change is written.
+type Then = Box<dyn FnOnce() + Send>;
 
 /// How a folder was opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -859,6 +876,26 @@ impl SessionHistory {
         Ok(opened)
     }
 
+    /// `then`, on the writer's thread, once the history file holds every
+    /// change made so far, however long that takes (a full disk): never
+    /// waited for here. Not at all if the session closes before, or has no
+    /// folder.
+    pub fn once_written(&self, then: impl FnOnce() + Send + 'static) {
+        let mut inner = self.inner();
+        inner.keep();
+        let Some(folder) = &inner.folder else { return };
+        let (upto, confirmed, waiting) = (folder.kept.append, folder.confirmed.clone(), folder.once_written.clone());
+        folder.store.after(move || {
+            // Asked of the file, not of whether an append failed: a retry
+            // queued since isn't written yet.
+            if confirmed.lock().unwrap_or_else(PoisonError::into_inner).append >= upto {
+                then();
+            } else {
+                waiting.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(then));
+            }
+        });
+    }
+
     /// Wait until the history file holds every change made so far: they're
     /// written on a thread of their own, so an edit never waits for the
     /// disk. Dropping the session waits the same way; another handle on
@@ -983,13 +1020,16 @@ impl Folder {
     /// A folder's history, `store`, holding the document at `kept`,
     /// `since_snapshot` updates past its last snapshot.
     fn new(path: &Path, store: Store, kept: Vec<u8>, since_snapshot: i64) -> Folder {
+        let kept = Upto { append: 0, version: kept };
         Folder {
             path: path.to_path_buf(),
             name: name_of(path),
             store: writer::Writer::new(store),
             confirmed: std::sync::Arc::new(Mutex::new(kept.clone())),
             kept,
+            last_append: 0,
             append_failed: std::sync::Arc::default(),
+            once_written: std::sync::Arc::default(),
             since_snapshot,
             show: None,
         }
@@ -1007,28 +1047,45 @@ impl Folder {
         if retrying {
             self.kept = self.confirmed.lock().unwrap_or_else(PoisonError::into_inner).clone();
         }
-        if version == self.kept {
+        if version == self.kept.version {
             return;
         }
-        let missing = doc.missing_from(&self.kept);
+        self.last_append += 1;
+        let upto = Upto {
+            append: self.last_append,
+            version,
+        };
+        let from = std::mem::replace(&mut self.kept, upto.clone());
+        let missing = doc.missing_from(&from.version);
         self.since_snapshot += 1;
         let snapshot = (self.since_snapshot >= SNAPSHOT_EVERY).then(|| doc.snapshot());
         if snapshot.is_some() {
             self.since_snapshot = 0;
         }
-        let (confirmed, failed) = (self.confirmed.clone(), self.append_failed.clone());
-        let written = version.clone();
+        let (confirmed, failed, once_written) = (self.confirmed.clone(), self.append_failed.clone(), self.once_written.clone());
         self.store.write("a change", move |store| {
             let appended = store
                 .append(&missing)
                 .and_then(|seq| snapshot.map_or(Ok(()), |snapshot| store.snapshot(seq, &snapshot)));
-            match &appended {
-                Ok(()) => *confirmed.lock().unwrap_or_else(PoisonError::into_inner) = written,
-                Err(_) => failed.store(true, Ordering::Release),
+            if appended.is_err() {
+                failed.store(true, Ordering::Release);
+                return appended;
             }
-            appended
+            // Written after one that wasn't: the file lacks what's between,
+            // so it's known to have no more than before, and it's all
+            // written again from there with the next.
+            let mut confirmed = confirmed.lock().unwrap_or_else(PoisonError::into_inner);
+            if confirmed.append < from.append {
+                failed.store(true, Ordering::Release);
+                return Err(StoreError::Unwritten("a change before it wasn't written".into()));
+            }
+            *confirmed = upto;
+            drop(confirmed);
+            for then in std::mem::take(&mut *once_written.lock().unwrap_or_else(PoisonError::into_inner)) {
+                then();
+            }
+            Ok(())
         });
-        self.kept = version;
     }
 
     /// Whether everything is in the history file: every queued write done,

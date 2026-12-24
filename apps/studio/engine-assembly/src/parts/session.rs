@@ -130,12 +130,15 @@ impl Engine {
             }
             // The song's files: what opens or makes a session finds its media there.
             Action::ProjectFile(file) => {
-                use project_file::ProjectFiles as _;
-                if let project_file::ProjectFileAction::SaveSession { to: Some(to) } = file {
+                use project_file::{ProjectFileAction, ProjectFiles as _};
+                if matches!(file, ProjectFileAction::NewSession(_) | ProjectFileAction::OpenSession { .. }) {
+                    self.stop_before_leaving();
+                }
+                if let ProjectFileAction::SaveSession { to: Some(to) } = file {
                     self.keep_media_where_it_is(Path::new(to.strip_suffix(".session").unwrap_or(to)));
                 }
                 let was = match file {
-                    project_file::ProjectFileAction::OpenSession {
+                    ProjectFileAction::OpenSession {
                         name: None,
                         path: Some(path),
                     } => {
@@ -145,9 +148,12 @@ impl Engine {
                     }
                     _ => None,
                 };
-                let done = self
-                    .files
-                    .run(file.clone(), project_file::When(now_seconds()))
+                let done = {
+                    // A recording just stopping is put in its song first.
+                    let _step = self.recording_step();
+                    self.files.run(file.clone(), project_file::When(now_seconds()))
+                };
+                let done = done
                     .inspect_err(|_| {
                         if let Some(was) = &was {
                             self.media_in(was);
@@ -195,6 +201,7 @@ impl Engine {
     /// ([`OpenError::OldSession`], [`import_old_session`](Self::import_old_session)).
     pub fn open(&self, path: &Path) -> Result<Open, OpenError> {
         self.refuse_old(path)?;
+        self.stop_before_leaving();
         // A load of its own, unless the caller began one (and finishes it).
         let name = path
             .file_stem()
@@ -228,7 +235,13 @@ impl Engine {
             };
             self.loading.reading_folder(folder);
             let was = self.song_opens_in(folder);
-            let opened = self.session.open(folder).inspect_err(|_| self.media_in(&was))?;
+            let opened = {
+                // A recording just stopping is put in its song first.
+                let _step = self.recording_step();
+                self.session.open(folder)
+            };
+            // One that doesn't open leaves the song open its own media.
+            let opened = opened.inspect_err(|_| self.media_in(&was))?;
             let (how, actions) = SessionOpened::of(opened);
             // Its on-open steps: the venue paired, the drums' markers made
             // hit items (as every other way a song opens).
@@ -266,7 +279,12 @@ impl Engine {
     /// folder holds a session already.
     pub fn new_session(&self, folder: &Path) -> Result<SessionOpened, OpenError> {
         self.refuse_old(folder)?;
-        let (how, _) = SessionOpened::of(self.session.create(folder)?);
+        self.stop_before_leaving();
+        let made = {
+            let _step = self.recording_step();
+            self.session.create(folder)
+        };
+        let (how, _) = SessionOpened::of(made?);
         // Opened as every song is (nothing to move in an empty one): what
         // is put in it later isn't taken for a song just opened.
         self.song_opened_if_new();

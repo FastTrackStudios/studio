@@ -42,10 +42,11 @@ impl Engine {
                 .ok_or_else(not_served)
                 .and_then(|store| store.change_library(change.clone()).map(|()| None).map_err(Refusal::Setlist)),
             // Set playback: the performer's, which loads and plays the set's songs.
-            Action::SetPlayback(act) => self
-                .set_playback()
-                .ok_or_else(not_served)
-                .and_then(|set| set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)),
+            Action::SetPlayback(act) => self.set_playback().ok_or_else(not_served).and_then(|set| {
+                // It may go to another song.
+                let _step = self.recording_step();
+                set.execute(*act).map(|()| None).map_err(Refusal::SetPlayback)
+            }),
             // Reference mode, with a setlist open or not.
             Action::Perform(setlist::PerformAction::Hear { by }) => self.hear(*by).map(|()| None).map_err(Refusal::Perform),
             // Studio a remote: the outside player moves, the setlist as it's heard to.
@@ -163,6 +164,7 @@ impl Engine {
             session: self.session.clone(),
             project: self.project.clone(),
             transport: self.transport.clone(),
+            recorder: self.recorder.clone(),
             media: self.media.clone(),
             streamed: self.streamed.clone(),
             ready: ready.clone(),
@@ -253,7 +255,11 @@ impl Engine {
     pub fn perform(&self, action: setlist::PerformAction) -> Result<(), setlist::PerformError> {
         use setlist::SetPerformer as _;
         let performer = self.performer().ok_or(setlist::PerformError::NothingOpen)?;
-        let done = performer.perform(action);
+        let done = {
+            // Never while a recording's takes are being put in the song open.
+            let _step = self.recording_step();
+            performer.perform(action)
+        };
         self.song_opened_if_new();
         // The song Studio shows is the one its positions are in: a click
         // sent to an outside player is placed in it before that player has
@@ -686,6 +692,7 @@ pub(crate) struct SetStage {
     pub(crate) session: SessionHistory,
     pub(crate) project: ProjectRef,
     pub(crate) transport: TransportRef,
+    pub(crate) recorder: Arc<recorder::Recorder>,
     pub(crate) media: MediaStoreRef,
     /// The media store itself, to make songs ready in.
     pub(crate) streamed: Arc<Traced<media_store::FileStore>>,
@@ -722,6 +729,10 @@ impl set_performance::Engine for SetStage {
         if let Some(cooked) = self.lighting.take(folder) {
             self.lighting.source.offer(cooked);
         }
+        // What's recording is the song's before, till this one lands:
+        // nothing of this one goes in it (`Engine::recording_over` puts the
+        // takes where they belong).
+        self.recorder.cut(*self.land_on.lock().unwrap_or_else(PoisonError::into_inner));
         let outgoing = self.session.folder();
         // Its players made ready swapped in by the follow its opening makes.
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).coming = Some(Cooking::key(folder));
