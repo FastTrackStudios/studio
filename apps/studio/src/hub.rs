@@ -79,11 +79,19 @@ pub type Rejoin = Box<dyn Fn(u64) -> Result<(CarrierRef, Invite), String>>;
 /// A window following the engine's session, and how its copy is made.
 type FollowingWindow = (Rc<RefCell<crate::studio::Studio>>, fn(u64) -> studio_assembly::ProjectCopy);
 
-/// A session's folder, its song in the setlist, and its document's id.
-type Opened = (Option<std::path::PathBuf>, Option<(SetlistId, EntryId)>, u64);
+/// The session the engine has open: which document it is, and its song in
+/// the setlist.
+#[derive(Clone, PartialEq)]
+struct Opened {
+    /// How many times another document took the open one's place, and its
+    /// id (`Engine::session_document`). Not its folder: one read again is
+    /// another document, and a song saved for the first time is the same.
+    document: (u64, Option<u64>),
+    song: Option<(SetlistId, EntryId)>,
+}
 
 /// The windows following the engine's session, how each gets a new copy
-/// and carrier, and the session (folder and song) they follow now.
+/// and carrier, and the session (document and song) they follow now.
 #[derive(Default)]
 struct Following {
     windows: Vec<FollowingWindow>,
@@ -257,8 +265,9 @@ impl Hub {
     /// `studio` follows the engine to every song it opens, its copy made
     /// by `copy` (reading apart or in place, as the window's first was).
     pub fn add_window(&mut self, studio: Rc<RefCell<crate::studio::Studio>>, copy: fn(u64) -> studio_assembly::ProjectCopy) {
-        // Of the engine's song (unknown when the engine joined by invite: learned).
-        studio.borrow().set_document(self.host.document());
+        // Of the engine's song (none known while nothing is in it: said once
+        // something is, `follow`).
+        studio.borrow().set_document(self.engine.session_document().1);
         self.following.windows.push((studio, copy));
     }
 
@@ -440,18 +449,25 @@ impl Hub {
         }
         let performance = self.engine.performer().and_then(|performer| performer.performance());
         let song = performance.as_ref().map(|p| (p.setlist.clone(), p.current));
-        let now = (self.engine.session_folder(), song, self.engine.document());
-        let Some(was) = self.following.session.replace(now.clone()) else {
-            return false;
+        let now = Opened {
+            document: self.engine.session_document(),
+            song,
         };
-        if was == now {
+        let was = self.following.session.replace(now.clone());
+        if was.as_ref() == Some(&now) {
             return false;
         }
+        let Some(was) = was else {
+            self.name_document(now.document.1);
+            return false;
+        };
         // Another song of the same session (a part of the show): a seek, no
         // document replaced, nothing for the windows to follow.
-        // Nor for a song that had no folder and was given one: the same
-        // document, whose undo is in the windows' copies.
-        let replaced = was.2 != now.2 || (was.0 != now.0 && was.0.is_some());
+        let replaced = was.document.0 != now.document.0;
+        if !replaced && was.document.1 != now.document.1 {
+            // The same one, a blank session's until something was in it.
+            self.name_document(now.document.1);
+        }
         // Switched to by someone else (MCP, a hand-over): the sets follow too.
         if let Some(performance) = &performance
             && (self.sets.shown.as_ref() != Some(&performance.setlist)
@@ -472,9 +488,7 @@ impl Hub {
         self.following.rejoins += 1;
         let fresh_carrier = |peer: u64| peer ^ (self.following.rejoins << 48);
         let mut followed = true;
-        // Asked once, first: a window that has rejoined is sent the whole
-        // song by the receiving thread, the host locked while it's written.
-        let document = self.host.document();
+        let document = now.document.1;
         for (studio, copy) in &self.following.windows {
             let Ok(mut studio) = studio.try_borrow_mut() else {
                 followed = false;
@@ -511,6 +525,16 @@ impl Hub {
         // Whatever the engine had announced was for the old copies.
         self.announce();
         followed
+    }
+
+    /// Every window's copy is of `document`: what it sends from now on is
+    /// tagged with it, so nothing of it is taken for the next song's.
+    fn name_document(&self, document: Option<u64>) {
+        for (studio, _) in &self.following.windows {
+            if let Ok(studio) = studio.try_borrow() {
+                studio.set_document(document);
+            }
+        }
     }
 
     /// What the setlist bar shows: the setlist shown, its songs, and each

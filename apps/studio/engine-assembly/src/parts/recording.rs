@@ -111,7 +111,7 @@ impl Engine {
                     })
                     .map_err(recording::RecordingError::from)?;
                 self.hear_while_recording(true, &state);
-                *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.opens()));
+                *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((song, self.session.which().0));
                 *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
                     let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
@@ -413,9 +413,9 @@ impl Engine {
         // Neither waits for the session, which a save or an open holds: this
         // is asked every few milliseconds.
         let recorded = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner);
-        recorded
-            .as_ref()
-            .is_some_and(|(folder, opens)| self.session.opens() != *opens && (folder.is_none() || self.session.folder() != *folder))
+        recorded.as_ref().is_some_and(|(folder, documents)| {
+            self.session.which().0 != *documents && (folder.is_none() || self.session.folder() != *folder)
+        })
     }
 
     /// Stop a recording under way, its takes put in the song: before this

@@ -38,6 +38,12 @@
 //! one step. An action that is no step ([`Undo::Unstepped`]) is committed
 //! under an origin the undo leaves out (`UNSTEPPED`): it takes such a
 //! change as it does someone else's, so the steps either side stay right.
+//!
+//! Two people making something at once take one number for two things, and
+//! a map keeps one of them: the copy whose thing is gone puts it back under
+//! a fresh number when it takes the other's change in (`rescue`).
+
+mod rescue;
 
 use std::collections::BTreeMap;
 
@@ -195,6 +201,13 @@ pub struct LoroProject {
     /// The top-level parts changed since the project was last read.
     roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     _roots_watch: loro::Subscription,
+    /// What this copy made, to put back when somebody else's takes its
+    /// place ([`receive`](Self::receive)).
+    made: std::sync::Arc<std::sync::Mutex<rescue::Made>>,
+    _made_watch: loro::Subscription,
+    /// Where the document was before it first put something of ours back,
+    /// until that's handed on ([`take_put_back`](Self::take_put_back)).
+    put_back_since: Option<VersionVector>,
 }
 
 /// Which of the document's items changed since they were last read: those
@@ -279,6 +292,8 @@ impl LoroProject {
         let _items_watch = watch_items(&doc, items_changed.clone());
         let roots_changed: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>> = std::sync::Arc::default();
         let _roots_watch = watch_roots(&doc, roots_changed.clone());
+        let made: std::sync::Arc<std::sync::Mutex<rescue::Made>> = std::sync::Arc::default();
+        let _made_watch = rescue::watch_made(&doc, made.clone());
         LoroProject {
             doc,
             undo,
@@ -289,6 +304,9 @@ impl LoroProject {
             _items_watch,
             roots_changed,
             _roots_watch,
+            made,
+            _made_watch,
+            put_back_since: None,
         }
     }
 
@@ -436,10 +454,7 @@ impl LoroProject {
         let version = self.doc.oplog_vv();
         match actions {
             [ProjectAction::History(history)] => {
-                let done = match history {
-                    HistoryAction::Undo => self.undo.undo(),
-                    HistoryAction::Redo => self.undo.redo(),
-                };
+                let done = self.step(*history);
                 // A step Loro couldn't take back isn't silence: it's said,
                 // and nothing has changed.
                 let done = done.unwrap_or_else(|error| {
@@ -474,9 +489,15 @@ impl LoroProject {
 
     /// Take in changes from other copies (or from where they were kept),
     /// as one batch. Bytes that aren't changes (corrupt, or not ours) are
-    /// refused, and nothing of them is taken.
+    /// refused, and nothing of them is taken. For a history taken in whole:
+    /// nothing is put back, as [`receive`](Self::receive) does.
     pub fn import_all(&mut self, changes: &[Vec<u8>]) -> Result<(), LoroError> {
-        self.doc.import_batch(changes).map(drop)
+        let taken = self.doc.import_batch(changes).map(drop);
+        self.made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .forget_replaced();
+        taken
     }
 
     /// What this copy has seen, encoded.
@@ -553,6 +574,10 @@ impl LoroProject {
     /// change is taken in (once, however often it comes), and the index of
     /// the first that isn't is returned. Loro refuses bytes that aren't
     /// changes before taking anything of them.
+    ///
+    /// Something made here that somebody else's, made at the same time,
+    /// took the place of is put back under a number of its own, as a step
+    /// of this copy's which nobody has yet: [`take_put_back`](Self::take_put_back).
     pub fn receive(&mut self, changes: &[Vec<u8>]) -> Result<(), RefusedChange> {
         let _span = tracing::info_span!(
             "project.receive",
@@ -560,6 +585,7 @@ impl LoroProject {
             bytes = changes.iter().map(Vec::len).sum::<usize>()
         )
         .entered();
+        let before = self.before_taking_in();
         let mut refused = None;
         for (index, change) in changes.iter().enumerate() {
             // What this copy has all of already (a whole session sent again
@@ -569,7 +595,20 @@ impl LoroProject {
                 refused = Some(RefusedChange { index });
             }
         }
+        if let Some(before) = before {
+            let taken_in = self.doc.oplog_vv();
+            self.put_back_lost(&before);
+            if self.doc.oplog_vv() != taken_in {
+                self.put_back_since.get_or_insert(taken_in);
+            }
+        }
         refused.map_or(Ok(()), Err)
+    }
+
+    /// What [`receive`](Self::receive) put back of ours since this was last
+    /// asked, for the others.
+    pub fn take_put_back(&mut self) -> Option<Vec<u8>> {
+        self.put_back_since.take().map(|since| changes_since(&self.doc, &since))
     }
 
     /// The whole document, history and all, as one value to keep: what a
@@ -661,7 +700,8 @@ fn by_name(value: &serde_json::Value, text: &mut String) {
 
 /// What `base` is with both what `ours` and what `theirs` changed of it, as
 /// two copies of one document would come together: each field its own, so
-/// only the same field changed in both is one or the other.
+/// only the same field changed in both is one or the other; two things made
+/// with one number are both there ([`rescue`]).
 #[must_use]
 pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -> ProjectState {
     const OWN: &str = "a document of our own";
@@ -670,12 +710,17 @@ pub fn merged(base: &ProjectState, ours: &ProjectState, theirs: &ProjectState) -
     copy.doc.commit();
     let mut other = LoroProject::new(2);
     other.import_all(&[copy.snapshot()]).expect(OWN);
-    let start = copy.version();
     for (doc, state) in [(&copy.doc, ours), (&other.doc, theirs)] {
         write(doc, base, state).expect(OWN);
         doc.commit();
     }
-    copy.receive(&[other.missing_from(&start)]).expect(OWN);
+    // Each puts back what it lost, which the other then has to hear: two
+    // at once keep one of the two each round, so it ends. (A version's bytes
+    // are in no order of their own: compared as what they say.)
+    while copy.doc.oplog_vv() != other.doc.oplog_vv() {
+        other.receive(&[copy.missing_from(&other.version())]).expect(OWN);
+        copy.receive(&[other.missing_from(&copy.version())]).expect(OWN);
+    }
     copy.state()
 }
 

@@ -294,3 +294,237 @@ fn two_clocks_far_apart_see_each_other_until_one_goes_quiet() {
     both[0].host.heartbeat(now_ms + session::PRESENCE_TIMEOUT_MS + 1.0);
     assert_eq!(here(&both[0]), 1);
 }
+
+/// A device that keeps several songs, each a document of its own, one open.
+#[derive(Clone)]
+struct Songs {
+    kept: Arc<Mutex<std::collections::BTreeMap<u64, Arc<FakeDocument>>>>,
+    open: Arc<Mutex<Option<u64>>>,
+    peer: u64,
+    /// What it makes of its own the next time it takes something in; then
+    /// not handed over yet.
+    makes: Arc<Mutex<Option<Update>>>,
+    put_back: Arc<Mutex<Option<Update>>>,
+    /// Whether what's open here can't be let go of.
+    stays: Arc<Mutex<bool>>,
+}
+
+impl Songs {
+    fn new(peer: u64) -> Songs {
+        Songs {
+            kept: Arc::default(),
+            open: Arc::default(),
+            peer,
+            makes: Arc::default(),
+            put_back: Arc::default(),
+            stays: Arc::default(),
+        }
+    }
+
+    fn open(&self, song: u64) {
+        let peer = self.peer * 100 + song;
+        self.kept
+            .lock()
+            .unwrap()
+            .entry(song)
+            .or_insert_with(|| Arc::new(FakeDocument::new(peer)));
+        *self.open.lock().unwrap() = Some(song);
+    }
+
+    fn song(&self, song: u64) -> Arc<FakeDocument> {
+        self.kept.lock().unwrap()[&song].clone()
+    }
+
+    fn now(&self) -> Option<u64> {
+        *self.open.lock().unwrap()
+    }
+
+    fn host(&self, network: &FakeNetwork) -> Host {
+        let (tagged, taking, following) = (self.clone(), self.clone(), self.clone());
+        Host::new(Arc::new(self.clone()), self.peer, None, 0.0)
+            .with_network(Arc::new(network.clone()))
+            .with_document(move || tagged.now())
+            .with_documents(
+                move |song, updates| {
+                    let kept = taking.kept.lock().unwrap().get(&song).cloned();
+                    kept.map_or(Ok(false), |kept| {
+                        kept.receive(updates)?;
+                        if let Some(own) = taking.makes.lock().unwrap().take() {
+                            kept.receive(vec![own.clone()])?;
+                            *taking.put_back.lock().unwrap() = Some(own);
+                        }
+                        Ok(true)
+                    })
+                },
+                move |song| {
+                    let stays = *following.stays.lock().unwrap();
+                    if !stays {
+                        following.open(song);
+                    }
+                    !stays
+                },
+            )
+    }
+}
+
+impl SharedDocument for Songs {
+    fn version(&self) -> Version {
+        self.now().map_or(Version::NOTHING, |song| self.song(song).version())
+    }
+
+    fn updates_since(&self, theirs: Version) -> Result<Option<Update>, SyncError> {
+        self.now().map_or(Ok(None), |song| self.song(song).updates_since(theirs))
+    }
+
+    fn receive(&self, updates: Vec<Update>) -> Result<(), SyncError> {
+        self.now().map_or(Ok(()), |song| self.song(song).receive(updates))
+    }
+
+    fn put_back(&self) -> Option<Update> {
+        self.put_back.lock().unwrap().take()
+    }
+}
+
+/// `sharing` shares its song 1, `joined` connects and has it.
+fn shared_and_joined(network: &FakeNetwork) -> [(Songs, Host); 2] {
+    let (sharing, joined) = (Songs::new(1), Songs::new(2));
+    let hosts = [sharing.host(network), joined.host(network)];
+    sharing.open(1);
+    sharing.song(1).edit(10);
+    hosts[0].connect(ConnectionAction::Share).expect("shares");
+    hosts[1]
+        .connect(ConnectionAction::Connect {
+            invite: Invite::loopback(4100),
+        })
+        .expect("connects");
+    run(&hosts.each_ref());
+    assert_eq!(joined.now(), Some(1), "it's of the song shared");
+    assert_eq!(joined.song(1).state(), sharing.song(1).state());
+    let [first, second] = hosts;
+    [(sharing, first), (joined, second)]
+}
+
+/// Everything announced and taken in, until a round brings nothing.
+fn run(hosts: &[&Host]) {
+    for _ in 0..64 {
+        let mut taken = 0;
+        for host in hosts {
+            host.announce();
+            taken += host.receive(0.0).frames;
+        }
+        if taken == 0 {
+            return;
+        }
+    }
+    panic!("frames still arriving after 64 rounds");
+}
+
+/// Who shares the session opens another song: a device joined from
+/// elsewhere follows, and what it did in the last one before it heard is in
+/// the last one, on the host.
+#[test]
+fn a_joined_copy_follows_to_the_next_song_and_its_last_edit_stays_in_the_song_it_was_made_in() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    joined.song(1).edit(11);
+    sharing.open(2);
+    sharing.song(2).edit(20);
+    // The host first: it's on the next song as the edit arrives.
+    host.announce();
+    run(&[&guest, &host]);
+    assert_eq!(joined.now(), Some(2), "it followed");
+    assert_eq!(joined.song(2).state(), sharing.song(2).state());
+    assert_eq!(sharing.song(2).state().len(), 1, "nothing of the last song in it");
+    assert_eq!(sharing.song(1).state().len(), 2, "the late edit is in the song it was made in");
+}
+
+/// Which song it is is said again with every heartbeat, for whoever missed
+/// it; a copy still on the last one says nothing that is taken for a song
+/// opened, and a song of the guest's own, opened since, stays.
+#[test]
+fn only_who_shares_the_session_says_which_song_it_is_and_only_a_change_is_followed() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    // A window of the host's left on song 1.
+    let stale = on(&network, 3);
+    stale.host.set_document(Some(1));
+    stale.document.edit(12);
+    joined.open(7);
+    joined.song(7).edit(70);
+    for beat in 1..=3 {
+        for host in [&host, &guest, &stale.host] {
+            host.heartbeat(f64::from(beat) * 2_000.0);
+        }
+        run(&[&host, &guest, &stale.host]);
+    }
+    assert_eq!(joined.now(), Some(7), "its own song stays: the host opened no other");
+    assert_eq!(joined.song(7).state().len(), 1, "and nothing went in it");
+    sharing.open(2);
+    host.heartbeat(8_000.0);
+    run(&[&host, &guest, &stale.host]);
+    assert_eq!((sharing.now(), joined.now()), (Some(2), Some(2)), "another song opened is followed");
+    assert!(joined.song(2).state().is_empty());
+}
+
+/// Locked, a song changes under what's held: unlocked, each update is in
+/// the song it's of.
+#[test]
+fn what_a_lock_held_goes_to_the_song_it_is_of() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    host.sync(SyncAction::Lock).expect("locks");
+    joined.song(1).edit(11);
+    sharing.song(1).edit(12);
+    run(&[&guest, &host]);
+    assert_eq!(host.held(), (true, 1, 1));
+    sharing.open(2);
+    host.sync(SyncAction::Unlock).expect("unlocks");
+    assert!(
+        sharing.song(2).state().is_empty(),
+        "song 2 was opened while locked: none of it is its"
+    );
+    assert_eq!(sharing.song(1).state().len(), 3, "both made in song 1, and the one it had");
+    guest.receive(0.0);
+    assert_eq!(joined.song(1).state().len(), 3, "and what was held here went out as song 1's");
+}
+
+/// What a copy makes of its own as it takes the others' in is nobody
+/// else's: they have it at once, without another edit here.
+#[test]
+fn what_a_copy_puts_back_is_sent_at_once() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    let own = {
+        let elsewhere = FakeDocument::new(77);
+        let nothing = elsewhere.version();
+        elsewhere.edit(70);
+        elsewhere.updates_since(nothing).expect("a version").expect("an edit")
+    };
+    // As if the edit coming took the place of one of its own.
+    *sharing.makes.lock().unwrap() = Some(own);
+    joined.song(1).edit(11);
+    run(&[&guest, &host]);
+    assert_eq!(joined.song(1).state().len(), 3);
+    assert_eq!(joined.song(1).state(), sharing.song(1).state());
+}
+
+/// A copy that couldn't follow (what's open there was never saved) is told
+/// again, and follows once it can.
+#[test]
+fn a_song_not_followed_to_is_followed_to_once_it_can_be() {
+    let network = FakeNetwork::new();
+    let [(sharing, host), (joined, guest)] = shared_and_joined(&network);
+    *joined.stays.lock().unwrap() = true;
+    sharing.open(2);
+    sharing.song(2).edit(20);
+    for beat in 1..=2 {
+        host.heartbeat(f64::from(beat) * 2_000.0);
+        run(&[&host, &guest]);
+        assert_eq!(joined.now(), Some(1), "it stays");
+    }
+    *joined.stays.lock().unwrap() = false;
+    host.heartbeat(6_000.0);
+    run(&[&host, &guest]);
+    assert_eq!(joined.now(), Some(2));
+    assert_eq!(joined.song(2).state(), sharing.song(2).state());
+}

@@ -336,6 +336,32 @@ fn a_group_in_a_step_the_caller_opened_joins_it_and_a_discarded_one_goes_back_to
     );
 }
 
+/// Two people in one song: what the other changed while a script ran is
+/// theirs, so a script that failed having changed nothing takes nothing
+/// back (it took back the step made here before it).
+#[test]
+fn a_discarded_group_takes_back_nothing_when_only_somebody_else_changed_something() {
+    let surface = ActionSurface::new(Fake::default(), Author::LOCAL);
+    let count = |name: &str| surface.runner().log.lock().unwrap().iter().filter(|ran| *ran == name).count();
+    let theirs = || surface.runner().changes.lock().unwrap().push("mixer.set_volume".to_owned());
+    surface
+        .call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } }))
+        .unwrap();
+    surface.begin_group("Script: a").unwrap();
+    theirs();
+    surface.call("read.get_project", json!({})).unwrap();
+    surface.call("transport.play", json!({})).unwrap();
+    surface.end_group("Script: a", false).unwrap();
+    assert_eq!(count("history.undo"), 0, "the track added before the script stays");
+    surface.begin_group("Script: b").unwrap();
+    theirs();
+    surface
+        .call("track.add_track", json!({ "track": { "id": 2, "name": "Snare" } }))
+        .unwrap();
+    surface.end_group("Script: b", false).unwrap();
+    assert_eq!(count("history.undo"), 1, "its own step is taken back");
+}
+
 /// Where others edit too, taking a group back would take their edits with
 /// it: it asks for a step of its own, which the history refuses while one
 /// is open.
