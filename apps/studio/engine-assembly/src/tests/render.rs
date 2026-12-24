@@ -163,6 +163,40 @@ fn stems_sum_to_the_master_and_a_region_is_its_span_of_the_whole_song() {
 }
 
 #[test]
+fn a_stretch_is_copied_without_the_items_far_from_it_and_sounds_as_in_the_whole_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = session(dir.path());
+    let folder = dir.path().join("Song");
+    let path = dir.path().join("One.wav").display().to_string();
+    // A cut-up track: a piece every half second from 4 s to 24 s, and one held
+    // from before the stretch to past it.
+    for n in 0..40_u32 {
+        let mut item = AudioItem::new(path.clone()).item(ItemId(u64::from(100 + n)), TrackId(1), 4.0 + 0.5 * f64::from(n), 0.5);
+        item.offset = 0.1;
+        run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
+    }
+    let held = AudioItem::new(path).item(ItemId(200), TrackId(2), 13.6, 1.2);
+    run(&engine, ProjectAction::Item(ItemAction::AddItem { item: held }));
+    let near = crate::mixdown::sounding(engine.project.state(), 14.0, 15.0);
+    let kept: Vec<u64> = near.items.all().iter().map(|item| item.id.0).filter(|id| *id < 200).collect();
+    assert_eq!(kept, (115..=126).collect::<Vec<_>>(), "2 s either side, touching ones with them");
+    assert!(near.items.get(ItemId(200)).is_some());
+    let whole = render_mix(&engine, render::RenderRequest::default());
+    let span = render_mix(&engine, render::RenderRequest {
+        range: render::Range::Span { from: 14.0, to: 15.0 },
+        naming: render::Naming {
+            folder: "Span".into(),
+            pattern: "$project".into(),
+        },
+        ..render::RenderRequest::default()
+    });
+    let whole = samples(&folder.join(&whole[0].path));
+    let there = &whole[2 * 14 * 48_000..2 * 15 * 48_000];
+    assert!(there.iter().any(|s| s.abs() > 0.1));
+    assert_eq!(samples(&folder.join(&span[0].path))[..], *there, "sample for sample");
+}
+
+#[test]
 fn a_render_while_playing_changes_nothing_that_is_heard() {
     let dir = tempfile::tempdir().unwrap();
     let (playing, alone) = (session(&dir.path().join("a")), session(&dir.path().join("b")));

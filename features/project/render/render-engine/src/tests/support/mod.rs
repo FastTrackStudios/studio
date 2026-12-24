@@ -96,7 +96,7 @@ impl Mixdown for Tones {
         }
     }
 
-    fn start(&self, hears: &Hears, from: f64) -> Result<Box<dyn Mixing>, String> {
+    fn start(&self, hears: &Hears, from: f64, _upto: f64) -> Result<Box<dyn Mixing>, String> {
         let at = 2 * (from * f64::from(RATE)).round().max(0.0) as usize;
         Ok(Box::new(Playing { samples: self.mixed(hears), at }))
     }
