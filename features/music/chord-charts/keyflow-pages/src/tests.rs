@@ -545,6 +545,19 @@ mod import {
     }
 
     #[test]
+    fn new_chart_asks_its_name_and_makes_it_only_then() {
+        let (mut window, keyflow) = window(None);
+        window.in_runtime(|| keyflow.run(crate::actions::Action::NewChart));
+        window.settle(20.0);
+        assert!(drawn(&window, "[data-name-input]"), "it is asked");
+        assert_eq!(window.in_runtime(|| keyflow.library.peek().len()), 1, "nothing made yet");
+        window.in_runtime(|| keyflow.new_chart("Lantern/Road")).expect("made");
+        let (title, from, listed) = window.in_runtime(|| (keyflow.chart.peek().title.clone(), keyflow.chart.peek().from.clone(), keyflow.library.peek().len()));
+        assert_eq!((title.as_str(), listed), ("Lantern/Road", 2));
+        assert!(from.ends_with("/lantern-road.kf"), "{from}");
+    }
+
+    #[test]
     fn home_offers_import_beside_new_chart() {
         let (window, _) = window(None);
         assert!(drawn(&window, "[data-action=\"chart.import\"]"), "Import is on Home");

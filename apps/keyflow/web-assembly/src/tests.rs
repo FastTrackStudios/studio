@@ -92,14 +92,18 @@ mod account {
         let (_drive, account, mut library) = account();
         let supply = super::super::library::supply(&account, &Unsaved::default(), banner());
         let place = supply.place.expect("it says where a new chart goes");
-        let first = (place.0)(&library).expect("placed");
+        let first = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!((first.title.as_str(), first.from.as_str()), ("Untitled", "Studio/Songs/Untitled/Untitled.session"));
         let song = first.song.as_ref().expect("a song, never `.kf` text alone");
         assert!(session_text::to_text(song).contains("chart-sections"), "the chart is the typed document");
         assert!(first.text.starts_with("Untitled\n"));
         library.push(first);
-        let second = (place.0)(&library).expect("placed");
+        let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
+        // Named: filed under its name, or the nearest a folder can have.
+        let named = (place.0)(&library, "North/South").expect("placed");
+        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
+        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
     }
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../features/music/chord-charts/keyflow-import/fixtures/");

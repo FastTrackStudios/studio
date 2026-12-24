@@ -86,9 +86,12 @@ pub fn supply<D: DriveAccess + Clone + 'static>(account: &Account<D>, unsaved: &
         })
     }));
     let making = account.clone();
-    let place = Placer(Rc::new(move |library: &[Entry]| {
+    let place = Placer(Rc::new(move |library: &[Entry], name: &str| {
         let taken = |path: &DocPath| library.iter().any(|entry| entry.from == path.as_str());
-        let created = making.create("Untitled", new_chart_text, taken).map_err(|why| why.to_string())?;
+        // Filed by a name a folder can have; the chart's own title is as it was typed.
+        let filed = keyflow_pages::naming::filed(name);
+        let titled = |title: &str| new_chart_text(&title.replacen(&filed, name, 1));
+        let created = making.create(&filed, titled, taken).map_err(|why| why.to_string())?;
         Ok(entry_of(&created.title, &created.held.path, created.held.state))
     }));
     let taking = account.clone();

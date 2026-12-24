@@ -59,6 +59,8 @@ pub struct Keyflow {
     pub page: Signal<PageState>,
     /// The `?` sheet, open or not.
     pub help: Signal<bool>,
+    /// Whether a new chart's name is being asked for ([`crate::naming`]).
+    pub naming: Signal<bool>,
     /// The window's size as last measured, logical px; none before the
     /// first measure. How it's arranged follows it ([`crate::arrangement`]).
     pub viewport: Signal<Option<(f64, f64)>>,
@@ -236,6 +238,7 @@ impl Keyflow {
             spaces: Signal::new(spaces),
             page: Signal::new(PageState::default()),
             help: Signal::new(false),
+            naming: Signal::new(false),
             viewport: Signal::new(None),
             sheet: Signal::new(None),
             bare: Signal::new(true),
@@ -401,15 +404,11 @@ impl Keyflow {
                 }
                 Action::Play => self.play(),
                 Action::Stop => self.stop(),
-                Action::NewChart => match self.new_chart() {
-                    Ok(made) => {
-                        // Something to write in: with its bars.
-                        self.bare.set(false);
-                        self.note.set(Some(made));
-                        None
-                    }
-                    Err(why) => Some(why),
-                },
+                // Made once it has a name ([`Keyflow::new_chart`]).
+                Action::NewChart => {
+                    self.naming.set(true);
+                    None
+                }
                 Action::Print | Action::SaveFile => self.hand_out(action),
                 Action::Undo => self.history(project::HistoryAction::Undo),
                 Action::Redo => self.history(project::HistoryAction::Redo),
@@ -780,13 +779,17 @@ impl Keyflow {
         Ok(format!("Kept as a snippet: {name}"))
     }
 
-    /// A new chart, opened: what it's called, said back. Where it goes is the
-    /// app's ([`Supply::place`]), else beside the library's charts.
-    fn new_chart(self) -> Result<String, String> {
+    /// A new chart called `name`, opened, with its bars to write in. Where it
+    /// goes is the app's ([`Supply::place`]), else beside the library's charts.
+    ///
+    /// # Errors
+    ///
+    /// There is nowhere to keep it, in words.
+    pub fn new_chart(self, name: &str) -> Result<(), String> {
         let place = self.supply.peek().as_ref().and_then(|supply| supply.place.clone());
         let entry = match place {
-            Some(place) => (place.0)(&self.library.peek())?,
-            None => self.place_beside("Untitled", &new_chart_text)?,
+            Some(place) => (place.0)(&self.library.peek(), name)?,
+            None => self.place_beside(name, &new_chart_text)?,
         };
         let title = entry.title.clone();
         if let Some(saved) = self.saved {
@@ -799,7 +802,10 @@ impl Keyflow {
         let mut library = self.library;
         library.write().push(listed);
         self.open(&entry);
-        Ok(format!("New chart: {title}"))
+        let (mut bare, mut note) = (self.bare, self.note);
+        bare.set(false);
+        note.set(Some(format!("New chart: {title}")));
+        Ok(())
     }
 
     /// A new chart's entry in the folder of the open chart or the library's
@@ -819,7 +825,7 @@ impl Keyflow {
         let (title, path) = (1..)
             .map(|n| {
                 let title = if n == 1 { base.to_owned() } else { format!("{base} {n}") };
-                let path = folder.join(format!("{}.kf", title.to_lowercase().replace(' ', "-")));
+                let path = folder.join(format!("{}.kf", crate::naming::filed(&title).to_lowercase().replace(' ', "-")));
                 (title, path)
             })
             .find(|(_, path)| !taken.contains(&path.display().to_string()) && !path.exists())

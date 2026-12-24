@@ -48,9 +48,10 @@ impl PartialEq for Reader {
     }
 }
 
-/// What makes a new chart, given the library as it is: its entry, named
-/// by a name no chart of the library has, and where it's kept. Refused: why.
-pub type Places = dyn Fn(&[Entry]) -> Result<Entry, String>;
+/// What makes a new chart, given the library as it is and what it's to be
+/// called: its entry, numbered when a chart of the library has that name, and
+/// where it's kept. Refused: why.
+pub type Places = dyn Fn(&[Entry], &str) -> Result<Entry, String>;
 
 /// Decides where a new chart goes (the app's).
 #[derive(Clone)]

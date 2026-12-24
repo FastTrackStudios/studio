@@ -233,6 +233,8 @@ pub fn KeyflowWindow(
                     }
                 }
             }
+            // Over the frame, not in it: a phone's frame draws nothing over itself.
+            crate::naming::NameChart {}
         }
     }
 }
@@ -487,6 +489,7 @@ fn ChartCentre() -> Element {
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
                 keys: Some(keyflow.keys()),
+                keyboard: !(keyflow.naming)(),
                 hint,
                 onpoint: move |at: Option<(u32, f64, f64)>| keyflow.point(at),
                 empty: "A new chart: type it in the Text panel, or add its first section from Sections.".to_owned(),
