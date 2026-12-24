@@ -180,7 +180,7 @@ fn a_chord_typed_after_a_press_is_committed_and_the_next_keys_still_arrive() {
     assert!(
         tool.marks(&geometry())
             .iter()
-            .any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am".into()))))
+            .any(|m| m.page == "notation.typing" && m.fields.contains(&("typed".into(), Value::Text("Am▏".into()))))
     );
     assert_eq!(
         tool.input(&geometry(), &key("Enter")),

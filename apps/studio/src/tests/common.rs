@@ -218,6 +218,25 @@ fn never() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> {
     Box::pin(std::future::pending())
 }
 
+/// What a window on `studio` is made from, opening on `screenset`.
+pub fn platform(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: &str) -> Platform {
+    Platform {
+        kind: "headless",
+        studio,
+        hub,
+        now_ms,
+        next_frame: never,
+        screen: Rc::new(RefCell::new(None)),
+        screenset: screenset.to_owned(),
+        presents: false,
+        keeps_time: true,
+        themes: None,
+        keymaps: None,
+        control: None,
+        home: None,
+    }
+}
+
 /// A window on `studio`, built and drawn once.
 pub struct Window {
     pub dom: VirtualDom,
@@ -237,21 +256,7 @@ impl Window {
     /// The same, its host saying the window is `size` pixels (as a headless
     /// host does); none says nothing, as the plain `open_on`.
     pub fn open_sized(studio: Rc<RefCell<Studio>>, hub: Option<Rc<RefCell<Hub>>>, screenset: &str, size: Option<(u32, u32)>) -> Window {
-        let platform = Platform {
-            kind: "headless",
-            studio,
-            hub,
-            now_ms,
-            next_frame: never,
-            screen: Rc::new(RefCell::new(None)),
-            screenset: screenset.to_owned(),
-            presents: false,
-            keeps_time: true,
-            themes: None,
-            keymaps: None,
-            control: None,
-            home: None,
-        };
+        let platform = platform(studio, hub, screenset);
         let slot = platform.screen.clone();
         let mut dom = VirtualDom::new(App).with_root_context(platform);
         if let Some((w, h)) = size {

@@ -618,7 +618,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
                 return Some(None);
             }
             // A note's name: note input begins here with it, as MuseScore's;
-            // with Shift, it is added to the chord.
+            // with Shift, it is added to the chord. In a bar with no melody a
+            // letter is a chord's.
+            A::ChartLetter { .. } | A::AddToChord { .. } if score.bars.get(first.bar).is_some_and(|bar| !bar.written) => return None,
             A::ChartLetter { .. } | A::AddToChord { .. } => return Some(enter(context, &model, first, action)),
             // A whole bar is the bar's own to take out.
             A::ChartRemoveBar if !whole_bars(score, picks) => return Some(context.edit(|picks, score| close_up(score, picks))),
