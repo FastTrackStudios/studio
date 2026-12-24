@@ -30,6 +30,7 @@ lighting-item-preview.workspace = true
 # The chord band: the chart's page (the chart view's), and its edits.
 # The editing tools asked of the engine.
 editing.workspace = true
+item-editing.workspace = true
 edit-classes-dsp.workspace = true
 serde_json.workspace = true
 # The template browser: the golden template's groups, inserted.

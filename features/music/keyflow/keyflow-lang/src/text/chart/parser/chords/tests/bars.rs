@@ -145,3 +145,26 @@ fn bare_chords_share_an_odd_bar_by_its_groups() {
         assert_eq!(lengths, want, "{meter}: {line}");
     }
 }
+
+/// In a bar of another meter the chords share that bar's beats: `G` in one
+/// bar of 2/4 was a whole note, drawn as four slashes and played two beats
+/// too long.
+#[test]
+fn bare_chords_share_the_beats_of_their_own_bar() {
+    for (line, want) in [
+        ("!T2/4 G | C | T3/4 F | C", vec![2.0, 4.0, 3.0, 3.0]),
+        ("| G | !T2/4 \"In\" C D | C |", vec![4.0, 1.0, 1.0, 4.0]),
+        ("| T3/4 G | T4/4 C D |", vec![3.0, 2.0, 2.0]),
+    ] {
+        let chart = crate::text::chart::parse_chart(&format!("T - X\n#G 100bpm 4/4\n\nVS\n{line}\n")).expect("it reads");
+        let lengths: Vec<f64> = chart.sections[0]
+            .measures()
+            .iter()
+            .flat_map(|bar| {
+                let ts = TimeSignature::new(bar.time_signature.0.into(), bar.time_signature.1.into());
+                bar.chords.iter().map(move |chord| chord.duration.to_beats(ts))
+            })
+            .collect();
+        assert_eq!(lengths, want, "{line}");
+    }
+}

@@ -4,7 +4,7 @@ use effect_chains::old::{ChainSlots, EffectId, FxAction, Slot};
 use effect_chains::{BlockId, Owner as Chain, ParamValue};
 use item::{Fade, Item, ItemAction, ItemId, KindValue};
 use marker::{MarkId, Marker, MarkerAction, Marks, Region};
-use mixer::{Input, MixerAction, Monitoring, Strip, StripId};
+use mixer::{Input, MidiPort, MixerAction, Monitoring, Strip, StripId, TrackPorts};
 use project::{Parts, ProjectAction, ProjectState, TrackEntry};
 use proptest::prelude::*;
 use routing::{Channels, Destination, MidiRoute, RoutingAction, Send, SendId, Tap};
@@ -130,11 +130,13 @@ fn song() -> ProjectState {
                 device: Some(2),
                 channel: None,
             }),
+            port: Some(MidiPort::new("in:Keystation 61", "Keystation 61")),
         }
         .into(),
         MixerAction::SetInput {
             id: TrackId(1),
             input: Some(Input::Audio { channel: 4 }),
+            port: None,
         }
         .into(),
         MixerAction::SetMidiOutput {
@@ -143,6 +145,7 @@ fn song() -> ProjectState {
                 device: 1,
                 channel: Some(10),
             }),
+            port: Some(MidiPort::new("out:\"Big\" Synth", "\"Big\" Synth")),
         }
         .into(),
         MixerAction::SetMute {
@@ -2299,6 +2302,12 @@ fn parts() -> impl Strategy<Value = Parts> {
                     },
                     strip: *strip,
                     look: look.clone(),
+                    // Ports beside the devices some of them number.
+                    ports: TrackPorts {
+                        input: (n % 2 == 0 && mixer::input_device(strip.input).is_some())
+                            .then(|| MidiPort::new(format!("in:{name}"), name.as_str())),
+                        output: (n % 2 == 1 && strip.midi_output.is_some()).then(|| MidiPort::new("out:Synth", "")),
+                    },
                     timebase: timebase.map(|n| {
                         [
                             timebase::Timebase::Time,
@@ -3912,6 +3921,56 @@ fn what_is_in_the_ignition_folder_is_the_shows_midi_and_all() {
     assert_eq!(show.tracks.all().len(), 4);
     let joined = crate::light_show::join(&to_text(&rest), &to_text(&show)).expect("joins");
     assert_eq!(from_text(&joined).expect("reads"), song);
+}
+
+/// The MIDI port is beside the number; a session from before it was, or a
+/// REAPER project's, has the number alone and opens as it did.
+#[test]
+fn a_midi_port_is_written_beside_its_number_and_a_number_alone_still_reads() {
+    let keys = |input: &str| {
+        let text = to_text(&ProjectState::from_parts([Track::new(TrackId(1), "Keys")], []));
+        text.replace("{id 1, name Keys}", &format!("{{id 1, name Keys, {input}}}"))
+    };
+    let before = from_text(&keys("input @midi{device 2, channel 1}, midi-out {device 3}")).expect("an old session opens");
+    assert_eq!(
+        before.mixer.strip(TrackId(1)).input,
+        Some(Input::Midi {
+            device: Some(2),
+            channel: Some(1)
+        })
+    );
+    assert_eq!(before.mixer.ports(TrackId(1)), &TrackPorts::default());
+    assert!(
+        to_text(&before).contains("input @midi{device 2, channel 1}, midi-out {device 3}"),
+        "and is written as it was"
+    );
+
+    let line = r#"input @midi{device 2, port "in:Keystation 61", name "Keystation 61", channel 1}, midi-out {device 3, port "out:Synth", name "Synth"}"#;
+    let kept = from_text(&keys(line)).unwrap();
+    let ports = TrackPorts {
+        input: Some(MidiPort::new("in:Keystation 61", "Keystation 61")),
+        output: Some(MidiPort::new("out:Synth", "Synth")),
+    };
+    assert_eq!(kept.mixer.ports(TrackId(1)), &ports);
+    assert!(to_text(&kept).contains(line), "{}", to_text(&kept));
+    // A port picked again for the same number is one edit, not a rebuild.
+    let moved = keys(&line.replace("Keystation 61", "Launchpad"));
+    assert_eq!(import(&moved, &kept).unwrap().len(), 1);
+
+    // By hand, a name alone will do; a port with no device's number won't.
+    let named = from_text(&keys("input @midi{device 0, name Launchpad}")).unwrap();
+    assert_eq!(named.mixer.ports(TrackId(1)).input, Some(MidiPort::new("", "Launchpad")));
+    let refused = from_text(&keys("input @midi{name Launchpad}"));
+    assert!(
+        matches!(
+            refused,
+            Err(TextError {
+                problem: Problem::NotKept { what: "track", .. },
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
 }
 
 #[test]

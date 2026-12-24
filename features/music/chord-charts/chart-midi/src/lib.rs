@@ -130,12 +130,19 @@ pub fn written_bars(chart: &Chart) -> Vec<PlacedBar> {
 use chord_chart::chart::settings::{ChartSetting, SettingValue};
 
 /// The settings a chart can write as `\name = value`.
-pub const SETTINGS: [ChartSetting; 5] = [
+pub const SETTINGS: [ChartSetting; 12] = [
     ChartSetting::SmartRepeats,
     ChartSetting::AutoRhythmSlashes,
     ChartSetting::PushAltersRhythm,
     ChartSetting::ChordMemory,
     ChartSetting::RepeatChordSymbols,
+    ChartSetting::RepeatBarSigns,
+    ChartSetting::StaffSize,
+    ChartSetting::BarsPerLine,
+    ChartSetting::Paper,
+    ChartSetting::Footer,
+    ChartSetting::Fretboards,
+    ChartSetting::Frets,
 ];
 
 fn ticks(quarters: f64) -> i64 {
@@ -285,6 +292,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         ("transcriber", &meta.transcriber),
         ("composer", &meta.composer),
         ("writer", &meta.writer),
+        ("part", &meta.part_name),
     ] {
         if let Some(value) = value {
             add(&mut item, 0, custom(names::META, [field, value.as_str()]));
@@ -1286,11 +1294,17 @@ fn text(
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
     }
+    if let Some(part) = field("part") {
+        let _ = writeln!(out, "\\part \"{part}\"");
+    }
     for (name, value) in settings() {
         match name {
             "clef" => {}
             "downbeat" | "swing" | "media" | "push" => {
                 let _ = writeln!(out, "\\{name} {value}");
+            }
+            "footer" | "frets" => {
+                let _ = writeln!(out, "\\{name} = \"{value}\"");
             }
             _ => {
                 let _ = writeln!(out, "\\{name} = {value}");
