@@ -186,9 +186,9 @@ const LINE: f64 = 9.0;
 const EDGE: f64 = 5.0;
 
 /// By finger: a row's height, and what stays clear under the menu (the
-/// chart's own keys, which opened it).
+/// chart's own keys, which opened it, and a docked window's status line).
 const TOUCH_ROW: f64 = 44.0;
-const FOOT: f64 = 150.0;
+const FOOT: f64 = 172.0;
 
 /// `groups` without what the keys under the menu do.
 fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
