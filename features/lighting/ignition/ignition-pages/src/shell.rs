@@ -105,7 +105,7 @@ impl Page {
 pub enum Output {
     /// What plays goes out.
     #[default]
-    Busk,
+    Live,
     /// The room holds what it saw when it was pressed.
     Blind,
     /// This device sends nothing (a browser, no output started).
@@ -258,6 +258,12 @@ pub fn IgnitionFrame(
     let phone = form() == FormFactor::Phone;
     let page = shell.page;
     let home = shell.home;
+    // No room for the song on a narrow window's bar: it's the window's title.
+    let song = use_memo(move || {
+        let strip = shell.strip.read();
+        (form() != FormFactor::Phone && !bar_has_transport(size()) && !strip.song.is_empty()).then(|| if strip.under.is_empty() { strip.song.clone() } else { format!("{} \u{b7} {}", strip.song, strip.under) })
+    });
+    let title = song().unwrap_or(title);
     // On a phone's side the notch is beside the page.
     let sides = if phone { "left:env(safe-area-inset-left, 0px); right:env(safe-area-inset-right, 0px);" } else { "" };
     rsx! {
@@ -378,14 +384,16 @@ fn DeskBar(status: Option<Element>) -> Element {
                     }
                 }
             }
-            div { class: "gn-bar-middle",
-                if let Some(playing) = strip.playing.filter(|_| bar_has_transport((shell.size)())) {
-                    Transport { playing, on: move |press| shell.press(press), size: 16 }
-                }
-                div { class: "gn-bar-song",
-                    b { "{strip.song}" }
-                    if !strip.under.is_empty() {
-                        i { "{strip.under}" }
+            if bar_has_transport((shell.size)()) {
+                div { class: "gn-bar-middle",
+                    if let Some(playing) = strip.playing {
+                        Transport { playing, on: move |press| shell.press(press), size: 16 }
+                    }
+                    div { class: "gn-bar-song",
+                        b { "{strip.song}" }
+                        if !strip.under.is_empty() {
+                            i { "{strip.under}" }
+                        }
                     }
                 }
             }
