@@ -39,7 +39,7 @@ impl PartialEq for HandsOut {
 ///
 /// The text doesn't read as a chart.
 pub fn paper(text: &str) -> Result<Vec<String>, String> {
-    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(notation_view::engraving::Page::svg).collect())
+    Ok(engrave(text, 0, Room::Page { zoom: 1.0 })?.pages.iter().map(|page| page.svg()).collect())
 }
 
 /// `title` as the name of a file with `extension`: what a disk won't take in

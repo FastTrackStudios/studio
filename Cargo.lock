@@ -7810,6 +7810,7 @@ name = "edit-classes-dsp"
 version = "26.12.3"
 dependencies = [
  "editing",
+ "track",
 ]
 
 [[package]]
@@ -22592,6 +22593,8 @@ dependencies = [
  "dmx-out",
  "dock",
  "dock-model",
+ "edit-classes-dsp",
+ "editing",
  "effect-chains",
  "effect-library",
  "effect-panel",
@@ -23218,6 +23221,7 @@ dependencies = [
  "futures-timer",
  "futures-util",
  "ignition-arrangement",
+ "ignition-pages",
  "item",
  "js-sys",
  "launcher-home",
@@ -23234,7 +23238,6 @@ dependencies = [
  "serde_json",
  "session-text",
  "setlist",
- "setlist-bar",
  "setlist-planner",
  "setlist-send",
  "show-position",

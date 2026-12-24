@@ -70,6 +70,16 @@ pub fn KeyflowWindow(
             keyflow.say_pointer();
         }
     });
+    // Each key typed starts its pause; the loop above only catches a run of
+    // keys that has none.
+    use_effect(move || {
+        if keyflow.typed.read().is_some() {
+            spawn(async move {
+                futures_timer::Delay::new(crate::state::typing_pause(notation_view::engraving::last_took())).await;
+                keyflow.settle_typed();
+            });
+        }
+    });
     // Where we are (the page's selection, the text's caret), said to
     // everyone else on the chart as it changes.
     use_effect(move || {

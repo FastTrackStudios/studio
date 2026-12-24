@@ -207,8 +207,17 @@ pub fn MadeUp(state: State) -> Element {
     });
     let old = state.words.split(',').any(|word| word.trim() == "old");
     let size = use_signal(|| Some((f64::from(state.size.0), f64::from(state.size.1))));
+    // The set's songs, a wide window's tabs.
+    let songs = use_signal(|| ["Steady Ground", "Paper Boats", "Harbor Lights"].map(str::to_owned).to_vec());
+    let mut open_song = use_signal(|| Some(0));
+    let pressed_song = asked.clone();
+    let on_song = move |n: usize| {
+        open_song.set(Some(n));
+        pressed_song.borrow_mut().push(format!("Song({n})"));
+    };
     rsx! {
         IgnitionFrame { title: "Ignition", size,
+            tabs: rsx! { ignition_pages::shell::SongTabs { songs, open: open_song, on_song } },
             if old {
                 OldPages { tab, seconds, show, asked: AskedHere(asked) }
             } else {
