@@ -225,7 +225,7 @@ fn NowBlock() -> Element {
                     if left > 0 { span { class: "left num", "{left} {words}" } }
                 }
                 div { class: "row", style: "align-items:flex-end",
-                    span { class: "bar num", "data-touch-bar": "", "{bar}" }
+                    span { class: "st-bar num", "data-touch-bar": "", "{bar}" }
                     span { style: "display:flex; flex-direction:column; align-items:flex-end; gap:8px",
                         span { class: "st-beats",
                             for n in 1..=beats.min(12) {

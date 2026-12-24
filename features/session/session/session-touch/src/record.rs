@@ -138,7 +138,7 @@ pub fn RecordPage() -> Element {
                 Icon { name: I::Back, size: 26 }
             }
             if let Some(record) = touch.record {
-                button { class: "rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed && !recording,
+                button { class: "st-rec", "data-touch": "record", aria_label: if recording { "Stop recording" } else { "Record" }, aria_pressed: "{recording}", disabled: !armed && !recording,
                     onclick: move |_| record.call(()),
                     Icon { name: I::Dot, size: 34 }
                 }

@@ -10,7 +10,7 @@
 
 /* The song, over every page: which of the set, its key, tempo and meter. */
 .st-head { flex: none; display: flex; align-items: center; gap: 10px; height: 60px; padding: 8px 16px 4px; }
-.st-head .title { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
+.st-head .title { flex: 1 1 0; min-width: 0; height: 48px; display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
 .st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
@@ -23,7 +23,7 @@
 .st-now .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .st-now .name { font-size: 34px; line-height: 1.05; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-now .left { flex: none; font-size: 17px; font-weight: 650; }
-.st-now .bar { font-size: 62px; line-height: .95; font-weight: 700; letter-spacing: -.02em; }
+.st-now .st-bar { font-size: 62px; line-height: .95; font-weight: 700; letter-spacing: -.02em; }
 .st-now .clock { font-size: 17px; font-weight: 600; opacity: .85; }
 .st-beats { display: flex; gap: 6px; }
 .st-beats i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,.22); }
@@ -53,8 +53,8 @@
 .st .st-transport .play { background: var(--accent); color: var(--accent-ink); }
 .st .st-transport .play:active { background: var(--accent-press); }
 .st .st-transport [aria-pressed=true]:not(.play) { background: var(--accent-soft); color: var(--accent-hover); box-shadow: inset 0 0 0 2px var(--accent); }
-.st .st-transport .rec { color: var(--err-strong); }
-.st .st-transport .rec[aria-pressed=true] { background: var(--err-strong); color: #fff; box-shadow: none; }
+.st .st-transport .st-rec { color: var(--err-strong); }
+.st .st-transport .st-rec[aria-pressed=true] { background: var(--err-strong); color: #fff; box-shadow: none; }
 
 /* A thin strip of what's playing, on every page but Play. */
 .st-strip { flex: none; display: flex; align-items: center; gap: 12px; height: 52px; margin: 0 12px 8px; border-radius: 14px; overflow: hidden; position: relative; background: color-mix(in srgb, var(--c) 26%, var(--desk)); padding: 0 4px 0 16px; }
@@ -67,25 +67,25 @@
 /* The mixer: a row a strip, the whole row the fader. */
 .st-pick { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 10px; scrollbar-width: none; }
 .st-pick::-webkit-scrollbar { display: none; }
-.st .st-pick button { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--surface); color: var(--ink-2); font-weight: 650; }
+.st .st-pick button { text-align: center; flex: none; height: 44px; padding: 0 16px; border-radius: 22px; background: var(--surface); color: var(--ink-2); font-weight: 650; }
 .st .st-pick button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .st-rows { padding: 0 12px 8px; display: grid; gap: 8px; align-content: start; }
 .st-row { display: grid; grid-template-columns: minmax(0,1fr) 48px 48px; gap: 6px; height: 62px; }
 .st-row.tall { height: 68px; }
 .st-fader { position: relative; border-radius: 14px; background: var(--surface); overflow: hidden; touch-action: pan-y; cursor: ew-resize; }
-.st-fader .level { position: absolute; inset: 0; transform-origin: 0 50%; background: color-mix(in srgb, var(--c, var(--accent)) 46%, var(--surface)); }
+.st-fader .st-level { position: absolute; inset: 0; transform-origin: 0 50%; background: color-mix(in srgb, var(--c, var(--accent)) 46%, var(--surface)); }
 .st-fader .edge { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -4px; background: var(--c, var(--accent)); filter: brightness(1.35); }
 .st-fader .unity { position: absolute; top: 0; height: 7px; width: 2px; background: var(--ink-3); }
-.st-fader .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0,0,0,.35); }
-.st-fader .meter i { position: absolute; inset: 0; transform-origin: 0 50%; background: var(--ok); }
-.st-fader .meter i.hot { background: var(--err-strong); }
+.st-fader .st-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0,0,0,.35); }
+.st-fader .st-meter i { position: absolute; inset: 0; transform-origin: 0 50%; background: var(--ok); }
+.st-fader .st-meter i.hot { background: var(--err-strong); }
 .st-fader .words { position: absolute; inset: 0 14px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .st-fader .n { flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-fader .db { font-size: 15px; font-weight: 600; color: var(--ink-2); }
 .st-fader.off { opacity: .5; }
 .st .st-into { position: absolute; left: 0; top: 0; bottom: 0; width: 52px; display: flex; align-items: center; justify-content: center; z-index: 1; }
-.st-fader.folder .words { left: 52px; }
-.st .st-key { border-radius: 14px; background: var(--surface); color: var(--ink-2); font-size: 18px; font-weight: 700; }
+.st-fader.st-group .words { left: 52px; }
+.st .st-key { text-align: center; border-radius: 14px; background: var(--surface); color: var(--ink-2); font-size: 18px; font-weight: 700; }
 .st .st-key.m[aria-pressed=true] { background: var(--err-strong); color: #fff; }
 .st .st-key.s[aria-pressed=true] { background: var(--warn); color: #1c1400; }
 .st-master { flex: none; padding: 8px 12px 6px; }
@@ -131,7 +131,7 @@
 .st.wide .st-pane { min-height: 0; display: flex; flex-direction: column; }
 .st.wide .st-now { margin: 0 12px; height: 240px; }
 .st.wide .st-now .name { font-size: 48px; }
-.st.wide .st-now .bar { font-size: 96px; }
+.st.wide .st-now .st-bar { font-size: 96px; }
 .st.wide .st-now .in { padding: 20px 24px; }
 .st.wide .st-sections { grid-auto-rows: 64px; }
 .st.wide .st-transport button { height: 76px; }
@@ -146,4 +146,4 @@
 /* The host's own under the set's songs: laid in the page, not over it. */
 .st-extra { padding: 12px; }
 .st-extra .ln-mode { position: static; align-items: stretch; }
-.st-extra .ln-mode-row button { flex: 1; height: 44px; font-size: 14px; }
+.st .st-extra .ln-mode-row button { text-align: center; flex: 1; height: 44px; font-size: 14px; }

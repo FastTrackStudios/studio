@@ -360,7 +360,7 @@ fn FaderRow(
     rsx! {
         div { class: if open { "st-row sel" } else { "st-row" }, "data-touch-strip": "{row.name}",
             div {
-                class: if enter.is_some() && (row.muted || !row.heard) { "st-fader folder off" } else if enter.is_some() { "st-fader folder" } else if row.muted || !row.heard { "st-fader off" } else { "st-fader" },
+                class: if enter.is_some() && (row.muted || !row.heard) { "st-fader st-group off" } else if enter.is_some() { "st-fader st-group" } else if row.muted || !row.heard { "st-fader off" } else { "st-fader" },
                 style: "--c:{row.colour}",
                 "data-touch-fader": "{db_label(row.gain)}",
                 role: "slider",
@@ -382,11 +382,11 @@ fn FaderRow(
                         held.set(Some(Held { pointer: event.pointer_id(), row: row.clone(), from: at, x: event.client_coordinates().x, width, moving: false }));
                     }
                 },
-                div { class: "level", style: "transform:scaleX({at})" }
+                div { class: "st-level", style: "transform:scaleX({at})" }
                 div { class: "edge", style: "left:{at * 100.0}%" }
                 span { class: "unity", style: "left:{fader::position(1.0) * 100.0}%" }
                 if let Some((through, hot)) = level() {
-                    div { class: "meter", i { class: if hot { "hot" } else { "" }, style: "transform:scaleX({through})" } }
+                    div { class: "st-meter", i { class: if hot { "hot" } else { "" }, style: "transform:scaleX({through})" } }
                 }
                 if let Some((into, track)) = enter {
                     button { class: "st-into", "data-touch-into": "", aria_label: "The tracks in {row.name}", onpointerdown: move |event| event.stop_propagation(), onclick: move |_| into.call(track),
