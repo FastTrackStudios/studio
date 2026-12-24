@@ -165,6 +165,15 @@ pub enum ChartAction {
     /// Bar `bar` gone, the bars after it closing up. A section's only bar
     /// stays.
     RemoveBar { bar: u32 },
+    /// Bars `from` to `to` gone, both of them too, the bars after them
+    /// closing up; a section with no bar left goes with them. A key, meter
+    /// or tempo that began in them begins on the bar after instead. The
+    /// chart keeps at least one bar.
+    RemoveBars { from: u32, to: u32 },
+    /// `bars` (as [`ChartAction::WriteBars`] writes them; blank: one empty
+    /// bar) put in before bar `before`, in its section, the bars from there
+    /// on moving along.
+    InsertBars { before: u32, bars: String },
     /// Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a
     /// chart has is written as that kind of section, any other as itself).
     NameSection { section: u32, name: String },
@@ -376,6 +385,33 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// How it swings: `triplet`, or the share of the beat its first eighth
+    /// takes (`0.6`); blank or `straight` for none.
+    Swing,
+    /// How big the printed staff is, percent of the usual (blank: 100).
+    StaffSize,
+    /// The most bars a printed line holds (blank: the page's own).
+    BarsPerLine,
+    /// The paper it is printed on, `a4` or `letter` (blank: A4).
+    Paper,
+    /// What stands at the foot of every page (blank: the app's own; `-`
+    /// for nothing).
+    Footer,
+}
+
+impl HeaderField {
+    /// The chart's directive that says it, for one that is a setting.
+    #[must_use]
+    pub const fn directive(self) -> Option<&'static str> {
+        match self {
+            Self::Swing => Some("swing"),
+            Self::StaffSize => Some("staff_size"),
+            Self::BarsPerLine => Some("bars_per_line"),
+            Self::Paper => Some("paper"),
+            Self::Footer => Some("footer"),
+            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef => None,
+        }
+    }
 }
 
 /// The clefs a chart's header can name.
@@ -731,6 +767,18 @@ impl ChartPage {
                 }
                 Ok(())
             }
+            ChartAction::RemoveBars { from, to } => {
+                bar(*from)?;
+                bar(*to)?;
+                if from.abs_diff(*to) as usize + 1 >= self.bars().count() {
+                    return Err(ChartRefusal::CannotEdit {
+                        bar: *from,
+                        why: String::from("a chart keeps at least one bar"),
+                    });
+                }
+                Ok(())
+            }
+            ChartAction::InsertBars { before, .. } => bar(*before).map(|_| ()),
             ChartAction::NameSection { section: number, name } => {
                 section(*number)?;
                 if name.trim().is_empty() || name.contains(['[', ']', '\n']) {

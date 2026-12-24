@@ -258,7 +258,7 @@ pub(crate) fn line_start(text: &str, at: usize) -> usize {
 
 /// What a line that sets a bar's dynamic opens with, and one with a hairpin.
 const DYNAMIC: &str = "dyn ";
-const HAIRPIN: &str = "hairpin ";
+pub(crate) const HAIRPIN: &str = "hairpin ";
 
 /// The dynamic a line sets, and the beat it is on (`dyn f@3 above`).
 fn read_dynamic(line: &str) -> Option<(&str, u8)> {
@@ -270,7 +270,7 @@ fn read_dynamic(line: &str) -> Option<(&str, u8)> {
 }
 
 /// The beat the hairpin written on `line` starts on.
-fn hairpin_from(line: &str) -> Option<u8> {
+pub(crate) fn hairpin_from(line: &str) -> Option<u8> {
     let over = line.strip_prefix(HAIRPIN)?.split_whitespace().nth(1)?;
     over.split("..").next()?.trim_start_matches('@').parse().ok()
 }
@@ -509,7 +509,7 @@ fn repeat_bar(text: &str, chart: &Chart, bar: u32, on: bool) -> Result<String, C
 /// The tokens written before a bar's first chord (byte range in `bar`, and
 /// the token): what a bar's text opens with that isn't music (its marks,
 /// a key, a cue), a quoted one whole.
-fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
+pub(crate) fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
     let mut out = Vec::new();
     let mut at = 0;
     loop {

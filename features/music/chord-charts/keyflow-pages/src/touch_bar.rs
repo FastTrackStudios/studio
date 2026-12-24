@@ -40,6 +40,8 @@ const MORE: Icon = Icon(&[
     "M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
     "M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0",
 ]);
+pub(crate) const LEAVE: Icon = Icon(&["M18 6 6 18", "m6 6 12 12"]);
+pub(crate) const WRITE: Icon = Icon(&["M20 6 9 17l-5-5"]);
 const BACK: Icon = Icon(&["m15 18-6-6 6-6"]);
 const ON: Icon = Icon(&["m9 18 6-6-6-6"]);
 const KEYS: Icon = Icon(&["M3 5h18v14H3z", "M9 5v9", "M15 5v9", "M9 14v5", "M15 14v5"]);
@@ -111,10 +113,17 @@ pub(crate) fn Line(children: Element) -> Element {
 pub fn OverBar(children: Element) -> Element {
     let keyflow: Keyflow = use_context();
     let pane = use_memo(move || keyflow.touch_pane());
+    let typing = use_memo(move || {
+        let page = keyflow.page.read();
+        page.typing.clone().filter(|_| keyflow.phone() || page.touched)
+    });
     rsx! {
         div { style: "position:absolute; inset:0; display:flex; flex-direction:column; min-height:0;",
             div { style: "position:relative; flex:1 1 0; min-height:0;", {children} }
-            if let Some(pane) = pane() {
+            // A phone's keyboard takes half the window: the keys give way to it.
+            if let Some(typing) = typing() {
+                crate::typing_line::TypingLine { typing }
+            } else if let Some(pane) = pane() {
                 TouchBar { pane }
             }
         }
