@@ -676,6 +676,35 @@ fn a_click_on_the_markers_band_seeks_and_double_clicks_on_the_song_bands_type_or
 }
 
 #[test]
+fn a_double_click_opens_the_item_or_the_folder_it_lands_on() {
+    let scene = scene();
+    let in_a_folder = scene.borrow().project.apply_all(&[TrackAction::AddTrack { track: Track { parent: Some(BASS), ..Track::new(TrackId(9), "DI") } }.into()]).expect("builds");
+    scene.borrow_mut().project = in_a_folder;
+    let none = tool::Held::default();
+    let (item, folder, inside) = {
+        let project = &scene.borrow().project;
+        let item = project.items.all().first().expect("an item").id;
+        let inside = project.tracks.all().iter().find_map(|track| Some((track.parent?, track.id))).expect("a track in a folder");
+        (item, inside.0, inside.1)
+    };
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let lane = |y, track: TrackId| Anchor::new(format!("lane:{}", track.0), "lane", r(0.0, y, 2000.0, 50.0)).with("track", Value::Num(track.0 as f64));
+    let row = |y, track: TrackId| Anchor::new(format!("tcp-row:{}", track.0), "tcp-row", r(-300.0, y, 300.0, 50.0)).with("track", Value::Num(track.0 as f64));
+    let geometry = Geometry {
+        anchors: vec![lane(0.0, folder), lane(50.0, inside), Anchor::new(format!("item:{}", item.0), "item", r(100.0, 50.0, 50.0, 50.0)).inside(format!("lane:{}", inside.0)), row(0.0, folder), row(50.0, inside)],
+        ..geometry()
+    };
+    let twice = |tool: &mut dyn Tool<Action = Act>, x: f64, y: f64| tool.input(&geometry, &press_n(Point { x, y }, none, 2));
+    let mut open = Open::new(scene.clone());
+    assert_eq!(twice(&mut open, 120.0, 70.0), Out::Commit(vec![Act::Open(Opens::Item(item))]));
+    assert_eq!(twice(&mut open, 400.0, 20.0), Out::Commit(vec![Act::Open(Opens::Folder(folder))]), "a folder's lane");
+    assert_eq!(twice(&mut open, 400.0, 70.0), Out::Nothing, "an empty lane");
+    let mut panel = Panel::new(scene.clone());
+    assert_eq!(twice(&mut panel, -100.0, 20.0), Out::Commit(vec![Act::Open(Opens::Folder(folder))]), "its row in the track panel");
+    assert_eq!(twice(&mut panel, -100.0, 70.0), Out::Nothing);
+}
+
+#[test]
 fn a_pan_dragged_over_the_ruler_or_the_track_panel_follows_the_pointer_without_a_jump() {
     let scene = scene();
     {

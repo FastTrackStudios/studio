@@ -20,6 +20,8 @@ tempo-map.workspace = true
 time.workspace = true
 # Audio's peaks: what a waveform is drawn from.
 media.workspace = true
+# Which of its media an item plays when, its stretch markers honoured.
+audio-item.workspace = true
 # The window's look, every colour drawn, and its pages.
 theme.workspace = true
 kurbo.workspace = true
@@ -27,5 +29,6 @@ peniko.workspace = true
 dioxus.workspace = true
 
 [dev-dependencies]
+item.workspace = true
 # A folded track in a view, in a test of a move.
 track.workspace = true
