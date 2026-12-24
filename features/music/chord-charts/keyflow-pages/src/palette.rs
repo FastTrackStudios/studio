@@ -185,7 +185,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
-        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
+        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue"), text(Action::Dynamic, "Dynamic")] },
         Section {
             id: "snippets",
             title: "Snippets",
@@ -254,6 +254,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::KeyChange
         | Action::Words
         | Action::Cue
+        | Action::Dynamic
         | Action::Articulate(_)
         | Action::CopyBars
         | Action::CopyChords

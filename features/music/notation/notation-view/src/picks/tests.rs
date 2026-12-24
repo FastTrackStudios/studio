@@ -926,3 +926,28 @@ fn an_arrow_onto_a_chord_takes_its_top_note_and_a_range_all_of_it() {
     page.run(A::ExtendChartSelection { by: 1 });
     assert_eq!(page.picked(), ["1.0", "1.96"]);
 }
+
+#[test]
+fn a_fermata_goes_on_a_rest_and_an_accent_does_not() {
+    let mut page = Page::new(&["C:44 r:44 E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.run(ChartViewAction::StepChart { by: 1 });
+    let accent = ChartViewAction::ToggleChordMark {
+        articulation: Articulation::Accent,
+    };
+    assert_eq!(page.run(accent), 0);
+    let fermata = ChartViewAction::ToggleChordMark {
+        articulation: Articulation::Fermata,
+    };
+    assert_eq!(page.run(fermata), 1);
+    let line = page.model().score.bars[0].to_melody();
+    let held: Vec<bool> = line.split_whitespace().map(|token| token.contains("-fermata")).collect();
+    assert_eq!(held.iter().filter(|held| **held).count(), 1, "{line}");
+    assert!(
+        line.split_whitespace()
+            .any(|token| token.starts_with('r') && token.ends_with("-fermata")),
+        "{line}"
+    );
+    assert_eq!(page.run(fermata), 1, "and off again");
+    assert!(!page.model().score.bars[0].to_melody().contains("fermata"));
+}

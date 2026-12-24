@@ -233,3 +233,40 @@ fn an_action_that_is_not_the_marks_lets_it_go() {
     song.key("ArrowRight", false);
     assert_eq!(song.context.borrow().marked(), None);
 }
+
+#[test]
+fn ctrl_d_types_a_dynamic_on_the_beat_selected() {
+    let ctrl_d = |song: &mut Try| crate::tools::run(&mut song.context.borrow_mut(), ChartViewAction::TypeDynamic);
+    let plain = "Try\n#C 120bpm 4/4\n\nVS 2\nC | F\n";
+    for (selected, line) in [
+        (Selected::Beat { bar: 2, beat: 3 }, "dyn f@3"),
+        (Selected::Bar(2), "dyn f"),
+        (Selected::Bars { from: 2, to: 2 }, "dyn f"),
+    ] {
+        let mut song = Try::new(plain);
+        song.context.borrow_mut().editing.selected = selected;
+        assert_eq!(ctrl_d(&mut song), None);
+        assert_eq!(song.key("f", false), None);
+        let action = song.key("Enter", false);
+        let text = song.after(action);
+        assert!(text.lines().any(|had| had == line), "{selected:?}: {text}");
+    }
+    // Left, or with nothing typed: no edit, and the beat's again.
+    for leave in ["Escape", "Enter"] {
+        let mut song = Try::new(plain);
+        let beat = Selected::Beat { bar: 1, beat: 2 };
+        song.context.borrow_mut().editing.selected = beat;
+        ctrl_d(&mut song);
+        assert_eq!(song.key(leave, false), None);
+        let context = song.context.borrow();
+        assert_eq!((context.editing.selected, context.marked()), (beat, None));
+        assert!(context.editing.typing.is_none());
+    }
+    // No dynamic: it stays open, and says why.
+    let mut song = Try::new(plain);
+    song.context.borrow_mut().editing.selected = Selected::Bar(1);
+    ctrl_d(&mut song);
+    song.key("q", false);
+    assert_eq!(song.key("Enter", false), None);
+    assert!(song.said().starts_with("q is no dynamic"), "{}", song.said());
+}

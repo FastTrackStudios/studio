@@ -20,6 +20,7 @@ use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
 
 /// How wide Leland's fermata is, in spaces.
 const FERMATA_WIDTH_SP: f64 = 2.488;
+const FERMATA_ABOVE: char = '\u{E4C0}';
 /// How wide a notehead is, in spaces.
 const HEAD_WIDTH_SP: f64 = 1.18;
 
@@ -489,12 +490,20 @@ impl ChartLayoutEngine {
             .filter(|seg| seg.seg_type.contains(SegmentType::CHORD_REST))
             .collect();
         for (i, seg) in melody_data.segments.iter().enumerate() {
-            if seg.is_rest || seg.articulations.is_empty() {
+            if seg.articulations.is_empty() {
                 continue;
             }
-            let (Some(cs), Some(oct)) = (chord_segments.get(i), seg.octave) else {
+            let Some(cs) = chord_segments.get(i) else { continue };
+            // Of all of them a rest is only ever held.
+            if seg.is_rest {
+                if seg.articulations.iter().any(|mark| mark == "fermata") {
+                    let at = kurbo::Point::new(cs.x + (0.65 - FERMATA_WIDTH_SP / 2.0) * spatium, -2.8 * spatium);
+                    let fermata = PaintCommand::glyph(FERMATA_ABOVE, at, spatium * config.scale, peniko::Color::BLACK);
+                    measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![fermata]));
+                }
                 continue;
-            };
+            }
+            let Some(oct) = seg.octave else { continue };
             let y_of = |pitch: &str, octave: u8| {
                 let (line, _) = melody_pitch_to_line_for_clef(pitch, octave, clef);
                 -(line as f64) * spatium / 2.0
@@ -532,7 +541,7 @@ impl ChartLayoutEngine {
                         // fermataAbove, over the stem tip when the stem is up.
                         let reach = if stem_up { top - 3.5 * spatium } else { top };
                         (
-                            '\u{E4C0}',
+                            FERMATA_ABOVE,
                             kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium),
                         )
                     };
