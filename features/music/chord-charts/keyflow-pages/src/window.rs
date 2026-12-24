@@ -91,6 +91,11 @@ pub fn KeyflowWindow(
     // The person's own marks on it, read as it's shown.
     let shown = use_memo(move || keyflow.chart.read().from.clone());
     use_effect(move || keyflow.show_marks(&shown.read()));
+    // And what was typed in it before that its song couldn't take.
+    use_effect(move || {
+        let _shown = shown.read();
+        keyflow.take_up_unread();
+    });
     // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
         let _changed = keyflow.chart.read();

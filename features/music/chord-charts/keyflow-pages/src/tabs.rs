@@ -361,6 +361,7 @@ impl Keyflow {
     /// The open chart kept at `from` is kept at `to` from now on.
     pub fn moved(self, from: &str, to: &str) {
         self.carry_marks(from, to);
+        self.carry_unread(from, to);
         let mut practices = self.practices;
         let practised = practices.write().remove(from);
         if let Some(now) = practised {
