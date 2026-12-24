@@ -268,6 +268,7 @@ fn window() -> Element {
                 keyflow_desktop_assembly::memory::Folder::here(),
             ))),
             folder,
+            keyboard: Some(keyflow_desktop_assembly::keyboards()),
             ..Default::default()
         }
     });
