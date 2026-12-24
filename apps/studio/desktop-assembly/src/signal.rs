@@ -149,4 +149,7 @@ impl LivePatches for Live {
     fn replace_patch(&self, id: &str, chain: &Chain) -> Result<(), PatchesError> {
         self.0.replace_patch(id, chain)
     }
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), PatchesError> {
+        self.0.panic(patches)
+    }
 }

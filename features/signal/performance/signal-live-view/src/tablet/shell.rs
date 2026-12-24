@@ -483,6 +483,7 @@ fn foot_title(label: &str) -> String {
     let command = match label {
         "Perform" => Command::Perform,
         "Build" => Command::Build,
+        "Stage" => Command::Stage,
         "Chart" => Command::Chart,
         "Routing" => Command::Routing,
         "Browser" => Command::Browser,

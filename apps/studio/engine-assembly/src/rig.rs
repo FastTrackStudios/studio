@@ -268,6 +268,9 @@ impl LiveRig for EngineRig {
     fn replace_patch(&self, id: &str, chain: &signal::Chain) -> Result<(), RigError> {
         self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.replace_patch(id, chain).map_err(RigError::from)
     }
+    fn panic(&self, patches: &[(String, signal::Chain)]) -> Result<(), RigError> {
+        self.control().ok_or_else(|| RigError::NotStarted { why: "the track holds no patches".into() })?.panic(patches).map_err(RigError::from)
+    }
     fn parameters_of(&self, block: &signal::Block) -> Option<Vec<parameters::Parameter>> {
         parameters_of(block, &self.engine.built_ins())
     }

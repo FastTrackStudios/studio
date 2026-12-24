@@ -53,7 +53,7 @@ fn walk(size: (u32, u32), wide: bool) {
         assert!(run.has("[data-signal-page=signal]"), "the page made again on the rig");
 
         run.step = "Rigs";
-        run.tap("[data-foot=way-out]");
+        run.tap("[data-tab=Home]");
         run.until("Home", Duration::from_secs(10), |run| run.has("[data-signal-home]"));
         assert!(run.values("data-signal-rig-choice").iter().any(|(name, text)| name == "Worship Guitar" && text.contains("Playing")), "the rig playing is marked");
         run.tap("[data-signal-rig-choice=Worship\u{a0}Guitar]");

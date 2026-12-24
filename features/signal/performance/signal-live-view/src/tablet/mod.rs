@@ -36,6 +36,7 @@ mod routing_canvas;
 mod shell;
 pub mod sidebar;
 mod song_scope;
+mod stage;
 pub mod song_stacks;
 pub mod status;
 #[allow(dead_code)]
@@ -254,6 +255,14 @@ pub(crate) struct SongNow(pub Signal<Option<SongSwitch>>);
 /// The Song switch's song now (none: no set open, or no screen).
 pub(crate) fn song_now() -> Option<SongSwitch> {
     try_consume_context::<SongNow>().and_then(|song| song.0.read().clone())
+}
+
+/// Panic: the rig on screen, and whatever else sounds beside it.
+fn panic_all(rig: &Rig) {
+    rig.panic();
+    if let Some(also) = try_consume_context::<crate::AlsoPanic>() {
+        also.0.call(());
+    }
 }
 
 /// What the middle holds, one at a time (old Signal's foot bar group).
@@ -506,6 +515,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
     let phone_full = fx_on() && !building() && fx_row::phone_full(main_width(sidebar()), window_height());
     // The rig's routing first (the owner's, 2026-12-16); the chart is a press away.
     let mut middle = use_signal(|| MainView::Routing);
+    let mut on_stage = use_signal(|| false);
     // A slot tapped that takes a capture: the browser, to pick one.
     let filling = rig.filling;
     use_effect(move || {
@@ -535,6 +545,11 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 let rig = rig.clone();
                 move |e: KeyboardEvent| {
                     let held = e.modifiers();
+                    if on_stage() && e.key().to_string() == "Escape" {
+                        e.prevent_default();
+                        on_stage.set(false);
+                        return;
+                    }
                     // Every key of Signal's holds a modifier: plain typing
                     // (a name being entered) passes through.
                     if !(held.ctrl() || held.meta() || held.alt()) {
@@ -549,6 +564,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     }
                     e.prevent_default();
                     let mut view = |to: MainView| {
+                        on_stage.set(false);
                         building.set(false);
                         middle.set(to);
                     };
@@ -569,8 +585,16 @@ fn TabletRemote(around: Option<Around>) -> Element {
                         keys::Command::NewPatch => build::new_empty_patch(&rig),
                         keys::Command::Duplicate => build::duplicate_playing(&rig),
                         keys::Command::NewStack => build::new_stack(&rig),
-                        keys::Command::Perform => building.set(false),
-                        keys::Command::Build => building.set(true),
+                        keys::Command::Perform => {
+                            on_stage.set(false);
+                            building.set(false);
+                        }
+                        keys::Command::Build => {
+                            on_stage.set(false);
+                            building.set(true);
+                        }
+                        keys::Command::Stage => on_stage.toggle(),
+                        keys::Command::Panic => panic_all(&rig),
                         keys::Command::Chart if has_chart => view(MainView::Chart),
                         keys::Command::Chart => {}
                         keys::Command::Routing => view(MainView::Routing),
@@ -580,6 +604,9 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     }
                 }
             },
+            if on_stage() {
+                stage::Stage { on_close: move |()| on_stage.set(false) }
+            } else {
             topbar::TopBar {
                 sidebar: sidebar(),
                 on_sidebar: move |()| sidebar.toggle(),
@@ -664,6 +691,7 @@ fn TabletRemote(around: Option<Around>) -> Element {
                 narrow,
                 building: building(),
                 on_building: move |on: bool| building.set(on),
+                on_stage: move |()| on_stage.set(true),
                 middle: middle(),
                 has_chart,
                 on_middle: move |to: MainView| {
@@ -690,9 +718,10 @@ fn TabletRemote(around: Option<Around>) -> Element {
                     }
                 },
             }
+            }
             signal_widgets::PopupLayer {}
             if let Some((text, _)) = toast {
-                div { style: "position: absolute; left: 0; right: 0; top: 64px; z-index: 70; display: flex; justify-content: center; pointer-events: none;",
+                div { "data-signal-toast": "{text}", style: "position: absolute; left: 0; right: 0; top: 64px; z-index: 70; display: flex; justify-content: center; pointer-events: none;",
                     div { style: "padding: 14px 24px; border-radius: {R_MD}; background: {SHEET_2}; border: 1px solid {RULE_STRONG}; color: {INK}; font-size: 17px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.5);", "{text}" }
                 }
             }
@@ -758,6 +787,8 @@ fn TabletFoot(
     /// Build is open (else Perform), and the press that changes it.
     building: bool,
     on_building: EventHandler<bool>,
+    /// The Stage view, asked for.
+    on_stage: EventHandler<()>,
     middle: MainView,
     has_chart: bool,
     on_middle: EventHandler<MainView>,
@@ -793,6 +824,10 @@ fn TabletFoot(
             // has a view of its own).
             FootButton { label: "Perform", on: !building, pin: false, mark: "perform", onclick: move |_| on_building.call(false),
                 path { d: "M5 3.5v11l9-5.5Z", fill: ink(!building) }
+            }
+            FootButton { label: "Stage", on: false, pin: false, mark: "stage", onclick: move |_| on_stage.call(()),
+                rect { x: "2", y: "3.5", width: "14", height: "8", rx: "1.5", fill: "none", stroke: ink(false), stroke_width: "1.4" }
+                path { d: "M5 14.5h8", stroke: ink(false), stroke_width: "1.4", stroke_linecap: "round" }
             }
             FootButton { label: "Build", on: building, pin: false, mark: "build", onclick: move |_| on_building.call(true),
                 rect { x: "2.5", y: "2.5", width: "5.5", height: "5.5", rx: "1.2", fill: "none", stroke: ink(building), stroke_width: "1.4" }
