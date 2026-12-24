@@ -35,6 +35,7 @@ impl fmt::Display for What {
             What::NoHostFormat { name, effect } => write!(f, "\"{name}\" ({effect}): no host loads its format; left out"),
             What::ParallelFx { name } => write!(f, "\"{name}\" runs in parallel with the effect before it: kept in series"),
             What::FadeCurve { shape, curve } => write!(f, "a {shape:?} fade bent by curve {curve}: played unbent (that shape's curve isn't measured yet)"),
+            What::ParameterModulation { effect, parameter, kind } => write!(f, "\"{effect}\"'s parameter {parameter} is modulated by {kind}: it plays unmodulated"),
             What::AutomationItems { count } => write!(f, "{count} automation items: the envelope's own points are kept, the items left out"),
             What::Envelopes { count } => write!(f, "{count} envelopes of a kind with no target: left out"),
             What::Receives { count } => write!(f, "{count} receives from no track in the file: left out"),

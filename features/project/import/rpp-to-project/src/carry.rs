@@ -568,6 +568,12 @@ pub(crate) fn chain(
             state,
             ..Slot::new(id, effect, plugin.custom_name.as_deref().unwrap_or(default_name))
         });
+        for modulation in &plugin.modulations {
+            if let Some(kind) = modulation.kind() {
+                let parameter = modulation.param.name.as_deref().map_or_else(|| modulation.param.index.to_string(), |name| name.trim_start_matches('_').replace('_', " "));
+                notes.add(place, What::ParameterModulation { effect: plugin.name.clone(), parameter, kind });
+            }
+        }
         for from in &plugin.param_envelopes {
             // Its automation items, on it: a pool's points run 0 to 1 along
             // the envelope's range, as ours do.

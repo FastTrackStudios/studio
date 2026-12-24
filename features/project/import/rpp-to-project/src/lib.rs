@@ -116,6 +116,10 @@ pub enum What {
     NoHostFormat { name: String, effect: String },
     /// Automation items on an envelope: its own points are kept (`project/automation`).
     AutomationItems { count: usize },
+    /// A parameter REAPER modulates (`<PROGRAMENV>`: an LFO, audio control
+    /// or a link to another parameter): it plays at its own value, with its
+    /// envelope; modulation routes are #1124's (`project/automation`).
+    ParameterModulation { effect: String, parameter: String, kind: String },
     /// A master envelope of a kind the project has no target for (`project/automation`).
     Envelopes { count: usize },
     /// Receives from something that isn't a track in the file (`project/routing`).

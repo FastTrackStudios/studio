@@ -53,7 +53,7 @@ pub mod track_ops;
 // Re-export the main types for convenience
 pub use envelope::Envelope;
 pub use fx_chain::{
-    FxChain, FxChainNode, FxContainer, FxEnvelopePoint, FxParamEnvelope, FxParamRef, FxPlugin, JsParamValue, PluginType, parse_js_params,
+    FxChain, FxChainNode, FxContainer, FxEnvelopePoint, FxParamEnvelope, FxParamModulation, FxParamRef, FxPlugin, JsParamValue, PluginType, parse_js_params,
 };
 pub use item::{Item, MidiEvent, MidiEventType, MidiSource, MidiSourceEvent, SourceBlock, SourceType, StretchMarker};
 pub use marker_region::{MarkerRegion, MarkerRegionCollection};
