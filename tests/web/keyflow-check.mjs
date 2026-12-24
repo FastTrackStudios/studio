@@ -233,10 +233,19 @@ async function walk(origin, size) {
     check(at("a page is whole on the screen, with the start of the next under it"), tops.length >= 2 && tops[0].y >= view.y - 1 && tops[0].bottom < view.bottom && tops[1].y < view.bottom - 20 && tops[1].bottom > view.bottom, JSON.stringify({ view, tops: tops.slice(0, 3) }));
     await shot("alone");
     const centre = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+    // What the page is told and does of the tap, said when it doesn't turn.
+    await evaluate(`(() => {
+      const log = (window.__tapped = []), from = performance.now();
+      const say = (...what) => log.push([Math.round(performance.now() - from), ...what].join(" "));
+      for (const name of ["touchstart", "touchend", "touchcancel", "contextmenu", "click"]) addEventListener(name, (e) => say(name, e.target.dataset?.engravedPress === undefined ? e.target.tagName : "chart"), true);
+      const scroll = Element.prototype.scroll;
+      Element.prototype.scroll = function (...to) { say("scroll", JSON.stringify(to[0]), "from", Math.round(this.scrollTop)); return scroll.apply(this, to); };
+      addEventListener("scroll", (e) => say("at", Math.round(e.target.scrollTop ?? 0)), true);
+    })()`);
     await tap({ x: iw - 16, y: centre.y });
     const turned = (now) => Math.abs(now[1].y - tops[0].y) <= 3;
     const next = await pagesOnce(turned);
-    check(at("a tap at the right edge turns to the next page"), turned(next) && (await alone()), JSON.stringify(next.slice(0, 3)));
+    check(at("a tap at the right edge turns to the next page"), turned(next) && (await alone()), turned(next) ? "" : `${JSON.stringify(next.slice(0, 2))} after ${(await evaluate("window.__tapped")).slice(0, 20).join(", ")}`);
     await shot("alone-next");
     await tap({ x: 16, y: centre.y });
     const back = (now) => Math.abs(now[0].y - tops[0].y) <= 3;

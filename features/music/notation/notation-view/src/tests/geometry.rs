@@ -198,6 +198,16 @@ fn a_page_turns_to_the_next_and_back_and_no_further() {
 }
 
 #[test]
+fn a_turn_the_browser_never_set_out_on_is_finished_and_any_other_is_left() {
+    use crate::stalled;
+    assert!(stalled(0.0, 0.0, 687.0) && stalled(0.0, 1.0, 687.0), "asked, and still there");
+    assert!(!stalled(0.0, 90.0, 687.0), "on its way");
+    assert!(!stalled(0.0, 687.0, 687.0), "arrived");
+    assert!(!stalled(687.0, 687.0, 687.0), "there already");
+    assert!(stalled(687.0, 687.0, 0.0), "back, too");
+}
+
+#[test]
 fn every_section_label_names_its_section_and_its_first_bar() {
     for ((name, text), room) in fixtures().into_iter().flat_map(|fixture| [(fixture.clone(), Room::FULL), (fixture, Room::for_view(390.0).0)]) {
         let geometry = engrave(&text, 1, room).unwrap().geometry;
