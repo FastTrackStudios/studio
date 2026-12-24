@@ -71,7 +71,7 @@ pub(super) struct BarRun<'r> {
 pub(super) struct Line {
     page: Option<u32>,
     system: usize,
-    skyline: notation_renderer::MeasureSkyline,
+    pub(super) skyline: notation_renderer::MeasureSkyline,
     /// The bars on it, where they stand.
     bars: Vec<LaidBar>,
     /// Its chord symbols, which share one height.
@@ -398,7 +398,9 @@ impl ChartLayoutEngine {
         let spatium = self.config.spatium;
         // Text over the staff stands clear of the symbols it is stacked on;
         // what hangs below may sit close under its notes.
-        let clearance = |above: bool| spatium * if above { 0.5 } else { 0.1 };
+        // On a phone, further: a dynamic's `p` hangs into the cue under it.
+        let below = if self.config.section_labels_over_staff { 0.5 } else { 0.1 };
+        let clearance = |above: bool| spatium * if above { 0.5 } else { below };
         for arc in line_arcs(&line.bars, span, carried, id_counter) {
             notation_renderer::add_scene_obstacles(&mut line.skyline, &arc, Affine::IDENTITY, true, true);
             line.draw(root, arc, "arc");

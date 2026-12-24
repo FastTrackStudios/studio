@@ -7,7 +7,7 @@
 //! `state` is words with commas ([`made_up::State`]); each `>` presses the
 //! element a selector names before the picture is taken.
 
-#[path = "../tests/made_up/mod.rs"]
+#[path = "../src/tests/made_up.rs"]
 mod made_up;
 
 use std::path::PathBuf;

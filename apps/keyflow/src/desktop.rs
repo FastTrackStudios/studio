@@ -268,6 +268,7 @@ fn window() -> Element {
             marks: Some(marks),
             folder,
             hand_out: Some(hand_out),
+            keyboard: Some(keyflow_desktop_assembly::keyboards()),
             ..Default::default()
         }
     });

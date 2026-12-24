@@ -47,6 +47,7 @@ fn preview(engine: &EditingEngine, song: &Song, request: EditRequest) -> Preview
         request: Box::new(request),
         items: false,
         limit: None,
+        moves: Some(u32::MAX),
     };
     match engine.read(song.clone(), query).unwrap() {
         EditAnswer::Preview(previewed) => previewed,
@@ -130,6 +131,57 @@ fn a_preview_says_what_applying_it_then_does() {
         assert!((plays(&edited, &moved.id) - moved.to.unwrap()).abs() < 1e-9, "{moved:?}");
         assert!((plays(&song, &moved.id) - moved.from.unwrap()).abs() < 1e-9, "{moved:?}");
     }
+
+    // Asked for three, the three that go furthest.
+    let three = EditQuery::Preview {
+        request: Box::new(asked(on(Target::Grid))),
+        items: false,
+        limit: None,
+        moves: Some(3),
+    };
+    let EditAnswer::Preview(three) = engine.read(song.clone(), three).unwrap() else {
+        panic!("a preview")
+    };
+    let far = |m: &editing::Moved| (m.to.unwrap() - m.from.unwrap()).abs();
+    let least = three.moves.iter().map(far).fold(f64::MAX, f64::min);
+    assert_eq!(three.moves.len(), 3);
+    assert_eq!(three.report.moved, said.report.moved, "all of them counted");
+    assert!(said.moves.iter().filter(|m| !three.moves.contains(m)).all(|m| far(m) <= least));
+}
+
+#[test]
+fn settling_one_hit_leaves_the_slices_it_does_not_touch() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Grid)));
+    let ids = |song: &Song| {
+        song.items
+            .all()
+            .iter()
+            .map(|item| item.id)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let event = group(&edited).events[5].id.clone();
+    let to = plays(&edited, &event) + 0.004;
+    let (settled, ..) = run(
+        &engine,
+        &edited,
+        EditRequest::Place {
+            group: GROUP,
+            ids: vec![event.clone()],
+            to: editing::Shift::To { seconds: to },
+            snap: false,
+        },
+    );
+    assert!((plays(&settled, &event) - to).abs() < 1e-6, "it's where it was put");
+    let (was, is) = (ids(&edited), ids(&settled));
+    let mics = group(&edited).tracks.len();
+    assert!(
+        was.difference(&is).count() <= 3 * mics,
+        "{} of {} items replaced",
+        was.difference(&is).count(),
+        was.len()
+    );
+    cut_alike(&settled);
 }
 
 #[test]
