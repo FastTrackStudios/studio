@@ -22646,6 +22646,7 @@ dependencies = [
  "comping",
  "components",
  "crash-report",
+ "desk-items",
  "desk-view",
  "deterministic",
  "device-link",
