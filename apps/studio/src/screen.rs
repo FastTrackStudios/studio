@@ -273,6 +273,8 @@ pub struct Screen {
     /// bar's mode selector (`link_mode`).
     pub link: Signal<transport_link::Following>,
     pub hearing: Signal<setlist::Hearing>,
+    /// The mix against its reference, as the engine has it.
+    pub compared: Signal<reference_compare::Compared>,
     pub link_song: Signal<Option<String>>,
     pub link_menu: Signal<bool>,
     /// The link's follow offset, ms (`transport_link.set_follow_offset`).
@@ -572,6 +574,7 @@ impl Screen {
             playhead: Signal::new(0.0),
             link: Signal::new(transport_link::Following::default()),
             hearing: Signal::new(setlist::Hearing::default()),
+            compared: Signal::new(reference_compare::Compared::default()),
             link_song: Signal::new(None),
             link_menu: Signal::new(false),
             link_offset: Signal::new(0.0),
@@ -2670,6 +2673,10 @@ impl Screen {
             let following = engine.following();
             let offset = engine.follow_offset_ms();
             let hearing = engine.hearing();
+            let (compared, mut shown) = (engine.compared(), self.compared);
+            if *shown.peek() != compared {
+                shown.set(compared);
+            }
             let song = match following.place {
                 Some(transport_link::Place::Song { entry, .. }) => engine.link_song(entry),
                 _ => None,
@@ -4916,9 +4923,6 @@ pub fn MixerPanelHere() -> Element {
     // The master at the right, its inserts' rack as tall as the tracks'.
     let inserts_shown = use_signal(Vec::new);
     use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
-    let resetting = screen.clone();
-    let transport = screen.transport;
-    let playing = use_memo(move || transport.read().playing);
     let length = use_memo(move || project_now.read().end());
     let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
@@ -4937,13 +4941,7 @@ pub fn MixerPanelHere() -> Element {
         div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
             MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
         }
-        mixer_view::MasterLoudness {
-            levels: screen.levels,
-            playhead: screen.playhead,
-            playing,
-            length,
-            on_reset: move |()| resetting.run_action(mixer::MixerViewAction::ResetLoudness.into()),
-        }
+        crate::reference::LoudnessHere { length }
         }
     }
 }

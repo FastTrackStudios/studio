@@ -35,6 +35,10 @@ pub struct StripMeter {
     /// Counts up to measure loudness afresh, taken at a block's start.
     #[value]
     afresh: u64,
+    /// What's heard isn't the mix (a reference in its place): measured on
+    /// a loudness meter of its own, the mix's left where it was.
+    #[value]
+    aside: bool,
     /// The last block's peak, each side.
     #[measure]
     peak: Pair,
@@ -62,11 +66,14 @@ pub struct StripMeter {
     /// The hold as the processor keeps it, and its count.
     holding: Pair,
     clipped: u64,
-    /// Its loudness meter, when it has one: made with it, off the audio
-    /// thread; fed each block without allocating (`LoudnessMeter::live`).
-    loudness: Option<Box<LoudnessMeter>>,
+    /// Its loudness meters, when it has them: the mix's, and what's heard
+    /// in its place's. Made with it, off the audio thread; fed each block
+    /// without allocating (`LoudnessMeter::live`).
+    loudness: Option<Box<[LoudnessMeter; 2]>>,
     /// The last `afresh` taken.
     begun: u64,
+    /// Whether the last block was measured aside.
+    was_aside: bool,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in")];
@@ -79,7 +86,7 @@ impl StripMeter {
         reason = "an architect processor is made as its controller and its processor"
     )]
     pub fn new() -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(0, Pair::default(), 0, None, 0)
+        StripMeter::pair(0, false, Pair::default(), 0, None, 0, false)
     }
 
     /// A meter at rest that measures loudness too (LUFS and true peak) at
@@ -87,7 +94,7 @@ impl StripMeter {
     /// The loudness meter is made here, not on the audio thread.
     #[must_use]
     pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(0, Pair::default(), 0, Some(Box::new(LoudnessMeter::live(rate))), 0)
+        StripMeter::pair(0, false, Pair::default(), 0, Some(Box::new([LoudnessMeter::live(rate), LoudnessMeter::live(rate)])), 0, false)
     }
 }
 
@@ -96,6 +103,13 @@ impl StripMeterController {
     /// next block on. Never waits.
     pub fn measure_afresh(&self) {
         self.set_afresh(self.afresh() + 1);
+    }
+
+    /// What's heard from the next block on is something else in the mix's
+    /// place (`true`, its loudness measured from nothing), or the mix again,
+    /// its loudness going on from where it was. Never waits.
+    pub fn measure_aside(&self, aside: bool) {
+        self.set_aside(aside);
     }
 
     /// The strip's levels now, as the `mixer` contract has them. Never waits.
@@ -180,12 +194,19 @@ impl Processor for StripMeterProcessor {
         if afresh != self.begun {
             self.begun = afresh;
             self.clipped = 0;
-            if let Some(meter) = self.loudness.as_mut() {
-                meter.reset();
+            if let Some(meters) = self.loudness.as_mut() {
+                meters.iter_mut().for_each(LoudnessMeter::reset);
             }
         }
+        let aside = *self.aside.read();
+        if aside && !self.was_aside
+            && let Some(meters) = self.loudness.as_mut()
+        {
+            meters[1].reset();
+        }
+        self.was_aside = aside;
         self.correlation.set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
-        if let (Some(meter), Some(input)) = (self.loudness.as_mut(), input)
+        if let (Some(meter), Some(input)) = (self.loudness.as_mut().map(|meters| &mut meters[usize::from(aside)]), input)
             && input.channels() > 0
         {
             let frames = frames.min(input.frames());

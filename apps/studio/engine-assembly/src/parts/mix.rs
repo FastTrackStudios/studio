@@ -596,6 +596,7 @@ impl Mix {
             if heard.is_none() {
                 // The reference is gone (another song opened): the mix.
                 self.compared.on = false;
+                self.meters.measure_master_aside(false);
                 *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = self.compared;
             }
             self.heard = Some((project.clone(), heard.clone()));
@@ -630,6 +631,7 @@ impl Mix {
         }
         let heard = self.compared.on || compared.on;
         self.compared = compared;
+        self.meters.measure_master_aside(compared.on);
         *self.compared_now.lock().unwrap_or_else(PoisonError::into_inner) = compared;
         self.heard = None;
         if heard {

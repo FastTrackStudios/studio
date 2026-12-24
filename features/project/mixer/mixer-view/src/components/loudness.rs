@@ -1,6 +1,7 @@
 //! The master's loudness beside its strip: momentary, short-term,
 //! integrated and true peak, and the song's loudness drawn along its
-//! length as it's heard. A double click on any of it measures afresh.
+//! length as it's heard. A double click on any of it measures afresh. In a
+//! song with a reference, a switch between the mix and the reference.
 
 use dioxus::prelude::*;
 use mixer::{Levels, Loudness, StripId};
@@ -24,6 +25,15 @@ pub fn MasterLoudness(
     length: ReadSignal<f64>,
     /// Measure afresh, asked of the engine's meter.
     on_reset: EventHandler<()>,
+    /// What's been heard of the mix so far, the host's to read.
+    history: Signal<History>,
+    /// The reference heard in the mix's place, and how far it's moved to
+    /// match, dB; none in a song without one.
+    #[props(default)]
+    reference: Option<(bool, f64)>,
+    /// The reference (`true`) or the mix pressed.
+    #[props(default)]
+    on_reference: EventHandler<bool>,
 ) -> Element {
     let look = ::theme::current::use_look();
     // To a tenth: what's shown, so a reading that reads the same draws nothing.
@@ -37,10 +47,15 @@ pub fn MasterLoudness(
             true_peak: tenth(loudness.true_peak),
         })
     });
-    let mut history = use_signal(History::default);
-    use_effect(move || {
+    // What's heard is the reference: no part of the mix's history.
+    let aside = reference.is_some_and(|(on, _)| on);
+    let mut history = history;
+    use_effect(use_reactive!(|aside| {
         let Some(loudness) = now() else { return };
         // Measured afresh, from here or anywhere: nothing's heard yet.
+        if aside {
+            return;
+        }
         if loudness.integrated <= GATE && !history.peek().is_empty() {
             history.write().clear();
         }
@@ -52,7 +67,7 @@ pub fn MasterLoudness(
         if heard.hear(at, loudness.short_term) {
             history.set(heard);
         }
-    });
+    }));
     let curve = use_memo(move || path(&history.read().curve(COLUMNS, length()), RANGE, (COLUMNS as f64, TALL)));
     // The playhead's column on the graph: moved a reading at a time.
     let at = use_memo(move || {
@@ -94,6 +109,26 @@ pub fn MasterLoudness(
                 }
                 if let Some(x) = at() {
                     path { d: "M{x:.1},0 L{x:.1},{TALL}", stroke: "{ink}", stroke_width: "0.5", fill: "none" }
+                }
+            }
+            if let Some((on, db)) = reference {
+                div { style: "display:flex; height:28px; flex:none; border-radius:6px; overflow:hidden; background:rgba(255,255,255,0.06);",
+                    // A switch pressed twice fast is two presses, not a reset.
+                    ondoubleclick: move |event| event.stop_propagation(),
+                    for (label, name, is) in [("Mix", "mix", false), ("Ref", "reference", true)] {
+                        div {
+                            key: "{name}",
+                            "data-hear": "{name}",
+                            "data-on": "{on == is}",
+                            role: "button",
+                            style: if on == is { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; cursor:pointer; background:{accent}; color:#fff;" } else { "flex:1; display:flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; color:{faint};" },
+                            onmousedown: move |_| on_reference.call(is),
+                            "{label}"
+                        }
+                    }
+                }
+                if on {
+                    div { "data-reading": "matched", style: "font-size:11px; color:{faint}; text-align:right;", "{db:+.1} dB" }
                 }
             }
         }

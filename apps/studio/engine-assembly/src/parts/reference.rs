@@ -34,11 +34,30 @@ impl Engine {
         Ok(next)
     }
 
-    /// How loud the reference is over `span`, as it's heard with no level
-    /// of the comparison's on it: its tracks that play audio, each before
-    /// its effects (a muted track is heard there too) and at its fader,
-    /// summed as powers.
+    /// The reference's short-term loudness all along the song, one reading
+    /// a second, for a window that matches it to the mix as it's heard:
+    /// `track`'s, or the song's own. Renders: never on a window's thread.
+    ///
+    /// # Errors
+    ///
+    /// There's no reference, it plays nothing, or it couldn't be rendered.
+    pub fn reference_loudness(&self, track: Option<track::TrackId>) -> Result<Vec<f64>, Refused> {
+        let project = self.project.state();
+        let heard = self.hear_reference(&project, track, Span { from: 0.0, to: project.end() })?;
+        let seconds = heard.iter().map(|(_, figures)| figures.short_term_lufs.len()).max().unwrap_or(0);
+        Ok((0..seconds).map(|second| together(heard.iter().filter_map(|(gain, figures)| Some((*gain, *figures.short_term_lufs.get(second)?))))).collect())
+    }
+
+    /// How loud the reference is over `span`.
     fn reference_lufs(&self, project: &ProjectState, track: Option<track::TrackId>, span: Span) -> Result<f64, Refused> {
+        let heard = self.hear_reference(project, track, span)?;
+        Ok(together(heard.iter().map(|(gain, figures)| (*gain, figures.loudness.integrated_lufs))))
+    }
+
+    /// The reference over `span`, as it's heard with no level of the
+    /// comparison's on it: each of its tracks that plays something, before
+    /// its effects (a muted track is heard there too), and its fader's gain.
+    fn hear_reference(&self, project: &ProjectState, track: Option<track::TrackId>, span: Span) -> Result<Vec<(f64, render::Figures)>, Refused> {
         let mut tracks = reference_compare::tracks(project, track);
         if tracks.is_empty() {
             return Err(Refused::NoReference);
@@ -50,11 +69,7 @@ impl Engine {
         let points = tracks.into_iter().map(|track| render::Point { track, at: Tap::PreFx }).collect();
         let listen = render::Listen { points, span, solo: Default::default(), fresh: false, exact: false, bands: Default::default() };
         let heard = self.listening.listen(listen).map_err(|why| Refused::NotMeasured { why: why.to_string() })?;
-        let powers = heard.points.iter().map(|point| {
-            let gain = project.mixer.strip(point.point.track).gain;
-            10_f64.powf(point.figures.loudness.integrated_lufs / 10.0) * gain * gain
-        });
-        Ok(10.0 * powers.sum::<f64>().log10())
+        Ok(heard.points.into_iter().map(|point| (project.mixer.strip(point.point.track).gain, point.figures)).collect())
     }
 
     /// How loud the mix is over `span`, rendered.
@@ -64,4 +79,10 @@ impl Engine {
         let measured = self.listening.measure_mix(measure).map_err(|why| not(why.to_string()))?;
         measured.rows.iter().find(|row| row.track.is_none()).map(|row| row.figures.loudness.integrated_lufs).ok_or_else(|| not("the master wasn't measured".into()))
     }
+}
+
+/// Sounds at once, each a gain and its LUFS, as one loudness: their powers
+/// summed.
+fn together(heard: impl Iterator<Item = (f64, f64)>) -> f64 {
+    10.0 * heard.map(|(gain, lufs)| 10_f64.powf(lufs / 10.0) * gain * gain).sum::<f64>().log10()
 }

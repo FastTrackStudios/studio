@@ -91,6 +91,7 @@ pub mod opening;
 #[cfg(feature = "phone")]
 pub mod phone;
 pub mod presses;
+pub mod reference;
 pub mod rehearse;
 pub mod render_window;
 pub mod screen;

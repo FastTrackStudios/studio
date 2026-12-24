@@ -125,6 +125,7 @@ transport.workspace = true
 marker.workspace = true
 track.workspace = true
 automation-writing.workspace = true
+reference-compare.workspace = true
 mixer.workspace = true
 parameters.workspace = true
 actions.workspace = true

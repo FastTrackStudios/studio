@@ -178,13 +178,13 @@ fn a_block_allocates_nothing_with_or_without_loudness() {
     let _ = run_loud(20, |n, channel| sine(n, if channel == 0 { 0.5 } else { 1.5 }));
 }
 
-#[test]
-fn measured_afresh_the_loud_part_before_is_forgotten() {
-    // Clipping and loud, then afresh, then quiet: the quiet part alone.
-    let (controller, mut meter) = StripMeter::with_loudness(48_000.0);
-    let mut rig = Rig::new(&meter, &FORMAT);
-    let mut block = Block::new(0, FRAMES, RATE);
-    let mut play = |blocks: usize, amplitude: f32| {
+/// `blocks` blocks of a sine at `amplitude` through a meter being tested
+/// as it's told things in between.
+struct Playing(crate::StripMeterProcessor, Rig, Block);
+
+impl Playing {
+    fn play(&mut self, blocks: usize, amplitude: f32) {
+        let Playing(meter, rig, block) = self;
         for _ in 0..blocks {
             rig.clear_inputs(FRAMES);
             for channel in 0..2 {
@@ -192,18 +192,43 @@ fn measured_afresh_the_loud_part_before_is_forgotten() {
                     *sample = sine(k, amplitude);
                 }
             }
-            architect::rt::assert_no_alloc(|| rig.run(&mut meter, &block));
-            block = block.next();
+            architect::rt::assert_no_alloc(|| rig.run(meter, block));
+            *block = block.next();
         }
-    };
-    play(500, 1.2);
+    }
+}
+
+fn playing() -> (crate::StripMeterController, Playing) {
+    let (controller, meter) = StripMeter::with_loudness(48_000.0);
+    let rig = Rig::new(&meter, &FORMAT);
+    (controller, Playing(meter, rig, Block::new(0, FRAMES, RATE)))
+}
+
+#[test]
+fn measured_afresh_the_loud_part_before_is_forgotten() {
+    let (controller, mut playing) = playing();
+    // Clipping and loud, then afresh, then quiet: the quiet part alone.
+    playing.play(500, 1.2);
     let loud = controller.levels();
     assert!(loud.clips > 0 && loud.loudness.unwrap().integrated > 0.0);
     controller.measure_afresh();
-    play(500, 0.1);
+    playing.play(500, 0.1);
     let quiet = controller.levels();
     let loudness = quiet.loudness.unwrap();
     assert_eq!(quiet.clips, 0);
     assert!((loudness.integrated + 20.0).abs() < 0.1, "{}", loudness.integrated);
     assert!((loudness.true_peak + 20.0).abs() < 0.2, "{}", loudness.true_peak);
+}
+
+#[test]
+fn a_reference_heard_in_the_mixs_place_leaves_the_mixs_loudness_as_it_was() {
+    let (controller, mut playing) = playing();
+    let integrated = || controller.levels().loudness.unwrap().integrated;
+    playing.play(500, 0.1);
+    controller.measure_aside(true);
+    playing.play(500, 0.8);
+    assert!((integrated() + 1.94).abs() < 0.1, "the reference's own: {}", integrated());
+    controller.measure_aside(false);
+    playing.play(100, 0.1);
+    assert!((integrated() + 20.0).abs() < 0.1, "the mix's: {}", integrated());
 }

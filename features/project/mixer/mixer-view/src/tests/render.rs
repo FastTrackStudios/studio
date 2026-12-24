@@ -128,12 +128,13 @@ fn the_masters_loudness_reads_to_a_tenth_and_silence_as_a_dash() {
         let loudness = mixer::Loudness { momentary: -13.94, short_term: -14.2, integrated: -200.0, true_peak: -0.4 };
         let levels = use_signal(|| vec![(mixer::StripId::MASTER, mixer::Levels { loudness: Some(loudness), ..mixer::Levels::default() })]);
         let (playhead, playing, length) = (use_signal(|| 0.0_f32), use_signal(|| false), use_signal(|| 60.0));
-        rsx! { crate::MasterLoudness { levels, playhead, playing, length, on_reset: |()| {} } }
+        let history = use_signal(Default::default);
+        rsx! { crate::MasterLoudness { levels, playhead, playing, length, history, reference: Some((true, -4.46)), on_reset: |()| {} } }
     }
     let page = render(app);
     let reading = |name: &str| {
         let from = page.find(&format!("data-reading=\"{name}\"")).unwrap_or_else(|| panic!("no {name}: {page}"));
         page[from..].split_once('>').unwrap().1.split_once('<').unwrap().0.to_owned()
     };
-    assert_eq!(["integrated", "momentary", "short-term", "true-peak"].map(reading), ["–", "-13.9", "-14.2", "-0.4"]);
+    assert_eq!(["integrated", "momentary", "short-term", "true-peak", "matched"].map(reading), ["–", "-13.9", "-14.2", "-0.4", "-4.5 dB"]);
 }

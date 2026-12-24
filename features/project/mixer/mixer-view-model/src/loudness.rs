@@ -37,6 +37,24 @@ impl History {
         true
     }
 
+    /// A loudness known all along the song: `lufs` read every `each` seconds.
+    #[must_use]
+    pub fn known(each: f64, lufs: &[f64]) -> History {
+        let readings = (lufs.len() as f64 * each * PER_SECOND).ceil().max(0.0) as usize;
+        let at = |reading: usize| lufs.get((reading as f64 / PER_SECOND / each) as usize).map(|lufs| *lufs as f32).filter(|lufs| *lufs > GATE);
+        History { heard: (0..readings).map(at).collect(), last: None }
+    }
+
+    /// How far `reference` is moved to be as loud as this, dB: both taken
+    /// over the parts where both were heard. None under three seconds of them.
+    #[must_use]
+    pub fn to_match(&self, reference: &History) -> Option<f64> {
+        let power = |lufs: f32| 10_f64.powf(f64::from(lufs) / 10.0);
+        let both = self.heard.iter().zip(&reference.heard).filter_map(|(mix, reference)| Some((power((*mix)?), power((*reference)?))));
+        let (parts, mix, reference) = both.fold((0, 0.0, 0.0), |(parts, mix, reference), (a, b)| (parts + 1, mix + a, reference + b));
+        (f64::from(parts) >= 3.0 * PER_SECOND).then(|| 10.0 * (mix / reference).log10())
+    }
+
     /// Everything heard forgotten.
     pub fn clear(&mut self) {
         *self = History::default();
@@ -119,6 +137,20 @@ mod tests {
         let curve = history.curve(10, 10.0);
         assert_eq!((curve[0], curve[4], curve[8]), (Some(-18.0), None, Some(-12.0)));
         assert_eq!(path(&curve, (-40.0, 0.0), (100.0, 40.0)).matches('M').count(), 2, "two runs");
+    }
+
+    #[test]
+    fn a_reference_is_matched_over_the_parts_both_were_heard_in() {
+        // The reference: a quiet verse, then a chorus 10 dB louder.
+        let reference = History::known(1.0, &[&[-20.0; 20][..], &[-10.0; 20][..]].concat());
+        let mut mix = History::default();
+        for tick in 0..20 {
+            mix.hear(25.0 + f64::from(tick) * 0.25, -14.0);
+        }
+        let db = mix.to_match(&reference).expect("five seconds of the chorus");
+        assert!((db + 4.0).abs() < 1e-3, "against the chorus alone: {db}");
+        assert_eq!(History::default().to_match(&reference), None, "nothing of the mix heard");
+        assert_eq!(mix.to_match(&History::known(1.0, &[-200.0; 40])), None, "a silent reference");
     }
 
     #[test]
