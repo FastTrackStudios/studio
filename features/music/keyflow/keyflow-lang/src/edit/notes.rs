@@ -401,7 +401,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
 }
 
 /// Why `voice`'s line in `bar` takes no edit, if it does not.
-fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
+pub(super) fn editable(score: &Score, voice: u8, bar: usize) -> Result<(), String> {
     if let Some(why) = score.read_only.get(bar).and_then(Option::as_ref) {
         return Err(format!("Bar {} is read-only: {why}", bar + 1));
     }
@@ -921,6 +921,63 @@ pub fn paste(score: &mut Score, picks: &mut Vec<Pick>, voice: u8, at: Pos, phras
         short: cut,
         ..Outcome::bars(changed)
     }
+}
+
+/// `picks` taken from where they are, or copied (`keep`), and written as much
+/// later or earlier as `to` is from `held`, one of them: a phrase dragged.
+pub fn carry(score: &mut Score, picks: &mut Vec<Pick>, held: Pos, to: Pos, keep: bool) -> Outcome {
+    let Some(first) = picks.iter().min_by_key(|p| p.pos()).copied() else {
+        return Outcome::default();
+    };
+    let by = ticks_to(score, first.voice, to) - ticks_to(score, first.voice, held);
+    let Some(at) = pos_at(score, first.voice, ticks_to(score, first.voice, first.pos()) + by) else {
+        return Outcome::refuse("There is no room before the first bar");
+    };
+    let phrase = match copy(score, picks) {
+        Ok(phrase) => phrase,
+        Err(why) => return Outcome::refuse(why),
+    };
+    let (was, own) = (score.clone(), picks.clone());
+    let taken = if keep {
+        Outcome::default()
+    } else {
+        change(score, picks, Change::Delete)
+    };
+    let mut out = if taken.refused.is_some() {
+        taken.clone()
+    } else {
+        paste(score, picks, first.voice, at, &phrase)
+    };
+    // Refused, or cut short: a phrase is moved whole or not at all.
+    if out.refused.is_some() {
+        (*score, *picks) = (was, own);
+        out.changed.clear();
+        return out;
+    }
+    out.changed.extend(taken.changed);
+    out.changed.sort_unstable();
+    out.changed.dedup();
+    out
+}
+
+/// How far into the chart `at` is, in ticks.
+pub(super) fn ticks_to(score: &Score, voice: u8, at: Pos) -> i64 {
+    let before: u32 = score.voice_bars(voice).iter().take(at.bar).map(|bar| bar.length).sum();
+    i64::from(before + at.tick)
+}
+
+/// The place `ticks` into the chart; none before it. Past its end is the
+/// bar after the last.
+pub(super) fn pos_at(score: &Score, voice: u8, ticks: i64) -> Option<Pos> {
+    let mut tick = u32::try_from(ticks).ok()?;
+    let bars = score.voice_bars(voice);
+    for (bar, line) in bars.iter().enumerate() {
+        if tick < line.length {
+            return Some(Pos { bar, tick });
+        }
+        tick -= line.length;
+    }
+    Some(Pos { bar: bars.len(), tick: 0 })
 }
 
 /// `picks` written again right after themselves, and selected there (R).

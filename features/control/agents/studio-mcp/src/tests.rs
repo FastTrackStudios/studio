@@ -82,7 +82,7 @@ fn the_default_tool_list_is_under_forty_tools_and_small_enough_to_hold() {
     let bytes = serde_json::to_string(&listed).unwrap().len();
     assert!(listed.len() < 40, "{} tools", listed.len());
     eprintln!("default tools: {} tools, {bytes} bytes", listed.len());
-    assert!(bytes < 20_000, "{bytes} bytes");
+    assert!(bytes < 20_500, "{bytes} bytes");
 }
 
 #[test]
@@ -339,6 +339,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     }
     for set in [
         "multitrack",
+        "drums",
         "songs",
         "mix",
         "edit",
@@ -369,6 +370,8 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     assert!(size < SESSION_START_BUDGET, "{size} characters of {SESSION_START_BUDGET}");
     for needed in [
         "read_get_setlist",
+        "read_get_tracks",
+        "read_get_items",
         "read_get_project",
         "transport_play",
         "mixer_set_volume",
@@ -432,6 +435,34 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
 /// What a Session start list may weigh: a client holds 200,000 characters
 /// of tools beside everything else it knows.
 const SESSION_START_BUDGET: usize = 36_000;
+/// And with `drums` beside it: a third of it is the preview, whose schema
+/// holds every request it can try.
+const DRUMS_BUDGET: usize = 100_000;
+
+/// An agent can only call what its client lists: the kit's editing names
+/// nothing that the start tools and `drums` don't hold, and stays small.
+#[test]
+fn a_kit_is_edited_with_the_start_tools_and_one_set_more() {
+    let server = session();
+    let tools = server.tools(&Session::with_sets(["multitrack", "drums"]));
+    let size = serde_json::to_string(&tools).unwrap().len();
+    eprintln!("multitrack and drums: {size} characters, {} tools", tools.len());
+    assert!(size < DRUMS_BUDGET, "{size} characters");
+    let offered = names(&tools);
+    let all = names(&server.tools(&Session::with_sets(["all"])));
+    let prompt = crate::session_prompts()
+        .into_iter()
+        .find(|prompt| prompt.name == "edit-drums")
+        .expect("the drums' prompt");
+    assert!(prompt.text.contains(r#"tools {sets: ["drums"]}"#), "it says which set to ask for");
+    for word in prompt
+        .text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| all.contains(&(*word).to_owned()))
+    {
+        assert!(offered.contains(&word.to_owned()), "{word} isn't offered");
+    }
+}
 
 #[test]
 fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {

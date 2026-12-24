@@ -87,7 +87,7 @@ fn every_action_changes_its_own_part_of_the_view() {
         AudioEditorAction::ShowQuantise { on: true },
         AudioEditorAction::ShowJudge { on: true },
         AudioEditorAction::SetAuditionLoop { on: true },
-        AudioEditorAction::SetFollow { on: true },
+        AudioEditorAction::SetViewFollow { on: true },
         AudioEditorAction::SetQuantise {
             quantise: Quantise {
                 grid: Some(12),
@@ -141,11 +141,11 @@ fn quantise_settings_that_make_no_sense_are_refused() {
 }
 
 #[test]
-fn every_key_is_called_by_a_name_of_its_own() {
-    for (key, name) in AudioKey::NAMES {
-        assert_eq!(AudioKey::named(name), Some(key));
-    }
-    assert_eq!(AudioKey::named("audio_editor.fly"), None);
+fn a_key_is_its_name_as_json() {
+    let key: AudioKey = serde_json::from_str(r#"{"action":"tool_slice"}"#).expect("a key's name");
+    assert_eq!((key, key.tool()), (AudioKey::ToolSlice, Some(EditTool::Slice)));
+    assert_eq!(serde_json::to_string(&AudioKey::FitAll).expect("a key"), r#"{"action":"fit_all"}"#);
+    assert!(serde_json::from_str::<AudioKey>(r#"{"action":"fly"}"#).is_err());
 }
 
 #[test]
