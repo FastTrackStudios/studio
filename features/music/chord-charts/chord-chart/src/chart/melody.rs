@@ -1119,6 +1119,9 @@ impl Melody {
 
     /// Parse a melody with optional inherited duration and starting octave.
     pub fn parse_with_defaults(content: &str, default_duration: Option<&str>, default_octave: Option<u8>) -> Result<Self, String> {
+        // `cue` first: cue notes.
+        let after_cue = content.trim_start().strip_prefix("cue").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace));
+        let (cue, content) = (after_cue.is_some(), after_cue.unwrap_or(content));
         let mut notes: Vec<MelodyNote> = Vec::new();
         let mut inherited_duration: Option<String> = default_duration.map(str::to_string);
 
@@ -1170,7 +1173,7 @@ impl Melody {
             notes,
             name: None,
             voice: 0,
-            cue: false,
+            cue,
         };
         if let Some(octave) = default_octave {
             melody.resolve_absolute_octaves_from(0, octave);
@@ -1222,11 +1225,8 @@ impl Melody {
         let close_brace = melody_part.rfind('}').ok_or("Missing closing brace in melody block")?;
 
         let content = &melody_part[2..close_brace];
-        // `cue` first: cue notes.
-        let notes = content.trim_start().strip_prefix("cue").filter(|rest| rest.starts_with(char::is_whitespace));
-        let mut melody = Self::parse_with_defaults(notes.unwrap_or(content), default_duration, default_octave)?;
+        let mut melody = Self::parse_with_defaults(content, default_duration, default_octave)?;
         melody.name = name.clone();
-        melody.cue = notes.is_some();
 
         Ok((name, melody))
     }
