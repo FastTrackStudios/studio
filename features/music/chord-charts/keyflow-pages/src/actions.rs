@@ -174,12 +174,19 @@ pub enum Action {
     /// The chart printed as this window shows it, or kept as a PDF by the
     /// print dialog ([`crate::handout`]).
     Print,
+    /// Printed as [`Action::Print`] does, a part for each instrument after
+    /// the chart as written.
+    PrintParts,
     /// The chart saved as a `.kf` file.
     SaveFile,
     /// The chart saved as a file for other programs.
     SaveAs(keyflow_export::Format),
     /// The chart as this player reads it, in this window.
     ShowFor(crate::shown::ShownFor),
+    /// The lyrics on this window's page, or left out.
+    Words,
+    /// The cues on this window's page, or left out.
+    Cues,
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -554,11 +561,13 @@ impl Action {
             Action::Annotate,
         ]);
         all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
+        all.extend([Action::Words, Action::Cues]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
             Action::Print,
+            Action::PrintParts,
             Action::SaveFile,
             Action::SaveAs(keyflow_export::Format::MusicXml),
             Action::SaveAs(keyflow_export::Format::Midi),
@@ -650,6 +659,9 @@ impl Action {
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
+            Action::PrintParts => "chart.print-parts".into(),
+            Action::Words => "chart.words".into(),
+            Action::Cues => "chart.cues".into(),
             Action::SaveFile => "chart.save-file".into(),
             Action::ShowFor(who) => format!("chart.show-{}", who.id()),
             Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
@@ -750,6 +762,9 @@ impl Action {
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
+            Action::PrintParts => "Print every part".into(),
+            Action::Words => "Show or hide the lyrics".into(),
+            Action::Cues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
             Action::ShowFor(who) => who.name().map_or_else(
                 || "Show the chart as written".into(),
@@ -793,7 +808,7 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam | Action::ShowFor(_) => "palette",
+            Action::SilentSpace | Action::Beam | Action::ShowFor(_) | Action::Words | Action::Cues | Action::PrintParts => "palette",
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
@@ -988,6 +1003,9 @@ impl Action {
             | Action::InsertSnippet(_)
             | Action::NewChart
             | Action::Print
+            | Action::PrintParts
+            | Action::Words
+            | Action::Cues
             | Action::SaveFile
             | Action::SaveAs(_)
             | Action::ShowFor(_)

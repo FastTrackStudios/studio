@@ -8,6 +8,7 @@ use app_frame::look::{DIM, FAINT, INK, RIM};
 use chart::ChartPage;
 use dioxus::prelude::*;
 
+use crate::actions::Action;
 use crate::chart::OpenChart;
 use crate::parts::{ACCENT, ON_ACCENT};
 use crate::state::Keyflow;
@@ -122,6 +123,38 @@ impl ShownFor {
     }
 }
 
+/// What a page leaves out of the chart: a singer needs no cues, a drummer no words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeftOut {
+    pub words: bool,
+    pub cues: bool,
+}
+
+impl LeftOut {
+    /// It as it's remembered.
+    #[must_use]
+    pub fn id(self) -> String {
+        let named = [(self.words, "words"), (self.cues, "cues")];
+        named.iter().filter(|(out, _)| *out).map(|(_, name)| *name).collect::<Vec<_>>().join(" ")
+    }
+
+    /// What [`id`](Self::id) names.
+    #[must_use]
+    pub fn named(id: &str) -> LeftOut {
+        let has = |name: &str| id.split(' ').any(|one| one == name);
+        LeftOut {
+            words: has("words"),
+            cues: has("cues"),
+        }
+    }
+
+    /// `text` without it; none when everything is shown.
+    #[must_use]
+    pub fn of(self, text: &str) -> Option<String> {
+        (self != LeftOut::default()).then(|| chart_editing::leaving_out(text, self.words, self.cues))
+    }
+}
+
 /// Who the chart is shown for, chosen in Info.
 #[component]
 pub fn ShownForChoice() -> Element {
@@ -157,6 +190,21 @@ pub fn ShownForChoice() -> Element {
             }
         }
     };
+    let left = (keyflow.left_out)();
+    let part = move |words: &'static str, lit: bool, action: Action| {
+        let (ground, ink) = if lit { (ACCENT, ON_ACCENT) } else { ("#1D1E22", INK) };
+        rsx! {
+            button {
+                "data-action": "{action.id()}",
+                "data-lit": "{lit}",
+                aria_pressed: "{lit}",
+                title: action.tip(&action.label()),
+                style: "min-width:{height}px; height:{height}px; padding:0 9px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:{ground}; color:{ink}; font-size:12px; font-weight:700; cursor:pointer;",
+                onclick: move |_| keyflow.run(action),
+                "{words}"
+            }
+        }
+    };
     let row = "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;";
     let cells = "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px;";
     let label = format!("flex:none; width:70px; color:{DIM};");
@@ -176,6 +224,13 @@ pub fn ShownForChoice() -> Element {
                 for to in ShownFor::CAPOS {
                     {choice(to)}
                 }
+            }
+        }
+        div { style: row,
+            span { style: "{label}", "On the page" }
+            div { style: cells,
+                {part("Lyrics", !left.words, Action::Words)}
+                {part("Cues", !left.cues, Action::Cues)}
             }
         }
         if shown() != ShownFor::Written {
@@ -225,6 +280,15 @@ mod tests {
         let text = |who: ShownFor| who.part(&OpenChart::new("Song", CHART)).expect("moved").expect("it reads").text;
         assert!(text(ShownFor::Bb).contains("\\part \"B♭ part\"") && text(ShownFor::Bb).contains("treble"));
         assert!(text(ShownFor::Capo(2)).contains("\\part \"Capo 2\"") && !text(ShownFor::Capo(2)).contains("treble"));
+    }
+
+    #[test]
+    fn what_is_left_out_is_remembered_and_never_the_chart() {
+        for (words, cues) in [(false, false), (true, false), (false, true), (true, true)] {
+            let left = LeftOut { words, cues };
+            assert_eq!(LeftOut::named(&left.id()), left);
+            assert_eq!(left.of(CHART).is_none(), !words && !cues);
+        }
     }
 
     #[test]

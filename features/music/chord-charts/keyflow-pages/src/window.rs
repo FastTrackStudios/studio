@@ -532,6 +532,13 @@ fn ChartCentre() -> Element {
         Some(Ok((text, page))) => (text.clone(), page.clone(), Some(chart.text.clone())),
         Some(Err(_)) | None => (chart.text.clone(), page, None),
     };
+    let drawn = use_memo(move || {
+        let left = (keyflow.left_out)();
+        match &*moved.read() {
+            Some(Ok((text, _))) => left.of(text),
+            Some(Err(_)) | None => left.of(&keyflow.chart.read().text),
+        }
+    });
     let execute = use_callback(move |action: ChartAction| {
         if let Some(name) = (keyflow.shown_for)().name() {
             return Err(match &*moved.peek() {
@@ -564,6 +571,7 @@ fn ChartCentre() -> Element {
                 text,
                 page,
                 written,
+                drawn: drawn(),
                 execute,
                 revision: chart.revision,
                 song: shown_for.titled(&chart.title),

@@ -14,7 +14,7 @@ use keyflow_export::{Format, Transposed};
 use notation_view::engraving::{Room, engrave};
 
 use crate::actions::Action;
-use crate::shown::ShownFor;
+use crate::shown::{LeftOut, ShownFor};
 use crate::state::Keyflow;
 
 /// What takes the chart out of the window (the app's). Each starts at once
@@ -82,6 +82,15 @@ pub fn paper(text: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// `chart`'s pages on paper as `part` reads it, without what's `left` out.
+fn pages_for(chart: &crate::chart::OpenChart, part: ShownFor, left: LeftOut) -> Result<Vec<String>, String> {
+    let text = match part.part(chart) {
+        Some(moved) => moved?.text,
+        None => chart.text.clone(),
+    };
+    paper(&left.of(&text).unwrap_or(text))
+}
+
 /// `title` as the name of a file with `extension`: what a disk won't take in
 /// one left out.
 #[must_use]
@@ -141,13 +150,15 @@ impl Keyflow {
                 }
             }
             _ => {
-                let shown = *self.shown_for.peek();
-                let pages = match shown.of(&chart) {
-                    Some(read) => read.and_then(|(text, _)| paper(&text)),
-                    None => paper(&chart.text),
+                let (shown, left) = (*self.shown_for.peek(), *self.left_out.peek());
+                let (title, parts) = if action == Action::PrintParts {
+                    (format!("{} · Parts", chart.title), ShownFor::INSTRUMENTS.to_vec())
+                } else {
+                    (shown.titled(&chart.title), vec![shown])
                 };
+                let pages: Result<Vec<Vec<String>>, String> = parts.into_iter().map(|part| pages_for(&chart, part, left)).collect();
                 match pages {
-                    Ok(pages) => (out.print(&shown.titled(&chart.title), pages, &chart.from), Vec::new()),
+                    Ok(pages) => (out.print(&title, pages.concat(), &chart.from), Vec::new()),
                     Err(why) => return Some(format!("Not printed: {why}")),
                 }
             }
@@ -171,7 +182,11 @@ pub fn HandOutChoice() -> Element {
     let out = keyflow.supply.read().as_ref().is_some_and(|supply| supply.hand_out.is_some());
     let mut offers = vec![(Action::CopyChart, "Make a copy")];
     if out {
-        offers.extend([(Action::Print, "Print or save as PDF"), (Action::SaveFile, "Save as .kf")]);
+        offers.extend([
+            (Action::Print, "Print or save as PDF"),
+            (Action::PrintParts, "Print every part"),
+            (Action::SaveFile, "Save as .kf"),
+        ]);
         offers.extend([
             (Action::SaveAs(Format::MusicXml), "Save as MusicXML"),
             (Action::SaveAs(Format::Midi), "Save as MIDI"),
@@ -198,7 +213,19 @@ pub fn HandOutChoice() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{Handed, file_name, paper};
+    use super::{Handed, file_name, pages_for, paper};
+    use crate::chart::OpenChart;
+    use crate::shown::{LeftOut, ShownFor};
+
+    #[test]
+    fn each_part_has_pages_of_its_own() {
+        let chart = OpenChart::new("Song", "Song - Band\n#G 100bpm 4/4\n\nVS 2\n\"Easy\" G // C //\nEm\n");
+        let pages: Vec<_> = ShownFor::INSTRUMENTS.map(|part| pages_for(&chart, part, LeftOut::default()).expect("pages")).to_vec();
+        assert!(pages.iter().all(|pages| pages.len() == 1));
+        assert!(pages[1..].iter().all(|part| *part != pages[0]), "none is the chart as written");
+        let bare = pages_for(&chart, ShownFor::Written, LeftOut { words: false, cues: true }).expect("pages");
+        assert!(bare[0].len() < pages[0][0].len(), "the cue isn't printed");
+    }
 
     #[test]
     fn a_chart_is_whole_pages_with_no_font_to_find() {

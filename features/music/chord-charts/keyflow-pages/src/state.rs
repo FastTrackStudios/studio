@@ -92,6 +92,8 @@ pub struct Keyflow {
     /// Who this window shows the chart for ([`crate::shown`]): kept from
     /// one song to the next.
     pub shown_for: Signal<crate::shown::ShownFor>,
+    /// What this window's page leaves out of the chart, kept likewise.
+    pub left_out: Signal<crate::shown::LeftOut>,
     /// The Text panel's hints on (off at first: they get in the way).
     pub hints: Signal<bool>,
     /// What plays the chart (the app's piano); none: silent.
@@ -253,6 +255,9 @@ pub const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(1
 /// What the choice of who the chart is shown for is remembered as.
 const SHOWN_FOR: &str = "shown-for";
 
+/// What the page leaves out, as it's remembered.
+const LEFT_OUT: &str = "left-out";
+
 impl Keyflow {
     /// The window's state, made once in its root, over `library`, opening
     /// `open` (or the library's first chart) on the chart space.
@@ -269,6 +274,11 @@ impl Keyflow {
             .as_ref()
             .and_then(|supply| supply.memory.as_ref()?.0.get(SHOWN_FOR))
             .and_then(|who| crate::shown::ShownFor::named(&who))
+            .unwrap_or_default();
+        let left_out = supply
+            .as_ref()
+            .and_then(|supply| supply.memory.as_ref()?.0.get(LEFT_OUT))
+            .map(|kept| crate::shown::LeftOut::named(&kept))
             .unwrap_or_default();
         let home_first = supply.as_ref().is_some_and(|supply| supply.home_first);
         let first = open
@@ -301,6 +311,7 @@ impl Keyflow {
             stage: Signal::new(None),
             hints: Signal::new(false),
             shown_for: Signal::new(shown_for),
+            left_out: Signal::new(left_out),
             said: Signal::new(None),
             note: Signal::new(None),
             player: Signal::new(player),
@@ -535,9 +546,16 @@ impl Keyflow {
                     }
                     why => why,
                 },
-                Action::Print | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
+                Action::Print | Action::PrintParts | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
                 Action::ShowFor(who) => {
                     self.show_for(who);
+                    None
+                }
+                Action::Words | Action::Cues => {
+                    let mut left = *self.left_out.peek();
+                    let which = if action == Action::Words { &mut left.words } else { &mut left.cues };
+                    *which = !*which;
+                    self.leave_out(left);
                     None
                 }
                 Action::CloseTab => self.close_shown(),
@@ -725,8 +743,15 @@ impl Keyflow {
         })
     }
 
-    /// The whole chart `by` semitones up: its keys, chords and written
-    /// notes. A song's recording stays as it is.
+    /// The page without what `left` names from here on, in the next window too.
+    pub fn leave_out(self, left: crate::shown::LeftOut) {
+        let mut out = self.left_out;
+        out.set(left);
+        if let Some(memory) = self.supply.peek().as_ref().and_then(|supply| supply.memory.clone()) {
+            memory.0.set(LEFT_OUT, &left.id());
+        }
+    }
+
     /// The chart shown for `who` from here on, in the next window too.
     pub fn show_for(self, who: crate::shown::ShownFor) {
         let mut shown = self.shown_for;
@@ -736,6 +761,8 @@ impl Keyflow {
         }
     }
 
+    /// The whole chart `by` semitones up: its keys, chords and written
+    /// notes. A song's recording stays as it is.
     fn transpose(self, by: i8) -> Result<(), String> {
         self.flush_typed();
         let text = chart_editing::transpose(&self.chart.peek().text, by).map_err(|why| why.to_string())?;

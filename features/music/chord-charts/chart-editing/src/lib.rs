@@ -17,6 +17,7 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
+mod leave_out;
 mod lines;
 mod marks;
 mod page;
@@ -25,6 +26,7 @@ mod snippet;
 mod text;
 mod transpose;
 
+pub use leave_out::leaving_out;
 pub use lines::{Header, header_of, retitled};
 pub use marks::bar_marks;
 pub use page::{opening_of, page_of};
