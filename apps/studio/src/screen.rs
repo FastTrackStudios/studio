@@ -445,6 +445,8 @@ pub struct Screen {
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
+    /// What the engine last said to the audio editor's reads.
+    pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
     /// arrangement's media browser. Looked at every [`MEDIA_EVERY_FRAMES`].
     pub media: Signal<Vec<(String, f64)>>,
@@ -633,6 +635,7 @@ impl Screen {
             deferred: Rc::default(),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
+            audio_reads: Signal::new(audio_editor_view::Reads::default()),
             media: Signal::new(Vec::new()),
             media_scan: Rc::new(RefCell::new(None)),
             live: Signal::new(None),
@@ -1067,7 +1070,7 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, None);
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, AskedFor::Itself);
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -1688,6 +1691,7 @@ impl Screen {
                     })
                     .collect(),
             )),
+            Asked::Read { number, query } => self.read_engine(number, query),
             Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
             Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
         }
@@ -1966,13 +1970,20 @@ impl Screen {
         let mut busy = self.engine_busy;
         *busy.write() += asks.len();
         for ask in asks {
-            let (action, folder) = match ask {
-                EngineAsk::Editing(action) => (Action::Editing(action), None),
-                EngineAsk::Edit(request) => (Action::Edit(request), None),
-                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
+            let (action, wanted) = match ask {
+                EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Itself),
+                EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Itself),
+                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::Comp(group)),
             };
-            asking.ask(action, folder);
+            asking.ask(action, wanted);
         }
+    }
+
+    /// A read for the audio editor, on the same thread, in its turn: what's
+    /// said lands in `audio_reads` with its number.
+    fn read_engine(&self, number: u64, query: editing::EditQuery) {
+        let Some(apart) = self.platform.studio.borrow().apart() else { return };
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(Action::EditRead(query), AskedFor::Preview(number));
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -1991,12 +2002,25 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        if !answers.is_empty() {
+        let done = answers.iter().filter(|(_, wanted)| !matches!(wanted, AskedFor::Preview(_))).count();
+        if done > 0 {
             let mut busy = self.engine_busy;
-            let left = busy.peek().saturating_sub(answers.len());
+            let left = busy.peek().saturating_sub(done);
             busy.set(left);
         }
-        for (ran, folder) in answers {
+        for (ran, wanted) in answers {
+            let folder = match wanted {
+                AskedFor::Itself => None,
+                AskedFor::Comp(folder) => Some(folder),
+                AskedFor::Preview(number) => {
+                    // Refused, there's nothing to show: the bar says so by
+                    // saying nothing.
+                    let said = answered(ran.answer).and_then(|answer| if let editing::EditAnswer::Preview(said) = answer { Some(Rc::new(said)) } else { None });
+                    let mut reads = self.audio_reads;
+                    reads.write().preview = Some((number, said));
+                    continue;
+                }
+            };
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
@@ -3815,25 +3839,47 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// What an engine ask comes back with, and the editing group it was for.
-type EngineAnswer = (crate::studio::RanApart, Option<track::TrackId>);
+/// What an engine ask was for.
+#[derive(Debug, Clone, Copy)]
+enum AskedFor {
+    /// What it does, or a refusal said.
+    Itself,
+    /// A comp of this folder's tracks.
+    Comp(track::TrackId),
+    /// The audio editor's picture of a quantise, by its number.
+    Preview(u64),
+}
+
+/// A read's answer; refused, or not one, none and why in the log.
+fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Option<editing::EditAnswer> {
+    match answer {
+        Ok(value) => value.and_then(|value| serde_json::from_value(value).inspect_err(|why| tracing::warn!(%why, "the engine's answer isn't one")).ok()),
+        Err(why) => {
+            tracing::info!(%why, "the engine refused a read");
+            None
+        }
+    }
+}
+
+/// What an engine ask comes back with, and what it was for.
+type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start(apart: crate::studio::Apart) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, folder) in asked {
+            for (action, wanted) in asked {
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((apart.run(action), folder));
+                let _ = answer.send((apart.run(action), wanted));
             }
         });
         if let Err(why) = started {
@@ -3842,9 +3888,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+    fn ask(&self, action: Action, wanted: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, folder));
+        let _ = self.asks.send((action, wanted));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
@@ -4792,6 +4838,7 @@ fn AudioEditorPanel() -> Element {
                 playhead: screen.playhead,
                 playing_now: playing,
                 busy: listening(),
+                reads: screen.audio_reads,
                 stores,
                 execute,
                 meter: screen.audio.clone(),

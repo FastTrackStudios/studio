@@ -12,6 +12,7 @@
 //!   context to `audio_editor.*`, which the window hands to the
 //!   editor's [`AudioRemote`].
 
+mod bar;
 mod controls;
 mod drawn;
 mod heads;
@@ -21,8 +22,10 @@ mod remote;
 mod samples;
 mod view;
 
+use std::rc::Rc;
+
 use audio_editor::AudioEditorAction;
-use editing::{EditRequest, EditingAction};
+use editing::{EditQuery, EditRequest, EditingAction, Previewed};
 use item::{ItemAction, ItemId};
 
 pub use remote::AudioRemote;
@@ -39,6 +42,13 @@ pub enum Ask {
     Edit(EditRequest),
 }
 
+/// The engine's last answer to each read, with the number it was asked by;
+/// nothing in it, refused.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Reads {
+    pub preview: Option<(u64, Option<Rc<Previewed>>)>,
+}
+
 /// What the editor asks of its window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
@@ -49,6 +59,9 @@ pub enum Edit {
     Editing(Vec<EditingAction>),
     /// In order, off the window's thread.
     Engine(Vec<Ask>),
+    /// Asked the same way, nothing changed: its answer comes back in
+    /// [`Reads`] with its number.
+    Read { number: u64, query: EditQuery },
     Select(Vec<ItemId>),
     Seek(f64),
 }

@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Side};
+use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Quantise, Side};
 use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, HIT_ROW, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
@@ -16,11 +16,14 @@ use project::ProjectState;
 use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
-use crate::Edit;
+use crate::bar::{self, Comes, QuantiseBar};
+use crate::{Ask, Edit, Reads};
 use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::model::asking::Asking;
 use crate::model::cuts;
+use crate::model::quantise;
 use crate::model::hits::{self, Heard, Offer, Picked};
 use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
 use crate::model::touch::{Fingers, Touched};
@@ -82,6 +85,8 @@ pub fn AudioEditor(
     /// The engine is at something it was asked.
     #[props(default)]
     busy: bool,
+    /// What it said to the last [`Edit::Read`]s.
+    reads: ReadSignal<Reads>,
     #[props(default)] stores: Option<Stores>,
     execute: Callback<Edit>,
     #[props(default)] meter: Option<Meter>,
@@ -193,6 +198,43 @@ pub fn AudioEditor(
         }))
     };
 
+    // ── what a quantise would do ────────────────────────────────────────
+    // The engine works it out on a copy, one at a time, the newest next.
+    let mut trying = use_signal(Asking::default);
+    let mut edits = use_signal(|| 0u64);
+    use_effect(move || {
+        drop(heard.read());
+        edits += 1;
+    });
+    let tried = use_hook(|| Rc::new(Cell::new(0u64)));
+    use_effect(move || {
+        let query = {
+            let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked.read());
+            let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
+            group.filter(|_| view.quantising).and_then(|group| quantise::preview(group, &picked, &view.quantise))
+        };
+        let changed = tried.replace(edits()) != *edits.peek();
+        if trying.peek().wants(query.as_ref(), changed) {
+            let ask = trying.write().want(query, changed);
+            if let Some((number, query)) = ask {
+                send.call(Edit::Read { number, query });
+            }
+        }
+    });
+    use_effect(move || {
+        let answered = reads.read().preview.as_ref().map(|(number, _)| *number);
+        if let Some(number) = answered {
+            let next = trying.write().answered(number);
+            if let Some((number, query)) = next {
+                send.call(Edit::Read { number, query });
+            }
+        }
+    });
+    let previewed = {
+        let (reads, trying) = (reads.read(), trying.read());
+        reads.preview.as_ref().filter(|(number, _)| trying.shows(*number)).and_then(|(_, said)| said.clone())
+    };
+
     // ── what's drawn ────────────────────────────────────────────────────
     let (classes, hits): (Vec<_>, Rc<[Hit]>) = {
         let (marks, picked) = (marks.read(), picked.read());
@@ -219,7 +261,7 @@ pub fn AudioEditor(
     let marks_drawn = Marks {
         classes: classes.clone(),
         hits: hits.clone(),
-        ..Marks::default()
+        moves: previewed.as_ref().map_or_else(|| Rc::new([]) as Rc<[_]>, |said| quantise::moves(said, &classes).into()),
     };
     let head = head_height(classes.len());
     rows.change(|rows| *rows = classes.len());
@@ -452,6 +494,29 @@ pub fn AudioEditor(
             send.call(Edit::Engine(asks));
         }
     });
+    // The quantise the bar stands for, asked for; until it's done, the bar
+    // says so.
+    let mut quantising = use_signal(|| false);
+    let apply = {
+        let scene = scene.clone();
+        use_callback(move |()| {
+            let request = {
+                let (project, opened) = (project.peek(), opened.peek());
+                let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| project.editing.group(id)).filter(|_| !busy);
+                group.map(|group| quantise::request(group, &scene.borrow().picked, &view.peek().quantise))
+            };
+            if let Some(request) = request {
+                quantising.set(true);
+                send.call(Edit::Engine(vec![Ask::Edit(request)]));
+            }
+        })
+    };
+    use_effect(use_reactive!(|(busy,)| {
+        if !busy && *quantising.peek() {
+            quantising.set(false);
+        }
+    }));
+    let mut grooving = use_signal(|| None::<f64>);
     let press_key = {
         let (scene, live, feed) = (scene.clone(), live.clone(), feed.clone());
         use_callback(move |key: AudioKey| {
@@ -469,6 +534,11 @@ pub fn AudioEditor(
             match key {
                 AudioKey::SwitchSides => return send.call(Edit::View(other_side(side()))),
                 AudioKey::FindHits => return find.call(()),
+                AudioKey::QuantiseBar => {
+                    let on = !view.peek().quantising;
+                    return send.call(Edit::View(AudioEditorAction::ShowQuantise { on }));
+                }
+                AudioKey::Quantise => return apply.call(()),
                 AudioKey::NextHit | AudioKey::PreviousHit => {
                     let next = {
                         let scene = scene.borrow();
@@ -753,6 +823,19 @@ pub fn AudioEditor(
         EditTool::Trim => "col-resize",
         EditTool::Fade => "ew-resize",
     };
+    let (barred, quantises, grooved) = {
+        let (view, project) = (view.read(), project.read());
+        let groove = view.quantise.groove.and_then(|track| project.tracks.get(track)).map(|track| track.name.clone());
+        (view.quantising, view.quantise, groove)
+    };
+    let ready = !classes.is_empty() && !hits.is_empty();
+    let under = BAR + if barred { bar::TALL } else { 0.0 };
+    let comes = previewed.as_ref().map(|said| Comes {
+        before: said.before.average_ms,
+        after: said.after.average_ms,
+        moves: said.report.moved as usize,
+    });
+    let rooted = own.clone();
     let has_selection = !selected.read().is_empty();
     rsx! {
         div {
@@ -782,7 +865,8 @@ pub fn AudioEditor(
                 }
                 Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
                 Gap {}
-                Press { name: "Find hits", word: if busy { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
+                Press { name: "Find hits", word: if busy && !quantising() { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
+                Press { name: "Quantise bar", word: "Quantise", on: barred, off: !ready, onpress: move |()| press_key.call(AudioKey::QuantiseBar) }
                 if edited {
                     Gap {}
                     Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Playing })) }
@@ -800,6 +884,25 @@ pub fn AudioEditor(
                 Gap {}
                 Press { name: "Show the selection", icon: icon::SELECTION, off: !has_selection, onpress: move |()| press_key.call(AudioKey::FitSelection) }
                 Press { name: "Show everything", icon: icon::ALL, onpress: move |()| press_key.call(AudioKey::FitAll) }
+            }
+            if barred {
+                QuantiseBar {
+                    quantise: quantises,
+                    groove: grooved,
+                    comes,
+                    working: trying.read().waits(),
+                    part: picked.read().len() > 1,
+                    busy,
+                    onset: move |quantise| send.call(Edit::View(AudioEditorAction::SetQuantise { quantise })),
+                    ongroove: move |x: f64| {
+                        let Some(own) = rooted.borrow().clone() else { return };
+                        spawn(async move {
+                            let left = own.get_client_rect().await.map_or(0.0, |rect| rect.origin.x);
+                            grooving.set(Some((x - left).max(0.0)));
+                        });
+                    },
+                    onapply: move |()| apply.call(()),
+                }
             }
             div { style: "position:relative; flex:1 1 0; min-height:0;",
                 div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
@@ -873,9 +976,9 @@ pub fn AudioEditor(
                 Menu {
                     rows: rows.iter().map(|(word, on, _)| MenuRow::item(word.clone(), *on)).collect::<Vec<_>>(),
                     left: HEADS + x,
-                    top: BAR + y,
+                    top: under + y,
                     width: 190.0,
-                    room: Some((HEADS + size().0, BAR + size().1)),
+                    room: Some((HEADS + size().0, under + size().1)),
                     on_pick: move |n: usize| {
                         if let Some((_, _, offer)) = rows.get(n) {
                             offered.call(offer.clone());
@@ -883,6 +986,24 @@ pub fn AudioEditor(
                     },
                     on_close: move |()| {
                         menu.set(None);
+                        refocus.call(());
+                    },
+                }
+            }
+            if let Some((left, (rows, picks))) = grooving().zip(opened.read().as_ref().map(|shown| quantise::groove_rows(&project.read(), shown, quantises.groove))) {
+                Menu {
+                    rows,
+                    left,
+                    top: under,
+                    width: 220.0,
+                    room: Some((HEADS + size().0, under + size().1)),
+                    on_pick: move |n: usize| {
+                        if let Some(groove) = picks.get(n) {
+                            send.call(Edit::View(AudioEditorAction::SetQuantise { quantise: Quantise { groove: *groove, ..quantises } }));
+                        }
+                    },
+                    on_close: move |()| {
+                        grooving.set(None);
                         refocus.call(());
                     },
                 }
