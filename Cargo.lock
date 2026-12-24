@@ -1767,6 +1767,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-editor"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "audio-editor-canvas"
+version = "26.12.3"
+dependencies = [
+ "anyrender",
+ "audio-editor",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "frame",
+ "fts-audio-ui",
+ "item",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "tempo-map",
+ "theme",
+ "time 26.12.3",
+ "web-canvas",
+ "web-time",
+]
+
+[[package]]
+name = "audio-editor-view"
+version = "26.12.3"
+
+[[package]]
 name = "audio-files"
 version = "26.12.3"
 dependencies = [
@@ -18768,6 +18803,7 @@ name = "reference-lane"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "media",
  "song-base",
  "timeline-lanes",
@@ -24402,7 +24438,9 @@ name = "timeline-lanes"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "dioxus",
+ "item",
  "kurbo 0.13.1",
  "media",
  "peniko 0.6.1",
