@@ -1,7 +1,6 @@
 ---
 "audio-editor" = "minor"
 "audio-editor-view" = "minor"
-"audio-editor-canvas" = "patch"
 "factory-settings" = "patch"
 "studio" = "patch"
 ---
