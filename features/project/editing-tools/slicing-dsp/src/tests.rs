@@ -7,6 +7,7 @@
 //! timeline and in the recording) back into one, with its slowest and
 //! fastest span rate, so the old expectations read as they were.
 
+use audio_item::AudioItem;
 use comping::LaneId;
 use editing::render::{Joins, Piece, TrackLanes};
 use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
@@ -92,6 +93,7 @@ fn lanes(source: Vec<Item>) -> TrackLanes {
         edit_lane: LaneId(1),
         edit: Vec::new(),
         source,
+        guide: Vec::new(),
     }
 }
 
@@ -140,6 +142,26 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     assert!(near(kick.fade_out.seconds, 0.005) && near(drawn.fade_in.seconds, 0.005));
     // The old fades: the kick's out and the snare's in, each 4 ms.
     assert!(near(drawn.fade_out.seconds, 0.004) && near(snare.fade_in.seconds, 0.004));
+}
+
+#[test]
+fn a_drawn_copy_keeps_in_phase_with_the_guide_playing_beside_it() {
+    // The mic's file starts 1 s into the song's, the overheads' at 1.5 s.
+    let mut lanes = lanes(vec![slice(1, "tom.wav", (0.0, 3.0, 1.0))]);
+    lanes.guide = vec![slice_on(TrackId(9), 2, "over.wav", (0.0, 3.0, 1.5))];
+    let piece = Piece {
+        start: 1.0,
+        end: 1.3,
+        shift: 0.0,
+        drawn_to: Some(1.35),
+        drawn_from: Some(1.08),
+        crossfade: None,
+    };
+    let items = places(&lanes.source, &render(&lanes, &[piece], (1.0, 1.35), Joins::default(), &mut ids()));
+    let guides: Vec<Option<audio_item::Guide>> = items.iter().map(|i| AudioItem::from_data(&i.data).expect("audio").guide).collect();
+    let [None, Some(guide)] = guides.as_slice() else { panic!("only the drawn part: {guides:?}") };
+    assert_eq!(guide.source.0, "over.wav");
+    assert!(near(guide.later, 0.5), "{guide:?}");
 }
 
 /// One item a render placed, as the old engine wrote it: where, how long,
@@ -389,6 +411,7 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
             edit_lane: LaneId(2),
             edit: edit.clone(),
             source: source.clone(),
+            guide: Vec::new(),
         };
         let actions = render(&lanes, &pieces, (0.0, 2.0), Joins::default(), &mut ids());
         let start: Vec<Item> = source.into_iter().chain(edit).collect();

@@ -21764,6 +21764,7 @@ dependencies = [
 name = "slicing-dsp"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "comping",
  "editing",
  "item",
