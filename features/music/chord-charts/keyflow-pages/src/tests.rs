@@ -2986,6 +2986,50 @@ mod bars_and_sections {
         );
     }
 
+    /// `selected`, then `keys` pressed, Ctrl held for those written `^d`:
+    /// the chart's body after them.
+    fn typed(selected: Selected, keys: &[&str]) -> String {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        for (n, key) in keys.iter().enumerate() {
+            let (ctrl, key) = key.strip_prefix('^').map_or((false, *key), |key| (true, key));
+            window.in_runtime(|| assert!(keyflow.press(key, ctrl, false, false), "{key} does something"));
+            window.settle(30.0 + 20.0 * n as f64);
+        }
+        window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+    }
+
+    #[test]
+    fn dynamics_and_hairpins_have_keys() {
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let made = typed(beat, &["^d", "m", "f", "Enter"]);
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
+        // On a section's name it is the section again, as it was.
+        let made = typed(Selected::Section(2), &["^d"]);
+        assert_eq!(made.matches("CH 2\nAm\nD").count(), 2, "{made}");
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = typed(bars, &["<"]);
+        assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
+        assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_repeat_is_played_as_many_times_as_the_palette_offers() {
+        use crate::actions::Mark;
+        let bars = Selected::Bars { from: 1, to: 4 };
+        for times in [2, 4, 9] {
+            let made = after(bars, &[Action::Mark(Mark::RepeatEnd(times))]);
+            let end = if times == 2 { ":|".to_owned() } else { format!(":|x{times}") };
+            assert!(made[0].contains("|: G") && made[0].contains(&end), "{}", made[0]);
+        }
+        for mark in Mark::all() {
+            assert_eq!(chart::check_mark(&mark.bar_mark(100)), Ok(()), "{}", mark.label());
+        }
+    }
+
     #[test]
     fn a_section_is_copied_again_moved_and_taken_out() {
         let section = Selected::Section(2);

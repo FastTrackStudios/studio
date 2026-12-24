@@ -213,7 +213,8 @@ const EDGE: f64 = 5.0;
 const TOUCH_ROW: f64 = 44.0;
 const FOOT: f64 = 172.0;
 
-/// `groups` without what the keys under the menu do.
+/// `groups` without what the keys under the menu do, and with the palette,
+/// which the keys stand in for.
 fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
     let on_a_key = |row: &Row| {
         matches!(
@@ -222,8 +223,10 @@ fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
                 | Runs::Page { view: V::ChartDelete, .. }
         )
     };
-    groups
-        .into_iter()
+    // Every mark and symbol there is: a mouse has the palette beside the chart.
+    let all = vec![Row::window("All marks and symbols", Action::Palette)];
+    std::iter::once(all)
+        .chain(groups)
         .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
         .filter(|group| !group.is_empty())
         .collect()
@@ -378,7 +381,7 @@ mod tests {
         let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
         assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
         assert!(
-            left.contains(&"Paste at half length") && left.contains(&"Add a bar after"),
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after") && left.contains(&"All marks and symbols"),
             "{left:?}"
         );
     }
