@@ -301,26 +301,27 @@ pub(super) fn folded_system_gap(config: &ChartLayoutConfig) -> f64 {
     config.spatium * 1.5
 }
 
-fn collect_system_ink_bounds(scene: &SceneNode, page: &PageLayout) -> Vec<Option<Rect>> {
+/// What each of the scene's nodes that draws inks, and whether it is a named
+/// element: measured once, for every page to find its own in.
+fn scene_ink(scene: &SceneNode) -> Vec<(bool, Rect)> {
+    scene
+        .iter_with_transforms()
+        .filter(|(node, _)| !node.commands.is_empty() && node.metadata.get("section_start_dynamic").is_none_or(|value| value != "true"))
+        .filter_map(|(node, transform)| Some((node.id.is_some(), notation_renderer::scene_ink_bounds(node, transform)?)))
+        .collect()
+}
+
+fn collect_system_ink_bounds(ink: &[(bool, Rect)], page: &PageLayout) -> Vec<Option<Rect>> {
     let mut bounds_by_system = vec![None; page.systems.len()];
     let content_x0 = page.x_offset + page.margins.left;
     let content_x1 = page.x_offset + page.width - page.margins.right;
     let margin_label_cutoff_x = content_x0 + 80.0;
 
-    for (node, transform) in scene.iter_with_transforms() {
-        if node.commands.is_empty() {
-            continue;
-        }
-        if node.metadata.get("section_start_dynamic").is_some_and(|value| value == "true") {
-            continue;
-        }
-        let Some(bounds) = notation_renderer::scene_ink_bounds(node, transform) else {
-            continue;
-        };
+    for &(named, bounds) in ink {
         if is_page_background(bounds, page) {
             continue;
         }
-        if node.id.is_none() && bounds.x1 <= margin_label_cutoff_x {
+        if !named && bounds.x1 <= margin_label_cutoff_x {
             continue;
         }
         if bounds.x1 <= content_x0 || bounds.x0 >= content_x1 {
@@ -493,8 +494,9 @@ impl ChartLayoutEngine {
         for _ in 0..1 {
             let mut page_shift_plans: Vec<(u32, Vec<(usize, f64)>)> = Vec::new();
 
+            let ink = scene_ink(&result.scene);
             for page in &result.pages {
-                let mut system_bounds = collect_system_ink_bounds(&result.scene, page);
+                let mut system_bounds = collect_system_ink_bounds(&ink, page);
                 // A folded row's ink is a rule and a word centred on it, and
                 // the word's bounding box swings with its letters. Measuring
                 // that leaves four folded rows sitting at four different

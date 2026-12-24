@@ -865,6 +865,9 @@ mod window {
         assert!(settled(first, last, TYPING_SETTLE, last + TYPING_SETTLE));
         let long_run = first + TYPING_LONGEST;
         assert!(settled(first, long_run, TYPING_SETTLE, long_run), "a run of keys isn't kept from the page for longer");
+        let millis = std::time::Duration::from_millis;
+        let pauses = [0, 40, 400].map(|drawing| crate::state::typing_pause(millis(drawing)));
+        assert_eq!(pauses, [millis(30), millis(60), TYPING_SETTLE], "a quick chart follows every key, a slow one waits for the pause");
     }
 
     #[test]
