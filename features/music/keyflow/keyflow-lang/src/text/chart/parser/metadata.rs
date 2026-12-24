@@ -53,14 +53,17 @@ impl<'a> ChartParser<'a> {
             return Ok(idx);
         }
 
-        if Self::looks_like_pure_metadata_line(first_line) {
+        // `1999`, `22`: a song's name, not its tempo or its first degree.
+        let number = first_line.len() > 1 && first_line.parse::<u32>().is_ok_and(|n| !(40..=400).contains(&n));
+
+        if !number && Self::looks_like_pure_metadata_line(first_line) {
             // No title, just metadata like "4/4 #G"
             self.parse_metadata_line(first_line)?;
             idx += 1;
             return self.continue_metadata_parsing(lines, idx);
         }
 
-        if Self::looks_like_chord_content(first_line) {
+        if !number && Self::looks_like_chord_content(first_line) {
             // No title, starts with chords
             return Ok(idx);
         }
@@ -564,7 +567,8 @@ impl<'a> ChartParser<'a> {
             // pure-metadata line and is consumed before the chord check, so the
             // chart renders nothing.
             let is_tempo = Tempo::parse_text(part).is_some() && !part.parse::<u32>().is_ok_and(|n| (1..=7).contains(&n));
-            let is_time_sig = Self::parse_time_signature(part).is_some();
+            // `24/7` is a name: no meter counts sevenths.
+            let is_time_sig = Self::parse_time_signature(part).is_some_and(|(_, value)| value.is_power_of_two());
             let is_key = (part.starts_with('#') || part.starts_with('b')) && Key::parse(part).is_ok();
 
             if !is_tempo && !is_time_sig && !is_key {
