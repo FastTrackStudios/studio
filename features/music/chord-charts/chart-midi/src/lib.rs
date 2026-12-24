@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use chord_chart::Chart;
+use chord_chart::chart::melody::MelodyNote;
 use chord_chart::chart::types::{ChordInstance, RhythmElement};
 use chord_chart::chart::{LayoutBreak, RepeatMark};
 use chord_chart::chord::{ChordRhythm, PushPullAmount, PushPullBase};
@@ -404,7 +405,8 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                         .next_back()
                         .map_or(chart.initial_key.as_ref(), |(_, key)| Some(*key))
                 });
-            match own.flatten().filter(|own| Some(*own) != key.as_ref()) {
+            let own = own.flatten();
+            match own.filter(|own| Some(*own) != key.as_ref()) {
                 Some(own) => write_pass(
                     &mut item,
                     sounds(chart, bars, k),
@@ -426,7 +428,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                     &loudness,
                 ),
             }
-            write_melodies(&mut item, measure, at, bar, &loudness);
+            write_melodies(&mut item, measure, own.or(key.as_ref()), at, bar, &loudness);
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
@@ -486,7 +488,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             }
         }
         write_marks(&mut item, measure, at, per_beat);
-        write_melodies(&mut item, measure, at, bar, &loudness);
+        write_melodies(&mut item, measure, key.as_ref(), at, bar, &loudness);
     }
     for change in &chart.tempo_changes {
         // Its place is its bar within its section, and the beat in that bar;
@@ -498,7 +500,12 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             .iter()
             .find(|b| b.section == change.section_index && b.index == index && b.pass == 1)
         {
-            add(&mut item, ticks(bar.at + beat), custom(names::TEMPO, [bpm]));
+            // In the bar's own beats: an eighth is half a quarter.
+            let unit = chart.sections[bar.section]
+                .measures()
+                .get(bar.index)
+                .map_or(4, |measure| measure.time_signature.1.max(1));
+            add(&mut item, ticks(bar.at + beat * 4.0 / f64::from(unit)), custom(names::TEMPO, [bpm]));
         } else if let Some(last) = bars.iter().rev().find(|b| b.section == change.section_index && b.pass == 1) {
             let length = chart.sections[last.section]
                 .measures()
@@ -676,45 +683,81 @@ fn write_chord(
 /// The channel a melody's first voice is on (the chords are on 0).
 pub const MELODY_CHANNEL: u8 = 1;
 
-/// A bar's melodies (`<< … ; m{ … } >>`): a pitched note as a MIDI note on
-/// [`MELODY_CHANNEL`] (plus its voice), spelt by its own name; a rest or
-/// a slash as notation at its place. Each carries its written token. On a
-/// repeat's later pass only the notes are, marked with it.
-fn write_melodies(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure, at: i64, bar: &PlacedBar, loudness: &Loudness) {
+/// The MIDI pitch of `spelling` in the octave its letter is in: `Cb:4` is
+/// the B below middle C, `B#:3` middle C.
+fn pitch_of(spelling: Spelling, octave: u8) -> Option<u8> {
+    let pitch = (i32::from(octave) + 1) * 12 + spelling.letter.natural() + i32::from(spelling.accidental);
+    u8::try_from(pitch).ok().filter(|pitch| *pitch < 128)
+}
+
+/// What a melody's note sounds: its pitch, a scale degree's in `key`, and
+/// the rest of its chord's. Empty for a rest, a slash, and a note whose
+/// octave isn't known.
+fn sounding(note: &MelodyNote, key: Option<&chord_chart::Key>) -> Vec<(Spelling, u8)> {
+    let own = match note.scale_degree {
+        Some(degree) => key
+            .and_then(|key| key.get_scale_degree(degree))
+            .and_then(|named| Spelling::parse(&named.name)),
+        None => Spelling::parse(&note.pitch),
+    };
+    let own = own.map(|spelling| (spelling, note.octave));
+    let more = note
+        .extra_pitches
+        .iter()
+        .filter_map(|(name, octave)| Some((Spelling::parse(name)?, octave.or(note.octave))));
+    own.into_iter()
+        .chain(more)
+        .filter_map(|(spelling, octave)| Some((spelling, pitch_of(spelling, octave?)?)))
+        .collect()
+}
+
+/// A bar's melodies (`<< … ; m{ … } >>`): a pitched note as MIDI notes on
+/// [`MELODY_CHANNEL`] (plus its voice), each spelt by its own name; a rest
+/// or a slash as notation at its place. Each carries its written token. On
+/// a repeat's later pass only the notes are, marked with it, as are a
+/// chord's notes after the first, which the first one's token writes.
+fn write_melodies(
+    item: &mut MidiItem,
+    measure: &chord_chart::chart::types::Measure,
+    key: Option<&chord_chart::Key>,
+    at: i64,
+    bar: &PlacedBar,
+    loudness: &Loudness,
+) {
     for (voice, melody) in measure.melodies.iter().enumerate() {
         let mut beat = 0.0;
         for note in &melody.notes {
             let length = 4.0 / f64::from(note.duration.max(1))
                 * if note.dotted { 1.5 } else { 1.0 }
                 * note.tuplet.map_or(1.0, |ratio| ratio.as_f64());
-            let pitched = note.scale_degree.is_none() && note.extra_pitches.is_empty();
+            let sounds = sounding(note, key);
             // A slash, rest or space has no pitch: its octave (which the
             // parser gives a slash) isn't written.
             let written = match note.octave {
-                Some(octave) if Spelling::parse(&note.pitch).is_none() => note.to_string().replacen(&format!(":{octave}"), "", 1),
+                Some(octave) if note.scale_degree.is_none() && Spelling::parse(&note.pitch).is_none() => {
+                    note.to_string().replacen(&format!(":{octave}"), "", 1)
+                }
                 _ => note.to_string(),
             };
             let token = Notation::custom(names::MELODY, [voice.to_string(), written]);
             let start = at + ticks(beat);
-            match (Spelling::parse(&note.pitch).filter(|_| pitched), note.octave) {
-                (Some(spelt), Some(octave)) if (i32::from(octave) + 1) * 12 + i32::from(spelt.pitch_class()) <= 127 => {
-                    let pitch = ((i32::from(octave) + 1) * 12 + i32::from(spelt.pitch_class())) as u8;
-                    let id = NoteId(item.notes.len() as u64);
-                    let channel = MELODY_CHANNEL.saturating_add(u8::try_from(voice).unwrap_or(0)).min(15);
-                    let marked = |name: &str| note.articulations.iter().any(|mark| mark == name);
-                    // The tune over its chords.
-                    let level = loudness.at(bar.section, bar.index, beat) + 10.0 + louder(marked("marcato"), marked("accent"));
-                    let sounding = Note {
-                        channel,
-                        spelling: Some(spelt),
-                        ..Note::new(start, ticks(length).max(1), pitch, struck(level))
-                    };
-                    item.notes.insert(id, sounding);
-                    let pass = (bar.pass != 1).then(|| Notation::custom(names::PASS, [bar.pass.to_string()]));
-                    item.notation.insert(id, pass.into_iter().chain([token]).collect());
-                }
-                _ if bar.pass != 1 => {}
-                _ => add(item, start, Body::Notation { notation: token }),
+            if sounds.is_empty() && bar.pass == 1 {
+                add(item, start, Body::Notation { notation: token.clone() });
+            }
+            for (nth, (spelt, pitch)) in sounds.into_iter().enumerate() {
+                let id = NoteId(item.notes.len() as u64);
+                let channel = MELODY_CHANNEL.saturating_add(u8::try_from(voice).unwrap_or(0)).min(15);
+                let marked = |name: &str| note.articulations.iter().any(|mark| mark == name);
+                // The tune over its chords.
+                let level = loudness.at(bar.section, bar.index, beat) + 10.0 + louder(marked("marcato"), marked("accent"));
+                let sounding = Note {
+                    channel,
+                    spelling: Some(spelt),
+                    ..Note::new(start, ticks(length).max(1), pitch, struck(level))
+                };
+                item.notes.insert(id, sounding);
+                let pass = (bar.pass != 1 || nth > 0).then(|| Notation::custom(names::PASS, [bar.pass.to_string()]));
+                item.notation.insert(id, pass.into_iter().chain([token.clone()]).collect());
             }
             beat += length;
         }
@@ -738,11 +781,8 @@ fn melody_token(token: &str, note: &Note) -> String {
         return token.to_string();
     };
     let octave_end = after.char_indices().next().map_or(0, |(i, c)| i + c.len_utf8());
-    let written_pitch = after[..octave_end]
-        .parse::<i32>()
-        .ok()
-        .map(|o| (o + 1) * 12 + i32::from(written.pitch_class()));
-    if written_pitch == Some(i32::from(note.pitch)) {
+    let written_pitch = after[..octave_end].parse::<u8>().ok().and_then(|octave| pitch_of(written, octave));
+    if written_pitch == Some(note.pitch) {
         return token.to_string();
     }
     let spelt = note.spelling.unwrap_or_else(|| Spelling::plain(note.pitch, false));

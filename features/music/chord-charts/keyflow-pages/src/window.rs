@@ -91,6 +91,11 @@ pub fn KeyflowWindow(
     // The person's own marks on it, read as it's shown.
     let shown = use_memo(move || keyflow.chart.read().from.clone());
     use_effect(move || keyflow.show_marks(&shown.read()));
+    // And what was typed in it before that its song couldn't take.
+    use_effect(move || {
+        let _shown = shown.read();
+        keyflow.take_up_unread();
+    });
     // The player hears the chart as it is, once an edit's page is drawn.
     use_effect(move || {
         let _changed = keyflow.chart.read();
@@ -231,7 +236,7 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only { rsx! {} } else { rsx! { PhoneTop {} } }),
+                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),
@@ -570,6 +575,8 @@ fn ChartCentre() -> Element {
     });
     let execute = use_callback(move |action: ChartAction| execute_all.call(vec![action]));
     let mut told = keyflow.page;
+    // The chart as it was when the page was last pressed.
+    let mut pressed = use_signal(|| None::<u64>);
     let (only, taps) = (keyflow.chart_only(), keyflow.taps_toggle());
     // Stopped, a phone's chart shows where Play starts again, as its progress does.
     let playhead = match (keyflow.playhead)() {
@@ -584,7 +591,10 @@ fn ChartCentre() -> Element {
         (hinted != notation_view::gesture::Selected::Nothing).then_some(hinted)
     });
     rsx! {
-        div { "data-slot-centre": "chart", style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+        div {
+            "data-slot-centre": "chart",
+            style: "position:absolute; inset:0; display:flex; background:#0D0E10;",
+            onpointerdown: move |_| pressed.set(Some(keyflow.chart.peek().revision)),
             EngravedPage {
                 width: keyflow.chart_room(),
                 text,
@@ -647,9 +657,12 @@ fn ChartCentre() -> Element {
                             selecting.set(None);
                         }
                     }
-                    // Something selected on the page: the keyboard is the
+                    // Something pressed on the page: the keyboard is the
                     // page's again (the text lets go as it loses focus too).
-                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) {
+                    // The page also selects another bar as typing changes the
+                    // bars under it, and the keyboard is the text's then.
+                    let by_press = *pressed.peek() == Some(keyflow.chart.peek().revision);
+                    if told.peek().selected != state.selected && !keyflow.echoed(state.selected) && by_press {
                         let mut typing = keyflow.text_focused;
                         if *typing.peek() {
                             typing.set(false);

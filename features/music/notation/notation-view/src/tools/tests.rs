@@ -340,6 +340,41 @@ fn armed_in_a_host_the_tool_has_every_key_across_its_commits() {
 }
 
 #[test]
+fn what_is_typed_is_kept_by_escape_and_by_a_press_elsewhere() {
+    let put = |chord: &str| ChartAction::SetChord {
+        bar: 2,
+        beat: 1,
+        chord: chord.into(),
+    };
+    let typing = |text: &str| {
+        let context = shared();
+        context.borrow_mut().editing = gesture::Editing {
+            selected: Selected::Beat { bar: 2, beat: 1 },
+            typing: gesture::Typing::new(gesture::Entry::Chord, text),
+        };
+        context
+    };
+    let context = typing("f7");
+    assert_eq!(typed(&mut context.borrow_mut(), "Escape"), Some(put("F7")));
+    assert!(context.borrow().editing.typing.is_none());
+    // Nothing typed, or what can't be written: out of the field, no edit.
+    for nothing in ["", "Hm?"] {
+        let context = typing(nothing);
+        assert_eq!(typed(&mut context.borrow_mut(), "Escape"), None, "{nothing:?}");
+        assert!(context.borrow().editing.typing.is_none(), "{nothing:?}");
+    }
+    // Pressed on another bar: written, and that bar is what's selected.
+    let context = typing("f7");
+    let mut tool = ChartTool::new(context.clone());
+    let Out::Commit(edits) = tool.input(&geometry(), &press(Point { x: 250.0, y: 20.0 }, &geometry())) else {
+        panic!("the chord typed isn't kept")
+    };
+    assert_eq!(edits, [put("F7")]);
+    let context = context.borrow();
+    assert_eq!((context.editing.selected.bar(), context.editing.typing.is_none()), (Some(3), true));
+}
+
+#[test]
 fn a_double_click_on_a_chord_types_it_again() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());
@@ -517,4 +552,58 @@ fn a_press_just_off_the_staff_selects_its_beat() {
     assert_eq!(picked(45.0), Selected::Beat { bar: 2, beat: 3 }, "under it");
     assert_eq!(picked(-2.0), Selected::Beat { bar: 2, beat: 3 }, "over it");
     assert_eq!(picked(70.0), Selected::Nothing, "the paper");
+}
+
+/// A chord's shape typed: from the one its diagram has, a bad one still
+/// there to put right, a good one among the chart's own.
+#[test]
+fn a_chords_shape_is_typed_over_the_one_found_and_written_among_the_charts_own() {
+    let mut context = Context {
+        page: page(),
+        model: Some(Rc::new(
+            Model::read("Song\n#C 120bpm 4/4\n\\frets = \"G 355433\"\n\nVS 3\nG\nC // D //\nEm\n").expect("reads"),
+        )),
+        ..Context::default()
+    };
+    let field = |context: &Context| context.editing.typing.clone().map(|typing| (typing.text, typing.selected));
+    let on = |bar: u32, beat: u32| gesture::Editing {
+        selected: Selected::Beat { bar, beat },
+        typing: None,
+    };
+    context.editing = on(1, 1);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!(field(&context), Some(("355433".into(), true)), "the chart's own");
+    context.editing = on(2, 1);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!(field(&context), Some(("x32010".into(), true)), "the one found");
+    for key in ["x", "3"] {
+        assert_eq!(typed(&mut context, key), None);
+    }
+    assert_eq!(typed(&mut context, "Enter"), None, "two strings aren't a shape");
+    assert!(
+        context.said.as_deref().is_some_and(|said| said.contains("6 strings")),
+        "{:?}",
+        context.said
+    );
+    for key in ["5", "5", "5", "3"] {
+        assert_eq!(typed(&mut context, key), None);
+    }
+    let header = |field, value: &str| ChartAction::SetHeader {
+        field,
+        value: value.into(),
+    };
+    assert_eq!(
+        typed(&mut context, "Enter"),
+        Some(header(chart::HeaderField::Frets, "G 355433, C x35553"))
+    );
+    assert_eq!(
+        context.more,
+        [header(chart::HeaderField::Fretboards, "guitar")],
+        "and its diagrams shown"
+    );
+    assert_eq!(field(&context), None);
+
+    context.editing = on(2, 2);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!((field(&context), context.said.as_deref()), (None, Some("Select a chord first")));
 }

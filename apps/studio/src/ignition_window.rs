@@ -62,6 +62,56 @@ pub fn use_output(screen: &Screen) -> (Signal<Output>, Signal<Option<dmx_out::Ou
     (output, wire)
 }
 
+/// How many looks "slowed" stays up after the last strobe that was.
+const NOTE_LOOKS: u32 = 6;
+
+/// What the strip says of the strobes a venue's ceiling slows, as the safety
+/// read's counts grow.
+#[derive(Default)]
+struct StrobeNote {
+    seen: Option<u64>,
+    looks: u32,
+    says: Option<String>,
+}
+
+impl StrobeNote {
+    fn look(&mut self, safety: &lights::LightsSafety) -> Option<String> {
+        if self.seen.replace(safety.slowed).is_some_and(|seen| safety.slowed > seen) {
+            self.looks = NOTE_LOOKS;
+            self.says = Some(match safety.slowed_to_hz {
+                0 => "Strobe held open".to_owned(),
+                hz => format!("Strobe slowed to {hz} Hz"),
+            });
+        } else if self.looks > 0 {
+            self.looks -= 1;
+        } else {
+            self.says = None;
+        }
+        self.says.clone()
+    }
+}
+
+/// The strip told when a strobe is slowed, looked at twice a second.
+pub fn use_strobe_note(screen: &Screen) {
+    let ignition_pages::shell::StripNote(mut says) = use_context_provider(|| ignition_pages::shell::StripNote(Signal::new(None)));
+    let screen = screen.clone();
+    use_future(move || {
+        let screen = screen.clone();
+        async move {
+            let mut note = StrobeNote::default();
+            loop {
+                futures_timer::Delay::new(LOOK).await;
+                let read = screen.read_action(actions::Action::LightsRead(lights::LightsRead::Safety));
+                let safety = read.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+                let now = note.look(&safety);
+                if *says.peek() != now {
+                    says.set(now);
+                }
+            }
+        }
+    });
+}
+
 /// The room's lights held on the frame going out, or live again.
 pub fn turn_output(screen: &Screen, mut output: Signal<Output>) {
     let on = !screen.dmx_blind();
@@ -104,6 +154,25 @@ mod tests {
             }],
             errors,
         }
+    }
+
+    #[test]
+    fn a_slowed_strobe_is_said_while_it_is_and_a_little_after() {
+        let mut note = StrobeNote::default();
+        let mut look = |slowed, slowed_to_hz| {
+            note.look(&lights::LightsSafety {
+                slowed,
+                slowed_to_hz,
+                ..lights::LightsSafety::default()
+            })
+        };
+        assert_eq!(look(40, 3), None, "one before the window opened");
+        assert_eq!(look(60, 3).as_deref(), Some("Strobe slowed to 3 Hz"));
+        for _ in 0..NOTE_LOOKS {
+            assert!(look(60, 3).is_some());
+        }
+        assert_eq!(look(60, 3), None);
+        assert_eq!(look(61, 0).as_deref(), Some("Strobe held open"));
     }
 
     #[test]

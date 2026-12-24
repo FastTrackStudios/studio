@@ -117,7 +117,55 @@ impl ShutterChart {
     }
 }
 
+/// How fast `range` strobes at its first byte and its last, flashes a second,
+/// where the document says: as the range's span, or in its words ("1-20 Hz").
+/// A random strobe has no speed; nor is a span of 0 to 1 or to 100 one.
+fn hertz(range: &Range) -> Option<(f32, f32)> {
+    let words = range.meaning.to_lowercase();
+    if words.contains("random") {
+        return None;
+    }
+    let said = || {
+        let before = words[..words.find("hz")?].trim_end();
+        let start = before
+            .rfind(|c: char| !(c.is_ascii_digit() || " .-\u{2013}".contains(c)))
+            .map_or(0, |i| i + 1);
+        let start = (start..=before.len()).find(|i| before.is_char_boundary(*i))?;
+        let (slow, fast) = before[start..].split_once(['-', '\u{2013}'])?;
+        let (slow, fast): (f32, f32) = (slow.trim().parse().ok()?, fast.trim().parse().ok()?);
+        let falling = matches!(kind_of(&range.meaning), Some(Kind::Strobe { falling: true }));
+        Some(if falling && slow < fast { (fast, slow) } else { (slow, fast) })
+    };
+    let (from, to) = range.physical.or_else(said)?;
+    let fastest = from.max(to);
+    (from.min(to) >= 0.0 && fastest > 1.0 && fastest <= 50.0).then_some((from, to))
+}
+
 impl FixtureType {
+    /// Where one of this type's modes strobes, and how fast where that's said.
+    #[must_use]
+    pub fn strobes(&self, mode: &str) -> Vec<fixture::StrobeRange> {
+        let (resolved, _) = expand::mode(mode, &self.modes);
+        let channel = resolved
+            .iter()
+            .find(|c| matches!(c.function, Function::Known(Known::Strobe | Known::Shutter)));
+        let ranges = channel.map_or(&[][..], |c| &c.ranges);
+        ranges
+            .iter()
+            .filter_map(|range| {
+                let Some(Kind::Strobe { falling }) = kind_of(&range.meaning) else {
+                    return None;
+                };
+                Some(fixture::StrobeRange {
+                    from: range.from,
+                    to: range.to,
+                    hz: hertz(range),
+                    falling,
+                })
+            })
+            .collect()
+    }
+
     /// The chart of this type's shutter (or strobe) channel in one of its
     /// modes, when the document says where it is open.
     #[must_use]
@@ -153,6 +201,27 @@ mod tests {
         assert!(matches!(chart.at(160), Shutter::Strobe { .. }), "a pulse flashes");
         assert!(matches!(chart.at(244), Shutter::Strobe { .. }), "a random strobe flashes");
         assert_eq!(ty30().shutter("9ch"), Some(chart), "the 9ch mode's shutter is the same chart");
+    }
+
+    #[test]
+    fn a_strobes_speed_is_what_its_document_says_in_hertz() {
+        let speed = |json: serde_json::Value| hertz(&serde_json::from_value::<Range>(json).expect("a range"));
+        let said = |meaning: &str| speed(serde_json::json!({"from": 4, "to": 255, "meaning": meaning}));
+        assert_eq!(said("Synchronous strobe, slow to fast (1-20 Hz)"), Some((1.0, 20.0)));
+        assert_eq!(said("strobe fast to slow, 0.5 \u{2013} 12.5Hz"), Some((12.5, 0.5)));
+        assert_eq!(said("strobe slow to fast"), None);
+        assert_eq!(said("strobe up to 20 Hz"), None, "where it starts isn't said");
+        assert_eq!(said("random strobe 1-20 Hz"), None);
+        let spans = |span: [f32; 2]| speed(serde_json::json!({"from": 0, "to": 255, "meaning": "strobe", "physical": span}));
+        assert_eq!(spans([0.0, 25.0]), Some((0.0, 25.0)));
+        assert_eq!((spans([0.0, 1.0]), spans([0.0, 100.0])), (None, None), "a share, not a speed");
+
+        let strobes = ty30().strobes("11ch");
+        assert_eq!(
+            strobes.iter().map(|s| (s.from, s.to)).collect::<Vec<_>>(),
+            [(16, 131), (140, 181), (190, 231), (240, 247)]
+        );
+        assert!(strobes.iter().all(|s| s.hz.is_none()));
     }
 
     #[test]

@@ -14,6 +14,7 @@ const [, , root, out, only] = process.argv; await mkdir(out, { recursive: true }
 const server = await serve(root), origin = `http://127.0.0.1:${server.address().port}`, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let bad = 0;
 const run = async ([name, width, height]) => {
+  const phone = Math.min(width, height) < 600;
   const { page, errors, close } = await browser();
   const check = (what, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok  " : "FAIL", name, what, ok ? "" : more); };
   const ev = async (e) => (await page("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result.value;
@@ -23,6 +24,7 @@ const run = async ([name, width, height]) => {
   const tap = async (x, y) => { await touch("touchStart", [[x, y]]); await wait(30); await touch("touchEnd", []); await wait(250); };
   const rect = (s) => ev(`(() => { const e = document.querySelector(${JSON.stringify(s)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
   const on = async (s) => { const r = await rect(s); if (!r) { check(`there is ${s}`, false); return; } await tap(r.cx, r.cy); };
+  const row = async (id) => { await ev(`document.querySelector('[data-menu-row="${id}"]')?.scrollIntoView({ block: "center" })`); await on(`[data-menu-row="${id}"]`); };
   const key = (k) => on(`[data-touch-key="${k}"]`);
   const lit = (k) => ev(`document.querySelector('[data-touch-key="${k}"]')?.dataset.lit === "true"`);
   const count = (kind) => ev(`document.querySelectorAll('[data-anchor][data-kind="${kind}"]').length`);
@@ -43,12 +45,12 @@ const run = async ([name, width, height]) => {
     await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
     await page("Page.navigate", { url: `${origin}/?fixture` });
     await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 30000);
-    if (name === "phone") await on('[data-library-chart="Paper Boats"], [data-library-kind="chart"]');
+    if (phone) await on('[data-library-chart="Paper Boats"], [data-library-kind="chart"]');
     await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
     const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
-    if (name === "phone") { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
+    if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
     check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
-    if (name === "tablet") {
+    if (!phone && width < height) {
       const wide = async () => (await rect("[data-touch-bar]")).w > width * 0.95;
       check("the palette gives its room to the chart", await wide()); const inside = await ev(`(() => { const e = document.querySelector('[data-title-button="palette"]'), r = e.getBoundingClientRect(); return [r.x + 2, r.right - 2].every((x) => e.contains(document.elementFromPoint(x, r.y + r.height / 2))); })()`); check("the palette's button is clear of the transport", inside); await on('[data-title-button="palette"]'); await wait(400);
       check("its button brings it back", !(await wide())); await on('[data-title-button="palette"]'); await wait(400);
@@ -84,7 +86,8 @@ const run = async ([name, width, height]) => {
       const c = await rect(`[data-anchor][data-kind="chord"][data-bar="2"]`), to = await bar(3);
       const seen = await hold(c.cx, c.cy, to.x + to.w * 0.55 - c.cx, 0, async () => { await shot("4-chord-carried"); return ev(`!!document.querySelector('[data-touch="goes"]') && !!document.querySelector('[data-touch="carried"]')`); });
       check("a chord held shows where it goes", seen); const moved = await names("chord"); check("and is moved there", moved !== now, moved.slice(0, 200));
-      const two = async (n) => { await touch("touchStart", [[width - 280, 330], [width - 200, 330], [width - 120, 330]].slice(0, n)); await wait(40); await touch("touchEnd", []); await wait(400); await drawn(); };
+      const low = Math.min(330, (await rect("[data-touch-bar]")).y - 14);
+      const two = async (n) => { await touch("touchStart", [[width - 280, low], [width - 200, low], [width - 120, low]].slice(0, n)); await wait(40); await touch("touchEnd", []); await wait(400); await drawn(); };
       await two(2); check("two fingers undo the move in one step", (await names("chord")) === now, (await names("chord")).slice(0, 200));
       await two(3); check("three fingers redo it", (await names("chord")) === moved);
       for (let i = 0; i < 8 && (await names("chord")) !== was; i++) await two(2);
@@ -105,7 +108,7 @@ const run = async ([name, width, height]) => {
       await wait(200); await shot("7-put"); check("the loupe is gone", !(await rect('[data-touch="loupe"]')));
       let n = await names("note"); await key("piano"); await wait(300);
       check("the piano is there", !!(await rect('[data-touch-bar="piano"]')));
-      const k = await ev(`(() => { const p = document.querySelector('[data-touch-bar="piano"]').getBoundingClientRect(); return [...document.querySelectorAll("[data-key]")].filter((e) => { const r = e.getBoundingClientRect(); return r.x > p.x + 60 && r.right < p.right - 60 && r.height > 100; }).slice(0, 3).map((e) => e.dataset.key); })()`);
+      const k = await ev(`(() => { const p = document.querySelector('[data-touch-bar="piano"]').getBoundingClientRect(); return [...document.querySelectorAll("[data-key]")].filter((e) => { const r = e.getBoundingClientRect(); return r.x > p.x + 60 && r.right < p.right - 60 && r.height > 80; }).slice(0, 3).map((e) => e.dataset.key); })()`);
       const press = async (m) => { const r = await rect(`[data-key="${m}"]`); await tap(r.cx, r.y + r.h - 16); await drawn(); };
       await press(k[0]); await press(k[1]); await wait(200); check("piano keys put notes", (await names("note")) !== n); n = await count("note");
       await key("joins"); await press(k[2]); await wait(200); check("and join a chord", (await count("note")) > n, `${n} ${await count("note")}`); await shot("8-piano");
@@ -151,23 +154,33 @@ const run = async ([name, width, height]) => {
       const three = await bar(3), foot = await rect("[data-touch-bar]"); check("and bar 3 is there to see", !!foot && three.y >= 0 && three.y + three.h <= foot.y, JSON.stringify([three, foot]));
       await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="chart.transpose-to"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="chart.transpose-to"]'); await wait(300); await shot("20-transpose");
       const sheet = await rect("[data-transpose-to] [role=dialog]"); check("the keys to transpose to are on the page", !!sheet && sheet.x >= 0 && sheet.x + sheet.w <= width && sheet.y + sheet.h <= height, JSON.stringify(sheet)); await tap(width / 2, height - 6); await wait(200); check("and go away", !(await rect("[data-transpose-to]")));
-      const at3 = await bar(3); await tap(at3.x + at3.w * 0.9, at3.cy); await wait(200); await key("more"); await wait(200); await ev(`document.querySelector('[data-menu-row="panel.palette"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="panel.palette"]'); await wait(700); await shot("21-palette");
+      const at3 = await bar(3); await tap(at3.x + at3.w * 0.9, at3.cy); await wait(200); await key("more"); await wait(200); const beside = !!(await rect('[data-panel="palette"]')), row = await rect('[data-menu-row="panel.palette"]'); check("the menu has the palette, unless it's beside the chart", beside !== !!row);
+      if (row) { await ev(`document.querySelector('[data-menu-row="panel.palette"]')?.scrollIntoView({ block: "center" })`); await on('[data-menu-row="panel.palette"]'); } else await tap(width / 2, 4); await wait(700); await shot("21-palette");
       const segno = '[data-palette="mark.sign.segno"]'; await ev(`document.querySelector('${segno}')?.scrollIntoView({ block: "center" })`); await wait(300); const cell = await rect(segno);
       check("every mark is there, a finger's size", !!cell && cell.w >= 44 && cell.h >= 44 && cell.y + cell.h <= height, JSON.stringify(cell)); await on(segno); await drawn(); await wait(300); check("and goes on the bar", await ev(`document.querySelector('${segno}')?.dataset.lit === "true"`));
-      if (name === "phone") await on('.as-pill [role=tab][aria-label="Palette"]'); else await on('[data-title-button="palette"]'); await wait(600); check("the keys are back", !!(await rect("[data-touch-bar]")));
+      if (phone) await on('.as-pill [role=tab][aria-label="Palette"]'); else if (!beside) await on('[data-title-button="palette"]'); await wait(600); check("the keys are back", !!(await rect("[data-touch-bar]")));
       await key("undo"); await drawn(); await wait(300); check("Undo is under the thumb", !(await names("text")).split("|").includes("Text, bar 3"), await names("text"));
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'); await tap(note.cx, note.cy); await wait(200);
     });
     await step("typing", async () => {
-      await key("more"); await wait(200); await on('[data-menu-row="chord.type"]'); await wait(400);
+      await key("more"); await wait(200); await row("chord.type"); await wait(400);
       const field = "[data-touch-typing] input"; check("a chord typed has a field with the keyboard's focus", await ev(`document.activeElement === document.querySelector("${field}") && document.activeElement !== null`));
       await ev(`Object.defineProperty(visualViewport, "height", { configurable: true, get: () => ${Math.round(height * 0.6)} }); visualViewport.dispatchEvent(new Event("resize"))`); await wait(700); await shot("15-typing");
       const line = await rect("[data-touch-typing]"), b = await bar(3); check("the field is over the keyboard, the bar over the field", line && line.y + line.h <= Math.round(height * 0.6) && line.y + line.h > height * 0.6 - 30 && b.y > 0 && b.y + b.h < line.y, JSON.stringify([line, b]));
       const were = await names("chord"); await ev(`document.querySelector("${field}").select()`); await page("Input.insertText", { text: "4m7" }); await wait(200); await key("typing-write"); await drawn(); await wait(300);
       const now = await names("chord"); check("what's typed is written", now !== were && /4m7/.test(now), now.slice(0, 200)); check("and the keys are back", !!(await rect("[data-touch-bar]")) && !(await rect("[data-touch-typing]")));
-      await key("more"); await wait(200); await on('[data-menu-row="chart.words"]'); await wait(400); await page("Input.insertText", { text: "Hold" }); await wait(100); await page("Input.insertText", { text: " " }); await wait(400);
+      await key("more"); await wait(200); await row("chart.words"); await wait(400); await page("Input.insertText", { text: "Hold" }); await wait(100); await page("Input.insertText", { text: " " }); await wait(400);
       check("a syllable is written by a space, and the next one's field is empty", (await ev(`document.querySelector("${field}")?.value`)) === "", String(await ev(`document.querySelector("${field}")?.value`)));
-      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
+      const at = () => ev(`document.querySelector("${field}")?.value ?? null`), kept = () => ev(`document.activeElement === document.querySelector("${field}")`);
+      const slim = await ev(`[...document.querySelectorAll("[data-touch-typing] [data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`); check("the keys beside the field are 44 px", !slim.length, JSON.stringify(slim));
+      await key("typing-back"); await wait(300); check("back, the word before is there", (await at()) === "Hold", String(await at())); check("and the field keeps the keyboard", await kept());
+      await key("typing-on"); await wait(300); check("on, the next is empty again", (await at()) === "", String(await at()));
+      await page("Input.insertText", { text: "me" }); await wait(100); await key("typing-hyphen"); await wait(300); check("a hyphen goes on to the next note", (await at()) === "" && await kept(), String(await at()));
+      await key("typing-back"); await wait(300); check("and is written", (await at()) === "me-", String(await at())); await shot("16b-words-keys");
+      await key("typing-write"); await drawn(); await wait(300); await shot("16-words");
+      const c = await rect('[data-anchor][data-kind="chord"][data-bar="4"]'); await tap(c.cx, c.cy); await wait(200); await key("more"); await wait(200); await row("chord.frets"); await wait(400);
+      check("a chord's fretboard shape has a field", (await ev(`document.querySelector("${field}")?.inputMode`)) === "numeric");
+      if (await at() !== null) { await ev(`document.querySelector("${field}").select()`); await page("Input.insertText", { text: "32010" }); await wait(200); await shot("22-frets"); await key("typing-leave"); await wait(200); }
       await ev(`delete visualViewport.height; visualViewport.dispatchEvent(new Event("resize"))`); await wait(700); check("the keyboard gone, the window is whole", (await rect("[data-keyflow-window]")).h === height, String((await rect("[data-keyflow-window]")).h));
     });
     await step("pinch", async () => {
@@ -179,5 +192,5 @@ const run = async ([name, width, height]) => {
     check("no errors", !errors.length, errors.slice(0, 3).join(" | "));
   } catch (e) { check("ran to its end", false, String(e.stack).slice(0, 400)); } finally { await close(); }
 };
-await Promise.all([["phone", 402, 874], ["tablet", 820, 1180]].filter((s) => !only || s[0] === only).map(run));
+await Promise.all([["phone", 402, 874], ["tablet", 820, 1180], ["phone-sideways", 874, 402], ["tablet-sideways", 1180, 820]].filter((s) => !only || s[0] === only).map(run));
 console.log(bad ? `${bad} FAILED` : "ALL OK"); server.close(); process.exit(bad ? 1 : 0);

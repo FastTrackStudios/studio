@@ -421,7 +421,7 @@ impl ChartLayoutEngine {
     }
 
     /// A section's melodies, expanded across measure boundaries and
-    /// stamped with the chart-level clef.
+    /// stamped with the chart-level clef and the key each bar is in.
     ///
     /// The clef stamp matters: `pitch → staff line` mapping reads it to
     /// pick the middle-line pitch, so a melody expanded without it maps
@@ -431,14 +431,16 @@ impl ChartLayoutEngine {
     pub(super) fn expanded_melody_data(
         &self,
         chart: &Chart,
+        section_idx: usize,
         section: &crate::chart::types::ChartSection,
         beats_per_measure: f64,
     ) -> std::collections::HashMap<usize, super::types::MeasureMelodyData> {
         let key_signature = super::key_signature_fifths(chart);
         let mut melody_data_map = super::expand_melodies_across_measures(section.measures(), beats_per_measure, key_signature);
         let chart_proto_clef = self.section_proto_clef(chart, section);
-        for md in melody_data_map.values_mut() {
+        for (bar, md) in &mut melody_data_map {
             md.clef = chart_proto_clef;
+            md.key_signature = super::prevailing_fifths_at(chart, section_idx, *bar);
         }
         melody_data_map
     }

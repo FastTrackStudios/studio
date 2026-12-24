@@ -10,6 +10,17 @@ use crate::theory::{Key, shown};
 
 const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
 
+/// The window once `selector` is drawn. The page is engraved on a thread of
+/// its own, which a busy machine keeps waiting past any count of settles.
+fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
+    let began = std::time::Instant::now();
+    while window.find(selector).is_none() {
+        assert!(began.elapsed().as_secs() < 10, "{selector} is drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        window.settle(now_ms);
+    }
+}
+
 fn names(key: &str) -> Vec<String> {
     Key::read(key).expect("a key").chords().into_iter().map(|(name, _)| name).collect()
 }
@@ -288,7 +299,9 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Select whole chart",
     ];
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
-    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| !["Cut", CHORDS].contains(label)).collect();
+    let mut on_a_beat: Vec<&str> = bar.into_iter().filter(|label| !["Cut", CHORDS].contains(label)).collect();
+    let words = on_a_beat.iter().position(|label| *label == "Words").expect("words");
+    on_a_beat.insert(words + 1, "Fretboard shape…");
     assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
@@ -376,11 +389,14 @@ mod window {
     }
 
     fn window() -> Headless {
-        Headless::new(VirtualDom::new(Root), SIZE, 0.0)
+        let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
+        super::drawn(&mut window, "[data-kind=beat]", 0.0);
+        window
     }
 
     fn click(window: &mut Headless, selector: &str, at: &mut f64) {
-        let spot = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        super::drawn(window, selector, *at);
+        let spot = window.middle(selector).expect("it is drawn");
         *at += 50.0;
         window.down(spot, *at);
         *at += 30.0;
@@ -407,6 +423,41 @@ mod window {
             says(&window, "[data-keyflow-window]", "data-keyflow-window").as_deref(),
             Some("home")
         );
+    }
+
+    #[test]
+    fn the_text_keeps_the_keyboard_while_its_bars_change() {
+        let mut window = window();
+        let mut at = 0.0;
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let settle = |window: &mut Headless, at: &mut f64| {
+            for _ in 0..4 {
+                *at += 50.0;
+                window.settle(*at);
+            }
+        };
+        click(&mut window, "[data-kind=beat][data-bar=3]", &mut at);
+        settle(&mut window, &mut at);
+        let picked = window.in_runtime(|| keyflow.page.peek().selected);
+        assert_ne!(picked, notation_view::gesture::Selected::Nothing);
+        // In the text now, and typed in: another bar comes to be selected on the page, unpressed.
+        window.in_runtime(|| {
+            let mut text = keyflow.text_focused;
+            text.set(true);
+            keyflow.change(|chart| chart.type_text(super::CHART.replace("G C", "G Am")));
+        });
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(keyflow.press("ArrowLeft", false, false, false)));
+        settle(&mut window, &mut at);
+        window.in_runtime(|| {
+            assert_ne!(keyflow.page.peek().selected, picked, "the page selected something else");
+            assert!(*keyflow.text_focused.peek(), "the keyboard is the text's");
+            assert!(!keyflow.key_down("End", true, false, false), "Ctrl+End is the text's");
+        });
+        // The page pressed: its own again.
+        click(&mut window, "[data-kind=beat][data-bar=1]", &mut at);
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(!*keyflow.text_focused.peek(), "the page's again"));
     }
 
     #[test]
@@ -2041,7 +2092,7 @@ mod import {
 }
 
 /// A song charted as Session charts one: its sections the song's regions.
-fn song() -> project::ProjectState {
+pub(crate) fn song() -> project::ProjectState {
     let text = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG\nC // D //\nEm\nD\n\nCH 2\nC\nD\n";
     let mut next = 100;
     let applied = chart_apply::apply(text, "Steady", &project::ProjectState::default(), &mut || {
@@ -2924,6 +2975,7 @@ mod annotating {
     fn window() -> (Headless, Keyflow) {
         let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
         window.settle(10.0);
+        super::drawn(&mut window, "[data-kind=beat]", 10.0);
         (window, OPENED.with(std::cell::Cell::get).expect("the window told its state"))
     }
 

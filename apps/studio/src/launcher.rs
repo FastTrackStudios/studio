@@ -168,6 +168,7 @@ pub fn IgnitionHere(
     });
     let desk: ReadSignal<launcher_model::desk::PhoneDesk> = desk.into();
     let (output, wire) = crate::ignition_window::use_output(&screen);
+    crate::ignition_window::use_strobe_note(&screen);
     let turning = screen.clone();
     let on_output = move |()| crate::ignition_window::turn_output(&turning, output);
     let (transport, playhead) = (screen.transport, screen.playhead);

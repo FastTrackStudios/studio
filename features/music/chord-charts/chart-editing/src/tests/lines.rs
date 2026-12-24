@@ -802,3 +802,15 @@ fn a_rest_is_held_by_a_fermata_and_by_nothing_else() {
     assert!(!off.contains("fermata"), "{off}");
     assert!(crate::edit_text(chart, &set(true, Articulation::Accent)).is_err());
 }
+
+/// A page setting goes in the header, over the count-in: under `Count 1` it
+/// would be the count-in's.
+#[test]
+fn a_page_setting_goes_over_the_count_in() {
+    let text = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nCount 1\n\nVS 2\nG\nC\n";
+    let chart = keyflow_lang::text::chart::read_chart(text).expect("it reads");
+    let made = crate::lines::set_header(text, &chart, chart::HeaderField::Footer, "First draft").expect("a footer");
+    assert_eq!(made, text.replace("4/4\n", "4/4\n\\footer = \"First draft\"\n"));
+    let read = keyflow_lang::text::chart::read_chart(&made).expect("it reads");
+    assert_eq!(read.settings.footer().as_deref(), Some("First draft"));
+}
