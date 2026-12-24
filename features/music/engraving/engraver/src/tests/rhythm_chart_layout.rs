@@ -229,6 +229,16 @@ fn one_value_filling_the_bar_is_a_hold() {
 }
 
 #[test]
+fn a_drum_note_s_marks_are_drawn() {
+    let result = render("Kit\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ G:58-x G:58-x C:54-ghost C:54-trem3 <C:5 G:5>4-x } >>\n");
+    let count = |glyph| count_glyphs(&result.scene, glyph);
+    assert_eq!(count('\u{E0A9}'), 4, "an X for each head of the three");
+    assert_eq!(count('\u{E0A4}'), 2, "the others as ever");
+    assert_eq!((count('\u{E0F5}'), count('\u{E0F6}')), (1, 1), "one ghost note's parentheses");
+    assert_eq!(count('\u{E222}'), 1, "three strokes through one stem");
+}
+
+#[test]
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
     let result = render("K\n#B 86bpm 4/4\n\nVS 2\nB E\n\nVS 2 #C\nC F\n");

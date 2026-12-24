@@ -390,9 +390,8 @@ impl ChartLayoutEngine {
             ChartClef::Bass => ClefType::Bass,
             ChartClef::Alto => ClefType::Alto,
             ChartClef::Tenor => ClefType::Tenor,
-            // Percussion has no SMuFL clef glyph in our font set yet —
-            // fall back to Treble so prefix layout still measures sensibly.
-            ChartClef::Treble | ChartClef::Percussion => ClefType::Treble,
+            ChartClef::Treble => ClefType::Treble,
+            ChartClef::Percussion => ClefType::Percussion,
         }
     }
 
@@ -409,7 +408,8 @@ impl ChartLayoutEngine {
             Some(ChartClef::Bass) => ClefType::Bass,
             Some(ChartClef::Alto) => ClefType::Alto,
             Some(ChartClef::Tenor) => ClefType::Tenor,
-            Some(ChartClef::Treble | ChartClef::Percussion) => ClefType::Treble,
+            Some(ChartClef::Treble) => ClefType::Treble,
+            Some(ChartClef::Percussion) => ClefType::Percussion,
             None => self.chart_clef_for(chart),
         }
     }

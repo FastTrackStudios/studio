@@ -346,13 +346,20 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
 pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static str> {
     use ChartViewAction as A;
     match action {
-        A::ToggleSlur | A::ToggleTenuto if in_input => Some("Leave note input (Esc) and select the notes first"),
+        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } if in_input => Some("Leave note input (Esc) and select the notes first"),
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
         A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
         A::EnterSpace => Some("A silent space is entered in note input: press N first"),
-        A::ToggleTie | A::ToggleSlur | A::ToggleTenuto | A::ToggleDot | A::EnterRest | A::MakeTuplet { .. } | A::SetAccidental { .. } => {
-            Some("Select a note first")
-        }
+        A::ToggleTie
+        | A::ToggleSlur
+        | A::ToggleTenuto
+        | A::ToggleNoteMark { .. }
+        | A::ToggleDot
+        | A::EnterRest
+        | A::MakeTuplet { .. }
+        | A::SetAccidental { .. }
+        | A::RegroupRhythms
+        | A::ExtendToNextNote => Some("Select a note first"),
         _ => None,
     }
 }
