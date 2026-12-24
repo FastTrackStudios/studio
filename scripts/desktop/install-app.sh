@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Session or Keyflow installed for this person: `just install-session`,
 # `just install-keyflow` (APP=session|keyflow: <app>, and <App> its name).
+# Signal too on a Mac (APP=signal); its Linux one is `just install-signal`.
 #
 # On a Mac: the signed <App>.app (APP=<app> scripts/bundle/macos.sh, or a
 # zip of it made elsewhere: ZIP=<<App>-...-macos-arm64.zip>, which needs no
@@ -31,7 +32,7 @@
 # (Wayland, X11, Vulkan) as the dev shell names them in the nix store:
 # devenv keeps those alive while this checkout's shell is around.
 #
-# Env: APP (session or keyflow), ZIP (Mac: install this zip, building
+# Env: APP (session, keyflow; signal on a Mac), ZIP (Mac: install this zip, building
 # nothing), PROFILE (Linux, default release), PREFIX (default ~/.local),
 # APPLICATIONS (Mac, default /Applications).
 set -euo pipefail
@@ -61,7 +62,11 @@ case "$APP" in
         # The window's app id (apps/keyflow/src/desktop.rs).
         wm_class=app.fasttrackstudio.keyflow
         ;;
-    *) echo "ERROR: APP is session or keyflow, not '$APP'" >&2; exit 1 ;;
+    signal)
+        Name=Signal
+        [ "$(uname -s)" = Darwin ] || { echo "ERROR: Signal on Linux is \`just install-signal\`" >&2; exit 1; }
+        ;;
+    *) echo "ERROR: APP is session, keyflow or signal, not '$APP'" >&2; exit 1 ;;
 esac
 export APP
 
