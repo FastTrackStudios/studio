@@ -47,6 +47,125 @@ pub fn Press(
     }
 }
 
+/// A number: dragged across (Shift ten times finer), double-clicked back to
+/// its own, Alt-double-clicked to type it. Told once, when it's let go.
+#[component]
+pub fn Number(
+    name: String,
+    value: f64,
+    /// What it goes back to.
+    home: f64,
+    range: (f64, f64),
+    /// How much a pixel is worth.
+    per_px: f64,
+    /// Rounded to this.
+    step: f64,
+    /// Written after it.
+    unit: &'static str,
+    /// A plus sign before one over nothing.
+    #[props(default)]
+    signed: bool,
+    #[props(default)] off: bool,
+    onset: EventHandler<f64>,
+) -> Element {
+    use value_drag::{Does, Place, ValueMap, moved};
+    let look = theme::current::use_look();
+    let chrome = &look.chrome;
+    let map = try_use_context::<ValueMap>().unwrap_or_default();
+    let held = |keys: Modifiers| value_drag::Held { ctrl: keys.ctrl() || keys.meta(), shift: keys.shift(), alt: keys.alt() };
+    // What the drag does and where it began, and what it says now.
+    let mut dragging = use_signal(|| None::<(Does, f64)>);
+    let mut now = use_signal(|| value);
+    let mut typing = use_signal(|| None::<String>);
+    let shown = if dragging.read().is_some() { now() } else { value };
+    let set = move |to: f64| {
+        let to = ((to / step).round() * step).clamp(range.0, range.1);
+        if (to - value).abs() > step / 10.0 {
+            onset.call(to);
+        }
+    };
+    let mut typed = move || {
+        if let Some(words) = typing.take() {
+            let number: String = words.chars().filter(|c| c.is_ascii_digit() || ".-".contains(*c)).collect();
+            if let Ok(to) = number.parse::<f64>() {
+                set(to);
+            }
+        }
+    };
+    let ink = if (shown - home).abs() > step / 10.0 { chrome.text_bright.css() } else { chrome.text_dim.css() };
+    let faded = if off { "0.35" } else { "1" };
+    let (pressing, double) = (map.clone(), map);
+    if typing.read().is_some() {
+        return rsx! {
+            input {
+                "data-number-typed": "{name}",
+                r#type: "text",
+                autofocus: true,
+                value: "{shown}",
+                style: "flex:none; width:52px; height:18px; padding:0 4px; box-sizing:border-box; border:1px solid {chrome.accent.css()}; border-radius:4px; background:{chrome.surface_deep.css()}; color:{chrome.text_bright.css()}; font-size:11px;",
+                oninput: move |event| typing.set(Some(event.value())),
+                onkeydown: move |event| {
+                    event.stop_propagation();
+                    match event.key() {
+                        Key::Named(NamedKey::Enter) => typed(),
+                        Key::Named(NamedKey::Escape) => typing.set(None),
+                        _ => {}
+                    }
+                },
+                onblur: move |_| typed(),
+            }
+        };
+    }
+    rsx! {
+        div {
+            "data-number": "{name}",
+            "data-mouse-place": "{Place::AudioNumber.name()}",
+            "data-pointer-capture": "",
+            role: "slider",
+            "aria-label": "{name}",
+            title: "{name}",
+            style: "flex:none; min-width:44px; height:18px; padding:0 5px; box-sizing:border-box; display:flex; align-items:center; justify-content:flex-end; border-radius:4px; \
+                    background:{chrome.surface_deep.css()}; color:{ink}; opacity:{faded}; font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:ew-resize;",
+            onmousedown: move |event| {
+                event.prevent_default();
+                event.stop_propagation();
+                if let Some(does) = pressing.0.borrow().1.drag(Place::AudioNumber, held(event.modifiers())).filter(|_| !off) {
+                    now.set(value);
+                    dragging.set(Some((does, event.client_coordinates().x)));
+                }
+            },
+            onmousemove: move |event| {
+                if let Some((does, from)) = *dragging.peek() {
+                    let to = moved(value, event.client_coordinates().x - from, per_px, does, range);
+                    now.set((to / step).round() * step);
+                }
+            },
+            onmouseup: move |_| {
+                if dragging.take().is_some() {
+                    set(*now.peek());
+                }
+            },
+            ondoubleclick: move |event| {
+                event.stop_propagation();
+                dragging.set(None);
+                match double.0.borrow().1.double_click(Place::AudioNumber, held(event.modifiers())).filter(|_| !off) {
+                    Some(Does::Reset) => set(home),
+                    Some(Does::TypeValue) => typing.set(Some(String::new())),
+                    _ => {}
+                }
+            },
+            "{written(shown, unit, signed)}"
+        }
+    }
+}
+
+fn written(value: f64, unit: &str, signed: bool) -> String {
+    // No minus sign on nothing.
+    let value = if value.abs() < 0.05 { 0.0 } else { value };
+    let digits = usize::from((value - value.round()).abs() > 0.04);
+    if signed && value > 0.0 { format!("+{value:.digits$}{unit}") } else { format!("{value:.digits$}{unit}") }
+}
+
 /// A line between two runs of buttons.
 #[component]
 pub fn Gap() -> Element {

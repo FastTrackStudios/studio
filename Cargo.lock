@@ -1805,6 +1805,7 @@ dependencies = [
  "audio-editor-canvas",
  "audio-item",
  "comping",
+ "components",
  "dioxus",
  "edit-classes-dsp",
  "editing",
@@ -1818,6 +1819,7 @@ dependencies = [
  "tool-conformance",
  "tool-host",
  "track",
+ "value-drag",
  "web-time",
 ]
 

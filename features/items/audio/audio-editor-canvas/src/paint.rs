@@ -14,7 +14,7 @@ use crate::trace::{Traces, level_for, step_of};
 /// The ruler's height: bars over seconds.
 pub const RULER: f64 = 34.0;
 /// A hit row's, one a class.
-pub const HIT_ROW: f64 = 16.0;
+pub const HIT_ROW: f64 = 20.0;
 
 /// How far down the lanes begin, over `classes` hit rows.
 #[must_use]
@@ -514,10 +514,19 @@ pub fn paint_over(live: &Live, camera: &Camera, head: f64, (width, height): (f64
     }
     if let Some(band) = live.marquee {
         let (a, b) = across(band.from.min(band.to), band.from.max(band.to));
-        let box_ = Rect::new(a, head + band.top.min(band.bottom), b, head + band.top.max(band.bottom));
-        rect(canvas, at, inks.accent.multiply_alpha(0.16), box_);
-        canvas.stroke(at, &Stroke::new(1.0), &Brush::Solid(inks.accent), &box_.to_path(0.1));
+        let shape = Rect::new(a, band.top.min(band.bottom).max(RULER), b, band.top.max(band.bottom).min(height));
+        rect(canvas, at, inks.accent.multiply_alpha(0.16), shape);
+        canvas.stroke(at, &Stroke::new(1.0), &Brush::Solid(inks.accent), &shape.to_path(0.1));
     }
+    let mut carried = BezPath::new();
+    for (second, class) in &live.carried {
+        let x = camera.x_of(*second);
+        if (0.0..=width).contains(&x) {
+            add(&mut carried, Rect::new(x.round(), head, x.round() + 2.0, height));
+            carried.extend(diamond((x, RULER + (*class as f64 + 0.5) * HIT_ROW - 0.5), 6.0));
+        }
+    }
+    fill(canvas, at, inks.accent, &carried);
     if let Some((second, lane)) = live.line {
         let x = camera.x_of(second).round();
         let (top, bottom) = lane.map_or((head, height), |lane| (head + camera.y_of(lane), head + camera.y_of(lane + 1)));
