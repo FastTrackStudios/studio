@@ -412,7 +412,7 @@ pub(crate) fn parent_send_off(file: &ReaperProject) -> Vec<TrackId> {
 #[derive(Default)]
 pub(crate) struct Numbers {
     /// The project's automation items' pools.
-    pools: Vec<automation::Pool>,
+    pub(crate) pools: Vec<automation::Pool>,
     slot: u64,
     envelope: u64,
     lane: u64,
