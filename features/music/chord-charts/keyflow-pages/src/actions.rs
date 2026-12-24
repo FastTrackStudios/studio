@@ -13,6 +13,12 @@ use keyflow_lang::edit::Value;
 
 use crate::parts;
 
+/// The clef at `place` in [`chart::CLEFS`].
+#[must_use]
+pub fn clef_word(place: u8) -> &'static str {
+    chart::CLEFS[usize::from(place).min(chart::CLEFS.len() - 1)]
+}
+
 /// How notes are entered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InputMode {
@@ -128,10 +134,13 @@ pub enum Action {
     /// The selected bars' chords kept without their melodies: pasted, they
     /// leave the melodies there alone.
     CopyChords,
-    /// The notes selected kept, and rests in their place.
+    /// The notes selected kept, and rests in their place; bars selected
+    /// kept and taken out.
     CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// The bars kept put in as new bars before the selection.
+    PasteAsNewBars,
     /// In note input the last note again; else the selected bars written
     /// again after themselves.
     Repeat,
@@ -140,7 +149,9 @@ pub enum Action {
     LongRest,
     /// A bar added after the selected one.
     AddBar,
-    /// The selected bar out.
+    /// A bar added before the selected one.
+    AddBarBefore,
+    /// The selected bars out.
     RemoveBar,
     /// The selected section's name typed.
     RenameSection,
@@ -155,6 +166,8 @@ pub enum Action {
     SectionLater,
     /// The selected section made a copy of its own.
     UnlinkSection,
+    /// The selected section in the clef of this place in [`chart::CLEFS`].
+    Clef(u8),
     /// A mark put on the selected bar, or taken off it when it's there.
     Mark(Mark),
     /// The mix a step toward the piano (+1) or the reference (-1).
@@ -180,10 +193,19 @@ pub enum Action {
     /// The chart printed as this window shows it, or kept as a PDF by the
     /// print dialog ([`crate::handout`]).
     Print,
+    /// Printed as [`Action::Print`] does, a part for each instrument after
+    /// the chart as written.
+    PrintParts,
     /// The chart saved as a `.kf` file.
     SaveFile,
     /// The chart saved as a file for other programs.
     SaveAs(keyflow_export::Format),
+    /// The chart as this player reads it, in this window.
+    ShowFor(crate::shown::ShownFor),
+    /// The lyrics on this window's page, or left out.
+    ShowLyrics,
+    /// The cues on this window's page, or left out.
+    ShowCues,
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -210,6 +232,11 @@ pub enum Action {
     /// The Text panel's hints (`VS` → `Verse 1a`, `5` → `G`) shown or
     /// hidden; hidden at first.
     Hints,
+    /// A bar or a section typed, and gone to.
+    GoTo,
+    /// Notes and chords heard as they are entered, changed or pressed, or not;
+    /// heard at first.
+    HearNotes,
     /// The `?` sheet of every action and its key.
     Help,
     Play,
@@ -532,6 +559,7 @@ impl Action {
             Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
+            Action::AddBarBefore,
             Action::RemoveBar,
             Action::RenameSection,
             Action::SectionAgain,
@@ -541,6 +569,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
+        all.extend((0_u8..).take(chart::CLEFS.len()).map(Action::Clef));
         all.extend([
             Action::Transpose(1),
             Action::Transpose(-1),
@@ -548,6 +577,7 @@ impl Action {
             Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
+            Action::PasteAsNewBars,
             Action::Repeat,
             Action::LongRest,
         ]);
@@ -562,11 +592,14 @@ impl Action {
             Action::Plays,
             Action::Annotate,
         ]);
+        all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
+        all.extend([Action::ShowLyrics, Action::ShowCues]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
             Action::NewChart,
             Action::Print,
+            Action::PrintParts,
             Action::SaveFile,
             Action::SaveAs(keyflow_export::Format::MusicXml),
             Action::SaveAs(keyflow_export::Format::Midi),
@@ -582,6 +615,8 @@ impl Action {
             Action::CloseSheet,
             Action::ChartOnly,
             Action::Hints,
+            Action::GoTo,
+            Action::HearNotes,
             Action::Help,
             Action::Play,
             Action::Stop,
@@ -640,9 +675,11 @@ impl Action {
             Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::PasteAsNewBars => "bars.paste-new".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
             Action::AddBar => "chart.add-bar".into(),
+            Action::AddBarBefore => "chart.add-bar-before".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
             Action::SectionAgain => "section.again".into(),
@@ -650,6 +687,7 @@ impl Action {
             Action::SectionEarlier => "section.earlier".into(),
             Action::SectionLater => "section.later".into(),
             Action::UnlinkSection => "section.unlink".into(),
+            Action::Clef(clef) => format!("section.clef-{}", clef_word(clef)),
             Action::Mark(mark) => format!("mark.{}", mark.id()),
             Action::Mix(step) if step > 0 => "mix.piano".into(),
             Action::Mix(_) => "mix.reference".into(),
@@ -663,7 +701,11 @@ impl Action {
             Action::InsertSnippet(n) => format!("snippet.{n}"),
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
+            Action::PrintParts => "chart.print-parts".into(),
+            Action::ShowLyrics => "chart.show-lyrics".into(),
+            Action::ShowCues => "chart.show-cues".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::ShowFor(who) => format!("chart.show-{}", who.id()),
             Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
             Action::CopyChart => "chart.copy".into(),
             Action::CloseTab => "tab.close".into(),
@@ -677,6 +719,8 @@ impl Action {
             Action::CloseSheet => "panel.close".into(),
             Action::ChartOnly => "view.chart-only".into(),
             Action::Hints => "text.hints".into(),
+            Action::GoTo => "chart.go-to".into(),
+            Action::HearNotes => "notes.hear".into(),
             Action::Help => "window.help".into(),
             Action::Play => "transport.play".into(),
             Action::Stop => "transport.stop".into(),
@@ -742,11 +786,13 @@ impl Action {
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy".into(),
             Action::CopyChords => "Copy the chords only".into(),
-            Action::CutNotes => "Cut the notes".into(),
+            Action::CutNotes => "Cut".into(),
             Action::PasteBars => "Paste".into(),
+            Action::PasteAsNewBars => "Paste as new bars before".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
+            Action::AddBarBefore => "Add a bar before".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
             Action::SectionAgain => "The section again (linked)".into(),
@@ -754,6 +800,7 @@ impl Action {
             Action::SectionEarlier => "Move the section earlier".into(),
             Action::SectionLater => "Move the section later".into(),
             Action::UnlinkSection => "Unlink the section".into(),
+            Action::Clef(clef) => format!("The section in the {} clef", clef_word(clef)),
             Action::Mark(mark) => mark.label(),
             Action::Mix(step) if step > 0 => "More piano, less reference".into(),
             Action::Mix(_) => "More reference, less piano".into(),
@@ -767,7 +814,14 @@ impl Action {
             Action::InsertSnippet(n) => format!("Snippet {n} at the selection"),
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
+            Action::PrintParts => "Print every part".into(),
+            Action::ShowLyrics => "Show or hide the lyrics".into(),
+            Action::ShowCues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(who) => who.name().map_or_else(
+                || "Show the chart as written".into(),
+                |name| format!("Show the chart for {name}").into(),
+            ),
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
             Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
@@ -782,6 +836,8 @@ impl Action {
             Action::CloseSheet => "Close the panel".into(),
             Action::ChartOnly => "Only the chart, or everything (a phone)".into(),
             Action::Hints => "Hints in the text".into(),
+            Action::GoTo => "Go to a bar or section".into(),
+            Action::HearNotes => "Hear notes as you enter them".into(),
             Action::Help => "Keys".into(),
             Action::Play => "Play".into(),
             Action::Stop => "Stop".into(),
@@ -806,13 +862,21 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam => "palette",
+            Action::SilentSpace
+            | Action::Beam
+            | Action::Clef(_)
+            | Action::ShowFor(_)
+            | Action::ShowLyrics
+            | Action::ShowCues
+            | Action::PrintParts => "palette",
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
             Action::Accidental(-1) => "-",
             Action::Accidental(0) => "=",
             Action::Accidental(_) => "+",
+            Action::Mark(Mark::Break(Starts::Line)) => "Ctrl+Enter",
+            Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
             Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
@@ -842,8 +906,10 @@ impl Action {
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
+            Action::PasteAsNewBars => "Ctrl+Shift+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
+            Action::AddBarBefore => "Shift+Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
             Action::SectionAgain => "Ctrl+D",
@@ -868,6 +934,8 @@ impl Action {
             Action::CloseSheet => "Escape",
             Action::ChartOnly => "Ctrl+Alt+F",
             Action::Hints => "Ctrl+Alt+H",
+            Action::GoTo => "Ctrl+F",
+            Action::HearNotes => "Ctrl+Alt+E",
             Action::Help => "?",
             Action::Play => "Space",
             Action::Stop => "Shift+Space",
@@ -974,6 +1042,7 @@ impl Action {
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
             Action::AddBar => page(V::InsertBar),
+            Action::AddBarBefore => page(V::InsertBarBefore),
             Action::RemoveBar => page(V::ChartRemoveBar),
             Action::RenameSection => page(V::RenameSection),
             Action::Palette => Does::Slots(SlotAction::Toggle { slot: Slot::Left }),
@@ -989,6 +1058,8 @@ impl Action {
             | Action::Degree(_)
             | Action::Help
             | Action::Hints
+            | Action::GoTo
+            | Action::HearNotes
             | Action::Play
             | Action::Stop
             | Action::ChartOnly
@@ -999,13 +1070,18 @@ impl Action {
             | Action::SectionEarlier
             | Action::SectionLater
             | Action::UnlinkSection
+            | Action::Clef(_)
             | Action::Mark(_)
             | Action::SaveSnippet
             | Action::InsertSnippet(_)
             | Action::NewChart
             | Action::Print
+            | Action::PrintParts
+            | Action::ShowLyrics
+            | Action::ShowCues
             | Action::SaveFile
             | Action::SaveAs(_)
+            | Action::ShowFor(_)
             | Action::CopyChart
             | Action::CloseTab
             | Action::NextTab
@@ -1018,6 +1094,7 @@ impl Action {
             | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
+            | Action::PasteAsNewBars
             | Action::Repeat
             | Action::LongRest
             | Action::Undo
@@ -1052,6 +1129,7 @@ impl Action {
             ("c", true, false, false) => Some(Action::CopyBars),
             ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
+            ("v", true, false, true) => Some(Action::PasteAsNewBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),
@@ -1070,6 +1148,10 @@ impl Action {
             ("t", true, true, _) => Some(Action::TextPanel),
             ("i", true, false, false) => Some(Action::Inspector),
             ("h", true, true, _) => Some(Action::Hints),
+            ("f", true, false, false) => Some(Action::GoTo),
+            ("enter", true, false, false) => Some(Action::Mark(Mark::Break(Starts::Line))),
+            ("enter", true, false, true) => Some(Action::Mark(Mark::Break(Starts::Page))),
+            ("e", true, true, _) => Some(Action::HearNotes),
             ("d", true, false, false) => Some(Action::SectionAgain),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),

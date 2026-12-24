@@ -413,6 +413,9 @@ pub struct ReverbStageMore {
     pub gate_sync: BoolParam,
     #[id = "gate_div"]
     pub gate_div: IntParam,
+    /// How loud the reverb itself is, whatever the mix.
+    #[id = "wet_gain"]
+    pub wet_gain: FloatParam,
 }
 
 /// A decay band's switches.
@@ -499,6 +502,16 @@ impl Default for ReverbStageMore {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             gate_sync: crate::time_params::sync_param("Gate Sync", false),
             gate_div: crate::time_params::division_param("Gate Div", GATE_DEFAULT_DIV),
+            wet_gain: FloatParam::new(
+                "Wet Level",
+                0.0,
+                FloatRange::Linear {
+                    min: -reverb::MAX_WET_GAIN_DB as f32,
+                    max: reverb::MAX_WET_GAIN_DB as f32,
+                },
+            )
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
         }
     }
 }

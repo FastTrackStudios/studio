@@ -62,6 +62,7 @@ fn project() -> ProjectState {
         MixerAction::SetInput {
             id: BASS,
             input: Some(Input::Audio { channel: 2 }),
+            port: None,
         }
         .into(),
         RoutingAction::AddSend {
@@ -346,11 +347,19 @@ fn choosing_an_input_from_what_the_card_has_open() {
     let second = Some(Input::Audio { channel: 1 });
     assert_eq!(
         gesture::choose_input(&bass, second),
-        mixer(MixerAction::SetInput { id: BASS, input: second })
+        mixer(MixerAction::SetInput {
+            id: BASS,
+            input: second,
+            port: None
+        })
     );
     assert_eq!(
         gesture::choose_input(&bass, None),
-        mixer(MixerAction::SetInput { id: BASS, input: None })
+        mixer(MixerAction::SetInput {
+            id: BASS,
+            input: None,
+            port: None
+        })
     );
     assert_eq!(
         gesture::choose_input(&crate::master(&project()), second),
@@ -914,4 +923,56 @@ mod typed_entry {
         assert_eq!(entry::typed(Entry::Trim, &master, "-4"), Err(Typed::NotOnTheMaster));
         assert_eq!(entry::typed(Entry::Name, &master, "x"), Err(Typed::NotOnTheMaster));
     }
+}
+
+/// A track's MIDI device goes by its name, and says so when it isn't on
+/// this computer: a track with a number alone too.
+#[test]
+fn a_strip_names_its_midi_device_and_says_when_it_isn_t_there() {
+    let port = |name: &str| mixer::MidiPort::new(format!("in:{name}"), name);
+    let set = |device, port| {
+        MixerAction::SetInput {
+            id: BASS,
+            input: Some(Input::Midi {
+                device: Some(device),
+                channel: Some(10),
+            }),
+            port,
+        }
+        .into()
+    };
+    let shown = |actions: &[project::ProjectAction], listed: Option<&mixer::ListedPorts>| {
+        let mut strips = crate::strips(&project().apply_all(actions).unwrap(), None);
+        input::mark_missing(&mut strips, listed);
+        input::input_text(strips.iter().find(|strip| strip.name == "Bass").unwrap())
+    };
+    let both = mixer::ListedPorts {
+        inputs: vec![port("Launchpad"), port("Keystation 61")],
+        outputs: vec![port("Synth")],
+    };
+    let alone = mixer::ListedPorts {
+        inputs: vec![port("Launchpad")],
+        outputs: Vec::new(),
+    };
+    let keys = [set(0, Some(port("Keystation 61")))];
+    assert_eq!(
+        shown(&keys, Some(&both)),
+        "Keystation 61 ch 10",
+        "listed second, picked when it was first"
+    );
+    assert_eq!(shown(&keys, Some(&alone)), "Missing: Keystation 61 ch 10");
+    assert_eq!(shown(&keys, None), "Keystation 61 ch 10", "nobody knows the ports: nothing said");
+    assert_eq!(shown(&[set(1, None)], Some(&both)), "MIDI 1 ch 10");
+    assert_eq!(shown(&[set(1, None)], Some(&alone)), "Missing: MIDI 1 ch 10");
+    let out = |port| {
+        MixerAction::SetMidiOutput {
+            id: BASS,
+            output: Some(mixer::MidiOutput { device: 0, channel: None }),
+            port,
+        }
+        .into()
+    };
+    assert_eq!(shown(&[out(Some(port("Synth")))], Some(&both)), "Input 3", "there: no word");
+    assert_eq!(shown(&[out(Some(port("Synth")))], Some(&alone)), "Missing out: Synth · Input 3");
+    assert_eq!(shown(&[out(None)], Some(&alone)), "Missing out: MIDI 0 · Input 3");
 }

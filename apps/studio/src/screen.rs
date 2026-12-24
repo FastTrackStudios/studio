@@ -471,9 +471,15 @@ pub struct Screen {
     /// What the engine was asked apart from the frames (hits, a comp's
     /// analysis, quantising: it listens to the audio) and its answers, taken
     /// in each frame ([`Screen::take_engine_answers`]).
+    /// What was copied or cut last, for the next paste.
+    held_items: Rc<RefCell<Vec<item::Item>>>,
     engine_asks: Rc<RefCell<Option<EngineAsks>>>,
     /// How many of those it's still at.
     pub engine_busy: Signal<usize>,
+    /// What the engine last said to the Clean Up window.
+    pub clean_up_said: Signal<clean_up_view::Said>,
+    /// The places it lists, drawn on their tracks.
+    pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
@@ -683,6 +689,9 @@ impl Screen {
             stage: Signal::new(None),
             look: Signal::new(opening_look(&platform)),
             deferred: Rc::default(),
+            held_items: Rc::default(),
+            clean_up_said: Signal::new(clean_up_view::Said::default()),
+            found_places: Signal::new(Vec::new()),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
@@ -1192,7 +1201,7 @@ impl Screen {
         // An edit the engine works out (from a key, a menu): off this
         // thread, then this window's own step. A refusal is said when it's
         // known.
-        if let Action::Edit(_) = &action
+        if let Action::Edit(_) | Action::Arrange(_) = &action
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
@@ -1799,7 +1808,9 @@ impl Screen {
             let timeline = studio.timeline();
             let shown = *self.transport.peek();
             let state = studio.transport().state();
+            let mut held = self.held_items.borrow_mut();
             let now = timeline_view_model::commands::Now {
+                held: &held.clone(),
                 project: &project,
                 timeline,
                 playing: shown.playing,
@@ -1810,7 +1821,14 @@ impl Screen {
                     .loop_range
                     .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            crate::keys::actions(timeline_view_model::commands::resolve(command, &now))
+            let copied = matches!(command, key_bindings::Command::CopyItems | key_bindings::Command::CutItems)
+                .then(|| timeline_view_model::by_hand::held(&now))
+                .filter(|copied| !copied.is_empty());
+            let asked = timeline_view_model::commands::resolve(command, &now);
+            if let Some(copied) = copied {
+                *held = copied;
+            }
+            crate::keys::actions(asked)
         };
         // Nothing to do it to (no track past the last, nothing selected): nothing.
         if !actions.is_empty() {
@@ -2305,6 +2323,11 @@ impl Screen {
                 .map(|ask| match ask {
                     EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
                     EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+                    EngineAsk::Arrange(request) => (Action::Arrange(request), AskedFor::Done),
+                    EngineAsk::NextAttack { tracks, at, back } => (
+                        Action::ArrangeRead(item_editing::ArrangeQuery::NextAttack { tracks, at, back }),
+                        AskedFor::Cursor,
+                    ),
                     EngineAsk::CompAnalysis { group, action } => (
                         Action::CompAnalysis(actions::CompAnalysisRequest { group, action }),
                         AskedFor::BestComp(group),
@@ -2350,6 +2373,18 @@ impl Screen {
             .ask(Action::EditRead(query), wanted);
     }
 
+    /// What an edit would do, worked out for the Clean Up window.
+    pub(crate) fn preview_clean_up(&self, number: u64, request: item_editing::ArrangeRequest) {
+        let Some(apart) = self.platform.studio.borrow().apart() else {
+            return;
+        };
+        let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
+        self.engine_asks
+            .borrow_mut()
+            .get_or_insert_with(|| EngineAsks::start(apart))
+            .ask(query, AskedFor::CleanUp(number));
+    }
+
     /// The rides this window's hand finished, each written as its own step
     /// here: this person's undo takes it back.
     fn write_passes(&self) {
@@ -2368,7 +2403,7 @@ impl Screen {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
         let done = answers
             .iter()
-            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_)))
+            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_)))
             .count();
         if done > 0 {
             let mut busy = self.engine_busy;
@@ -2402,6 +2437,19 @@ impl Screen {
                 reads.write().judged = Some((number, said));
                 continue;
             }
+            if let AskedFor::CleanUp(number) = asked {
+                let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
+                    serde_json::from_value(value.unwrap_or_default())
+                        .map(Rc::new)
+                        .map_err(|why| why.to_string())
+                });
+                let mut said = self.clean_up_said;
+                said.set(clean_up_view::Said {
+                    number,
+                    report: Some(report),
+                });
+                continue;
+            }
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
@@ -2425,9 +2473,19 @@ impl Screen {
                         }
                     }
                 }
+                (Ok(Some(value)), AskedFor::Cursor) => {
+                    if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
+                        self.run(timeline::TimelineAction::SetEditCursor { at }.into());
+                    }
+                }
                 (Ok(Some(value)), AskedFor::Staging) => {
                     // Set here, not in the engine: one step this window undoes.
                     if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                        if let Some(peak) = staged.peak_that_held_all() {
+                            let mut refused = self.refused;
+                            let most = staged.target.max_true_peak;
+                            refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                        }
                         self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
                     }
                 }
@@ -4082,6 +4140,14 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::bays::TrackManagerHere {} },
         ),
         kind(
+            key_bindings::command::CLEAN_UP,
+            "Clean Up",
+            "TIDY",
+            floating(180.0, 100.0, 620.0, 560.0),
+            Chrome::Bare,
+            |_| rsx! { crate::bays::CleanUpHere {} },
+        ),
+        kind(
             key_bindings::command::ROUTING_MATRIX,
             "Routing Matrix",
             "ROUTE",
@@ -4580,7 +4646,7 @@ mod input_menu_tests {
             device: Some(mixer::VIRTUAL_KEYBOARD),
             channel: Some(1),
         });
-        assert_eq!(named(input_select::Choice::Input(keyboard)), "mixer.set_input");
+        assert_eq!(named(input_select::Choice::Input(keyboard, None)), "mixer.set_input");
         assert_eq!(
             named(input_select::Choice::Monitoring(mixer::Monitoring::Auto)),
             "mixer.set_monitoring"
@@ -4665,6 +4731,10 @@ enum AskedFor {
     Done,
     /// The best comp proposed is made, of this editing group.
     BestComp(track::TrackId),
+    /// The Clean Up window shows what an edit would do, by its number.
+    CleanUp(u64),
+    /// The place found is where the edit cursor goes.
+    Cursor,
     /// The files found are played from where they are.
     MissingMedia,
     /// The gains proposed are set.
@@ -5484,18 +5554,43 @@ fn ArrangementPanel() -> Element {
     rsx! { ArrangementHere { tcp } }
 }
 
+/// How often a window looks at the MIDI ports there are, ms.
+const MIDI_PORTS_MS: u64 = 1000;
+
 /// What a track's input menu (the track panel's, the mixer strip's)
 /// offers, asked as it opens (the card's open inputs, the computer's MIDI
 /// inputs, the devices to record from), and where each choice's action
 /// runs: this window, as a press runs it.
+///
+/// And the computer's MIDI ports, looked at once a second, so a track
+/// whose port isn't there says so (`mixer_store::MidiPortsHere`): once for
+/// the window, whichever of its panels asks first.
 pub fn use_input_sources(screen: &Screen) {
+    let looking = screen.clone();
+    use_hook(|| {
+        if try_consume_context::<mixer_store::MidiPortsHere>().is_some() {
+            return;
+        }
+        let look = move || looking.platform.studio.borrow().midi_ports(false);
+        let mut listed = Signal::new(look());
+        provide_context(mixer_store::MidiPortsHere(listed));
+        spawn(async move {
+            loop {
+                futures_timer::Delay::new(std::time::Duration::from_millis(MIDI_PORTS_MS)).await;
+                let now = look();
+                if *listed.peek() != now {
+                    listed.set(now);
+                }
+            }
+        });
+    });
     let (asking, running) = (screen.clone(), screen.clone());
     use_context_provider(|| input_select::Sources {
         offered: Callback::new(move |()| {
             let studio = asking.platform.studio.borrow();
             input_select::Offered {
                 channels: studio.input_names(),
-                midi: studio.midi_inputs(),
+                midi: studio.midi_ports(true).unwrap_or_default().inputs,
                 devices: studio.input_devices(),
             }
         }),
@@ -5594,6 +5689,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             loop_range: (screen.transport)().loop_range,
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
+            found: Some(screen.found_places.into()),
             key_and_chords,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),

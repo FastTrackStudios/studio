@@ -88,6 +88,7 @@ impl ChartLayoutEngine {
                 width,
                 &engine_helpers::header_metadata(chart),
                 chart.opening_tempo().as_ref(),
+                chart.settings.swings(),
                 count_in_measures,
                 time_signature,
                 has_pushed_first_chord,
@@ -95,6 +96,8 @@ impl ChartLayoutEngine {
             );
             total_height += header_height;
         }
+        let left = kurbo::Point::new(self.config.margins.left, total_height);
+        total_height += self.add_fretboards(&mut root, chart, left, width - self.config.margins.right);
 
         // Track previous chord to hide duplicates (reset at each system start)
         let mut previous_chord_symbol: Option<String>;

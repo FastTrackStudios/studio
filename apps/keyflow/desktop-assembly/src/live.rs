@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use architect::Traced;
 use carrier::{CarrierRef, ConnectionAction, Invite};
-use keyflow_pages::live::Live;
+use keyflow_pages::live::{Keeper, Live};
 use project::ProjectAction;
 use project_document::ProjectDocument;
 use session::SessionHost as _;
@@ -25,6 +25,9 @@ const PUMP: Duration = Duration::from_millis(15);
 
 /// How often a host says who it is and what it has.
 const HEARTBEAT_MS: f64 = 2000.0;
+
+/// How often a chart whose host has closed looks at who has it now.
+const LOOK_MS: f64 = 500.0;
 
 /// Who is editing: their name, and this device.
 #[derive(Debug, Clone)]
@@ -123,20 +126,28 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
             }
         }
     };
-    let saves = joined.is_none();
-    let stop = Arc::new(AtomicBool::new(false));
-    pump(host.clone(), document.clone(), stop.clone());
     tracing::info!(keyflow.chart = %path.display(), keyflow.joined = ?joined, "keyflow: the chart's document");
+    let keeper = joined.map_or_else(Keeper::default, Keeper::joined);
+    let stop = Arc::new(AtomicBool::new(false));
+    let lock = Arc::new(Mutex::new(lock));
+    let door = Door {
+        network,
+        folder: folder.to_path_buf(),
+        keeper: keeper.clone(),
+        changes: changes.clone(),
+        lock: lock.clone(),
+        looked: 0.0,
+    };
+    pump(host.clone(), document.clone(), stop.clone(), door);
     Ok(Live {
         project: document,
         host: Arc::new(host),
         me,
         changes,
         clock: Arc::new(now_ms),
-        saves,
-        joined,
+        keeper,
         open_already: false,
-        keep: Arc::new(Kept { stop, _lock: lock }),
+        keep: Arc::new(Kept { stop, lock }),
     })
 }
 
@@ -170,7 +181,7 @@ pub fn live_here(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectA
 fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
     let (project, host) = (Arc::downgrade(&live.project), Arc::downgrade(&live.host));
     let (changes, keep) = (Arc::downgrade(&live.changes), Arc::downgrade(&live.keep));
-    let (me, clock, saves, joined) = (live.me, live.clock.clone(), live.saves, live.joined.clone());
+    let (me, clock, keeper) = (live.me, live.clock.clone(), live.keeper.clone());
     Box::new(move || {
         Some(Live {
             keep: keep.upgrade()?,
@@ -179,35 +190,96 @@ fn again(live: &Live) -> Box<dyn Fn() -> Option<Live> + Send> {
             changes: changes.upgrade()?,
             me,
             clock: clock.clone(),
-            saves,
-            joined: joined.clone(),
+            keeper: keeper.clone(),
             open_already: true,
         })
     })
 }
 
+/// The folder's lock, while it's ours.
+type Held = Arc<Mutex<Option<socket_carrier::lock::HostLock>>>;
+
 /// What a chart's document keeps while it's open: dropped, the pump stops
-/// and the folder is let go.
+/// and lets the folder go.
 struct Kept {
     stop: Arc<AtomicBool>,
-    _lock: Option<socket_carrier::lock::HostLock>,
+    lock: Held,
 }
 
 impl Drop for Kept {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        // At once: the next to open it isn't to join us.
+        drop(self.lock.lock().unwrap_or_else(PoisonError::into_inner).take());
+    }
+}
+
+/// Where a chart is hosted, as the pump minds it: whose folder it is, and
+/// taking it over when the program we joined closes.
+struct Door {
+    network: Arc<socket_carrier::SocketNetwork>,
+    folder: PathBuf,
+    keeper: Keeper,
+    changes: Arc<AtomicU64>,
+    /// Ours while we host.
+    lock: Held,
+    /// When the folder was last looked at.
+    looked: f64,
+}
+
+impl Door {
+    /// The program we joined has closed: the folder is ours, and the chart's
+    /// file with it, unless another who had joined was quicker. Then we join
+    /// them. Tried again on the next look while it can't be done.
+    fn mind(&mut self, host: &session_host::Host, now: f64) {
+        if self.keeper.is_here() || !self.network.host_gone().is_raised() || now - self.looked < LOOK_MS {
+            return;
+        }
+        self.looked = now;
+        if host.status().connection != carrier::Connection::Alone && socket_carrier::lock::hosted(&self.folder).is_some() {
+            return;
+        }
+        if let Err(why) = self.take_over(host) {
+            tracing::warn!(keyflow.folder = %self.folder.display(), %why, "keyflow: the chart's host closed, and it can't be taken over yet");
+        }
+    }
+
+    fn take_over(&mut self, host: &session_host::Host) -> Result<(), String> {
+        // Alone already when the link's end was seen first.
+        let _ = host.connect(ConnectionAction::Disconnect);
+        let socket = self.network.ready_to_share().map_err(|why| why.to_string())?;
+        match socket_carrier::lock::claim(&self.folder, &socket).map_err(|why| why.to_string())? {
+            Claim::Host(lock) => {
+                *self.lock.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
+                self.keeper.take_over();
+                host.set_document(Some(hash(self.folder.as_os_str().as_encoded_bytes())));
+                // The window looks when the count moves: it saves then.
+                self.changes.fetch_add(1, Ordering::AcqRel);
+                host.connect(ConnectionAction::Share).map_err(|why| why.to_string())
+            }
+            Claim::Join(holder) => {
+                self.network.not_sharing();
+                host.connect(ConnectionAction::Connect {
+                    invite: Invite::socket(&holder.socket.to_string_lossy()),
+                })
+                .map_err(|why| why.to_string())?;
+                self.keeper.join(program(holder.pid));
+                Ok(())
+            }
+        }
     }
 }
 
 /// Between the copy and the carrier, on a thread of its own: what arrived
 /// taken in, what changed here sent, a heartbeat every two seconds.
-fn pump(host: session_host::Host, document: Arc<Traced<ProjectDocument>>, stop: Arc<AtomicBool>) {
+fn pump(host: session_host::Host, document: Arc<Traced<ProjectDocument>>, stop: Arc<AtomicBool>, mut door: Door) {
     let spawned = std::thread::Builder::new().name("keyflow-live".into()).spawn(move || {
         let mut sent = document.0.version();
         let mut beat = 0.0;
         while !stop.load(Ordering::Acquire) {
             let now = now_ms();
             let _ = host.receive(now);
+            door.mind(&host, now);
             let version = document.0.version();
             if version != sent {
                 host.announce();

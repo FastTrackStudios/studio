@@ -128,6 +128,7 @@ const GATE: usize = FREEZE + 2;
 const GATE_HOLD: usize = FREEZE + 3;
 const GATE_SYNC: usize = FREEZE + 4;
 const GATE_NOTE: usize = FREEZE + 5;
+const WET_GAIN: usize = FREEZE + 6;
 
 /// The places above, checked against the contract's ids (by a test).
 #[must_use]
@@ -169,6 +170,7 @@ pub fn places() -> Vec<(usize, &'static str)> {
         (GATE_HOLD, id::GATE_HOLD),
         (GATE_SYNC, id::GATE_SYNC),
         (GATE_NOTE, id::GATE_NOTE),
+        (WET_GAIN, id::WET_GAIN),
     ]
 }
 
@@ -214,6 +216,7 @@ pub fn sync_at(chain: &mut ReverbChain, values: &Values, tempo: Option<f64>) {
     chain.predelay_ms = synced(v[PREDELAY_SYNC] >= 0.5, v[PREDELAY], v[PREDELAY_NOTE], tempo).clamp(0.0, reverb::MAX_PREDELAY_S * 1000.0);
     chain.width = v[WIDTH];
     chain.mix = v[MIX];
+    chain.wet_gain_db = v[WET_GAIN];
     chain.decay_rate = v[DECAY_RATE_ALL];
     chain.freeze = v[FREEZE] >= 0.5;
     chain.duck_amount = v[DUCK];

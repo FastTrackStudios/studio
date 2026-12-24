@@ -2,7 +2,7 @@
 
 use chord_chart::{Chord, Lexer};
 use roxmltree::Node;
-use spelling::{Letter, Spelling};
+use spelling::{Interval, Letter, Spelling};
 
 use super::read::{child, number_in, text_in};
 
@@ -22,16 +22,17 @@ struct Degree {
 }
 
 impl Symbol {
-    /// The symbol of a `<harmony>`; none when it has no root Keyflow reads.
-    pub(super) fn read(node: Node) -> Option<Symbol> {
+    /// The symbol of a `<harmony>`, moved by `sounds`; none when it has no
+    /// root Keyflow reads.
+    pub(super) fn read(node: Node, sounds: Interval) -> Option<Symbol> {
         let kind = child(node, "kind");
         let name = kind.and_then(|kind| kind.text()).map_or("major", str::trim);
         if name == "none" {
             return Some(Symbol { text: None, whole: true });
         }
-        let root = spelt(child(node, "root")?, "root-step", "root-alter")?;
+        let root = spelt(child(node, "root")?, "root-step", "root-alter", sounds)?;
         let bass = child(node, "bass")
-            .and_then(|bass| spelt(bass, "bass-step", "bass-alter"))
+            .and_then(|bass| spelt(bass, "bass-step", "bass-alter", sounds))
             .map(|bass| format!("/{bass}"))
             .unwrap_or_default();
         let degrees: Vec<Degree> = node
@@ -70,10 +71,10 @@ impl Symbol {
     }
 }
 
-fn spelt(node: Node, step: &str, alter: &str) -> Option<Spelling> {
+fn spelt(node: Node, step: &str, alter: &str, sounds: Interval) -> Option<Spelling> {
     let letter = Letter::from_char(text_in(node, step)?.chars().next()?)?;
     let alter = number_in::<f64>(node, alter).unwrap_or(0.0).round() as i8;
-    Some(Spelling::new(letter, alter.clamp(-2, 2)).simplified_past_one())
+    Some(Spelling::new(letter, alter.clamp(-2, 2)).transposed(sounds).simplified_past_one())
 }
 
 /// A name with two sharps or flats is one Keyflow's symbols don't write.

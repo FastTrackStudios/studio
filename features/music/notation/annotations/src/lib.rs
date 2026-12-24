@@ -46,7 +46,7 @@ pub fn file_name(stem: &str, who: &str) -> String {
 }
 
 /// The bar a mark is on.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Anchor {
     /// Its section as the chart names it, numbered (`Verse 2`).
     pub section: String,

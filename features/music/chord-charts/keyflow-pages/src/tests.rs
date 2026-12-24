@@ -324,6 +324,8 @@ mod window {
     use dioxus::prelude::*;
     use headless_window::Headless;
 
+    use chart::ChartViewAction;
+
     use crate::state::Entry;
     use crate::window::KeyflowWindow;
 
@@ -471,9 +473,10 @@ mod window {
         window.settle(at + 20.0);
         assert!(!window.find(SHADOW).is_some(), "nothing to enter in Normal mode");
         click(&mut window, "[data-tool=input.note]", &mut at);
+        window.key("y", at + 5.0);
         window.move_to(top_line, false, at + 10.0);
         window.settle(at + 20.0);
-        assert!(window.find(SHADOW).is_none(), "chord symbols come from the keys");
+        assert!(window.find(SHADOW).is_none(), "chord symbols (Y) come from the keys");
         at += 20.0;
         window.key("y", at);
         window.settle(at + 10.0);
@@ -841,6 +844,108 @@ mod window {
         n_is_the_pages(&mut window, &mut at);
     }
 
+    /// What was struck on a piano that is only told.
+    #[derive(Default)]
+    struct Told {
+        struck: std::cell::RefCell<Vec<Vec<u8>>>,
+        playing: std::cell::Cell<bool>,
+        moved: std::cell::Cell<u32>,
+    }
+
+    impl crate::playback::Playback for Told {
+        fn follow(&self, _: &crate::playback::Heard) {}
+        fn play(&self, _: f64) {
+            self.playing.set(true);
+            self.moved.set(self.moved.get() + 1);
+        }
+        fn stop(&self) {
+            self.playing.set(false);
+        }
+        fn position(&self) -> Option<f64> {
+            self.playing.get().then_some(1.0)
+        }
+        fn silent(&self) -> Option<String> {
+            None
+        }
+        fn mix(&self, _: f32) {}
+        fn strike(&self, pitches: &[u8]) {
+            self.struck.borrow_mut().push(pitches.to_vec());
+        }
+    }
+
+    #[test]
+    fn what_is_pressed_and_written_is_heard_unless_it_plays_or_is_off() {
+        let mut window = window();
+        let told = std::rc::Rc::new(Told::default());
+        let player = crate::playback::Player(told.clone());
+        let entry = Entry {
+            text: "Heard - Keyflow\n#C 92bpm 4/4\n\nVS 2\n<< C ; m{ C:44 D:44 E:44 F:44 } >>\nF // G/B //\n".into(),
+            ..other_chart()
+        };
+        window.in_runtime(|| {
+            let mut slot = state().player;
+            slot.set(Some(player));
+            state().open(&entry);
+        });
+        let mut at = 0.0;
+        // The page is engraved on a thread of its own.
+        let quiet = |window: &mut Headless, at: &mut f64| {
+            *at += 500.0;
+            window.settle_until_quiet(*at, std::time::Duration::from_millis(150), std::time::Duration::from_secs(10));
+        };
+        quiet(&mut window, &mut at);
+        let struck = || std::mem::take(&mut *told.struck.borrow_mut());
+        assert!(struck().is_empty(), "a chart opened is silent");
+
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[60]], "the notehead pressed");
+        at += 50.0;
+        window.key("ArrowUp", at);
+        quiet(&mut window, &mut at);
+        assert_eq!(struck(), [[61]], "moved: {}", text_of(&mut window));
+
+        // As playback voices it: what the chart's item has at that bar.
+        let voiced = {
+            let chart = crate::chart::OpenChart::new("Heard", text_of(&mut window));
+            let item = crate::playback::heard(&chart).expect("heard").item;
+            let notes = midi_item::MidiItem::of(&item).expect("MIDI").notes;
+            let bar = 4 * midi_item::TICKS_PER_QUARTER;
+            let at_bar_two = notes
+                .values()
+                .filter(|note| note.start == bar && note.channel < chart_midi::MELODY_CHANNEL);
+            at_bar_two.map(|note| note.pitch).collect::<Vec<u8>>()
+        };
+        click(&mut window, "[data-kind=chord][data-bar=2][data-beat=1]", &mut at);
+        assert_eq!(struck(), [voiced], "the chord symbol pressed");
+
+        window.in_runtime(|| {
+            state()
+                .keys()
+                .run(ChartViewAction::StepQuality { up: true })
+                .expect("a chart is shown")
+        });
+        quiet(&mut window, &mut at);
+        let stepped = struck();
+        assert!(matches!(&stepped[..], [chord] if chord[0] % 12 == 5), "F stepped: {stepped:?}");
+
+        window.in_runtime(|| state().run(crate::actions::Action::Degree(5)));
+        quiet(&mut window, &mut at);
+        let written = struck();
+        assert!(matches!(&written[..], [chord] if chord[0] % 12 == 7), "G written: {written:?}");
+        assert_eq!(told.moved.get(), 0, "the playhead was never moved");
+
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "off");
+        window.in_runtime(|| state().run(crate::actions::Action::HearNotes));
+        window.in_runtime(|| state().run(crate::actions::Action::Play));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert!(struck().is_empty(), "nor while it plays");
+        window.in_runtime(|| state().run(crate::actions::Action::Stop));
+        click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+        assert_eq!(struck(), [[61]], "stopped: heard again");
+    }
+
     /// The menu opened by its state: `Headless` has no right button to press.
     #[test]
     fn the_right_click_menu_stays_in_the_window_and_gives_the_page_the_keyboard() {
@@ -853,6 +958,13 @@ mod window {
         let corner = (f64::from(SIZE.0) - 4.0, f64::from(SIZE.1) - 4.0);
         window.in_runtime(|| crate::menu::open(state(), corner));
         settled(&mut window, &mut at);
+        // Opened from outside the window's own events: drawn once it's polled.
+        for _ in 0..50 {
+            if window.find(MENU).is_some() {
+                break;
+            }
+            settled(&mut window, &mut at);
+        }
         let (x, y, w, h) = window.find(MENU).expect("the menu is open");
         assert!(
             x + w <= SIZE.0 as f32 && y + h <= SIZE.1 as f32,
@@ -2367,6 +2479,31 @@ mod tempo_and_meter {
     }
 
     #[test]
+    fn a_typed_line_that_doesnt_read_yet_is_never_put_aside_for_the_songs_text() {
+        let mut chart = OpenChart::of_song("Steady", song());
+        let had = chart.text.clone();
+        let half = format!("{had}\nCH 2 {{\n");
+        chart.type_text(half.clone());
+        assert!(chart.page().is_err(), "a line half typed: {half}");
+        assert_eq!(chart.untaken.as_deref(), Some(had.as_str()));
+
+        assert!(chart.set_tempo(Some(140.0), None).is_err(), "the page's edits wait");
+        assert!(chart.apply(&chart::ChartAction::AddBar { after: 1 }).is_err());
+        assert_eq!(chart.text, half);
+
+        // Someone else sets the tempo: both are there.
+        let mut theirs = OpenChart::of_song("Steady", song());
+        theirs.set_tempo(Some(140.0), None).expect("sets");
+        chart.follow(theirs.song.as_deref().expect("a song"));
+        assert!(chart.text.contains("140bpm") && chart.text.ends_with("CH 2 {\n"), "{}", chart.text);
+
+        // Mended, it's the song's, and the page's edits go on.
+        chart.type_text(theirs.text.clone());
+        assert_eq!(chart.untaken, None);
+        chart.set_tempo(Some(120.0), None).expect("sets");
+    }
+
+    #[test]
     fn it_is_one_set_of_the_songs_own_tempo_actions() {
         use project::ProjectAction;
         use tempo_map::TempoAction;
@@ -2683,5 +2820,83 @@ mod annotating {
         drop(window);
         let (window, _) = super::annotating::window();
         assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
+    }
+}
+
+/// Bars and sections taken out, put in and moved from the window, in a
+/// chart that is no song's.
+mod bars_and_sections {
+    use dioxus::prelude::*;
+    use headless_window::Headless;
+    use notation_view::gesture::Selected;
+
+    use crate::actions::Action;
+    use crate::state::{Entry, Keyflow};
+    use crate::window::KeyflowWindow;
+
+    const TEXT: &str = "Steady\n#G 100bpm 4/4\n\nVS 4\nG\nC\nEm\nD\n\nCH 2\nAm\nD\n";
+
+    thread_local! {
+        static OPENED: std::cell::Cell<Option<Keyflow>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[component]
+    fn Root() -> Element {
+        let entry = Entry {
+            title: "Steady".into(),
+            from: "steady.kf".into(),
+            text: TEXT.into(),
+            song: None,
+            snippet: false,
+            unread: false,
+        };
+        rsx! { KeyflowWindow { title: "Keyflow", library: vec![entry.clone()], open: Some(entry), ready: move |keyflow| OPENED.with(|opened| opened.set(Some(keyflow))) } }
+    }
+
+    fn body(text: &str) -> &str {
+        text.split_once("\n\n").expect("a body").1
+    }
+
+    /// `selected`, then each of `actions` run in turn: the chart's body
+    /// after each.
+    fn after(selected: Selected, actions: &[Action]) -> Vec<String> {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        let mut at = 30.0;
+        actions
+            .iter()
+            .map(|action| {
+                window.in_runtime(|| keyflow.run(*action));
+                window.settle(at);
+                at += 20.0;
+                window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bars_cut_go_in_again_as_new_bars() {
+        let had = body(TEXT).to_owned();
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = after(bars, &[Action::CutNotes, Action::PasteAsNewBars]);
+        assert_eq!(made[0], "VS 2\nG\nD\n\nCH 2\nAm\nD\n");
+        assert_eq!(made[1], had, "before the bar after them, so where they were");
+    }
+
+    #[test]
+    fn a_section_is_copied_again_moved_and_taken_out() {
+        let section = Selected::Section(2);
+        let made = after(section, &[Action::CopyBars, Action::PasteAsNewBars]);
+        assert_eq!(made[1], "VS 4\nG\nC\nEm\nD\n\nCH 4\nAm\nD\nAm\nD\n");
+        let made = after(section, &[Action::SectionAgain, Action::SectionEarlier]);
+        assert_eq!(made[0].matches("CH 2\nAm\nD").count(), 2, "{}", made[0]);
+        assert_eq!(made[1].matches("CH 2\nAm\nD").count(), 2, "{}", made[1]);
+        let made = after(section, &[Action::SectionEarlier]);
+        assert!(made[0].starts_with("CH 2\nAm\nD\n\nVS 4\n"), "{}", made[0]);
+        let made = after(section, &[Action::RemoveSection]);
+        assert_eq!(made[0].trim_end(), "VS 4\nG\nC\nEm\nD");
     }
 }
