@@ -21,6 +21,8 @@ pub enum TuningRequest {
     /// Hear audio items' takes (one voice at a time) and write down their
     /// notes: pitch, start, end, and how sure it is. An item already
     /// analysed keeps its notes and edits unless `again`. Nothing is moved.
+    /// Items with nothing sung in them are answered in `silent`; refused
+    /// only when that's all of them.
     AnalyseTakes {
         items: Vec<ItemId>,
         #[serde(default)]

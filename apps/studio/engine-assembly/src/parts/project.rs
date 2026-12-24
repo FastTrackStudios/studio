@@ -87,7 +87,19 @@ impl Engine {
                     self.project.execute_all(edits).map_err(Refusal::from)?;
                     self.record(request.by, vec![action.name().to_string()], None);
                 }
-                Ok(Some(serde_json::json!({ "analysed": analysed })))
+                let mut done = serde_json::json!({ "analysed": analysed });
+                if let vocal_tuning::TuningRequest::AnalyseTakes { items, .. } = ask {
+                    let now = self.project.state().items;
+                    let tuned = |id: &item::ItemId| {
+                        now.get(*id)
+                            .is_some_and(|item| vocal_tuning::Tuning::from_data(&item.data).is_some())
+                    };
+                    let silent: Vec<_> = items.iter().filter(|id| !tuned(id)).collect();
+                    if !silent.is_empty() {
+                        done["silent"] = serde_json::json!(silent);
+                    }
+                }
+                Ok(Some(done))
             }
             Action::TuningRead(query) => Ok(answer(serde_json::to_value(
                 self.tuner.answer(self.project.state().items, query.clone())?,
@@ -109,6 +121,10 @@ impl Engine {
                 .map(|()| None)
                 .map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
+            Action::Read(ReadAction::GetTracks) => Ok(answer(serde_json::to_value(self.project.state().track_lines()))),
+            Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => Ok(answer(serde_json::to_value(
+                self.project.state().items_between(tracks, *from, *to, *limit),
+            ))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.

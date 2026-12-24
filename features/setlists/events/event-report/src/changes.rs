@@ -6,9 +6,12 @@ use std::fmt::Display;
 use people::PersonKey;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use setlist::{Date, Details, Entry, EntryId, Lineup, Piece, Position, Setlist, SetlistError, SetlistId, Setlists, Takes};
+use setlist::{
+    Date, Details, Entry, EntryId, Lineup, Piece, Position, SeatRig, Setlist, SetlistError, SetlistId, Setlists, ShowChoice, SongPlan,
+    Takes, Tracks, Words,
+};
 
-use crate::{clock, name_of, song_number, title_of};
+use crate::{clock, name_of, song_number};
 
 /// What kind of thing changed, for a screen to group and mark them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -20,7 +23,8 @@ pub enum ChangeKind {
     Added,
     Removed,
     Moved,
-    /// An entry's key, tempo, arrangement, notes, colour or transition.
+    /// An entry's key, tempo, arrangement, notes, colour or transition, or
+    /// what this date plans for its song (what's heard, rigs, lights…).
     Entry,
     /// A position: who holds it, its hand-overs, its songs.
     Lineup,
@@ -130,7 +134,7 @@ pub fn between(setlists: &Setlists, before: &Setlist, after: &Setlist) -> Vec<Ch
                 ChangeKind::Entry,
                 Some(entry.id),
                 None,
-                format!("{}: {what} {from} → {to}", title_of(&entry.piece)),
+                format!("{}: {what} {from} → {to}", entry.piece.title()),
             );
         }
     }
@@ -177,8 +181,8 @@ fn details(before: &Details, after: &Details) -> Vec<(&'static str, String, Stri
 /// "song 3, Know Me", or "Offering" for what isn't a song.
 fn label(set: &Setlist, entry: &Entry) -> String {
     match entry.piece {
-        Piece::Song { .. } => format!("song {}, {}", song_number(set, entry.id), title_of(&entry.piece)),
-        Piece::Section { .. } | Piece::Item { .. } => title_of(&entry.piece),
+        Piece::Song { .. } => format!("song {}, {}", song_number(set, entry.id), entry.piece.title()),
+        Piece::Section { .. } | Piece::Item { .. } => entry.piece.title(),
     }
 }
 
@@ -232,6 +236,7 @@ fn entry_changes(before: &Entry, after: &Entry) -> Vec<(&'static str, String, St
             tempo: t1,
             arrangement: a1,
             part: p1,
+            plan: plan1,
             ..
         },
         Piece::Song {
@@ -239,6 +244,7 @@ fn entry_changes(before: &Entry, after: &Entry) -> Vec<(&'static str, String, St
             tempo: t2,
             arrangement: a2,
             part: p2,
+            plan: plan2,
             ..
         },
     ) = (&before.piece, &after.piece)
@@ -248,8 +254,11 @@ fn entry_changes(before: &Entry, after: &Entry) -> Vec<(&'static str, String, St
         compare("tempo", shown(*t1), shown(*t2));
         compare("arrangement", shown(a1.as_ref()), shown(a2.as_ref()));
         compare("part", format!("{p1:?}"), format!("{p2:?}"));
+        for ((what, was), (_, now)) in planned(plan1).into_iter().zip(planned(plan2)) {
+            compare(what, was, now);
+        }
     } else {
-        compare("title", title_of(&before.piece), title_of(&after.piece));
+        compare("title", before.piece.title(), after.piece.title());
     }
     compare("notes", text(&before.notes), text(&after.notes));
     compare(
@@ -263,6 +272,55 @@ fn entry_changes(before: &Entry, after: &Entry) -> Vec<(&'static str, String, St
         format!("{:?}", after.transition).to_lowercase(),
     );
     out
+}
+
+/// What a date plans for a song, each choice said the way a person would.
+fn planned(plan: &SongPlan) -> [(&'static str, String); 9] {
+    let on = |on: bool| if on { "on" } else { "off" }.to_string();
+    let tracks = match &plan.hears.tracks {
+        Tracks::All => "all".into(),
+        Tracks::None => "none".into(),
+        Tracks::Only { groups } => format!("only {}", groups.join(", ")),
+    };
+    let rig = |rig: &SeatRig| {
+        let seat = people::seat(&rig.seat).map_or_else(|| rig.seat.to_string(), |seat| seat.name);
+        format!("{seat} on {} ({})", rig.preset.path, rig.preset.library)
+    };
+    let rigs = match plan.rigs.as_slice() {
+        [] => "the song's".into(),
+        rigs => rigs.iter().map(rig).collect::<Vec<_>>().join(", "),
+    };
+    let show = match plan.show {
+        ShowChoice::None => "none",
+        ShowChoice::FromSong => "the song's",
+        ShowChoice::Generated => "generated",
+        ShowChoice::Busk => "by hand",
+    };
+    let words = match plan.words {
+        Words::None => "none",
+        Words::Lyrics => "lyrics",
+        Words::LyricsAndTitles => "lyrics and titles",
+    };
+    let capo = match plan.capo {
+        0 => "none".into(),
+        fret => fret.to_string(),
+    };
+    let count_in = match plan.count_in {
+        None => "the song's".into(),
+        Some(1) => "1 bar".into(),
+        Some(bars) => format!("{bars} bars"),
+    };
+    [
+        ("click", on(plan.hears.click)),
+        ("guide", on(plan.hears.guide)),
+        ("tracks", tracks),
+        ("rigs", rigs),
+        ("lights", show.into()),
+        ("words", words.into()),
+        ("capo", capo),
+        ("count-in", count_in),
+        ("reference", text(&plan.reference)),
+    ]
 }
 
 /// Who holds a position, in order: "Gus Fair, then Kim Ode at song 3".
@@ -291,7 +349,7 @@ fn songs(set: &Setlist, position: &Position) -> String {
         some => {
             let titles: Vec<String> = some
                 .iter()
-                .map(|id| set.entry(*id).map_or_else(|| id.to_string(), |e| title_of(&e.piece)))
+                .map(|id| set.entry(*id).map_or_else(|| id.to_string(), |e| e.piece.title()))
                 .collect();
             format!("only {}", titles.join(", "))
         }

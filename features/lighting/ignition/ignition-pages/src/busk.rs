@@ -336,9 +336,13 @@ pub fn ViewBar(send: Callback<BuskPress>) -> Element {
     let busk = use_busk();
     let waiting = use_memo(move || busk.read().pending.count());
     let count = waiting();
+    let back = use_memo(move || !busk.read().history.is_empty());
     rsx! {
         div { class: "gn-viewbar", "data-waiting": "{count}",
             ViewKey { send }
+            if back() {
+                button { class: "gn-key back", title: "Back to the look before", "data-live-press": "back", onclick: move |_| send.call(BuskPress::Change { change: Change::Back, at: now_ms() }), Icon { name: I::Undo, size: 20 } }
+            }
             if count > 0 {
                 b { "{count} waiting" }
                 button { class: "gn-key", "data-live-press": "discard", onclick: move |_| send.call(BuskPress::ClearPending), "Discard" }
@@ -463,7 +467,7 @@ fn Energy(here: Here) -> Element {
                 }
                 div { class: "gn-steps",
                     for (n , (name , at)) in steps.0.iter().cloned().enumerate() {
-                        button { key: "{n}", class: if on == Some(n) { "on" } else { "" }, style: "bottom:{at * 100.0:.1}%;", "data-console-energy": "{name}", onclick: move |_| here.change(Change::Energy(at)), "{name}" }
+                        button { key: "{n}", class: if on == Some(n) { "on" } else { "" }, style: "bottom:{at * 100.0:.1}%;", "data-console-energy": "{name}", onclick: move |_| here.change(Change::Energy(at)), span { "{name}" } }
                     }
                 }
             }

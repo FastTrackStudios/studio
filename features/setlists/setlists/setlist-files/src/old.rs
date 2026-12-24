@@ -250,6 +250,7 @@ pub fn to_setlist(old: &OldFile, name: &str, find: impl Fn(&Line<'_>) -> Option<
                 key: None,
                 tempo: None,
                 part: None,
+                plan: setlist::SongPlan::default(),
             });
         }
     }
@@ -401,7 +402,8 @@ sleeptalker
                 arrangement: Some("Live".into()),
                 key: None,
                 tempo: None,
-                part: None
+                part: None,
+                plan: setlist::SongPlan::default(),
             }
         );
         assert_eq!(pieces[3], &Piece::song(SongId("amazing-grace".into()), "Amazing Grace"));

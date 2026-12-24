@@ -763,6 +763,11 @@ impl MeasureSkyline {
         }
     }
 
+    /// The lowest thing on it that something below must clear.
+    pub fn bottom(&self) -> f64 {
+        self.below.iter().map(|shape| shape.bbox().y1).fold(f64::NEG_INFINITY, f64::max)
+    }
+
     fn min_distance_to_shape_above(&self, shape: &Shape, horizontal_clearance: f64) -> f64 {
         self.above
             .iter()

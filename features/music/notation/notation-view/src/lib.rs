@@ -37,7 +37,11 @@ pub mod modes;
 pub mod picks;
 pub mod pictures;
 pub mod playing;
+mod regroup;
+mod rhythm;
 pub mod shadow;
+pub mod similar;
+pub mod symbols;
 pub mod tools;
 
 use std::cell::RefCell;
@@ -260,6 +264,9 @@ pub fn EngravedPage(
     text: String,
     page: ChartPage,
     execute: Callback<ChartAction, Result<(), String>>,
+    /// Several edits done as one, undone as one. None: one at a time.
+    #[props(default)]
+    execute_all: Option<Callback<Vec<ChartAction>, Result<(), String>>>,
     /// A count of the chart's changes: the geometry's revision.
     #[props(default)]
     revision: u64,
@@ -541,6 +548,7 @@ pub fn EngravedPage(
     }));
     // The input sidebar, in the width the page leaves (a stand's, editing).
     let editing = input.is_input() || selected != gesture::Selected::Nothing;
+    let told = tools.context.borrow().said.is_some();
     let sidebar = match pane() {
         Some((w, _)) if stand && editing && shown.is_some() => {
             Some(w - size.0 - 2.0 * engraving::VIEW_MARGIN).filter(|w| *w >= SIDEBAR_LEAST)
@@ -552,23 +560,24 @@ pub fn EngravedPage(
     // What the host says after an input: the edits written (one step), and
     // what the tools draw read again.
     let mut apply = move |commit: Vec<ChartAction>| {
-        let mut why = None;
-        for action in commit {
-            if let Err(refusal) = execute.call(action) {
-                why = Some(refusal);
-                break;
-            }
-        }
-        refused.set(why);
+        let done = match execute_all {
+            Some(all) if commit.len() > 1 => all.call(commit),
+            _ => commit.into_iter().try_for_each(|action| execute.call(action)),
+        };
+        refused.set(done.err());
         *moved.write() += 1;
     };
     // What the window's keymap runs here: one action, then as a key's input.
     let running = tools.clone();
     let runner = use_hook(|| Rc::new(RefCell::new(None::<RunAction>)));
     let serving: RunAction = Rc::new(move |action| {
-        let commit = tools::run(&mut running.context.borrow_mut(), action);
+        let commit = {
+            let mut context = running.context.borrow_mut();
+            let edit = tools::run(&mut context, action);
+            edit.into_iter().chain(context.more.drain(..)).collect()
+        };
         let mut apply = apply;
-        apply(commit.into_iter().collect());
+        apply(commit);
     });
     // What an app's own panel selects with: the selection set, and what the
     // tools draw read again.
@@ -670,7 +679,16 @@ pub fn EngravedPage(
         Some(shown) => {
             // Notes selected are drawn themselves, not their beat; a drag
             // draws only them, where it has them.
-            let noted = picked.is_some();
+            let mut noted = picked.is_some();
+            // In note input what is selected is the note at the input's place.
+            let entered = match tools.context.borrow().input.state.selected {
+                Some(at) if input.is_input() && !whole_pages => {
+                    let (bar, tick) = modes::place(at);
+                    gesture::written_at(&geometry, bar, f64::from(tick))
+                }
+                _ => picked.unwrap_or_default(),
+            };
+            noted |= !entered.is_empty();
             let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(
                 if whole_pages || noted {
                     gesture::Selected::Nothing
@@ -682,14 +700,6 @@ pub fn EngravedPage(
             if dragged == 0.0 {
                 wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             }
-            // In note input what is selected is the note at the input's place.
-            let entered = match tools.context.borrow().input.state.selected {
-                Some(at) if input.is_input() && !whole_pages => {
-                    let (bar, tick) = modes::place(at);
-                    gesture::written_at(&geometry, bar, f64::from(tick))
-                }
-                _ => picked.unwrap_or_default(),
-            };
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
             if cache.as_ref().is_none_or(|(had, _)| *had != key) {
@@ -848,7 +858,8 @@ pub fn EngravedPage(
             if !reading && !quiet {
                 StatusLine {
                     over: line.is_some(),
-                    text: if editing || refused.read().is_some() || problem.is_some() {
+                    width: pane().map(|(w, _)| w),
+                    text: if editing || told || refused.read().is_some() || problem.is_some() {
                         match line.as_ref().unwrap_or(&song) {
                             named if named.is_empty() => status.clone(),
                             named => format!("{named} · {status}"),
@@ -1780,9 +1791,10 @@ fn lit(look: &Look, role: &str, rect: Rect, key: &str, alpha: f64) -> Element {
 
 /// The status line, drawn again only when what it says changes. `over` the
 /// page, it takes no room (so nothing moves as it comes and goes), lets every
-/// press through, and isn't there while it says nothing.
+/// press through, and isn't there while it says nothing; what doesn't fit the
+/// page's `width` goes on to the next line.
 #[component]
-fn StatusLine(text: String, over: bool) -> Element {
+fn StatusLine(text: String, over: bool, width: Option<f64>) -> Element {
     let look = ::theme::current::use_look();
     if !over {
         return status_line(&look, &text);
@@ -1791,8 +1803,34 @@ fn StatusLine(text: String, over: bool) -> Element {
         return rsx! {};
     }
     rsx! {
-        div { style: "position:absolute; left:0; right:0; top:0; z-index:2; overflow:hidden; pointer-events:none;", {status_line(&look, &text)} }
+        div { style: "position:absolute; left:0; right:0; top:0; z-index:2; overflow:hidden; pointer-events:none;",
+            for line in status_lines(&text, width) {
+                {status_line(&look, &line)}
+            }
+        }
     }
+}
+
+/// A letter's width in the status line, pixels: a little over what its 11 px
+/// letters take on average.
+const STATUS_LETTER: f64 = 6.2;
+
+/// `text` broken between words into lines that fit `width` pixels.
+fn status_lines(text: &str, width: Option<f64>) -> Vec<String> {
+    let room = width.map_or(usize::MAX, |width| ((width - 20.0) / STATUS_LETTER).max(16.0) as usize);
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("one line at least");
+        if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= room {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(word.to_owned());
+        }
+    }
+    lines
 }
 
 /// The anchors scripts find things by, placed: the same list, nothing done;

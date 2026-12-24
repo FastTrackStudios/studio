@@ -1282,7 +1282,7 @@ library, so without the 3D stage, the song's progress bar or the arrangement,
 which are drawn by their own crates.
 
 ```text
-$ cargo test -p ignition-pages --test integration frame_times -- --ignored --nocapture
+$ cargo test -p ignition-pages --lib frame_times -- --ignored --nocapture
 ```
 
 | page | playing, any size | a light changing, 402x874 | 1194x834 | 1920x1080 |

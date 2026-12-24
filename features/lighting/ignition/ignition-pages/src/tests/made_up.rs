@@ -10,7 +10,7 @@ use ignition_pages::pages::Pages;
 use ignition_pages::shell::{IgnitionFrame, Output};
 use launcher_model::address::{PatchedFixture, PhonePatch};
 use launcher_model::busk::{Busk, BuskPress, Focus, GoMode, Hold, View};
-use launcher_model::desk::{ColourPreset, DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, PhoneDesk, Whose};
+use launcher_model::desk::{ColourPreset, DeskColumn, DeskEntry, DeskGroup, DeskParam, DeskPress, Family, PhoneDesk, StagePoint, Whose};
 use launcher_model::ignition::{Ask, Cue, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::looks::{PhoneLook, Step};
@@ -153,14 +153,16 @@ pub fn desk() -> PhoneDesk {
                     base + 2,
                     "Position",
                     Family::Position,
-                    ["Home", "Centre", "Cross", "Fan out", "Up", "Audience", "Drums", "Singer"]
-                        .iter()
-                        .enumerate()
-                        .map(|(n, word)| DeskEntry {
-                            live: n == g % 8,
-                            ..entry(n as u32, word)
-                        })
-                        .collect(),
+                    [
+                        "Home", "Centre", "Cross", "Fan out", "Up", "Audience", "Drums", "Singer", "Keys", "Bass", "Guitar",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, word)| DeskEntry {
+                        live: n == g % 8,
+                        ..entry(n as u32, word)
+                    })
+                    .collect(),
                 ));
                 all.push(column(
                     base + 3,
@@ -280,6 +282,22 @@ pub fn desk() -> PhoneDesk {
             .iter()
             .map(|p| (*p).to_owned())
             .collect(),
+        stage: [
+            ("Centre", 0.0, 0.5),
+            ("Drums", 0.0, -2.5),
+            ("Singer", 0.0, 2.0),
+            ("Keys", -3.5, -0.5),
+            ("Bass", 3.5, -0.5),
+            ("Guitar", 3.0, 1.5),
+        ]
+        .iter()
+        .map(|(name, across, down)| StagePoint {
+            name: (*name).to_owned(),
+            across: *across,
+            down: *down,
+        })
+        .collect(),
+        can_undo: true,
         ..PhoneDesk::default()
     }
 }
@@ -615,6 +633,13 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
             } },
             on_light: { let say = say.clone(); move |ask: LightAsk| {
                 say(format!("{ask:?}"));
+                if let LightAsk::Gel { name, css, columns } = &ask {
+                    let mut desk = desk.write();
+                    for column in desk.groups.iter_mut().flat_map(|group| &mut group.columns).filter(|column| columns.contains(&column.id)) {
+                        let id = column.entries.len() as u32;
+                        column.entries.push(DeskEntry { swatch: vec![css.clone()], ..entry(id, name) });
+                    }
+                }
                 if let LightAsk::Open(tab) = ask {
                     let next = at.peek().show_tab(tab);
                     at.set(next);

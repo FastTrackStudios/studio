@@ -229,6 +229,55 @@ fn one_value_filling_the_bar_is_a_hold() {
 }
 
 #[test]
+fn a_drum_note_s_marks_are_drawn() {
+    let result = render("Kit\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ G:58-x G:58-x C:54-ghost C:54-trem3 <C:5 G:5>4-x } >>\n");
+    let count = |glyph| count_glyphs(&result.scene, glyph);
+    assert_eq!(count('\u{E0A9}'), 4, "an X for each head of the three");
+    assert_eq!(count('\u{E0A4}'), 2, "the others as ever");
+    assert_eq!((count('\u{E0F5}'), count('\u{E0F6}')), (1, 1), "one ghost note's parentheses");
+    assert_eq!(count('\u{E222}'), 1, "three strokes through one stem");
+}
+
+/// Every black notehead: its x on the page and its size there.
+fn black_heads(node: &SceneNode, parent: Affine, out: &mut Vec<(f64, f64)>) {
+    let place = parent * node.transform;
+    for command in &node.commands {
+        if let PaintCommand::Glyph {
+            codepoint: '\u{E0A4}',
+            position,
+            size,
+            ..
+        } = command
+        {
+            out.push(((place * *position).x, *size * place.as_coeffs()[0]));
+        }
+    }
+    for child in &node.children {
+        black_heads(child, place, out);
+    }
+}
+
+#[test]
+fn grace_notes_are_small_and_stand_before_their_note() {
+    let bar = "C:516-drag C:516 C:516-flam C:516 D:58-grace:C#5 E:58 F:54 G:54-grace:F#5.E5";
+    let result = render(&format!("Kit\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{{ {bar} }} >>\n"));
+    let mut heads = Vec::new();
+    black_heads(&result.scene, Affine::IDENTITY, &mut heads);
+    heads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let full = heads.iter().map(|(_, size)| *size).fold(0.0, f64::max);
+    let row: String = heads.iter().map(|(_, size)| if *size < 0.8 * full { 'g' } else { 'N' }).collect();
+    assert_eq!(
+        row, "ggNNgNNgNNNggN",
+        "a drag, a flam, one grace note and two, each before its note"
+    );
+    for pair in heads.windows(2) {
+        let width = 1.18 * pair[0].1;
+        assert!(pair[1].0 >= pair[0].0 + width, "no head stands on another: {heads:?}");
+    }
+    assert_eq!(count_glyphs(&result.scene, '\u{E262}'), 2, "their sharps");
+}
+
+#[test]
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
     let result = render("K\n#B 86bpm 4/4\n\nVS 2\nB E\n\nVS 2 #C\nC F\n");
