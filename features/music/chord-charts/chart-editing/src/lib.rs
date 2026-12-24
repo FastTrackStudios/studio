@@ -24,7 +24,7 @@ mod snippet;
 mod text;
 mod transpose;
 
-pub use lines::{Header, header_of, retitled};
+pub use lines::{Header, header_of, retitled, setting_of};
 pub use marks::bar_marks;
 pub use page::{opening_of, page_of};
 pub use snippet::{bars_text, snippet_of};

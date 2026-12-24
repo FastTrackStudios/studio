@@ -33,6 +33,20 @@ pub enum LayoutMode {
 }
 
 impl LayoutMode {
+    /// A page of A4 or Letter as one of the other, where the chart names its
+    /// paper; any other size is left as it is.
+    #[must_use]
+    pub(super) fn on_paper(&self, paper: Option<&str>) -> Self {
+        let standard = [Self::paginated_a4(), Self::paginated_letter()]
+            .iter()
+            .any(|sheet| matches!(self, Self::Paginated { page_width, .. } if (sheet.page_width() - page_width).abs() < 1.0));
+        match paper {
+            Some("a4") if standard => Self::paginated_a4(),
+            Some("letter") if standard => Self::paginated_letter(),
+            _ => self.clone(),
+        }
+    }
+
     /// Create a paginated layout for a standard paper size.
     ///
     /// Dimensions are in points (72pt = 1 inch).

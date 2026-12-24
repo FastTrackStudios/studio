@@ -365,6 +365,33 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// How it swings: `triplet`, or the share of the beat its first eighth
+    /// takes (`0.6`); blank or `straight` for none.
+    Swing,
+    /// How big the printed staff is, percent of the usual (blank: 100).
+    StaffSize,
+    /// The most bars a printed line holds (blank: the page's own).
+    BarsPerLine,
+    /// The paper it is printed on, `a4` or `letter` (blank: A4).
+    Paper,
+    /// What stands at the foot of every page (blank: the app's own; `-`
+    /// for nothing).
+    Footer,
+}
+
+impl HeaderField {
+    /// The chart's directive that says it, for one that is a setting.
+    #[must_use]
+    pub const fn directive(self) -> Option<&'static str> {
+        match self {
+            Self::Swing => Some("swing"),
+            Self::StaffSize => Some("staff_size"),
+            Self::BarsPerLine => Some("bars_per_line"),
+            Self::Paper => Some("paper"),
+            Self::Footer => Some("footer"),
+            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef => None,
+        }
+    }
 }
 
 /// The clefs a chart's header can name.
