@@ -12288,6 +12288,7 @@ dependencies = [
  "telemetry-view",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tracing",
  "track",
  "web-time",

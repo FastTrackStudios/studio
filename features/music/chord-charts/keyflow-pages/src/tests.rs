@@ -2766,7 +2766,7 @@ mod annotating {
 
 #[test]
 fn a_rit_is_played_slower_and_slower_until_a_tempo() {
-    use tempo_map::Seconds;
+    use time::Seconds;
     let chart = OpenChart::new("Slow", "Slow - Test\n#C 120bpm 4/4\n\nVS\nC\nrit 1..+1 ->60bpm\nF\nG\na tempo\nC\n");
     let heard = crate::playback::heard(&chart).expect("it plays");
     let ends = 2.0 + 8.0 * 60.0 / 90.0;
