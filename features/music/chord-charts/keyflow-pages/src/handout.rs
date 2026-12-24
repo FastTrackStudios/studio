@@ -220,7 +220,9 @@ mod tests {
     #[test]
     fn each_part_has_pages_of_its_own() {
         let chart = OpenChart::new("Song", "Song - Band\n#G 100bpm 4/4\n\nVS 2\n\"Easy\" G // C //\nEm\n");
-        let pages: Vec<_> = ShownFor::INSTRUMENTS.map(|part| pages_for(&chart, part, LeftOut::default()).expect("pages")).to_vec();
+        let pages: Vec<_> = ShownFor::INSTRUMENTS
+            .map(|part| pages_for(&chart, part, LeftOut::default()).expect("pages"))
+            .to_vec();
         assert!(pages.iter().all(|pages| pages.len() == 1));
         assert!(pages[1..].iter().all(|part| *part != pages[0]), "none is the chart as written");
         let bare = pages_for(&chart, ShownFor::Written, LeftOut { words: false, cues: true }).expect("pages");

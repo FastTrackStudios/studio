@@ -15,7 +15,9 @@ pub fn leaving_out(text: &str, words: bool, cues: bool) -> String {
     }
     let Ok(chart) = read_document(text) else { return text.to_owned() };
     let headers = crate::transpose::headers(text, &chart);
-    let Some(first) = headers.first().copied() else { return text.to_owned() };
+    let Some(first) = headers.first().copied() else {
+        return text.to_owned();
+    };
     let blocks = crate::transpose::blocks(text);
     let end = blocks
         .iter()
@@ -32,7 +34,9 @@ pub fn leaving_out(text: &str, words: bool, cues: bool) -> String {
         // A lane runs to an empty line or the next section; a line of
         // stamps after an empty one is still its own.
         let opens = bare.starts_with("[lyrics") && !line.contains('{');
-        let stamped = bare.strip_prefix('@').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+        let stamped = bare
+            .strip_prefix('@')
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
         in_lane = !header && (opens || stamped || (in_lane && !bare.is_empty() && !bare.starts_with('[')));
         if in_lane && words {
             continue;
@@ -62,7 +66,9 @@ fn said(line: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(open) = line[from..].find('"').map(|at| from + at) {
-        let Some(close) = line[open + 1..].find('"').map(|at| open + 1 + at) else { break };
+        let Some(close) = line[open + 1..].find('"').map(|at| open + 1 + at) else {
+            break;
+        };
         let before = &line[from..open];
         let start = match before.trim_end().rfind('@') {
             // Who it's for, right before it.
@@ -103,7 +109,10 @@ mod tests {
     #[test]
     fn the_words_go_and_every_bar_stays() {
         let left = leaving_out(CHART, true, false);
-        assert!(!left.contains("lyrics") && !left.contains("One") && !left.contains("Four"), "{left}");
+        assert!(
+            !left.contains("lyrics") && !left.contains("One") && !left.contains("Four"),
+            "{left}"
+        );
         assert!(left.contains("@guitar \"Riff\"") && left.contains("dyn mf"), "{left}");
         assert_eq!(bars(&page(&left)), bars(&page(CHART)));
     }
@@ -111,8 +120,14 @@ mod tests {
     #[test]
     fn the_cues_go_and_the_words_dynamics_and_sections_stay() {
         let left = leaving_out(CHART, false, true);
-        assert!(!left.contains("Riff") && !left.contains("Easy") && !left.contains("Lift") && !left.contains('^'), "{left}");
-        assert!(left.contains("CH 2 \"Big\"") && left.contains("@1 One @1:3 two") && left.contains("dyn mf"), "{left}");
+        assert!(
+            !left.contains("Riff") && !left.contains("Easy") && !left.contains("Lift") && !left.contains('^'),
+            "{left}"
+        );
+        assert!(
+            left.contains("CH 2 \"Big\"") && left.contains("@1 One @1:3 two") && left.contains("dyn mf"),
+            "{left}"
+        );
         assert_eq!(bars(&page(&left)), bars(&page(CHART)));
     }
 

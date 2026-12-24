@@ -632,6 +632,34 @@ const engineState = (evaluate) =>
 const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|keyflow-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
 
 // Play pressed as a person does it at `size`, and what comes of it, `heard` named by the meter.
+// A fault in the app, as a browser reports one: early on the page starts again
+// by itself, once; the next one it says so, and its button starts it again.
+async function stops(origin) {
+  const { page, close } = await browser();
+  const at = (what) => `a fault: ${what}`;
+  const evaluate = async (expression) => (await page("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+  const until = async (expression, ms = 40000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await evaluate(`!!(${expression})`)) return true;
+    return false;
+  };
+  const opened = `document.querySelector("[data-keyflow-window]") && !window.__before`;
+  // A module whose one function is `unreachable`, called where nothing catches it.
+  const fault = `window.__before = true; WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,97,0,0,10,5,1,3,0,0,11])).then(({ instance }) => setTimeout(() => instance.exports.a())); 1`;
+  try {
+    await page("Page.navigate", { url: origin });
+    check(at("the window opens"), await until(opened));
+    await evaluate(fault);
+    check(at("in its first seconds the page starts again by itself"), await until(opened));
+    await evaluate(fault);
+    const said = `document.querySelector("#keyflow-stopped button")`;
+    check(at("the next one is said, with a button"), await until(said, 5000));
+    await evaluate(`${said}?.click()`);
+    check(at("and the button starts it again"), await until(opened));
+  } finally {
+    await close();
+  }
+}
+
 async function plays(origin, size) {
   const { page, errors, close } = await browser();
   const at = (what) => `${size.name}: playback: ${what}`;
@@ -1677,7 +1705,7 @@ const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1686,6 +1714,7 @@ await Promise.all(sizes.filter((size) => part("walks") && (!only || only.include
 await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only || only.includes(name))).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 // Writing on a chart, the same.
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);

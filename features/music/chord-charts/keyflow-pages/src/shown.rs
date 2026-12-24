@@ -135,7 +135,12 @@ impl LeftOut {
     #[must_use]
     pub fn id(self) -> String {
         let named = [(self.words, "words"), (self.cues, "cues")];
-        named.iter().filter(|(out, _)| *out).map(|(_, name)| *name).collect::<Vec<_>>().join(" ")
+        named
+            .iter()
+            .filter(|(out, _)| *out)
+            .map(|(_, name)| *name)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// What [`id`](Self::id) names.
