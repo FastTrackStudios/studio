@@ -258,6 +258,7 @@ plugin-sandbox = { path = "features/engine/plugin-hosting/plugin-sandbox" }
 plugin-scan = { path = "features/engine/plugin-hosting/plugin-scan" }
 plugin-window = { path = "features/engine/plugin-hosting/plugin-window" }
 pro-faces = { path = "features/ui/plugin-ui/pro-faces" }
+reference-compare = { path = "features/project/mixer/reference-compare" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }

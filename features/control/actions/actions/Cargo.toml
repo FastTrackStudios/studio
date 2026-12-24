@@ -23,6 +23,7 @@ routing.workspace = true
 mixer.workspace = true
 automation.workspace = true
 automation-writing.workspace = true
+reference-compare.workspace = true
 comping.workspace = true
 recording.workspace = true
 group.workspace = true

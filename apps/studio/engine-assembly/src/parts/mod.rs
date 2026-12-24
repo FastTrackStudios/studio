@@ -7,6 +7,7 @@ pub(crate) mod transport;
 pub(crate) mod hosting;
 pub(crate) mod recording;
 pub(crate) mod video;
+pub(crate) mod reference;
 pub(crate) mod render;
 pub(crate) mod media;
 pub(crate) mod media_finding;

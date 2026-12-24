@@ -373,6 +373,8 @@ pub struct Engine {
     mix: Arc<Mutex<Mix>>,
     /// How songs are heard now, read without the mix's lock (`Mix::hearing_now`).
     hearing_now: Arc<Mutex<setlist::Hearing>>,
+    /// The mix against its reference, read without the mix's lock.
+    compared_now: Arc<Mutex<reference_compare::Compared>>,
     /// How it renders: what its plug-in host is made for.
     rendering: effect_making::Rendering,
     /// Automation written by hand: the writer, and what faders hold.
@@ -725,6 +727,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let pictures = Pictures::default();
     let keep_pitch = audio_item_player::KeepPitch::default();
     let hearing_now = Arc::new(Mutex::new(setlist::Hearing::Stems));
+    let compared_now = Arc::new(Mutex::new(reference_compare::Compared::default()));
     let rendering = if matches!(config.output, Output::Offline) { effect_making::Rendering::Offline } else { effect_making::Rendering::Live };
     let mix = Arc::new(Mutex::new(Mix {
         graph,
@@ -753,6 +756,8 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
         following: false,
         hearing: setlist::Hearing::Stems,
         hearing_now: hearing_now.clone(),
+        compared: reference_compare::Compared::default(),
+        compared_now: compared_now.clone(),
         heard: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
@@ -889,6 +894,7 @@ fn start_shared(config: Config, hosting: Option<Arc<Hosting>>, built_ins: effect
     let link = Arc::new(Mutex::new(LinkHost::default()));
     let engine = Engine {
         hearing_now,
+        compared_now,
         effect_watch: Mutex::new(None),
         rendering,
         clock,
@@ -1058,6 +1064,7 @@ impl Engine {
             | Action::Watch(_) => self.run_project(&action, asked),
             Action::Transport(_) | Action::TransportLink(_) | Action::Read(ReadAction::GetFollowing) => self.run_transport(&action, asked),
             Action::AutomationWriting(_) => self.run_writing(&action, asked),
+            Action::Reference(_) => self.run_reference(&action, asked),
             Action::EffectsRead(_) | Action::PluginHost(_) | Action::PluginQuery(_) | Action::Presets(_) => self.run_hosting(&action, asked),
             Action::Recorder(_) => self.run_recording(&action, asked),
             Action::VideoCapture(_) if self.video().is_none() => Err(engine_part::not_in_this_app(&action, video_making::VIDEO)),

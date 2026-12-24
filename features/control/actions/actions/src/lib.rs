@@ -395,6 +395,7 @@ impl Action {
             | Action::DeskConvert(_)
             | Action::Hand(_)
             | Action::AutomationWriting(_)
+            | Action::Reference(_)
             | Action::MixRead(_)
             | Action::Edit(_)
             | Action::EditRead(_)
@@ -677,6 +678,9 @@ pub enum Refusal {
     /// A touch's: someone else holds the parameter, no such touch.
     #[error(transparent)]
     AutomationWriting(automation_writing::Refused),
+    /// The mix against a reference's: no reference, or nothing to match.
+    #[error(transparent)]
+    Reference(reference_compare::Refused),
     /// A setlist's or the library's (a song's refusal comes inside it).
     #[error(transparent)]
     Setlist(setlist::SetlistError),
@@ -826,6 +830,7 @@ from_errors!(
     ProjectFile(project_file::ProjectFileError),
     Jobs(jobs::JobError),
     AutomationWriting(automation_writing::Refused),
+    Reference(reference_compare::Refused),
     Action(ActionError)
 );
 
@@ -2226,6 +2231,14 @@ actions! {
         EndTouch "end_touch" Changes,
         PunchPreview "punch_preview" Changes,
         SetModeOverride "set_mode_override" Changes,
+    }
+    // The mix against a reference, at one loudness.
+    Reference("reference", reference_compare::ReferenceAction, reference_compare::ReferenceAction) {
+        Hear "hear" Changes,
+        Swap "swap" Changes,
+        SetLevel "set_level" Changes,
+        Choose "choose" Changes,
+        Match "match" Changes,
     }
     Hand("hand", show::HandAction, show::HandAction) {
         Go "go" Changes,
