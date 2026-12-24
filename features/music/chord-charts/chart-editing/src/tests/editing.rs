@@ -669,6 +669,29 @@ fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
 }
 
 #[test]
+fn a_feel_goes_over_its_bar_beside_a_road_sign_and_comes_off() {
+    use chart::{BarMark, Feel, Navigation};
+    for feel in Feel::ALL {
+        assert!(chord_chart::chart::Feel::read(feel.words()).is_some(), "{feel:?}");
+    }
+    let swing = marked(MARKED, 3, BarMark::Feel { feel: Feel::Swing }, true);
+    assert!(swing.contains("^\"Swing\" Em"), "{swing}");
+    let signed = marked(&swing, 3, BarMark::Navigation { sign: Navigation::Segno }, true);
+    let straight = marked(&signed, 3, BarMark::Feel { feel: Feel::Straight }, true);
+    assert_eq!(
+        crate::bar_marks(&straight, 3)
+            .into_iter()
+            .filter(|mark| matches!(mark, BarMark::Feel { .. }))
+            .collect::<Vec<_>>(),
+        [BarMark::Feel { feel: Feel::Straight }],
+        "one feel a bar"
+    );
+    assert!(straight.contains("Segno"), "{straight}");
+    let off = marked(&swing, 3, BarMark::Feel { feel: Feel::Swing }, false);
+    assert_eq!(off, MARKED);
+}
+
+#[test]
 fn a_bar_is_the_one_before_it_again_or_written_out() {
     use chart::BarMark;
     let sign = marked(MARKED, 5, BarMark::RepeatBar, true);
