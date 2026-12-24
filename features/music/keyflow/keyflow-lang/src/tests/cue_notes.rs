@@ -37,6 +37,9 @@ fn a_cue_and_a_line_of_its_own_in_one_bar_are_never_written_as_one() {
     assert!(Bar::from_measure(&measure).locked.is_none());
     let mut own = measure.melodies[0].clone();
     own.cue = false;
+    // Together no longer than the bar.
+    own.notes.truncate(1);
+    measure.melodies[0].notes.truncate(2);
     measure.melodies.push(own);
     assert!(Bar::from_measure(&measure).locked.is_some_and(|why| why.contains("cue")));
 }
