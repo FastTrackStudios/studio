@@ -220,6 +220,18 @@ pub struct Staged {
     pub done: bool,
 }
 
+impl Staged {
+    /// Where every track was left as it is, held there by its peak: the
+    /// highest of them, dBTP. Someone who asked for a move is told why
+    /// there wasn't one.
+    #[must_use]
+    pub fn peak_that_held_all(&self) -> Option<f64> {
+        let left = |moved: &Move| moved.by_db == 0.0 && moved.held == Some(Held::Peak);
+        let peaks = self.moves.iter().map(|moved| moved.true_peak_dbtp);
+        self.moves.iter().all(left).then(|| peaks.reduce(f64::max)).flatten()
+    }
+}
+
 /// Why nothing was staged.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "error", rename_all = "snake_case")]
