@@ -36,6 +36,45 @@ pub trait Wave: Send + Sync {
     fn layers(&self) -> Option<&[WaveLayer]> {
         None
     }
+
+    /// Where its sound is pinned (stretch markers), seconds into the item,
+    /// in order: a line down the waveform at each.
+    fn pins(&self) -> &[f64] {
+        &[]
+    }
+}
+
+/// Closer than this to the one before, pixels, a pin isn't drawn: far out,
+/// a part full of them stays a waveform.
+const PIN_APART: f64 = 7.0;
+
+/// The pins of `wave` drawn in a slot `width` wide that shows it from
+/// `from` seconds at `pixels_per_second`: how far across each is.
+pub(crate) fn pins_shown(wave: &dyn Wave, width: f64, (from, pixels_per_second): (f64, f64)) -> impl Iterator<Item = f64> + '_ {
+    let mut last = f64::NEG_INFINITY;
+    wave.pins().iter().map(move |at| (at - from) * pixels_per_second).filter(move |x| {
+        let clear = x - last >= PIN_APART;
+        if clear {
+            last = *x;
+        }
+        clear && (0.0..=width).contains(x)
+    })
+}
+
+/// A pin's line and its foot, `x` across `slot`, a pixel `px` wide.
+pub(crate) fn pin_at(slot: Rect, x: f64, px: f64) -> [Rect; 2] {
+    let x = slot.x0 + x;
+    [
+        Rect::new(x - 0.5 * px, slot.y0, x + 0.5 * px, slot.y1),
+        Rect::new(x - 2.5 * px, (slot.y1 - 4.0 * px).max(slot.y0), x + 2.5 * px, slot.y1),
+    ]
+}
+
+/// A pin's ink over a waveform in `ink`.
+pub(crate) fn pin_ink(ink: peniko::Color) -> peniko::Color {
+    let [r, g, b, a] = ink.components;
+    let lift = |c: f32| c + (1.0 - c) * 0.65;
+    peniko::Color::new([lift(r), lift(g), lift(b), a * 0.85])
 }
 
 /// A wave drawn over others in its ink (none: the slot's) ([`Wave::layers`]).
@@ -226,6 +265,16 @@ impl Waves {
         }
         self.draw_shape(wave, canvas, slot, (from, pixels_per_second));
         self.centre_line(canvas, slot);
+        if slot.rect.height() > 3.0 {
+            let ink = Brush::Solid(pin_ink(slot.ink));
+            // (The slot starts a little into the item: its edge.)
+            let shown = (from + slot.rect.x0 / pixels_per_second, pixels_per_second);
+            for x in pins_shown(wave, slot.rect.width(), shown) {
+                for part in pin_at(slot.rect, x, 1.0) {
+                    canvas.fill(slot.at, Fill::NonZero, &ink, None, &part.to_path(0.1));
+                }
+            }
+        }
     }
 
     /// `wave`'s shape in `slot` ([`Waves::draw`]), no centre line.
@@ -325,5 +374,30 @@ mod tests {
         assert_eq!(level_for(100.0), -7, "1/128 s a column at 100 px a second");
         assert_eq!(level_for(150.0), -8);
         assert!(step_of(level_for(100.0)) <= 1.0 / 100.0 && step_of(level_for(100.0)) * 2.0 > 1.0 / 100.0);
+    }
+
+    #[test]
+    fn a_pin_is_shown_where_it_is_and_crowded_ones_thin_out() {
+        struct Pinned;
+        impl Wave for Pinned {
+            fn key(&self) -> u64 {
+                1
+            }
+            fn length(&self) -> f64 {
+                4.0
+            }
+            fn columns(&self, _: f64, _: f64, _: &mut [f32]) -> bool {
+                false
+            }
+            fn pins(&self) -> &[f64] {
+                &[1.0, 1.05, 2.0, 3.9]
+            }
+        }
+        let at = |from, zoom| pins_shown(&Pinned, 300.0, (from, zoom)).collect::<Vec<_>>();
+        assert_eq!(at(0.0, 100.0), [100.0, 200.0], "one 5 px on isn't drawn, nor one past the slot");
+        assert_eq!(at(1.0, 200.0), [0.0, 10.0, 200.0], "nearer, it is; cut to the view, from there");
+        let [line, foot] = pin_at(Rect::new(10.0, 0.0, 310.0, 40.0), 100.0, 1.0);
+        assert_eq!((line.x0, line.x1, line.height()), (109.5, 110.5, 40.0));
+        assert_eq!((foot.width(), foot.y1), (5.0, 40.0));
     }
 }

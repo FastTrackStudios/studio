@@ -30,7 +30,7 @@ An edit works on the selected items. With none selected it takes what plays on t
 | an item's gain line (selected items) | drag, Shift drag, double-click | gain, fine gain, back to 0 dB |
 | a fade or its handle | Alt drag, Shift click | its curve, the next shape |
 | an item's edge | Alt drag | stretch, pitch kept |
-| a note in an item | Shift drag | pull it into time, the sound beside it stretched |
+| a note in an item | Shift drag | pull it into time, the sound beside it stretched (its stretch markers show as lines) |
 | a crossfade | drag its middle, its edge | move it, widen it |
 | where two items touch | Ctrl drag | move the edit point |
 

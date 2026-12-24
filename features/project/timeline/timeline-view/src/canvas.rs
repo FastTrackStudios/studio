@@ -511,6 +511,9 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                             length: item.length.as_seconds(),
                         }),
                         item.level,
+                        item.warp
+                            .as_ref()
+                            .map_or_else(Vec::new, |warp| crate::levelled::pins(warp, item.length.as_seconds())),
                     ));
                     (None, version)
                 }
