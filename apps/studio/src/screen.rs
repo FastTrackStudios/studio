@@ -324,6 +324,12 @@ pub struct Screen {
     pub mixer: mixer_canvas::Meter,
     /// What the MIDI editor costs, taken into each report.
     pub midi: midi_editor_canvas::Meter,
+    /// What the audio editor's lanes cost, taken into each report.
+    pub audio: audio_editor_canvas::Meter,
+    /// What this window's audio editor shows.
+    pub audio_shown: Signal<audio_editor::AudioView>,
+    /// The audio editor shown: its keys, and what it draws where.
+    pub audio_remote: audio_editor_view::AudioRemote,
     /// What the MIDI editor last published of what it draws (its notes,
     /// keys, rows and the lane's points).
     pub midi_geometry: Rc<RefCell<Option<std::sync::Arc<::tool::Geometry>>>>,
@@ -577,6 +583,9 @@ impl Screen {
             arrangement: timeline_view::ArrangementMeter::new(),
             mixer: mixer_canvas::Meter::new(),
             midi: midi_editor_canvas::Meter::new(),
+            audio: audio_editor_canvas::Meter::default(),
+            audio_shown: Signal::new(audio_editor::AudioView::default()),
+            audio_remote: audio_editor_view::AudioRemote::default(),
             midi_geometry: Rc::default(),
             levels: Signal::new(Vec::new()),
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
@@ -1478,6 +1487,11 @@ impl Screen {
             }
             return;
         }
+        // The audio editor's own keys: the editor shown does them.
+        if let Some(key) = audio_editor::AudioKey::named(&run.name) {
+            self.audio_remote.key(key);
+            return;
+        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1593,6 +1607,59 @@ impl Screen {
         };
         self.redraw();
         done
+    }
+
+    /// What the audio editor asks for, as the actions it is.
+    pub fn run_audio_edit(&self, edit: audio_editor_view::Edit) {
+        use audio_editor_view::{Ask, Edit as Asked};
+        use timeline_view_model::editing_ui::EngineAsk;
+        match edit {
+            Asked::View(action) => {
+                let next = self.audio_shown.peek().apply(&action);
+                match next {
+                    Ok(next) => {
+                        let mut shown = self.audio_shown;
+                        shown.set(next);
+                    }
+                    Err(why) => {
+                        let mut refused = self.refused;
+                        refused.set(Some(why.to_string()));
+                    }
+                }
+            }
+            Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
+            Asked::Engine(asks) => self.run(Edit::Engine(
+                asks.into_iter()
+                    .map(|ask| match ask {
+                        Ask::Editing(action) => EngineAsk::Editing(action),
+                        Ask::Edit(request) => EngineAsk::Edit(request),
+                    })
+                    .collect(),
+            )),
+            Asked::Select(items) => self.run(Edit::Timeline(timeline::TimelineAction::SelectItems { items, how: timeline::Pick::Only })),
+            Asked::Seek(seconds) => self.run(Edit::Transport(transport::TransportAction::Seek { seconds })),
+        }
+    }
+
+    /// An item, or a folder's tracks, opened in the editor: shown if it
+    /// isn't, never hidden.
+    pub fn open_editor(&self, what: timeline_view_model::tools::Opens) {
+        use timeline_view_model::tools::Opens;
+        let (items, folder) = match what {
+            Opens::Item(item) => (vec![item], None),
+            Opens::Folder(folder) => (Vec::new(), Some(folder)),
+        };
+        // An item's kind with no editor of its own here opens nothing.
+        let known = items.iter().all(|item| self.project.peek().items.get(*item).is_some_and(|item| item.kind == audio_item::KIND || item.kind == midi_item::KIND));
+        if !known {
+            return;
+        }
+        self.run_audio_edit(audio_editor_view::Edit::Select(items));
+        self.run_audio_edit(audio_editor_view::Edit::View(audio_editor::AudioEditorAction::OpenFolder { folder }));
+        if self.dock.get().is_some_and(|dock| !dock.shows(EDITOR)) {
+            // It's in this window's catalog.
+            let _ = self.toggle_panel(EDITOR);
+        }
     }
 
     /// The commands that are the window's own (Settings, a new project,
@@ -2183,6 +2250,7 @@ impl Screen {
             report.arrangement = Some(self.arrangement.report());
             report.mixer = Some(self.mixer.report());
             report.midi = Some(self.midi.report());
+            report.audio = Some(self.audio.report());
             report.report();
             let mut perf = self.perf;
             perf.set(Some(report));
@@ -3090,7 +3158,7 @@ fn catalog() -> Catalog {
             |_| rsx! { crate::inspector::InspectorPanel {} }),
         kind("video", "Video", "VID", Place::Center, Chrome::Bare, |_| rsx! { VideoPanelHere {} }),
         kind("signal", "Signal", "SIG", Place::Center, Chrome::Bare, |_| rsx! { SignalPanelHere {} }),
-        kind("midi editor", "MIDI editor", "MIDI", Place::Center, Chrome::Bare, |_| rsx! { MidiEditorPanel {} }),
+        kind(EDITOR, "Editor", "EDIT", Place::Center, Chrome::Bare, |_| rsx! { EditorPanel {} }),
         kind("chart", "Chart", "CHT", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { ChartPanel {} }),
         kind(dock::builtin::kind::LYRICS, "Lyrics", "LYR", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { LyricsPanel {} }),
         kind(NOTES, "Notes", "NTS", Place::Edge(Side::Right), Chrome::Bare, |_| rsx! { NotesPanelHere {} }),
@@ -4339,7 +4407,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
         running.run(edit);
         Ok(())
     });
-    let (pointing, scrolling) = (screen.clone(), screen.scroll);
+    let (pointing, scrolling, opening) = (screen.clone(), screen.scroll, screen.clone());
     // The full track panel's width: the pack's track panel row as it drew it.
     let row_w = tcp.unwrap_or_else(|| timeline_view::tcp::panel_width(&theme::current::use_look()));
     // Whether the transport plays: the arrangement's play cursor glides only then.
@@ -4368,6 +4436,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
                 play_position: screen.playhead,
                 playing: Some(playing.into()),
                 execute,
+                on_open: move |what| opening.open_editor(what),
                 track_panel_width: tcp,
                 // The window's title bar carries its commands (`WindowButtons`);
                 // the toolbars are the window's (`toolbars.rs`).
@@ -4483,11 +4552,61 @@ pub fn MixerPanelHere() -> Element {
     }
 }
 
+/// The editor panel's kind (its name from when it was the MIDI editor's
+/// alone: saved layouts hold it).
+const EDITOR: &str = "midi editor";
+
+/// The editor of what's selected: a MIDI item's notes, or an audio item's
+/// track, its kit, or the folder opened.
+#[component]
+pub(crate) fn EditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let audio = use_memo(move || {
+        let (project, timeline) = (screen.project.read(), screen.timeline.read());
+        let kind = timeline.presence.items.iter().filter_map(|id| project.items.get(*id)).map(|item| item.kind.as_str()).find(|kind| [audio_item::KIND, midi_item::KIND].contains(kind));
+        match kind {
+            Some(kind) => kind == audio_item::KIND,
+            None => screen.audio_shown.read().folder.is_some_and(|folder| project.tracks.get(folder).is_some()),
+        }
+    });
+    if audio() { rsx! { AudioEditorPanel {} } } else { rsx! { MidiEditorPanel {} } }
+}
+
+/// The audio editor on what's selected, its waveforms from the engine's
+/// peaks and media.
+#[component]
+fn AudioEditorPanel() -> Element {
+    let screen: Screen = use_context();
+    let (timeline, transport) = (screen.timeline, screen.transport);
+    let selected = use_memo(move || timeline.read().presence.items.clone());
+    let playing = use_memo(move || transport.read().playing);
+    let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
+    let (running, keyed) = (screen.clone(), screen.clone());
+    let execute = use_callback(move |edit| running.run_audio_edit(edit));
+    rsx! {
+        div { style: "position:relative; width:100%; height:100%; min-width:0; min-height:0; display:flex;",
+            // A key on its way to the window: the audio editor's bindings first.
+            onkeydown: move |_| keyed.key_in(key_bindings::Context::Custom(audio_editor_view::CONTEXT.to_owned())),
+            audio_editor_view::AudioEditor {
+                project: screen.project,
+                selected,
+                view: screen.audio_shown,
+                playhead: screen.playhead,
+                playing_now: playing,
+                stores,
+                execute,
+                meter: screen.audio.clone(),
+                remote: screen.audio_remote.clone(),
+            }
+        }
+    }
+}
+
 /// The MIDI editor on the first MIDI item this person has selected: its
 /// actions through the one `execute`, its pointer our presence, and the
 /// pointers of everyone else over the same track drawn in it.
 #[component]
-pub(crate) fn MidiEditorPanel() -> Element {
+fn MidiEditorPanel() -> Element {
     let screen: Screen = use_context();
     Renders::count(&screen.renders.midi_editor);
     // Everyone else's pointer over this item's track, at its tick: a memo,
@@ -4529,7 +4648,7 @@ pub(crate) fn MidiEditorPanel() -> Element {
             div {
                 "data-midi-editor": "none",
                 style: "padding:12px; width:100%; height:100%; color:{chrome.text_dim.css()}; background:{chrome.surface_sunken.css()};",
-                "Select a MIDI item in the arrangement to edit it here."
+                "Select an audio or MIDI item to edit it here."
             }
         };
     };

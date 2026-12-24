@@ -201,7 +201,9 @@ fn musicxml_comes_in_as_keyflow_text() {
     assert_eq!(done.title, "Paper Lanterns");
     assert_eq!(bars_of(&done.text), [4]);
     assert!(done.text.contains("Bm7") && done.text.contains("A7"), "{}", done.text);
-    assert!(done.losses.iter().any(|said| said.starts_with("Lyrics (1")), "{:?}", done.losses);
+    assert!(done.text.contains("m{ F#:41 }"), "its tune is a melody lane:\n{}", done.text);
+    assert!(done.text.contains("[lyrics lrc]\n@1 Glow"), "its words are on the lyric lane:\n{}", done.text);
+    assert!(done.losses.is_empty(), "{:?}", done.losses);
 }
 
 #[test]
@@ -219,34 +221,27 @@ fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
     assert_eq!(bars_of(&done.text), [2], "{}", done.text);
     let said = done.losses.join("\n");
     assert!(said.contains("The part “Bass” not read"), "{said}");
-    // What a made-up score holds that the chart can't: each is said.
-    for expected in [
-        "Lyrics (1",
-        "Grace notes",
-        "Tuplets",
-        "Slurs (2",
-        "Fermatas",
-        "Ornaments",
-        "Fingerings",
-        "Transposing-instrument",
-        "Page and system breaks",
-        "Tempo marks",
-        "Chord alterations",
-        "Hairpins",
-        "Composer, lyricist and copyright",
-        "Everything Bagel",
-    ] {
-        assert!(said.contains(expected), "{expected:?} is said:\n{said}");
+    // What a made-up score holds that the chart can't: each is said, once.
+    for expected in ["Grace notes (1", "Ornaments", "Fingerings", "Transposing-instrument", "The lyricist, “L. Yricist”", "The copyright, “Made up”"] {
+        assert_eq!(said.matches(expected).count(), 1, "{expected:?} is said:\n{said}");
     }
-    // What the chart does keep isn't said to be lost.
-    assert!(
-        done.text.contains("Fmaj7/A") && done.text.contains("dyn mf")
-            && done.text.contains("\"A\"")
-            && done.text.contains("^\"Segno\"")
-            && done.text.contains("^\"Coda\""),
-        "{}",
-        done.text
-    );
+    assert_eq!(done.losses.len(), 7, "and nothing else is:\n{said}");
+    // What the chart holds is in it.
+    for kept in [
+        "Everything Bagel (Subtitle Here) - C. Omposer",
+        "#F 88bpm",
+        "[A]",
+        "dyn mf",
+        "hairpin < ",
+        "|: ^\"Segno\" Fmaj7/A",
+        "m{ C:58( E:54-fermata) F:54 }",
+        "T3/4",
+        "[1] ^\"Coda\" Bb7b9",
+        ":|",
+        "@1:4 la",
+    ] {
+        assert!(done.text.contains(kept), "{kept:?} is kept:\n{}", done.text);
+    }
 }
 
 #[test]
@@ -272,6 +267,77 @@ fn musicxml_that_is_not_a_partwise_score_is_refused() {
         };
         assert_eq!(format, Format::MusicXml);
         assert!(said.contains(why), "{name}: {said}");
+    }
+}
+
+/// A score of one part whose bars are `bars`, in 4/4 with four divisions.
+fn score(bars: &[&str]) -> Vec<u8> {
+    let mut out = String::from("<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Lead</part-name></score-part></part-list><part id=\"P1\">");
+    for (nth, bar) in bars.iter().enumerate() {
+        let opening = if nth == 0 { "<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>" } else { "" };
+        out.push_str(&format!("<measure number=\"{}\">{opening}{bar}</measure>", nth + 1));
+    }
+    out.push_str("</part></score-partwise>");
+    out.into_bytes()
+}
+
+const REST: &str = "<note><rest measure=\"yes\"/><duration>16</duration></note>";
+const C: &str = "<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>";
+
+#[test]
+fn jumps_in_a_score_s_words_and_signs_come_in_as_cues() {
+    let words = |text: &str| format!("<direction placement=\"above\"><direction-type><words>{text}</words></direction-type></direction>");
+    let done = imported("jumps.musicxml", &score(&[&format!("{C}{REST}"), &format!("{}{REST}", words("Fine")), &format!("{}{REST}", words("D.C. al Fine"))]));
+    assert_eq!(bars_of(&done.text), [3], "{}", done.text);
+    assert!(done.text.contains("^\"Fine\"") && done.text.contains("^\"D.C. al Fine\""), "{}", done.text);
+}
+
+#[test]
+fn verses_come_in_as_lanes_with_their_hyphens() {
+    let sung = |step: &str, first: (&str, &str), second: (&str, &str)| {
+        format!(
+            "<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>8</duration><type>half</type>\
+             <lyric number=\"1\"><syllabic>{}</syllabic><text>{}</text></lyric><lyric number=\"2\"><syllabic>{}</syllabic><text>{}</text></lyric></note>",
+            first.0, first.1, second.0, second.1
+        )
+    };
+    let bar = format!("{C}{}{}", sung("C", ("begin", "Pa"), ("single", "Tin")), sung("D", ("end", "per"), ("single", "boat")));
+    let done = imported("verses.musicxml", &score(&[&bar]));
+    assert!(done.text.contains("Pa- @1:3 per"), "{}", done.text);
+    assert!(done.text.contains("Tin @1:3 boat"), "{}", done.text);
+    assert!(done.losses.is_empty(), "{:?}", done.losses);
+}
+
+#[test]
+fn a_score_with_nonsense_in_it_never_panics() {
+    let note = |inside: &str| format!("{C}<note><pitch><step>C</step><octave>4</octave></pitch>{inside}</note>");
+    for bars in [
+        vec![],
+        vec![String::new()],
+        vec![String::new(), REST.to_owned()],
+        vec!["<attributes><divisions>0</divisions></attributes>".to_owned() + REST],
+        vec!["<attributes><divisions>999999999999</divisions><time><beats>0</beats><beat-type>0</beat-type></time></attributes>".to_owned() + REST],
+        vec!["<attributes><time><beats>3+2</beats><beat-type>7</beat-type></time><key><fifths>99</fifths></key></attributes>".to_owned() + REST],
+        vec!["<attributes><time><beats>255</beats><beat-type>1</beat-type></time><staves>9</staves></attributes>".to_owned()],
+        vec![note("<duration>-4</duration>")],
+        vec![note("<duration>9223372036854775807</duration>"), note("<duration>9223372036854775807</duration>")],
+        vec![note("<duration>1e300</duration><time-modification><actual-notes>0</actual-notes><normal-notes>0</normal-notes></time-modification>")],
+        vec![note("<duration>7</duration><tie type=\"start\"/>")],
+        vec!["<backup><duration>99999</duration></backup>".to_owned() + &note("<duration>3</duration>")],
+        vec!["<forward><duration>99999999999999</duration></forward>".to_owned() + &note("<duration>3</duration>")],
+        vec!["<note><pitch><step>H</step><alter>99</alter><octave>-300</octave></pitch><duration>4</duration></note>".to_owned()],
+        vec!["<harmony><root><root-step>é</root-step></root><kind>none</kind><degree><degree-value>-9</degree-value></degree></harmony>".to_owned() + REST],
+        vec!["<harmony><offset>-9999999</offset><root><root-step>C</root-step></root><kind text=\";|[\\\">other</kind></harmony>".to_owned() + REST],
+        vec!["<direction><direction-type><wedge type=\"stop\"/></direction-type><offset>99999</offset></direction>".to_owned() + REST],
+        vec!["<direction><direction-type><wedge type=\"crescendo\"/></direction-type><offset>99999</offset></direction>".to_owned() + REST],
+        vec!["<direction><direction-type><rehearsal> ;[]\\&quot;|: </rehearsal></direction-type><sound tempo=\"-1\"/></direction>".to_owned() + REST],
+        vec!["<barline location=\"right\"><ending number=\"0,999,x\" type=\"stop\"/><repeat direction=\"backward\" times=\"99999\"/></barline>".to_owned() + REST],
+        vec!["<attributes><measure-style><multiple-rest>999999</multiple-rest></measure-style></attributes>".to_owned() + REST],
+    ] {
+        let bars: Vec<&str> = bars.iter().map(String::as_str).collect();
+        if let Ok(done) = import("nonsense.musicxml", &score(&bars)) {
+            assert!(keyflow_lang::text::chart::parse_chart(&done.text).is_ok(), "{bars:?} came in as:\n{}", done.text);
+        }
     }
 }
 

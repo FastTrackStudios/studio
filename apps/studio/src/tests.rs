@@ -16,6 +16,7 @@ mod library;
 mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
+mod audio_editor;
 mod midi_editor;
 mod midi_point;
 mod mixer_point;

@@ -63,13 +63,7 @@ impl Grounds {
         rule: "#2a2c31",
     };
 
-    /// Keyflow's: near-black tinted toward its magenta (docs/apps.md,
-    /// "Keyflow": desk `#0A0609`, surface `#171016`, rule `#33282F`).
-    pub const KEYFLOW: Grounds = Grounds {
-        strip: "#171016",
-        bar: "#171016",
-        seam: "#0A0609",
-        panel: "#120C11",
-        rule: "#33282F",
-    };
+    /// Keyflow's: the family's neutral greys, untinted; its purple is in
+    /// the accent alone (docs/apps.md, "Keyflow").
+    pub const KEYFLOW: Grounds = Grounds::SESSION;
 }

@@ -1767,6 +1767,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-editor"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "audio-editor-canvas"
+version = "26.12.3"
+dependencies = [
+ "anyrender",
+ "audio-editor",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "frame",
+ "fts-audio-ui",
+ "item",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "tempo-map",
+ "theme",
+ "time 26.12.3",
+ "web-canvas",
+ "web-time",
+]
+
+[[package]]
+name = "audio-editor-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-item",
+ "comping",
+ "dioxus",
+ "edit-classes-dsp",
+ "editing",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "theme",
+ "timeline-editing",
+ "tool",
+ "tool-conformance",
+ "tool-host",
+ "track",
+ "web-time",
+]
+
+[[package]]
 name = "audio-files"
 version = "26.12.3"
 dependencies = [
@@ -4709,8 +4764,10 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
+ "blitz-dom",
  "chord-chart",
  "dioxus",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -8758,6 +8815,7 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
+ "audio-editor",
  "key-bindings",
  "key-profiles",
 ]
@@ -11997,6 +12055,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "tempfile",
  "tracing",
  "web-sys",
 ]
@@ -12059,12 +12118,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyflow-export"
+version = "26.12.3"
+dependencies = [
+ "chart-midi",
+ "chord-chart",
+ "keyflow-import",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "midly",
+ "roxmltree 0.20.0",
+ "spelling",
+]
+
+[[package]]
 name = "keyflow-import"
 version = "26.12.3"
 dependencies = [
  "chord-chart",
  "keyflow-lang",
  "roxmltree 0.20.0",
+ "spelling",
  "thiserror 2.0.21",
  "zip 2.6.1",
 ]
@@ -12113,9 +12188,11 @@ dependencies = [
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "item",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-lang",
  "marker",
@@ -12129,6 +12206,7 @@ dependencies = [
  "song-base",
  "song-chart",
  "tempo-map",
+ "theme",
  "tracing",
  "track",
  "web-time",
@@ -12217,6 +12295,8 @@ dependencies = [
  "clap",
  "engraver",
  "finale-import",
+ "keyflow-export",
+ "keyflow-import",
  "keyflow-lang",
  "lopdf 0.36.0",
  "lyric-alignment",
@@ -18764,6 +18844,7 @@ name = "reference-lane"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "media",
  "song-base",
  "timeline-lanes",
@@ -22438,6 +22519,9 @@ dependencies = [
  "arrangement-canvas",
  "arrangement-table",
  "audio-device",
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-editor-view",
  "audio-files",
  "audio-item",
  "audio-session",
@@ -22605,6 +22689,7 @@ dependencies = [
  "tokio",
  "tool",
  "tool-conformance",
+ "tool-host",
  "tool-script",
  "tracing",
  "tracing-subscriber",
@@ -24400,7 +24485,9 @@ name = "timeline-lanes"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "dioxus",
+ "item",
  "kurbo 0.13.1",
  "media",
  "peniko 0.6.1",

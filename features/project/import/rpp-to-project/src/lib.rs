@@ -44,6 +44,7 @@ use track::{Track, TrackId};
 
 mod carry;
 mod midi;
+mod moved;
 mod notation;
 mod pro_q;
 mod section;
@@ -172,6 +173,9 @@ pub enum What {
 pub fn open(file: &ReaperProject) -> Opened {
     open_with_eq(file, false)
 }
+
+/// Media named by a path that is gone, found from the project's folder.
+pub use moved::find_moved_media;
 
 /// Open a separate Studio document with supported Pro-Q 4 inserts translated.
 /// Each attempt appears in the import report. The source is only borrowed.
@@ -601,7 +605,8 @@ fn common(from: &rpp::Item, take: &Take, item: &mut Item, place: &Place, notes: 
         };
         Timebase::from_reaper(mode, false)
     });
-    item.snap_offset = from.snap_offset.clamp(0.0, item.length);
+    // A length REAPER left just under 0 (a split on an edge) is left out below.
+    item.snap_offset = from.snap_offset.clamp(0.0, item.length.max(0.0));
     item.loop_source = from.loop_source;
     item.group = from.group.and_then(|group| u32::try_from(group).ok()).filter(|group| *group > 0);
     item.color = from.color.and_then(carry::color);

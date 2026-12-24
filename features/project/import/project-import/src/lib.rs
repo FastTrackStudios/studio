@@ -83,11 +83,12 @@ pub struct Written {
 
 /// What an app imports and exports.
 pub trait Importing: Send + Sync {
-    /// A REAPER project's text, read.
+    /// A REAPER project's text, read; its file is in `folder`, where media
+    /// it names by a path that's gone is looked for.
     ///
     /// # Errors
     /// It isn't one: why, in words.
-    fn reaper(&self, text: &str) -> Result<Imported, String>;
+    fn reaper(&self, text: &str, folder: &Path) -> Result<Imported, String>;
 
     /// The song old Studio saved at `path`, if it is one.
     fn find_old(&self, path: &Path) -> Option<OldSong>;

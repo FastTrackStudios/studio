@@ -202,6 +202,26 @@ pub fn rect_of(geometry: &Geometry, selected: Selected) -> Option<tool::Rect> {
     }
 }
 
+/// What is written on the staff at `tick` (as published) of bar `bar`: the
+/// ids of the note or rest there, the chord symbols over it not among them.
+#[must_use]
+pub fn written_at(geometry: &Geometry, bar: u32, tick: f64) -> Vec<String> {
+    let parent = format!("bar:{bar}");
+    let Some(slot) = geometry.of_kind("beat").find(|slot| slot.parent.as_deref() == Some(parent.as_str()) && (slot.num("tick") - tick).abs() < 0.5).map(|slot| slot.rect) else {
+        return Vec::new();
+    };
+    geometry
+        .anchors
+        .iter()
+        .filter(|anchor| matches!(anchor.kind.as_ref(), "note" | "rest") && anchor.num("bar") as u32 == bar)
+        .filter(|anchor| {
+            let middle = anchor.rect.x + anchor.rect.w / 2.0;
+            middle >= slot.x && middle < slot.x + slot.w.max(1.0)
+        })
+        .map(|anchor| anchor.id.to_string())
+        .collect()
+}
+
 /// The drawn elements `selected` takes in (their anchors' ids): a bar's
 /// chord symbols, slashes and notes, rests, ties, cues and marks; a beat's
 /// chord symbol and what's drawn in its slot; a section's bars. What a selection draws again in its colour. The bars, beat slots

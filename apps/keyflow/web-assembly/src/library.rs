@@ -229,11 +229,6 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
         });
     }
 
-    /// Whether the song at `at` is the one the window has open.
-    fn is_open(&self, at: &str) -> bool {
-        self.keyflow.chart.peek().from == at
-    }
-
     /// `chart` written as the song at `at`; what the status line says of it.
     async fn write(&self, at: &str, chart: &OpenChart) -> Result<Option<Saving>, NotKept> {
         let never = |why: String| NotKept::Ever(Saving::Failed(why));
@@ -243,11 +238,11 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             return Err(NotKept::Ever(read_only()));
         }
         // A change made elsewhere is done to the page's copy, which is then what's written:
-        // the open chart's document, or, when another chart has been opened since, the song alone.
+        // the document of the tab it's open in, or, when that has been closed since, the song alone.
         let mut closed = (*song).clone();
         let mut merged = |actions: Vec<project::ProjectAction>| {
-            if self.is_open(at) {
-                let live = self.keyflow.live.peek().clone()?;
+            if self.keyflow.is_open(at) {
+                let live = self.keyflow.live_of(at)?;
                 live.project.execute_all(actions).ok()?;
                 Some(live.project.latest().project)
             } else {
@@ -262,10 +257,7 @@ impl<D: DriveAccess + Clone + 'static, S: Device + 'static> Keeper<D, S> {
             Ok(Saved::Copied { path: copy, title }) => {
                 // The page's version is the copy from here on; the original, opened again, is its own.
                 self.unsaved.moved(at, copy.as_str());
-                if self.is_open(at) {
-                    let mut shown = self.keyflow.chart;
-                    shown.write().from = copy.as_str().to_owned();
-                }
+                self.keyflow.moved(at, copy.as_str());
                 let mut library = self.keyflow.library;
                 library.write().push(Entry {
                     title: title.clone(),

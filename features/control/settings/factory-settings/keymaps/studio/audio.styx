@@ -1,0 +1,13 @@
+// The audio editor's own keys; any other is the window's.
+bindings (
+    {keys "=", action "audio_editor.zoom_in", context @Custom"audio", desc "Zoom in across, about the playhead"}
+    {keys "+", action "audio_editor.zoom_in", context @Custom"audio", desc "Zoom in across, about the playhead"}
+    {keys "<minus>", action "audio_editor.zoom_out", context @Custom"audio", desc "Zoom out across"}
+    {keys "<A-up>", action "audio_editor.lanes_taller", context @Custom"audio", desc "Taller lanes"}
+    {keys "<A-down>", action "audio_editor.lanes_shorter", context @Custom"audio", desc "Shorter lanes"}
+    {keys "<S-up>", action "audio_editor.waves_taller", context @Custom"audio", desc "Draw the waveforms taller"}
+    {keys "<S-down>", action "audio_editor.waves_shorter", context @Custom"audio", desc "Draw the waveforms shorter"}
+    {keys "f", action "audio_editor.fit_all", context @Custom"audio", desc "Show everything"}
+    {keys "z", action "audio_editor.fit_selection", context @Custom"audio", desc "Show the selection"}
+    {keys "b", action "audio_editor.switch_sides", context @Custom"audio", desc "Show the edit, or the recording under it"}
+)
