@@ -245,7 +245,7 @@ pub fn KeyflowWindow(
                 control_bar: rsx! { ControlBar {} },
                 layout,
                 registry: parts::registry(),
-                over: rsx! { HelpSheet {} crate::goto::GoTo {} },
+                over: rsx! { HelpSheet {} },
                 if phone {
                     PhoneColumn {
                         match space {
@@ -262,6 +262,7 @@ pub fn KeyflowWindow(
             }
             // Over the frame, not in it: a phone's frame draws nothing over itself.
             crate::naming::NameChart {}
+            crate::goto::GoTo {}
             crate::transposing::TransposeTo {}
             crate::paste::Paste {}
             crate::paste::Listens {}
