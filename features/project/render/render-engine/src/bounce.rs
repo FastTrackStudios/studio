@@ -45,7 +45,7 @@ pub type Load = Box<dyn FnOnce() -> Result<Loaded, String> + Send>;
 /// A song as it will be bounced: nothing done to it since changes it.
 pub struct Loaded {
     pub mix: Arc<dyn Mixdown>,
-    /// Its stems, in order (none when none are asked for).
+    /// Its stems, in order, when stems are asked for.
     pub buses: Vec<TrackId>,
     /// The buses asked for that it doesn't have.
     pub missing: Vec<String>,
@@ -280,6 +280,7 @@ impl Run {
         let buses: Vec<(TrackId, String)> = song
             .buses
             .iter()
+            .filter(|_| request.stems)
             .filter_map(|id| now.tracks.get(*id).map(|track| (*id, track.name.clone())))
             .collect();
         if !request.mix && buses.is_empty() {
