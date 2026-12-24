@@ -218,6 +218,7 @@ pub fn resolve(command: Command, now: &Now<'_>) -> Vec<Asked> {
         | Command::ToggleFxBay
         | Command::ToggleTrackManager
         | Command::ToggleCleanUp
+        | Command::ToggleRoutingMatrix
         | Command::OpenSettings
         | Command::OpenAudioSettings
         | Command::OpenRender

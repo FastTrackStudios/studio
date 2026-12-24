@@ -122,7 +122,12 @@ fn with_chords(cell: &str, chords: &str) -> String {
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
         return match inner.find(';') {
-            Some(at) => format!("<< {chords} ; {} >>", inner[at + 1..].trim()),
+            // The marks its chords open with (`\break`, `!T3/4`) stay.
+            Some(at) => {
+                let marks = lead(&inner[..at]);
+                let gap = if marks.is_empty() { "" } else { " " };
+                format!("<< {marks}{gap}{chords} ; {} >>", inner[at + 1..].trim())
+            }
             None => format!("<< {chords} >>"),
         };
     }

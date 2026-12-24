@@ -85,6 +85,8 @@ pub const SETS: &[Set] = &[
             "studio.use_song",
             "read.get_setlists",
             "read.get_setlist",
+            "read.get_tracks",
+            "read.get_items",
             "read.get_project",
             "read.get_transport",
             "read.get_session",
@@ -119,6 +121,28 @@ pub const SETS: &[Set] = &[
             "listen.align_mics",
             "plugin_query.list_effects",
             "effects_read.list_chains",
+        ],
+    },
+    Set {
+        name: "drums",
+        about: "Editing a drum kit, or any parts edited together, start to end: set up, find the hits, preview, quantise, judge what is left, settle or accept it, listen, export a copy",
+        ops: &[
+            "edit.set_up_kit",
+            "edit.detect",
+            "edit.quantize_events",
+            "edit.place",
+            "edit.fix",
+            "edit.fill_gaps",
+            "edit.revert",
+            "edit_read.events",
+            "edit_read.judge",
+            "edit_read.preview",
+            "editing.set_detect_settings",
+            "editing.mark_events",
+            "editing.accept_places",
+            "comping.play_lane",
+            "listen.render_points",
+            "project_export.export_project",
         ],
     },
     Set {
@@ -774,11 +798,10 @@ pub fn server(surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> S
 pub fn server_as(profile: &Profile, surface: Arc<dyn Surface>, scripts: Option<Arc<dyn Scripts>>) -> Server {
     // Studio offers every set but another app's own (`signal*`: Signal's; `multitrack`, `songs`: Session's), which `tools` would list and its size grow by.
     let offered = |name: &str| {
-        profile
-            .offers
-            .map_or(!(name.starts_with("signal") || matches!(name, "multitrack" | "songs")), |offers| {
-                offers.contains(&name)
-            })
+        profile.offers.map_or(
+            !(name.starts_with("signal") || matches!(name, "multitrack" | "drums" | "songs")),
+            |offers| offers.contains(&name),
+        )
     };
     let mut sets: Vec<ToolSet> = SETS
         .iter()

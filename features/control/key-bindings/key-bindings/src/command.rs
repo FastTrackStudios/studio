@@ -32,13 +32,15 @@ pub const STAGE_3D: &str = "3d stage";
 pub const BROWSER: &str = "browser";
 pub const INSPECTOR: &str = "inspector";
 
-/// The Project Media Bay's, the FX Bay's and the Track Manager's panel
-/// kinds, which [`Command::ToggleMediaBay`], [`Command::ToggleFxBay`] and
-/// [`Command::ToggleTrackManager`] show or hide (REAPER's Project Bay and
-/// Track Manager windows).
+/// The Project Media Bay's, the FX Bay's, the Track Manager's and the
+/// routing matrix's panel kinds, which [`Command::ToggleMediaBay`],
+/// [`Command::ToggleFxBay`], [`Command::ToggleTrackManager`] and
+/// [`Command::ToggleRoutingMatrix`] show or hide (REAPER's Project Bay,
+/// Track Manager and Routing Matrix windows).
 pub const MEDIA_BAY: &str = "media bay";
 pub const FX_BAY: &str = "fx bay";
 pub const TRACK_MANAGER: &str = "track manager";
+pub const ROUTING_MATRIX: &str = "routing matrix";
 
 /// The Clean Up window's panel kind, which [`Command::ToggleCleanUp`] shows or hides.
 pub const CLEAN_UP: &str = "clean up";
@@ -222,6 +224,8 @@ pub enum Command {
     ToggleTrackManager,
     /// Clean Up: silence, breaths, timing and levels of the selected parts (E).
     ToggleCleanUp,
+    /// The routing matrix: every track against where its sound goes (REAPER's).
+    ToggleRoutingMatrix,
     /// A kind of instrument's tracks added at the selection, its folder and
     /// what's in it, as one step: the track templates of the Organize and
     /// Record modes' left toolbar (old Studio's `FTS_SESSION_CREATE_NEW_*`,
@@ -492,6 +496,7 @@ impl Command {
             Command::ToggleFxBay => "command.toggle_fx_bay",
             Command::ToggleTrackManager => "command.toggle_track_manager",
             Command::ToggleCleanUp => "command.toggle_clean_up",
+            Command::ToggleRoutingMatrix => "command.toggle_routing_matrix",
             Command::OpenSettings => "command.open_settings",
             Command::OpenAudioSettings => "command.open_audio_settings",
             Command::OpenRender => "command.open_render",
@@ -600,6 +605,7 @@ impl Command {
             | Command::ToggleFxBay
             | Command::ToggleTrackManager
             | Command::ToggleCleanUp
+            | Command::ToggleRoutingMatrix
             | Command::OpenSettings
             | Command::OpenAudioSettings
             | Command::OpenRender
@@ -654,6 +660,7 @@ impl Command {
             Command::ToggleFxBay => Some(FX_BAY),
             Command::ToggleTrackManager => Some(TRACK_MANAGER),
             Command::ToggleCleanUp => Some(CLEAN_UP),
+            Command::ToggleRoutingMatrix => Some(ROUTING_MATRIX),
             Command::ToggleActionList => Some(ACTION_LIST),
             _ => None,
         }

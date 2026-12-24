@@ -253,6 +253,10 @@ fn run_document(
         | Action::Tuner(_)
         | Action::TuningRead(_) => Err(needs_the_song_open(&action, folder)),
         Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(doc.state())),
+        Action::Read(ReadAction::GetTracks) => answer(serde_json::to_value(doc.state().track_lines())),
+        Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => {
+            answer(serde_json::to_value(doc.state().items_between(tracks, *from, *to, *limit)))
+        }
         Action::Read(ReadAction::ListActions) => answer(Ok(catalog())),
         Action::MixRead(query) => {
             let state = doc.state();

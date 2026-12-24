@@ -109,6 +109,10 @@ impl Engine {
                 .map(|()| None)
                 .map_err(Refusal::from),
             Action::Read(ReadAction::GetProject) => Ok(answer(serde_json::to_value(self.project.state()))),
+            Action::Read(ReadAction::GetTracks) => Ok(answer(serde_json::to_value(self.project.state().track_lines()))),
+            Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => Ok(answer(serde_json::to_value(
+                self.project.state().items_between(tracks, *from, *to, *limit),
+            ))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.

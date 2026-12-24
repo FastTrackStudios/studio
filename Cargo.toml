@@ -266,6 +266,7 @@ reference-compare = { path = "features/project/mixer/reference-compare" }
 reference-lane = { path = "features/session/song-base/reference-lane" }
 render-page = { path = "features/project/render/render-page" }
 render-view = { path = "features/project/render/render-view" }
+routing-matrix = { path = "features/project/routing/routing-matrix" }
 sampler-pack-builder = { path = "features/instruments/sampler/sampler-pack-builder" }
 session-chart = { path = "features/music/chord-charts/session-chart" }
 setlist-planner = { path = "features/setlists/planning/setlist-planner" }
