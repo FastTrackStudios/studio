@@ -211,6 +211,7 @@ impl Scenario {
                         device: Some(device),
                         channel: None,
                     }),
+                    port: None,
                 }
                 .into(),
             );
@@ -233,6 +234,7 @@ fn live_audio(track: TrackId) -> [ProjectAction; 3] {
         MixerAction::SetInput {
             id: track,
             input: Some(Input::Audio { channel: 0 }),
+            port: None,
         }
         .into(),
         MixerAction::SetMonitoring {

@@ -144,6 +144,7 @@ fn split_song(name: &str, ahead: bool, looped: Option<(i64, i64)>) -> Song {
     song.act(ProjectAction::Mixer(MixerAction::SetInput {
         id: TrackId(LEAD),
         input: Some(Input::Audio { channel: 0 }),
+        port: None,
     }));
     song.act(ProjectAction::Mixer(MixerAction::SetMonitoring {
         id: TrackId(LEAD),
