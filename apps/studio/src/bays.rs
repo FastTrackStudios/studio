@@ -270,6 +270,7 @@ pub(crate) fn CleanUpHere() -> Element {
     let project = screen.project.read().clone();
     let on = timeline_view_model::by_hand::chosen(&project, &screen.timeline.read());
     let said = (screen.clean_up_said)();
+    let mut found = screen.found_places;
     let (asking, applying, going, restoring) = (screen.clone(), screen.clone(), screen.clone(), screen.clone());
     let run = |screen: &Screen, request| screen.run_action(Action::Arrange(request));
     rsx! {
@@ -279,6 +280,10 @@ pub(crate) fn CleanUpHere() -> Element {
             said,
             ask: move |(number, request)| asking.preview_clean_up(number, request),
             apply: move |request| run(&applying, request),
+            show: move |places: Vec<clean_up_view::Shown>| {
+                let places = places.into_iter().map(|clean_up_view::Shown { track, start, end, left }| timeline_view::Found { track, start, end, left });
+                found.set(places.collect());
+            },
             go: move |at: f64| going.run_actions(vec![timeline::TimelineAction::SetEditCursor { at }.into(), transport::TransportAction::Seek { seconds: at }.into()]),
             restore: move |on| run(&restoring, item_editing::ArrangeRequest::RestoreItems { on, across: 60.0 }),
         }

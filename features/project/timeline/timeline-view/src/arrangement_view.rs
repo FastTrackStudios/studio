@@ -385,6 +385,9 @@ pub fn ArrangementView(
     /// them (its pointer's hairline) to line up.
     #[props(default)]
     on_scroll: Option<EventHandler<(f64, f64)>>,
+    /// Places a window found in the recordings: drawn on their tracks.
+    #[props(default)]
+    found: Option<ReadSignal<Vec<crate::Found>>>,
     /// Everyone else here and what each is doing (their selections, razor
     /// areas, pointer, what they're in the middle of): drawn over the lanes
     /// by the look's presence pages (`crate::presence`). Read only by those
@@ -2694,6 +2697,14 @@ pub fn ArrangementView(
                         lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, ..presence_lanes.clone() },
                         overlay: overlay.clone(),
                         selected: selected_items.clone(),
+                    }
+                    if let Some(found) = found {
+                        crate::found::FoundPlaces {
+                            found,
+                            // No items, as the pointers: rows place them.
+                            lanes: crate::presence::Lanes { width: content_w, height: content_h / view.rows.max(f64::EPSILON) as f32, items: crate::presence::Shared::default(), ..presence_lanes.clone() },
+                            overlay: overlay.clone(),
+                        }
                     }
                     // The cursor the tool under the pointer shows, over the lanes.
                     LanesCursor { cursor: cursor_now, left: row_w, top: RULER_H + band_count * MARKER_BAND_H, width: arrange_w, height: lanes_h }

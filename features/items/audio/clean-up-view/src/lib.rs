@@ -19,6 +19,16 @@ use track::TrackId;
 
 pub use asks::{Page, Settings};
 
+/// A place found, for the host to show on the tracks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shown {
+    pub track: TrackId,
+    pub start: f64,
+    pub end: f64,
+    /// Switched off here: it stays as it is.
+    pub left: bool,
+}
+
 /// What the engine said a request would do, by the number it was asked with.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Said {
@@ -38,6 +48,8 @@ pub fn CleanUp(
     /// Work out what a request would do.
     ask: EventHandler<(u64, ArrangeRequest)>,
     apply: EventHandler<ArrangeRequest>,
+    /// What's listed, whenever that changes; nothing once the window shuts.
+    show: EventHandler<Vec<Shown>>,
     /// Go there, to hear it.
     go: EventHandler<f64>,
     /// Put the selected items' found sounds and cuts back.
@@ -68,6 +80,17 @@ pub fn CleanUp(
         Some(Ok(report)) => report.spots.clone(),
         _ => Vec::new(),
     };
+    let listed: Vec<Shown> = spots
+        .iter()
+        .map(|spot| Shown {
+            track: spot.track,
+            start: spot.start.min(spot.to.unwrap_or(spot.start)),
+            end: spot.end.max(spot.to.unwrap_or(spot.end)),
+            left: asks::left(&leave.read(), spot),
+        })
+        .collect();
+    use_effect(use_reactive!(|(listed,)| show.call(listed)));
+    use_drop(move || show.call(Vec::new()));
     let doing = spots.iter().filter(|spot| !asks::left(&leave.read(), spot)).count();
     let (count, warn) = match report {
         _ if nothing => ("Nothing selected".to_owned(), false),
@@ -116,7 +139,14 @@ pub fn CleanUp(
             }
             div { style: "flex:none; height:48px; padding:0 12px; display:flex; align-items:center; gap:12px; border-top:1px solid {chrome.border.css()};",
                 span { "data-clean-up-says": "", style: "flex:1; color:{if warn { chrome.text_bright.css() } else { chrome.text_dim.css() }};", "{count}" }
-                Press { name: "{page().verb()}", word: "{page().verb()}", on: ready, off: !ready || (choosable && doing == 0), onpress: move |()| apply.call(request.clone()) }
+                Press { name: "{page().verb()}", word: "{page().verb()}", on: ready, off: !ready || (choosable && doing == 0), onpress: move |()| {
+                    apply.call(request.clone());
+                    // What's still to be found once that's done.
+                    let number = asked.peek().0 + 1;
+                    asked.set((number, Some(shown.clone())));
+                    leave.set(Vec::new());
+                    ask.call((number, shown.clone()));
+                } }
             }
         }
     }

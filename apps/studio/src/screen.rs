@@ -478,6 +478,8 @@ pub struct Screen {
     pub engine_busy: Signal<usize>,
     /// What the engine last said to the Clean Up window.
     pub clean_up_said: Signal<clean_up_view::Said>,
+    /// The places it lists, drawn on their tracks.
+    pub found_places: Signal<Vec<timeline_view::Found>>,
     /// What the engine last said to the audio editor's reads.
     pub audio_reads: Signal<audio_editor_view::Reads>,
     /// The session's media files and their lengths (seconds): the
@@ -689,6 +691,7 @@ impl Screen {
             deferred: Rc::default(),
             held_items: Rc::default(),
             clean_up_said: Signal::new(clean_up_view::Said::default()),
+            found_places: Signal::new(Vec::new()),
             engine_asks: Rc::default(),
             engine_busy: Signal::new(0),
             audio_reads: Signal::new(audio_editor_view::Reads::default()),
@@ -5656,6 +5659,7 @@ pub fn ArrangementHere(tcp: Option<f32>) -> Element {
             loop_range: (screen.transport)().loop_range,
             looping: (screen.transport)().looping,
             people: Some(screen.people.into()),
+            found: Some(screen.found_places.into()),
             key_and_chords,
             me: screen.me.read().clone(),
             media: screen.media.read().clone(),

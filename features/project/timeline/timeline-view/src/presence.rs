@@ -101,7 +101,7 @@ impl Lanes {
         items.binary_search_by_key(&id, |placed| placed.id).ok().map(|at| &items[at])
     }
 
-    fn row(&self, track: TrackId) -> Option<(f32, f32)> {
+    pub(crate) fn row(&self, track: TrackId) -> Option<(f32, f32)> {
         self.rows
             .iter()
             .find(|(t, _, _)| *t == Some(track))
@@ -217,13 +217,13 @@ fn key_of(role: &str, values: &Values) -> u64 {
 /// Where a presence page goes: across a time span (at least `min` pixels
 /// wide), at a time (`width` pixels wide), or across the whole view; between
 /// `top` and `top + height` in the rows.
-enum Place {
+pub(crate) enum Place {
     Span { start: f64, end: f64, min: f64 },
     At { at: f64, width: f64 },
     Row,
 }
 
-fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f32), layer: u8) -> Over {
+pub(crate) fn over(role: &'static str, values: Values, place: Place, (top, height): (f32, f32), layer: u8) -> Over {
     let key = key_of(role, &values);
     let (start, end, width, full_width) = match place {
         Place::Span { start, end, min } => (start, Some(end.max(start)), min, false),
