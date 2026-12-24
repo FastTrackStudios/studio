@@ -894,8 +894,6 @@ anyrender = { git = "https://www.github.com/FastTrackStudios/blitz", rev = "06ed
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "eff750dccd9c04276fedb10a4b7711cb7d5b3f0c" }
 
 [patch."https://github.com/DioxusLabs/dioxus"]
-# Branch `fix/vdom-replaced-sibling`: new nodes after a sibling the same render
-# replaced no longer stop the app (a chord typed on a phone did).
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "eff750dccd9c04276fedb10a4b7711cb7d5b3f0c" }
 dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", rev = "ab4fbe366ecc0a7c78df847f8b320e0216a77616" }
