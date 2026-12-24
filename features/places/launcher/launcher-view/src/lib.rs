@@ -73,6 +73,13 @@ use pages::shows::{SetlistsView, ShowView};
 /// At this width and under, the Launcher is a phone's: the places a pill
 /// at the foot, the sidebar a drawer.
 pub const PHONE_WIDTH: f64 = 720.0;
+
+/// The Session set's tabs over its thumb's pages: Play, Mixer, Arrange and
+/// the takes, called Record where this device `records`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchTabs {
+    pub records: bool,
+}
 /// The sidebar's width.
 pub const SIDEBAR_WIDTH: f64 = 248.0;
 /// The rail's width, logical px.
@@ -211,13 +218,19 @@ pub fn LauncherPage(
     /// its own, pressing through [`InLauncher`].
     #[props(default = true)]
     foot: bool,
+    /// The Session set's pages are a thumb's (`session-touch`), on a phone
+    /// or a tablet: laid out as a phone at any width, its tabs named for
+    /// them.
+    #[props(default)]
+    touch: Option<TouchTabs>,
 ) -> Element {
     let on_press = EventHandler::new(move |press: Press| {
         let does = launcher_model::press(&home.peek(), &at.peek(), order.peek().as_ref(), press);
         on_does.call(does);
     });
-    let phone = width() <= PHONE_WIDTH;
     let here = at();
+    let touch = touch.filter(|_| here.set() == Some(TabSet::Session));
+    let phone = width() <= PHONE_WIDTH || touch.is_some();
     // An app that is its view alone (Ignition): no places beside it; its
     // set is loaded from the foot's button, through the sets sheet.
     let alone = here.app.is_its_view_alone();
@@ -328,6 +341,7 @@ pub fn LauncherPage(
                     Foot {
                         at: here.clone(),
                         phone,
+                        touch,
                         cued: order.read().as_ref().is_some_and(|order| order.cued),
                         playing,
                         guide,

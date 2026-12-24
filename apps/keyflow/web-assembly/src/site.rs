@@ -1,8 +1,10 @@
 //! Keyflow's page starting: which charts it opens on. The deploy's
 //! `config.json` says where Drive is; signed in, the account's songs; not
-//! signed in, or no Drive here (`?fixture`, or no `config.json`), the
-//! made-up charts, said to be examples.
+//! signed in, the made-up charts, said to be examples, and what was made in
+//! this browser ([`crate::here`]); with no Drive here (`?fixture`, or no
+//! `config.json`), the examples alone, changes to them not kept.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dioxus::prelude::WritableExt as _;
@@ -15,6 +17,7 @@ use keyflow_pages::state::{Entry, Keyflow};
 use keyflow_pages::supply::{Banner, Offer, Saving, Supply};
 use web_drive_access::{WebDrive, sign_in};
 
+use crate::here::{self, Here};
 use crate::library::{self, Keeper};
 use crate::playback::Resolver;
 use crate::unwritten::Unwritten;
@@ -68,22 +71,18 @@ pub async fn start(base: &str, home: &str) -> Start {
         web_page::config(base).await
     };
     let Some(config) = config else {
-        return Start::Ready(examples(
+        let mut ready = examples(
             "These are examples. This page has no account to open your charts from.",
-            "This page has no account to keep imported charts in",
             None,
             false,
-        ));
+        );
+        ready.supply.import_blocked = Some("This page has no account to keep imported charts in".to_owned());
+        return Start::Ready(ready);
     };
     if sign_in::is_callback(&config.callback) {
         return match sign_in::finish(&config.callback, home).await {
             Ok(()) => Start::GoingBack,
-            Err(why) => Start::Ready(examples(
-                &format!("Signing in didn't work: {why}. These are examples."),
-                "Signing in didn't work, so there is no account to keep imported charts in",
-                None,
-                true,
-            )),
+            Err(why) => Start::Ready(kept_here(examples(&format!("Signing in didn't work: {why}. These are examples."), None, true)).await),
         };
     }
     // What is read is kept on the device: with no network, the songs it last had.
@@ -107,12 +106,7 @@ pub async fn start(base: &str, home: &str) -> Start {
                 }
                 why => format!("Your account can't be reached ({why}). These are examples."),
             };
-            return Start::Ready(examples(
-                &said,
-                "Your account can't be reached, so an imported chart couldn't be kept",
-                Some(reload()),
-                true,
-            ));
+            return Start::Ready(kept_here(examples(&said, Some(reload()), true)).await);
         }
     };
     if !session.signed_in {
@@ -121,20 +115,24 @@ pub async fn start(base: &str, home: &str) -> Start {
             label: "Sign in".to_owned(),
             press: Rc::new(move || sign_in::begin(&issuer, &callback, &home)),
         });
-        return Start::Ready(examples(
-            "These are examples. Sign in to open and keep your own charts.",
-            "Sign in to import charts: they are kept in your account, and these examples are no one's",
-            offer,
-            true,
-        ));
+        return Start::Ready(
+            kept_here(examples(
+                "These are examples. What you make here is kept in this browser only. Sign in to open your own charts.",
+                offer,
+                true,
+            ))
+            .await,
+        );
     }
     let Some(org) = session.default.clone().or_else(|| session.orgs.first().cloned()) else {
-        return Start::Ready(examples(
-            "You're signed in, but not in an organization yet, so there are no songs to open. These are examples.",
-            "You're not in an organization yet, so there is nowhere to keep imported charts",
-            None,
-            true,
-        ));
+        return Start::Ready(
+            kept_here(examples(
+                "You're signed in, but not in an organization yet, so there are no songs to open. These are examples.",
+                None,
+                true,
+            ))
+            .await,
+        );
     };
     // A store of its own: what isn't written outlasts a sign-in.
     let device = Browser {
@@ -142,7 +140,40 @@ pub async fn start(base: &str, home: &str) -> Start {
         left: || false,
     };
     let unwritten = Unwritten::new(device, &org, session.who.as_deref());
-    Start::Ready(Box::new(account(drive, unwritten, org, session.who).await))
+    let mut ready = account(drive, unwritten, org, session.who).await;
+    // What was made here before signing in is listed too, and stays here.
+    let here = Here::new(here_device());
+    let charts = here.charts().await;
+    if !charts.is_empty() {
+        let made: BTreeSet<String> = charts.iter().map(|chart| chart.from.clone()).collect();
+        ready.library.extend(charts);
+        ready.keeps = apart(made, ready.keeps, here);
+    }
+    Start::Ready(Box::new(ready))
+}
+
+/// Where charts made with nobody signed in are put away: a store of its own, that outlasts a sign-in.
+fn here_device() -> Browser {
+    Browser {
+        name: "keyflow-here",
+        left: || false,
+    }
+}
+
+/// `ready`, its charts kept on this device as they change, with those kept before.
+async fn kept_here(mut ready: Box<Ready>) -> Box<Ready> {
+    let here = Here::new(here_device());
+    ready.library = here::joined(ready.library, here.charts().await);
+    ready.keeps = Keeps(Rc::new(move |keyflow: Keyflow| Rc::new(here::keeps(here.clone(), keyflow))));
+    ready
+}
+
+/// Changes to the charts `made` here kept here, any other's as `account` keeps them.
+fn apart(made: BTreeSet<String>, account: Keeps, here: Here<Browser>) -> Keeps {
+    Keeps(Rc::new(move |keyflow: Keyflow| {
+        let (theirs, ours, made) = ((account.0)(keyflow), here::keeps(here.clone(), keyflow), made.clone());
+        Rc::new(move |chart: OpenChart| if made.contains(&chart.from) { ours(chart) } else { theirs(chart) })
+    }))
 }
 
 /// Where a person's marks are put away: a store of its own, that outlasts a sign-in.
@@ -154,9 +185,9 @@ fn marks_device() -> Browser {
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
-/// `import` says why Import can't keep a chart here; `home_first`: the page
+/// `home_first`: the page
 /// opens on Home (there is an account to sign in to), not on an example.
-fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
+fn examples(why: &str, offer: Option<Offer>, home_first: bool) -> Box<Ready> {
     let keeps = Keeps(Rc::new(|keyflow: Keyflow| {
         Rc::new(move |_: OpenChart| {
             let mut saving = keyflow.saving;
@@ -170,7 +201,6 @@ fn examples(why: &str, import: &str, offer: Option<Offer>, home_first: bool) -> 
                 text: why.to_owned(),
                 offer,
             }),
-            import_blocked: Some(import.to_owned()),
             home_first,
             // Marks on the examples are this browser's, for no account.
             marks: Some(crate::marks::kept::<WebDrive, Browser>(marks_device(), None)),

@@ -131,35 +131,43 @@ fn key_to_syntax(key: &chord_chart::Key) -> String {
 }
 
 fn section_header(section: &chord_chart::ChartSection, count: usize) -> String {
-    match &section.section.section_type {
-        SectionType::CountIn => format!("count {count}"),
-        SectionType::Opening => format!("opening {count}"),
-        SectionType::Intro => format!("intro {count}"),
-        SectionType::Verse => format!("vs {count}"),
-        SectionType::Chorus => format!("ch {count}"),
-        SectionType::Bridge => format!("br {count}"),
-        SectionType::Outro => format!("out {count}"),
-        SectionType::Pre(inner) if matches!(inner.as_ref(), SectionType::Chorus) => {
-            format!("pre {count}")
-        }
-        SectionType::Post(inner) if matches!(inner.as_ref(), SectionType::Chorus) => {
-            format!("post {count}")
-        }
-        SectionType::Instrumental => format!("inst {count}"),
-        SectionType::Solo => format!("solo {count}"),
-        SectionType::Interlude => format!("interlude {count}"),
-        SectionType::Vamp => format!("vamp {count}"),
-        SectionType::Refrain => format!("refrain {count}"),
-        SectionType::Turnaround => format!("turnaround {count}"),
-        SectionType::Transition => format!("transition {count}"),
-        SectionType::Breakdown => format!("breakdown {count}"),
-        SectionType::Hits => format!("hits {count}"),
-        // A custom name goes in brackets. Bare, only single well-known words
-        // parse back as a section header — `Guitar Solo 4` reads as chords,
-        // and every bar under it silently joins the section above.
-        SectionType::Custom(name) => format!("[{name}] {count}"),
-        _ => format!("section {count}"),
-    }
+    let kind = &section.section.section_type;
+    // A name of its own goes in brackets. Bare, only single well-known words
+    // parse back as a section header — `Guitar Solo 4` reads as chords,
+    // and every bar under it silently joins the section above.
+    let name = match kind {
+        SectionType::Custom(name) => format!("[{name}]"),
+        _ => section_word(kind).unwrap_or_else(|| format!("[{}]", kind.full_name())),
+    };
+    format!("{name} {count}")
+}
+
+/// The word that reads back as a section of this kind.
+fn section_word(kind: &SectionType) -> Option<String> {
+    let word = match kind {
+        SectionType::CountIn => "count",
+        SectionType::Opening => "opening",
+        SectionType::Intro => "intro",
+        SectionType::Verse => "vs",
+        SectionType::Chorus => "ch",
+        SectionType::Bridge => "br",
+        SectionType::Outro => "out",
+        SectionType::Instrumental => "inst",
+        SectionType::Solo => "solo",
+        SectionType::Interlude => "interlude",
+        SectionType::Vamp => "vamp",
+        SectionType::Refrain => "refrain",
+        SectionType::Tag => "tag",
+        SectionType::Turnaround => "turnaround",
+        SectionType::Transition => "transition",
+        SectionType::Breakdown => "breakdown",
+        SectionType::Hits => "hits",
+        SectionType::Pre(inner) if matches!(inner.as_ref(), SectionType::Chorus) => "pre",
+        SectionType::Pre(inner) => return Some(format!("pre-{}", section_word(inner)?)),
+        SectionType::Post(inner) => return Some(format!("post-{}", section_word(inner)?)),
+        SectionType::End | SectionType::Custom(_) => return None,
+    };
+    Some(word.to_owned())
 }
 
 /// The measures a section writes out, and the repeat signs it keeps.
@@ -457,6 +465,13 @@ fn even_chord_duration_suffixes(chord_count: usize, time_signature: (u8, u8)) ->
             4 => &["8.", "8.", "8.", "8."],
             _ => &[],
         }
+    } else if time_signature != (4, 4) {
+        // `2 2` fills a bar of four beats only: three get `4 2`.
+        return if chord_count < 2 {
+            Vec::new()
+        } else {
+            subdivide_measure(chord_count, time_signature)
+        };
     } else {
         match chord_count {
             0 | 1 => &[],

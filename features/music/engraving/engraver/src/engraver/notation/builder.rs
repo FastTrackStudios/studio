@@ -3,6 +3,7 @@
 use kurbo::{Affine, Point};
 use peniko::Color;
 
+use crate::chart::melody::stem_up;
 use crate::engraver::layout::chart::rhythm_builder::simple_beat;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::{Segment, SegmentType};
@@ -848,6 +849,7 @@ impl MeasureBuilder {
                     // Resolve Auto here (not inside layout_chord) so the
                     // direction drawn is the direction reported.
                     let line_sum: i32 = chord_notes.iter().map(|n| n.line).sum();
+                    let stem_dir = self.marks_of(rhythm_index).stem.unwrap_or(stem_dir);
                     let chord_stem_dir = if self.middle_line_stem_down
                         && line_sum == 0
                         && stem_dir == StemDirection::Auto
@@ -933,22 +935,17 @@ impl MeasureBuilder {
                 // written notes would otherwise flip a middle-line group up
                 // (`m{ s8 s8~ ~s2 r16 Eb:316 … }`).
                 let auto_stem_dir =
-                    if beam_head_type == NoteHeadType::Slash || line_sum > 0 || (self.middle_line_stem_down && line_sum == 0) {
+                    if beam_head_type == NoteHeadType::Slash || !stem_up(line_sum) || (self.middle_line_stem_down && line_sum == 0) {
                         StemDirection::Down
                     } else {
                         StemDirection::Up
                     };
-                let group_stem_dir = match stem_dir {
+                // The first stem turned by hand turns them all.
+                let by_hand = beam_notes.iter().find_map(|n| self.marks_of(n.rhythm_index).stem);
+                let group_stem_dir = match by_hand.unwrap_or(stem_dir) {
                     StemDirection::Auto => auto_stem_dir,
                     explicit => explicit,
                 };
-                // Apply chosen direction to every beam note so beam
-                // layout positions stems on the correct side.
-                for bn in beam_notes.iter_mut() {
-                    // nothing per-note today, but reserved for future
-                    // explicit per-note overrides from MusicXML <stem>.
-                    let _ = bn;
-                }
                 scene_elements.push(SceneElement::BeamGroup {
                     notes: beam_notes,
                     head_type: beam_head_type,
@@ -987,6 +984,7 @@ impl MeasureBuilder {
                             tie: false,
                         });
                     }
+                    let stem_dir = self.marks_of(rhythm_index).stem.unwrap_or(stem_dir);
                     let (_, chord_node) = layout_chord(
                         &ChordParams {
                             id,
@@ -1132,6 +1130,17 @@ impl MeasureBuilder {
                 && let Some(slot) = entry_stem_up.get_mut(*rhythm_index)
             {
                 *slot = Some(!matches!(stem_direction, StemDirection::Down));
+            }
+        }
+        // Beamed notes' too in a bar with a stem turned by hand, which their
+        // lines no longer tell.
+        if self.note_marks.iter().any(|marks| marks.stem.is_some()) {
+            for element in &scene_elements {
+                if let SceneElement::BeamGroup { notes, stem_dir, .. } = element {
+                    for note in notes {
+                        entry_stem_up[note.rhythm_index] = Some(*stem_dir != StemDirection::Down);
+                    }
+                }
             }
         }
 
@@ -2190,6 +2199,29 @@ mod tests {
             .rhythm(vec![Duration::Sixteenth; 8]);
         let groups = builder.compute_beam_groups();
         assert_eq!(groups.len(), 2);
+    }
+
+    #[test]
+    fn eighths_beam_by_the_meters_groups() {
+        let sizes = |top: u8, bottom: u8, note: Duration| -> Vec<usize> {
+            let notes = TimeSignature::new(top, bottom).measure_ticks() / note.ticks();
+            let builder = MeasureBuilder::new()
+                .time_signature(top, bottom)
+                .beam_grouping(BeamGroupingMode::HalfBarEighths)
+                .rhythm(vec![note; notes as usize]);
+            builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
+        };
+        assert_eq!(sizes(3, 8, Duration::Eighth), [3]);
+        assert_eq!(sizes(6, 8, Duration::Eighth), [3, 3]);
+        assert_eq!(sizes(9, 8, Duration::Eighth), [3, 3, 3]);
+        assert_eq!(sizes(12, 8, Duration::Eighth), [3, 3, 3, 3]);
+        assert_eq!(sizes(7, 8, Duration::Eighth), [2, 2, 3]);
+        assert_eq!(sizes(5, 8, Duration::Eighth), [3, 2]);
+        assert_eq!(sizes(8, 8, Duration::Eighth), [2, 2, 2, 2]);
+        assert_eq!(sizes(12, 8, Duration::Sixteenth), [6, 6, 6, 6]);
+        assert_eq!(sizes(6, 16, Duration::Sixteenth), [3, 3]);
+        assert_eq!(sizes(5, 4, Duration::Eighth), [2, 2, 2, 2, 2]);
+        assert_eq!(sizes(4, 4, Duration::Eighth), [4, 4]);
     }
 
     #[test]

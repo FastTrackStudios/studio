@@ -257,6 +257,7 @@ fn patch(
         name: p.name.clone(),
         chain,
         modules: Default::default(),
+        variations: Default::default(),
     }
 }
 

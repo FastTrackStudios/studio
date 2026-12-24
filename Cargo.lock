@@ -12258,6 +12258,7 @@ dependencies = [
  "annotations",
  "app-frame",
  "app-shell",
+ "arboard",
  "audio-item",
  "chart",
  "chart-apply",
@@ -20650,6 +20651,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-touch"
+version = "26.12.3"
+dependencies = [
+ "comping",
+ "dioxus",
+ "headless-window",
+ "item",
+ "marker",
+ "mixer",
+ "mixer-view-model",
+ "progress-view-model",
+ "project",
+ "routing",
+ "song-key",
+ "tempo-map",
+ "time 26.12.3",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+]
+
+[[package]]
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
@@ -22830,6 +22854,7 @@ dependencies = [
  "session-link",
  "session-people",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-bar",
  "setlist-import",
@@ -23392,6 +23417,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-planner",
  "setlist-send",
