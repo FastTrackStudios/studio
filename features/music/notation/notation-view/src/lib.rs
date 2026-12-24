@@ -30,6 +30,7 @@
 
 pub mod engraving;
 pub mod gesture;
+pub mod ink;
 pub mod keys;
 pub mod modes;
 pub mod picks;
@@ -321,6 +322,15 @@ pub fn EngravedPage(
     /// what an app shows everyone else.
     #[props(default)]
     onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
+    /// The reader's own marks over the chart, drawn on their bars.
+    #[props(default)]
+    annotations: annotations::Annotations,
+    /// The pen they're making marks with: every press on the page is its.
+    #[props(default)]
+    pen: Option<ink::Pen>,
+    /// Told each mark made and each rubbed out.
+    #[props(default)]
+    onannotate: Option<EventHandler<annotations::AnnotationAction>>,
     /// What's said while nothing is written yet; none: "No chart for this
     /// song." (Keyflow's new chart says how to start one.)
     #[props(default)]
@@ -639,13 +649,17 @@ pub fn EngravedPage(
     let pointing = geometry.clone();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
+    let marked_up = ink::placed(&annotations, &page, &geometry);
+    let marking = (page.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
+    let singing = shown.as_ref().map(|shown| playing::sung(&page, &shown.engraved.words, playhead)).unwrap_or_default();
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
-    let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
-        Some(top) if whole_pages => (*top as i64, 0),
-        _ => (now.bar_rect.y as i64, now.bar_rect.h as i64),
+    let turned_to = if whole_pages { playing::page_shown(&page, &geometry, &tops, playhead) } else { None };
+    let follow = now.map(|now| match turned_to {
+        Some(top) => (top as i64, 0),
+        None => (now.bar_rect.y as i64, now.bar_rect.h as i64),
     });
     // A button held on the page: it doesn't scroll away from under a press
     // (which selects, and seeks) or a drag, and what is pressed is in view.
@@ -805,13 +819,13 @@ pub fn EngravedPage(
                     style: "position:relative; margin:{margin}; width:{size.0}px; height:{size.1}px;",
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(shown.pictures.iter()).enumerate() {
-                            Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                            Sheet { key: "{sheet_key(n, picture)}", top: sheet.top, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
                         }
                     }
                     if let Some(shown) = &shown {
                         for (n, (sheet, picture)) in shown.engraved.pages.iter().zip(marked.iter()).enumerate() {
                             if let Some(picture) = picture {
-                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), engraved: Same(shown.engraved.clone()), n }
+                                Sheet { key: "marked-{sheet_key(n, picture)}", top: sheet.top - dragged, width: sheet.width, height: sheet.height, picture: Same(picture.clone()), page: sheet.clone(), n }
                             }
                         }
                     }
@@ -833,12 +847,17 @@ pub fn EngravedPage(
                             Cursor { rect: beat.rect }
                         }
                     }
+                    for (n, rect) in singing.into_iter().enumerate() {
+                        Sung { key: "sung-{n}", rect }
+                    }
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
                     Lasso { lasso }
                     // What scripts find a thing by; the pointer passes through.
                     if let Some(shown) = &shown {
-                        Anchors { anchors: shown.anchors.clone() }
+                        for (n, on_page) in shown.anchors.iter().enumerate() {
+                            Anchors { key: "anchors-{n}", anchors: on_page.clone() }
+                        }
                     }
                     // One layer over the page takes every press and release
                     // and hands them to the tool host, which asks the
@@ -977,6 +996,22 @@ pub fn EngravedPage(
                             }
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
+                        },
+                    }
+                    ink::InkLayer {
+                        marks: marked_up,
+                        size: (geometry.size.0, geometry.size.1),
+                        pen,
+                        onmark: move |(drawn, words): (Vec<(f64, f64)>, Option<String>)| {
+                            let mark = pen.and_then(|pen| ink::mark(&marking.0, &marking.1, pen, &drawn, words.as_deref()));
+                            if let (Some(mark), Some(onannotate)) = (mark, onannotate) {
+                                onannotate.call(annotations::AnnotationAction::Draw { mark });
+                            }
+                        },
+                        onact: move |action| {
+                            if let Some(onannotate) = onannotate {
+                                onannotate.call(action);
+                            }
                         },
                     }
                 }
@@ -1152,12 +1187,18 @@ struct Shown {
     engraved: Arc<Engraved>,
     pictures: Arc<[Picture]>,
     geometry: Rc<Geometry>,
-    anchors: Same<Rc<[Found]>>,
+    /// Each page's own, so an edit places again only its page's.
+    anchors: Rc<[Rc<[Found]>]>,
 }
 
 impl Shown {
     fn of(song: &str, engraved: &Arc<Engraved>, pictures: &Arc<[Picture]>, page: &ChartPage) -> Shown {
-        let anchors = Same(pressable(&engraved.geometry).into_iter().map(|anchor| Found::of(anchor, page)).collect());
+        let mut anchors = vec![Vec::new(); engraved.pages.len().max(1)];
+        for anchor in pressable(&engraved.geometry) {
+            let on = engraved.pages.iter().rposition(|page| page.top <= anchor.rect.y).unwrap_or(0);
+            anchors[on].push(Found::of(anchor, page));
+        }
+        let anchors = anchors.into_iter().map(Rc::from).collect();
         Shown { song: song.to_owned(), engraved: engraved.clone(), pictures: pictures.clone(), geometry: Rc::new(engraved.geometry.clone()), anchors }
     }
 }
@@ -1180,7 +1221,7 @@ impl<T: ?Sized> PartialEq for Same<Arc<T>> {
 
 /// An anchor as scripts find it: its data attributes, and what the
 /// accessibility tree calls it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 struct Found {
     anchor: Anchor,
     bar: String,
@@ -1188,6 +1229,18 @@ struct Found {
     section: String,
     name: String,
     spoken: String,
+}
+
+/// The same to whoever finds it: what the anchor holds besides (its place in
+/// the text, which moves with every key typed before it) isn't shown.
+impl PartialEq for Found {
+    fn eq(&self, other: &Self) -> bool {
+        self.anchor.id == other.anchor.id
+            && self.anchor.kind == other.anchor.kind
+            && self.anchor.rect == other.anchor.rect
+            && (&self.bar, &self.beat, &self.section) == (&other.bar, &other.beat, &other.section)
+            && (&self.name, &self.spoken) == (&other.name, &other.spoken)
+    }
 }
 
 impl Found {
@@ -1241,11 +1294,10 @@ fn sheet_key(n: usize, picture: &Picture) -> String {
 /// In a browser (no Blitz widgets) page `n` of `engraved` is its own SVG,
 /// on a white sheet.
 #[component]
-fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Same<Arc<Engraved>>, n: usize) -> Element {
+fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, page: Arc<engraving::Page>, n: usize) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         let _ = picture;
-        let Some(page) = engraved.0.pages.get(n) else { return rsx! {} };
         let (x, y, w, h) = page.area;
         PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
         rsx! {
@@ -1268,7 +1320,7 @@ fn Sheet(top: f64, width: f64, height: f64, picture: Same<Picture>, engraved: Sa
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = (engraved, n);
+        let _ = (page, n);
         let widget = use_hook(|| {
             PAGES_PLACED.with(|placed| placed.set(placed.get() + 1));
             dioxus_native_dom::CustomWidgetAttr::new(Page(picture.0.clone()))
@@ -1496,6 +1548,14 @@ fn Cursor(rect: Rect) -> Element {
     lit(&look, "notation.beat", rect, "beat", BEAT_ALPHA)
 }
 
+/// A word being sung (`notation.word`): drawn again only when the next is.
+#[component]
+fn Sung(rect: Rect) -> Element {
+    let look = ::theme::current::use_look();
+    let rect = Rect { x: rect.x - 2.0, y: rect.y - 1.0, w: rect.w + 4.0, h: rect.h + 2.0 };
+    lit(&look, "notation.word", rect, "word", BEAT_ALPHA)
+}
+
 /// The playback blue (old Studio's chart cursor), for a look that draws
 /// no page for the bar playing or the beat: the paper is white whatever
 /// the look, so never the arrangement's play line colour.
@@ -1540,9 +1600,9 @@ fn StatusLine(text: String, over: bool) -> Element {
 /// The anchors scripts find things by, placed: the same list, nothing done;
 /// each a button the accessibility tree names ([`spoken`]).
 #[component]
-fn Anchors(anchors: Same<Rc<[Found]>>) -> Element {
+fn Anchors(anchors: Rc<[Found]>) -> Element {
     rsx! {
-        for found in anchors.0.iter() {
+        for found in anchors.iter() {
             div {
                 key: "{found.anchor.id}",
                 "data-anchor": "{found.anchor.id}",

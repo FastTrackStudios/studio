@@ -25,7 +25,7 @@ use track::{TrackId, Tracks};
 
 use crate::{
     ChangeList, ClassLabel, DetectSettings, EditGroup, EditGroupId, EditOutcome, EditQuery, EditRequest, Editing, EditingError, Event, EventId,
-    GroupTrack, ListedEvent, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
+    GroupTrack, Judged, ListedEvent, Playing, Previewed, RequestError, Settings, Span, Zone, ZoneId, ZoneKind,
     request::EventFilter,
     scope::{self, Node},
 };
@@ -88,6 +88,23 @@ impl Song {
         self.on_lane(track.track, track.lanes.map(|lanes| lanes.source))
     }
 
+    /// What `track` plays now, in time order: the items of the lane chosen
+    /// (a comp's areas, each lane's items there), else those on no lane.
+    #[must_use]
+    pub fn heard_items(&self, track: TrackId) -> Vec<Item> {
+        let segments = self.lanes.get(&track).map(Comping::segments).unwrap_or_default();
+        if segments.is_empty() {
+            return self.on_lane(track, None);
+        }
+        let mut items: Vec<Item> = segments
+            .iter()
+            .flat_map(|s| self.on_lane(track, Some(s.lane)).into_iter().filter(|i| i.position < s.end && s.start < i.end()))
+            .collect();
+        items.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.id.cmp(&b.id)));
+        items.dedup_by(|a, b| a.id == b.id);
+        items
+    }
+
     /// What a group track plays: its edit lane's items once its lanes are
     /// set up, else its source.
     #[must_use]
@@ -98,63 +115,46 @@ impl Song {
         }
     }
 
-    /// Every edit-lane item that plays the moment `event` was recorded at,
-    /// on the track that says where its class plays (its first source with
-    /// lanes, else any track of the group with lanes): where each plays it.
-    /// Before any lanes are set up, it plays where it was recorded.
-    #[must_use]
-    pub fn plays_all(&self, group: &EditGroup, at: f64, class: &ClassLabel) -> Vec<f64> {
-        let mut order: Vec<&GroupTrack> = group.sources(class).collect();
-        order.extend(group.tracks.iter().filter(|t| !t.classes.contains(class)));
-        let mut any_lanes = false;
-        for track in order {
-            let Some(lanes) = track.lanes else { continue };
-            any_lanes = true;
-            let source = self.on_lane(track.track, Some(lanes.source));
-            let Some(heard) = source.iter().find(|s| s.position <= at + 1e-9 && at < s.end() - 1e-9) else {
-                continue;
-            };
-            let content = heard.content_time(at);
-            let file = source_of(heard);
-            let mut out: Vec<f64> = self
-                .on_lane(track.track, Some(lanes.edit))
-                .iter()
-                .filter(|e| source_of(e) == file)
-                .map(|e| (e.timeline_time(content), e))
-                .filter(|(t, e)| *t >= e.position - 1e-9 && *t < e.end() - 1e-9)
-                .map(|(t, _)| t)
-                .collect();
-            out.sort_by(f64::total_cmp);
-            return out;
+    /// The song once `outcome` is applied, as its host applies it: lanes,
+    /// then items, then what the group keeps.
+    ///
+    /// # Errors
+    ///
+    /// An action the document refuses.
+    pub fn after(&self, outcome: &EditOutcome) -> Result<Song, RequestError> {
+        let refused = |why: &dyn core::fmt::Display| RequestError::Refused { why: alloc::string::ToString::to_string(why) };
+        let mut next = self.clone();
+        for (track, action) in &outcome.comping {
+            let lanes = next.lanes.entry(*track).or_default();
+            *lanes = lanes.apply(action).map_err(|why| refused(&why))?;
         }
-        if any_lanes { Vec::new() } else { alloc::vec![at] }
+        for action in &outcome.items {
+            next.items.apply_in_place(action).map_err(|why| refused(&why))?;
+        }
+        for action in &outcome.editing {
+            next.editing = next.editing.apply(action)?;
+        }
+        Ok(next)
     }
 
-    /// Where `event` plays now: the edit-lane item playing its recorded
-    /// moment farthest from that item's ends (two only overlap at a
-    /// crossfade); none when its sound has gone.
+    /// Where every event of `group` plays now, to ask many of.
+    #[must_use]
+    pub fn playing(&self, group: &EditGroup) -> Playing {
+        Playing::of(self, group)
+    }
+
+    /// Every time the edit plays the moment recorded at `at` for `class`
+    /// ([`Playing::plays_all`]).
+    #[must_use]
+    pub fn plays_all(&self, group: &EditGroup, at: f64, class: &ClassLabel) -> Vec<f64> {
+        Playing::for_classes(self, group, core::slice::from_ref(class)).plays_all(at, class)
+    }
+
+    /// Where `event` plays now ([`Playing::plays`]); for more than one,
+    /// [`playing`](Self::playing).
     #[must_use]
     pub fn plays(&self, group: &EditGroup, event: &Event) -> Option<f64> {
-        let mut order: Vec<&GroupTrack> = group.sources(&event.class).collect();
-        order.extend(group.tracks.iter().filter(|t| !t.classes.contains(&event.class)));
-        let Some(track) = order.into_iter().find(|t| t.lanes.is_some()) else {
-            return Some(event.at);
-        };
-        let lanes = track.lanes?;
-        let source = self.on_lane(track.track, Some(lanes.source));
-        let heard = source.iter().find(|s| s.position <= event.at + 1e-9 && event.at < s.end() - 1e-9)?;
-        let content = heard.content_time(event.at);
-        let file = source_of(heard);
-        self.on_lane(track.track, Some(lanes.edit))
-            .iter()
-            .filter(|e| source_of(e) == file)
-            .map(|e| (e.timeline_time(content), e))
-            .filter(|(t, e)| *t >= e.position - 1e-9 && *t < e.end() - 1e-9)
-            .max_by(|(a, x), (b, y)| {
-                let room = |t: f64, i: &Item| (t - i.position).min(i.end() - t);
-                room(*a, x).total_cmp(&room(*b, y))
-            })
-            .map(|(t, _)| t)
+        Playing::for_classes(self, group, core::slice::from_ref(&event.class)).plays(event)
     }
 
     /// The tracks as a tree, for [`scope::group_of`].
@@ -456,6 +456,8 @@ pub enum EditAnswer {
     Review(Vec<Reviewed>),
     Groove(Vec<GrooveRead>),
     NotesInStep(InStep),
+    Judge(Judged),
+    Preview(Previewed),
 }
 
 /// The most bars one read gives (old `DRUMS_BARS`).
@@ -500,6 +502,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
         EditQuery::NoteMap { group: id } => EditAnswer::NoteMap(group(id).written_notes()),
         EditQuery::ChangeList { group: id } => {
             let g = group(id);
+            let playing = song.playing(g);
             EditAnswer::ChangeList(ChangeList {
                 format: String::from(crate::request::LIST_FORMATS[0]),
                 events: g
@@ -509,7 +512,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
                         class: e.class.clone(),
                         take: e.take.0.clone(),
                         recorded: e.at,
-                        to: song.plays(g, e).unwrap_or(e.at),
+                        to: playing.plays(e).unwrap_or(e.at),
                     })
                     .collect(),
             })
@@ -530,6 +533,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
         EditQuery::Slices { group: id, span, track, flagged } => EditAnswer::Slices(slices(song, group(id), *span, *track, *flagged)),
         EditQuery::Audit { group: id, span } => {
             let g = group(id);
+            let playing = song.playing(g);
             EditAnswer::Audit(
                 g.events
                     .iter()
@@ -538,7 +542,7 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
                         event: e.id.clone(),
                         class: e.class.clone(),
                         at: e.at,
-                        plays: song.plays_all(g, e.at, &e.class),
+                        plays: playing.plays_all(e.at, &e.class),
                     })
                     .collect(),
             )
@@ -549,18 +553,21 @@ pub fn read_document(song: &Song, query: &EditQuery) -> Option<Result<EditAnswer
         | EditQuery::Compare { .. }
         | EditQuery::Groove { .. }
         | EditQuery::NotesInStep { .. }
-        | EditQuery::WrittenNotes { .. } => return None,
+        | EditQuery::WrittenNotes { .. }
+        | EditQuery::Judge { .. }
+        | EditQuery::Preview { .. } => return None,
     }))
 }
 
 fn events(song: &Song, group: &EditGroup, filter: &EventFilter) -> Vec<EventRow> {
     let bar_of = |t: f64| song.tempo.bar_at(time::Seconds(t)).bar;
+    let playing = song.playing(group);
     group
         .events
         .iter()
         .map(|e| EventRow {
             event: e.clone(),
-            plays: song.plays(group, e),
+            plays: playing.plays(e),
         })
         .filter(|row| {
             let e = &row.event;

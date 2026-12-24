@@ -44,6 +44,7 @@ mod toolbars;
 mod two_studios;
 mod render_window;
 mod drawn_copy;
+mod drum_edit;
 mod window_point;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

@@ -3,7 +3,7 @@
 //! are. A lane's height is 0 at its foot and 1 at its top; values go
 //! through the lane's own scale (a volume lane is a fader's).
 
-use automation::{AutomationAction, EnvelopeId};
+use automation::{AutomationAction, Envelope, EnvelopeId};
 use curve::Point;
 use project::ProjectState;
 
@@ -31,6 +31,71 @@ pub fn point_at(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64,
         .map(|(index, _)| index)
 }
 
+/// Whether the pointer is on envelope `id`'s curve: within [`POINT_PX`] of
+/// it up or down, the lane `height` pixels tall.
+pub fn on_curve(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64, height: f64) -> bool {
+    let Some(envelope) = project.automation.get(id) else { return false };
+    let value = envelope.value_at(seconds).unwrap_or_else(|| automation::neutral(&envelope.target));
+    (lane_value(&envelope.target, value) - lane).abs() * height <= POINT_PX
+}
+
+/// Point `index` of envelope `id` back at its parameter's default, at its
+/// own time. None when it's there.
+pub fn reset_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Option<Edit> {
+    let envelope = project.automation.get(id)?;
+    let (old, point) = (envelope.points.get(index)?, *envelope.point_ids.get(index)?);
+    let to = Point { value: automation::neutral(&envelope.target), ..*old };
+    (to != *old).then(|| Edit::Project(AutomationAction::MovePoint { id, point, to }.into()))
+}
+
+/// Point `index` of envelope `id` deleted.
+pub fn delete_point(project: &ProjectState, id: EnvelopeId, index: usize) -> Option<Edit> {
+    let point = *project.automation.get(id)?.point_ids.get(index)?;
+    Some(Edit::Project(AutomationAction::DeletePoint { id, point }.into()))
+}
+
+/// A lane as the drag under way would leave it: drawn, not written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub envelope: Envelope,
+    /// The value under the hand, as the lane says it (`-6.0 dB`).
+    pub readout: String,
+}
+
+/// Envelope `id` with `edit` done to it, the hand at lane height `lane`.
+pub fn draft(project: &ProjectState, id: EnvelopeId, edit: &Edit, lane: f64) -> Option<Draft> {
+    let actions = match edit {
+        Edit::Project(action) => std::slice::from_ref(action),
+        Edit::Together(actions) => actions.as_slice(),
+        _ => return None,
+    };
+    let mut automation = project.automation.clone();
+    for action in actions {
+        let project::ProjectAction::Automation(action) = action else { return None };
+        automation = automation.apply(action).ok()?;
+    }
+    let envelope = automation.get(id)?.clone();
+    let readout = said(&envelope.target, value_at_lane(&envelope.target, lane));
+    Some(Draft { envelope, readout })
+}
+
+/// `value` of the parameter at `address`, as its lane says it: a volume in
+/// dB, a pan by its side, a mute's state, anything else by its share.
+fn said(address: &parameters::Address, value: f64) -> String {
+    use automation::Target;
+    match Target::from_address(address) {
+        Some(Target::Volume(_) | Target::VolumePreFx(_) | Target::SendVolume(_) | Target::ItemVolume(_) | Target::TakeVolume { .. } | Target::MasterVolume) => {
+            format!("{} dB", mixer_view_model::db_label(value))
+        }
+        Some(Target::Pan(_)) => match (value * 100.0).round() {
+            0.0 => "C".to_owned(),
+            side if side < 0.0 => format!("{:.0} L", -side),
+            side => format!("{side:.0} R"),
+        },
+        _ => format!("{:.0} %", lane_value(address, value) * 100.0),
+    }
+}
+
 /// A point added to envelope `id` at `seconds`, at the value lane height `lane` stands for.
 pub fn add_point(project: &ProjectState, id: EnvelopeId, seconds: f64, lane: f64) -> Option<Edit> {
     let envelope = project.automation.get(id)?;
@@ -50,7 +115,8 @@ pub fn move_point(project: &ProjectState, id: EnvelopeId, index: usize, seconds:
 }
 
 /// The envelope button on `track`'s panel: its volume and pan lanes
-/// shown (each made where it has none), one step. None when both show.
+/// shown (each made where it has none), one step; both showing, every lane
+/// of the track's put away.
 pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<Edit> {
     use automation::{Envelope, Target};
     let mut next = project.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0);
@@ -67,6 +133,10 @@ pub fn show_envelopes(project: &ProjectState, track: track::TrackId) -> Option<E
                 actions.push(project::ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
             }
         }
+    }
+    if actions.is_empty() {
+        let shown = project.automation.envelopes().iter().filter(|envelope| envelope.visible && automation::track_of(&envelope.target) == Some(track));
+        actions.extend(shown.map(|envelope| project::ProjectAction::Automation(AutomationAction::ShowEnvelope { id: envelope.id, visible: false })));
     }
     (!actions.is_empty()).then_some(Edit::Together(actions))
 }
@@ -104,7 +174,8 @@ mod tests {
         let Some(Edit::Together(made)) = show_envelopes(&song, TrackId(1)) else { panic!("made") };
         let shown = song.apply_all(&made).unwrap();
         assert_eq!(shown.automation.envelopes().iter().filter(|envelope| envelope.visible).count(), 2);
-        assert_eq!(show_envelopes(&shown, TrackId(1)), None, "both show already");
+        let Some(Edit::Together(hidden)) = show_envelopes(&shown, TrackId(1)) else { panic!("both show already: put away") };
+        assert!(shown.apply_all(&hidden).unwrap().automation.envelopes().iter().all(|envelope| !envelope.visible));
         let volume = shown.automation.envelopes()[0].id;
         let Some(Edit::Together(drawn)) = draw_line(&shown, volume, (4.0, 0.2), (2.0, 0.8)) else { panic!("a line") };
         let after = shown.apply_all(&drawn).unwrap();
@@ -119,6 +190,20 @@ mod tests {
         assert_eq!(point_at(&song, EnvelopeId(7), 1.02, 0.5, 100.0, 60.0), Some(0));
         assert_eq!(point_at(&song, EnvelopeId(7), 3.0, 0.75, 100.0, 60.0), Some(1));
         assert_eq!(point_at(&song, EnvelopeId(7), 2.0, 0.5, 100.0, 60.0), None);
+    }
+
+    #[test]
+    fn a_draft_is_the_lane_as_the_drag_would_leave_it() {
+        let song = with_pan();
+        assert!(on_curve(&song, EnvelopeId(7), 2.0, 0.625, 60.0), "half way between the points");
+        assert!(!on_curve(&song, EnvelopeId(7), 2.0, 0.2, 60.0));
+        let moved = move_point(&song, EnvelopeId(7), 1, 4.0, 0.25).expect("moved");
+        let draft = draft(&song, EnvelopeId(7), &moved, 0.25).expect("a draft");
+        assert_eq!(draft.readout, "50 L");
+        assert_eq!(draft.envelope.points[1].at, 4.0);
+        assert_eq!(song.automation.get(EnvelopeId(7)).unwrap().points[1].at, 3.0, "nothing written");
+        let gone = delete_point(&song, EnvelopeId(7), 0).expect("deleted");
+        assert_eq!(super::draft(&song, EnvelopeId(7), &gone, 0.5).unwrap().envelope.points.len(), 1);
     }
 
     #[test]

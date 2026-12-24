@@ -52,6 +52,18 @@ fn render_with(dir: &Path, block: u32, envelope: Envelope, frames: u64) -> Vec<f
 
 /// [`render_with`], track 1 in `mode`.
 fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64) -> Vec<f32> {
+    left_of(&steady(dir, block, envelope, mode), frames)
+}
+
+/// The next `frames` `engine` plays, left.
+fn left_of(engine: &Engine, frames: u64) -> Vec<f32> {
+    let wav = engine.render_wav(frames).unwrap();
+    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+}
+
+/// [`render_in`]'s engine, with nothing rendered yet.
+fn steady(dir: &Path, block: u32, envelope: Envelope, mode: Mode) -> Engine {
     let engine = playing(block);
     let path = dir.join("steady.wav");
     if !path.exists() {
@@ -77,9 +89,7 @@ fn render_in(dir: &Path, block: u32, envelope: Envelope, mode: Mode, frames: u64
     run(&engine, ProjectAction::Item(ItemAction::AddItem { item }));
     run(&engine, ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }));
     run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode }));
-    let wav = engine.render_wav(frames).unwrap();
-    let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
-    reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
+    engine
 }
 
 #[test]
@@ -224,6 +234,30 @@ fn a_trim_envelope_multiplies_the_volume_whatever_the_mode() {
         let heard = render_in(dir.path(), 128, trim.clone(), mode, 4_800);
         assert!(heard.iter().all(|s| (s - LEVEL * 0.5).abs() < 1e-6), "{mode:?}: {:?}", &heard[..4]);
     }
+}
+
+/// A volume envelope multiplies its fader. Bypassed, it isn't played but
+/// isn't gone either: the fader alone is heard, its points stay, and
+/// switched on again it plays them.
+#[test]
+fn a_bypassed_envelope_keeps_its_points_and_plays_the_control() {
+    const FADER: f32 = 0.25;
+    let dir = tempfile::tempdir().expect("a folder");
+    let envelope = Envelope { points: vec![Point::new(0.0, 0.5)], ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
+    let engine = steady(dir.path(), 128, envelope, Mode::Read);
+    run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: f64::from(FADER) }));
+    let points = || engine.project.state().automation.get(EnvelopeId(1)).expect("the envelope is there").points.clone();
+    // Each stretch is read from its middle on: the fader has landed by then.
+    let plays = |gain: f32, when: &str| {
+        let heard = left_of(&engine, 9_600);
+        assert!(heard[4_800..].iter().all(|s| (s - LEVEL * gain).abs() < 1e-6), "{when}: {} against {}", heard[9_599], LEVEL * gain);
+    };
+    plays(0.5 * FADER, "the envelope, times the fader");
+    run(&engine, ProjectAction::Automation(AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: true }));
+    plays(FADER, "bypassed, the fader alone");
+    assert_eq!(points(), [Point::new(0.0, 0.5)], "its points are kept");
+    run(&engine, ProjectAction::Automation(AutomationAction::SetEnvelopeBypassed { id: EnvelopeId(1), bypassed: false }));
+    plays(0.5 * FADER, "played again, the envelope times the fader");
 }
 
 /// Track 1 playing a second of a 1 kHz sine of 0.5 with a volume envelope
@@ -391,6 +425,113 @@ fn a_touch_through_the_engine_is_heard_while_held_and_written_as_one_undo_step()
     assert_eq!(engine.project.state().automation, before, "one undo takes the pass back whole");
 }
 
+/// A track in touch with no envelope: a hand on its fader while it plays
+/// makes one from the fader's own value and writes the pass on it, one
+/// undo step for both. In trim/read, or stopped, a touch makes none.
+#[test]
+fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step() {
+    use automation_writing::WritingAction;
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let run = |engine: &Engine, action: WritingAction| {
+        engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::AutomationWriting(action) }).expect("writes")
+    };
+    let ride = |engine: &Engine| {
+        let touch = run(engine, WritingAction::BeginTouch { address: volume.clone(), at: Some(0.2) }).expect("a touch");
+        let touch: automation_writing::Touch = serde_json::from_value(touch).expect("a touch");
+        run(engine, WritingAction::TouchValue { touch, value: 0.25, at: Some(0.3) });
+        run(engine, WritingAction::EndTouch { touch, at: Some(0.4) });
+    };
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }));
+    engine.transport.execute(TransportAction::Play).unwrap();
+    ride(&engine);
+    assert!(engine.project.state().automation.envelopes().is_empty(), "read writes nothing");
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5, "nor edits the strip as it's held");
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
+    let before = engine.project.state().automation.clone();
+    ride(&engine);
+    let after = engine.project.state().automation.clone();
+    let written = after.on(&volume).expect("an envelope of its own");
+    assert_eq!(written.value_at(0.1), Some(0.5), "the fader's own value before the hand");
+    assert_eq!(written.value_at(0.3), Some(0.25), "the hand's");
+    assert_eq!(written.value_at(1.0), Some(0.5), "and back after it");
+    super_run(&engine, ProjectAction::History(project::HistoryAction::Undo));
+    assert_eq!(engine.project.state().automation, before, "one undo takes both back");
+}
+
+/// A window that collects its passes is handed its hand's ride to write
+/// itself (its person's step to undo); another person's isn't given to it,
+/// and with no window asking the engine writes it.
+#[test]
+fn a_ride_is_left_for_the_window_whose_hand_it_was() {
+    use automation_writing::WritingAction;
+    let someone = |n| session::Author { person: session::PersonId(n), device: session::DeviceId(n) };
+    let (rider, other) = (session::Author::LOCAL, someone(77));
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let ride = |engine: &Engine, by: session::Author| {
+        let run = |action: WritingAction| engine.run(actions::Request { by, action: actions::Action::AutomationWriting(action) }).expect("writes");
+        let touch: automation_writing::Touch = serde_json::from_value(run(WritingAction::BeginTouch { address: volume.clone(), at: Some(0.2) }).expect("a touch")).expect("a touch");
+        run(WritingAction::TouchValue { touch, value: 0.25, at: Some(0.3) });
+        run(WritingAction::EndTouch { touch, at: Some(0.4) });
+    };
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
+    engine.transport.execute(TransportAction::Play).unwrap();
+
+    assert!(engine.take_passes(rider).is_empty(), "nothing ridden yet");
+    ride(&engine, rider);
+    assert!(engine.project.state().automation.on(&volume).is_none(), "left for its window");
+    assert!(engine.take_passes(other).is_empty(), "not another person's");
+    let passes = engine.take_passes(rider);
+    assert_eq!(passes.len(), 1, "one ride, one step: {passes:?}");
+    assert!(engine.take_passes(rider).is_empty(), "handed over once");
+    engine.project.execute_all(passes.into_iter().next().expect("one")).expect("the step runs");
+    assert_eq!(engine.project.state().automation.on(&volume).expect("written").value_at(0.3), Some(0.25), "the hand's");
+
+    let agent = someone(5);
+    ride(&engine, agent);
+    assert!(engine.take_passes(agent).is_empty(), "no window of theirs was asking: the engine wrote it");
+}
+
+/// Played from a window (its transport, no action of the engine's), a
+/// fader held in trim/read is heard at the value the hand holds, and back
+/// at its own once let go, with nothing in the document.
+#[test]
+fn a_fader_held_while_it_plays_is_heard_at_the_hands_value() {
+    use automation_writing::WritingAction;
+    let dir = tempfile::tempdir().expect("a folder");
+    let path = dir.path().join("steady.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut wav = hound::WavWriter::create(&path, spec).expect("create the wav");
+    for _ in 0..4 * RATE {
+        wav.write_sample(LEVEL).expect("write");
+    }
+    wav.finalize().expect("finish the wav");
+    let engine = playing(256);
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: mixer::StripId::Track(TrackId(1)), gain: 0.5 }));
+    super_run(&engine, ProjectAction::Item(ItemAction::AddItem { item: AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 4.0) }));
+    let level = |engine: &Engine| {
+        let wav = engine.render_wav(u64::from(RATE / 2)).expect("renders");
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
+        reader.samples::<f32>().last().expect("sound").expect("a sample")
+    };
+    let own = level(&engine);
+    let writing = |action: WritingAction| engine.run(actions::Request { by: session::Author::LOCAL, action: actions::Action::AutomationWriting(action) }).expect("writes");
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let touch = writing(WritingAction::BeginTouch { address: volume, at: None }).expect("a touch");
+    let touch: automation_writing::Touch = serde_json::from_value(touch).expect("a touch");
+    writing(WritingAction::TouchValue { touch, value: 0.25, at: None });
+    let held = level(&engine);
+    writing(WritingAction::EndTouch { touch, at: None });
+    let after = level(&engine);
+    assert!((held / own - 0.5).abs() < 1e-3, "heard at the hand's: {held} against {own}");
+    assert!((after / own - 1.0).abs() < 1e-3, "and back: {after}");
+    assert_eq!(engine.project.state().mixer.strip(TrackId(1)).gain, 0.5);
+}
+
 fn super_run(engine: &Engine, action: ProjectAction) {
     run(engine, action);
 }
@@ -485,7 +626,7 @@ fn under_a_vca(dir: &Path, level: f32, lead: &Lead, frames: u64) -> (Vec<f32>, V
     if lead.pre_fx {
         actions.push(ProjectAction::Group(GroupAction::SetModifier { id: group, track: TrackId(1), modifier: Modifier::VcaPreFx, on: true }));
     }
-    actions.extend(lead.gain.map(|gain| ProjectAction::Mixer(MixerAction::SetVolume { id: lead_strip, gain })));
+    actions.extend(lead.gain.map(|gain| ProjectAction::Mixer(mixer::MixerAction::SetVolume { id: lead_strip, gain })));
     actions.extend(lead.pan.map(|pan| ProjectAction::Mixer(MixerAction::SetPan { id: lead_strip, pan })));
     if lead.muted {
         actions.push(ProjectAction::Mixer(MixerAction::SetMute { id: lead_strip, muted: true }));

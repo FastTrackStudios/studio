@@ -8,11 +8,14 @@
 use std::collections::BTreeSet;
 
 use editing::{
-    ClassLabel, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin, RequestError, Ride,
+    ClassLabel, DetectPatch, DetectSettings, EditGroup, EditingAction, Event, EventId, Flag, GroupTrack, Heard as HeardBy, Origin, RequestError, Ride,
     RideKind, Song, Span, TakeKey, Trust,
     service::{Explained, Fundamental, Heard, source_of},
 };
-use hits_dsp::kit::{Piece, Settings as KitSettings, detect_kit};
+use hits_dsp::{
+    gate::Gate,
+    kit::{Piece, Settings as KitSettings, detect_kit},
+};
 use media::MediaStoreRef;
 
 use crate::audio::{self, peaks_db};
@@ -40,6 +43,30 @@ fn trust(trust: Trust) -> analysis::Trust {
         Trust::Auto => analysis::Trust::Auto,
         Trust::Key => analysis::Trust::Trigger,
         Trust::Signal => analysis::Trust::Mic,
+    }
+}
+
+/// Whether a track is a close mic of something that isn't detected (a
+/// hi-hat's, a ride's): bleed to refuse. A room or an overhead hears every
+/// drum as its own and says nothing of bleed.
+fn only_bleeds(group: &EditGroup, track: &GroupTrack) -> bool {
+    track.classes.iter().all(|class| Some(class) != group.preset.fallback.as_ref() && group.preset.class(class).is_some_and(|spec| !spec.detects))
+}
+
+/// The kit detector's settings for these.
+fn kit_settings(settings: &DetectSettings) -> KitSettings {
+    let retrig_secs = settings.retrig_ms / 1000.0;
+    KitSettings {
+        retrig_secs,
+        trigger_under_db: settings.key_under_db,
+        gate: settings.threshold_db.map(|threshold_db| Gate {
+            threshold_db: threshold_db - settings.sensitivity_db,
+            crest_db: settings.crest_db,
+            retrig_secs,
+        }),
+        crest_db: settings.crest_db,
+        trust: trust(settings.trust),
+        sensitivity_db: settings.sensitivity_db,
     }
 }
 
@@ -72,7 +99,7 @@ pub fn detect(
     group: &EditGroup,
     span: Option<Span>,
     asked: &[ClassLabel],
-    settings: DetectSettings,
+    patch: &DetectPatch,
 ) -> Result<EditingAction, RequestError> {
     let Some(whole) = extent(song, group) else {
         return Ok(EditingAction::ReplaceFound {
@@ -87,8 +114,9 @@ pub fn detect(
     let hear = |t: &GroupTrack| audio::hear(media, &song.source_items(t), (from, to));
     let mut signals = Vec::new();
     for class in &classes {
-        let signal = group.sources(class).find(|t| !t.key);
-        let key = group.sources(class).find(|t| t.key);
+        // The heaviest is heard; of equals, the first.
+        let heaviest = |key: bool| group.sources(class).filter(|t| t.key == key).reduce(|best, t| if t.weight > best.weight { t } else { best });
+        let (signal, key) = (heaviest(false), heaviest(true));
         let Some(heard_on) = signal.or(key) else {
             return Err(RequestError::NothingToHear {
                 track: group.tracks.first().map_or(track::TrackId(0), |t| t.track),
@@ -104,26 +132,20 @@ pub fn detect(
     let extra: Vec<audio::Heard> = group
         .tracks
         .iter()
-        .filter(|t| t.classes.is_empty() && !t.key)
+        .filter(|t| !t.key && only_bleeds(group, t))
         .map(hear)
         .collect::<Result<_, _>>()?;
     let rate = signals.first().map_or(audio::SILENT_RATE, |(_, _, mic, _)| mic.rate);
     let pieces: Vec<Piece<'_>> = signals
         .iter()
-        .map(|(_, _, mic, trigger)| Piece {
+        .map(|(class, _, mic, trigger)| Piece {
             mic: &mic.samples,
             trigger: trigger.as_ref().map(|t| t.samples.as_slice()),
+            settings: Some(kit_settings(&group.detect_for(class, patch))),
         })
         .collect();
     let extra: Vec<&[f32]> = extra.iter().map(|h| h.samples.as_slice()).collect();
-    let kit = KitSettings {
-        retrig_secs: settings.retrig_ms / 1000.0,
-        trigger_under_db: settings.key_under_db,
-        crest_db: settings.crest_db,
-        trust: trust(settings.trust),
-        ..KitSettings::default()
-    };
-    let found = detect_kit(&pieces, &extra, rate, &kit);
+    let found = detect_kit(&pieces, &extra, rate, &kit_settings(&group.detect.with(patch)));
     let mut events = Vec::new();
     for ((class, heard_on, _, _), found) in signals.iter().zip(found) {
         let source = song.source_items(heard_on);

@@ -8,6 +8,8 @@ mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 mod remote;
 #[cfg(not(target_arch = "wasm32"))]
+mod marks;
+#[cfg(not(target_arch = "wasm32"))]
 mod saver;
 #[cfg(target_arch = "wasm32")]
 mod web;

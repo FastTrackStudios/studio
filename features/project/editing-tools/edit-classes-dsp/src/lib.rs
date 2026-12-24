@@ -8,6 +8,7 @@
 //! `is_unused_name` at `6985ad98f`), where the words were code. Here they
 //! are the preset's: the same rules read any material's names.
 
+pub mod kit;
 pub mod presets;
 
 use editing::{ClassLabel, ClassSpec, Preset};
