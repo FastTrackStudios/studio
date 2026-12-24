@@ -445,6 +445,12 @@ fn TextPanel() -> Element {
     use_effect(move || {
         let selected = keyflow.page.read().selected;
         let text = keyflow.chart.read().text.clone();
+        // While someone types here the caret is theirs: the page picks
+        // another bar as the bars change under it, and selecting that here
+        // would put the next letter over it. It follows once they leave.
+        if *keyflow.text_focused.read() {
+            return;
+        }
         // The page answering the caret: the caret stays where it was put.
         if keyflow.text_picked.peek().contains(&selected) {
             return;

@@ -226,7 +226,7 @@ pub fn KeyflowWindow(
                     event.stop_propagation();
                 }
             },
-            style { dangerous_inner_html: UNDER_POINTER }
+            style { dangerous_inner_html: CONTROLS }
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
@@ -398,10 +398,13 @@ fn SpaceStrip(keyflow: Same<Keyflow>) -> Element {
     }
 }
 
+/// Buttons and fields in the window's font (a browser gives them its own).
+///
 /// What can be pressed, a little lighter under the pointer and darker while
 /// it's held: a wash over its own ground, so one lit stays lit. Only where
 /// there is a pointer: on a phone a touch would leave it on.
-const UNDER_POINTER: &str = "
+const CONTROLS: &str = "
+[data-keyflow-window] :is(button, input, select, textarea) { font-family: inherit; }
 @media (hover: hover) {
 [data-palette]:hover, [data-tool]:hover, [data-title-button]:hover, [data-tab-new]:hover, [data-tab][data-tab-open=false]:hover { box-shadow: inset 0 0 0 99px rgba(255, 255, 255, 0.07); }
 [data-menu-row]:hover { background: #6D28D9; }
