@@ -130,7 +130,9 @@ fn ties_slurs_tuplets_and_hairpins_all_close() {
 /// Slurs open together have a number each, so a reader pairs the right ends.
 #[test]
 fn a_slur_inside_another_has_its_own_number() {
-    let out = xml(&format!("{HEAD}VS\n<< Eb ; m{{ (Eb:44 (F:44 G:44) }} >>\n<< Ab ; m{{ Ab:44 G:44) (F:44) }} >>\n"));
+    let out = xml(&format!(
+        "{HEAD}VS\n<< Eb ; m{{ (Eb:44 (F:44 G:44) }} >>\n<< Ab ; m{{ Ab:44 G:44) (F:44) }} >>\n"
+    ));
     let score = opened(&out);
     let slurs: Vec<_> = score
         .descendants()

@@ -429,7 +429,9 @@ impl ChartLayoutEngine {
             if crosses {
                 // To the bar's end, or from its start: the line joins them.
                 let end = |x, y, notes: std::ops::Range<usize>| {
-                    let inner = drawn.iter().filter(|(from, to, below, _)| !below && notes.start <= from + 1 && *to <= notes.end);
+                    let inner = drawn
+                        .iter()
+                        .filter(|(from, to, below, _)| !below && notes.start <= from + 1 && *to <= notes.end);
                     let inner: Vec<_> = inner.map(|(.., ink)| *ink).collect();
                     SlurEnd {
                         x,
