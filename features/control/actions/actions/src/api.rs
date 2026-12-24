@@ -53,6 +53,7 @@ const FIRST: ApiVersion = ApiVersion::new(1, 0);
 /// each came in.
 pub const ARRIVED: &[(&str, ApiVersion)] = &[
     ("chart.set_syllables", ApiVersion::new(1, 4)),
+    ("chart_view.enter_pitch", ApiVersion::new(1, 4)),
     ("chart_view.chart_paste_half", ApiVersion::new(1, 3)),
     ("chart_view.chart_paste_double", ApiVersion::new(1, 3)),
     ("chart_view.chart_swap", ApiVersion::new(1, 3)),

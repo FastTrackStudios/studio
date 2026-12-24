@@ -295,7 +295,7 @@ fn a_bar_s_words_are_opened_and_the_rest_of_them_kept() {
 fn in_six_eight_the_words_go_by_the_dotted_beat() {
     let mut sheet = Sheet::new("Song\n#C 80bpm 6/8\n\nVS 2\nC\nF\n");
     sheet.at(1, 1).keys("one two three;four ").key("Escape");
-    assert_eq!(sheet.words(), "[lyrics lrc]\n@1 one @1:4 two @2 three @2:2 four\n".trim_end());
+    assert_eq!(sheet.words(), "[lyrics lrc]\n@1 one @1:4 two @2 three @2:2 four\n");
     // The caret of the second eighth stands on the second dotted beat.
     sheet.at(1, 2);
     assert_eq!(sheet.field(), Some((1, BEAT * 3 / 2, 1, "two")));

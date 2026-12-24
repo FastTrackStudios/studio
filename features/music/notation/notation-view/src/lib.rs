@@ -32,6 +32,7 @@ pub mod engraving;
 pub mod gesture;
 pub mod ink;
 pub mod keys;
+mod menu;
 pub mod modes;
 pub mod picks;
 pub mod pictures;
@@ -353,6 +354,11 @@ pub fn EngravedPage(
     /// what an app shows everyone else.
     #[props(default)]
     onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
+    /// Told where a menu is asked for (a right press on a bar or in one,
+    /// outside note input), the window's pixels: what's under it is selected
+    /// by then, unless it was. None: a right press is any other press.
+    #[props(default)]
+    onmenu: Option<EventHandler<(f64, f64)>>,
     /// The reader's own marks over the chart, drawn on their bars.
     #[props(default)]
     annotations: annotations::Annotations,
@@ -720,6 +726,7 @@ pub fn EngravedPage(
     let pointing = geometry.clone();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
+    let asked_over = (tools.clone(), geometry.clone());
     let marked_up = ink::placed(&annotations, &page, &geometry);
     let marking = (page.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
@@ -805,7 +812,7 @@ pub fn EngravedPage(
                 .await;
         });
     }));
-    let (holding, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down);
+    let (holding, keeping, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down.clone(), held_down);
     rsx! {
         div {
             "data-engraved-page": "{mode}",
@@ -959,16 +966,38 @@ pub fn EngravedPage(
                     div {
                         "data-engraved-press": "",
                         style: "position:absolute; left:0; top:0; width:100%; height:100%; cursor:{over};",
-                        // A right click takes a note away: no menu over it.
+                        // A right click takes a note away in note input: no
+                        // menu over it. Elsewhere the window's, on what's there.
                         oncontextmenu: move |event: MouseEvent| {
-                            if input.is_input() {
+                            if input.is_input() || onmenu.is_some() {
                                 event.prevent_default();
+                            }
+                            let Some(onmenu) = onmenu.filter(|_| !input.is_input()) else { return };
+                            event.stop_propagation();
+                            // Held while it's selected, as a press is: the
+                            // page doesn't scroll away from under the menu.
+                            keeping.set(true);
+                            let let_go = keeping.clone();
+                            spawn(async move {
+                                futures_timer::Delay::new(std::time::Duration::from_millis(300)).await;
+                                let_go.set(false);
+                            });
+                            let (c, client) = (event.element_coordinates(), event.client_coordinates());
+                            apply(crate::menu::select_under(&asked_over.0, &asked_over.1, Point { x: c.x, y: c.y }));
+                            let on_a_bar = asked_over.0.context.borrow().editing.selected.bar().is_some();
+                            if on_a_bar {
+                                onmenu.call((client.x, client.y));
                             }
                         },
                         onmousedown: move |event: MouseEvent| {
                             // A press on the chart is the chart's (the window's mouse map doesn't see it).
                             event.stop_propagation();
                             if ontap.is_some() {
+                                return;
+                            }
+                            // A right press is the menu's (`oncontextmenu`).
+                            if onmenu.is_some() && !input.is_input() && button_of(&event) == tool::Button::Right {
+                                focus();
                                 return;
                             }
                             holding.set(true);
@@ -1014,8 +1043,9 @@ pub fn EngravedPage(
                             }
                             let drawn = |context: &Context| {
                                 let by = match context.dragging {
-                                    Some(picks::Drag::Notes { by, .. }) => by,
-                                    _ => 0,
+                                    Some(picks::Drag::Notes { by, .. }) => (by, None),
+                                    Some(picks::Drag::Carry { to, copy, .. }) => (0, Some((to, copy))),
+                                    _ => (0, None),
                                 };
                                 (context.hovered, by, context.input.state.picks.clone())
                             };
@@ -1031,7 +1061,7 @@ pub fn EngravedPage(
                                 apply(effects.commit);
                             }
                             let boxed = match hovering.0.context.borrow().dragging {
-                                Some(picks::Drag::Box(rect)) => Some(rect),
+                                Some(picks::Drag::Box(rect) | picks::Drag::Carry { line: rect, .. }) => Some(rect),
                                 _ => None,
                             };
                             if *lasso.peek() != boxed {
