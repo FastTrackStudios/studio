@@ -14,6 +14,7 @@ use chart::{BarMark, ChartRefusal, Navigation, Starts, Swell};
 use chord_chart::Chart;
 use chord_chart::chart::LayoutBreak;
 use chord_chart::chart::notations::HairpinKind;
+use chord_chart::time::Tempo;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
 
@@ -50,7 +51,8 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
         BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {
-            prefix(text, start, end, mark, on)
+            let meter = bars.get(bar.wrapping_sub(1) as usize).map_or((4, 4), |measure| measure.time_signature);
+            prefix(text, (start, end), meter, mark, on)
         }
     };
     let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
@@ -376,7 +378,10 @@ fn read_prefix(token: &str) -> Option<BarMark> {
         return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
     }
     if let Some(bpm) = token.strip_prefix("->") {
-        return bpm.trim_end_matches("bpm").parse().ok().map(|bpm| BarMark::Tempo { bpm });
+        // `4.=72`: the note it counts goes with the bar's meter.
+        let beats = bpm.rsplit_once('=').map_or(bpm, |(_, beats)| beats);
+        let beats = beats.trim_end_matches("bpm").parse::<f64>().ok().filter(|beats| *beats >= 0.0)?;
+        return Some(BarMark::Tempo { bpm: beats.round() as u32 });
     }
     let once = token.starts_with("!T");
     let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T')?;
@@ -388,13 +393,14 @@ fn read_prefix(token: &str) -> Option<BarMark> {
     })
 }
 
-/// How `mark` is written in a bar's text.
-fn token(mark: &BarMark) -> String {
+/// How `mark` is written in the text of a bar of `meter`.
+fn token(mark: &BarMark, meter: (u8, u8)) -> String {
     match mark {
         BarMark::Ending { number } => format!("[{number}]"),
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
         BarMark::Break { starts: Starts::Line } => breaks::written(LayoutBreak::Line).to_owned(),
         BarMark::Break { starts: Starts::Page } => breaks::written(LayoutBreak::Page).to_owned(),
+        BarMark::Tempo { bpm } if Tempo::counts_dotted_quarters(meter) => format!("->4.={bpm}"),
         BarMark::Tempo { bpm } => format!("->{bpm}"),
         BarMark::Meter {
             numerator,
@@ -410,7 +416,7 @@ fn same_kind(a: &BarMark, b: &BarMark) -> bool {
     core::mem::discriminant(a) == core::mem::discriminant(b)
 }
 
-fn prefix(text: &str, start: usize, end: usize, mark: &BarMark, on: bool) -> String {
+fn prefix(text: &str, (start, end): (usize, usize), meter: (u8, u8), mark: &BarMark, on: bool) -> String {
     let bar = &text[start..end];
     let mut written = bar.to_owned();
     // Its own kind's token out (the last first, so the ranges hold).
@@ -421,7 +427,7 @@ fn prefix(text: &str, start: usize, end: usize, mark: &BarMark, on: bool) -> Str
         }
     }
     if on {
-        written = format!("{} {}", token(mark), written.trim_start());
+        written = format!("{} {}", token(mark, meter), written.trim_start());
     }
     format!("{}{}{}", &text[..start], written, &text[end..])
 }

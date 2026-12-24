@@ -57,11 +57,15 @@ pub(crate) fn is_clef(word: &str) -> bool {
     chart::CLEFS.contains(&word) || matches!(word, "perc" | "percussion")
 }
 
+/// A tempo as a header line writes it (`97bpm`, `4.=72bpm`).
+pub(crate) fn is_tempo(word: &str) -> bool {
+    word.ends_with("bpm") && chord_chart::time::Tempo::parse_text(word).is_some()
+}
+
 /// Whether `line` is the header's line of key, tempo, meter and clef
 /// (`#G 97bpm 4/4 treble`).
 fn is_key_line(line: &str) -> bool {
     let is_meter = |word: &str| word.split_once('/').is_some_and(|(a, b)| a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok());
-    let is_tempo = |word: &str| word.strip_suffix("bpm").is_some_and(|bpm| bpm.parse::<f64>().is_ok());
     let is_key = |word: &str| chart::is_key(word.strip_prefix(['#', 'b']).unwrap_or(word));
     let mut words = line.split_whitespace().peekable();
     words.peek().is_some() && words.all(|word| is_meter(word) || is_tempo(word) || is_key(word) || is_clef(word))

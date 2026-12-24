@@ -337,7 +337,8 @@ pub enum BarMark {
         #[serde(default = "first_beat")]
         beat: u8,
     },
-    /// The tempo from this bar, in beats a minute.
+    /// The tempo from this bar, in the beats its meter counts a minute:
+    /// dotted quarters in 6/8, 9/8 and 12/8, quarters in the others.
     Tempo { bpm: u32 },
     /// The meter from this bar on, or this bar only (`once`).
     Meter { numerator: u8, denominator: u8, once: bool },

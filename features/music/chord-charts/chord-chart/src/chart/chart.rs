@@ -292,7 +292,8 @@ impl Chart {
         let mut metadata_parts = Vec::new();
 
         if let Some(tempo) = &self.tempo {
-            metadata_parts.push(format!("{}bpm", tempo.bpm as u32));
+            let meter = self.initial_time_signature.or(self.time_signature);
+            metadata_parts.push(tempo.to_text(meter.map_or((4, 4), |ts| (ts.numerator as u8, ts.denominator as u8))));
         }
 
         // Use initial_time_signature if available, otherwise fall back to current time_signature
@@ -530,7 +531,7 @@ impl Chart {
         for tempo_change in &self.tempo_changes {
             if tempo_change.position.total_duration.measure == position.total_duration.measure && tempo_change.section_index == section_idx
             {
-                output.push_str(&format!("->{}bpm ", tempo_change.to_tempo.bpm as u32));
+                output.push_str(&format!("->{} ", tempo_change.to_tempo.to_text((4, 4))));
             }
         }
 

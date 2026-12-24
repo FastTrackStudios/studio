@@ -274,7 +274,10 @@ impl Keyflow {
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
-            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
+            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| {
+                let note = app_frame::song::NoteValue::counted_in(last_page.meter.0.into(), last_page.meter.1.into());
+                app_frame::song::shown_bpm(bpm, note).round() as u32
+            })),
             agreed: Signal::new(buffer.doc.to_string()),
             text_picked: Signal::new(Vec::new()),
             editor: Signal::new(buffer),

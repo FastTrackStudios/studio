@@ -8,6 +8,7 @@
 //! [`matching`] is the search.
 
 use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
+use app_frame::song::NoteValue;
 use dioxus::prelude::*;
 use keyflow_lang::edit::InputState;
 use notation_view::gesture::Selected;
@@ -379,7 +380,9 @@ pub fn Palette() -> Element {
                             }
                             if open && id == "tempo" {
                                 div { style: "display:flex; align-items:center; gap:6px; margin:0 2px 4px; font-size:12px; color:{DIM};",
-                                    "Tempo change at ♩ ="
+                                    "Tempo change at"
+                                    {NoteValue::counted_in(page.meter.0.into(), page.meter.1.into()).drawn(DIM)}
+                                    "="
                                     input {
                                         "data-palette-tempo": "",
                                         r#type: "text",

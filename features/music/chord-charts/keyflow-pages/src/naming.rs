@@ -52,6 +52,7 @@ pub struct Fresh {
     pub name: String,
     /// Blank for none.
     pub artist: String,
+    /// In the note the meter counts.
     pub tempo: f64,
     /// As it's typed on a chart: `F#`, `Bbm`.
     pub key: String,
@@ -81,7 +82,9 @@ impl Fresh {
             chart.apply(&chart::ChartAction::SetKey { bar: 1, key: self.key.clone() }).map_err(|why| why.to_string())?;
         }
         if self.tempo != start.tempo || self.meter != start.meter {
-            chart.set_tempo(Some(self.tempo), Some(self.meter))?;
+            // As typed: the note its meter counts, a dotted quarter in 6/8.
+            let note = app_frame::song::NoteValue::counted_in(self.meter.0, self.meter.1);
+            chart.set_tempo(Some(self.tempo / note.per_quarter()), Some(self.meter))?;
         }
         entry.text = chart.text;
         entry.song = chart.song;

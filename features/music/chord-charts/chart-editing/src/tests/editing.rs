@@ -390,6 +390,9 @@ fn a_mark_in_a_bars_text_is_written_before_its_chords_and_replaced_or_taken_off(
     use chart::{BarMark, Navigation};
     let tempo = marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true);
     assert!(tempo.contains("\n->132 C\n"), "{tempo}");
+    // 6/8 is counted in dotted quarters, and its mark says so.
+    let six = marked(&MARKED.replace("4/4", "6/8"), 2, BarMark::Tempo { bpm: 72 }, true);
+    assert!(six.contains("\n->4.=72 C\n"), "{six}");
     assert_eq!(crate::bar_marks(&tempo, 2), [BarMark::Tempo { bpm: 132 }]);
     let again = marked(&tempo, 2, BarMark::Tempo { bpm: 90 }, true);
     assert!(again.contains("\n->90 C\n") && !again.contains("132"), "one tempo a bar: {again}");
