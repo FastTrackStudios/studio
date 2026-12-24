@@ -6,7 +6,7 @@ use chord_chart::Chart;
 use keyflow_lang::edit::{ChordBar, ChordEvent, Duration, Slot, TICKS_PER_WHOLE};
 use keyflow_lang::text::chart::read_chart;
 
-use crate::bars::{add, remove_bar};
+use crate::bars::{At, insert, remove};
 use crate::marks::{PICKUP, block_opens, leading, melody_beats, span};
 use crate::page::drawn_bars;
 
@@ -22,7 +22,7 @@ pub(crate) fn set_pickup(text: &str, chart: &Chart, length: (u8, u8)) -> Result<
     let there = first.pickup.is_some();
     if length.0 == 0 {
         return if there {
-            remove_bar(text, chart, 1)
+            remove(text, 1, 1)
         } else {
             Err(ChartRefusal::NoPickup)
         };
@@ -51,7 +51,7 @@ pub(crate) fn set_pickup(text: &str, chart: &Chart, length: (u8, u8)) -> Result<
         format!("{}{}{}", &text[..start], in_meter(&bar, length), &text[end..])
     } else {
         let bar = in_meter(&format!("{PICKUP} {}", rests(long).trim_end()), length);
-        add(text, chart, 0, Some(&bar))?
+        insert(text, At::Before(1), &bar)?
     };
     let after = read_chart(&made).map_err(ChartRefusal::does_not_read)?;
     let after = drawn_bars(&after);

@@ -26,5 +26,7 @@ midly = { version = "0.5", default-features = false, features = ["alloc"] }
 [dev-dependencies]
 # The export read back.
 keyflow-import.workspace = true
+# A transposing instrument's part, to write out.
+chart-editing.workspace = true
 # The score's own bars counted.
 roxmltree = "0.20"

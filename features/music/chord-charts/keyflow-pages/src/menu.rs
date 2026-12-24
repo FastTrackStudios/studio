@@ -245,7 +245,10 @@ pub(crate) fn open(keyflow: Keyflow, at: (f64, f64)) {
 fn close(keyflow: Keyflow) {
     let mut menu = keyflow.menu;
     menu.set(None);
-    keyflow.page_takes_keys();
+    // A field opened by finger has the keyboard.
+    if keyflow.touch_pane().is_none() {
+        keyflow.page_takes_keys();
+    }
 }
 
 /// A key pressed in the window: an open menu closes. True when that was all

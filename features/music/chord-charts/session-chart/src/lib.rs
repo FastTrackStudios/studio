@@ -146,6 +146,8 @@ fn in_a_linked_section(
         ChartAction::AddBar { .. }
         | ChartAction::RemoveBar { .. }
         | ChartAction::SetPickup { .. }
+        | ChartAction::InsertBars { .. }
+        | ChartAction::RemoveBars { .. }
         | ChartAction::NameSection { .. }
         | ChartAction::MoveSection { .. }
         | ChartAction::SetKey { .. }

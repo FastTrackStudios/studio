@@ -22,7 +22,7 @@ use crate::harmony::Harmony;
 use crate::rhythm::{self, QUARTER, Ticks, Written};
 use crate::score::{Bar, Head, Kind, Score, Stroke, Sung, Tone, beat, hairpin_end, signature, words};
 use crate::xml::Xml;
-use crate::{Exported, Format};
+use crate::{Exported, Format, Transposed};
 
 /// The score's divisions of a quarter: fine enough for every place a chart
 /// has, and small enough for programs that hold them in 16 bits.
@@ -31,13 +31,15 @@ const DIVISIONS: Ticks = QUARTER;
 /// The voice the hidden notes that carry words are in.
 const WORDS_VOICE: usize = 4;
 
-/// `chart` as a MusicXML file.
+/// `chart` as a MusicXML file, `written` as a transposing instrument's part.
 #[must_use]
-pub fn export(chart: &Chart) -> Exported {
+pub fn export(chart: &Chart, written: Option<Transposed>) -> Exported {
     let score = Score::of(chart);
     let mut writer = Writer {
         xml: Xml::default(),
         score: &score,
+        written,
+        part: chart.metadata.part_name.as_deref(),
         current: None,
         wedges: Vec::new(),
         said: Said::default(),
@@ -144,6 +146,9 @@ struct Wedge {
 struct Writer<'s, 'c> {
     xml: Xml,
     score: &'s Score<'c>,
+    /// Of a transposing instrument: how it is written.
+    written: Option<Transposed>,
+    part: Option<&'c str>,
     /// The chord symbol in force, and where its chord stops sounding.
     current: Option<(Harmony, Ticks)>,
     wedges: Vec<Wedge>,
@@ -176,7 +181,7 @@ impl Writer<'_, '_> {
         self.identity();
         self.xml.open("part-list", &[]);
         self.xml.open("score-part", &[("id", "P1")]);
-        self.xml.text("part-name", &[("print-object", "no")], "Chart");
+        self.xml.text("part-name", &[("print-object", "no")], self.part.unwrap_or("Chart"));
         self.xml.open("score-instrument", &[("id", "P1-I1")]);
         self.xml.text("instrument-name", &[], "Piano");
         self.xml.close();
@@ -361,6 +366,12 @@ impl Writer<'_, '_> {
             if let Some(line) = line {
                 xml.number("line", line);
             }
+            xml.close();
+        }
+        if let (None, Some(Transposed { steps, semitones })) = (before, self.written) {
+            xml.open("transpose", &[]);
+            xml.number("diatonic", -steps);
+            xml.number("chromatic", -semitones);
             xml.close();
         }
         if let Some(run) = long_rest {

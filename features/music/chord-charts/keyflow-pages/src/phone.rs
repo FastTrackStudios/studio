@@ -205,7 +205,7 @@ fn SongProgress() -> Element {
 fn Transport() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), keyflow.at());
-    let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
+    let bar = at.bar.map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let playing = use_memo(move || (keyflow.playhead)() >= 0.0);
     let round = navigation::round(SpaceId::Chart, playing(), keyflow.player.read().is_some());
     let mut practising = keyflow.practising;
@@ -226,7 +226,7 @@ fn Transport() -> Element {
                 style: "flex:1 1 0; min-width:0; min-height:{TOUCH}px; display:flex; flex-direction:column; justify-content:center; font-size:13px; line-height:1.25; white-space:nowrap; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| practising.toggle(),
                 div { style: "display:flex; align-items:center; gap:5px; font-weight:700;",
-                    "Bar {bar}{slower}"
+                    "{bar}{slower}"
                     if practice.looped.is_some() {
                         IconView { icon: navigation::ROUND, size: 13.0 }
                     }
@@ -463,13 +463,13 @@ fn InputModes() -> Element {
 pub fn Playing() -> Element {
     let keyflow: Keyflow = use_context();
     let at = navigation::position(&keyflow.last_page.read(), (keyflow.playhead)().max(0.0));
-    let bar = at.bar.map_or_else(|| "–".to_owned(), |bar| bar.to_string());
+    let bar = at.bar.map_or_else(|| "Bar –".to_owned(), |bar| keyflow.last_page.read().called(bar));
     let width = at.fraction * 100.0;
     rsx! {
         div { "data-phone": "transport", style: "padding:10px 14px 0;",
             div { style: "display:flex; align-items:baseline; gap:10px; font-size:14px;",
                 span { style: "font-weight:700;", "Playing" }
-                span { style: "flex:1 1 0; color:var(--as-muted);", "Bar {bar}" }
+                span { style: "flex:1 1 0; color:var(--as-muted);", "{bar}" }
                 span { style: "color:var(--as-muted); font-variant-numeric:tabular-nums;", "{at.at} / {at.of}" }
             }
             div { style: "margin-top:8px; height:3px; border-radius:2px; background:var(--as-border);",

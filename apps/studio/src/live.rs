@@ -130,10 +130,14 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
     let device = engine.device_status().latency;
     let round_trip = f64::from(device.input_frames + device.output_frames) / rate * 1_000.0;
     let mix = engine.latency().map_or(0.0, |frames| f64::from(frames) / rate * 1_000.0);
+    let port = project.mixer.ports(track).input.as_ref();
+    let missing = engine
+        .listed_midi_ports()
+        .is_some_and(|listed| listed.misses_input(strip.input, port));
     let input = match strip.input {
         Some(mixer::Input::Audio { channel }) => format!("input {}", channel + 1),
         Some(mixer::Input::Stereo { channel }) => format!("inputs {}/{}", channel + 1, channel + 2),
-        Some(mixer::Input::Midi { .. }) => "MIDI in".to_owned(),
+        Some(mixer::Input::Midi { .. }) => port.map_or_else(|| "MIDI in".to_owned(), |port| port.called().to_owned()),
         None => "no input".to_owned(),
     };
     let status = format!(
@@ -142,6 +146,7 @@ fn heard(engine: &Engine, project: &ProjectState, track: TrackId) -> (String, Op
     );
     let note = match (strip.input, strip.armed, strip.monitoring) {
         (None, _, _) => Some("Give the track an input to play through its chain".to_owned()),
+        _ if missing => Some(format!("{input} isn't connected")),
         (_, false, _) => Some("Arm the track to hear its input through the chain".to_owned()),
         (_, true, mixer::Monitoring::Off) => Some("Turn monitoring on to hear its input through the chain".to_owned()),
         _ => None,

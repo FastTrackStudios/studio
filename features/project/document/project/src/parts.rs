@@ -114,6 +114,7 @@ impl ProjectState {
     pub fn from_parts_with_items(parts: Parts, items: Items) -> ProjectState {
         let strips: Vec<(TrackId, Strip)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.strip)).collect();
         let looks: Vec<(TrackId, Look)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.look.clone())).collect();
+        let ports: Vec<(TrackId, TrackPorts)> = parts.tracks.iter().map(|entry| (entry.track.id, entry.ports.clone())).collect();
         let overrides: Vec<(TrackId, Timebase)> = parts
             .tracks
             .iter()
@@ -124,6 +125,7 @@ impl ProjectState {
         let routing = Routing::from_parts(parts.sends, parts.parent_send_off, &tracks);
         let mixer = Mixer::from_parts(parts.master, strips, &tracks)
             .with_looks(looks, &tracks)
+            .with_ports(ports, &tracks)
             .with_settings(parts.mixing);
         let groups = Groups::from_parts(
             parts.groups.all().map(|(id, group)| (id, group.clone())),
@@ -266,6 +268,7 @@ impl From<ProjectState> for Parts {
                     track: track.clone(),
                     strip: project.mixer.strip(track.id),
                     look: project.mixer.look(track.id),
+                    ports: project.mixer.ports(track.id).clone(),
                     timebase: project.timebases.track(track.id),
                 })
                 .collect(),

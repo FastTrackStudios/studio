@@ -70,3 +70,28 @@ fn a_bar_put_in_after_it_is_a_whole_one() {
     let edited = edit_text(&text, &ChartAction::AddBar { after: 1 }).unwrap();
     assert_eq!(edited, format!("{HEAD}VS 2\n!T1/4 pickup G_4\nr1\nC\n"));
 }
+
+#[test]
+fn a_section_played_again_by_its_name_plays_no_pickup_and_is_left_as_written() {
+    let plain = "VS 2\nG\nC\n\nCH 1\nD\n\nVS\n";
+    let with = set(plain, (1, 4)).unwrap();
+    assert_eq!(with, "VS 2\n!T1/4 pickup r4\nG\nC\n\nCH 1\nD\n\nVS\n");
+    let page = page_of(&format!("{HEAD}{with}"), &tempo_map::TempoMap::default(), "Song").unwrap();
+    assert_eq!(page.bars().count(), 6);
+    assert_eq!(page.bars().filter(|bar| bar.pickup).count(), 1);
+    assert_eq!(set(&with, (0, 4)).unwrap(), plain);
+    // A bar of the first one taken out: the second still plays both.
+    let out = edit_text(&format!("{HEAD}{with}"), &ChartAction::RemoveBar { bar: 2 }).unwrap();
+    let page = page_of(&out, &tempo_map::TempoMap::default(), "Song").unwrap();
+    assert_eq!(page.bars().count(), 5, "{out}");
+    assert_eq!(page.bars().filter(|bar| bar.pickup).count(), 1, "{out}");
+}
+
+#[test]
+fn the_bar_it_leads_into_goes_only_with_it() {
+    let text = format!("{HEAD}VS 1\n!T1/4 pickup G_4\nC\n\nCH 1\nD\n");
+    assert_eq!(edit_text(&text, &ChartAction::RemoveBar { bar: 2 }), Err(ChartRefusal::OnlyBar { bar: 2 }));
+    assert!(edit_text(&text, &ChartAction::RemoveBars { from: 2, to: 2 }).is_err());
+    let both = edit_text(&text, &ChartAction::RemoveBars { from: 1, to: 2 }).unwrap();
+    assert!(!both.contains("pickup") && both.contains("CH 1"), "{both}");
+}

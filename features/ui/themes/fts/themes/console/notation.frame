@@ -24,9 +24,10 @@
   </Page>
   <Page name="notation.typing">
     <Frame name="Typing" w=120 h=26 bind:w="w" bind:h="h">
-      <Rectangle name="Plate" w=120 h=26 radius=4 bind:w="w" bind:h="h" bind:fill="$surface.deep" />
+      <Rectangle name="Plate" w=120 h=26 radius=4 bind:w="w" bind:h="h" bind:fill="#ffffff" />
+      <Rectangle name="Replaced" x=4 y=4 w=112 h=18 radius=3 bind:w="w - 8" bind:h="h - 8" bind:fill="alpha($accent, replaced ? 0.24 : 0)" />
       <Rectangle name="Edge" x=0.5 y=0.5 w=119 h=25 radius=4 bind:w="w - 1" bind:h="h - 1" stroke-weight=1 bind:stroke="$accent" />
-      <Text name="Typed" x=8 y=6 w=104 h=14 size=13 bind:w="w - 16" bind:text="typed" bind:fill="$text.bright">Am7</Text>
+      <Text name="Typed" x=8 y=6 w=104 h=14 size=13 bind:w="w - 16" bind:text="typed" bind:fill="#17141f">Am7</Text>
     </Frame>
   </Page>
   <Page name="notation.playing">

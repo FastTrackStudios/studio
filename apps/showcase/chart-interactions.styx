@@ -175,9 +175,9 @@ interactions (
     )}
     {name "notes instead of chord symbols", binding "Y in note input", seconds 3.0, fixture harbor-lights, steps (
         {at 0.3, does click, on "beat 1 of bar 6", says "pick bar 6"}
-        {at 0.6, does key, key "n", says "note input (N): chord symbols"}
-        {at 1.0, does key, key "y", says "notes instead (Y)"}
-        {at 1.4, does key, key "g", says "a G in the melody"}
+        {at 0.6, does key, key "n", says "note input (N): notes, the chords kept over them"}
+        {at 1.0, does key, key "g", says "a G in the melody"}
+        {at 1.4, does key, key "y", says "chord symbols (Y), and Y again for notes"}
     )}
     {name "add a note to the chord", binding "Shift+A to G after a note", seconds 3.0, fixture paper-boats, steps (
         {at 0.3, does click, on "beat 1 of bar 1", says "pick bar 1"}

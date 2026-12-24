@@ -84,6 +84,7 @@ fn a_take_recorded_through_a_latent_plug_in_moves_earlier_by_the_graphs_latency_
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: TrackId(2),
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm {
                 id: TrackId(2),
