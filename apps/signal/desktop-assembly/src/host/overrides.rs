@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use signal_cues::{OverrideEdit, Scope, SongOverrides};
 use signal_live::{LiveError, OverrideChange};
-use signal_performance::{Profile, patch_id};
+use signal_live_view::follow;
+use signal_performance::{LiveRig, Profile, patch_id};
 
 use super::{Desktop, State};
 
@@ -21,6 +22,22 @@ pub(super) struct Laid {
     song: Option<String>,
     profile: String,
     scenes: BTreeSet<String>,
+}
+
+impl Laid {
+    /// Its scenes were changed under it: laid once more.
+    fn again(playing: &dyn LiveRig, profile: &Profile, overrides: &SongOverrides) {
+        let mut song = profile.clone();
+        for stack in &mut song.stacks {
+            for patch in &mut stack.patches {
+                overrides.apply(&patch_id(&stack.id.0, &patch.id.0), &mut patch.chain);
+            }
+        }
+        let rest = |block: &signal::Block, key: &str| follow::rest_of(playing, block, key);
+        if let Err(why) = follow::tell(playing, follow::changes(profile, &song, &rest)) {
+            tracing::warn!(%why, "signal: the song's overrides not laid again");
+        }
+    }
 }
 
 impl Desktop {
@@ -71,7 +88,12 @@ impl Desktop {
         let Some(open) = state.tabs.active_mut() else { return };
         let Some(playing) = open.playing.as_ref() else { return };
         let laid = &open.laid;
+        let edited = std::mem::take(&mut open.edited);
         if !again && laid.song == song && laid.profile == playing_name {
+            // The edit went to the rig as the profile has it.
+            if edited && !laid.scenes.is_empty() {
+                open.copy.with(|profile| Laid::again(&*playing.rig, profile, &overrides));
+            }
             return;
         }
         let profile = open.copy.now();
