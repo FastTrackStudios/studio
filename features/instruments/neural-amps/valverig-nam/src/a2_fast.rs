@@ -446,6 +446,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn the_narrow_child_takes_the_fast_path_and_the_wide_one_keeps_the_generic() {
         let mut seen = Vec::new();
         for (name, v) in children() {
@@ -463,6 +464,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn the_fast_path_is_the_generic_path_bit_for_bit() {
         let input = signal(48_000 * 2, 7);
         for (name, v) in children() {
@@ -496,6 +498,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads assets/models, not copied here: see FTS-PATCH.md"]
     fn the_fast_path_reports_what_the_model_does() {
         for (name, v) in children() {
             let g = generic(&v);
