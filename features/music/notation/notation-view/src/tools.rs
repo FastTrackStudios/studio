@@ -363,7 +363,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
 pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static str> {
     use ChartViewAction as A;
     match action {
-        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } | A::AddGraceNote if in_input => {
+        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } | A::AddGraceNote | A::FlipStem if in_input => {
             Some("Leave note input (Esc) and select the notes first")
         }
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
@@ -374,6 +374,7 @@ pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static s
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
         | A::AddGraceNote
+        | A::FlipStem
         | A::ToggleDot
         | A::EnterRest
         | A::MakeTuplet { .. }

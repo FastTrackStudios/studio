@@ -254,7 +254,7 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         &PASTES,
         &["Swap with copied"],
         &TAKE_OUT,
-        &["Tie", "Slur", "Accent", "Staccato", "Respell"],
+        &["Tie", "Slur", "Accent", "Staccato", "Respell", "Flip the stem"],
         &["Regroup rhythm", "Hold to the next note", "Move to voice 2"],
         &ON_A_NOTE,
     ]

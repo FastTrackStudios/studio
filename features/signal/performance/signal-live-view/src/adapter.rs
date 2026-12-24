@@ -20,7 +20,7 @@ use signal_performance::{FootController, LiveRig, Outcome, PatchId, PerformActio
 use tuner_dsp::{self as pitch, TunerReading};
 use web_time::Instant;
 
-use signal_performance::blocks::{BlockEdit, comes_after, starting};
+use signal_performance::blocks::{BlockEdit, VariationEdit, comes_after, starting};
 use signal_performance::layout::Slot;
 
 use crate::{follow, logic};
@@ -267,6 +267,8 @@ pub struct Rig {
     pub selected: Signal<Option<String>>,
     /// The slot tapped that a capture is being picked for.
     pub filling: Signal<Option<Slot>>,
+    /// The block another is being picked for in the browser, until it closes.
+    pub replacing: Signal<Option<String>>,
     /// What the browser is trying on the playing patch, until it's kept.
     pub trying: Signal<Option<Trying>>,
     pub health: Signal<Health>,
@@ -350,6 +352,7 @@ pub fn new_profile(from: NewProfile, name: &str, loaded: &Profile, factory: &Pro
                         name: "Patch".into(),
                         chain: signal::Chain::serial("Patch", Vec::new()),
                         modules: Vec::new(),
+                        variations: Vec::new(),
                     }],
                     playing_patch: 0,
                 }],
@@ -404,6 +407,7 @@ impl Rig {
             taps: Signal::new(logic::TapTempo::default()),
             tuner: Signal::new(TunerView::default()),
             filling: Signal::new(None),
+            replacing: Signal::new(None),
             trying: Signal::new(None),
             applied: Signal::new(std::collections::BTreeMap::new()),
             modules_applied: Signal::new(std::collections::BTreeMap::new()),
@@ -555,7 +559,10 @@ impl Rig {
 
     /// Pick a block in the chain (`None`: let it go).
     pub fn select(&self, block: Option<String>) {
-        let (mut selected, mut filling) = (self.selected, self.filling);
+        let (mut selected, mut filling, mut replacing) = (self.selected, self.filling, self.replacing);
+        if replacing.peek().is_some() && *replacing.peek() != block {
+            replacing.set(None);
+        }
         selected.set(block);
         if filling.peek().is_some() {
             filling.set(None);
@@ -776,6 +783,20 @@ impl Rig {
             Err(why) => return self.say(format!("Preset {name} didn't load: {why}")),
         };
         let target = self.selected.peek().clone();
+        let of_kind = |id: &String| {
+            self.profile
+                .peek()
+                .blocks()
+                .iter()
+                .any(|block| block.id == *id && block.kind == signal::BlockKind::Signal(kind.to_owned()))
+        };
+        if let Some(block) = self.replacing.peek().clone().filter(|id| !of_kind(id)) {
+            self.edit_blocks(BlockEdit::Replace {
+                block,
+                with: crate::library::from_preset(kind, name, &preset),
+            });
+            return self.say(name);
+        }
         if let Ok(id) = self.change_playing(|chain| crate::library::apply_block(chain, kind, &preset, target.as_deref())) {
             let mut applied = self.applied;
             applied.write().insert(id.clone(), (name.to_owned(), preset));
@@ -827,14 +848,49 @@ impl Rig {
 
     /// `block` added to the playing patch, where one of its id goes in a rig.
     /// A synced delay's times are its note's at the rig's tempo.
-    pub fn add_block(&self, mut block: signal::Block) -> Option<String> {
+    pub fn add_block(&self, block: signal::Block) -> Option<String> {
+        let after = comes_after(&self.profile.peek().playing_patch().chain, &block.id);
+        self.edit_blocks(BlockEdit::Add {
+            block: self.on_the_tempo(block),
+            after,
+        })
+    }
+
+    /// `block`, its delay times their notes' at the rig's tempo when synced.
+    fn on_the_tempo(&self, mut block: signal::Block) -> signal::Block {
         let alone = signal::Chain::serial("", vec![block.clone()]);
         let times = signal_cues::synced_times(&alone, self.profile.peek().tempo_bpm);
         block
             .params
             .extend(times.into_iter().map(|each| (each.parameter.to_owned(), each.ms)));
-        let after = comes_after(&self.profile.peek().playing_patch().chain, &block.id);
-        self.edit_blocks(BlockEdit::Add { block, after })
+        block
+    }
+
+    /// `with` picked in the browser: in the place of the block being
+    /// replaced, else added where one of its id goes.
+    pub fn place_block(&self, with: signal::Block) -> Option<String> {
+        let replacing = self.replacing.peek().clone();
+        match replacing {
+            Some(block) => self.edit_blocks(BlockEdit::Replace {
+                block,
+                with: self.on_the_tempo(with),
+            }),
+            None => self.add_block(with),
+        }
+    }
+
+    /// Another block to be picked in the browser for block `block`.
+    pub fn replace(&self, block: &str) {
+        self.select(Some(block.to_owned()));
+        let mut replacing = self.replacing;
+        replacing.set(Some(block.to_owned()));
+    }
+
+    /// `change` made to what's kept of the playing patch's blocks.
+    pub fn edit_variations(&self, change: VariationEdit) {
+        let Playing { stack, patch } = self.profile.peek().playing.clone();
+        // Refused: the screen says why.
+        let _ = self.edit_profile(signal_performance::ProfileEdit::Variations { stack, patch, change });
     }
 
     /// `slot`, which nothing fills, tapped: what one of its kind starts with
@@ -866,7 +922,7 @@ impl Rig {
             state: Some(path.to_owned()),
             ..signal::Block::signal(id, "nam")
         };
-        self.add_block(block)
+        self.place_block(block)
     }
 
     /// `named` tried from the browser by `change`: heard at once, what it
@@ -1140,6 +1196,12 @@ impl Rig {
                 let now = self.profile.peek().clone();
                 // The tempo is played, not edited.
                 back.tempo_bpm = now.tempo_bpm;
+                // Nor is what the rig's called now undone with an edit of its
+                // sounds: only a rename itself is.
+                let called = std::mem::replace(&mut back.name, now.name.clone());
+                if back == now {
+                    back.name = called;
+                }
                 self.put_profile(back);
                 Some(Step::Profile(now))
             }
@@ -1812,6 +1874,56 @@ mod tests {
                 .find(|block| block.id == "amp-r")
                 .expect("the amp");
             assert_eq!((block.name.as_str(), block.state.as_deref()), ("AC30", Some("/c/AC30/clean.nam")));
+        });
+    }
+
+    #[test]
+    fn a_block_is_replaced_in_place_by_what_the_browser_picks() {
+        after_on(guitar, |rig, _| {
+            let was = rig.profile.peek().blocks();
+            let at = was.iter().position(|block| block.id == "delay").expect("a delay");
+            let here = |rig: &Rig| rig.profile.peek().blocks()[at].clone();
+            let new = |kind: &str| signal_performance::blocks::starting(kind, "new", "New").expect("one to start with");
+            rig.replace("delay");
+            rig.place_block(new("chorus"));
+            assert_eq!(
+                (here(rig).id.as_str(), &here(rig).kind),
+                ("delay", &signal::BlockKind::Signal("modulation".into()))
+            );
+            assert!(rig.replacing.peek().is_some(), "another can be tried");
+            rig.place_block(new("reverb"));
+            assert_eq!(rig.profile.peek().blocks().len(), was.len(), "in its place");
+            assert!(rig.undo() && rig.undo());
+            assert_eq!(here(rig), was[at], "taken back");
+            rig.replace("delay");
+            rig.select(Some("amp".into()));
+            assert!(rig.replacing.peek().is_none(), "another block picked: let go");
+        });
+    }
+
+    #[test]
+    fn a_variation_recalled_is_heard_and_undone() {
+        after_on(guitar, |rig, _| {
+            let (block, name) = (String::from("delay"), String::from("Long"));
+            let kept = |rig: &Rig| rig.profile.peek().playing_patch().variations.len();
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Keep {
+                block: block.clone(),
+                name: name.clone(),
+            });
+            assert_eq!(kept(rig), 1);
+            let delay = |rig: &Rig| rig.profile.peek().blocks().into_iter().find(|block| block.id == "delay");
+            let was = delay(rig);
+            rig.replace("delay");
+            rig.place_block(signal_performance::blocks::starting("chorus", "new", "New").expect("a chorus"));
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Recall {
+                block: block.clone(),
+                name: name.clone(),
+            });
+            assert_eq!(delay(rig), was);
+            rig.edit_variations(signal_performance::blocks::VariationEdit::Forget { block, name });
+            assert_eq!(kept(rig), 0);
+            assert!(rig.undo());
+            assert_eq!(kept(rig), 1);
         });
     }
 
