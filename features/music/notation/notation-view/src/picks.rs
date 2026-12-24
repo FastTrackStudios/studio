@@ -316,7 +316,7 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
                 }
             }
         }
-        A::ChartPaste => {
+        A::ChartPaste | A::ChartPasteHalf | A::ChartPasteDouble | A::ChartSwap => {
             let picked = context.input.state.picks.first().map(|pick| (pick.pos(), pick.voice));
             let ticks = |bar: u32| context.page.bar(bar).map_or(96, chart::PageBar::beat_ticks);
             let at = match context.editing.selected {
@@ -329,10 +329,30 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
                 context.said = Some(if kept.is_none() { "Copy some notes first (Ctrl+C)" } else { "Select where to paste" }.into());
                 return Some(None);
             };
+            // What's pasted, and what's kept of what was there (a swap's).
+            let phrase = match action {
+                A::ChartPasteHalf | A::ChartPasteDouble => phrase.stretched(action == A::ChartPasteDouble).map(|phrase| (phrase, None)),
+                A::ChartSwap => context
+                    .model
+                    .as_ref()
+                    .ok_or_else(String::new)
+                    .and_then(|model| Ok((phrase.clone(), Some(notes::copy(&model.score, &context.input.state.picks)?)))),
+                _ => Ok((phrase.clone(), None)),
+            };
+            let (phrase, given) = match phrase {
+                Ok(phrase) => phrase,
+                Err(why) => {
+                    context.said = Some(why);
+                    return Some(None);
+                }
+            };
             // On what plays an earlier bar again: that bar.
             let at = context.model.as_ref().and_then(|model| *model.score.replays.get(at.bar)?).map_or(at, |bar| Pos { bar, ..at });
-            let out = context.edit(|picks, score| notes::paste(score, picks, voice, at, phrase));
+            let out = context.edit(|picks, score| notes::paste(score, picks, voice, at, &phrase));
             if out.is_some() {
+                if let Some(given) = given {
+                    KEPT.set(Some(given));
+                }
                 let picks = context.input.state.picks.clone();
                 context.choose(picks);
             }
@@ -426,6 +446,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         A::ShortenNote => Change::ByDot(false),
         A::ToggleTie => Change::Tie,
         A::ToggleSlur => Change::Slur,
+        A::ToggleBeam => Change::Beam,
         A::ToggleTenuto => Change::Mark(mark("tenuto")?),
         // The band's stop is a chord's.
         A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
