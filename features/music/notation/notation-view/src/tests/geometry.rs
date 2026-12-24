@@ -477,3 +477,18 @@ fn a_bar_s_beats_are_its_meter_s_with_its_chords_over_them() {
         }
     }
 }
+
+#[test]
+fn what_is_edited_is_brought_into_view_however_short_the_view_is() {
+    use crate::{brought_in, in_view};
+    // A phone on its side with the palette open leaves 101 px; upright, a desktop.
+    for height in [40.0, 101.0, 260.0, 700.0] {
+        for span in [(700.0, 717.0), (700.0, 760.0), (10.0, 27.0)] {
+            let to = brought_in(span, height);
+            assert!(in_view(span, to, height) || span.0 < 60.0 || span.1 - span.0 > height, "{span:?} at {to} in {height}");
+            assert!(to <= span.0 && (span.1 <= to + height || span.1 - span.0 > height), "{span:?} at {to} in {height}");
+        }
+    }
+    assert_eq!(brought_in((700.0, 717.0), 700.0), 580.0, "a tall view shows the lines before it too");
+    assert!(!in_view((700.0, 717.0), 640.0 + 5.0, 700.0) && in_view((700.0, 717.0), 600.0, 700.0));
+}

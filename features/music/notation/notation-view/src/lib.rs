@@ -616,20 +616,22 @@ pub fn EngravedPage(
     let now = playing::playing(&page, &geometry, playhead);
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
     let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
-        Some(top) if whole_pages => *top as i64,
-        _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
+        Some(top) if whole_pages => (*top as i64, 0),
+        _ => (now.bar_rect.y as i64, now.bar_rect.h as i64),
     });
     // Which page turn is the latest: only it may finish what the browser didn't.
     let turns = use_signal(|| 0_u32);
     use_effect(use_reactive!(|follow| {
-        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
+        let (Some((y, tall)), Some(data)) = (follow, scroller.peek().clone()) else { return };
         spawn(async move {
             if whole_pages {
                 turn_to(data, y as f64, turns).await;
                 return;
             }
-            // A view that can't scroll stays where it is.
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, y as f64), ScrollBehavior::Instant).await;
+            // A view that can't say how tall it is, or can't scroll, stays where it is.
+            let Ok(view) = data.get_client_rect().await else { return };
+            let to = brought_in((y as f64, (y + tall) as f64), view.size.height);
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, to), ScrollBehavior::Instant).await;
         });
     }));
     // Where the editing is (the note input's cursor, else the selection),
@@ -655,12 +657,11 @@ pub fn EngravedPage(
         let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
-            let (shown_top, shown_bottom) = (offset.y, offset.y + view.size.height);
-            // In view (a margin for the chord symbols over it): stays put.
-            if (top as f64) - 60.0 >= shown_top && (bottom as f64) + 40.0 <= shown_bottom {
+            let span = (top as f64, bottom as f64);
+            if in_view(span, offset.y, view.size.height) {
                 return;
             }
-            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, (top as f64 - 120.0).max(0.0)), ScrollBehavior::Instant).await;
+            let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, brought_in(span, view.size.height)), ScrollBehavior::Instant).await;
         });
     }));
     rsx! {
@@ -921,6 +922,21 @@ pub fn EngravedPage(
             }
         }
     }
+}
+
+/// Whether what's between `top` and `bottom` is seen in a view `height` tall
+/// scrolled to `at`, with room over it for its chord symbols: less of it in
+/// a view that hasn't much (a phone on its side with a sheet open).
+fn in_view((top, bottom): (f64, f64), at: f64, height: f64) -> bool {
+    let spare = (height - (bottom - top)).max(0.0);
+    top - (spare / 3.0).min(60.0) >= at && bottom + (spare / 3.0).min(40.0) <= at + height
+}
+
+/// Where a view `height` tall scrolls to show what's between `top` and
+/// `bottom`: a little under its top, or in the middle of a short one.
+fn brought_in((top, bottom): (f64, f64), height: f64) -> f64 {
+    let spare = (height - (bottom - top)).max(0.0);
+    (top - (spare / 2.0).min(120.0)).max(0.0)
 }
 
 /// How long the browser has to start moving to a page, milliseconds.
