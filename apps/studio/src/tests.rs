@@ -17,6 +17,7 @@ mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
 mod audio_editor;
+mod tuning_editor;
 mod midi_editor;
 mod missing_media;
 mod midi_point;

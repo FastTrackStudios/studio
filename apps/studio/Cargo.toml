@@ -88,6 +88,9 @@ tracing-subscriber = { workspace = true, optional = true }
 view-fixtures = { workspace = true, optional = true }
 audio-files = { workspace = true, optional = true }
 audio-item.workspace = true
+# `session tune`: a vocal's notes, from the command line.
+vocal-tuning.workspace = true
+vocal-tuning-dsp.workspace = true
 # The engine's start error, and the offline engine's loopback.
 audio-device.workspace = true
 # Buffer Guard (the dual buffer), set from Settings' Audio page.
@@ -190,6 +193,9 @@ midi-editor-view.workspace = true
 audio-editor-canvas.workspace = true
 audio-editor-view.workspace = true
 audio-editor.workspace = true
+# The note editor: a voice's takes, tuned.
+tuning-editor.workspace = true
+tuning-editor-view.workspace = true
 # What the MIDI editor shows, and the notes selected in it: the window's own and our presence.
 midi-editor.workspace = true
 midi-selection.workspace = true
