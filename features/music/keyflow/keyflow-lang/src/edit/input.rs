@@ -574,41 +574,6 @@ fn stack(event: &mut Event, mut notes: Vec<Pitch>) {
     event.set_notes(&notes);
 }
 
-/// `event` written into the voice's line from `at` on ([`notes::lay`]).
-/// Longer than what is left of the tuplet `at` is in, it fills that and goes
-/// on after it in plain values, tied, as MuseScore writes it.
-fn lay_from(score: &mut Score, at: Pos, event: Event) -> Result<notes::Laid, String> {
-    let voice = score.voice;
-    let tuplet = score.bars[at.bar].tuplet_at(at.tick);
-    let Some((_, to, ratio)) = tuplet.filter(|(_, to, _)| at.tick + event.duration.ticks() > *to) else {
-        return notes::lay(score, voice, at, &[event]);
-    };
-    let mut values = Duration::split_tuplet(to - at.tick, ratio);
-    if values.iter().map(|value| value.ticks()).sum::<u32>() != to - at.tick {
-        return Err("That is longer than what is left of the tuplet".to_owned());
-    }
-    let inside = values.len();
-    let filled: u32 = values.iter().map(|value| value.written()).sum();
-    values.extend(Duration::split(event.duration.written().saturating_sub(filled)));
-    let last = values.len() - 1;
-    let parts: Vec<Event> = values
-        .into_iter()
-        .enumerate()
-        .map(|(i, duration)| Event {
-            duration,
-            tie: event.pitch().is_some() && (i < last || event.tie),
-            ..event
-        })
-        .collect();
-    let mut laid = notes::lay(score, voice, at, &parts[..inside])?;
-    let after = notes::lay(score, voice, laid.end, &parts[inside..])?;
-    laid.changed.extend(after.changed);
-    Ok(notes::Laid {
-        changed: laid.changed,
-        ..after
-    })
-}
-
 /// The notes the one at `(bar, i)` is tied with, over barlines and itself
 /// too: each one's bar and place in it.
 fn tied_with(score: &Score, bar: usize, i: usize) -> Vec<(usize, usize)> {
@@ -690,6 +655,7 @@ impl InputState {
                 if let Some(why) = score.read_only.get(at.bar).cloned().flatten().or_else(|| bar.locked.clone()) {
                     return Outcome::refuse(format!("Bar {} cannot be edited here: {why}", at.bar + 1));
                 }
+                let was = score.clone();
                 let event = &mut score.bars[at.bar].events[i];
                 match pitches.iter().position(|p| p.step() == step) {
                     // One note of a chord: the others stay.
@@ -701,7 +667,7 @@ impl InputState {
                 }
                 self.cursor = Pos { bar: at.bar, tick: start };
                 self.selected = Some(self.cursor);
-                Outcome::bars(vec![at.bar])
+                Outcome::bars(notes::mended(&was, score, [at.bar]))
             }
             (Put::Add, Some((_, start, duration, pitches)))
                 if !self.rest && start == at.tick && duration == self.duration && !pitches.is_empty() =>
@@ -1757,17 +1723,14 @@ impl InputState {
             ..event
         };
         let was = score.clone();
-        let laid = match lay_from(score, at, event) {
+        let laid = match notes::lay_from(score, score.voice, at, event) {
             Ok(laid) => laid,
             Err(why) => {
                 *score = was;
                 return Outcome::refuse(why);
             }
         };
-        let mut changed = laid.changed.into_iter().collect();
-        notes::untie(score, &mut changed);
-        let mut changed = changed.into_iter().collect();
-        notes::mend_slurs(&was, score, &mut changed);
+        let changed = notes::mended(&was, score, laid.changed);
         // The end of the last bar has no bar after it to start.
         let last = score.bars.len() - 1;
         let end = if laid.end.bar > last {
@@ -1930,7 +1893,7 @@ impl InputState {
 
     /// Ctrl+2–9: `notes` in the time of the chosen duration made at the
     /// cursor (three eighths in a quarter's), and the duration made theirs,
-    /// so the next ones entered fill it.
+    /// so the next ones entered fill it. A note there stays, its first.
     fn tuplet(&mut self, score: &mut Score, notes: u8) -> Outcome {
         if !self.mode.is_input() && self.target == Target::Notes {
             return self.touch(score, Change::Tuplet(notes));
@@ -1993,13 +1956,20 @@ impl InputState {
         if at.tick + total.ticks() > bar.length {
             return Outcome::refuse("The tuplet would run over the barline");
         }
-        match notes::lay(score, score.voice, at, &vec![Event::rest(unit); usize::from(notes)]) {
+        // The note at the cursor is its first, as in MuseScore.
+        let there = bar.starts().iter().position(|start| *start == at.tick).map(|i| bar.events[i]);
+        let group = notes::tuplet_of(there.unwrap_or(Event::rest(unit)), unit, notes);
+        let was = score.clone();
+        match notes::lay(score, score.voice, at, &group) {
             Ok(laid) => {
                 self.duration = unit;
                 self.selected = Some(at);
-                Outcome::bars(laid.changed)
+                Outcome::bars(notes::mended(&was, score, laid.changed))
             }
-            Err(why) => Outcome::refuse(why),
+            Err(why) => {
+                *score = was;
+                Outcome::refuse(why)
+            }
         }
     }
 
@@ -2700,6 +2670,43 @@ mod tests {
             Outcome::default(),
             "a rest has nothing to take"
         );
+    }
+
+    #[test]
+    fn a_right_click_leaves_no_half_of_a_tie_or_a_slur() {
+        let quarter = |letter| Event::note(Pitch::new(letter, 0, 4), Duration::new(Quarter));
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let (mut first, mut last) = (quarter('C'), quarter('D'));
+        (first.tie, first.slur_start, last.slur_stop) = (true, true, true);
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        let at = |beats: u32| Pos {
+            bar: 0,
+            tick: beats * Quarter.ticks(),
+        };
+        i.put(&mut s, at(1), step('C', 4), Put::Remove);
+        assert_eq!(melody(&s.bars[0]), "C:44( r4 D:44) r4");
+        i.put(&mut s, at(2), step('D', 4), Put::Remove);
+        assert_eq!(melody(&s.bars[0]), "C:44 r4 r4 r4");
+    }
+
+    #[test]
+    fn a_tuplet_made_on_a_note_keeps_it_as_its_first() {
+        let quarter = |letter| Event::note(Pitch::new(letter, 0, 4), Duration::new(Quarter));
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let (mut first, mut last) = (quarter('C'), quarter('E'));
+        (first.tie, first.slur_start, last.slur_stop) = (true, true, true);
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        i.apply(&mut s, Op::MoveTo(Pos::default()));
+        i.apply(&mut s, Op::Duration(Quarter));
+        assert_eq!(i.apply(&mut s, Op::Tuplet(3)).refused, None);
+        assert_eq!(melody(&s.bars[0]), "C:48t( r8t r8t C:44 E:44) r4");
+        // Longer than the note there: over the next ones, their slur mended.
+        s.bars[0].write(0, vec![first, quarter('C'), last]);
+        i.duration = Duration::new(Whole);
+        assert_eq!(i.apply(&mut s, Op::Tuplet(3)).refused, None);
+        assert_eq!(melody(&s.bars[0]), "C:42t r2t r2t");
     }
 
     #[test]

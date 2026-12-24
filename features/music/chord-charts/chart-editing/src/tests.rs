@@ -1,3 +1,4 @@
+mod bars;
 mod editing;
 mod lines;
 
