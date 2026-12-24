@@ -225,7 +225,7 @@ fn a_gradual_tempo_is_its_word_and_dashes() {
     picture(
         "gradual-tempo",
         0.4,
-        "Gradual - Test\n#C 96bpm 4/4\n\nVS 8\nC\nrit 1..+1:2 ->70bpm\nF // G //\nAm\na tempo\nF\nC\nG\nF\n\
+        "Gradual - Test\n#C 96bpm 4/4\n\nVS 12\nC\nrit 1..+1:2 ->70bpm\nF // G //\nAm\na tempo\nF\nC\nG\nF\n\
          accel 3..+2\nAm // G //\nC\nF\n->120bpm C\nG\n",
     );
 }
