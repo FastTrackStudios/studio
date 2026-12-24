@@ -887,6 +887,36 @@ mod window {
         }
     }
 
+    /// What a note moved by a key costs, until it's drawn, in charts of a
+    /// few lines and of many. Run by hand, as the one above.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn what_a_note_moved_costs() {
+        for sections in [1_usize, 5, 20] {
+            let mut window = window();
+            let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+            let verses: String = (0..sections).map(|_| "VS 4\n<< G ; m{ G:44 A:44 B:44 C:44 } >>\nC Em D\n\n").collect();
+            let entry = Entry { text: format!("Steady - Keyflow\n#G 92bpm 4/4\n\n{verses}"), ..other_chart() };
+            window.in_runtime(|| keyflow.open(&entry));
+            let mut at = 0.0;
+            settled(&mut window, &mut at);
+            click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
+            let mut costs = Vec::new();
+            for key in ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowUp"] {
+                at += 16.0;
+                let begun = std::time::Instant::now();
+                window.key(key, at);
+                let handled = begun.elapsed();
+                let frame = window.frame_cost(at + 1.0);
+                costs.push((key, handled.as_micros(), frame.work.as_micros(), frame.resolve.as_micros(), frame.scene.as_micros()));
+                settled(&mut window, &mut at);
+            }
+            let written = text_of(&mut window);
+            assert_ne!(written, entry.text, "a note was selected and moved");
+            std::io::Write::write_all(&mut std::io::stderr(), format!("{} bars, (key, handled, work, layout, scene) us: {costs:?}\n", sections * 4).as_bytes()).expect("said");
+        }
+    }
+
     #[test]
     fn a_change_settles_once_left_alone_or_once_its_old() {
         use crate::state::{TYPING_LONGEST, TYPING_SETTLE, settled};
