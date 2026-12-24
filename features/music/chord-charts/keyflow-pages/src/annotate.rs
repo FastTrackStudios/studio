@@ -198,10 +198,13 @@ pub fn PenTools(#[props(default)] stacked: bool) -> Element {
                         style: "flex:none; width:32px; height:{SIDE}px; display:flex; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation;",
                         // An eraser has no colour: choosing one is wanting to draw.
                         onclick: move |_| set.set(Some(Pen { colour, nib: if pen.nib == Nib::Eraser { Nib::Pen } else { pen.nib } })),
-                        div { style: "width:18px; height:18px; border-radius:50%; background:{css(colour)}; box-shadow:0 0 0 2px {PILL}, 0 0 0 4px {ring(colour == pen.colour)};" }
+                        div { style: "width:18px; height:18px; border-radius:50%; background:{css(colour)}; box-shadow:0 0 0 {gap(colour == pen.colour)}px {PILL}, 0 0 0 {gap(colour == pen.colour) + 2 - u32::from(colour != pen.colour)}px {ring(colour == pen.colour)};" }
                     }
                 }
-                {line}
+                // Narrower than all of them in a row, the rest are a row of their own.
+                if keyflow.viewport.read().is_none_or(|(width, _)| width >= 520.0) {
+                    {line}
+                }
                 {button("undo", "Undo", false, "M6 3L3 6l3 3M3 6h7a4 4 0 0 1 0 8H7", EventHandler::new(move |()| keyflow.step_marks(true)))}
                 if sure() {
                     div {
@@ -220,8 +223,14 @@ pub fn PenTools(#[props(default)] stacked: bool) -> Element {
     }
 }
 
+/// The rim round a colour: lit when it's the pen's, and always there faintly, for black on a dark bar.
 fn ring(on: bool) -> &'static str {
-    if on { "#ffffff" } else { "transparent" }
+    if on { "#ffffff" } else { "rgba(255,255,255,0.22)" }
+}
+
+/// Between a colour and its rim, px.
+fn gap(on: bool) -> u32 {
+    if on { 2 } else { 0 }
 }
 
 #[cfg(test)]
