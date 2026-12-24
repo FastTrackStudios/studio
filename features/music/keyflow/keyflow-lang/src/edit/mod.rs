@@ -46,6 +46,7 @@ pub mod respell;
 pub mod rhythm;
 pub mod select;
 pub mod slashes;
+mod stems;
 pub mod symbols;
 mod voices;
 

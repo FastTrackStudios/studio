@@ -365,7 +365,7 @@ pub fn ImportButton(
     let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
     let round = keyflow.imports.read().round;
     let size = if touch {
-        "display:inline-flex; align-items:center; box-sizing:border-box; height:40px; padding:0 16px; border-radius:20px; font-size:14px; font-weight:600;"
+        "display:inline-flex; align-items:center; box-sizing:border-box; height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
     } else {
         "display:inline-block; margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px;"
     };

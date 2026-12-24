@@ -284,6 +284,7 @@ pub fn worship_guitar(captures: &str) -> Profile {
         let blocks = blocks(captures, scene);
         Patch {
             modules: Default::default(),
+            variations: Default::default(),
             id: PatchId(id.into()),
             name: scene.name.into(),
             chain: chain(scene.name, blocks),

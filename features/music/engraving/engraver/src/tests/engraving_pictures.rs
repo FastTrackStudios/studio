@@ -136,6 +136,23 @@ fn accents_stand_under_their_chords() {
     );
 }
 
+/// Eighths are beamed by the meter's groups: threes in 12/8, 9/8, 6/8 and
+/// 3/8, two, two and three in 7/8, three and two in 5/8.
+#[test]
+fn eighths_beam_by_the_meters_groups() {
+    picture(
+        "beams-by-meter",
+        0.45,
+        "Meters - Test\n#C 96bpm 12/8 treble\n\nVS 6\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 D:48 E:48 F:48 } >>\n\
+         T9/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 }\n\
+         T7/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 }\n\
+         T5/8 C m{ E:48 F:48 G:48 A:48 G:48 }\n\
+         T3/8 C m{ E:48 F:48 G:48 }\n\
+         T6/8 C m{ E:48 F:416 G:416 A:48 G:48 F:44 }\n",
+    );
+}
+
 /// A made-up chart with what a phone's page has to find room for: a header
 /// with a count-in, a direction over a section's first bar, words under
 /// stems, and a cue beside a dynamic.

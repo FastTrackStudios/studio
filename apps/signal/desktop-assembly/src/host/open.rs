@@ -55,6 +55,8 @@ pub(super) struct Open {
     pub failed: Option<String>,
     /// The song's overrides last laid on it.
     pub laid: Laid,
+    /// Its profile was edited since the overrides were laid.
+    pub edited: bool,
     /// The patch and tempo (in tenths) its delays were last given.
     pub tempo_applied: Option<(String, i64)>,
     /// It's to be made (Load), not only open.
@@ -75,6 +77,7 @@ impl Open {
             stale: false,
             failed: None,
             laid: Laid::default(),
+            edited: false,
             tempo_applied: None,
             wanted: false,
             again: false,
@@ -82,8 +85,10 @@ impl Open {
         }
     }
 
+    /// What the library has it as; one a song brought, what the song calls
+    /// it.
     pub fn name(&self) -> String {
-        self.copy.with(|profile| profile.name.clone())
+        self.copy.name()
     }
 
     /// It's being made, or waits to be.
@@ -191,7 +196,7 @@ impl Tabs {
     pub fn named(&self, name: &str) -> Option<&Open> {
         self.open
             .iter()
-            .find(|open| open.copy.is_librarys() && open.copy.with(|profile| profile.name.eq_ignore_ascii_case(name.trim())))
+            .find(|open| open.copy.is_librarys() && open.name().eq_ignore_ascii_case(name.trim()))
     }
 
     /// The rig of the tab the player is on, made.
@@ -211,8 +216,12 @@ impl Tabs {
     /// one (`by_song`: the one songs open theirs in). The player stays where
     /// they are.
     pub fn library(&mut self, name: &str, by_song: bool) -> TabId {
-        if let Some(open) = self.named(name) {
-            return open.id;
+        if let Some(id) = self.named(name).map(|open| open.id) {
+            // Opened by the player too: no song's rig takes its place.
+            if let Some(open) = self.get_mut(id).filter(|_| !by_song) {
+                open.by_song = false;
+            }
+            return id;
         }
         let copy = WorkingCopy::open(&self.home, name);
         if by_song { self.for_song(copy) } else { self.put(copy, false) }
@@ -235,7 +244,7 @@ impl Tabs {
             .position(|open| open.by_song && !open.copy.has_changes() && !self.rigs.get(open.id).is_some_and(|rig| rig.pinned));
         let Some(at) = free else { return self.put(copy, true) };
         let id = self.open[at].id;
-        self.rigs.rename(id, &copy.with(|profile| profile.name.clone()));
+        self.rigs.rename(id, &copy.name());
         let before = std::mem::replace(&mut self.open[at], Open::new(id, copy, true));
         self.forget_loading(id);
         if self.heard == Some(id) {
@@ -245,7 +254,7 @@ impl Tabs {
     }
 
     fn put(&mut self, copy: WorkingCopy, by_song: bool) -> TabId {
-        let id = self.rigs.add_beside(&copy.with(|profile| profile.name.clone()));
+        let id = self.rigs.add_beside(&copy.name());
         self.open.push(Open::new(id, copy, by_song));
         id
     }
@@ -349,8 +358,9 @@ impl Tabs {
     pub fn notice_patches(&mut self) {
         for open in &mut self.open {
             let Some(playing) = &open.playing else { continue };
-            if open.copy.take_changed() && playing.rig.patches() != open.copy.with(patch_ids) {
-                open.again = true;
+            if open.copy.take_changed() {
+                open.edited = true;
+                open.again |= playing.rig.patches() != open.copy.with(patch_ids);
             }
         }
     }
@@ -426,6 +436,36 @@ impl Tabs {
                 let on = self.heard == Some(open.id) || self.rigs.get(open.id).is_some_and(|rig| rig.pinned);
                 playing.rig.sound(on);
             }
+        }
+    }
+
+    /// The songs' rigs saved to the library since this last looked, the
+    /// player's own from now on. True: one was.
+    pub fn take_saved(&mut self) -> bool {
+        let mut any = false;
+        for open in &mut self.open {
+            if open.by_song && open.copy.take_joined() {
+                self.rigs.rename(open.id, &open.copy.name());
+                (open.by_song, open.stale, any) = (false, true, true);
+            }
+        }
+        any
+    }
+
+    /// The library's rigs renamed on their own pages: as each is named, and
+    /// what it's to be named.
+    pub fn renames(&self) -> Vec<(TabId, String, String)> {
+        self.open
+            .iter()
+            .filter_map(|open| Some((open.id, open.name(), open.copy.renamed()?)))
+            .collect()
+    }
+
+    /// Tab `id`'s rig called as the library has it.
+    pub fn keep_name(&mut self, id: TabId) {
+        if let Some(open) = self.get_mut(id) {
+            open.copy.keep_name();
+            open.stale = true;
         }
     }
 
