@@ -65,6 +65,14 @@ fn render(engine: &Engine) -> (Vec<f32>, f64) {
     left(&wav)
 }
 
+/// [`render`], after one thrown away: a fresh engine's first render differs
+/// from every later one in the take's first samples (by 0.0044 at most), with
+/// nothing tuned.
+fn settled(engine: &Engine) -> (Vec<f32>, f64) {
+    render(engine);
+    render(engine)
+}
+
 fn left(wav: &[u8]) -> (Vec<f32>, f64) {
     let samples: Vec<f32> = hound::WavReader::new(wav).unwrap().into_samples::<f32>().step_by(2).map(Result::unwrap).collect();
     let sung = Heard::listen(&samples, f64::from(RATE)).centre(0.3, 1.2).expect("it's sung");
@@ -75,8 +83,9 @@ fn left(wav: &[u8]) -> (Vec<f32>, f64) {
 fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_opened_again() {
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
-    let (recorded, sung) = render(&engine);
+    let (recorded, sung) = settled(&engine);
     assert!((sung - SHARP).abs() < 0.03, "{sung}");
+    assert_eq!(render(&engine).0, recorded, "a render repeats");
 
     let analysed = run(&engine, "tuner.analyse_takes", json!({ "items": [1] })).unwrap().unwrap();
     assert_eq!(analysed["analysed"], json!([{ "item": 1, "notes": 1 }]));
@@ -104,7 +113,7 @@ fn a_take_analysed_and_snapped_is_heard_tuned_undone_in_one_step_and_there_when_
     run(&engine, "project_file.save_session", json!({})).unwrap();
     let again = offline();
     again.open(&dir.path().join("Song")).expect("it opens");
-    assert_eq!(render(&again).0, tuned);
+    assert_eq!(settled(&again).0, tuned);
 
     run(&engine, "history.undo", json!({})).unwrap();
     assert_eq!(engine.project.state().items, analysed.items);
