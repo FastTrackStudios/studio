@@ -278,6 +278,39 @@ mod live {
         assert_eq!(text_once(&ann, |text| text == undone), undone, "Bob's undo takes back his edit only");
     }
 
+    /// What Session does as it plays: its playhead, on a clock of its own.
+    #[test]
+    fn a_joined_chart_is_where_the_other_plays() {
+        use session::{Playhead, Presence, SessionAction, SessionHost as _};
+        let dir = tempfile::tempdir().expect("a folder");
+        let (chart, folder) = (dir.path().join("song.kf"), dir.path().join("host"));
+        let ann = live(&chart, &folder, || vec![set("VS 2\nG\nC\n")], &Person { name: "Ann".into() }).expect("Ann hosts");
+        let bob = live(&chart, &folder, Vec::new, &Person { name: "Bob".into() }).expect("Bob joins");
+        let mut heard = keyflow_pages::live::HeardAt::default();
+        let mut once = |copy: &keyflow_pages::live::Live, until: &dyn Fn(Option<f64>) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let at = copy.playing(&mut heard);
+                if until(at) || Instant::now() > deadline {
+                    return at;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let plays = |playing: bool, seconds: f64| {
+            let playhead = Some(Playhead { playing, seconds, at_ms: 1_234.0, rate: 1.0 });
+            ann.host.act(ann.me, SessionAction::SetPresence { presence: Presence { playhead, ..Presence::default() }, at_ms: (ann.clock)() }).expect("Ann is here");
+        };
+        plays(true, 8.0);
+        let at = once(&bob, &|at| at.is_some()).expect("Ann's playing reaches Bob");
+        assert!((8.0..18.0).contains(&at), "from where she is: {at}");
+        assert!(once(&bob, &|now| now > Some(at)) > Some(at), "and on");
+        plays(false, 12.0);
+        assert_eq!(once(&bob, &|at| at.is_none()), None, "she stopped");
+        plays(true, 3.0);
+        assert_eq!(once(&ann, &|_| true), None, "the one who hosts follows nobody");
+    }
+
     #[test]
     fn a_chart_opened_again_while_its_open_here_is_the_same_document_and_still_saves() {
         let dir = tempfile::tempdir().expect("a folder");

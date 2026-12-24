@@ -290,20 +290,8 @@ impl<'a> ChartParser<'a> {
                 _ => trimmed,
             };
             let marker = marker.strip_prefix('^').unwrap_or(marker);
-            let lower = marker.to_lowercase();
-            // `pre` and `post` are read by their own path (a pre- or
-            // post-chorus), before the section types.
-            let key = if lower == "pre" || lower.starts_with("pre ") {
-                Some("pre".to_owned())
-            } else if lower == "post" || lower.starts_with("post ") {
-                Some("post".to_owned())
-            } else {
-                (!marker.is_empty())
-                    .then(|| SectionType::parse_with_measure_count(marker))
-                    .flatten()
-                    .map(|parsed| parsed.section_type.key())
-            };
-            if let Some(key) = key {
+            let read = (!marker.is_empty()).then(|| SectionType::parse_with_measure_count(marker)).flatten();
+            if let Some(key) = read.map(|parsed| parsed.section_type.key()) {
                 // Span the whole trimmed header line (marker + any comment/key),
                 // so the badge lands at end of line rather than mid-header.
                 let lead = content.len() - content.trim_start().len();
@@ -318,14 +306,13 @@ impl<'a> ChartParser<'a> {
 
         // Each section to the next header of its type; a section whose
         // header is not found leaves the rest to be found.
-        let matches = |header: &str, want: &str| header == want || (matches!(header, "pre" | "post") && want.starts_with(header));
         let mut hi = 0;
         for section in &mut self.sections {
             if section.implicit {
                 continue;
             }
             let want = section.section.section_type.key();
-            let Some(found) = (hi..headers.len()).find(|&j| matches(&headers[j].4, &want)) else {
+            let Some(found) = (hi..headers.len()).find(|&j| headers[j].4 == want) else {
                 continue;
             };
             let h = &headers[found];
