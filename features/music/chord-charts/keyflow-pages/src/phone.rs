@@ -53,6 +53,12 @@ impl Keyflow {
         self.arrangement() == Arrangement::Phone
     }
 
+    /// Whether it's a phone held on its side: wide, and too low for rows of keys.
+    #[must_use]
+    pub fn sideways(&self) -> bool {
+        self.phone() && (*self.viewport.read()).is_some_and(|(width, height)| width > height)
+    }
+
     /// Whether a phone shows the chart alone: no bar of the window's, its
     /// progress over it and the transport under it.
     #[must_use]

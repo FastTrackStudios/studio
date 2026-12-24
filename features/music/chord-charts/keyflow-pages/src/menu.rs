@@ -210,8 +210,8 @@ const TOUCH_ROW: f64 = 44.0;
 const FOOT: f64 = 172.0;
 
 /// `groups` without what the keys under the menu do, and with the palette,
-/// which the keys stand in for.
-fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
+/// unless it is there beside the chart (`palette`).
+fn beyond_the_keys(groups: Vec<Vec<Row>>, palette: bool) -> Vec<Vec<Row>> {
     let on_a_key = |row: &Row| {
         matches!(
             row.runs,
@@ -219,20 +219,32 @@ fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
                 | Runs::Page { view: V::ChartDelete, .. }
         )
     };
-    // Every mark and symbol there is: a mouse has the palette beside the chart.
-    let all = vec![Row::window("All marks and symbols", Action::Palette)];
-    std::iter::once(all)
+    let all = (!palette).then(|| vec![Row::window("All marks and symbols", Action::Palette)]);
+    all.into_iter()
         .chain(groups)
         .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
         .filter(|group| !group.is_empty())
         .collect()
 }
 
+/// What stays clear in a window of `room`: a phone on its side has a row of
+/// keys less.
+fn foot(room: (f64, f64)) -> f64 {
+    if room.0 > room.1 && room.1 < 500.0 {
+        FOOT - TOUCH_ROW
+    } else {
+        FOOT
+    }
+}
+
 /// Where the menu `tall` high goes by finger, and how high it is there: over
 /// the keys at the foot, at the right, what doesn't fit scrolled to.
 fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
-    let shown = tall.min(room.1 - FOOT - 16.0).max(TOUCH_ROW);
-    (((room.0 - WIDTH - 8.0).max(0.0), (room.1 - FOOT - 8.0 - shown).max(0.0)), shown)
+    let shown = tall.min(room.1 - foot(room) - 16.0).max(TOUCH_ROW);
+    (
+        ((room.0 - WIDTH - 8.0).max(0.0), (room.1 - foot(room) - 8.0 - shown).max(0.0)),
+        shown,
+    )
 }
 
 /// How tall the menu of `groups` is with rows `row` high, px.
@@ -302,7 +314,11 @@ pub fn ChartMenu() -> Element {
     let groups = rows(&keyflow.page.read(), copied);
     let room = (keyflow.viewport)();
     let by_finger = room.filter(|_| keyflow.touch_pane().is_some());
-    let groups = if by_finger.is_some() { beyond_the_keys(groups) } else { groups };
+    let groups = if by_finger.is_some() {
+        beyond_the_keys(groups, !keyflow.phone() && keyflow.shown_layout().left.shown)
+    } else {
+        groups
+    };
     let ((left, top), tallest) = match by_finger {
         Some(room) => {
             let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
@@ -374,7 +390,12 @@ mod tests {
             ..PageState::default()
         };
         let every = rows(&page, Copied { bars: true, notes: true });
-        let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
+        let labels = |palette: bool| -> Vec<&str> {
+            let left = beyond_the_keys(every.clone(), palette);
+            left.into_iter().flatten().map(|row| row.label).collect()
+        };
+        let left = labels(false);
+        assert!(!labels(true).contains(&"All marks and symbols"), "the palette is there already");
         assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
         assert!(
             left.contains(&"Paste at half length") && left.contains(&"Add a bar after") && left.contains(&"All marks and symbols"),
@@ -405,7 +426,7 @@ mod tests {
             for tall in [44.0, 300.0, 1200.0] {
                 let ((x, y), shown) = over_the_keys(tall, room);
                 assert!(x >= 0.0 && x + WIDTH <= room.0, "{room:?}");
-                assert!(y >= 0.0 && y + shown <= room.1 - FOOT, "{room:?} {tall}: {y} {shown}");
+                assert!(y >= 0.0 && y + shown <= room.1 - foot(room), "{room:?} {tall}: {y} {shown}");
             }
         }
     }
