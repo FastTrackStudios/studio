@@ -12815,6 +12815,7 @@ dependencies = [
  "light-safety",
  "lighting-data",
  "patch",
+ "proptest",
  "serde_json",
 ]
 

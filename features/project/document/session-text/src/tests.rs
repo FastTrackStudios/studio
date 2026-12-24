@@ -641,7 +641,7 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
             enabled: a % 2 == 0,
         }
         .into(),
-        30 => match c % 4 {
+        30 => match c % 5 {
             0 => light_safety::SafetyAction::SetVenueCeiling { hz: f32::from(b) * 2.5 },
             1 => light_safety::SafetyAction::SetProtected {
                 protected: (0..a % 3)
@@ -659,6 +659,24 @@ fn extra_action(project: &ProjectState, (op, a, b, c, x, text): ExtraSeed) -> Op
                     light_safety::OnStop::Black,
                     light_safety::OnStop::FadeToBlack { seconds: x as f32 },
                 ][usize::from(b % 3)],
+            },
+            3 => light_safety::SafetyAction::SetMovement {
+                movement: (0..a % 3)
+                    .map(|n| light_safety::MovementLimit {
+                        target: patch::Selection::Chans(vec![u32::from(n) + 1]),
+                        pan: (b % 2 == 0).then_some(light_safety::Turn { from_deg: -f32::from(b), to_deg: f32::from(a) }),
+                        tilt: None,
+                        max_deg_per_second: (c % 2 == 0).then_some(f32::from(b) * 1.5),
+                        keep_out: (0..c % 3)
+                            .map(|n| light_safety::KeepOut {
+                                name: format!("Zone \"{n}\""),
+                                from: patch::Vec3 { x, y: f64::from(b) / 3.0, z: 0.0 },
+                                to: patch::Vec3 { x: 1.0, y: -x, z: 2.2 },
+                                margin_deg: f32::from(a % 10),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
             },
             _ if b % 2 == 0 => light_safety::SafetyAction::Panic,
             _ => light_safety::SafetyAction::ClearPanic,

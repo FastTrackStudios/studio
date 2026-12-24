@@ -22,7 +22,7 @@
 
 use std::sync::Arc;
 
-use dmx_encode::encode_in;
+use dmx_encode::{CHANNELS, encode_in};
 use fixture::{Attribute, ChanId};
 use item::{Item, ItemId};
 use light_arena::{Alloc, Arena, GlobalMap, List, Map};
@@ -264,8 +264,9 @@ struct State {
     /// (`items::show_start`): every clip, take and hit plays on the
     /// seconds since.
     start: f64,
-    /// The frame evaluated last, to tell a jump from play.
+    /// The frame evaluated last, to tell a jump from play, and its time.
     last_k: Option<u64>,
+    last_at: Seconds,
     silent: bool,
     /// The per-frame effects' player, when a clip plays one.
     per_frame: Option<Playing>,
@@ -293,11 +294,25 @@ pub struct ItemLights {
     /// slot: a fixture patched lamp by lamp has one dimmer byte for all its
     /// records (the highest), which can flash though each record doesn't.
     byte_safety: Vec<(usize, Vec<usize>, light_safety_engine::SafetyState)>,
+    /// Where each head with movement limits is on the wire: what a
+    /// crossfade leaves alone.
+    limited: Vec<LimitedHead>,
     arena: Arena,
     frame: Frame,
     /// What a crossfade back to the show starts from: the frame sent
     /// before it began (made room for off the audio thread).
     from: Frame,
+}
+
+/// A head with movement limits at one of its addresses.
+#[derive(Clone)]
+struct LimitedHead {
+    chan: ChanId,
+    /// The frame's slot of its universe, and its channels there.
+    slot: usize,
+    channels: std::ops::Range<usize>,
+    /// Those that aim it.
+    aim: Vec<usize>,
 }
 
 /// A copy (a setlist song's lights built ahead, offered each time the song
@@ -310,6 +325,7 @@ impl Clone for ItemLights {
             safety: self.safety.clone(),
             reading: self.reading,
             byte_safety: self.byte_safety.clone(),
+            limited: self.limited.clone(),
             arena: Arena::with_capacity(self.arena.allocated_bytes()),
             frame: self.frame.clone(),
             from: self.from.clone(),
@@ -502,6 +518,7 @@ impl ItemLights {
             triggers,
             start,
             last_k: None,
+            last_at: Seconds(0.0),
             silent: false,
             per_frame,
             overlay: DeskOverlay::default(),
@@ -511,6 +528,7 @@ impl ItemLights {
         let mut trial = ItemLights {
             safety: None,
             byte_safety: Vec::new(),
+            limited: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -576,6 +594,7 @@ impl ItemLights {
             triggers: TriggerBus::new(Vec::new()),
             start: 0.0,
             last_k: None,
+            last_at: Seconds(0.0),
             silent: true,
             per_frame: None,
             overlay: DeskOverlay::default(),
@@ -584,6 +603,7 @@ impl ItemLights {
         ItemLights {
             safety: None,
             byte_safety: Vec::new(),
+            limited: Vec::new(),
             reading: light_safety_engine::SafetyReading::default(),
             state,
             arena: Arena::new(),
@@ -593,14 +613,45 @@ impl ItemLights {
     }
 
     /// These lights with a safety stage: every frame clamped by `rules`
-    /// (the strobe ceiling, protected fixtures, panic) before it's encoded.
+    /// (the strobe ceiling, protected fixtures, where moving heads may
+    /// point, panic) before it's encoded.
     /// Built on the control side; a frame allocates nothing.
     #[must_use]
     pub fn with_safety(mut self, rules: &light_safety::SafetyRules) -> ItemLights {
         let stage = self.state.stage.clone();
-        let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), |selection| {
-            light_patch::selection::resolve_with(selection, &stage.groups, &stage.rig, &stage.roles)
+        let resolve = |selection: &patch::Selection| light_patch::selection::resolve_with(selection, &stage.groups, &stage.rig, &stage.roles);
+        let heads = stage.table.iter().filter_map(|(chan, patched)| {
+            // Half a step of a channel with no fine one beside it, degrees.
+            let step = |coarse, fine, travel: f64| match (patched.map.offset_of(&coarse), patched.map.offset_of(&fine)) {
+                (None, _) => None,
+                (Some(_), Some(_)) => Some(0.0),
+                (Some(_), None) => Some(travel / 255.0 / 2.0),
+            };
+            let pan = step(Attribute::Pan, Attribute::PanFine, 2.0 * f64::from(light_safety::PAN_REACH_DEG));
+            let tilt = step(Attribute::Tilt, Attribute::TiltFine, 2.0 * f64::from(light_safety::TILT_REACH_DEG));
+            (pan.is_some() || tilt.is_some()).then(|| {
+                let rounding_deg = pan.unwrap_or(0.0) + tilt.unwrap_or(0.0);
+                (chan, light_safety_engine::movement::Head { placement: stage.rig.placement(chan), rounding_deg })
+            })
         });
+        let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), resolve).with_movement(rules, heads, resolve);
+        let slot_of = |universe: u16| self.frame.numbers.iter().position(|n| *n == universe && universe != 0);
+        self.limited = state
+            .limited()
+            .filter_map(|chan| Some((chan, stage.table.by_chan(chan)?)))
+            .flat_map(|(chan, patched)| {
+                patched.addresses().filter_map(move |address| {
+                    let start = usize::from(address.start_channel.saturating_sub(1));
+                    let aims = |attribute: &Attribute| matches!(attribute, Attribute::Pan | Attribute::PanFine | Attribute::Tilt | Attribute::TiltFine);
+                    Some(LimitedHead {
+                        chan,
+                        slot: slot_of(address.universe)?,
+                        channels: start.min(CHANNELS)..(start + usize::from(patched.map.footprint)).min(CHANNELS),
+                        aim: patched.map.channels.iter().filter(|(_, a)| aims(a)).map(|(o, _)| start + usize::from(*o)).filter(|at| *at < CHANNELS).collect(),
+                    })
+                })
+            })
+            .collect();
         self.safety = Some((rules.clone(), state));
         let mut dimmers: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
         for (_, patched) in stage.table.iter() {
@@ -663,6 +714,8 @@ impl ItemLights {
         let again = self.state.last_k == Some(k);
         let jumped = self.state.last_k.is_none_or(|last| last + 1 != k) && !again;
         self.state.last_k = Some(k);
+        let since_last = at.0 - self.state.last_at.0;
+        self.state.last_at = at;
         if jumped {
             self.state.replay_hits(k, &mut self.arena);
         }
@@ -699,8 +752,10 @@ impl ItemLights {
             Shown::Returning { since, frames } => (true, None, Some(k.saturating_sub(*since) as f32 / (*frames).max(1) as f32)),
         };
         let alloc = Alloc::Arena(&self.arena);
-        #[expect(clippy::cast_precision_loss, reason = "frames a second")]
-        let frame_seconds = 1.0 / self.state.hz.max(1) as f32;
+        // How long the safety stage's frame is: played on, the time since
+        // the last (a harness's frames may be further apart than the wire's).
+        #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "frames a second; seconds of a frame")]
+        let frame_seconds = if jumped || again || since_last <= 0.0 { 1.0 / self.state.hz.max(1) as f32 } else { since_last as f32 };
         let State {
             stage,
             defaults,
@@ -1062,6 +1117,17 @@ impl ItemLights {
         // clamped below.
         let panic = self.safety.as_ref().is_some_and(|(rules, _)| rules.panic);
         if let Some(t) = crossfade.filter(|_| !panic) {
+            // A head with movement limits is where the safety stage has it,
+            // and dark when it says so: a byte between two aims is neither.
+            for head in &self.limited {
+                let (from, now) = (&mut self.from.levels[head.slot], &frame.levels[head.slot]);
+                for at in &head.aim {
+                    from[*at] = now[*at];
+                }
+                if self.safety.as_ref().is_some_and(|(_, state)| state.is_dark(head.chan)) {
+                    from[head.channels.clone()].copy_from_slice(&now[head.channels.clone()]);
+                }
+            }
             let t = t.clamp(0.0, 1.0);
             for (levels, old) in frame.levels.iter_mut().zip(self.from.levels.iter()) {
                 for (byte, was) in levels.iter_mut().zip(old.iter()) {
@@ -1119,6 +1185,11 @@ impl crate::tick::Evaluate for ItemLights {
                 other => other,
             };
         }
+    }
+    /// A head turning at its movement limit's speed goes on turning while the
+    /// transport stands still: its frames are the engine clock's.
+    fn hand_on(&self) -> bool {
+        self.safety.as_ref().is_some_and(|(_, state)| state.moving())
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);

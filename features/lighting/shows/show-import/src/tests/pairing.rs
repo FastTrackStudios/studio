@@ -351,6 +351,7 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
             "the protected fixtures",
             A::Safety(light_safety::SafetyAction::SetProtected { protected: vec![light_safety::Protected { target: patch::Selection::Group("Movers".into()), max_level: 0.5, min_level: 0.0, survives_blackout: false }] }),
         ),
+        ("where the moving heads may point", A::Safety(light_safety::SafetyAction::SetMovement { movement: vec![movers_slowed(90.0)] })),
         ("the strobe ceiling", A::Safety(light_safety::SafetyAction::SetVenueCeiling { hz: 5.0 })),
     ];
     for (what, action) in tries {
@@ -382,6 +383,41 @@ fn a_paired_session_refuses_whatever_would_put_the_venue_back() {
     assert!(pairing::holds_a_venue(&back) && back.show.venue == "room138-cbu");
     let (dropped, _) = migrated(&back, "room138-cbu");
     assert!(!pairing::holds_a_venue(&dropped));
+}
+
+/// The movers turning at most `max` degrees a second.
+fn movers_slowed(max: f32) -> light_safety::MovementLimit {
+    light_safety::MovementLimit { target: patch::Selection::Group("Movers".into()), pan: None, tilt: None, max_deg_per_second: Some(max), keep_out: Vec::new() }
+}
+
+/// Where a venue's heads may point is the venue's too, its audience in its
+/// own metres; and a `safety.json` saying what an action would be refused for
+/// is a venue that doesn't read, not a rule quietly left out.
+#[test]
+fn the_venue_says_where_its_heads_may_point() {
+    let dir = std::env::temp_dir().join(format!("room138-movement-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(lighting_data::root().join("data/venues/room138-cbu")).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+    let write = |speed: &str| {
+        let zone = r#"{"name": "Audience", "from": {"x": -6, "y": -12.5, "z": 0}, "to": {"x": 6, "y": -3, "z": 2.2}, "margin_deg": 8}"#;
+        std::fs::write(dir.join("safety.json"), format!(r#"{{"movement": [{{"target": {{"Group": "Movers"}}, {speed} "keep_out": [{zone}]}}]}}"#)).unwrap();
+    };
+    write(r#""max_deg_per_second": 180,"#);
+    let (song, _) = song();
+    let own = song.apply(&light_safety::SafetyAction::SetMovement { movement: vec![movers_slowed(90.0)] }.into()).unwrap();
+    let (paired, migration) = migrated(&own, dir.to_str().unwrap());
+    assert!(paired.safety.movement.is_empty(), "the session's own dropped");
+    assert!(migration.differences.iter().any(|d| d.contains("may point")), "{:#?}", migration.differences);
+    let rig = pairing::rig(&paired);
+    assert_eq!(rig.safety.movement.len(), 1, "the venue's");
+    assert_eq!((rig.safety.movement[0].max_deg_per_second, rig.safety.movement[0].keep_out[0].name.as_str()), (Some(180.0), "Audience"));
+    write("");
+    let refused = pairing::rig(&paired).error;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(&refused, Some(pairing::PairError::Unreadable { why, .. }) if why.contains("max_deg_per_second")), "{refused:?}");
 }
 
 /// The safety rules' fixtures are the venue's (its `safety.json`): played

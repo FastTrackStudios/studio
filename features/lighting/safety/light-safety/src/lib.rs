@@ -13,6 +13,9 @@
 //!   not a live-lighting norm.
 //! - [`Protected`]: fixtures held between levels (house lights, work
 //!   lights), and whether they stay up through a panic.
+//! - [`MovementLimit`]: where moving heads may turn (pan and tilt), how
+//!   fast, and the parts of the room their beams stay out of while they're
+//!   lit ([`KeepOut`]: the audience's eyes). None by default.
 //! - [`OnStop`]: what the rig does when the engine stops.
 //! - `panic`: a blackout that only [`SafetyAction::ClearPanic`] undoes.
 //! - `venue_ceiling_hz`: the venue's cap on `max_hz`. A show can't set a
@@ -28,9 +31,9 @@
 
 extern crate alloc;
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
-use patch::Selection;
+use patch::{Selection, Vec3};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +49,14 @@ pub const DEFAULT_MAX_HZ: f32 = DMX_MAX_FLASH_HZ;
 /// rules): no more than 3 flashes a second. A venue ceiling to choose, not
 /// the default.
 pub const BROADCAST_MAX_HZ: f32 = 3.0;
+
+/// How far a head turns each way from its centre, degrees: what the encoder
+/// spreads over the pan and tilt channels (540 and 270 degrees of travel).
+pub const PAN_REACH_DEG: f32 = 270.0;
+pub const TILT_REACH_DEG: f32 = 135.0;
+
+/// The widest margin round a [`KeepOut`], degrees.
+pub const MAX_MARGIN_DEG: f32 = 45.0;
 
 /// How fast fixtures may flash, and whether shutter strobes may open.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -76,6 +87,53 @@ pub struct Protected {
     pub survives_blackout: bool,
 }
 
+/// Where some moving heads may point: applied to the aim they'd be sent,
+/// whatever asked for it. A fixture several limits name is held to all of
+/// them; one that doesn't move is left alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MovementLimit {
+    /// Who: resolved against the rig on the control side.
+    pub target: Selection,
+    /// How far they may pan; `None` is all the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<Turn>,
+    /// How far they may tilt; `None` is all the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt: Option<Turn>,
+    /// The fastest they're told to turn, degrees a second; `None` is as fast
+    /// as they go. At or below what the heads can do, so where they're told
+    /// to be is where they are: a keep-out zone needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deg_per_second: Option<f32>,
+    /// The parts of the room their beams never light.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep_out: Vec<KeepOut>,
+}
+
+/// A stretch of pan or tilt, degrees from the head's centre.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Turn {
+    pub from_deg: f32,
+    pub to_deg: f32,
+}
+
+/// A box in the room (metres, the venue's own coordinates) a head doesn't
+/// light: asked to point into it, it stops at its edge; on its way past it,
+/// it's dark. A head with no place in the patch can't be kept out of
+/// anywhere, so it stays dark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeepOut {
+    /// What it is ("Audience").
+    pub name: String,
+    /// Two opposite corners, in any order.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// How many degrees outside the box the middle of the beam stays: at
+    /// least half the fixture's beam angle, or the beam's edge is inside.
+    #[serde(default)]
+    pub margin_deg: f32,
+}
+
 /// What the rig does when the engine stops.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub enum OnStop {
@@ -95,6 +153,8 @@ pub struct SafetyRules {
     pub strobe: StrobeRules,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protected: Vec<Protected>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub movement: Vec<MovementLimit>,
     #[serde(default)]
     pub on_stop: OnStop,
     /// Blackout: only `clear_panic` undoes it.
@@ -114,6 +174,7 @@ impl Default for SafetyRules {
         SafetyRules {
             strobe: StrobeRules::default(),
             protected: Vec::new(),
+            movement: Vec::new(),
             on_stop: OnStop::default(),
             panic: false,
             venue_ceiling_hz: DEFAULT_MAX_HZ,
@@ -129,6 +190,8 @@ pub enum SafetyAction {
     SetStrobe { max_hz: f32, enabled: bool },
     /// The protected fixtures, all of them, in order.
     SetProtected { protected: Vec<Protected> },
+    /// Where moving heads may point, all of the limits, in order.
+    SetMovement { movement: Vec<MovementLimit> },
     /// What the lights do when the transport stops.
     SetOnStop { on_stop: OnStop },
     /// Blackout, until `clear_panic`.
@@ -156,6 +219,16 @@ pub enum SafetyError {
     LevelOutOfRange { level: f32 },
     #[error("a minimum level of {min} is above the maximum {max}")]
     MinAboveMax { min: f32, max: f32 },
+    #[error("a turn from {from} to {to} degrees runs backwards")]
+    TurnBackwards { from: f32, to: f32 },
+    #[error("{deg} degrees is past where a head turns ({reach} each way)")]
+    PastReach { deg: f32, reach: f32 },
+    #[error("a head that may turn no faster than 0 degrees a second never moves: limit where it turns instead")]
+    NoSpeed,
+    #[error("a keep-out zone needs max_deg_per_second: without it a head crosses the zone, lit, on its way past")]
+    KeepOutNeedsSpeed,
+    #[error("a margin of {margin} degrees is more than {MAX_MARGIN_DEG}")]
+    MarginTooWide { margin: f32 },
 }
 
 impl SafetyRules {
@@ -164,7 +237,8 @@ impl SafetyRules {
     /// # Errors
     /// [`SafetyError`]: a ceiling above the venue's (or a venue's above
     /// DMX's), a value that isn't finite or is below zero, a level outside
-    /// 0 to 1, a minimum above its maximum.
+    /// 0 to 1, a minimum above its maximum, a turn no head makes, a keep-out
+    /// zone with no speed.
     pub fn apply(&self, action: &SafetyAction) -> Result<SafetyRules, SafetyError> {
         let mut next = self.clone();
         match action {
@@ -180,6 +254,12 @@ impl SafetyRules {
                     check_protected(p)?;
                 }
                 next.protected.clone_from(protected);
+            }
+            SafetyAction::SetMovement { movement } => {
+                for limit in movement {
+                    check_movement(limit)?;
+                }
+                next.movement = movement.iter().map(one_zero).collect();
             }
             SafetyAction::SetOnStop { on_stop } => {
                 if let OnStop::FadeToBlack { seconds } = on_stop {
@@ -230,6 +310,9 @@ impl SafetyRules {
         if to.protected != self.protected {
             out.push(SafetyAction::SetProtected { protected: to.protected.clone() });
         }
+        if to.movement != self.movement {
+            out.push(SafetyAction::SetMovement { movement: to.movement.clone() });
+        }
         if to.on_stop != self.on_stop {
             out.push(SafetyAction::SetOnStop { on_stop: to.on_stop });
         }
@@ -265,6 +348,52 @@ fn check_protected(p: &Protected) -> Result<(), SafetyError> {
             min: p.min_level,
             max: p.max_level,
         });
+    }
+    Ok(())
+}
+
+/// `limit` with every -0 a 0: they're the same place, and a session's text
+/// has only one of them.
+fn one_zero(limit: &MovementLimit) -> MovementLimit {
+    let turn = |turn: Turn| Turn { from_deg: turn.from_deg + 0.0, to_deg: turn.to_deg + 0.0 };
+    let place = |v: Vec3| Vec3 { x: v.x + 0.0, y: v.y + 0.0, z: v.z + 0.0 };
+    MovementLimit {
+        target: limit.target.clone(),
+        pan: limit.pan.map(turn),
+        tilt: limit.tilt.map(turn),
+        max_deg_per_second: limit.max_deg_per_second,
+        keep_out: limit.keep_out.iter().map(|zone| KeepOut { name: zone.name.clone(), from: place(zone.from), to: place(zone.to), margin_deg: zone.margin_deg + 0.0 }).collect(),
+    }
+}
+
+fn check_movement(limit: &MovementLimit) -> Result<(), SafetyError> {
+    for (turn, reach) in [(limit.pan, PAN_REACH_DEG), (limit.tilt, TILT_REACH_DEG)] {
+        let Some(Turn { from_deg: from, to_deg: to }) = turn else { continue };
+        for deg in [from, to] {
+            if !deg.is_finite() {
+                return Err(SafetyError::NotFinite);
+            }
+            if !(-reach..=reach).contains(&deg) {
+                return Err(SafetyError::PastReach { deg, reach });
+            }
+        }
+        if from > to {
+            return Err(SafetyError::TurnBackwards { from, to });
+        }
+    }
+    match limit.max_deg_per_second.map(rate).transpose()? {
+        Some(speed) if speed <= 0.0 => return Err(SafetyError::NoSpeed),
+        None if !limit.keep_out.is_empty() => return Err(SafetyError::KeepOutNeedsSpeed),
+        _ => {}
+    }
+    for zone in &limit.keep_out {
+        if [zone.from, zone.to].iter().any(|v| !(v.x.is_finite() && v.y.is_finite() && v.z.is_finite())) {
+            return Err(SafetyError::NotFinite);
+        }
+        let margin = rate(zone.margin_deg)?;
+        if margin > MAX_MARGIN_DEG {
+            return Err(SafetyError::MarginTooWide { margin });
+        }
     }
     Ok(())
 }

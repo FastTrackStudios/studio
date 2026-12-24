@@ -1874,6 +1874,7 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
