@@ -545,6 +545,10 @@ fn TextPanel() -> Element {
     // look and everyone's colours.
     rsx! {
         style { dangerous_inner_html: TEXT_CSS }
+        if keyflow.phone() {
+            // The foot's row is the text's: problems are listed under it, and Vim wants keys.
+            style { ".kf-code-editor .kf-pane-foot {{ display:none; }} .kf-code-editor, .kf-code-editor-pane {{ border:none; border-radius:0; margin:0; }} .kf-code-editor-frame, .kf-code-editor-pane {{ padding:0; }}" }
+        }
         div { "data-panel": "text", style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column;",
             div { style: "flex:1 1 0; min-height:0; display:flex; flex-direction:column; overflow:hidden;",
                 chord_chart_view::view::KeyflowEditor {

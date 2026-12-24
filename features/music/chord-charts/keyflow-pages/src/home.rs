@@ -4,6 +4,7 @@
 //! circle of fifths. A tap opens the chart. Where the entries come from is
 //! [`Keyflow::library`]'s; this only draws them.
 
+use app_frame::look::{INK, RIM};
 use dioxus::prelude::*;
 
 use crate::state::{Entry, Keyflow};
@@ -148,6 +149,20 @@ pub fn nothing(all: usize, query: &str, none: &str) -> String {
     }
 }
 
+/// How Import and Paste look: small buttons beside New chart, or (`touch`)
+/// words in a phone's top bar, as high as a thumb.
+#[must_use]
+pub(crate) fn button_look(touch: bool) -> String {
+    let own = if touch {
+        "height:44px; padding:0 10px; border:none; background:none; color:var(--as-text); font-size:15px; font-weight:600;".to_owned()
+    } else {
+        format!(
+            "margin-right:8px; padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid {RIM}; background:#1D1E22; color:{INK};"
+        )
+    };
+    format!("display:inline-flex; align-items:center; box-sizing:border-box; cursor:pointer; {own}")
+}
+
 /// Home: the charts, then the snippets.
 #[component]
 pub fn PhoneHome() -> Element {
@@ -162,11 +177,15 @@ pub fn PhoneHome() -> Element {
             // Files dropped here are Import's, as on a desktop's Home.
             ondragover: move |event: DragEvent| crate::import::over(&event),
             ondrop: move |event: DragEvent| crate::import::dropped(keyflow, &event),
-            style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:6px max(16px, env(safe-area-inset-right)) 18px max(16px, env(safe-area-inset-left)); \
+            style: "position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; padding:0 env(safe-area-inset-right) 12px env(safe-area-inset-left); \
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
-            div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
-            div { style: "margin-top:12px;", Search { query, all, first } }
-            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } crate::paste::PasteButton { touch: true } }
+            style { ".kf-home-said {{ display:flex; flex-direction:column; gap:8px; padding:8px 12px 0; }} .kf-home-said:empty {{ display:none; }}" }
+            div { class: "kf-home-said", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
+            if all >= SEARCHED_FROM {
+                div { style: "padding:8px 12px 0;", Search { query, all, first } }
+            }
+            // The one list needs no name.
+            Group { name: (!snippets.is_empty()).then_some("Charts"), empty, entries: charts }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
@@ -174,17 +193,18 @@ pub fn PhoneHome() -> Element {
     }
 }
 
-/// A heading and its rows in one rounded card.
+/// A heading, if it has one, and its rows, as wide as the window.
 #[component]
-fn Group(name: &'static str, empty: String, entries: Vec<Entry>, children: Element) -> Element {
+fn Group(name: Option<&'static str>, empty: String, entries: Vec<Entry>) -> Element {
     let count = entries.len();
     rsx! {
-        div { style: "display:flex; align-items:center; gap:12px; margin:14px 4px 8px; font-size:13px; color:var(--as-muted);",
-            span { style: "flex:1 1 0; font-weight:600;", "{name}" }
-            span { "{count}" }
-            {children}
+        if let Some(name) = name {
+            div { style: "display:flex; align-items:center; gap:12px; padding:12px 16px 6px; font-size:13px; color:var(--as-muted);",
+                span { style: "flex:1 1 0; font-weight:600;", "{name}" }
+                span { "{count}" }
+            }
         }
-        div { style: "border-radius:16px; background:var(--as-surface); border:1px solid var(--as-border); overflow:hidden;",
+        div { style: "border-bottom:1px solid var(--as-border);",
             if entries.is_empty() {
                 div { style: "padding:18px 16px; font-size:14px; color:var(--as-muted);", "{empty}" }
             }
@@ -211,7 +231,7 @@ fn Row(entry: Entry, first: bool) -> Element {
             "data-library-chart": "{entry.title}",
             "data-library-kind": "{kind}",
             role: "button",
-            style: "display:flex; align-items:center; gap:12px; min-height:64px; box-sizing:border-box; padding:10px 16px; border-top:{rule}; cursor:pointer; touch-action:manipulation;",
+            style: "display:flex; align-items:center; gap:12px; min-height:60px; box-sizing:border-box; padding:8px 16px; border-top:{rule}; cursor:pointer; touch-action:manipulation;",
             onclick: move |_| keyflow.open(&opens),
             div { style: "flex:1 1 0; min-width:0;",
                 div { style: "font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{entry.title}" }

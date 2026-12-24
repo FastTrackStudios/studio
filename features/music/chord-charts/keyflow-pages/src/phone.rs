@@ -287,7 +287,7 @@ fn Lead() -> Element {
     }
 }
 
-/// The bar's actions: Undo and Redo, on a chart; on Home, Settings (where the
+/// The bar's actions: Undo and Redo, on a chart; on Home, Import, Paste and Settings (where the
 /// app has any).
 #[component]
 fn Actions() -> Element {
@@ -304,6 +304,8 @@ fn Actions() -> Element {
             }
         }
         if keyflow.space() == SpaceId::Home {
+            crate::import::ImportButton { touch: true }
+            crate::paste::PasteButton { touch: true }
             telemetry_view::SettingsButton { width: TOUCH, height: TOUCH }
         }
     }
@@ -383,8 +385,9 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
     } else {
         "height 0.26s cubic-bezier(0.2, 0.8, 0.2, 1)"
     };
-    // The input modes beside the title need a thumb's height.
-    let title_room = if sheet == Sheet::Palette { TOUCH } else { 0.0 };
+    // The input modes need a row, and stand beside the title in it. A sheet with
+    // nothing to put there has its handle alone: the lit tab under it is its name.
+    let titled = sheet == Sheet::Palette;
     let mut let_go = move |event: &PointerEvent| {
         let Some((from, _)) = drag.take() else { return };
         let dy = event.client_coordinates().y - from;
@@ -412,15 +415,18 @@ pub fn SheetOver(sheet: Sheet, area: f64) -> Element {
             div { style: "position:relative; flex:none;",
                 div {
                     "data-sheet-handle": "",
-                    style: "padding-top:6px; touch-action:none; cursor:grab;",
+                    aria_label: "{sheet.title()}",
+                    style: "padding-top:4px; min-height:24px; box-sizing:border-box; touch-action:none; cursor:grab;",
                     onpointerdown: move |event| {
                         event.stop_propagation();
                         drag.set(Some((event.client_coordinates().y, 0.0)));
                     },
-                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 8px;" }
-                    div { style: "display:flex; align-items:center; min-height:{title_room}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    div { style: "width:36px; height:5px; border-radius:3px; background:var(--as-border); margin:4px auto 7px;" }
+                    if titled {
+                        div { style: "display:flex; align-items:center; min-height:{TOUCH}px; padding:2px 16px 8px 16px; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden;", "{sheet.title()}" }
+                    }
                 }
-                if sheet == Sheet::Palette {
+                if titled {
                     div { style: "position:absolute; right:16px; bottom:8px;", InputModes {} }
                 }
             }
@@ -654,8 +660,8 @@ fn SongInput(
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
     rsx! {
-        div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
-            span { style: "flex:none; display:flex; align-items:center; gap:5px; width:70px; color:{DIM};",
+        div { style: "flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:12px;",
+            span { style: "display:flex; align-items:center; gap:5px; height:16px; color:{DIM};",
                 "{label}"
                 if let Some(note) = note {
                     {note.drawn(DIM)}
@@ -664,10 +670,10 @@ fn SongInput(
             input {
                 "data-song": "{mark}",
                 r#type: "text",
-                inputmode: "text",
+                inputmode: if note.is_some() { "decimal" } else { "text" },
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
+                style: "width:100%; height:{TOUCH}px; box-sizing:border-box; padding:0 10px; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:16px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onblur: move |_| {
                     if let Some(text) = typed.peek().clone() {
@@ -695,7 +701,7 @@ fn SongInput(
 }
 
 /// The song's tempo, meter and key, typed (a phone's Inspector has them: the
-/// control bar's display is dragged with a pointer).
+/// control bar's display is dragged with a pointer), side by side.
 #[component]
 pub fn SongFields() -> Element {
     let keyflow: Keyflow = use_context();
@@ -708,7 +714,7 @@ pub fn SongFields() -> Element {
     let note = NoteValue::counted_in(meter.0.into(), meter.1.into());
     let tempo = shown_bpm(page.tempo.unwrap_or(120.0), note);
     rsx! {
-        div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:0 0 8px;", "Song" }
+        div { style: "display:flex; gap:10px;",
         SongInput {
             mark: "tempo",
             label: "Tempo",
@@ -742,6 +748,7 @@ pub fn SongFields() -> Element {
                     keyflow.set_key(text.trim().to_owned());
                 }
             },
+        }
         }
     }
 }
