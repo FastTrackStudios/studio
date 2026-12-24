@@ -114,6 +114,8 @@ pub struct Keyflow {
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Whether the chart has a melody to play beside its chords.
+    pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
     pub tempo_mark: Signal<u32>,
     /// How many bars a section the palette adds has.
@@ -298,6 +300,7 @@ impl Keyflow {
             practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
+            has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
@@ -470,6 +473,10 @@ impl Keyflow {
                 }
                 Action::Click => {
                     self.practise(|now| Practice { click: !now.click, ..now });
+                    None
+                }
+                Action::Plays => {
+                    self.practise(|now| Practice { plays: now.plays.next(), ..now });
                     None
                 }
                 Action::Loop => self.toggle_loop(),
@@ -829,6 +836,10 @@ impl Keyflow {
                 let mut has_reference = self.has_reference;
                 if *has_reference.peek() == heard.references.is_empty() {
                     has_reference.set(!heard.references.is_empty());
+                }
+                let mut has_melody = self.has_melody;
+                if *has_melody.peek() != heard.has_melody() {
+                    has_melody.set(heard.has_melody());
                 }
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
