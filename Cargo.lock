@@ -19414,6 +19414,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "routing-matrix"
+version = "26.12.3"
+dependencies = [
+ "actions",
+ "dioxus",
+ "headless-window",
+ "mixer",
+ "mixer-view",
+ "mixer-view-model",
+ "project",
+ "routing",
+ "track",
+]
+
+[[package]]
 name = "rowan"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22754,6 +22769,7 @@ dependencies = [
  "render-ahead",
  "render-view",
  "rmcp",
+ "routing-matrix",
  "rpp",
  "screen-surface",
  "screen-surface-view",
