@@ -679,7 +679,16 @@ pub fn EngravedPage(
         Some(shown) => {
             // Notes selected are drawn themselves, not their beat; a drag
             // draws only them, where it has them.
-            let noted = picked.is_some();
+            let mut noted = picked.is_some();
+            // In note input what is selected is the note at the input's place.
+            let entered = match tools.context.borrow().input.state.selected {
+                Some(at) if input.is_input() && !whole_pages => {
+                    let (bar, tick) = modes::place(at);
+                    gesture::written_at(&geometry, bar, f64::from(tick))
+                }
+                _ => picked.unwrap_or_default(),
+            };
+            noted |= !entered.is_empty();
             let mut wanted: Vec<(gesture::Selected, Option<u16>)> = vec![(
                 if whole_pages || noted {
                     gesture::Selected::Nothing
@@ -691,14 +700,6 @@ pub fn EngravedPage(
             if dragged == 0.0 {
                 wanted.extend(others.iter().map(|someone| (someone.selected, Some(someone.hue))));
             }
-            // In note input what is selected is the note at the input's place.
-            let entered = match tools.context.borrow().input.state.selected {
-                Some(at) if input.is_input() && !whole_pages => {
-                    let (bar, tick) = modes::place(at);
-                    gesture::written_at(&geometry, bar, f64::from(tick))
-                }
-                _ => picked.unwrap_or_default(),
-            };
             let key = (Arc::as_ptr(&shown.engraved) as usize, wanted.clone(), entered.clone());
             let mut cache = highlights.borrow_mut();
             if cache.as_ref().is_none_or(|(had, _)| *had != key) {

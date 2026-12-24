@@ -1453,6 +1453,9 @@ fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, Stri
     for (voice, bar, i) in &notes {
         let event = &mut score.line_mut(*voice)[*bar].events[*i];
         event.marks = if on { (event.marks & !instead) | bit } else { event.marks & !bit };
+        if instead & !bit != 0 {
+            event.grace = [None; 2];
+        }
     }
     Ok(Outcome::bars(
         notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect(),
