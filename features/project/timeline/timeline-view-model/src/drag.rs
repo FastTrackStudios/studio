@@ -1604,7 +1604,10 @@ mod tests {
         assert_eq!(
             playing.areas,
             [
-                Area::new(10.0, 15.0, TAKE),
+                Area {
+                    fade_out: 0.01,
+                    ..Area::new(10.0, 15.0, TAKE)
+                },
                 seamed(15.0, 20.0, RENDERED),
                 seamed(30.0, 32.0, RENDERED),
                 seamed(32.0, 34.0, TAKE),

@@ -1197,6 +1197,7 @@ fn light_type(a: u8, b: u8, c: u8, alias: String) -> fixture::FixtureType {
             Mode {
                 channels,
                 rest: vec![(6, 0)],
+                strobes: Vec::new(),
             },
         );
     }

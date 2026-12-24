@@ -343,6 +343,28 @@ fn a_swipe_replaces_what_it_covers() {
 }
 
 #[test]
+fn a_swipe_that_fades_crosses_with_what_it_meets() {
+    let fading = |length| Area {
+        fade_in: length,
+        fade_out: length,
+        ..Area::new(3.0, 5.0, l(3))
+    };
+    let swiped = apply(AddCompArea {
+        comp: c(10),
+        area: fading(0.01),
+    })
+    .unwrap();
+    let fades: Vec<(f64, f64)> = swiped
+        .comp(c(10))
+        .unwrap()
+        .areas
+        .iter()
+        .map(|area| (area.fade_in, area.fade_out))
+        .collect();
+    assert_eq!(fades, [(0.0, 0.01), (0.01, 0.01), (0.01, 0.0)]);
+}
+
+#[test]
 fn a_swipe_is_refused_on_a_missing_lane_or_comp_with_no_length_or_fades_that_dont_fit() {
     assert_eq!(
         apply(AddCompArea {

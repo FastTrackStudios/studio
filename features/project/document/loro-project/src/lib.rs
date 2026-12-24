@@ -2346,7 +2346,14 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         )?;
     }
     let settings = |project: &ProjectState| project.mixer.settings();
-    if settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
+    // One set as its track went, on two devices, reads as none until a new
+    // track takes the number: taken out as tracks change.
+    let stale = before.tracks != after.tracks
+        && song
+            .get(MIXING)
+            .and_then(|value| read_record::<mixer::Settings>(&value.into_value().ok()?))
+            .is_some_and(|kept| kept.reference != after.mixer.reference);
+    if stale || settings(before) != settings(after) || song.get(MIXING).is_none() && settings(after) != mixer::Settings::default() {
         song.insert(MIXING, to_loro(&serde_json::to_value(settings(after)).expect("settings serialize")))?;
     }
     if before.groups.ganging != after.groups.ganging || song.get(GANGING).is_none() && !after.groups.ganging {

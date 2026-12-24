@@ -2,6 +2,7 @@
 "mixer" = "minor"
 "reference-compare" = "minor"
 "session-text" = "minor"
+"loro-project" = "minor"
 "mixer-view-model" = "minor"
 "mixer-view" = "minor"
 "studio-engine" = "minor"

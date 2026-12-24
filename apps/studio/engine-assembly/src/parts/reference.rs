@@ -42,8 +42,15 @@ impl Engine {
             };
             let reference = self.reference_lufs(&project, next.track, span)?;
             let mix = mix_lufs.map_or_else(|| self.mix_lufs(span), Ok)?;
-            next.db = reference_compare::matched(mix, reference)?;
+            let db = reference_compare::matched(mix, reference)?;
+            // Measuring takes a while: another may have been chosen since.
+            let now = self.compared();
+            if now.track != next.track {
+                return Ok(now);
+            }
+            next = Compared { db, ..now };
         }
+        let project = self.project.state();
         self.mix.lock().unwrap_or_else(PoisonError::into_inner).compare(next, &project);
         Ok(next)
     }
