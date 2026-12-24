@@ -3,6 +3,7 @@
 mod made_up;
 
 mod integration {
+    mod frames;
     mod link;
     mod over_the_link;
     mod same_commands;

@@ -163,6 +163,11 @@ pub type Asked = Rc<RefCell<Vec<String>>>;
 #[derive(Clone, Default)]
 pub struct Standing(pub Rc<RefCell<String>>);
 
+/// The song's place and the rig's desk, for a test that plays: given as a
+/// context, filled as the page is made.
+#[derive(Clone, Default)]
+pub struct Moving(pub Rc<RefCell<Option<(Signal<f64>, Signal<PhoneDesk>)>>>);
+
 fn starting(words: &str) -> (Busk, Tab, Output, f64, bool, bool) {
     let mut busk = Busk::default();
     (busk.auto, busk.energy, busk.focus, busk.preset, busk.bpm) = (false, 0.5, Focus::Ambient.at(), 1, 128.0);
@@ -264,6 +269,12 @@ fn Inside(tab: Tab, out: Output, seconds: f64, show: bool, home: bool, asked: As
     let mut output = use_signal(|| out);
     let mut playhead = use_signal(|| seconds);
     let mut playing = use_signal(|| true);
+    let moving = try_use_context::<Moving>();
+    use_hook(|| {
+        if let Some(Moving(moving)) = moving {
+            *moving.borrow_mut() = Some((playhead, desk));
+        }
+    });
     let mut manual = use_signal(|| !show);
     let launcher = use_signal(Launcher::default);
     let running = use_signal(|| Some(order()));
