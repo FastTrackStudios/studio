@@ -62,7 +62,7 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 pub use events::{ClassLabel, Event, EventId, EventMark, Flag, Heard, Origin, Ride, RideKind, TakeKey};
-pub use judge::{Judged, Moved, Previewed, Spot, SpotKind, Timing};
+pub use judge::{Accepted, Judged, Moved, Previewed, Spot, SpotKind, Timing};
 pub use placement::{Cut, Fill, Filled, Piece, Stretched, Take, TakeSwitch};
 pub use playing::Playing;
 pub use preset::{ClassSpec, Preset};
@@ -343,6 +343,9 @@ pub struct EditGroup {
     /// The last region plan given: a requantize without one uses it.
     #[serde(default)]
     pub plan: Vec<PlanStep>,
+    /// Places heard and kept as they are, in time order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepted: Vec<Accepted>,
 }
 
 impl EditGroup {
@@ -362,6 +365,7 @@ impl EditGroup {
             zones: Vec::new(),
             note_map: BTreeMap::new(),
             plan: Vec::new(),
+            accepted: Vec::new(),
         }
     }
 
@@ -549,6 +553,15 @@ pub enum EditingAction {
     SetPlan {
         id: EditGroupId,
         steps: Vec<PlanStep>,
+    },
+    /// Keep places with no hit of their own (a gap, a slice drawn out) as
+    /// they are: they aren't listed to be heard again. `again`: list them
+    /// after all.
+    AcceptPlaces {
+        id: EditGroupId,
+        places: Vec<Accepted>,
+        #[serde(default)]
+        again: bool,
     },
     /// Add one event (placed by hand: [`Origin::Manual`] unless said).
     AddEvent {
@@ -902,6 +915,17 @@ impl Editing {
                     check_grid(step.settings.grid)?;
                 }
                 next.group_mut(*id)?.plan.clone_from(steps);
+            }
+            EditingAction::AcceptPlaces { id, places, again } => {
+                for place in places {
+                    check_time(place.at)?;
+                }
+                let group = next.group_mut(*id)?;
+                group.accepted.retain(|had| !places.iter().any(|place| place.same(had)));
+                if !again {
+                    group.accepted.extend(places);
+                    group.accepted.sort_by(|a, b| a.at.total_cmp(&b.at));
+                }
             }
             EditingAction::AddEvent { id, event } => {
                 check_event(event)?;

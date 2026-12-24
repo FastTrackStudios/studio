@@ -1824,6 +1824,7 @@ dependencies = [
  "media",
  "peniko 0.6.1",
  "project",
+ "slicing-dsp",
  "theme",
  "timeline-editing",
  "tool",
