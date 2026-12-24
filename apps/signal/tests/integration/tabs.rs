@@ -48,13 +48,6 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     assert_eq!(tab(&run, "Worship Guitar"), Some(true));
     picture(&mut run, "rig");
 
-    run.step = "its keys are heard with nothing in it pressed";
-    let unsaved = |run: &Run| run.has("[data-tab=Worship\u{a0}Guitar][data-tab-unsaved=true]");
-    press(&mut run, "cmd+n");
-    run.until("a patch added", SOON, unsaved);
-    press(&mut run, "cmd+z");
-    run.until("and taken back", SOON, |run| !unsaved(run));
-
     run.step = "+: a new rig";
     run.tap("[data-tab-new]");
     run.until("the New rig window", SOON, |run| run.has("[data-new-rig]"));
@@ -92,4 +85,24 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     run.until("it's gone", SOON, |run| !run.has("[data-signal-rig-choice=Bass]"));
     run.tap("[data-home-undo]");
     run.until("it's back", SOON, |run| run.has("[data-signal-rig-choice=Bass]"));
+}
+
+/// The page's own keys, from the moment it's on screen: a patch added (the
+/// rig is made again with it) and taken back.
+#[test]
+fn a_rigs_keys_are_heard_before_anything_in_it_is_pressed() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _) = desktop_with(root.path(), &library, Mode::Standalone, None, true, Gate::default());
+    let mut run = Run::open(host.clone(), SIZE);
+    run.step = "it opens on its rig";
+    run.until("the rig", SOON, |_| plays(&host, "Worship Guitar"));
+    run.until("no loading screen", SOON, |run| !run.has("[data-signal-loading]"));
+
+    run.step = "its keys are heard with nothing in it pressed";
+    let unsaved = |run: &Run| run.has("[data-tab=Worship\u{a0}Guitar][data-tab-unsaved=true]");
+    press(&mut run, "cmd+n");
+    run.until("a patch added", SOON, unsaved);
+    press(&mut run, "cmd+z");
+    run.until("and taken back", SOON, |run| !unsaved(run));
 }
