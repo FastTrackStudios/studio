@@ -11362,6 +11362,7 @@ dependencies = [
  "app-frame",
  "app-shell",
  "dioxus",
+ "dmx-out",
  "fixture-test",
  "futures-timer",
  "headless-window",
@@ -11369,6 +11370,7 @@ dependencies = [
  "launcher-model",
  "launcher-view",
  "playback",
+ "setlist",
 ]
 
 [[package]]
@@ -22505,6 +22507,7 @@ dependencies = [
  "ignition-arrangement",
  "ignition-library",
  "ignition-link",
+ "ignition-pages",
  "input-select",
  "item",
  "jiff 0.2.46",

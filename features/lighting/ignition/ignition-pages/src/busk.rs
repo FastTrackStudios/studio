@@ -41,6 +41,14 @@ pub struct Ui {
 /// The ending's crash, on.
 const CRASH_ON: &str = "On";
 
+impl Ui {
+    /// An action's controls are open, over the page.
+    #[must_use]
+    pub fn controls_open(&self) -> bool {
+        self.panel.is_some() && !self.more
+    }
+}
+
 /// An action's place in [`Action::ALL`].
 fn slot(action: Action) -> usize {
     Action::ALL.iter().position(|each| *each == action).unwrap_or(0)
@@ -171,13 +179,17 @@ pub fn BuskPage(desk: ReadSignal<PhoneDesk>, on_light: Callback<LightAsk>, ui: S
             if more() {
                 More { here }
             } else {
+                Panel { here }
+                if !ui.read().controls_open() {
+                    Points { here }
+                }
                 Look { here }
                 FocusRow { here }
                 Go { here }
                 div { class: "gn-main",
                     Energy { here }
                     div { class: "gn-side",
-                        Panel { here }
+                        Tempo { here }
                         Pads { here }
                     }
                 }
@@ -232,7 +244,7 @@ fn ViewKey(here: Here) -> Element {
         here.all(badge_held(view));
     });
     rsx! {
-        Guarded { class: "gn-cell view {view().name().to_lowercase()}", ms: BADGE_HOLD_MS, on_fire: fire, hint: "Hold for Live · Queued · Blind", title: "Hold to change when a press lands", "data-console-press": "badge",
+        Guarded { class: "gn-cell view v-{view().name().to_lowercase()}", ms: BADGE_HOLD_MS, on_fire: fire, hint: "Hold for Live · Queued · Blind", title: "Hold to change when a press lands", "data-console-press": "badge",
             span { class: "gn-lamp on" }
             b { {badge(view())} }
         }
@@ -245,8 +257,6 @@ fn FocusRow(here: Here) -> Element {
     let now = here.busk.read();
     let focus = shown_focus(&now);
     let leads = now.pending.leads.clone().unwrap_or(now.leads.clone());
-    let points = here.desk.read().points.clone();
-    let open = here.ui.read().leads && focus == Focus::Lead;
     let mut ui = here.ui;
     let waits = now.pending.focus.is_some();
     rsx! {
@@ -266,6 +276,17 @@ fn FocusRow(here: Here) -> Element {
             }
             if now.taken.focus { Yours { on: true } }
         }
+    }
+}
+
+/// Where lead is: the stage's points, over the stage's foot on a phone.
+#[component]
+fn Points(here: Here) -> Element {
+    let now = here.busk.read();
+    let leads = now.pending.leads.clone().unwrap_or(now.leads.clone());
+    let points = here.desk.read().points.clone();
+    let open = here.ui.read().leads && shown_focus(&now) == Focus::Lead;
+    rsx! {
         if open && !points.is_empty() {
             div { class: "gn-points", "data-console-pop": "focus",
                 for point in points {
@@ -292,7 +313,7 @@ fn Go(here: Here) -> Element {
     let follow = now.auto && now.plan_mode && now.taken.any();
     rsx! {
         div { class: "gn-row go",
-            button { class: "gn-key back", disabled: now.history.is_empty(), "data-console-press": "back", onclick: move |_| here.change(Change::Back),
+            button { class: "gn-key undo", disabled: now.history.is_empty(), "data-console-press": "back", onclick: move |_| here.change(Change::Back),
                 Icon { name: I::Undo, size: 20 }
                 "Back"
             }
@@ -351,17 +372,19 @@ fn Energy(here: Here) -> Element {
     }
 }
 
-/// Over the pads: the tempo, or the opened action's controls.
+/// Over the page, where a phone has the stage: the opened action's
+/// controls, so the pads under the thumbs stay where they are.
 #[component]
 fn Panel(here: Here) -> Element {
     let open = use_memo(move || here.ui.read().panel);
-    match open() {
-        None => rsx! { Tempo { here } },
-        Some(action) => rsx! { Controls_ { key: "{action.word()}", here, action } },
+    rsx! {
+        if let Some(action) = open() {
+            Controls_ { key: "{action.word()}", here, action }
+        }
     }
 }
 
-/// The tempo: tapped, its beats, half and double time, beat 1, the meter.
+/// The tempo: tapped, halved, doubled, its beat 1 and its meter.
 #[component]
 fn Tempo(here: Here) -> Element {
     let busk = here.busk;
@@ -444,9 +467,34 @@ fn Controls_(here: Here, action: Action) -> Element {
     let controls = state.controls.clone();
     let steps = steps_of(&here.desk.read(), &busk);
     rsx! {
-        div { class: "gn-controls {action.class()}", "data-console-panel": "{action.word()}",
+        div { class: "gn-controls a-{action.class()}", "data-console-panel": "{action.word()}",
             div { class: "gn-controls-head",
                 b { {action.label().replace('\n', " ")} }
+                if !matches!(action, Action::Groove | Action::Hit) {
+                    {
+                        let shown = if running { action.playing(&busk) } else { pin.as_ref().map(|item| item.name().to_owned()).or_else(|| next.as_ref().map(|each| each.item.name().to_owned())) };
+                        let shown = shown.unwrap_or_else(|| if generic.is_empty() { "No effects".to_owned() } else { generic.clone() });
+                        let (_, tag) = tag_of(running, pin.is_some());
+                        let from = pin.clone().or_else(|| next.as_ref().map(|each| each.item.clone()));
+                        let choices = palette.clone();
+                        let step = use_callback(move |by: isize| {
+                            match stepped(&choices, from.as_ref(), by) {
+                                Some(item) => { ui.write().pins.insert(n, item); }
+                                None => say.say("No effects to pick here"),
+                            }
+                        });
+                        rsx! {
+                            div { class: "gn-picker",
+                                button { title: "The one before", "data-console-pick": "-1", onclick: move |_| step.call(-1), Icon { name: I::ChevLeft, size: 18 } }
+                                button { class: "name", title: "Tap for random", "data-console-pick": "0", onclick: move |_| { ui.write().pins.remove(&n); },
+                                    b { "{shown}" }
+                                    span { class: "gn-k", "{tag}" }
+                                }
+                                button { title: "The next", "data-console-pick": "1", onclick: move |_| step.call(1), Icon { name: I::ChevRight, size: 18 } }
+                            }
+                        }
+                    }
+                }
                 button { "aria-pressed": "{latched}", "data-console-press": "latch",
                     onclick: move |_| {
                         if ui.peek().latch.contains(&action) {
@@ -480,30 +528,6 @@ fn Controls_(here: Here, action: Action) -> Element {
                     }
                 }
             } else {
-                if action != Action::Groove {
-                    {
-                        let shown = if running { action.playing(&busk) } else { pin.as_ref().map(|item| item.name().to_owned()).or_else(|| next.as_ref().map(|each| each.item.name().to_owned())) };
-                        let shown = shown.unwrap_or_else(|| if generic.is_empty() { "No effects".to_owned() } else { generic.clone() });
-                        let (_, tag) = tag_of(running, pin.is_some());
-                        let from = pin.clone().or_else(|| next.as_ref().map(|each| each.item.clone()));
-                        let step = use_callback(move |by: isize| {
-                            match stepped(&palette, from.as_ref(), by) {
-                                Some(item) => { ui.write().pins.insert(n, item); }
-                                None => say.say("No effects to pick here"),
-                            }
-                        });
-                        rsx! {
-                            div { class: "gn-picker",
-                                button { title: "The one before", "data-console-pick": "-1", onclick: move |_| step.call(-1), Icon { name: I::ChevLeft, size: 18 } }
-                                button { class: "name", title: "Tap for random", "data-console-pick": "0", onclick: move |_| { ui.write().pins.remove(&n); },
-                                    b { "{shown}" }
-                                    span { class: "gn-k", "{tag}" }
-                                }
-                                button { title: "The next", "data-console-pick": "1", onclick: move |_| step.call(1), Icon { name: I::ChevRight, size: 18 } }
-                            }
-                        }
-                    }
-                }
                 {
                     let percent = |value: f32| format!("{}%", (value * 100.0).round());
                     let (label, value, reads, rest): (&'static str, f32, String, f32) = match action {
@@ -619,7 +643,7 @@ fn Pad(here: Here, action: Action, down: Signal<Vec<Down>>) -> Element {
     });
     let (latched, locked, open) = kept();
     let sliding = toward();
-    let class = format!("gn-pad {}{}{}{}", action.class(), if running() { " running" } else { "" }, if latched { " latched" } else { "" }, if locked { " locked" } else { "" });
+    let class = format!("gn-pad a-{}{}{}{}", action.class(), if running() { " running" } else { "" }, if latched { " latched" } else { "" }, if locked { " locked" } else { "" });
     let state = match sliding {
         Some(t) if t >= 1.0 => "Let go to lock",
         Some(t) if t > 0.15 => "Slide to lock",
@@ -754,7 +778,7 @@ fn More(here: Here) -> Element {
             div { class: "gn-more-head",
                 b { "Masters" }
                 Guarded { class: "gn-key reset", ms: RESET_MS, on_fire: reset, hint: "Hold to reset every master", "data-console-press": "reset", "Reset" }
-                button { class: "gn-key done", "data-console-press": "done", onclick: move |_| ui.write().more = false, "Done" }
+                button { class: "gn-key close", "data-console-press": "done", onclick: move |_| ui.write().more = false, "Done" }
             }
             div { class: "gn-masters",
                 for fader in MasterFader::ALL {

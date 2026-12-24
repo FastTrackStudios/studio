@@ -19,10 +19,15 @@
 //! - [`parts`]: faders, guarded buttons and the pointer they share.
 
 pub mod busk;
+pub mod fx;
+pub mod groups;
 pub mod home;
+pub mod looks;
 pub mod pages;
 pub mod parts;
+pub mod rig;
 pub mod shell;
+pub mod show;
 
 /// The pages' one stylesheet.
 pub const STYLE: &str = include_str!("../assets/ignition.css");

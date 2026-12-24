@@ -191,7 +191,7 @@ mod ignition_page {
         let mut busk = crate::lights_busk::use_ignition(screen, shown);
         use_hook(move || busk.write().auto = true);
         rsx! {
-            crate::launcher::IgnitionHere { tab: Tab::LightMacros, shows: Default::default(), feed: rsx! {}, status: String::new() }
+            crate::launcher::IgnitionHere { tab: Tab::LightMacros, shows: Default::default(), feed: rsx! {} }
         }
     }
 }

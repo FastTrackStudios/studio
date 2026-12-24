@@ -64,9 +64,9 @@ impl Grab {
 pub fn Room(class: String, children: Element) -> Element {
     let held = use_signal(Vec::new);
     let grab = use_context_provider(|| Grab(held));
-    let said = use_signal(|| (String::new(), 0_u64));
-    use_context_provider(|| Say(said));
-    let words = said.read().0.clone();
+    let own = use_signal(|| (String::new(), 0_u64));
+    let said = use_context_provider(|| try_consume_context::<Say>().unwrap_or(Say(own)));
+    let words = said.0.read().0.clone();
     rsx! {
         div { class,
             onpointermove: move |event: PointerEvent| {
@@ -87,6 +87,12 @@ pub fn Room(class: String, children: Element) -> Element {
 pub struct Say(Signal<(String, u64)>);
 
 impl Say {
+    /// For a page above its [`Room`], to say its own.
+    #[must_use]
+    pub fn new() -> Say {
+        Say(Signal::new((String::new(), 0)))
+    }
+
     #[must_use]
     pub fn here() -> Say {
         let own = use_signal(|| (String::new(), 0));

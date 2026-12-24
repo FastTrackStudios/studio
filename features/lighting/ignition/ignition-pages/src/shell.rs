@@ -248,6 +248,9 @@ pub fn IgnitionFrame(
     #[props(default = WindowId::main())] window: WindowId,
     #[props(default)] tabs: Option<Element>,
     #[props(default)] over: Option<Element>,
+    /// The app's own faces at the control bar's right end.
+    #[props(default)]
+    status: Option<Element>,
     children: Element,
 ) -> Element {
     let shell = use_context_provider(|| Shell::new(size));
@@ -265,7 +268,7 @@ pub fn IgnitionFrame(
                 theme: theme(phone),
                 inside: tabs,
                 phone_top_bar: phone.then(|| rsx! { LiveStrip {} }),
-                control_bar: (!phone).then(|| rsx! { DeskBar {} }),
+                control_bar: (!phone).then(|| rsx! { DeskBar { status } }),
                 over,
                 destinations: if phone { Page::ALL.into_iter().map(|page| Destination::new(page.id(), page.label(), page.icon())).collect() } else { Vec::new() },
                 destination: (!home()).then(|| page().id().to_owned()),
@@ -320,7 +323,7 @@ fn LiveState(strip: Strip) -> Element {
         _ => String::new(),
     };
     rsx! {
-        button { class: "gn-live out {strip.output.class()}", title: "{fault}", "data-strip-press": "output", "data-output": strip.output.class(),
+        button { class: "gn-live out o-{strip.output.class()}", title: "{fault}", "data-strip-press": "output", "data-output": strip.output.class(),
             onclick: move |_| shell.press(ShellPress::Output),
             span { class: "gn-live-dot" }
             span { class: "gn-live-k", {strip.output.word()} }
@@ -345,7 +348,7 @@ fn LiveState(strip: Strip) -> Element {
 /// A desktop's control bar: the pages, the song and its transport, the
 /// live state.
 #[component]
-fn DeskBar() -> Element {
+fn DeskBar(status: Option<Element>) -> Element {
     let shell = use_shell();
     let strip = shell.strip.read().clone();
     let (page, home) = ((shell.page)(), (shell.home)());
@@ -377,6 +380,7 @@ fn DeskBar() -> Element {
                 }
             }
             div { class: "gn-bar-side right",
+                {status}
                 LiveState { strip }
             }
         }

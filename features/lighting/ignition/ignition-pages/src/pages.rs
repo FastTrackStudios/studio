@@ -13,11 +13,16 @@ use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::ignition::{Ask, Ignition, IgnitionPress, Mode, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
-use launcher_view::{InLauncher, LightControls, now_ms, use_busk, use_send};
+use launcher_view::{InLauncher, now_ms, use_busk, use_send};
 
 use crate::busk::{BuskPage, Ui};
+use crate::fx::FxPage;
+use crate::groups::{Hands, use_picked};
 use crate::home::HomePage;
-use crate::parts::Room;
+use crate::looks::LooksPage;
+use crate::parts::{Room, Say};
+use crate::show::ShowPage;
+use crate::rig::RigPage;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, use_shell};
 
 /// How the page is laid out: a phone's one column, an iPad upright (the
@@ -44,9 +49,9 @@ impl Layout {
     #[must_use]
     pub fn class(self) -> &'static str {
         match self {
-            Layout::Phone => "phone",
-            Layout::Tall => "tall",
-            Layout::Wide => "wide",
+            Layout::Phone => "is-phone",
+            Layout::Tall => "is-tall",
+            Layout::Wide => "is-wide",
         }
     }
 }
@@ -89,7 +94,6 @@ pub fn Pages(
     tab: Tab,
     /// The stage's picture, the app's to draw.
     feed: Element,
-    #[props(default)] status: String,
     /// The song's shows (none: Realtime, or nothing programmed).
     #[props(default)]
     shows: Shows,
@@ -114,6 +118,9 @@ pub fn Pages(
     #[props(default)]
     output: Output,
     #[props(default)] on_output: Option<EventHandler<()>>,
+    /// What each universe is doing on the wire (Rig's Outputs).
+    #[props(default)]
+    wire: Option<ReadSignal<Option<dmx_out::OutputStatus>>>,
     /// The lights off the show by hand, as the engine says.
     #[props(default)]
     manual: Option<bool>,
@@ -140,7 +147,23 @@ pub fn Pages(
             on_desk.call(press);
         }
     });
+    let address_press = use_callback(move |press| {
+        if let Some(on_address) = on_address {
+            on_address.call(press);
+        }
+    });
+    let test_press = use_callback(move |press| {
+        if let Some(on_test) = on_test {
+            on_test.call(press);
+        }
+    });
+    let output_press = use_callback(move |()| {
+        if let Some(on_output) = on_output {
+            on_output.call(());
+        }
+    });
     let send = use_send(light);
+    let say = use_context_provider(Say::new);
     let mut ui = use_signal(Ui::default);
     let empty = use_signal(PhoneDesk::default);
     let here: ReadSignal<PhoneDesk> = desk.unwrap_or_else(|| empty.into());
@@ -155,7 +178,7 @@ pub fn Pages(
     let page = Page::of(tab);
     // Something to play: a set's song.
     let playing = launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine()).then_some(playing);
-    tell(shell, page, busk, stage, &venue, output, launcher, playing);
+    tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
     let pressed = use_callback(move |press: ShellPress| {
         let mut home = shell.home;
         match press {
@@ -169,8 +192,14 @@ pub fn Pages(
             ShellPress::Home => home.toggle(),
             ShellPress::Stage => stage.toggle(),
             ShellPress::Output => {
-                if let Some(on_output) = on_output {
-                    on_output.call(());
+                // A fault says what's wrong; the output is turned from the rest.
+                let fault = match &shell.strip.peek().output {
+                    Output::Fault(why) => Some(why.clone()),
+                    _ => None,
+                };
+                match fault {
+                    Some(why) => say.say(why),
+                    None => output_press.call(()),
                 }
             }
             ShellPress::Master => {
@@ -192,6 +221,7 @@ pub fn Pages(
         let mut on = shell.on;
         on.set(Some(pressed));
     });
+    let hands = Hands { desk: here, picked: use_picked(), press: desk_press, send };
     let layout = Layout::of((shell.size)());
     let home = (shell.home)();
     let view = busk.read().view;
@@ -206,28 +236,27 @@ pub fn Pages(
                 }
                 BuskPage { desk: here, on_light: light, ui }
             },
-            // Not yet in the new design: the pages as they were.
-            Page::Show | Page::Looks | Page::Fx | Page::Rig => rsx! {
-                div { class: "gn-old",
-                    LightControls {
-                        tab, status, feed_shown: false, on_toggle_feed: move |()| stage.toggle(), shows, at: at(), on_ask, on_light: light, start,
-                        desk: desk.map(|desk| desk()), on_desk: desk_press, patch, on_address, tested, on_test, ig: Some(ig),
-                    }
-                }
-            },
+            Page::Show => rsx! { ShowPage { ig, at, press } },
+            Page::Looks if desk.is_some() => rsx! { LooksPage { tab, hands, on_light: light } },
+            Page::Fx if desk.is_some() => rsx! { FxPage { hands, on_light: light } },
+            Page::Rig => rsx! { RigPage { hands, on_light: light, patch, on_address: address_press, tested, on_test: test_press, wire, output, on_output: output_press } },
+            // The desk isn't here (a browser on its own): nothing to program.
+            Page::Looks | Page::Fx => rsx! { div { class: "gn-empty", b { "No desk here" } } },
         }
     };
+    // An action's controls open where the stage was: the pads don't move.
+    let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Live && ui.read().controls_open());
     // A desktop's transport is on its control bar.
-    let song = playing.filter(|_| layout == Layout::Phone).map(|playing| rsx! { SongBar { shell, progress, playing } });
+    let song = playing.filter(|_| layout == Layout::Phone).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Live | Page::Show) || home } });
     rsx! {
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
             div { class: "gn-page", "data-page-shown": if home { "home" } else { page.id() }, "data-ignition-mode": mode.name(), "data-view": view.name(),
                 class: if view != View::Live { "ringed" },
-                if layout == Layout::Phone && stage() && !home {
-                    div { class: "gn-stage", "data-lights-feed": "", {feed.clone()} }
+                if staged {
+                    div { class: if matches!(page, Page::Live | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
-                div { class: "gn-body", {body} }
+                div { class: if staged { "gn-body staged" } else { "gn-body" }, {body} }
                 {song}
             }
             if layout != Layout::Phone {
@@ -291,9 +320,9 @@ fn ShowBar(name: String, synced: bool, press: Callback<IgnitionPress>) -> Elemen
 
 /// The song under the page: its bar and the transport, over the foot.
 #[component]
-fn SongBar(shell: Shell, progress: Option<Element>, playing: bool) -> Element {
+fn SongBar(shell: Shell, progress: Option<Element>, playing: bool, slim: bool) -> Element {
     rsx! {
-        div { class: "gn-song", "data-home-transport": "",
+        div { class: if slim { "gn-song slim" } else { "gn-song" }, "data-home-transport": "",
             if let Some(progress) = progress {
                 div { class: "gn-song-bar", "data-home-progress": "app", {progress} }
             }

@@ -23,6 +23,8 @@ launcher-model.workspace = true
 # The busk shared by the pages, the link to a lights machine, the fixture tester, the icons.
 launcher-view.workspace = true
 fixture-test.workspace = true
+# What the outputs say of themselves (Rig's Outputs).
+dmx-out.workspace = true
 playback.workspace = true
 # Guarded presses, the beat's lamps.
 futures-timer.workspace = true
@@ -35,3 +37,4 @@ futures-timer = { workspace = true, features = ["wasm-bindgen"] }
 headless-window.workspace = true
 # The library's looks and presets, for the pages' tests and pictures.
 ignition-library.workspace = true
+setlist.workspace = true
