@@ -36,6 +36,14 @@ pub struct Row {
     pub send: Option<SendId>,
 }
 
+/// The first group of the mix, if it has any.
+pub fn first_group(project: &ProjectState) -> Option<TrackId> {
+    rows(project, None, None)
+        .into_iter()
+        .find(|row| row.folder)
+        .and_then(|row| track_of(row.id))
+}
+
 fn track_of(id: StripId) -> Option<TrackId> {
     match id {
         StripId::Track(track) => Some(track),
@@ -181,14 +189,17 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
     use_context_provider(|| hand);
     let Hand { mut held, mut bus, .. } = hand;
     let listed = use_memo(move || buses(&touch.project.read()));
-    // A bus or a group taken away (undone, or by someone else) is left.
-    let here = use_memo(move || {
+    // A bus or a group taken away (undone, or by someone else) is left. Two
+    // panes open on the first group, not on nothing.
+    let here = use_memo(use_reactive!(|wide| {
         let project = touch.project.read();
         (
-            group().filter(|id| project.tracks.get(*id).is_some()),
+            group()
+                .filter(|id| project.tracks.get(*id).is_some())
+                .or_else(|| wide.then(|| first_group(&project)).flatten()),
             bus().filter(|id| project.tracks.get(*id).is_some()),
         )
-    });
+    }));
     let top = use_memo(move || rows(&touch.project.read(), None, here().1));
     let inside = use_memo(move || {
         here()
@@ -269,7 +280,7 @@ pub fn MixerPage(width: f64, wide: bool) -> Element {
                     }
                 }
             }
-            if wide {
+            if wide && here().0.is_some() {
                 div { class: "st-two even",
                     div { class: "st-pane", div { class: "st-scroll",
                         Rows { rows: top(), open: here().0, width: fader(pane(1.0 / 2.25)), on_into: move |id| group.set(Some(id)) }

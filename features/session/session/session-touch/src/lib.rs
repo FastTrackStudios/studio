@@ -42,7 +42,7 @@ pub struct SetSong {
 }
 
 /// What the pages show and where a press goes: the host's, shared down.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub struct Touch {
     pub project: ReadSignal<ProjectState>,
     /// Seconds along the song.
@@ -124,7 +124,7 @@ fn Head() -> Element {
         div { class: "st-head",
             button { class: "title", "data-touch": "songs", aria_expanded: "{choosing}", onclick: move |_| choosing.toggle(),
                 span { class: "of num", "{n + 1}/{of}" }
-                "{title}"
+                span { class: "name", "{title}" }
             }
             if let Some(key) = key { span { class: "st-fact key", "data-touch-key": "", "{key}" } }
             span { class: "st-fact num", "data-touch-tempo": "", "{tempo}" }

@@ -336,9 +336,9 @@ pub enum NowPress {
 pub fn shows_now_playing(at: &Where) -> bool {
     match at.top() {
         None => true,
-        Some(Opened::Setlist(_) | Opened::Notes(_)) => {
-            at.set() == Some(TabSet::Overview) && !matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics))
-        }
+        // Notes has no tabs of its own: the bar is all that stops the song.
+        Some(Opened::Notes(_)) => true,
+        Some(Opened::Setlist(_)) => at.set() == Some(TabSet::Overview) && !matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics)),
         Some(_) => false,
     }
 }
@@ -437,7 +437,9 @@ pub fn Foot(
                 .map(|tab| {
                     let on = showing == Some(tab) || (tab == Tab::More && at.sheet);
                     let (name, icon) = touch.and_then(|touch| touch_tab(tab, touch)).unwrap_or((tab.name(), tab_icon(tab)));
-                    (name.to_owned(), icon, on, Press::Tab(tab), lead_class(tab))
+                    // A thumb's pages are the set: none of them leads to it.
+                    let class = if touch.is_some() { "tab fav" } else { lead_class(tab) };
+                    (name.to_owned(), icon, on, Press::Tab(tab), class)
                 })
                 .collect();
             if touch.is_some() {

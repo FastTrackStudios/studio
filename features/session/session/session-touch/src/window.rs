@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use dioxus::prelude::*;
-use headless_window::{At, Headless};
+use headless_window::Headless;
 use mixer::{Levels, StripId};
 use project::ProjectState;
 use timeline_view_model::Edit;
@@ -115,17 +115,24 @@ fn every_page_fits_a_phone_and_a_tablet() {
 }
 
 #[test]
+fn a_tablets_second_pane_opens_on_a_group() {
+    let kick = "[data-touch-strip=Kick]";
+    assert!(opened(Page::Mixer, false).find(kick).is_none(), "a phone's groups are shut");
+    assert!(opened(Page::Mixer, true).find(kick).is_some(), "the drums' tracks beside them");
+}
+
+#[test]
 fn a_finger_along_a_fader_moves_that_strip_only() {
     let mut window = opened(Page::Mixer, false);
     let before = view_fixtures::named("band").expect("the band").project;
     let first = crate::mix::rows(&before, None, None).remove(0);
     let StripId::Track(id) = first.id else { panic!("a track's") };
-    let At { x, y } = window.middle("[data-touch-fader]").expect("a fader");
-    window.down(At { x, y }, 0.0);
+    let (x, y) = window.middle("[data-touch-fader]").expect("a fader");
+    window.down((x, y), 0.0);
     for by in [12.0, 40.0, 80.0] {
-        window.move_to(At { x: x - by, y }, true, 10.0);
+        window.move_to((x - by, y), true, 10.0);
     }
-    window.up(At { x: x - 80.0, y }, 20.0);
+    window.up((x - 80.0, y), 20.0);
     let after = NOW.with_borrow(|now| now.0.clone());
     assert!(after.mixer.strip(id).gain < before.mixer.strip(id).gain, "turned down");
     let others = |project: &ProjectState| {

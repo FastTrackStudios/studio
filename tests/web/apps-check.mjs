@@ -439,6 +439,26 @@ async function run() {
     }
   };
 
+  // The set's own pages on a phone or a tablet: chart and lyrics with the
+  // transport under them, Notes with the song still in reach.
+  const setWalk = async (app, tag, label) => {
+    const small = async (page, where) => {
+      const under = await js(`[...document.querySelectorAll(${JSON.stringify(where)})].map((b) => [b.getBoundingClientRect(), b]).filter(([r]) => r.width && (r.width < 43.5 || r.height < 43.5)).map(([r, b]) => (b.dataset.homePress || b.className) + " " + Math.round(r.width) + "x" + Math.round(r.height))`);
+      check(`${tag}: ${page}'s buttons are a thumb's`, under.length === 0, under.join(", "));
+    };
+    if (label === "phone") await small("the Overview", ".ln-setacts button, .bar button, .ln-foot button");
+    for (const tab of ["Chart", "Lyrics"]) {
+      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
+      const here = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)} && !!document.querySelector("[data-home-press=play-song]")`, 10000);
+      check(`${tag}: ${tab} has the transport`, here === true);
+      if (label === "phone") await small(tab, ".ln-transport button");
+      await wait(800);
+      await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+    }
+    await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === "Overview")?.click()`);
+    await until(`!!document.querySelector("[data-home-press=open-view]")`, 10000);
+  };
+
   // Session on a phone or a tablet (session-touch): each of its pages, and
   // what a thumb does there: play, jump, loop, a fader, mute, undo, a group,
   // the arrangement zoomed, a track armed.
@@ -519,7 +539,9 @@ async function run() {
       if (live) await deployed(app, origin);
       const sizes = [["phone", 402, 874], ["desktop", 1440, 900]];
       if (app.touch) sizes.splice(1, 0, ["tablet", 820, 1180]);
-      for (const [label, width, height] of sizes) {
+      // SIZES=phone,tablet: only those, so that each can be a run of its own.
+      const only = process.env.SIZES?.split(",");
+      for (const [label, width, height] of sizes.filter(([label]) => !only || only.includes(label))) {
         const tag = `${app.name} ${label}`;
         const before = errors.length;
         await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
@@ -542,6 +564,8 @@ async function run() {
         check(`${tag}: the Overview's tabs are ${app.name}'s`, app.overview.every((tab) => overviewTabs.includes(tab)) && overviewTabs.every((tab) => [...app.overview, "More"].includes(tab)), overviewTabs.join(" · "));
         await wait(400);
         await shot(`${app.name}-${label}-overview`);
+
+        if (app.touch && label !== "desktop") await setWalk(app, tag, label);
 
         // Open: into the app's view, one tab set, Back beside it.
         await press("[data-home-press=open-view]");

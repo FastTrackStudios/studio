@@ -20595,7 +20595,7 @@ version = "26.12.3"
 dependencies = [
  "comping",
  "dioxus",
- "dioxus-ssr",
+ "headless-window",
  "item",
  "marker",
  "mixer",
@@ -20609,6 +20609,7 @@ dependencies = [
  "timeline-view-model",
  "track",
  "transport",
+ "view-fixtures",
 ]
 
 [[package]]

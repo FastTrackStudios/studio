@@ -10,8 +10,9 @@
 
 /* The song, over every page: which of the set, its key, tempo and meter. */
 .st-head { flex: none; display: flex; align-items: center; gap: 10px; height: 60px; padding: 8px 16px 4px; }
-.st-head .title { flex: 1 1 0; min-width: 0; font-size: 21px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); margin-right: 8px; }
+.st-head .title { flex: 1 1 0; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 21px; font-weight: 700; text-align: left; }
+.st-head .name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-head .of { font-size: 13px; font-weight: 600; color: var(--ink-3); flex: none; }
 .st-fact { flex: none; font-size: 15px; font-weight: 650; color: var(--ink-2); }
 .st-fact.key { color: var(--accent-hover); }
 
@@ -136,7 +137,7 @@
 .st.wide .st-transport button { height: 76px; }
 .st.wide .st-row { height: 72px; grid-template-columns: minmax(0,1fr) 56px 56px; }
 .st.wide .st-row.sel .st-fader { box-shadow: inset 0 0 0 2px var(--accent); }
-.st.wide .st-rows, .st.wide .st-sections { padding-left: 0; padding-right: 0; }
+.st.wide .st-two .st-rows, .st.wide .st-two .st-sections { padding-left: 0; padding-right: 0; }
 .st .st-lane .nm.group { background: rgba(5,8,15,.82); height: 34px; margin-top: 2px; padding: 0 12px 0 5px; }
 .st-lane .turn { display: inline-flex; transition: transform .15s; }
 .st-lane .turn.open { transform: rotate(90deg); }
