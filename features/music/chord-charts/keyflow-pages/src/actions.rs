@@ -189,6 +189,8 @@ pub enum Action {
     SaveFile,
     /// The chart saved as a file for other programs.
     SaveAs(keyflow_export::Format),
+    /// The chart as this player reads it, in this window.
+    ShowFor(crate::shown::ShownFor),
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -574,6 +576,7 @@ impl Action {
             Action::Plays,
             Action::Annotate,
         ]);
+        all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -680,6 +683,7 @@ impl Action {
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
             Action::SaveFile => "chart.save-file".into(),
+            Action::ShowFor(who) => format!("chart.show-{}", who.id()),
             Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
             Action::CopyChart => "chart.copy".into(),
             Action::CloseTab => "tab.close".into(),
@@ -788,6 +792,10 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::SaveFile => "Save as a .kf file".into(),
+            Action::ShowFor(who) => who.name().map_or_else(
+                || "Show the chart as written".into(),
+                |name| format!("Show the chart for {name}").into(),
+            ),
             Action::SaveAs(keyflow_export::Format::MusicXml) => "Save as MusicXML".into(),
             Action::SaveAs(keyflow_export::Format::Midi) => "Save as MIDI".into(),
             Action::CopyChart => "Make a copy of the chart".into(),
@@ -828,7 +836,7 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam => "palette",
+            Action::SilentSpace | Action::Beam | Action::ShowFor(_) => "palette",
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
@@ -1037,6 +1045,7 @@ impl Action {
             | Action::Print
             | Action::SaveFile
             | Action::SaveAs(_)
+            | Action::ShowFor(_)
             | Action::CopyChart
             | Action::CloseTab
             | Action::NextTab

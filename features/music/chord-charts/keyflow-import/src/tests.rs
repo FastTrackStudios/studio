@@ -233,24 +233,24 @@ fn a_score_of_two_parts_is_made_from_the_first_and_says_so() {
         "Grace notes (1",
         "Ornaments",
         "Fingerings",
-        "Transposing-instrument",
         "The lyricist, “L. Yricist”",
         "The copyright, “Made up”",
     ] {
         assert_eq!(said.matches(expected).count(), 1, "{expected:?} is said:\n{said}");
     }
-    assert_eq!(done.losses.len(), 7, "and nothing else is:\n{said}");
+    assert_eq!(done.losses.len(), 6, "and nothing else is:\n{said}");
     // What the chart holds is in it.
     for kept in [
         "Everything Bagel (Subtitle Here) - C. Omposer",
-        "#F 88bpm",
+        // Its part is a B♭ instrument's: the chart is in the key it sounds in.
+        "#Eb 88bpm",
         "[A]",
         "dyn mf",
         "hairpin < ",
-        "|: ^\"Segno\" Fmaj7/A",
-        "m{ C:58( E:54-fermata) F:54 }",
+        "|: ^\"Segno\" Ebmaj7/G",
+        "m{ Bb:48( D:54-fermata) Eb:54 }",
         "T3/4",
-        "[1] ^\"Coda\" Bb7b9",
+        "[1] ^\"Coda\" Ab7b9",
         ":|",
         "@1:4 la",
     ] {

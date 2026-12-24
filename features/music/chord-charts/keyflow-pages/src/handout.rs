@@ -1,7 +1,7 @@
 //! A chart kept again under another name, and the chart out of the window: printed (a browser's print dialog saves it
 //! as a PDF too; on a computer it is a PDF, opened to print), or saved as a `.kf`, a MusicXML or a MIDI file. What the window shows is what's
-//! printed, a B♭ part when it is shown for one; the file is the chart as
-//! written. The app says how each is done ([`HandOut`]): a window only
+//! printed, a B♭ part when it is shown for one, and so is a MusicXML file; the
+//! other files are the chart as written. The app says how each is done ([`HandOut`]): a window only
 //! makes the pages.
 
 use std::future::Future;
@@ -10,10 +10,11 @@ use std::rc::Rc;
 
 use app_frame::look::{FAINT, INK, RIM};
 use dioxus::prelude::*;
-use keyflow_export::Format;
+use keyflow_export::{Format, Transposed};
 use notation_view::engraving::{Room, engrave};
 
 use crate::actions::Action;
+use crate::shown::ShownFor;
 use crate::state::Keyflow;
 
 /// What takes the chart out of the window (the app's). Each starts at once
@@ -110,13 +111,35 @@ impl Keyflow {
                     Vec::new(),
                 )
             }
-            Action::SaveAs(format) => match keyflow_export::export_text(&chart.text, format) {
-                Ok(file) => {
-                    let name = file_name(&chart.title, format.extension());
-                    (out.save(&name, format.media_type(), &file.bytes, &chart.from), file.losses)
+            Action::SaveAs(format) => {
+                let shown = *self.shown_for.peek();
+                // A transposing instrument's part is written as it's read, and
+                // sounds as the chart does; a capo's shapes are not.
+                let part = match (format, shown) {
+                    (Format::MusicXml, ShownFor::Bb | ShownFor::Eb | ShownFor::F) => shown.part(&chart),
+                    _ => None,
+                };
+                let (title, file) = match part {
+                    Some(part) => (
+                        shown.titled(&chart.title),
+                        part.and_then(|part| {
+                            let written = Transposed {
+                                steps: part.steps,
+                                semitones: part.semitones.into(),
+                            };
+                            keyflow_export::part_as_musicxml(&part.text, written)
+                        }),
+                    ),
+                    None => (chart.title.clone(), keyflow_export::export_text(&chart.text, format)),
+                };
+                match file {
+                    Ok(file) => {
+                        let name = file_name(&title, format.extension());
+                        (out.save(&name, format.media_type(), &file.bytes, &chart.from), file.losses)
+                    }
+                    Err(why) => return Some(format!("Not saved: {why}")),
                 }
-                Err(why) => return Some(format!("Not saved: {why}")),
-            },
+            }
             _ => {
                 let shown = *self.shown_for.peek();
                 let pages = match shown.of(&chart) {

@@ -287,6 +287,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         ("transcriber", &meta.transcriber),
         ("composer", &meta.composer),
         ("writer", &meta.writer),
+        ("part", &meta.part_name),
     ] {
         if let Some(value) = value {
             add(&mut item, 0, custom(names::META, [field, value.as_str()]));
@@ -1278,6 +1279,9 @@ fn text(
     let _ = writeln!(out, "\\title \"{title}\"");
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
+    }
+    if let Some(part) = field("part") {
+        let _ = writeln!(out, "\\part \"{part}\"");
     }
     for (name, value) in settings() {
         match name {

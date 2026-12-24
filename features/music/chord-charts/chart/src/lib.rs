@@ -386,6 +386,9 @@ pub enum HeaderField {
     /// The clef its staves open with, one of [`CLEFS`] (blank: the
     /// one its melodies sit in, bass for a chart of slashes).
     Clef,
+    /// Whose part it is, in the page's corner: `\part "Alto sax"` (blank:
+    /// the master rhythm, or a lead sheet).
+    Part,
     /// How it swings: `triplet`, or the share of the beat its first eighth
     /// takes (`0.6`); blank or `straight` for none.
     Swing,
@@ -410,7 +413,7 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
-            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef => None,
+            Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,
         }
     }
 }

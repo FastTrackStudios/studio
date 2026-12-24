@@ -247,11 +247,11 @@ const MATRIX: &[Row] = &[
     row(
         "transposing parts",
         None,
-        No,
+        Yes,
         Partly("the whole chart, for one reader"),
         Partly("the whole chart, for one reader"),
         No,
-        No,
+        Yes,
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
 ];
