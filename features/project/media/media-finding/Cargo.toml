@@ -1,0 +1,15 @@
+[package]
+name = "media-finding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Finding a song's media again when it isn't where the song says: which of the files of its name is it, and what was found"
+
+[package.metadata.style]
+kind = "contract"
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true

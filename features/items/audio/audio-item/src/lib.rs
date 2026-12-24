@@ -184,6 +184,34 @@ pub enum AudioItemError {
     ManyItems,
 }
 
+/// The paths of the media `items` name, their own and their takes', by any
+/// kind that names its media as an audio item does ([`SOURCE`]).
+pub fn sources<'a>(items: impl IntoIterator<Item = &'a Item>) -> impl Iterator<Item = &'a str> {
+    let data = |item: &'a Item| core::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data));
+    items.into_iter().flat_map(data).filter_map(|data| match data.get(SOURCE) {
+        Some(KindValue::Text(source)) => Some(source.as_str()),
+        _ => None,
+    })
+}
+
+/// `items`, each source `change` gives another for playing that instead:
+/// their own and their takes', whatever kind names its media as an audio
+/// item does ([`SOURCE`]).
+pub fn sources_changed<'a>(items: impl IntoIterator<Item = &'a Item>, change: impl Fn(&str) -> Option<String>) -> Vec<ItemAction> {
+    let changed = |data: &KindData| {
+        let Some(KindValue::Text(source)) = data.get(SOURCE) else { return None };
+        let mut data = data.clone();
+        data.insert(SOURCE.into(), KindValue::Text(change(source)?));
+        Some(data)
+    };
+    let of_item = |item: &'a Item| {
+        let own = changed(&item.data).map(|data| ItemAction::SetItemData { id: item.id, data });
+        let takes = item.takes.iter().filter_map(|take| changed(&take.data).map(|data| ItemAction::SetTake { id: item.id, take: item::Take { data, ..take.clone() } }));
+        own.into_iter().chain(takes).collect::<Vec<_>>()
+    };
+    items.into_iter().flat_map(of_item).collect()
+}
+
 impl AudioItemAction {
     /// What this comes to as actions on items (one each, a relink as many
     /// as play its media), or why it's refused.
@@ -194,17 +222,7 @@ impl AudioItemAction {
         if to.0.is_empty() {
             return Err(AudioItemError::NoSource);
         }
-        let relinked: Vec<ItemAction> = items
-            .all()
-            .iter()
-            .filter(|item| item.kind == KIND)
-            .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
-            .filter(|(_, audio)| audio.source == *from)
-            .map(|(id, mut audio)| {
-                audio.source.clone_from(to);
-                ItemAction::SetItemData { id, data: audio.to_data() }
-            })
-            .collect();
+        let relinked = sources_changed(items.all().iter().filter(|item| item.kind == KIND), |source| (source == from.0).then(|| to.0.clone()));
         if relinked.is_empty() {
             return Err(AudioItemError::NothingPlays);
         }
