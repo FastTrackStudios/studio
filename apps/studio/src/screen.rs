@@ -1273,10 +1273,11 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks
-                .borrow_mut()
-                .get_or_insert_with(|| EngineAsks::start(apart))
-                .ask(action, AskedFor::Done);
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(
+                action,
+                AskedFor::Done,
+                self.platform.studio.borrow().source.get(),
+            );
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -2424,7 +2425,7 @@ impl Screen {
         let steps = asks.iter().filter(|(_, asked)| asked.changes_the_song()).count();
         self.working.set(self.working.get() + steps);
         for (action, asked) in asks {
-            asking.ask(action, asked);
+            asking.ask(action, asked, self.platform.studio.borrow().source.get());
         }
         true
     }
@@ -2440,10 +2441,11 @@ impl Screen {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             return;
         };
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(Action::EditRead(query), wanted);
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(
+            Action::EditRead(query),
+            wanted,
+            self.platform.studio.borrow().source.get(),
+        );
     }
 
     /// What an edit would do, worked out for the Clean Up window.
@@ -2452,10 +2454,11 @@ impl Screen {
             return;
         };
         let query = Action::ArrangeRead(item_editing::ArrangeQuery::PreviewEdit { request });
-        self.engine_asks
-            .borrow_mut()
-            .get_or_insert_with(|| EngineAsks::start(apart))
-            .ask(query, AskedFor::CleanUp(number));
+        self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(
+            query,
+            AskedFor::CleanUp(number),
+            self.platform.studio.borrow().source.get(),
+        );
     }
 
     /// The rides this window's hand finished, each written as its own step
@@ -2476,108 +2479,115 @@ impl Screen {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
         let done = answers
             .iter()
-            .filter(|(_, asked)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_)))
+            .filter(|(_, asked, _)| !matches!(asked, AskedFor::Preview(_) | AskedFor::Judged(_) | AskedFor::CleanUp(_)))
             .count();
         if done > 0 {
             let mut busy = self.engine_busy;
             let left = busy.peek().saturating_sub(done);
             busy.set(left);
         }
-        for (ran, asked) in answers {
-            if asked.changes_the_song() {
-                self.working.set(self.working.get().saturating_sub(1));
-            }
-            if let AskedFor::Preview(number) = asked {
-                // Refused, there's nothing to show: the bar says so by
-                // saying nothing.
-                let said = answered(ran.answer).and_then(|answer| {
-                    if let editing::EditAnswer::Preview(said) = answer {
-                        Some(Rc::new(said))
-                    } else {
-                        None
-                    }
-                });
-                let mut reads = self.audio_reads;
-                reads.write().preview = Some((number, said));
-                continue;
-            }
-            if let AskedFor::Judged(number) = asked {
-                let said = answered(ran.answer).and_then(|answer| {
-                    if let editing::EditAnswer::Judge(said) = answer {
-                        Some(Rc::new(said))
-                    } else {
-                        None
-                    }
-                });
-                let mut reads = self.audio_reads;
-                reads.write().judged = Some((number, said));
-                continue;
-            }
-            if let AskedFor::CleanUp(number) = asked {
-                let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
-                    serde_json::from_value(value.unwrap_or_default())
-                        .map(Rc::new)
-                        .map_err(|why| why.to_string())
-                });
-                let mut said = self.clean_up_said;
-                said.set(clean_up_view::Said {
-                    number,
-                    report: Some(report),
-                });
-                continue;
-            }
-            if let Some(before) = ran.stepped_from {
-                self.platform.studio.borrow_mut().stepped_apart(before);
-            }
-            if let AskedFor::Notes = asked {
-                let mut hearing = self.tuning_hearing;
-                let left = hearing.peek().saturating_sub(1);
-                hearing.set(left);
-            }
-            match (ran.answer, asked) {
-                (Ok(Some(value)), AskedFor::Sung(source)) => {
-                    if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
-                        let mut heard = self.tuning_heard;
-                        heard.write().insert(source, Rc::new((&curve).into()));
-                    }
-                }
-                (Ok(Some(value)), AskedFor::BestComp(folder)) => {
-                    if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
-                        let project = self.platform.studio.borrow().project();
-                        if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
-                            self.run(edit);
-                        }
-                    }
-                }
-                (Ok(Some(value)), AskedFor::Cursor) => {
-                    if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
-                        self.run(timeline::TimelineAction::SetEditCursor { at }.into());
-                    }
-                }
-                (Ok(Some(value)), AskedFor::Staging) => {
-                    // Set here, not in the engine: one step this window undoes.
-                    if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
-                        if let Some(peak) = staged.peak_that_held_all() {
-                            let mut refused = self.refused;
-                            let most = staged.target.max_true_peak;
-                            refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
-                        }
-                        self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
-                    }
-                }
-                (Ok(Some(value)), AskedFor::MissingMedia) => {
-                    if let Ok(finding) = serde_json::from_value(value) {
-                        self.media_looked_for(finding);
-                    }
-                }
-                (Ok(_), _) => {}
-                (Err(why), _) => {
-                    let mut refused = self.refused;
-                    refused.set(Some(why.to_string()));
-                }
-            }
-            self.redraw();
+        for (ran, asked, source) in answers {
+            // What comes of it is its asker's, an agent's too, not this
+            // window's person's.
+            self.from(source, || self.take_engine_answer(ran, asked));
         }
+    }
+
+    /// One answer of [`take_engine_answers`](Self::take_engine_answers).
+    fn take_engine_answer(&self, ran: crate::studio::RanApart, asked: AskedFor) {
+        if asked.changes_the_song() {
+            self.working.set(self.working.get().saturating_sub(1));
+        }
+        if let AskedFor::Preview(number) = asked {
+            // Refused, there's nothing to show: the bar says so by
+            // saying nothing.
+            let said = answered(ran.answer).and_then(|answer| {
+                if let editing::EditAnswer::Preview(said) = answer {
+                    Some(Rc::new(said))
+                } else {
+                    None
+                }
+            });
+            let mut reads = self.audio_reads;
+            reads.write().preview = Some((number, said));
+            return;
+        }
+        if let AskedFor::Judged(number) = asked {
+            let said = answered(ran.answer).and_then(|answer| {
+                if let editing::EditAnswer::Judge(said) = answer {
+                    Some(Rc::new(said))
+                } else {
+                    None
+                }
+            });
+            let mut reads = self.audio_reads;
+            reads.write().judged = Some((number, said));
+            return;
+        }
+        if let AskedFor::CleanUp(number) = asked {
+            let report = ran.answer.map_err(|why| why.to_string()).and_then(|value| {
+                serde_json::from_value(value.unwrap_or_default())
+                    .map(Rc::new)
+                    .map_err(|why| why.to_string())
+            });
+            let mut said = self.clean_up_said;
+            said.set(clean_up_view::Said {
+                number,
+                report: Some(report),
+            });
+            return;
+        }
+        if let Some(before) = ran.stepped_from {
+            self.platform.studio.borrow_mut().stepped_apart(before);
+        }
+        if let AskedFor::Notes = asked {
+            let mut hearing = self.tuning_hearing;
+            let left = hearing.peek().saturating_sub(1);
+            hearing.set(left);
+        }
+        match (ran.answer, asked) {
+            (Ok(Some(value)), AskedFor::Sung(source)) => {
+                if let Ok(vocal_tuning::TuningAnswer::Curve(curve)) = serde_json::from_value(value) {
+                    let mut heard = self.tuning_heard;
+                    heard.write().insert(source, Rc::new((&curve).into()));
+                }
+            }
+            (Ok(Some(value)), AskedFor::BestComp(folder)) => {
+                if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
+                    let project = self.platform.studio.borrow().project();
+                    if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
+                        self.run(edit);
+                    }
+                }
+            }
+            (Ok(Some(value)), AskedFor::Cursor) => {
+                if let Some(at) = value.get("at").and_then(serde_json::Value::as_f64) {
+                    self.run(timeline::TimelineAction::SetEditCursor { at }.into());
+                }
+            }
+            (Ok(Some(value)), AskedFor::Staging) => {
+                // Set here, not in the engine: one step this window undoes.
+                if let Ok(staged) = serde_json::from_value::<gain_staging::Staged>(value) {
+                    if let Some(peak) = staged.peak_that_held_all() {
+                        let mut refused = self.refused;
+                        let most = staged.target.max_true_peak;
+                        refused.set(Some(format!("Not raised: it peaks at {peak:.1} dB, over {most:.1}")));
+                    }
+                    self.run_actions(studio_engine::gain_staged(&staged).into_iter().filter_map(named).collect());
+                }
+            }
+            (Ok(Some(value)), AskedFor::MissingMedia) => {
+                if let Ok(finding) = serde_json::from_value(value) {
+                    self.media_looked_for(finding);
+                }
+            }
+            (Ok(_), _) => {}
+            (Err(why), _) => {
+                let mut refused = self.refused;
+                refused.set(Some(why.to_string()));
+            }
+        }
+        self.redraw();
     }
 
     /// What the engine came to looking for a song's media as it opened,
@@ -4856,25 +4866,25 @@ fn answered(answer: Result<Option<serde_json::Value>, actions::Refusal>) -> Opti
     }
 }
 
-/// What an engine ask comes back with, and what it was asked for.
-type EngineAnswer = (crate::studio::RanApart, AskedFor);
+/// What an engine ask comes back with, what it was asked for, and by whom.
+type EngineAnswer = (crate::studio::RanApart, AskedFor, crate::studio::Source);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor, crate::studio::Source)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start(apart: crate::studio::Apart) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor, crate::studio::Source)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, wanted) in asked {
+            for (action, wanted, source) in asked {
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((apart.run(action), wanted));
+                let _ = answer.send((apart.run(action), wanted, source));
             }
         });
         if let Err(why) = started {
@@ -4883,9 +4893,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, asked: AskedFor) {
+    fn ask(&self, action: Action, asked: AskedFor, source: crate::studio::Source) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, asked));
+        let _ = self.asks.send((action, asked, source));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {

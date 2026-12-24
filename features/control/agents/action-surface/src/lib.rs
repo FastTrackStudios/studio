@@ -131,7 +131,7 @@ pub struct ActionSurface<R> {
     renamed: Vec<Op>,
     /// The open group.
     group: Mutex<Option<Group>>,
-    /// The actions done while it's open, reads aside, each once: what a
+    /// The document's edits done while it's open, each once: what a
     /// group that can't be taken back says it left.
     ran: Mutex<Option<Vec<String>>>,
     /// The history step a caller opened itself through this surface
@@ -465,7 +465,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
 
     fn call(&self, op: &str, args: Value) -> Result<Value, Fault> {
         let found = self.op(op)?;
-        let (name, reads) = (found.name.clone(), found.effect == Effect::Reads);
+        let name = found.name.clone();
         let mut call = match args {
             Value::Null => serde_json::Map::new(),
             Value::Object(fields) => fields,
@@ -485,6 +485,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
             actions::Action::ProjectHistory(step) => Some(step.clone()),
             _ => None,
         };
+        let edits = action.is_document_edit();
         let request = Request { by: self.by, action };
         match self.runner.run(request) {
             Ok(answer) => {
@@ -494,7 +495,7 @@ impl<R: Runner + 'static> Surface for ActionSurface<R> {
                     Some(history::HistoryAction::EndHistoryStep { .. }) => *open = None,
                     _ => {}
                 }
-                if !reads
+                if edits
                     && let Some(ran) = &mut *self.ran.lock().unwrap_or_else(PoisonError::into_inner)
                     && !ran.contains(&name)
                 {
