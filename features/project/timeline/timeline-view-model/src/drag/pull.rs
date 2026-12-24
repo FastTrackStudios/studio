@@ -61,16 +61,24 @@ pub fn pulled(item: &Item, from: f64, to: f64) -> Vec<ItemAction> {
     let markers = || item.stretch_markers.iter().filter(clear).map(|marker| marker.position);
     let before = markers().filter(|at| *at < note.position).fold(f64::NEG_INFINITY, f64::max);
     let after = markers().filter(|at| *at > note.position).fold(f64::INFINITY, f64::min);
+    // A marker a little past the reach (this note's own, once pulled) will do.
     let reach = REACH * rate;
-    let low = (note.position - reach).max(0.0);
-    let high = (note.position + reach).min(whole);
-    let (first, last) = (before.max(low), after.min(high));
-    if note.position - first < 1e-3 || last - note.position < 1e-3 {
+    let low = if note.position - before <= 2.0 * reach {
+        before
+    } else {
+        (note.position - reach).max(0.0)
+    };
+    let high = if after - note.position <= 2.0 * reach {
+        after
+    } else {
+        (note.position + reach).min(whole)
+    };
+    if note.position - low < 1e-3 || high - note.position < 1e-3 {
         return Vec::new();
     }
     let to = (note.position + (to - from) * rate).clamp(
-        note.position - (note.position - first) * MOST,
-        note.position + (last - note.position) * MOST,
+        note.position - (note.position - low) * MOST,
+        note.position + (high - note.position) * MOST,
     );
     let id = item.id;
     let add = |pin: Pin| ItemAction::AddStretchMarker { id, marker: pin.marker() };
