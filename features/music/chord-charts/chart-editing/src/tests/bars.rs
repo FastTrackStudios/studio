@@ -98,6 +98,15 @@ fn a_key_a_meter_or_a_tempo_begun_in_bars_taken_out_begins_after_them() {
 }
 
 #[test]
+fn swing_begun_in_bars_taken_out_begins_after_them() {
+    let swings = "VS 4\nG\n^\"Swing\" A\nE\n^\"Straight\" D\n";
+    assert_eq!(without(swings, 2, 2), "VS 3\nG\n^\"Swing\" E\n^\"Straight\" D\n");
+    assert_eq!(without(swings, 2, 3), "VS 2\nG\n^\"Straight\" D\n");
+    // A bar put in with its own leaves the next one as it was.
+    assert_eq!(with("VS 2\nG\nC\n", 2, "^\"Swing\" D"), "VS 3\nG\n^\"Swing\" D\n^\"Straight\" C\n");
+}
+
+#[test]
 fn words_go_with_their_bars_and_the_others_move() {
     let sung = "VS 4\nG\nC\nEm\nD\n[lyrics lrc]\n@1 Paper @2 kites\n@3 over @4 town\n";
     assert_eq!(without(sung, 2, 3), "VS 2\nG\nD\n[lyrics lrc]\n@1 Paper\n@2 town\n");

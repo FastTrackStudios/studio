@@ -7,7 +7,7 @@ use crate::text::chart::parser::ChartParser;
 use crate::text::chart::types::{Measure, RhythmElement};
 use crate::text::chord::{ChordRhythm, NotationSystem};
 use crate::text::time::{MusicalDuration, MusicalPositionExt, TimeSignature};
-use chord_chart::chart::{RepeatMark, Volta};
+use chord_chart::chart::{BarlineStyle, RepeatMark, Volta};
 
 impl<'a> ChartParser<'a> {
     pub(super) fn parse_chord_length_value(token: &str, time_sig: TimeSignature) -> Option<(ChordRhythm, MusicalDuration)> {
@@ -225,6 +225,7 @@ impl<'a> ChartParser<'a> {
         copy.pace.clear();
         copy.volta_start = None;
         copy.starts = None;
+        copy.end_barline = BarlineStyle::Normal;
         copy.start_repeat = RepeatMark::None;
         copy.end_repeat = RepeatMark::None;
         copy.repeat_count = 1;

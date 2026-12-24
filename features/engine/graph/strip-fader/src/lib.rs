@@ -338,6 +338,24 @@ impl Lanes {
         Some(trim.unwrap_or(1.0) * vca.gain * envelope)
     }
 
+    /// The strip's own gain, where its volume envelope doesn't replace it.
+    fn fader(&self, settings: &Settings) -> f64 {
+        if self.volume_replaces && self.volume.is_some() {
+            1.0
+        } else {
+            settings.gain
+        }
+    }
+
+    /// The strip's own pan, where its pan envelope doesn't replace it.
+    fn knob(&self, settings: &Settings) -> f64 {
+        if self.pan_replaces && self.pan.is_some() {
+            0.0
+        } else {
+            settings.pan
+        }
+    }
+
     /// The matrix from the envelopes' values (volume, trim, pan, pre-FX
     /// pan, the mute's level ([`mute_level`]), width; `None` where there's
     /// no envelope), and whether the mute envelope mutes.
@@ -347,18 +365,8 @@ impl Lanes {
         if settings.silent || level >= 1.0 {
             return (Gains::SILENT, muted_by_envelope);
         }
-        let fader = if self.volume_replaces && self.volume.is_some() {
-            1.0
-        } else {
-            settings.gain
-        };
-        let volume = fader * volume.unwrap_or(1.0) * trim.unwrap_or(1.0) * (1.0 - level);
-        let knob = if self.pan_replaces && self.pan.is_some() {
-            0.0
-        } else {
-            settings.pan
-        };
-        let pan = (knob + pan.unwrap_or(0.0) + pan_pre_fx.unwrap_or(0.0)).clamp(-1.0, 1.0);
+        let volume = self.fader(settings) * volume.unwrap_or(1.0) * trim.unwrap_or(1.0) * (1.0 - level);
+        let pan = (self.knob(settings) + pan.unwrap_or(0.0) + pan_pre_fx.unwrap_or(0.0)).clamp(-1.0, 1.0);
         let knob_width = if self.width_replaces && self.width.is_some() {
             1.0
         } else {
@@ -663,7 +671,13 @@ impl StripFaderProcessor {
             // A hand's value instead of the envelope (or the setting), a trim
             // on it, or a glide back to it.
             for (n, (slot, neutral)) in [(0_usize, 1.0), (2, 0.0)].into_iter().enumerate() {
-                let under = values[slot].unwrap_or(if n == 0 { lanes_settings.gain } else { lanes_settings.pan });
+                // What's heard with no hand on it: the envelope through the
+                // strip's own setting, as `mixed` plays them.
+                let under = if n == 0 {
+                    self.playing.fader(&settings) * values[slot].unwrap_or(1.0)
+                } else {
+                    (self.playing.knob(&settings) + values[slot].unwrap_or(0.0)).clamp(-1.0, 1.0)
+                };
                 let played = match self.held[n] {
                     Held::Value(value) => Some(value),
                     Held::Trim(by) => Some(if n == 0 { under * by } else { (under + by).clamp(-1.0, 1.0) }),

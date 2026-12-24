@@ -245,6 +245,13 @@ fn swing_delays_the_second_half_of_a_beat() {
 }
 
 #[test]
+fn a_feel_is_played_from_its_bar_on() {
+    let starts = of("VS\nC_8 C_8 C_4 C_2\n^\"Swing\" C_8 C_8 C_4 C_2\n^\"Straight\" C_8 C_8 C_4 C_2\n").starts("Chords");
+    assert_eq!((starts[1], starts[9]), (0.5, 8.5), "{starts:?}");
+    assert!((starts[5] - 4.667).abs() < 0.002, "{starts:?}");
+}
+
+#[test]
 fn what_a_midi_file_has_no_place_for_is_said() {
     let out = export(&chart(&format!("{HEAD}VS\n\"Soft\" C\nG_1 \\fermata\n")), Format::Midi);
     assert_eq!(

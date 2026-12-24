@@ -497,3 +497,76 @@ fn every_play_stop_and_seek_tells_the_song_and_what_sounds() {
         "{play:#?}"
     );
 }
+
+/// A song made ready plays its stretched items by its own guide, from its
+/// first moment: it sounds the same whatever file of the guide's name the
+/// song open has, and not as it would with no guide.
+#[test]
+fn a_song_made_ready_is_phased_by_its_own_guide() {
+    let second = u64::from(RATE);
+    let guided = after_a_song_with_guide(97.0, true, second);
+    assert!(guided.iter().any(|sample| sample.abs() > 0.05), "it plays");
+    assert_eq!(
+        worst(&after_a_song_with_guide(330.0, true, second), &guided),
+        None,
+        "(sample, after another song, after the first)"
+    );
+    // Its vocoder's first hop: before a guide that came late would be heard.
+    let start = ..2_000;
+    let plain = after_a_song_with_guide(97.0, false, second);
+    assert!(worst(&guided[start], &plain[start]).is_some(), "guided from its first moment");
+}
+
+/// `frames` of song 2, gone to after a second of song 1, both made ready: a
+/// stretched tone, `guided` by the song's `over.wav` or by nothing. Song
+/// 1's `over.wav` is a tone of `hz`.
+fn after_a_song_with_guide(hz: f32, guided: bool, frames: u64) -> Vec<f32> {
+    let root = tempfile::tempdir().unwrap();
+    let folders = Folders {
+        songs: root.path().join("Songs"),
+        setlists: root.path().join("Setlists"),
+    };
+    let engine = playing();
+    let audio = audio_item::AudioItem {
+        guide: guided.then(|| audio_item::Guide {
+            source: "Media/over.wav".into(),
+            later: 0.0,
+        }),
+        ..audio_item::AudioItem::new("Media/ramp.wav")
+    };
+    let mut item = audio.item(item::ItemId(1), track::TrackId(1), 0.0, 8.0);
+    (item.rate, item.preserve_pitch) = (0.8, true);
+    let project = project::ProjectState::default()
+        .apply_all(&[
+            project::ProjectAction::Track(track::TrackAction::AddTrack {
+                track: track::Track::new(track::TrackId(1), "Kick"),
+            }),
+            project::ProjectAction::Item(item::ItemAction::AddItem { item }),
+        ])
+        .unwrap();
+    for (n, hz) in [(1, hz), (2, 211.0)] {
+        let media = folders.songs.join(format!("Song {n}/Media"));
+        let tone = |hz: f32| move |k: u32| 0.3 * (std::f32::consts::TAU * hz * k as f32 / RATE as f32).sin();
+        tone_wav(&media.join("ramp.wav"), tone(130.0));
+        tone_wav(&media.join("over.wav"), tone(hz));
+        make_song(&engine, &folders.songs, n, None, Some(project.clone()));
+    }
+    let performer = open_setlist(&engine, folders, 2);
+    render(&engine, u64::from(RATE));
+    performer.perform(PerformAction::GoToSong { entry: EntryId(2) }).unwrap();
+    render(&engine, frames)
+}
+
+/// Ten seconds of `at`, mono.
+fn tone_wav(path: &Path, at: impl Fn(u32) -> f32) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    (0..RATE * 10).for_each(|k| writer.write_sample(at(k)).unwrap());
+    writer.finalize().unwrap();
+}

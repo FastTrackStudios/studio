@@ -669,6 +669,29 @@ fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
 }
 
 #[test]
+fn a_feel_goes_over_its_bar_beside_a_road_sign_and_comes_off() {
+    use chart::{BarMark, Feel, Navigation};
+    for feel in Feel::ALL {
+        assert!(chord_chart::chart::Feel::read(feel.words()).is_some(), "{feel:?}");
+    }
+    let swing = marked(MARKED, 3, BarMark::Feel { feel: Feel::Swing }, true);
+    assert!(swing.contains("^\"Swing\" Em"), "{swing}");
+    let signed = marked(&swing, 3, BarMark::Navigation { sign: Navigation::Segno }, true);
+    let straight = marked(&signed, 3, BarMark::Feel { feel: Feel::Straight }, true);
+    assert_eq!(
+        crate::bar_marks(&straight, 3)
+            .into_iter()
+            .filter(|mark| matches!(mark, BarMark::Feel { .. }))
+            .collect::<Vec<_>>(),
+        [BarMark::Feel { feel: Feel::Straight }],
+        "one feel a bar"
+    );
+    assert!(straight.contains("Segno"), "{straight}");
+    let off = marked(&swing, 3, BarMark::Feel { feel: Feel::Swing }, false);
+    assert_eq!(off, MARKED);
+}
+
+#[test]
 fn a_bar_is_the_one_before_it_again_or_written_out() {
     use chart::BarMark;
     let sign = marked(MARKED, 5, BarMark::RepeatBar, true);
@@ -1210,4 +1233,20 @@ fn a_rit_runs_over_its_bars_and_a_tempo_ends_it() {
     assert_eq!(crate::bar_marks(&back, 2), [BarMark::ATempo { beat: 1 }], "{back}");
     let off = marked(&back, 2, BarMark::ATempo { beat: 1 }, false);
     assert!(!off.contains("a tempo"), "{off}");
+}
+
+#[test]
+fn a_bar_is_closed_with_a_double_line_and_let_go() {
+    use chart::{BarMark, Barline, Starts};
+    let at = |line| BarMark::Barline { line };
+    let double = marked(MARKED, 4, at(Barline::Double), true);
+    assert!(double.contains("Em | \\doubleBar D | C | G"), "{double}");
+    assert_eq!(crate::bar_marks(&double, 4), [at(Barline::Double)]);
+    // One line closes a bar; a break it starts with stays.
+    let page = marked(&double, 4, BarMark::Break { starts: Starts::Page }, true);
+    let last = marked(&page, 4, at(Barline::Final), true);
+    assert!(last.contains("\\finalBar") && !last.contains("\\doubleBar"), "{last}");
+    let let_go = marked(&last, 4, at(Barline::Final), false);
+    assert_eq!(crate::bar_marks(&let_go, 4), [BarMark::Break { starts: Starts::Page }], "{let_go}");
+    assert_eq!(marked(&let_go, 4, BarMark::Break { starts: Starts::Page }, false), MARKED);
 }

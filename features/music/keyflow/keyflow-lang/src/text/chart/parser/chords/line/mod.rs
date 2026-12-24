@@ -342,6 +342,12 @@ impl<'a> ChartParser<'a> {
                 continue;
             }
 
+            // So is a barline, which closes that bar.
+            if let Some(line) = crate::text::barlines::parse_barline(token_str) {
+                st.current_measure.end_barline = line;
+                continue;
+            }
+
             // Check for a command keyword (e.g. `\\fermata`, `\\accent`).
             // Commands are applied to the PREVIOUS chord.
             if token_str.starts_with('\\') && display_override.is_none() {

@@ -191,9 +191,9 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
                 .collect(),
         },
-        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
+        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Feel(_) | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
-        Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
+        Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Barline(_) | Mark::Break(_))) },
         Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
         Section {
             id: "snippets",
@@ -389,6 +389,18 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
     }
 }
 
+/// The marks of what is selected, lit: those of the first bar of a range,
+/// the dynamic on the selected beat, or where the notes selected start.
+pub(crate) fn marks_selected(text: &str, page: &PageState) -> Vec<BarMark> {
+    let notes = page.notes.filter(|_| matches!(page.selected, Selected::Beat { .. }));
+    match page.selected {
+        _ if let Some(notes) = notes => marks_on(text, notes.over[0].0, u32::from(notes.over[0].1)),
+        Selected::Beat { bar, beat } => marks_on(text, bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(text, bar, 1),
+        Selected::Section(_) | Selected::Nothing => Vec::new(),
+    }
+}
+
 /// Bar `bar`'s marks with beat `beat` selected: of its dynamics and
 /// hairpins, those from that beat.
 #[must_use]
@@ -496,15 +508,7 @@ pub fn Palette() -> Element {
         .flat_map(|section| &section.cells)
         .map(|cell| cell.action)
         .next();
-    // The selected bar's marks, lit: the first bar of a range, the
-    // dynamic on the selected beat, or where the notes selected start.
-    let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
-    let marked = match state.selected {
-        _ if let Some(notes) = notes => marks_on(&keyflow.chart.read().text, notes.over[0].0, u32::from(notes.over[0].1)),
-        Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
-        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
-        Selected::Section(_) | Selected::Nothing => Vec::new(),
-    };
+    let marked = marks_selected(&keyflow.chart.read().text, &state);
     let at = place(&state, &page);
     rsx! {
         div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow-y:scroll; overflow-x:hidden; padding:8px 8px 12px; color:{INK};",

@@ -30,6 +30,7 @@ pub enum Feature {
     Rest,
     LongRest,
     LayoutBreak,
+    Barline,
     Space,
     Cue,
     StaffText,
@@ -60,6 +61,7 @@ impl Feature {
             Feature::Rest => "rests",
             Feature::LongRest => "multi-measure rests",
             Feature::LayoutBreak => "layout breaks",
+            Feature::Barline => "double, final and dashed barlines",
             Feature::Space => "spaces",
             Feature::Cue => "instrument cues",
             Feature::StaffText => "text cues",
@@ -176,6 +178,9 @@ fn bar_facts(m: &Measure, facts: &mut Vec<(Feature, String)>) {
     }
     if let Some(starts) = m.starts {
         facts.push((Feature::LayoutBreak, format!("{starts:?}")));
+    }
+    if let Some(line) = keyflow_lang::text::barlines::written(m.end_barline) {
+        facts.push((Feature::Barline, line.into()));
     }
     if m.simile {
         facts.push((Feature::Simile, "%".into()));

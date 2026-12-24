@@ -255,6 +255,7 @@ const MATRIX: &[Row] = &[
         Yes,
     ),
     row("layout breaks", None, Yes, Yes, Yes, Yes, Yes),
+    row("double, final and dashed barlines", Some(Feature::Barline), Yes, Yes, Yes, Yes, Yes),
 ];
 
 /// The matrix as Markdown: the table above, with which fixtures use each

@@ -15,7 +15,7 @@ use chord_chart::Chart;
 use chord_chart::chart::notations::{BarlineStyle, DynamicLevel, HairpinKind, Placement, RepeatMark};
 use chord_chart::chart::settings::{ChartSetting, RepeatChordSymbols};
 use chord_chart::chart::types::Measure;
-use chord_chart::chart::{ChartClef, Command, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
+use chord_chart::chart::{ChartClef, Command, Feel, GradualKind, InstrumentGroup, LayoutBreak, Pace, RoadSign, TempoStretch, bar_tempos};
 use keyflow_lang::text::bar_times::DEFAULT_BPM;
 use spelling::Spelling;
 
@@ -121,7 +121,8 @@ impl Said {
 enum Mark {
     Rehearsal(String),
     Tempo(f64),
-    Swing(f64),
+    /// How far into a beat its second eighth is; none: even again.
+    Swing(Option<f64>),
     Words(Words),
     Sign(RoadSign, String),
     Dynamic(DynamicLevel, bool),
@@ -506,8 +507,13 @@ impl Writer<'_, '_> {
                     .settings
                     .swing
                     .filter(|swing| *swing > 0.5 && *swing < 1.0)
-                    .map(|swing| (0, Mark::Swing(swing))),
+                    .map(|swing| (0, Mark::Swing(Some(swing)))),
             );
+        }
+        if measure.staff_text.iter().any(|text| Feel::of(text).is_some()) {
+            let swung = self.score.chart.swung();
+            let share = swung.get(bar.section).and_then(|bars| bars.get(bar.index)).copied().flatten();
+            out.push((0, Mark::Swing(share)));
         }
         out.extend(bar.tempos.iter().map(|&(at, tempo)| (at, Mark::Tempo(tempo))));
         for text in words(measure) {
@@ -1026,7 +1032,14 @@ impl Writer<'_, '_> {
         match mark {
             Mark::Tempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
             Mark::GradualStops(_, tempo) | Mark::ATempo(tempo) => xml.empty("sound", &[("tempo", &trimmed(*tempo))]),
-            Mark::Swing(swing) => {
+            Mark::Swing(None) => {
+                xml.open("sound", &[]);
+                xml.open("swing", &[]);
+                xml.empty("straight", &[]);
+                xml.close();
+                xml.close();
+            }
+            Mark::Swing(Some(swing)) => {
                 // In twelfths of the beat: 2:1 is a triplet's.
                 let first = (swing * 12.0).round() as i64;
                 let by = match first {
@@ -1113,7 +1126,7 @@ fn direction_type(xml: &mut Xml, mark: &Mark, meter: (u8, u8)) {
             xml.text("per-minute", &[], &trimmed(tempo * QUARTER as f64 / beat(meter) as f64));
             xml.close();
         }
-        Mark::Swing(_) => xml.text("words", &[], "Swing"),
+        Mark::Swing(share) => xml.text("words", &[], if share.is_some() { "Swing" } else { "Straight" }),
         Mark::Words(Words {
             text,
             bold,

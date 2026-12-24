@@ -222,6 +222,7 @@ fn a_long_rest_comes_back_as_one() {
             "C\nG\n\\break R1*2\n\\pageBreak G",
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
+            "\\doubleBar C\n\\dashedBar R1*3\n\\finalBar G",
             "->90 R1*2\nT2/4 R1*3\nC",
         ] {
             let text = format!(
@@ -483,4 +484,36 @@ fn a_sign_for_several_bars_comes_back_as_one() {
         assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{written}");
         assert!(written.lines().any(|line| line.trim() == sign), "{written}");
     }
+}
+
+/// Swing from a bar on, and straight again; a repeat goes back to its own.
+#[test]
+fn a_feel_lasts_from_its_bar_until_the_next() {
+    let offbeats = |text: &str| -> Vec<f64> {
+        strokes(text)
+            .iter()
+            .map(|stroke| stroke.0)
+            .filter(|at| at.fract() > 0.01)
+            .map(|at| (at.fract() * 100.0).round() / 100.0)
+            .collect()
+    };
+    let bar = "C_8 F_8 G_4 C_2";
+    assert_eq!(
+        offbeats(&format!("\nVS 4\n{bar}\n^\"Swing\" {bar}\n{bar}\n^\"Straight\" {bar}\n")),
+        [0.5, 0.67, 0.67, 0.5]
+    );
+    assert_eq!(
+        offbeats(&format!("\\swing 0.6\n\nVS 3\n{bar}\n^\"Straight\" {bar}\n^\"Swing\" {bar}\n")),
+        [0.6, 0.5, 0.6],
+        "back to the chart's own share"
+    );
+    assert_eq!(
+        offbeats(&format!("\nVS 2\n|: {bar}\n^\"Swing\" {bar} :|\n")),
+        [0.5, 0.67, 0.5, 0.67],
+        "the second time starts straight again"
+    );
+    // The bar's words are its text: what is played adds nothing to it.
+    let chart = parse(&format!("Song - Band\n#C 90bpm 4/4\n\nVS 2\n{bar}\n^\"Swing\" {bar}\n"));
+    let back = parse(&read(&write(&chart, &played_bars(&chart))).expect("it reads back"));
+    assert_eq!(back.swung(), chart.swung());
 }

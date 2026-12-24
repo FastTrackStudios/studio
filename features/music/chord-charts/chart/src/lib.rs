@@ -401,6 +401,11 @@ pub enum HeaderField {
     /// What stands at the foot of every page (blank: the app's own; `-`
     /// for nothing).
     Footer,
+    /// Whose fretboard diagrams stand under the title, `guitar` or
+    /// `ukulele` (blank: none).
+    Fretboards,
+    /// Shapes of its own: `C x32010, G 320033` (blank: those found).
+    Frets,
 }
 
 impl HeaderField {
@@ -413,6 +418,8 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
+            Self::Fretboards => Some("fretboards"),
+            Self::Frets => Some("frets"),
             Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,
         }
     }
@@ -444,8 +451,12 @@ pub enum BarMark {
     Ending { number: u8 },
     /// A road sign over the bar.
     Navigation { sign: Navigation },
+    /// The eighths swing, or are even again, from this bar on.
+    Feel { feel: Feel },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
+    /// The bar is closed with this line instead of a plain one.
+    Barline { line: Barline },
     /// Louder or softer little by little, from beat `beat` of this bar to
     /// the end of beat `until` (0: the bar's end) of the last of `bars`
     /// bars, all in its section.
@@ -525,6 +536,48 @@ impl Gradual {
 pub enum Starts {
     Line,
     Page,
+}
+
+/// How a [`BarMark::Barline`] closes its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Barline {
+    /// Two thin lines: a part of the song ends.
+    Double,
+    /// A thin and a thick one: the music ends.
+    Final,
+    Dashed,
+}
+
+impl Barline {
+    pub const ALL: [Barline; 3] = [Barline::Double, Barline::Final, Barline::Dashed];
+}
+
+/// How a [`BarMark::Feel`] has the eighths played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Feel {
+    Swing,
+    Straight,
+}
+
+impl Feel {
+    pub const ALL: [Feel; 2] = [Feel::Swing, Feel::Straight];
+
+    /// As it's printed over the bar.
+    #[must_use]
+    pub fn words(self) -> &'static str {
+        match self {
+            Feel::Swing => "Swing",
+            Feel::Straight => "Straight",
+        }
+    }
+
+    /// The feel printed as `words`, if it's one.
+    #[must_use]
+    pub fn from_words(words: &str) -> Option<Feel> {
+        Feel::ALL.into_iter().find(|feel| feel.words() == words)
+    }
 }
 
 /// The road signs of a chart: where the band jumps, and where it lands.
@@ -908,7 +961,9 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::RepeatEnd { .. }
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
+        | BarMark::Feel { .. }
         | BarMark::Break { .. }
+        | BarMark::Barline { .. }
         | BarMark::Hairpin { .. }
         | BarMark::Gradual { .. }
         | BarMark::ATempo { .. }

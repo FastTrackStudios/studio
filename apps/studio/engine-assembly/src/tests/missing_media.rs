@@ -212,3 +212,29 @@ fn a_reaper_projects_files_are_counted_however_they_were_found() {
     assert!(found.contains(&"/gone/other song/Media/A.wav") && found.contains(&"/gone/other song/Media/B.wav"));
     assert_eq!(finding.missing, ["/gone/other song/Media/C.wav"]);
 }
+
+/// Saved somewhere else, a song names a file that isn't there now by its
+/// whole path where it was opened: found again when its disk is back.
+#[test]
+fn a_missing_file_is_still_named_where_it_was_after_a_save_elsewhere() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().canonicalize().unwrap();
+    wav(&folder.join("Opened/Media/Own.wav"), 48_000);
+    let maker = engine();
+    maker.project.execute_all(playing(&["Media/Own.wav", "Media/Away.wav"])).unwrap();
+    let song = folder.join("Opened/song.json");
+    std::fs::write(&song, serde_json::to_string(&maker.project.state()).unwrap()).unwrap();
+    let engine = engine();
+    engine.open(&song).unwrap();
+    let save = project_file::ProjectFileAction::SaveSession {
+        to: Some(folder.join("Saved").display().to_string()),
+    };
+    engine
+        .run(actions::Request {
+            by: session::Author::LOCAL,
+            action: actions::Action::ProjectFile(save),
+        })
+        .unwrap();
+    let whole = |name: &str| folder.join("Opened/Media").join(name).display().to_string();
+    assert_eq!(sources(&engine), [whole("Own.wav"), whole("Away.wav")]);
+}

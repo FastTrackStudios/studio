@@ -230,6 +230,17 @@ fn a_gradual_tempo_is_its_word_and_dashes() {
     );
 }
 
+/// A double, a dashed and a final barline close the bars they are written
+/// before, and the chart's last bar is closed as ever.
+#[test]
+fn a_bar_is_closed_with_the_line_written() {
+    picture(
+        "barlines",
+        0.4,
+        "Barlines - Test\n#C 96bpm 4/4\n\nVS 8\nC\n\\doubleBar F\n\\dashedBar G\nC\n\\finalBar F\n\\doubleBar R1*2\nC\n",
+    );
+}
+
 /// Two pages of a chart that swings, set as `setting` says.
 fn two_pages(setting: &str) -> chord_chart::Chart {
     let bars = ["C // F /", "G", "Am", "F"].repeat(20).join("\n");
@@ -280,4 +291,15 @@ fn a_chart_sets_its_printed_page() {
     let column = phone("");
     assert!(column.len() > 80);
     assert_eq!(phone("\\staff_size = 140\n\\bars_per_line = 2\n\\paper = letter\n"), column);
+}
+
+/// How each chord is held, under the title: open strings, a barre, a shape
+/// up the neck, and one of the chart's own; more rows on a phone.
+#[test]
+fn fretboard_diagrams_stand_under_the_title() {
+    let text = "Slow River - Test\n#G 96bpm 4/4\n\\fretboards = guitar\n\\frets = \"G 320033\"\n\nVS 8\nG | Bm7 | Cmaj7 | D/F#\nEm7 | F | C#m7b5 | Eb9\n";
+    let chart = keyflow_lang::text::chart::parse_chart(text).expect("the chart parses");
+    let mut view = ChartView::new().expect("view");
+    assert_golden("engraving/fretboards", &page_one(&mut view, &chart, 1, 1.5, 0.4));
+    assert_golden("engraving/fretboards-phone", &phone_page(&chart, 0, (390.0, 700.0), 1.8));
 }

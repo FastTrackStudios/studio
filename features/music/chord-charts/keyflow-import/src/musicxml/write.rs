@@ -656,8 +656,16 @@ impl Writer<'_, '_> {
             let bar = &self.part.bars[at];
             let before = self.lines_before(bar, at, at == section.bars.start);
             let run = self.rest_run(at, section.bars.end);
-            let words = self.marks(bar, at);
+            let mut words = self.marks(bar, at);
             let sign = self.bars_repeat(at, section.bars.clone());
+            // The last bar's final line and a repeat's own need no saying.
+            let closes = at + sign.unwrap_or(run).max(1) - 1;
+            if let Some(line) = self.part.bars[closes]
+                .line
+                .filter(|_| closes + 1 < self.part.bars.len() && self.signs.backward[closes].is_none())
+            {
+                words.insert(0, (0, line.to_owned()));
+            }
             let (text, alone) = if let Some(bars) = sign {
                 (
                     format!(
@@ -809,7 +817,11 @@ impl Writer<'_, '_> {
         }
         (at + 1..until.min(end))
             .take_while(|place| {
-                rests(*place) && bare(&bars[*place]) && bars[*place].meter == bars[at].meter && bars[*place].key == bars[at].key
+                rests(*place)
+                    && bars[*place - 1].line.is_none()
+                    && bare(&bars[*place])
+                    && bars[*place].meter == bars[at].meter
+                    && bars[*place].key == bars[at].key
             })
             .count()
             + 1

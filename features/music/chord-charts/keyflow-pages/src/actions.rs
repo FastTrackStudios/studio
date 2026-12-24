@@ -8,7 +8,7 @@
 //! slots, or one of Keyflow's own (a space, the `?` sheet, the transport).
 
 use app_frame::slots::{Slot, SlotAction};
-use chart::{Articulation, BarMark, ChartViewAction, Gradual, Navigation, NoteMark, Push, Starts, Swell};
+use chart::{Articulation, BarMark, Barline, ChartViewAction, Feel, Gradual, Navigation, NoteMark, Push, Starts, Swell};
 use keyflow_lang::edit::Value;
 
 use crate::parts;
@@ -329,8 +329,12 @@ pub enum Mark {
     RepeatEnd(u8),
     Ending(u8),
     Sign(Navigation),
+    /// Swing, or even eighths, from the bar on.
+    Feel(Feel),
     /// The bar starts a line, or a page.
     Break(Starts),
+    /// The line a bar is closed with.
+    Barline(Barline),
     /// Louder or softer little by little over the selected bars.
     Hairpin(Swell),
     /// Slower or faster little by little over the selected bars.
@@ -362,6 +366,8 @@ impl Mark {
             Mark::Ending(3),
         ]);
         all.extend(Navigation::ALL.map(Mark::Sign));
+        all.extend(Barline::ALL.map(Mark::Barline));
+        all.extend(Feel::ALL.map(Mark::Feel));
         all.extend([Starts::Line, Starts::Page].map(Mark::Break));
         all.extend([Swell::Crescendo, Swell::Diminuendo].map(Mark::Hairpin));
         all.extend(Gradual::ALL.map(Mark::Gradual));
@@ -388,6 +394,10 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
             Mark::Ending(n) => format!("ending.{n}"),
             Mark::Sign(sign) => format!("sign.{}", sign.words().to_lowercase().replace('.', "").replace(' ', "-")),
+            Mark::Barline(Barline::Double) => "barline.double".into(),
+            Mark::Barline(Barline::Final) => "barline.final".into(),
+            Mark::Barline(Barline::Dashed) => "barline.dashed".into(),
+            Mark::Feel(feel) => format!("feel.{}", feel.words().to_lowercase()),
             Mark::Break(Starts::Line) => "break.line".into(),
             Mark::Break(Starts::Page) => "break.page".into(),
             Mark::Hairpin(Swell::Crescendo) => "hairpin.crescendo".into(),
@@ -412,6 +422,10 @@ impl Mark {
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
             Mark::Ending(n) => format!("Ending {n}"),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "Double barline after this bar".into(),
+            Mark::Barline(Barline::Final) => "Final barline after this bar".into(),
+            Mark::Barline(Barline::Dashed) => "Dashed barline after this bar".into(),
+            Mark::Feel(feel) => format!("{} from here", feel.words()),
             Mark::Break(Starts::Line) => "Start a line here".into(),
             Mark::Break(Starts::Page) => "Start a page here".into(),
             Mark::Hairpin(Swell::Crescendo) => "Crescendo over what is selected".into(),
@@ -437,6 +451,10 @@ impl Mark {
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
             Mark::Ending(n) => format!("{n}."),
             Mark::Sign(sign) => sign.words().into(),
+            Mark::Barline(Barline::Double) => "‖".into(),
+            Mark::Barline(Barline::Final) => "𝄂".into(),
+            Mark::Barline(Barline::Dashed) => "┆".into(),
+            Mark::Feel(feel) => feel.words().into(),
             Mark::Break(Starts::Line) => "New line".into(),
             Mark::Break(Starts::Page) => "New page".into(),
             Mark::Hairpin(Swell::Crescendo) => "cresc.".into(),
@@ -472,6 +490,8 @@ impl Mark {
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
             Mark::Sign(sign) => BarMark::Navigation { sign },
+            Mark::Barline(line) => BarMark::Barline { line },
+            Mark::Feel(feel) => BarMark::Feel { feel },
             Mark::Break(starts) => BarMark::Break { starts },
             Mark::Hairpin(swell) => BarMark::Hairpin {
                 swell,

@@ -42,13 +42,13 @@ fn agreeing_equally_the_songs_own_is_taken() {
     assert_eq!(choose(WANTED, &places), Some(&places[1]));
 }
 
-/// Two songs' own takes of one name: either would be a guess. The same file
+/// Two takes of one name: either would be a guess. The same file
 /// twice is no guess.
 #[test]
 fn two_different_files_that_agree_equally_are_neither() {
     let mut places = [
-        place("/album/b/Media/12-Kick In.wav", 20, Near::Beside),
-        place("/album/a/Media/12-Kick In.wav", 10, Near::Beside),
+        place("/album/me/b/12-Kick In.wav", 20, Near::Here),
+        place("/album/me/a/12-Kick In.wav", 10, Near::Here),
     ];
     assert_eq!(choose(WANTED, &places), None);
     places[0].bytes = 10;
@@ -58,13 +58,17 @@ fn two_different_files_that_agree_equally_are_neither() {
 
 #[test]
 fn what_is_found_and_what_is_not_are_both_said() {
-    let finding = find([WANTED, "Media/gone.wav"], |name| {
-        if name == "12-kick in.wav" {
-            vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)]
-        } else {
-            vec![]
-        }
-    });
+    let finding = find(
+        [WANTED, "Media/gone.wav"],
+        |name| {
+            if name == "12-kick in.wav" {
+                vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)]
+            } else {
+                vec![]
+            }
+        },
+        |_| false,
+    );
     assert_eq!(
         finding.found,
         [Found {
@@ -91,4 +95,36 @@ fn what_was_found_and_undone_is_missing_again() {
     let undone = finding.standing(["/a/1.wav", "/b/2.wav", "/a/3.wav"]);
     assert_eq!(undone.found, finding.found[1..]);
     assert_eq!(undone.missing, ["/a/1.wav", "/a/3.wav"]);
+}
+
+/// Every song has a `Media/12-Kick In.wav`: another song's is never played
+/// for this one's, though it's the only one there is.
+#[test]
+fn another_songs_file_of_the_name_is_not_it() {
+    let beside = [place("/album/the plague/Media/12-Kick In.wav", 30, Near::Beside)];
+    assert_eq!(choose(WANTED, &beside), None, "another song, by its folder");
+    assert_eq!(choose("Media/12-Kick In.wav", &beside), None, "this song's own, gone");
+    let here = [place("/chosen/12-Kick In.wav", 30, Near::Here)];
+    assert_eq!(choose(WANTED, &here), Some(&here[0]), "in the folder a person chose, it is");
+}
+
+#[test]
+fn one_file_is_not_found_for_two_nor_for_one_when_another_plays_it() {
+    let (one, two) = ("/old/Take 1/Kick.wav", "/old/Take 2/Kick.wav");
+    let here = |_: &str| vec![place("/album/me/Media/Kick.wav", 1, Near::Here)];
+    let finding = find([one, two], here, |_| false);
+    assert_eq!(
+        (finding.found.len(), finding.missing),
+        (0, vec![one.to_owned(), two.to_owned()]),
+        "two takes, one file: neither"
+    );
+    assert_eq!(find([one], here, |_| false).found.len(), 1);
+    assert_eq!(
+        find([one], here, |to| to == "/album/me/Media/Kick.wav").missing,
+        [one],
+        "the song's own kick already"
+    );
+    // Two ways to one file, both naming its folder, are both it.
+    let (mac, linux) = ("/Volumes/x/me/Media/Kick.wav", "/mnt/x/me/Media/Kick.wav");
+    assert_eq!(find([mac, linux], here, |_| true).found.len(), 2);
 }

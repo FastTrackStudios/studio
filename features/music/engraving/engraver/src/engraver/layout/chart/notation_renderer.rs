@@ -26,12 +26,12 @@ use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
 use super::select::mark_keys;
-use crate::chart::RoadSign;
 use crate::chart::notations::{Dynamic, DynamicLevel, FiguredBass, Hairpin, HairpinKind, Placement, StaffText, SuspensionFigure, Volta};
+use crate::chart::{Feel, RoadSign};
 use crate::engraver::layout::shape::{Shape, ShapeElement};
 use crate::engraver::scene::id::{ElementType, SemanticId};
 use crate::engraver::scene::node::SceneNode;
-use crate::engraver::scene::paint::PaintCommand;
+use crate::engraver::scene::paint::{FontStyle, FontWeight, PaintCommand, TextAnchor};
 
 const DYNAMIC_COLOR: Color = super::constants::REPEAT_COLOR;
 const STAFF_TEXT_COLOR: Color = super::constants::REPEAT_COLOR;
@@ -267,13 +267,27 @@ pub fn render_staff_text(
             paints.push(PaintCommand::stroked_rect(rect, Color::BLACK, frame.spatium * 0.12));
         }
 
-        paints.push(PaintCommand::text(
-            &item.text,
-            CUE_FONT,
-            font_size,
-            Point::new(x, baseline_y),
-            STAFF_TEXT_COLOR,
-        ));
+        if Feel::of(item).is_some() {
+            // As the chart's own is beside its tempo: bold and black.
+            paints.push(PaintCommand::Text {
+                text: item.text.clone(),
+                font_family: CUE_FONT.to_owned(),
+                font_size,
+                position: Point::new(x, baseline_y),
+                color: Color::BLACK,
+                anchor: TextAnchor::Start,
+                weight: FontWeight::Bold,
+                style: FontStyle::Normal,
+            });
+        } else {
+            paints.push(PaintCommand::text(
+                &item.text,
+                CUE_FONT,
+                font_size,
+                Point::new(x, baseline_y),
+                STAFF_TEXT_COLOR,
+            ));
+        }
 
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
         node.set_element_type("staff_text");
@@ -1352,6 +1366,37 @@ mod tests {
             panic!("expected dynamic to render as a text glyph");
         };
         assert_eq!(*font_size, frame.spatium * DYNAMIC_GLYPH_SIZE_SP);
+    }
+
+    #[test]
+    fn swing_and_straight_print_bold_and_black() {
+        let said = |text: &str| StaffText {
+            text: text.to_string(),
+            beat: 1,
+            placement: Placement::Above,
+            source_default_x: None,
+            boxed: false,
+            bold: false,
+            italic: false,
+        };
+        let text_metrics = crate::engraver::layout::text_metrics::TextFontMetrics::new(std::sync::Arc::new(Vec::new()));
+        let nodes = render_staff_text(
+            &[said("Swing"), said("Straight"), said("Let ring")],
+            &test_frame(),
+            &text_metrics,
+            &mut 1,
+        );
+        let printed: Vec<_> = nodes
+            .iter()
+            .flat_map(|node| &node.commands)
+            .filter_map(|command| match command {
+                PaintCommand::Text { text, color, weight, .. } => {
+                    Some((text.as_str(), *color == Color::BLACK && *weight == FontWeight::Bold))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(printed, [("Swing", true), ("Straight", true), ("Let ring", false)]);
     }
 
     #[test]
