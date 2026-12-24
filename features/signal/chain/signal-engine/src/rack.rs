@@ -104,8 +104,18 @@ impl Rack {
         if ends.taken == SEATS {
             return Err(Full);
         }
-        let seat = Seat { on: Arc::default(), left: Arc::default() };
-        let slot = Slot { play, on: seat.on.clone(), left: seat.left.clone(), faded: 0, rung: 0, running: false };
+        let seat = Seat {
+            on: Arc::default(),
+            left: Arc::default(),
+        };
+        let slot = Slot {
+            play,
+            on: seat.on.clone(),
+            left: seat.left.clone(),
+            faded: 0,
+            rung: 0,
+            running: false,
+        };
         ends.joins.push(Box::new(slot)).map_err(|_| Full)?;
         ends.taken += 1;
         Ok(seat)
@@ -157,7 +167,12 @@ pub fn rack(rate: u32, max_frames: u32) -> (Rack, RackPlayer) {
         left: work(),
         right: work(),
     };
-    (Rack { ends: Mutex::new(Ends { joins, returns, taken: 0 }) }, player)
+    (
+        Rack {
+            ends: Mutex::new(Ends { joins, returns, taken: 0 }),
+        },
+        player,
+    )
 }
 
 impl RackPlayer {
@@ -219,7 +234,11 @@ impl RackPlayer {
                 }
             } else {
                 for (to, from) in work.iter_mut().zip(input) {
-                    slot.faded = if on { (slot.faded + 1).min(target) } else { slot.faded.saturating_sub(1) };
+                    slot.faded = if on {
+                        (slot.faded + 1).min(target)
+                    } else {
+                        slot.faded.saturating_sub(1)
+                    };
                     *to = from * gain(slot.faded, self.fade);
                 }
             }

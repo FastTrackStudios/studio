@@ -151,11 +151,7 @@ impl MidiClockPort {
     /// The MIDI system cannot be opened.
     pub fn ports() -> anyhow::Result<Vec<String>> {
         let input = midir::MidiInput::new("ignition-clock")?;
-        Ok(input
-            .ports()
-            .iter()
-            .filter_map(|p| input.port_name(p).ok())
-            .collect())
+        Ok(input.ports().iter().filter_map(|p| input.port_name(p).ok()).collect())
     }
 
     /// Opens the first input whose name contains `matching`
@@ -174,11 +170,7 @@ impl MidiClockPort {
         let port = input
             .ports()
             .into_iter()
-            .find(|p| {
-                input
-                    .port_name(p)
-                    .is_ok_and(|n| n.to_lowercase().contains(&wanted))
-            })
+            .find(|p| input.port_name(p).is_ok_and(|n| n.to_lowercase().contains(&wanted)))
             .ok_or_else(|| anyhow::anyhow!("no MIDI input matches {matching:?}"))?;
         let name = input.port_name(&port).unwrap_or_default();
         let state = std::sync::Arc::new(std::sync::Mutex::new(MidiClockDecoder::new()));
@@ -236,11 +228,7 @@ mod tests {
         assert!(!d.is_playing());
         assert_eq!(d.beats_at(t0), Some(2675.0), "a stop holds");
         d.message(&[0xF8], t0);
-        assert_eq!(
-            d.beats_at(t0),
-            Some(2675.0),
-            "clock while stopped is ignored"
-        );
+        assert_eq!(d.beats_at(t0), Some(2675.0), "clock while stopped is ignored");
     }
 
     #[test]

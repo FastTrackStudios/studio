@@ -173,7 +173,8 @@ impl<'a> ChartParser<'a> {
                 start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
                 ..repeated.clone()
             };
-            st.measures.extend(std::iter::once(opening).chain(std::iter::repeat(repeated)).take(repeats));
+            st.measures
+                .extend(std::iter::once(opening).chain(std::iter::repeat(repeated)).take(repeats));
         }
 
         st.pending_start_repeat = false;

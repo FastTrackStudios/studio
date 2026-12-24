@@ -17,7 +17,11 @@ const LOOK_MS: u64 = 250;
 /// Its two lines, its background and its text colour.
 #[must_use]
 pub fn words(blind: bool) -> (&'static str, &'static str, &'static str, &'static str) {
-    if blind { ("DMX · Blind", "room held: press for live", "#7c3aed", "#ffffff") } else { ("DMX · Live", "press for blind", "transparent", "#9a9ca3") }
+    if blind {
+        ("DMX · Blind", "room held: press for live", "#7c3aed", "#ffffff")
+    } else {
+        ("DMX · Live", "press for blind", "transparent", "#9a9ca3")
+    }
 }
 
 /// The face. `read` gives whether the output is blind now; `on_blind` is

@@ -68,7 +68,10 @@ impl Rig {
     #[must_use]
     pub fn new(fixtures: Vec<FixtureInfo>) -> Self {
         let by_chan = fixtures.iter().enumerate().map(|(i, f)| (f.chan, i)).collect();
-        let labels = fixtures.iter().map(|f| format!("{} {}", f.manufacturer, f.model).trim().to_string()).collect();
+        let labels = fixtures
+            .iter()
+            .map(|f| format!("{} {}", f.manufacturer, f.model).trim().to_string())
+            .collect();
         Self { fixtures, by_chan, labels }
     }
 
@@ -104,7 +107,6 @@ impl Rig {
 /// that only names groups and channels.
 // layout:allow(static) an empty rig that never changes, not shared state
 pub static EMPTY_RIG: std::sync::LazyLock<Rig> = std::sync::LazyLock::new(Rig::default);
-
 
 /// Where a fixture's beam axis crosses a horizontal plane.
 ///
@@ -154,21 +156,21 @@ fn beam_landing(placement: &Placement, height: f64) -> Option<Vec3> {
 /// `mul_add`.)
 #[must_use]
 pub fn holds(filter: &Where, placement: &Placement) -> bool {
-        let p = placement.position;
-        match filter {
-            Where::Covers { min, max, height } => {
-                let Some(landing) = beam_landing(placement, *height) else {
-                    return false;
-                };
-                landing.x >= min.x && landing.x <= max.x && landing.y >= min.y && landing.y <= max.y
-            }
-            Where::Half { axis, cmp, at } => cmp.test(axis.of(p), *at),
-            Where::Within { min, max } => p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z,
-            Where::Near { at, radius } => {
-                let (dx, dy, dz) = (p.x - at.x, p.y - at.y, p.z - at.z);
-                dz.mul_add(dz, dx.mul_add(dx, dy * dy)) <= radius * radius
-            }
+    let p = placement.position;
+    match filter {
+        Where::Covers { min, max, height } => {
+            let Some(landing) = beam_landing(placement, *height) else {
+                return false;
+            };
+            landing.x >= min.x && landing.x <= max.x && landing.y >= min.y && landing.y <= max.y
         }
+        Where::Half { axis, cmp, at } => cmp.test(axis.of(p), *at),
+        Where::Within { min, max } => p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z,
+        Where::Near { at, radius } => {
+            let (dx, dy, dz) = (p.x - at.x, p.y - at.y, p.z - at.z);
+            dz.mul_add(dz, dx.mul_add(dx, dy * dy)) <= radius * radius
+        }
+    }
 }
 
 /// The explicit grid layout a selection carries, if any — outermost

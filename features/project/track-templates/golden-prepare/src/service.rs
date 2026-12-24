@@ -22,7 +22,11 @@ impl GoldenTemplate {
     /// from `media`.
     #[must_use]
     pub fn new(project: ProjectRef, media: MediaStoreRef) -> GoldenTemplate {
-        GoldenTemplate { project, media, golden: golden_template::golden() }
+        GoldenTemplate {
+            project,
+            media,
+            golden: golden_template::golden(),
+        }
     }
 
     /// [`SongTemplate::prepare`]'s work, its counts recorded on `span`.
@@ -31,7 +35,8 @@ impl GoldenTemplate {
         span.record("song.tracks", state.tracks.all().len());
         let prepared = crate::actions(&state, &self.golden, &self.media, options, &options.title).map_err(template)?;
         let actions = prepared.actions.len();
-        span.record("prepare.actions", actions).record("prepare.notes", prepared.notes.len());
+        span.record("prepare.actions", actions)
+            .record("prepare.notes", prepared.notes.len());
         if actions > 0 {
             self.project.execute_all(prepared.actions)?;
         }
@@ -74,7 +79,12 @@ impl SongTemplate for GoldenTemplate {
         if let Err(why) = &prepared {
             span.record("error.reason", why.reason());
         }
-        tracing::info!({ telemetry::metric::SONG_PREPARES } = 1_u64, { telemetry::metric::SONG_PREPARE_MS } = ms, outcome, "song prepared");
+        tracing::info!(
+            { telemetry::metric::SONG_PREPARES } = 1_u64,
+            { telemetry::metric::SONG_PREPARE_MS } = ms,
+            outcome,
+            "song prepared"
+        );
         prepared
     }
 
@@ -97,7 +107,12 @@ impl SongTemplate for GoldenTemplate {
     }
 
     fn recolour(&self, before: Vec<(TrackId, String)>, new_too: bool) -> Result<usize, ProjectError> {
-        let span = tracing::info_span!("engine.recolour", recolour.renamed = before.len(), recolour.new_too = new_too, recolour.tracks = tracing::field::Empty);
+        let span = tracing::info_span!(
+            "engine.recolour",
+            recolour.renamed = before.len(),
+            recolour.new_too = new_too,
+            recolour.tracks = tracing::field::Empty
+        );
         let _entered = span.enter();
         let Ok(template) = self.golden.template() else { return Ok(0) };
         let actions = track_colours::recolour(&before, &self.project.state(), &template, new_too);

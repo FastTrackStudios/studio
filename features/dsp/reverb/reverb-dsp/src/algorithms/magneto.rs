@@ -144,7 +144,11 @@ impl Magneto {
 
     /// What a quiet signal gains round the tape before the feedback.
     fn loop_drive(&self) -> f64 {
-        let drive = if self.saturation < 0.001 { 1.0 } else { self.saturation.mul_add(2.0, 1.0) };
+        let drive = if self.saturation < 0.001 {
+            1.0
+        } else {
+            self.saturation.mul_add(2.0, 1.0)
+        };
         let heads = if self.spacing == MagnetoSpacing::Uneven && self.active_heads >= 2 {
             std::f64::consts::SQRT_2
         } else {

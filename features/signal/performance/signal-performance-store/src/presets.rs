@@ -139,7 +139,10 @@ mod tests {
     use super::*;
 
     fn preset(gain: f64) -> BlockPreset {
-        BlockPreset { params: BTreeMap::from([("gain".to_owned(), gain)]), bypass: false }
+        BlockPreset {
+            params: BTreeMap::from([("gain".to_owned(), gain)]),
+            bypass: false,
+        }
     }
 
     #[test]
@@ -169,11 +172,16 @@ mod tests {
         let mut delay = signal::Block::signal("delay", "delay");
         delay.params.insert("mix".into(), 0.3);
         delay.state_delay_times(Since::Now);
-        let time = signal_performance::presets::ModulePreset { blocks: vec![delay, signal::Block::signal("verb", "reverb")] };
+        let time = signal_performance::presets::ModulePreset {
+            blocks: vec![delay, signal::Block::signal("verb", "reverb")],
+        };
         save(dir.path(), "Time", "Ambience · Hall", &time).unwrap();
         assert_eq!(kinds(dir.path()), ["Time"]);
         assert_eq!(list(dir.path(), "Time"), ["Ambience · Hall"]);
-        assert_eq!(read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Ambience · Hall").unwrap(), time);
+        assert_eq!(
+            read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Ambience · Hall").unwrap(),
+            time
+        );
     }
 
     #[test]
@@ -185,12 +193,19 @@ mod tests {
         };
         write("delay", "Slap", r#"{"params": {"time_l": 110.0, "time_r": 110.0}}"#);
         let slap = load(dir.path(), "delay", "Slap").unwrap().params;
-        assert_eq!((slap["time_l"], slap["time_sync"], slap["div_l"], slap["div_r"]), (110.0, 0.0, 10.0, 10.0));
+        assert_eq!(
+            (slap["time_l"], slap["time_sync"], slap["div_l"], slap["div_r"]),
+            (110.0, 0.0, 10.0, 10.0)
+        );
         // One that sets no time leaves the block's as they are.
         write("delay", "Wetter", r#"{"params": {"mix": 0.6}}"#);
         assert_eq!(load(dir.path(), "delay", "Wetter").unwrap().params.len(), 1);
         // A module preset's blocks are read as any saved block.
-        write("Time", "Old", r#"{"blocks": [{"id": "delay", "kind": {"signal": "delay"}, "params": {"time_l": 420.0}}]}"#);
+        write(
+            "Time",
+            "Old",
+            r#"{"blocks": [{"id": "delay", "kind": {"signal": "delay"}, "params": {"time_l": 420.0}}]}"#,
+        );
         let time = read::<signal_performance::presets::ModulePreset>(dir.path(), "Time", "Old").unwrap();
         assert_eq!((time.blocks[0].params["time_sync"], time.blocks[0].params["div_l"]), (0.0, 10.0));
     }

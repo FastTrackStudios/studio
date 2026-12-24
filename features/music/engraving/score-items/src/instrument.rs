@@ -28,7 +28,11 @@ impl StaffClef {
             StaffClef::Tenor => (ClefSign::C, 4),
             StaffClef::Percussion => (ClefSign::Percussion, 3),
         };
-        Clef { sign, line: Some(line), octave_change: 0 }
+        Clef {
+            sign,
+            line: Some(line),
+            octave_change: 0,
+        }
     }
 }
 
@@ -49,17 +53,26 @@ impl Instrument {
     #[must_use]
     pub const fn at_concert(self) -> Instrument {
         let octaves = self.written.semitones.div_euclid(12);
-        Instrument { written: Interval::new(7 * octaves, 12 * octaves), ..self }
+        Instrument {
+            written: Interval::new(7 * octaves, 12 * octaves),
+            ..self
+        }
     }
 
     /// One staff in `clef`, at concert pitch.
     pub const fn plain(clef: StaffClef) -> Instrument {
-        Instrument { clefs: [Some(clef), None], written: Interval::UNISON }
+        Instrument {
+            clefs: [Some(clef), None],
+            written: Interval::UNISON,
+        }
     }
 
     /// A grand staff: treble over bass.
     pub const fn grand() -> Instrument {
-        Instrument { clefs: [Some(StaffClef::Treble), Some(StaffClef::Bass)], written: Interval::UNISON }
+        Instrument {
+            clefs: [Some(StaffClef::Treble), Some(StaffClef::Bass)],
+            written: Interval::UNISON,
+        }
     }
 
     /// How many staves.
@@ -73,7 +86,10 @@ impl Instrument {
     pub fn for_track(name: &str, pitches: &[u8]) -> Instrument {
         let name = name.to_ascii_lowercase();
         let has = |word: &str| name.contains(word);
-        let written = |clef: StaffClef, steps: i32, semitones: i32| Instrument { written: Interval::new(steps, semitones), ..Instrument::plain(clef) };
+        let written = |clef: StaffClef, steps: i32, semitones: i32| Instrument {
+            written: Interval::new(steps, semitones),
+            ..Instrument::plain(clef)
+        };
         // A keyboard's part is a grand staff once it has notes to put on two;
         // with none (a chart's cues for the keys) one staff reads.
         if (has("harp") || has("piano") || has("celesta") || has("organ") || has("keys")) && !pitches.is_empty() {
@@ -86,7 +102,11 @@ impl Instrument {
             written(StaffClef::Treble, 8, 14)
         } else if has("clarinet") || has("trumpet") || has("cornet") || has("soprano sax") || has("tenor sax") {
             // In B♭: written a major second above (a tenor sax a ninth).
-            if has("tenor sax") { written(StaffClef::Treble, 8, 14) } else { written(StaffClef::Treble, 1, 2) }
+            if has("tenor sax") {
+                written(StaffClef::Treble, 8, 14)
+            } else {
+                written(StaffClef::Treble, 1, 2)
+            }
         } else if has("horn") || has("english horn") || has("cor anglais") {
             // In F: written a fifth above.
             written(StaffClef::Treble, 4, 7)

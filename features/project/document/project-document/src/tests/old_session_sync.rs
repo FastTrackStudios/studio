@@ -31,9 +31,9 @@
 //! means: the copy has every change the song has (equal versions), and an
 //! edit on either passes across.
 
+use crate::ProjectDocument;
 use mixer::MixerAction;
 use project::ProjectState;
-use crate::ProjectDocument;
 use sync::{SharedDocument, Version};
 use track::{Track, TrackId};
 

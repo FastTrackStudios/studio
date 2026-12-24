@@ -37,12 +37,22 @@ fn full_form(value: &impl serde::Serialize) -> Json {
 /// with no audio, whose absent `audio` reads as stereo).
 pub fn exact_form<T: serde::Serialize + DeserializeOwned + PartialEq>(value: &T) -> Json {
     let short = form(value);
-    if read::<T>(short.clone()).is_ok_and(|back| back == *value) { short } else { full_form(value) }
+    if read::<T>(short.clone()).is_ok_and(|back| back == *value) {
+        short
+    } else {
+        full_form(value)
+    }
 }
 
 fn without_nulls(form: Json) -> Json {
     match form {
-        Json::Object(fields) => Json::Object(fields.into_iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k, without_nulls(v))).collect()),
+        Json::Object(fields) => Json::Object(
+            fields
+                .into_iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k, without_nulls(v)))
+                .collect(),
+        ),
         Json::Array(values) => Json::Array(values.into_iter().map(without_nulls).collect()),
         other => other,
     }
@@ -59,7 +69,9 @@ fn parse(text: &[u8], at: &mut usize) -> Json {
             let (mut fields, mut values) = (Map::new(), Vec::new());
             while text[*at] != b'}' && text[*at] != b']' {
                 if object {
-                    let Json::String(key) = parse(text, at) else { unreachable!("a key is text") };
+                    let Json::String(key) = parse(text, at) else {
+                        unreachable!("a key is text")
+                    };
                     *at += 1; // the colon
                     fields.insert(key, parse(text, at));
                 } else {
@@ -81,10 +93,14 @@ fn parse(text: &[u8], at: &mut usize) -> Json {
             serde_json::from_slice(&text[start..*at]).expect("serde_json reads its own text")
         }
         b't' | b'f' | b'n' => {
-            let word = [(&b"true"[..], Json::Bool(true)), (b"false", Json::Bool(false)), (b"null", Json::Null)]
-                .into_iter()
-                .find(|(word, _)| text[start..].starts_with(word))
-                .expect("a JSON word");
+            let word = [
+                (&b"true"[..], Json::Bool(true)),
+                (b"false", Json::Bool(false)),
+                (b"null", Json::Null),
+            ]
+            .into_iter()
+            .find(|(word, _)| text[start..].starts_with(word))
+            .expect("a JSON word");
             *at += word.0.len();
             word.1
         }
@@ -98,7 +114,11 @@ fn parse(text: &[u8], at: &mut usize) -> Json {
             } else if let Ok(whole) = number.parse::<i64>() {
                 Json::Number(whole.into())
             } else {
-                number.parse::<f64>().ok().and_then(Number::from_f64).map_or(Json::Null, Json::Number)
+                number
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(Number::from_f64)
+                    .map_or(Json::Null, Json::Number)
             }
         }
     }

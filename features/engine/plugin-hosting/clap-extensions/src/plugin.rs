@@ -72,9 +72,7 @@ impl<L: SignalPluginLookup> SignalRevisionsVtable<L> {
 
     unsafe extern "C" fn values_revision(plugin: *const clap_plugin) -> u64 {
         // SAFETY: as above.
-        unsafe { L::lookup(plugin) }
-            .and_then(|p| p.values_revision())
-            .unwrap_or(0)
+        unsafe { L::lookup(plugin) }.and_then(|p| p.values_revision()).unwrap_or(0)
     }
 }
 
@@ -110,10 +108,7 @@ impl<L: SignalPluginLookup> SignalVtable<L> {
         std::ptr::from_ref(v).cast()
     }
 
-    unsafe extern "C" fn list_actions(
-        plugin: *const clap_plugin,
-        out: *const clap_ostream,
-    ) -> bool {
+    unsafe extern "C" fn list_actions(plugin: *const clap_plugin, out: *const clap_ostream) -> bool {
         // SAFETY: the host's call, with the plugin it queried.
         let Some(p) = (unsafe { L::lookup(plugin) }) else {
             return false;
@@ -122,12 +117,7 @@ impl<L: SignalPluginLookup> SignalVtable<L> {
         unsafe { write_all(out, p.list_actions().as_bytes()) }
     }
 
-    unsafe extern "C" fn run_action(
-        plugin: *const clap_plugin,
-        id: *const c_char,
-        args: *const c_char,
-        out: *const clap_ostream,
-    ) -> bool {
+    unsafe extern "C" fn run_action(plugin: *const clap_plugin, id: *const c_char, args: *const c_char, out: *const clap_ostream) -> bool {
         // SAFETY: as above, and the host's strings.
         let (Some(p), Some(id)) = (unsafe { L::lookup(plugin) }, unsafe { str_arg(id) }) else {
             return false;
@@ -152,12 +142,7 @@ impl<L: SignalPluginLookup> SignalVtable<L> {
         unsafe { L::lookup(plugin) }.map_or(0, |p| p.revision())
     }
 
-    unsafe extern "C" fn param_stable_id(
-        plugin: *const clap_plugin,
-        param: clap_id,
-        out: *mut c_char,
-        cap: u32,
-    ) -> bool {
+    unsafe extern "C" fn param_stable_id(plugin: *const clap_plugin, param: clap_id, out: *mut c_char, cap: u32) -> bool {
         let Some(p) = (unsafe { L::lookup(plugin) }) else {
             return false;
         };
@@ -177,22 +162,14 @@ impl<L: SignalPluginLookup> SignalVtable<L> {
     }
 
     unsafe extern "C" fn mod_source_count(plugin: *const clap_plugin) -> u32 {
-        unsafe { L::lookup(plugin) }
-            .map_or(0, |p| u32::try_from(p.mod_sources().len()).unwrap_or(0))
+        unsafe { L::lookup(plugin) }.map_or(0, |p| u32::try_from(p.mod_sources().len()).unwrap_or(0))
     }
 
-    unsafe extern "C" fn mod_source_info(
-        plugin: *const clap_plugin,
-        index: u32,
-        info: *mut fts_signal_mod_source_info,
-    ) -> bool {
+    unsafe extern "C" fn mod_source_info(plugin: *const clap_plugin, index: u32, info: *mut fts_signal_mod_source_info) -> bool {
         let Some(p) = (unsafe { L::lookup(plugin) }) else {
             return false;
         };
-        let Some(src) = usize::try_from(index)
-            .ok()
-            .and_then(|i| p.mod_sources().into_iter().nth(i))
-        else {
+        let Some(src) = usize::try_from(index).ok().and_then(|i| p.mod_sources().into_iter().nth(i)) else {
             return false;
         };
         if info.is_null() {
@@ -213,11 +190,7 @@ impl<L: SignalPluginLookup> SignalVtable<L> {
         unsafe { L::lookup(plugin) }.map_or(0.0, |p| p.mod_source_value(i))
     }
 
-    unsafe extern "C" fn set_session(
-        plugin: *const clap_plugin,
-        session: *const c_char,
-        port: *const c_char,
-    ) -> bool {
+    unsafe extern "C" fn set_session(plugin: *const clap_plugin, session: *const c_char, port: *const c_char) -> bool {
         let Some(p) = (unsafe { L::lookup(plugin) }) else {
             return false;
         };
@@ -259,8 +232,7 @@ impl HostActionsClient {
         }
         // SAFETY: the caller's contract.
         let get = unsafe { (*host).get_extension }?;
-        let ext =
-            unsafe { get(host, sys::FTS_EXT_HOST_ACTIONS.as_ptr()) }.cast::<fts_host_actions>();
+        let ext = unsafe { get(host, sys::FTS_EXT_HOST_ACTIONS.as_ptr()) }.cast::<fts_host_actions>();
         (!ext.is_null()).then_some(Self { host, ext })
     }
 
@@ -382,8 +354,7 @@ impl HostTimelineClient {
         }
         // SAFETY: the caller's contract.
         let get = unsafe { (*host).get_extension }?;
-        let ext = unsafe { get(host, sys::FTS_EXT_HOST_TIMELINE.as_ptr()) }
-            .cast::<sys::fts_host_timeline>();
+        let ext = unsafe { get(host, sys::FTS_EXT_HOST_TIMELINE.as_ptr()) }.cast::<sys::fts_host_timeline>();
         (!ext.is_null()).then_some(Self { host, ext })
     }
 
@@ -419,8 +390,6 @@ impl HostTimelineClient {
     /// `false`: the host keeps delivering the track's events.
     #[must_use]
     pub fn set_playback_claimed(&self, claimed: bool) -> bool {
-        self.ext()
-            .set_playback_claimed
-            .is_some_and(|f| unsafe { f(self.host, claimed) })
+        self.ext().set_playback_claimed.is_some_and(|f| unsafe { f(self.host, claimed) })
     }
 }

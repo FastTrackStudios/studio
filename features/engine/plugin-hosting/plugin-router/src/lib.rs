@@ -25,7 +25,7 @@ use std::{
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_audio::PluginSound;
 use plugin_host::{
-    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, ParameterChange, PlacedBecause, Placed, Placement,
+    Descriptor, EditorToken, Format, Health, Instance, InstanceAction, InstanceId, ParameterChange, Placed, PlacedBecause, Placement,
     Placing, PluginError, PluginHost, PluginHostRef, PluginId, Purpose, ReloadError, ReloadReport, Reloading, ReloadingRef, ScanReport,
     State, place,
 };
@@ -89,7 +89,12 @@ impl PluginRouter {
     }
 
     fn format_backend(&self, format: Format) -> Option<&Backend> {
-        self.0.setup.formats.iter().find(|(of, _)| *of == format).map(|(_, backend)| backend)
+        self.0
+            .setup
+            .formats
+            .iter()
+            .find(|(of, _)| *of == format)
+            .map(|(_, backend)| backend)
     }
 
     fn backend_of(&self, made: Made) -> Result<&Backend, PluginError> {
@@ -97,18 +102,19 @@ impl PluginRouter {
             Made::InProcess(format) => self.format_backend(format),
             Made::Sandboxed => self.0.setup.sandbox.as_ref().map(|sandbox| &sandbox.backend),
         }
-        .ok_or_else(|| PluginError::NoSuchPlugin {
-            id: format!("{made:?}"),
-        })
+        .ok_or_else(|| PluginError::NoSuchPlugin { id: format!("{made:?}") })
     }
 
     fn host_for(&self, id: &PluginId) -> Result<&Backend, PluginError> {
-        self.format_backend(id.format).ok_or_else(|| PluginError::NoSuchPlugin { id: id.to_string() })
+        self.format_backend(id.format)
+            .ok_or_else(|| PluginError::NoSuchPlugin { id: id.to_string() })
     }
 
     /// The backend that made `instance`, and its id there.
     fn route(&self, instance: InstanceId) -> Result<(&Backend, InstanceId), PluginError> {
-        let (made, inner) = *lock(&self.0.instances).get(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+        let (made, inner) = *lock(&self.0.instances)
+            .get(&instance)
+            .ok_or(PluginError::NoSuchInstance { id: instance })?;
         Ok((self.backend_of(made)?, inner))
     }
 
@@ -146,7 +152,12 @@ impl PluginHost for PluginRouter {
     }
 
     fn plugins(&self) -> Vec<Descriptor> {
-        self.0.setup.formats.iter().flat_map(|(_, backend)| backend.host.plugins()).collect()
+        self.0
+            .setup
+            .formats
+            .iter()
+            .flat_map(|(_, backend)| backend.host.plugins())
+            .collect()
     }
 
     fn describe(&self, id: PluginId) -> Result<Descriptor, PluginError> {
@@ -263,7 +274,10 @@ impl PluginHost for PluginRouter {
     /// in a sandbox counts against the plug-in, wherever it runs next).
     fn health(&self, id: PluginId) -> Health {
         let sandboxed = self.0.setup.sandbox.as_ref().map(|sandbox| sandbox.backend.host.health(id.clone()));
-        let here = self.host_for(&id).map(|backend| backend.host.health(id.clone())).unwrap_or_default();
+        let here = self
+            .host_for(&id)
+            .map(|backend| backend.host.health(id.clone()))
+            .unwrap_or_default();
         match sandboxed {
             Some(sandboxed) if sandboxed != Health::Fine => sandboxed,
             _ => here,
@@ -298,7 +312,15 @@ impl Reloading for PluginRouter {
     fn reload(&self, path: String) -> Result<ReloadReport, ReloadError> {
         let sandbox = self.0.setup.sandbox.iter().map(|sandbox| &sandbox.backend);
         let mut refused = ReloadError::NotABundle { path: path.clone() };
-        for reloading in self.0.setup.formats.iter().map(|(_, backend)| backend).chain(sandbox).filter_map(|backend| backend.reloading.as_ref()) {
+        for reloading in self
+            .0
+            .setup
+            .formats
+            .iter()
+            .map(|(_, backend)| backend)
+            .chain(sandbox)
+            .filter_map(|backend| backend.reloading.as_ref())
+        {
             match reloading.reload(path.clone()) {
                 Ok(report) => return Ok(report),
                 Err(ReloadError::NotABundle { .. }) => {}

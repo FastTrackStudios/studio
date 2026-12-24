@@ -165,39 +165,24 @@ pub struct AudioView {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AudioEditorAction {
     /// The tool in hand.
-    SetEditTool {
-        tool: EditTool,
-    },
+    SetEditTool { tool: EditTool },
     /// A folder's tracks shown together; none: the selected item's.
     OpenFolder {
         #[serde(default)]
         folder: Option<TrackId>,
     },
     /// Edit a track on its own, or with its group again.
-    SetTrackAlone {
-        track: TrackId,
-        alone: bool,
-    },
+    SetTrackAlone { track: TrackId, alone: bool },
     /// What the quantise bar is set to; its preview follows.
-    SetQuantise {
-        quantise: Quantise,
-    },
+    SetQuantise { quantise: Quantise },
     /// The quantise bar open, its moves drawn, or put away.
-    ShowQuantise {
-        on: bool,
-    },
+    ShowQuantise { on: bool },
     /// The list of places worth a listen open, or put away.
-    ShowJudge {
-        on: bool,
-    },
+    ShowJudge { on: bool },
     /// Whether a place heard plays round until stopped.
-    SetAuditionLoop {
-        on: bool,
-    },
+    SetAuditionLoop { on: bool },
     /// Whether the view turns its page with the playhead.
-    SetViewFollow {
-        on: bool,
-    },
+    SetViewFollow { on: bool },
 }
 
 /// Why an audio editor action was refused.

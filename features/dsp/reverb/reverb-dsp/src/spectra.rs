@@ -174,7 +174,15 @@ pub fn spectra(rate: f64) -> (Arc<Spectra>, SpectraTap) {
         rate,
         state: Mutex::new(state),
     };
-    (Arc::new(reader), SpectraTap { wanted, input, wet, output })
+    (
+        Arc::new(reader),
+        SpectraTap {
+            wanted,
+            input,
+            wet,
+            output,
+        },
+    )
 }
 
 impl Spectra {

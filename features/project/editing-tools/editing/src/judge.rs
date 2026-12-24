@@ -96,7 +96,11 @@ impl Accepted {
     /// Whether `spot` is the place accepted.
     #[must_use]
     pub fn is(&self, spot: &Spot) -> bool {
-        spot.event.is_none() && self.same(&Accepted { kind: spot.kind, at: spot.at })
+        spot.event.is_none()
+            && self.same(&Accepted {
+                kind: spot.kind,
+                at: spot.at,
+            })
     }
 
     /// Whether they are one place.

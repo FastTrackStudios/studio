@@ -5,8 +5,8 @@
 
 use std::{path::Path, sync::Arc};
 
-use effect_making::Hosting;
 use effect_chains::Owner;
+use effect_making::Hosting;
 use plugin_audio::PluginSound as _;
 use project::Project as _;
 use track::TrackId;
@@ -58,14 +58,23 @@ fn write_wav(path: &Path, samples: &[f32]) {
 /// The song's left side, rendered.
 fn left(engine: &Engine) -> Vec<f32> {
     let (wav, _) = engine.render_song_wav().unwrap();
-    hound::WavReader::new(std::io::Cursor::new(wav)).unwrap().into_samples::<f32>().step_by(2).map(Result::unwrap).collect()
+    hound::WavReader::new(std::io::Cursor::new(wav))
+        .unwrap()
+        .into_samples::<f32>()
+        .step_by(2)
+        .map(Result::unwrap)
+        .collect()
 }
 
 /// A track of `Media/tone.wav`, its chain `chain` (REAPER's text of it),
 /// its effects on (`FX 1`, as REAPER always writes it).
 fn project(chain: &str) -> String {
     let item = "    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"Media/tone.wav\"\n      >\n    >\n";
-    let chain = if chain.is_empty() { String::new() } else { format!("    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n{chain}\n    >\n") };
+    let chain = if chain.is_empty() {
+        String::new()
+    } else {
+        format!("    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n{chain}\n    >\n")
+    };
     format!("<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n  <TRACK\n    NAME T\n    FX 1\n{chain}{item}  >\n>\n")
 }
 
@@ -76,7 +85,10 @@ fn a_projects_jsfx_plays_with_its_sliders_and_serialized_state_and_keeps_them_th
     std::fs::create_dir_all(effects.join("test")).unwrap();
     std::fs::write(effects.join("test/level.jsfx"), LEVEL).unwrap();
     std::fs::create_dir_all(dir.path().join("Media")).unwrap();
-    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
+    write_wav(
+        &dir.path().join("Media/tone.wav"),
+        &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>(),
+    );
 
     // The track as it is without the JSFX, then with it at −6 dB and its
     // `extra` 0.5 (`AAAAPw==`: 0.5 as a 32-bit float, REAPER's base64).
@@ -110,7 +122,13 @@ fn a_projects_jsfx_plays_with_its_sliders_and_serialized_state_and_keeps_them_th
     first.new_session(&session).unwrap();
     first.open(&dir.path().join("Level.RPP")).unwrap();
     let state_of = |engine: &Engine| {
-        let chain = engine.project.state().effects.chain(Owner::Track(TrackId(1))).cloned().expect("the track's chain");
+        let chain = engine
+            .project
+            .state()
+            .effects
+            .chain(Owner::Track(TrackId(1)))
+            .cloned()
+            .expect("the track's chain");
         let block = chain.lanes[0].blocks[0].clone();
         (block.kind.processor().to_string(), block.state)
     };
@@ -135,7 +153,10 @@ fn reapers_own_synth_and_sampler_are_silent_no_ops() {
     let effects = dir.path().join("Effects");
     std::fs::create_dir_all(&effects).unwrap();
     std::fs::create_dir_all(dir.path().join("Media")).unwrap();
-    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
+    write_wav(
+        &dir.path().join("Media/tone.wav"),
+        &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>(),
+    );
     std::fs::write(dir.path().join("Dry.RPP"), project("")).unwrap();
     let instruments = [
         "      BYPASS 0 0 0\n      <VST \"VSTi: ReaSamplOmatic5000 (Cockos)\" reasamplomatic.vst.dylib 0 \"\" 1920167789<56535472736F6D72656173616D706C6F> \"\"\n      >\n      FXID {1}",
@@ -146,7 +167,14 @@ fn reapers_own_synth_and_sampler_are_silent_no_ops() {
     let rendered = |file: &str| {
         let engine = engine(&effects);
         engine.open(&dir.path().join(file)).unwrap();
-        (left(&engine), engine.effects().into_iter().map(|report| format!("{:?}", report.status)).collect::<Vec<_>>())
+        (
+            left(&engine),
+            engine
+                .effects()
+                .into_iter()
+                .map(|report| format!("{:?}", report.status))
+                .collect::<Vec<_>>(),
+        )
     };
     let (dry, _) = rendered("Dry.RPP");
     let (through, statuses) = rendered("Synths.RPP");
@@ -174,12 +202,24 @@ fn a_wide_tracks_chain_hears_what_is_sent_into_its_channels_3_and_4() {
     )
     .unwrap();
     std::fs::create_dir_all(dir.path().join("Media")).unwrap();
-    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.1 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
-    write_wav(&dir.path().join("Media/key.wav"), &(0..48_000).map(|n| 0.01 * (n as f32 * 0.003).sin()).collect::<Vec<f32>>());
-    let item = |file: &str| format!("    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"Media/{file}\"\n      >\n    >\n");
+    write_wav(
+        &dir.path().join("Media/tone.wav"),
+        &(0..48_000).map(|n| 0.1 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>(),
+    );
+    write_wav(
+        &dir.path().join("Media/key.wav"),
+        &(0..48_000).map(|n| 0.01 * (n as f32 * 0.003).sin()).collect::<Vec<f32>>(),
+    );
+    let item = |file: &str| {
+        format!("    <ITEM\n      POSITION 0\n      LENGTH 1\n      <SOURCE WAVE\n        FILE \"Media/{file}\"\n      >\n    >\n")
+    };
     let js = "    <FXCHAIN\n      SHOW 0\n      LASTSEL 0\n      DOCKED 0\n      BYPASS 0 0 0\n      <JS test/keyed \"\"\n        - - - -\n      >\n      FXID {1}\n    >\n";
     let rpp = |wide: bool| {
-        let (nchan, recv) = if wide { ("    NCHAN 4\n", "    AUXRECV 1 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n") } else { ("", "") };
+        let (nchan, recv) = if wide {
+            ("    NCHAN 4\n", "    AUXRECV 1 0 1 0 0 0 0 0 2 -1:U 0 -1 ''\n")
+        } else {
+            ("", "")
+        };
         format!(
             "<REAPER_PROJECT 0.1 \"7.0\" 0\n  SAMPLERATE 48000 0 0\n  <TRACK\n    NAME Bus\n    FX 1\n{nchan}{recv}{js}{}  >\n  <TRACK\n    NAME Key\n    MAINSEND 0 0\n{}  >\n>\n",
             item("tone.wav"),
@@ -198,7 +238,11 @@ fn a_wide_tracks_chain_hears_what_is_sent_into_its_channels_3_and_4() {
     let key = |n: usize| 0.01 * (n as f32 * 0.003).sin();
     let worst = |heard: &[f32], want: &dyn Fn(usize) -> f32| (1_000..40_000).map(|n| (heard[n] - want(n)).abs()).fold(0f32, f32::max);
     assert!(worst(&alone, &tone) < 1e-6, "a stereo track: its sound alone");
-    assert!(worst(&keyed, &|n| tone(n) + 10.0 * key(n)) < 1e-5, "its sidechain heard channels 3 and 4: {}", worst(&keyed, &|n| tone(n) + 10.0 * key(n)));
+    assert!(
+        worst(&keyed, &|n| tone(n) + 10.0 * key(n)) < 1e-5,
+        "its sidechain heard channels 3 and 4: {}",
+        worst(&keyed, &|n| tone(n) + 10.0 * key(n))
+    );
 }
 
 /// An engine rendering offline runs the effects of a track nobody hears, as
@@ -213,10 +257,17 @@ fn an_offline_engine_runs_the_effects_of_a_track_nobody_hears() {
     std::fs::create_dir_all(effects.join("test")).unwrap();
     std::fs::write(effects.join("test/level.jsfx"), LEVEL).unwrap();
     std::fs::create_dir_all(dir.path().join("Media")).unwrap();
-    write_wav(&dir.path().join("Media/tone.wav"), &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>());
+    write_wav(
+        &dir.path().join("Media/tone.wav"),
+        &(0..48_000).map(|n| 0.5 * (n as f32 * 0.01).sin()).collect::<Vec<f32>>(),
+    );
     let js = "      BYPASS 0 0 0\n      <JS test/level \"\"\n        -6 -\n      >\n      FXID {1}";
     // Its master send off: nobody hears it.
-    std::fs::write(dir.path().join("Unheard.RPP"), project(js).replace("    FX 1\n", "    FX 1\n    MAINSEND 0 0\n")).unwrap();
+    std::fs::write(
+        dir.path().join("Unheard.RPP"),
+        project(js).replace("    FX 1\n", "    FX 1\n    MAINSEND 0 0\n"),
+    )
+    .unwrap();
     let engine = engine(&effects);
     engine.open(&dir.path().join("Unheard.RPP")).unwrap();
     let unheard = || engine.mix.lock().unwrap().unheard.len();

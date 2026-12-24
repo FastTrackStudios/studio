@@ -162,7 +162,9 @@ pub(crate) fn major_word(tokens: &[Token]) -> Option<usize> {
     match tokens.first()?.token_type {
         TokenType::Triangle => Some(1),
         TokenType::Letter('m' | 'M') if letter(1, 'a') && letter(2, 'j') => Some(3),
-        TokenType::Letter('m' | 'M') if letter(1, 'a') && matches!(tokens.get(2).map(|t| &t.token_type), Some(TokenType::Number(_))) => Some(2),
+        TokenType::Letter('m' | 'M') if letter(1, 'a') && matches!(tokens.get(2).map(|t| &t.token_type), Some(TokenType::Number(_))) => {
+            Some(2)
+        }
         TokenType::Letter('M') => Some(1),
         _ => None,
     }
@@ -174,8 +176,10 @@ fn is_extension(number: &str) -> bool {
 
 /// Whether `tokens` open with an altered 9th, 11th or 13th (`#11`).
 fn altered_extension(tokens: &[Token]) -> bool {
-    matches!(tokens.first().map(|t| &t.token_type), Some(TokenType::Sharp | TokenType::Flat | TokenType::Letter('b')))
-        && matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Number(n)) if is_extension(n))
+    matches!(
+        tokens.first().map(|t| &t.token_type),
+        Some(TokenType::Sharp | TokenType::Flat | TokenType::Letter('b'))
+    ) && matches!(tokens.get(1).map(|t| &t.token_type), Some(TokenType::Number(n)) if is_extension(n))
 }
 
 impl std::fmt::Display for ChordFamily {

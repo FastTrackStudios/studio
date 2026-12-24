@@ -323,7 +323,9 @@ impl std::fmt::Display for Extensions {
         // - 9 natural + 11 sharp → "9#11" (show 9, then altered 11)
 
         let natural = |quality: Option<ExtensionQuality>| quality == Some(ExtensionQuality::Natural);
-        let number = [(self.thirteenth, "13"), (self.eleventh, "11"), (self.ninth, "9")].into_iter().find(|(quality, _)| natural(*quality));
+        let number = [(self.thirteenth, "13"), (self.eleventh, "11"), (self.ninth, "9")]
+            .into_iter()
+            .find(|(quality, _)| natural(*quality));
         if let Some((_, number)) = number {
             write!(f, "{number}")?;
         }

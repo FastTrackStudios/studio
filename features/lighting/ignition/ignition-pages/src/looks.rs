@@ -25,8 +25,16 @@ const DELETE_MS: f64 = 800.0;
 /// The page's three parts, each a tab of the Launcher's model.
 #[component]
 pub fn LooksPage(tab: Tab, hands: Hands, on_light: Callback<LightAsk>) -> Element {
-    let part = if matches!(tab, Tab::LightColours | Tab::LightMacros) { tab } else { Tab::Looks };
-    let options = vec![(Tab::Looks, "Looks".to_owned()), (Tab::LightColours, "Colour".to_owned()), (Tab::LightMacros, "Groups".to_owned())];
+    let part = if matches!(tab, Tab::LightColours | Tab::LightMacros) {
+        tab
+    } else {
+        Tab::Looks
+    };
+    let options = vec![
+        (Tab::Looks, "Looks".to_owned()),
+        (Tab::LightColours, "Colour".to_owned()),
+        (Tab::LightMacros, "Groups".to_owned()),
+    ];
     rsx! {
         div { class: "gn-looks",
             div { class: "gn-pad-row", Seg { mark: "looks", options, on: part, pick: move |each| on_light.call(LightAsk::Open(each)) } }
@@ -53,7 +61,12 @@ fn Looks(hands: Hands, on_light: Callback<LightAsk>) -> Element {
     }
     let taken = desk.looks.clone();
     let (holds, looks): (Vec<PhoneLook>, Vec<PhoneLook>) = desk.looks.iter().cloned().partition(|look| is_hold(&look.name));
-    let library: Vec<_> = desk.library_looks.iter().filter(|each| desk.look_named(&each.name).is_none()).cloned().collect();
+    let library: Vec<_> = desk
+        .library_looks
+        .iter()
+        .filter(|each| desk.look_named(&each.name).is_none())
+        .cloned()
+        .collect();
     rsx! {
         div { class: "gn-scroll", "data-looks": "{desk.looks.len()}",
             div { class: "gn-looktiles",
@@ -93,13 +106,31 @@ fn Looks(hands: Hands, on_light: Callback<LightAsk>) -> Element {
 /// A saved look, drawn as it lights the stage. A hold changes the whole
 /// room: held to fire, as its key on the busk page is.
 #[component]
-fn LookTile(look: PhoneLook, own: ReadSignal<Vec<(String, String)>>, hands: Hands, editing: bool, #[props(default)] hold: bool, on_open: EventHandler<u32>) -> Element {
+fn LookTile(
+    look: PhoneLook,
+    own: ReadSignal<Vec<(String, String)>>,
+    hands: Hands,
+    editing: bool,
+    #[props(default)] hold: bool,
+    on_open: EventHandler<u32>,
+) -> Element {
     let busk = use_busk();
     let name = look.name.clone();
     let word = use_memo(use_reactive((&name,), |(name,)| name));
     let playing = use_memo(move || busk.read().look.as_deref() == Some(word.read().as_str()));
-    let queued = use_memo(move || busk.read().pending.look.as_ref().is_some_and(|waits| waits.as_deref() == Some(word.read().as_str())));
-    let play = use_callback(move |()| hands.send.call(BuskPress::Change { change: Change::Look(Some(word.peek().clone())), at: now_ms() }));
+    let queued = use_memo(move || {
+        busk.read()
+            .pending
+            .look
+            .as_ref()
+            .is_some_and(|waits| waits.as_deref() == Some(word.read().as_str()))
+    });
+    let play = use_callback(move |()| {
+        hands.send.call(BuskPress::Change {
+            change: Change::Look(Some(word.peek().clone())),
+            at: now_ms(),
+        })
+    });
     let drawn = Library::shared().look_named(&name).is_some();
     let inside = rsx! {
         if drawn {
@@ -250,7 +281,13 @@ fn StepKeys(look: PhoneLook, step: u8, on_light: Callback<LightAsk>) -> Element 
         }
     });
     let put = move |steps| on_light.call(LightAsk::Look(LookPress::Steps { look: id, steps }));
-    let name = look.read().steps.iter().find(|each| each.id == step).map(|each| each.name.clone()).unwrap_or_default();
+    let name = look
+        .read()
+        .steps
+        .iter()
+        .find(|each| each.id == step)
+        .map(|each| each.name.clone())
+        .unwrap_or_default();
     rsx! {
         div { class: "gn-pad-row",
             input { class: "gn-type", "data-look-press": "step-name", value: naming().unwrap_or(name), oninput: move |event| naming.set(Some(event.value())),
@@ -279,7 +316,11 @@ fn Tags(desk: PhoneDesk, look: PhoneLook, kind: FxKind, on_light: Callback<Light
     tags.dedup();
     let by_desk = desk.kind_tags(kind);
     let palette = desk.palette(kind, Some(&look.name));
-    let picks: Vec<String> = palette.of(&candidates).into_iter().map(|each| each.item.name().to_owned()).collect();
+    let picks: Vec<String> = palette
+        .of(&candidates)
+        .into_iter()
+        .map(|each| each.item.name().to_owned())
+        .collect();
     rsx! {
         div { class: "gn-tags", "data-look-fx": "{kind.name()}",
             for tag in tags {
@@ -297,7 +338,10 @@ fn Tags(desk: PhoneDesk, look: PhoneLook, kind: FxKind, on_light: Callback<Light
 
 /// The presets as the desk keeps them: name and colour names.
 fn kept(presets: &[ColourPreset]) -> Vec<(String, Vec<String>)> {
-    presets.iter().map(|preset| (preset.name.clone(), preset.colours.iter().map(|(name, _)| name.clone()).collect())).collect()
+    presets
+        .iter()
+        .map(|preset| (preset.name.clone(), preset.colours.iter().map(|(name, _)| name.clone()).collect()))
+        .collect()
 }
 
 /// The colour presets, each as wide as the page in its own colours.
@@ -357,7 +401,13 @@ fn Colours(hands: Hands, on_light: Callback<LightAsk>) -> Element {
 
 /// One preset's colours, in the order they were picked.
 #[component]
-fn PresetEditor(presets: Vec<ColourPreset>, n: usize, colours: Vec<(String, String)>, on_light: Callback<LightAsk>, on_close: EventHandler<()>) -> Element {
+fn PresetEditor(
+    presets: Vec<ColourPreset>,
+    n: usize,
+    colours: Vec<(String, String)>,
+    on_light: Callback<LightAsk>,
+    on_close: EventHandler<()>,
+) -> Element {
     let own = use_memo(use_reactive((&presets,), |(presets,)| kept(&presets)));
     let mut naming = use_signal(|| None::<String>);
     let rename = use_callback(move |()| {

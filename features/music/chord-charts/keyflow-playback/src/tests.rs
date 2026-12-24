@@ -7,12 +7,25 @@ use super::*;
 
 fn recording(media: &str) -> Recording {
     let item = audio_item::AudioItem::new(media.to_owned()).item(ItemId(7), TrackId(3), 1.5, 30.0);
-    Recording { item, media: media.to_owned() }
+    Recording {
+        item,
+        media: media.to_owned(),
+    }
 }
 
 fn follow(references: Vec<Recording>) -> Follow {
-    let item = Item { length: 8.0, ..recording("x").item };
-    Follow { item, tempo: TempoMap::default(), references, count_in: Some((0.0, 2.0)), click: true, looped: Some((4.0, 8.0)) }
+    let item = Item {
+        length: 8.0,
+        ..recording("x").item
+    };
+    Follow {
+        item,
+        tempo: TempoMap::default(),
+        references,
+        count_in: Some((0.0, 2.0)),
+        click: true,
+        looped: Some((4.0, 8.0)),
+    }
 }
 
 #[test]

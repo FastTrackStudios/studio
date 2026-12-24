@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, EditTool, Extent, Quantise, Side};
-use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, HIT_ROW, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
+use audio_editor_canvas::{Aim, Arrived, HIT_ROW, Held, Hit, Lane, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -17,21 +17,21 @@ use tool::{Anchor, Geometry, Point, Rect, Value};
 use tool_host::host::{Effects, Host, Preview, Raw};
 
 use crate::bar::{self, Comes, QuantiseBar};
-use crate::{Ask, Edit, Reads};
 use crate::controls::{Gap, Press, Refocus, icon};
 use crate::drawn::{self, Marks, Sounds};
 use crate::heads::{Drum, Drums, HEADS, Mic, Mics};
+use crate::judge::{Judging, Listed};
 use crate::model::asking::Asking;
 use crate::model::cuts;
-use crate::model::quantise;
-use crate::judge::{Judging, Listed};
 use crate::model::hits::{self, Heard, Offer, Picked};
 use crate::model::judging::{self, Place};
 use crate::model::pointer::{self, Act, FINGER, Hand, Row, Scene, SceneRef, Slice};
+use crate::model::quantise;
 use crate::model::touch::{Fingers, Touched};
 use crate::model::{Shown, look as looking, playing, shown, shown::turned_to, sounding};
 use crate::remote::{AudioRemote, Served};
 use crate::samples::Samples;
+use crate::{Ask, Edit, Reads};
 
 /// How long before a hit it's cut in a kit that says nothing of it, s.
 const LEAD: f64 = 0.005;
@@ -217,13 +217,18 @@ pub fn AudioEditor(
         let query = {
             let (view, opened, heard, picked) = (view.read(), opened.read(), heard.read(), picked.read());
             let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
-            group.filter(|_| view.quantising).and_then(|group| quantise::preview(group, &picked, &view.quantise))
+            group
+                .filter(|_| view.quantising)
+                .and_then(|group| quantise::preview(group, &picked, &view.quantise))
         };
         let changed = tried.replace(edits()) != *edits.peek();
         if trying.peek().wants(query.as_ref(), changed) {
             let ask = trying.write().want(query, changed);
             if let Some((number, query)) = ask {
-                send.call(Edit::Read { number, query: Box::new(query) });
+                send.call(Edit::Read {
+                    number,
+                    query: Box::new(query),
+                });
             }
         }
     });
@@ -232,7 +237,10 @@ pub fn AudioEditor(
         if let Some(number) = answered {
             let next = trying.write().answered(number);
             if let Some((number, query)) = next {
-                send.call(Edit::Read { number, query: Box::new(query) });
+                send.call(Edit::Read {
+                    number,
+                    query: Box::new(query),
+                });
             }
         }
     });
@@ -243,13 +251,18 @@ pub fn AudioEditor(
         let query = {
             let (view, opened, heard) = (view.read(), opened.read(), heard.read());
             let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
-            group.filter(|_| view.judging).and_then(|group| judging::query(group, &view.quantise))
+            group
+                .filter(|_| view.judging)
+                .and_then(|group| judging::query(group, &view.quantise))
         };
         let changed = judged_at.replace(edits()) != *edits.peek();
         if judging_now.peek().wants(query.as_ref(), changed) {
             let ask = judging_now.write().want(query, changed);
             if let Some((number, query)) = ask {
-                send.call(Edit::Read { number, query: Box::new(query) });
+                send.call(Edit::Read {
+                    number,
+                    query: Box::new(query),
+                });
             }
         }
     });
@@ -258,7 +271,10 @@ pub fn AudioEditor(
         if let Some(number) = answered {
             let next = judging_now.write().answered(number);
             if let Some((number, query)) = next {
-                send.call(Edit::Read { number, query: Box::new(query) });
+                send.call(Edit::Read {
+                    number,
+                    query: Box::new(query),
+                });
             }
         }
     });
@@ -272,12 +288,24 @@ pub fn AudioEditor(
         // dealt with is out of it at once.
         let (reads, opened, heard) = (reads.read(), opened.read(), heard.read());
         let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| heard.editing.group(id));
-        let judged = reads.judged.as_ref().and_then(|(_, said)| said.as_ref()).filter(|_| view.read().judging);
-        Rc::new(group.zip(judged).map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &accepted.read())))
+        let judged = reads
+            .judged
+            .as_ref()
+            .and_then(|(_, said)| said.as_ref())
+            .filter(|_| view.read().judging);
+        Rc::new(
+            group
+                .zip(judged)
+                .map_or_else(Vec::new, |(group, judged)| judging::left(judged, group, &accepted.read())),
+        )
     });
     let previewed = {
         let (reads, trying) = (reads.read(), trying.read());
-        reads.preview.as_ref().filter(|(number, _)| trying.shows(*number)).and_then(|(_, said)| said.clone())
+        reads
+            .preview
+            .as_ref()
+            .filter(|(number, _)| trying.shows(*number))
+            .and_then(|(_, said)| said.clone())
     };
 
     // ── what's drawn ────────────────────────────────────────────────────
@@ -306,17 +334,31 @@ pub fn AudioEditor(
     let marks_drawn = Marks {
         classes: classes.clone(),
         hits: hits.clone(),
-        moves: previewed.as_ref().map_or_else(|| Rc::new([]) as Rc<[_]>, |said| quantise::moves(said, &classes).into()),
+        moves: previewed
+            .as_ref()
+            .map_or_else(|| Rc::new([]) as Rc<[_]>, |said| quantise::moves(said, &classes).into()),
     };
     let head = head_height(classes.len());
     rows.change(|rows| *rows = classes.len());
     live.change(|live| live.inks = Some(drawn::inks(&look)));
     if let Some(shown) = opened.read().as_ref() {
         let (project, selected, plays) = (project.read(), selected.read(), plays.read());
-        sheet.set(Some(Rc::new(drawn::sheet(&project, &look, shown, made.read().0.clone(), marks_drawn))));
+        sheet.set(Some(Rc::new(drawn::sheet(
+            &project,
+            &look,
+            shown,
+            made.read().0.clone(),
+            marks_drawn,
+        ))));
         let mut scene = scene.borrow_mut();
         scene.head = head;
-        (scene.tool, scene.lead) = (view.read().tool, shown.group.and_then(|id| project.editing.group(id)).map_or(LEAD, |group| group.settings.lead_ms / 1000.0));
+        (scene.tool, scene.lead) = (
+            view.read().tool,
+            shown
+                .group
+                .and_then(|id| project.editing.group(id))
+                .map_or(LEAD, |group| group.settings.lead_ms / 1000.0),
+        );
         let recorded = side() == Side::Recorded && edited(&project, shown);
         scene.audio = (!recorded).then(|| (plays.clone(), project.items.clone()));
         scene.classes.clone_from(&classes);
@@ -453,7 +495,13 @@ pub fn AudioEditor(
             if let Some(on) = on.as_ref().filter(|on| !scene.borrow().picked.contains(on)) {
                 pick.call([on.clone()].into());
             }
-            let all_locked = chosen().is_some_and(|(id, picked)| project.peek().editing.group(id).is_some_and(|group| hits::all_locked(group, &picked)));
+            let all_locked = chosen().is_some_and(|(id, picked)| {
+                project
+                    .peek()
+                    .editing
+                    .group(id)
+                    .is_some_and(|group| hits::all_locked(group, &picked))
+            });
             let cut = on.is_some().then(|| scene.borrow().cut_at(at.x, false).unwrap_or(time));
             let rows = hits::offers(cut, all_locked, class.as_ref(), time);
             if !rows.is_empty() {
@@ -468,7 +516,10 @@ pub fn AudioEditor(
         let redrawn = Cell::new(false);
         let lay = move |lanes: Rc<Vec<Lane>>| {
             if let Some(was) = sheet.with(Clone::clone) {
-                sheet.set(Some(Rc::new(Sheet { lanes, ..Sheet::clone(&was) })));
+                sheet.set(Some(Rc::new(Sheet {
+                    lanes,
+                    ..Sheet::clone(&was)
+                })));
             }
         };
         Rc::new(move |effects: Effects<Act>| {
@@ -534,7 +585,11 @@ pub fn AudioEditor(
         })
     };
     let find = use_callback(move |()| {
-        let asks = opened.peek().as_ref().filter(|_| !busy).map(|shown| hits::find(&project.peek(), shown, None));
+        let asks = opened
+            .peek()
+            .as_ref()
+            .filter(|_| !busy)
+            .map(|shown| hits::find(&project.peek(), shown, None));
         if let Some(asks) = asks {
             send.call(Edit::Engine(asks));
         }
@@ -543,7 +598,10 @@ pub fn AudioEditor(
     let switch = use_callback(move |to: Side| {
         let lanes = {
             let (project, opened) = (project.peek(), opened.peek());
-            let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| project.editing.group(id));
+            let group = opened
+                .as_ref()
+                .and_then(|shown| shown.group)
+                .and_then(|id| project.editing.group(id));
             group.map(|group| turned_to(group, to)).unwrap_or_default()
         };
         if !lanes.is_empty() {
@@ -558,7 +616,11 @@ pub fn AudioEditor(
         use_callback(move |()| {
             let request = {
                 let (project, opened) = (project.peek(), opened.peek());
-                let group = opened.as_ref().and_then(|shown| shown.group).and_then(|id| project.editing.group(id)).filter(|_| !busy);
+                let group = opened
+                    .as_ref()
+                    .and_then(|shown| shown.group)
+                    .and_then(|id| project.editing.group(id))
+                    .filter(|_| !busy);
                 group.map(|group| quantise::request(group, &scene.borrow().picked, &view.peek().quantise))
             };
             if let Some(request) = request {
@@ -640,7 +702,12 @@ pub fn AudioEditor(
     };
     let accept = use_callback(move |()| {
         let Some((spot, id)) = heard_place() else { return };
-        let actions = project.peek().editing.group(id).map(|group| judging::accepted(group, &spot)).unwrap_or_default();
+        let actions = project
+            .peek()
+            .editing
+            .group(id)
+            .map(|group| judging::accepted(group, &spot))
+            .unwrap_or_default();
         if !actions.is_empty() {
             send.call(Edit::Editing(actions));
         }
@@ -653,7 +720,10 @@ pub fn AudioEditor(
             let request = {
                 let (project, scene) = (project.peek(), scene.borrow());
                 let plays: std::collections::BTreeMap<_, _> = scene.marks.iter().map(|mark| (&mark.id, mark.at)).collect();
-                project.editing.group(id).map(|group| judging::put_back(group, &spot, scene.lead, |event| plays.get(&event.id).copied()))
+                project
+                    .editing
+                    .group(id)
+                    .map(|group| judging::put_back(group, &spot, scene.lead, |event| plays.get(&event.id).copied()))
             };
             if let Some(request) = request {
                 accepted.write().insert(judging::place_of(&spot));
@@ -739,7 +809,12 @@ pub fn AudioEditor(
                 AudioKey::SliceHere => {
                     let actions = {
                         let scene = scene.borrow();
-                        let mut at: Vec<f64> = scene.marks.iter().filter(|mark| scene.picked.contains(&mark.id)).map(|mark| mark.at - scene.lead).collect();
+                        let mut at: Vec<f64> = scene
+                            .marks
+                            .iter()
+                            .filter(|mark| scene.picked.contains(&mark.id))
+                            .map(|mark| mark.at - scene.lead)
+                            .collect();
                         if at.is_empty() {
                             at.push(f64::from(*playhead.peek()));
                         }
@@ -834,7 +909,14 @@ pub fn AudioEditor(
         let mouse = mouse.clone();
         move |event: MouseEvent| {
             let button = button_of(event.trigger_button());
-            mouse(&event, true, &|at, held| button.map(|button| Raw::Down { at, held, button, clicks: 1 }));
+            mouse(&event, true, &|at, held| {
+                button.map(|button| Raw::Down {
+                    at,
+                    held,
+                    button,
+                    clicks: 1,
+                })
+            });
         }
     };
     // Said once the button is up again: a press and its release.
@@ -842,7 +924,14 @@ pub fn AudioEditor(
         let mouse = mouse.clone();
         move |event: MouseEvent| {
             let button = tool::Button::Left;
-            mouse(&event, true, &|at, held| Some(Raw::Down { at, held, button, clicks: 2 }));
+            mouse(&event, true, &|at, held| {
+                Some(Raw::Down {
+                    at,
+                    held,
+                    button,
+                    clicks: 2,
+                })
+            });
             mouse(&event, true, &|at, held| Some(Raw::Up { at, held }));
         }
     };
@@ -896,7 +985,10 @@ pub fn AudioEditor(
                 Touched::Tap(at) => {
                     let at = landed(at);
                     feed(&down(at));
-                    feed(&Raw::Up { at, held: tool::Held::default() });
+                    feed(&Raw::Up {
+                        at,
+                        held: tool::Held::default(),
+                    });
                 }
                 Touched::Long((x, y)) => open_menu.clone()(Point { x, y }, FINGER),
                 Touched::Carry { from, to } => {
@@ -906,16 +998,25 @@ pub fn AudioEditor(
                         at.x - from.0
                     });
                     carrying.set(Some(off));
-                    feed(&Raw::Move { at: Point { x: to.0 + off, y: to.1 }, held: tool::Held::default() });
+                    feed(&Raw::Move {
+                        at: Point { x: to.0 + off, y: to.1 },
+                        held: tool::Held::default(),
+                    });
                 }
                 Touched::Drop(to) => {
                     if let Some(off) = carrying.take() {
-                        feed(&Raw::Up { at: Point { x: to.0 + off, y: to.1 }, held: tool::Held::default() });
+                        feed(&Raw::Up {
+                            at: Point { x: to.0 + off, y: to.1 },
+                            held: tool::Held::default(),
+                        });
                     }
                 }
                 Touched::Dropped => {
                     carrying.set(None);
-                    feed(&Raw::Key { name: "Escape".into(), held: tool::Held::default() });
+                    feed(&Raw::Key {
+                        name: "Escape".into(),
+                        held: tool::Held::default(),
+                    });
                 }
                 Touched::Pan(x, y) => turn.call(camera.scrolled(-x, -y, &extent)),
                 Touched::Pinch { across, down, at, by } => {
@@ -1003,7 +1104,11 @@ pub fn AudioEditor(
                 sensitivity: group.map_or(0.0, |group| hits::sensitivity(group, class)),
             })
             .collect();
-        (mics, drums, shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.len() > 1))
+        (
+            mics,
+            drums,
+            shown.is_some_and(|shown| shown.folder.is_some() || shown.mics.len() > 1),
+        )
     };
     let following = view.read().following;
     let held = view.read().tool;
@@ -1019,7 +1124,11 @@ pub fn AudioEditor(
     };
     let (barred, quantises, grooved) = {
         let (view, project) = (view.read(), project.read());
-        let groove = view.quantise.groove.and_then(|track| project.tracks.get(track)).map(|track| track.name.clone());
+        let groove = view
+            .quantise
+            .groove
+            .and_then(|track| project.tracks.get(track))
+            .map(|track| track.name.clone());
         (view.quantising, view.quantise, groove)
     };
     let ready = !classes.is_empty() && !hits.is_empty();
@@ -1276,7 +1385,9 @@ fn published(scene: &Scene, shown: Option<&Shown>, (width, height): (f64, f64)) 
     };
     let (from, to) = camera.shown(width);
     for mark in scene.marks.iter().filter(|mark| mark.at >= from && mark.at <= to) {
-        let Some(row) = scene.classes.iter().position(|class| *class == mark.class) else { continue };
+        let Some(row) = scene.classes.iter().position(|class| *class == mark.class) else {
+            continue;
+        };
         let line = Rect {
             x: camera.x_of(mark.at) - 5.0,
             y: RULER + row as f64 * HIT_ROW,

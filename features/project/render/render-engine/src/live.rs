@@ -43,7 +43,11 @@ impl Renders {
 
     /// `report` kept, the oldest past [`KEPT`] let go.
     pub fn keep(&mut self, report: RenderReport, stop: Arc<AtomicBool>) {
-        self.kept.push(Kept { report, stop, thread: None });
+        self.kept.push(Kept {
+            report,
+            stop,
+            thread: None,
+        });
         let over = self.kept.len().saturating_sub(KEPT);
         self.kept.drain(..over);
     }
@@ -65,12 +69,26 @@ impl Renders {
 
 /// The song's regions and markers over `file`, from its start.
 fn marks_over(song: &SongNow, file: &PlannedFile) -> Vec<FileMark> {
-    let regions = song.marks.regions().iter().filter(|region| region.end > file.from && region.start < file.to).map(|region| FileMark {
-        name: region.name.clone(),
-        at_s: (region.start - file.from).max(0.0),
-        end_s: Some((region.end.min(file.to)) - file.from),
-    });
-    let markers = song.marks.markers().iter().filter(|marker| marker.at >= file.from && marker.at <= file.to).map(|marker| FileMark { name: marker.name.clone(), at_s: marker.at - file.from, end_s: None });
+    let regions = song
+        .marks
+        .regions()
+        .iter()
+        .filter(|region| region.end > file.from && region.start < file.to)
+        .map(|region| FileMark {
+            name: region.name.clone(),
+            at_s: (region.start - file.from).max(0.0),
+            end_s: Some((region.end.min(file.to)) - file.from),
+        });
+    let markers = song
+        .marks
+        .markers()
+        .iter()
+        .filter(|marker| marker.at >= file.from && marker.at <= file.to)
+        .map(|marker| FileMark {
+            name: marker.name.clone(),
+            at_s: marker.at - file.from,
+            end_s: None,
+        });
     regions.chain(markers).collect()
 }
 
@@ -86,7 +104,16 @@ pub fn report_for(id: RenderId, request: RenderMix, song: &SongNow, files: &[Pla
             .iter()
             .map(|file| {
                 let length_s = (file.to - file.from).max(0.0);
-                FileReport { path: file.path.clone(), length_s, series: Series { slice_s: slice_seconds(length_s), ..Series::default() }, stats: None, marks: marks_over(song, file) }
+                FileReport {
+                    path: file.path.clone(),
+                    length_s,
+                    series: Series {
+                        slice_s: slice_seconds(length_s),
+                        ..Series::default()
+                    },
+                    stats: None,
+                    marks: marks_over(song, file),
+                }
             })
             .collect(),
         request,
@@ -131,7 +158,18 @@ impl Watcher {
     #[must_use]
     pub fn new(renders: Arc<Mutex<Renders>>, id: RenderId, rate: u32, total: u64) -> Watcher {
         let now = Instant::now();
-        Watcher { renders, id, rate, started: now, told: now, file: 0, slicer: None, meter: Meter::silent(2), heard: 0, total }
+        Watcher {
+            renders,
+            id,
+            rate,
+            started: now,
+            told: now,
+            file: 0,
+            slicer: None,
+            meter: Meter::silent(2),
+            heard: 0,
+            total,
+        }
     }
 
     /// The report changed by `change`, with the time and progress now.
@@ -141,7 +179,11 @@ impl Watcher {
             let report = &mut kept.report;
             report.elapsed_s = self.started.elapsed().as_secs_f64();
             report.rendered_s = self.heard as f64 / f64::from(self.rate.max(1));
-            report.progress = if self.total > 0 { (self.heard as f64 / self.total as f64).min(1.0) } else { 0.0 };
+            report.progress = if self.total > 0 {
+                (self.heard as f64 / self.total as f64).min(1.0)
+            } else {
+                0.0
+            };
             change(report);
         }
         self.told = Instant::now();
@@ -165,7 +207,12 @@ impl crate::Watch for Watcher {
         self.file = index;
         let slice_s = {
             let renders = self.renders.lock().unwrap_or_else(PoisonError::into_inner);
-            renders.kept.iter().find(|kept| kept.report.id == self.id).and_then(|kept| kept.report.files.get(index)).map_or(0.01, |file| file.series.slice_s)
+            renders
+                .kept
+                .iter()
+                .find(|kept| kept.report.id == self.id)
+                .and_then(|kept| kept.report.files.get(index))
+                .map_or(0.01, |file| file.series.slice_s)
         };
         self.slicer = Some(Slicer::new(self.rate, 2, slice_s));
         self.tell(|report| report.phase = Phase::Running { file: index });

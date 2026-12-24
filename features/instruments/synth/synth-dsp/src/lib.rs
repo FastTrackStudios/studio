@@ -21,7 +21,7 @@ pub use crate::soundsource::{Soundsource, SoundsourceLeaf};
 /// The old midi crate's types these modules name, as plugin-instance carries
 /// them (the old midi crate is not moved).
 pub(crate) mod midi {
-    
+
     pub(crate) use plugin_instance::midi_event::MidiEvent;
     pub(crate) use plugin_instance::midi_number::*;
 }

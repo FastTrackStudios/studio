@@ -41,8 +41,7 @@ impl<F: FnMut(i64, usize) -> f32> Source for Fn<F> {
 
 fn sine(freq: f64, phase_right: f64) -> Fn<impl FnMut(i64, usize) -> f32> {
     Fn(move |t, ch| {
-        let x =
-            core::f64::consts::TAU * freq * t as f64 / SR + if ch == 1 { phase_right } else { 0.0 };
+        let x = core::f64::consts::TAU * freq * t as f64 / SR + if ch == 1 { phase_right } else { 0.0 };
         (0.5 * x.sin()) as f32
     })
 }
@@ -59,13 +58,7 @@ fn render(
     let mut at = 0;
     while at < frames {
         let n = block.min(frames - at);
-        stretcher.render(
-            &mut l[at..at + n],
-            &mut r[at..at + n],
-            ratio,
-            transpose,
-            source,
-        );
+        stretcher.render(&mut l[at..at + n], &mut r[at..at + n], ratio, transpose, source);
         at += n;
     }
     (l, r)
@@ -109,17 +102,10 @@ fn unstretched_it_is_the_input_from_the_first_sample() {
     let mut expect = sine(440.0, 0.3);
     let (mut el, mut er) = (vec![0.0; 24_000], vec![0.0; 24_000]);
     expect.read(start as i64, &mut el, &mut er);
-    let noise: f64 = l
-        .iter()
-        .zip(&el)
-        .map(|(&a, &b)| f64::from(a - b).powi(2))
-        .sum::<f64>();
+    let noise: f64 = l.iter().zip(&el).map(|(&a, &b)| f64::from(a - b).powi(2)).sum::<f64>();
     let signal: f64 = el.iter().map(|&b| f64::from(b).powi(2)).sum::<f64>();
     let snr = 10.0 * (signal / noise).log10();
-    assert!(
-        snr > 30.0,
-        "identity SNR {snr:.1} dB — output 0 is input `position`, no latency"
-    );
+    assert!(snr > 30.0, "identity SNR {snr:.1} dB — output 0 is input `position`, no latency");
 }
 
 #[test]
@@ -134,11 +120,7 @@ fn slower_keeps_the_pitch_and_the_level() {
     let (a, b) = body.split_at(body.len() / 2);
     let db = 20.0 * (rms(a) / rms(b)).log10();
     assert!(db.abs() < 1.0, "level steady: {db:.2} dB between halves");
-    assert!(
-        (rms(body) - 0.5 / 2f64.sqrt()).abs() < 0.06,
-        "level kept: rms {}",
-        rms(body)
-    );
+    assert!((rms(body) - 0.5 / 2f64.sqrt()).abs() < 0.06, "level kept: rms {}", rms(body));
 }
 
 #[test]
@@ -173,8 +155,7 @@ fn the_stereo_image_survives_a_stretch() {
     let (l, r) = render(&mut s, &mut src, 48_000, 0.8, 1.0, 256);
     let seg = 20_000..28_000;
     let diff = phase_at(&r[seg.clone()], 440.0) - phase_at(&l[seg], 440.0);
-    let diff =
-        (diff + core::f64::consts::PI).rem_euclid(core::f64::consts::TAU) - core::f64::consts::PI;
+    let diff = (diff + core::f64::consts::PI).rem_euclid(core::f64::consts::TAU) - core::f64::consts::PI;
     assert!(
         (diff - core::f64::consts::FRAC_PI_2).abs() < 0.1,
         "L→R phase {diff:.3} rad, want π/2"
@@ -220,10 +201,7 @@ fn clicks_slowed_down_land_on_their_new_beats() {
             .map(|(i, &v)| (i + lo, v.abs()))
             .fold((0, 0.0f32), |a, b| if b.1 > a.1 { b } else { a });
         let off_ms = (peak_at as f64 - centre) / SR * 1000.0;
-        assert!(
-            off_ms.abs() < 6.0,
-            "beat {beat}: click {off_ms:.1} ms from its place"
-        );
+        assert!(off_ms.abs() < 6.0, "beat {beat}: click {off_ms:.1} ms from its place");
         assert!(peak > 0.25, "beat {beat}: click kept its punch ({peak:.2})");
     }
 }
@@ -237,7 +215,11 @@ impl Source for Burst {
     fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
         for (j, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let n = start + j as i64 - self.at;
-            let s = if (0..480).contains(&n) { ((n * 7_919) % 1_000) as f32 / 1_000.0 - 0.5 } else { 0.0 };
+            let s = if (0..480).contains(&n) {
+                ((n * 7_919) % 1_000) as f32 / 1_000.0 - 0.5
+            } else {
+                0.0
+            };
             (*l, *r) = (s, s);
         }
     }
@@ -302,13 +284,19 @@ fn two_mics_stretched_by_one_guide_stay_as_far_apart_as_they_were() {
         }
         [(58.0, 1.0, 9.0), (121.0, 0.5, 14.0), (187.0, 0.3, 20.0), (410.0, 0.15, 30.0)]
             .iter()
-            .map(|&(hz, level, decay): &(f64, f64, f64)| level * (-decay * t).exp() * (core::f64::consts::TAU * hz * (t - 0.4 * t * t)).sin())
+            .map(|&(hz, level, decay): &(f64, f64, f64)| {
+                level * (-decay * t).exp() * (core::f64::consts::TAU * hz * (t - 0.4 * t * t)).sin()
+            })
             .sum::<f64>()
     };
     // The far mic hears it later, under a drum of its own.
     let own = |t: i64| {
         let t = t as f64 / SR;
-        if t < 0.0 { 0.0 } else { 0.6 * (-12.0 * t).exp() * (core::f64::consts::TAU * 95.0 * t).sin() }
+        if t < 0.0 {
+            0.0
+        } else {
+            0.6 * (-12.0 * t).exp() * (core::f64::consts::TAU * 95.0 * t).sin()
+        }
     };
     let near = |t: i64| kick(t);
     let far = |t: i64| 0.7 * kick(t - LATE);
@@ -327,7 +315,13 @@ fn two_mics_stretched_by_one_guide_stay_as_far_apart_as_they_were() {
         (-100i64..100)
             .map(|d| {
                 let at = |t: i64| usize::try_from(t).ok().and_then(|t| b.get(t)).copied().unwrap_or(0.0);
-                let sum: f64 = a.iter().enumerate().skip(100).take(4600).map(|(t, &x)| f64::from(x) * f64::from(at(t as i64 + d))).sum();
+                let sum: f64 = a
+                    .iter()
+                    .enumerate()
+                    .skip(100)
+                    .take(4600)
+                    .map(|(t, &x)| f64::from(x) * f64::from(at(t as i64 + d)))
+                    .sum();
                 (d, sum)
             })
             .max_by(|x, y| x.1.total_cmp(&y.1))
@@ -338,7 +332,11 @@ fn two_mics_stretched_by_one_guide_stay_as_far_apart_as_they_were() {
     // The far mic's own drum taken out again: with one guide the stretch is
     // the same for every mic, so what it does to a sum is the sum.
     let (both, just) = (play(&muddy, Some(&overhead)), play(&own, Some(&overhead)));
-    let error = both.iter().zip(b.iter().zip(&just)).map(|(s, (x, y))| (s - x - y).abs()).fold(0.0f32, f32::max);
+    let error = both
+        .iter()
+        .zip(b.iter().zip(&just))
+        .map(|(s, (x, y))| (s - x - y).abs())
+        .fold(0.0f32, f32::max);
     assert!(error < 1e-5, "one stretch for every mic: {error}");
     assert!((lag(&a, &b) - LATE).abs() <= 1, "guided: {}", lag(&a, &b));
 }

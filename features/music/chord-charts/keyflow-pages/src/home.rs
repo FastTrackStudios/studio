@@ -70,7 +70,12 @@ const SEARCHED_FROM: usize = 8;
 /// stop` finds `Don't Stop Me`). An empty query finds everything.
 #[must_use]
 pub fn finds(title: &str, query: &str) -> bool {
-    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).flat_map(char::to_lowercase).collect::<String>();
+    let plain = |text: &str| {
+        text.chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
     let title = plain(title);
     plain(query).split_whitespace().all(|word| title.contains(word))
 }
@@ -95,7 +100,11 @@ pub fn Search(query: Signal<String>, all: usize, first: Option<Entry>) -> Elemen
         return rsx! {};
     }
     // 16 px on a phone, or Safari zooms the page to the field.
-    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (32.0, 13) };
+    let (height, font) = if keyflow.phone() {
+        (crate::arrangement::TOUCH, 16)
+    } else {
+        (32.0, 13)
+    };
     rsx! {
         input {
             "data-library-search": "",
@@ -126,7 +135,11 @@ pub fn Search(query: Signal<String>, all: usize, first: Option<Entry>) -> Elemen
 /// What Home says when a search finds nothing, or there is nothing.
 #[must_use]
 pub fn nothing(all: usize, query: &str, none: &str) -> String {
-    if all == 0 { none.to_owned() } else { format!("No chart is called “{}”", query.trim()) }
+    if all == 0 {
+        none.to_owned()
+    } else {
+        format!("No chart is called “{}”", query.trim())
+    }
 }
 
 /// Home: the charts, then the snippets.
@@ -274,11 +287,29 @@ mod tests {
         assert!(finds("Don't Stop Me", "dont stop") && finds("Don't Stop Me", "ME don"));
         assert!(!finds("Don't Stop Me", "stop now"));
         assert!(finds("Steady Ground", "  "), "nothing typed finds everything");
-        let library: Vec<Entry> = ["Steady Ground", "Harbor Lights", "Steady On"].map(|title| Entry { title: title.into(), ..entry("") }).into();
-        let snippet = Entry { snippet: true, ..entry("") };
+        let library: Vec<Entry> = ["Steady Ground", "Harbor Lights", "Steady On"]
+            .map(|title| Entry {
+                title: title.into(),
+                ..entry("")
+            })
+            .into();
+        let snippet = Entry {
+            snippet: true,
+            ..entry("")
+        };
         let (snippets, charts, all) = listed(&[library.as_slice(), &[snippet]].concat(), "steady");
-        assert_eq!((snippets.len(), charts.iter().map(|chart| chart.title.as_str()).collect::<Vec<_>>(), all), (1, vec!["Steady Ground", "Steady On"], 3));
-        assert_eq!((nothing(0, "", "None yet"), nothing(3, " tide ", "None yet")), ("None yet".to_owned(), "No chart is called “tide”".to_owned()));
+        assert_eq!(
+            (
+                snippets.len(),
+                charts.iter().map(|chart| chart.title.as_str()).collect::<Vec<_>>(),
+                all
+            ),
+            (1, vec!["Steady Ground", "Steady On"], 3)
+        );
+        assert_eq!(
+            (nothing(0, "", "None yet"), nothing(3, " tide ", "None yet")),
+            ("None yet".to_owned(), "No chart is called “tide”".to_owned())
+        );
     }
 
     #[test]

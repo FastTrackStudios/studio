@@ -53,7 +53,11 @@ impl<E> Row<E> {
     #[must_use]
     pub fn map<F>(self, to: &impl Fn(E) -> F) -> Row<F> {
         match self {
-            Row::Pick { label, checked, edit } => Row::Pick { label, checked, edit: to(edit) },
+            Row::Pick { label, checked, edit } => Row::Pick {
+                label,
+                checked,
+                edit: to(edit),
+            },
             Row::Dim(label) => Row::Dim(label),
             Row::Heading(label) => Row::Heading(label),
             Row::Separator => Row::Separator,

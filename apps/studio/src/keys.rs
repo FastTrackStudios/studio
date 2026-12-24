@@ -45,7 +45,12 @@ pub fn files_changed(folder: Option<&std::path::Path>) -> Option<std::time::Syst
 
 /// A read of the keymap as it stands (`key_bindings.list`, `for_action`,
 /// `conflicts`), answered from `keys`; none for an action that changes it.
-pub fn read(keys: &KeyBindings, mouse: &[key_bindings::MouseBinding], tools: &[String], asked: &key_bindings::KeyAction) -> Option<serde_json::Value> {
+pub fn read(
+    keys: &KeyBindings,
+    mouse: &[key_bindings::MouseBinding],
+    tools: &[String],
+    asked: &key_bindings::KeyAction,
+) -> Option<serde_json::Value> {
     use key_bindings::KeyAction;
     let row = |binding: &key_bindings::Binding| {
         serde_json::json!({
@@ -57,9 +62,20 @@ pub fn read(keys: &KeyBindings, mouse: &[key_bindings::MouseBinding], tools: &[S
     };
     Some(match asked {
         KeyAction::List { asked } => serde_json::Value::Array(keys.listed(asked).into_iter().map(row).collect()),
-        KeyAction::ForAction { name } => serde_json::Value::Array(keys.keys_for(name).into_iter().map(|bound| serde_json::Value::String(bound.to_string())).collect()),
+        KeyAction::ForAction { name } => serde_json::Value::Array(
+            keys.keys_for(name)
+                .into_iter()
+                .map(|bound| serde_json::Value::String(bound.to_string()))
+                .collect(),
+        ),
         KeyAction::Conflicts { keys: asked, context } => serde_json::Value::Array(
-            keys.bound().iter().filter(|binding| binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))).map(row).collect(),
+            keys.bound()
+                .iter()
+                .filter(|binding| {
+                    binding.context == *context && (binding.keys == *asked || binding.keys.starts(asked) || asked.starts(&binding.keys))
+                })
+                .map(row)
+                .collect(),
         ),
         KeyAction::ListMouse => serde_json::json!({
             "bindings": mouse,
@@ -75,14 +91,31 @@ pub fn read(keys: &KeyBindings, mouse: &[key_bindings::MouseBinding], tools: &[S
 #[must_use]
 pub fn mouse_places(tools: &[String]) -> Vec<(String, Vec<String>)> {
     use timeline_view_model::bindings::{Does, Place};
-    let lanes = Place::ALL.iter().map(|place| (place.name().to_owned(), place.offers().into_iter().map(|does| Does::name(does).to_owned()).chain(tools.iter().cloned()).collect()));
-    lanes.chain(value_drag::ValueBindings::places()).chain(midi_editor_view::model::mouse::MidiBindings::places()).collect()
+    let lanes = Place::ALL.iter().map(|place| {
+        (
+            place.name().to_owned(),
+            place
+                .offers()
+                .into_iter()
+                .map(|does| Does::name(does).to_owned())
+                .chain(tools.iter().cloned())
+                .collect(),
+        )
+    });
+    lanes
+        .chain(value_drag::ValueBindings::places())
+        .chain(midi_editor_view::model::mouse::MidiBindings::places())
+        .collect()
 }
 
 /// Every surface's mouse bindings as the contract writes them: the
 /// arrangement's, the value controls', the MIDI editor's.
 #[must_use]
-pub fn mouse_rows(lanes: &timeline_view_model::bindings::Bindings, values: &value_drag::ValueBindings, midi: &midi_editor_view::model::mouse::MidiBindings) -> Vec<key_bindings::MouseBinding> {
+pub fn mouse_rows(
+    lanes: &timeline_view_model::bindings::Bindings,
+    values: &value_drag::ValueBindings,
+    midi: &midi_editor_view::model::mouse::MidiBindings,
+) -> Vec<key_bindings::MouseBinding> {
     lanes.rows().into_iter().chain(values.rows()).chain(midi.rows()).collect()
 }
 
@@ -134,7 +167,12 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
             Asked::Edit(Edit::Engine(_)) => {}
             Asked::History(action) => out.push(action.into()),
             Asked::Recorder(action) => out.push(action.into()),
-            Asked::Screenset(slot) => out.push(workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(slot) }.into()),
+            Asked::Screenset(slot) => out.push(
+                workspace::WorkspaceAction::RecallScreenset {
+                    screenset: workspace::ScreensetRef::Slot(slot),
+                }
+                .into(),
+            ),
         }
     }
     out
@@ -144,9 +182,7 @@ pub fn actions(asked: Vec<Asked>) -> Vec<Action> {
 /// named action (a REAPER id the profile still names is not served yet).
 pub fn served(binding: &key_bindings::Binding) -> bool {
     let name = &binding.run.name;
-    Command::of_call(&binding.run).is_some()
-        || actions::is_action(name)
-        || tuning_editor::TuningKey::named(name).is_some()
+    Command::of_call(&binding.run).is_some() || actions::is_action(name) || tuning_editor::TuningKey::named(name).is_some()
 }
 
 #[cfg(test)]
@@ -206,52 +242,149 @@ mod tests {
         use key_bindings::KeyAction;
         let is_action = |name: &str| actions::is_action(name);
         let changes = KeyBindings::default()
-            .apply(&KeyAction::Bind { binding: Binding { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global, run: Command::ToggleMixer.call(), description: None, release: None } }, &is_action)
-            .and_then(|changed| changed.apply(&KeyAction::Unbind { keys: Keys::parse("<D-,>").unwrap(), context: Context::Global }, &is_action))
+            .apply(
+                &KeyAction::Bind {
+                    binding: Binding {
+                        keys: Keys::parse("<C-,>").unwrap(),
+                        context: Context::Global,
+                        run: Command::ToggleMixer.call(),
+                        description: None,
+                        release: None,
+                    },
+                },
+                &is_action,
+            )
+            .and_then(|changed| {
+                changed.apply(
+                    &KeyAction::Unbind {
+                        keys: Keys::parse("<D-,>").unwrap(),
+                        context: Context::Global,
+                    },
+                    &is_action,
+                )
+            })
             .expect("allowed");
         let keymap = bindings(None, changes.yours());
-        let Lookup::Run(binding) = keymap.lookup(&Context::Main, &Keys::parse("<C-,>").unwrap()) else { panic!("bound") };
+        let Lookup::Run(binding) = keymap.lookup(&Context::Main, &Keys::parse("<C-,>").unwrap()) else {
+            panic!("bound")
+        };
         assert_eq!(binding.run, Command::ToggleMixer.call(), "rebound");
-        assert_eq!(keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()), Lookup::Miss, "taken away");
+        assert_eq!(
+            keymap.lookup(&Context::Main, &Keys::parse("<D-,>").unwrap()),
+            Lookup::Miss,
+            "taken away"
+        );
 
-        let settings = read(&keymap, &factory_rows(), &[], &KeyAction::ForAction { name: "command.open_audio_settings".into() }).expect("a read");
+        let settings = read(
+            &keymap,
+            &factory_rows(),
+            &[],
+            &KeyAction::ForAction {
+                name: "command.open_audio_settings".into(),
+            },
+        )
+        .expect("a read");
         assert_eq!(settings, serde_json::json!(["<S-D-,>", "<C-S-,>"]), "as the keymap writes them");
-        let clash = read(&keymap, &factory_rows(), &[], &KeyAction::Conflicts { keys: Keys::parse("<C-,>").unwrap(), context: Context::Global }).expect("a read");
+        let clash = read(
+            &keymap,
+            &factory_rows(),
+            &[],
+            &KeyAction::Conflicts {
+                keys: Keys::parse("<C-,>").unwrap(),
+                context: Context::Global,
+            },
+        )
+        .expect("a read");
         assert_eq!(clash[0]["run"]["action"], "command.toggle_mixer");
-        assert!(read(&keymap, &factory_rows(), &[], &KeyAction::ResetAll).is_none(), "a change isn't a read");
-        let mouse = read(&keymap, &factory_rows(), &[], &KeyAction::ListMouse).expect("a read");
-        assert!(mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "empty_lane" && row["does"] == "drag.marquee")));
-        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "fade_handle" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("drag.fade"))))));
         assert!(
-            mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "mixer.fader.double_click" && row["does"] == "double_click.reset")),
+            read(&keymap, &factory_rows(), &[], &KeyAction::ResetAll).is_none(),
+            "a change isn't a read"
+        );
+        let mouse = read(&keymap, &factory_rows(), &[], &KeyAction::ListMouse).expect("a read");
+        assert!(
+            mouse["bindings"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["place"] == "empty_lane" && row["does"] == "drag.marquee"))
+        );
+        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| {
+            place["place"] == "fade_handle"
+                && place["offers"]
+                    .as_array()
+                    .is_some_and(|offers| offers.contains(&serde_json::json!("drag.fade")))
+        })));
+        assert!(
+            mouse["bindings"].as_array().is_some_and(|rows| rows
+                .iter()
+                .any(|row| row["place"] == "mixer.fader.double_click" && row["does"] == "double_click.reset")),
             "the value controls' with the arrangement's"
         );
-        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "title.tempo")));
         assert!(
-            mouse["bindings"].as_array().is_some_and(|rows| rows.iter().any(|row| row["place"] == "midi.empty" && row["does"] == "midi.marquee")),
+            mouse["places"]
+                .as_array()
+                .is_some_and(|places| places.iter().any(|place| place["place"] == "title.tempo"))
+        );
+        assert!(
+            mouse["bindings"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["place"] == "midi.empty" && row["does"] == "midi.marquee")),
             "and the MIDI editor's"
         );
-        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| place["place"] == "midi.note" && place["offers"].as_array().is_some_and(|offers| offers.contains(&serde_json::json!("midi.copy_note"))))));
+        assert!(mouse["places"].as_array().is_some_and(|places| places.iter().any(|place| {
+            place["place"] == "midi.note"
+                && place["offers"]
+                    .as_array()
+                    .is_some_and(|offers| offers.contains(&serde_json::json!("midi.copy_note")))
+        })));
     }
 
     /// Every surface's factory mouse bindings.
     fn factory_rows() -> Vec<key_bindings::MouseBinding> {
-        mouse_rows(&timeline_view_model::bindings::Bindings::default(), &value_drag::ValueBindings::default(), &midi_editor_view::model::mouse::MidiBindings::default())
+        mouse_rows(
+            &timeline_view_model::bindings::Bindings::default(),
+            &value_drag::ValueBindings::default(),
+            &midi_editor_view::model::mouse::MidiBindings::default(),
+        )
     }
 
     #[test]
     fn a_command_runs_as_the_actions_it_asks_for() {
         let project = project::ProjectState::default();
         let timeline = timeline::Timeline::default();
-        let now = Now { project: &project, timeline: &timeline, playing: true, looping: false, metronome: false, playhead: 0.0, loop_range: None };
-        assert_eq!(command_actions(&Command::PlayStop.call(), &now), Some(vec![transport::TransportAction::Stop.into()]));
-        assert_eq!(command_actions(&Command::Undo.call(), &now), Some(vec![project::HistoryAction::Undo.into()]));
-        assert_eq!(command_actions(&Command::ToggleRecording.call(), &now), Some(vec![recording::RecorderAction::ToggleRecording.into()]));
+        let now = Now {
+            project: &project,
+            timeline: &timeline,
+            playing: true,
+            looping: false,
+            metronome: false,
+            playhead: 0.0,
+            loop_range: None,
+        };
+        assert_eq!(
+            command_actions(&Command::PlayStop.call(), &now),
+            Some(vec![transport::TransportAction::Stop.into()])
+        );
+        assert_eq!(
+            command_actions(&Command::Undo.call(), &now),
+            Some(vec![project::HistoryAction::Undo.into()])
+        );
+        assert_eq!(
+            command_actions(&Command::ToggleRecording.call(), &now),
+            Some(vec![recording::RecorderAction::ToggleRecording.into()])
+        );
         assert_eq!(
             command_actions(&Command::RecallScreenset { slot: 2 }.call(), &now),
-            Some(vec![workspace::WorkspaceAction::RecallScreenset { screenset: workspace::ScreensetRef::Slot(2) }.into()])
+            Some(vec![
+                workspace::WorkspaceAction::RecallScreenset {
+                    screenset: workspace::ScreensetRef::Slot(2)
+                }
+                .into()
+            ])
         );
-        assert_eq!(command_actions(&action_call::Call::new("transport.play"), &now), None, "an action runs as named");
+        assert_eq!(
+            command_actions(&action_call::Call::new("transport.play"), &now),
+            None,
+            "an action runs as named"
+        );
     }
 
     #[test]
@@ -260,12 +393,24 @@ mod tests {
             item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(),
             item::ItemAction::RemoveItem { id: item::ItemId(2) }.into(),
         ]))]);
-        assert_eq!(removed, [item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(), item::ItemAction::RemoveItem { id: item::ItemId(2) }.into()]);
+        assert_eq!(
+            removed,
+            [
+                item::ItemAction::RemoveItem { id: item::ItemId(1) }.into(),
+                item::ItemAction::RemoveItem { id: item::ItemId(2) }.into()
+            ]
+        );
     }
 
     #[test]
     fn the_window_serves_commands_and_named_actions_and_not_unread_ids() {
-        let bind = |name: &str| Binding { keys: Keys::parse("x").expect("keys"), context: Context::Global, run: action_call::Call::new(name), description: None, release: None };
+        let bind = |name: &str| Binding {
+            keys: Keys::parse("x").expect("keys"),
+            context: Context::Global,
+            run: action_call::Call::new(name),
+            description: None,
+            release: None,
+        };
         assert!(served(&bind("command.play_stop")));
         assert!(served(&bind("transport.play")));
         assert!(!served(&bind("40001")), "a name nothing answers to");
@@ -284,8 +429,14 @@ mod tests {
     fn the_factory_keymaps_j_and_k_step_the_track_selection() {
         let keys = bindings(None, None);
         for (notation, by) in [("j", 1), ("k", -1)] {
-            let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else { panic!("{notation} is bound") };
-            assert_eq!(Command::of_call(&binding.run), Some(Command::StepTrack { by, extend: false }), "{notation}");
+            let Lookup::Run(binding) = keys.lookup(&Context::Main, &Keys::parse(notation).expect("keys")) else {
+                panic!("{notation} is bound")
+            };
+            assert_eq!(
+                Command::of_call(&binding.run),
+                Some(Command::StepTrack { by, extend: false }),
+                "{notation}"
+            );
         }
     }
 }

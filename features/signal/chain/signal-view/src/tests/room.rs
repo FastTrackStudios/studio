@@ -44,8 +44,18 @@ fn Page() -> Element {
         ..Block::new((n + 1).to_string(), BlockKind::Signal((*name).into()))
     });
     let chains = use_hook(|| {
-        let chain = ChainAction::ReplaceChain { chain: Chain::serial("Guitar", blocks.collect()) };
-        EffectChains::default().apply(&EffectsAction { owner: OWNER, action: chain }, |_| true).expect("a chain of built-ins")
+        let chain = ChainAction::ReplaceChain {
+            chain: Chain::serial("Guitar", blocks.collect()),
+        };
+        EffectChains::default()
+            .apply(
+                &EffectsAction {
+                    owner: OWNER,
+                    action: chain,
+                },
+                |_| true,
+            )
+            .expect("a chain of built-ins")
     });
     let execute = use_callback(|_: SignalEdit| Ok(()));
     rsx! {
@@ -84,9 +94,19 @@ fn boxes(page: &Opened) -> Vec<(String, (f32, f32, f32, f32))> {
         .iter()
         .filter_map(|e| {
             let has = |name: &str| e.attr(name).is_some();
-            let name = ["data-chain-header", "data-live", "data-presets", "data-replace", "data-browser", "data-block", "data-tap-meter", "data-lane-end", "data-effect-panel"]
-                .into_iter()
-                .find(|name| has(name))?;
+            let name = [
+                "data-chain-header",
+                "data-live",
+                "data-presets",
+                "data-replace",
+                "data-browser",
+                "data-block",
+                "data-tap-meter",
+                "data-lane-end",
+                "data-effect-panel",
+            ]
+            .into_iter()
+            .find(|name| has(name))?;
             Some((format!("{name}={}", e.attr(name).unwrap_or_default()), e.rect))
         })
         .collect()
@@ -112,12 +132,22 @@ fn no_overlaps(width: u32, effect: &str) {
         }
     }
     // Every view of it, and the way to the whole window, in the header.
-    let views: Vec<_> = page.0.tree().elements.iter().filter(|e| e.attr("data-view").is_some()).map(|e| e.rect).collect();
+    let views: Vec<_> = page
+        .0
+        .tree()
+        .elements
+        .iter()
+        .filter(|e| e.attr("data-view").is_some())
+        .map(|e| e.rect)
+        .collect();
     assert!(views.len() > 1, "{effect} has views");
     let expand = page.0.find("[data-panel-expand]").expect("the expand button");
     let panel = page.0.find("[data-effect-panel]").expect("the panel");
     for at in views.iter().chain([&expand]) {
-        assert!(at.0 >= panel.0 && at.0 + at.2 <= panel.0 + panel.2, "{effect} at {width}: {at:?} is cut off by {panel:?}");
+        assert!(
+            at.0 >= panel.0 && at.0 + at.2 <= panel.0 + panel.2,
+            "{effect} at {width}: {at:?} is cut off by {panel:?}"
+        );
     }
 }
 
@@ -148,7 +178,12 @@ fn a_level_going_silent_moves_nothing() {
     }
     // And one with no reading at all.
     let mut heard = HEARD.get().expect("the page is up");
-    page.0.in_runtime(|| heard.set(Live { levels: Vec::new(), ..live(-14.0) }));
+    page.0.in_runtime(|| {
+        heard.set(Live {
+            levels: Vec::new(),
+            ..live(-14.0)
+        })
+    });
     page.0.settle(3_000.0);
     assert_eq!(boxes(&page), before, "with no reading");
 }
@@ -156,5 +191,8 @@ fn a_level_going_silent_moves_nothing() {
 #[test]
 fn a_silent_band_of_the_spectrum_has_no_bar() {
     assert_eq!(crate::spectrum_bars(&[-120.0, -90.0], 240.0, 40.0), "");
-    assert_eq!(crate::spectrum_bars(&[-45.0, -120.0, 0.0], 30.0, 40.0), "M1 40v-20h8v20zM21 40v-40h8v40z");
+    assert_eq!(
+        crate::spectrum_bars(&[-45.0, -120.0, 0.0], 30.0, 40.0),
+        "M1 40v-20h8v20zM21 40v-40h8v40z"
+    );
 }

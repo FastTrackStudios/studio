@@ -73,9 +73,7 @@ pub fn wheel_slots_for(manufacturer: &str, model: &str) -> Vec<ColorWheelSlot> {
     use wheel_xy::{BLUE, CYAN, GREEN, MAGENTA, ORANGE, PINK, RED, WHITE, YELLOW};
     let m = manufacturer.to_ascii_lowercase();
     let mo = model.to_ascii_lowercase();
-    if ((m == "riukoe" || m == "lixada") && mo.contains("gobo"))
-        || mo.contains("mini gobo moving head light")
-    {
+    if ((m == "riukoe" || m == "lixada") && mo.contains("gobo")) || mo.contains("mini gobo moving head light") {
         return wheel(&[
             ("White", 3, WHITE),
             ("Red", 11, RED),
@@ -333,7 +331,6 @@ pub fn channel_map_for(manufacturer: &str, model: &str) -> Option<ChannelMap> {
     }
     None
 }
-
 
 /// Riverside's fixture types — every one CONFIRMED, and by the strongest
 /// source there is: the venue's own console.
@@ -689,4 +686,3 @@ fn riverside_channel_map_d(mo: &str) -> Option<ChannelMap> {
     }
     None
 }
-

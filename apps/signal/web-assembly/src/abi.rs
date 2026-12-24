@@ -77,7 +77,12 @@ pub extern "C" fn sig_init(rate: u32, max_frames: u32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sig_buffer(n: u32) -> *mut f32 {
-    STATE.with_borrow_mut(|state| state.buffers.get_mut(n as usize).map_or(std::ptr::null_mut(), |buffer| buffer.as_mut_ptr()))
+    STATE.with_borrow_mut(|state| {
+        state
+            .buffers
+            .get_mut(n as usize)
+            .map_or(std::ptr::null_mut(), |buffer| buffer.as_mut_ptr())
+    })
 }
 
 /// # Safety
@@ -99,7 +104,9 @@ pub unsafe extern "C" fn sig_command(json: *const u8, len: usize) -> u32 {
     // SAFETY: the glue wrote this range.
     let text = unsafe { std::slice::from_raw_parts(json, len) };
     STATE.with_borrow_mut(|state| {
-        let outcome = serde_json::from_slice::<Command>(text).map_err(|why| why.to_string()).and_then(|command| run(state, command));
+        let outcome = serde_json::from_slice::<Command>(text)
+            .map_err(|why| why.to_string())
+            .and_then(|command| run(state, command));
         let (ok, reply) = match outcome {
             Ok(value) => (1, value),
             Err(why) => (0, serde_json::json!({ "error": why })),

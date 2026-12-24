@@ -131,10 +131,7 @@ pub fn pulse(features: &Features, params: &TrackParams) -> Pulse {
         let hi = (i + 2).min(n);
         if hi - lo > 2 {
             let xs: Vec<f64> = (lo..hi).map(|k| k as f64).collect();
-            let ws: Vec<f64> = on_hit[lo..hi]
-                .iter()
-                .map(|h| if *h { 1.0 } else { 0.3 })
-                .collect();
+            let ws: Vec<f64> = on_hit[lo..hi].iter().map(|h| if *h { 1.0 } else { 0.3 }).collect();
             beats[i] = fit::line_at(&xs, &raw[lo..hi], &ws, i as f64);
         }
     }
@@ -166,11 +163,7 @@ pub fn on_a_hit(source: &str) -> bool {
 /// source.
 #[must_use]
 pub fn snap(beats: &[f64], hits: &[KitHit], params: &TrackParams) -> (Vec<f64>, Vec<String>) {
-    let mut b: Vec<f64> = beats
-        .iter()
-        .copied()
-        .filter(|t| *t >= params.from - 0.03)
-        .collect();
+    let mut b: Vec<f64> = beats.iter().copied().filter(|t| *t >= params.from - 0.03).collect();
     let n = b.len();
     let mut who = vec![BETWEEN.to_owned(); n];
     if n == 0 || hits.is_empty() {
@@ -204,10 +197,7 @@ pub fn snap(beats: &[f64], hits: &[KitHit], params: &TrackParams) -> (Vec<f64>, 
     // The final hit of the song.
     if let Some(last) = b.last().copied() {
         let mut best: Option<&KitHit> = None;
-        for hit in hits
-            .iter()
-            .filter(|h| !h.loose && (h.time - last).abs() < 0.2)
-        {
+        for hit in hits.iter().filter(|h| !h.loose && (h.time - last).abs() < 0.2) {
             if best.is_none_or(|b| hit.strength > b.strength) {
                 best = Some(hit);
             }
@@ -230,9 +220,7 @@ pub fn snap(beats: &[f64], hits: &[KitHit], params: &TrackParams) -> (Vec<f64>, 
 fn nearest<'a>(hits: &'a [KitHit], t: f64, params: &TrackParams) -> Option<&'a KitHit> {
     let lo = hits.partition_point(|h| h.time <= t - params.reach.max(params.loose_reach));
     let mut best: Option<(f64, &KitHit)> = None;
-    let near = hits[lo..]
-        .iter()
-        .take_while(|h| h.time < t + params.reach.max(params.loose_reach));
+    let near = hits[lo..].iter().take_while(|h| h.time < t + params.reach.max(params.loose_reach));
     let mut any_tight = false;
     let candidates: Vec<&KitHit> = near.collect();
     for hit in &candidates {
@@ -263,11 +251,7 @@ fn nearest<'a>(hits: &'a [KitHit], t: f64, params: &TrackParams) -> Option<&'a K
 /// their own spacing from it, or with `stack` take that beat's time
 /// (numpy's `interp`). With nothing snapped, `fallback`.
 fn fill_between(snapped: &[Option<f64>], fallback: &[f64], stack: bool) -> Vec<f64> {
-    let known: Vec<(usize, f64)> = snapped
-        .iter()
-        .enumerate()
-        .filter_map(|(i, s)| s.map(|t| (i, t)))
-        .collect();
+    let known: Vec<(usize, f64)> = snapped.iter().enumerate().filter_map(|(i, s)| s.map(|t| (i, t))).collect();
     let (Some(first), Some(last)) = (known.first(), known.last()) else {
         return fallback.to_vec();
     };
@@ -319,10 +303,7 @@ mod tests {
     #[test]
     fn beats_move_onto_hits_and_the_rest_are_spaced() {
         // Hits every half second, the one at 1.5 missing.
-        let hits: Vec<KitHit> = [0.5, 1.0, 2.0, 2.5, 3.0]
-            .iter()
-            .map(|t| hit(*t, "Kick"))
-            .collect();
+        let hits: Vec<KitHit> = [0.5, 1.0, 2.0, 2.5, 3.0].iter().map(|t| hit(*t, "Kick")).collect();
         let beats = [0.52, 0.98, 1.47, 2.03, 2.5, 3.01];
         let (out, who) = snap(&beats, &hits, &TrackParams::default());
         for (got, want) in out.iter().zip([0.5, 1.0, 1.5, 2.0, 2.5, 3.0]) {
@@ -336,24 +317,15 @@ mod tests {
     fn a_cymbal_is_taken_only_with_no_kit_piece_near() {
         let hits = vec![hit(1.0, "Kick"), hit(1.04, "Cymbals"), hit(2.03, "Cymbals")];
         let params = TrackParams::default();
-        assert_eq!(
-            nearest(&hits, 1.03, &params).map(|h| h.piece.as_str()),
-            Some("Kick")
-        );
-        assert_eq!(
-            nearest(&hits, 2.0, &params).map(|h| h.piece.as_str()),
-            Some("Cymbals")
-        );
+        assert_eq!(nearest(&hits, 1.03, &params).map(|h| h.piece.as_str()), Some("Kick"));
+        assert_eq!(nearest(&hits, 2.0, &params).map(|h| h.piece.as_str()), Some("Cymbals"));
         assert!(nearest(&hits, 2.1, &params).is_none());
     }
 
     #[test]
     fn beats_before_the_first_hit_keep_their_spacing() {
         // The drums come in at 2.0: the two beats before have no hit.
-        let hits: Vec<KitHit> = [2.0, 2.5, 3.0, 3.5, 4.0]
-            .iter()
-            .map(|t| hit(*t, "Kick"))
-            .collect();
+        let hits: Vec<KitHit> = [2.0, 2.5, 3.0, 3.5, 4.0].iter().map(|t| hit(*t, "Kick")).collect();
         let beats = [1.01, 1.51, 2.01, 2.51, 3.01, 3.51, 4.01];
         let (kept, _) = snap(&beats, &hits, &TrackParams::default());
         for (got, want) in kept.iter().zip([1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]) {

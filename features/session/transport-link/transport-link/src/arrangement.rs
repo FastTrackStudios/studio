@@ -120,8 +120,14 @@ impl Arrangement {
     /// twice.
     pub fn check(&self) -> Result<(), ArrangementError> {
         let tempo_ok = self.tempo.first().is_some_and(|first| first.beats == 0.0 && first.seconds == 0.0)
-            && self.tempo.iter().all(|p| p.bpm > 0.0 && p.bpm.is_finite() && p.beats.is_finite() && p.seconds.is_finite())
-            && self.tempo.windows(2).all(|pair| pair[1].beats >= pair[0].beats && pair[1].seconds >= pair[0].seconds);
+            && self
+                .tempo
+                .iter()
+                .all(|p| p.bpm > 0.0 && p.bpm.is_finite() && p.beats.is_finite() && p.seconds.is_finite())
+            && self
+                .tempo
+                .windows(2)
+                .all(|pair| pair[1].beats >= pair[0].beats && pair[1].seconds >= pair[0].seconds);
         if !tempo_ok {
             return Err(ArrangementError::BadTempo);
         }
@@ -150,8 +156,18 @@ impl Arrangement {
 
     /// The breakpoint in force at `beats`.
     fn point_at_beats(&self, beats: f64) -> TempoPoint {
-        let first = TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 };
-        self.tempo.iter().rev().find(|p| p.beats <= beats).or(self.tempo.first()).copied().unwrap_or(first)
+        let first = TempoPoint {
+            beats: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+        };
+        self.tempo
+            .iter()
+            .rev()
+            .find(|p| p.beats <= beats)
+            .or(self.tempo.first())
+            .copied()
+            .unwrap_or(first)
     }
 
     /// Seconds from the arrangement's start to `beats`.
@@ -162,8 +178,19 @@ impl Arrangement {
 
     /// Beats from the arrangement's start to `seconds`.
     pub fn beats_at(&self, seconds: f64) -> f64 {
-        let first = TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 };
-        let point = self.tempo.iter().rev().find(|p| p.seconds <= seconds).or(self.tempo.first()).copied().unwrap_or(first);
+        let first = TempoPoint {
+            beats: 0.0,
+            seconds: 0.0,
+            bpm: 120.0,
+        };
+        let point = self
+            .tempo
+            .iter()
+            .rev()
+            .find(|p| p.seconds <= seconds)
+            .or(self.tempo.first())
+            .copied()
+            .unwrap_or(first);
         point.beats + (seconds - point.seconds) * point.bpm / 60.0
     }
 
@@ -186,9 +213,13 @@ impl Arrangement {
         let here = self.song_at(beats).map_or(beats, |song| song.start_beats);
         let songs = self.songs.iter();
         if forward {
-            songs.filter(|song| song.start_beats > here).min_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
+            songs
+                .filter(|song| song.start_beats > here)
+                .min_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
         } else {
-            songs.filter(|song| song.start_beats < here).max_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
+            songs
+                .filter(|song| song.start_beats < here)
+                .max_by(|a, b| a.start_beats.total_cmp(&b.start_beats))
         }
     }
 
@@ -198,7 +229,10 @@ impl Arrangement {
 
     fn in_song(&self, song: &OutsideSong, beats: f64) -> Place {
         let seconds = song.session_start + self.seconds_at(beats) - self.seconds_at(song.start_beats);
-        Place::Song { entry: song.entry, seconds }
+        Place::Song {
+            entry: song.entry,
+            seconds,
+        }
     }
 
     /// Where `beats` heard is, with `note` held. `wrapped`: the beats came
@@ -219,10 +253,14 @@ impl Arrangement {
         if self.has_notes() {
             return match note {
                 Some(note) => match self.songs.iter().find(|song| song.note == Some(note)) {
-                    None => Place::Unknown { why: NotKnown::NoSuchNote { note } },
+                    None => Place::Unknown {
+                        why: NotKnown::NoSuchNote { note },
+                    },
                     Some(song) => match candidates.iter().find(|at| **at >= song.start_beats && **at < song.end_beats) {
                         Some(at) => self.in_song(song, *at),
-                        None => Place::Unknown { why: NotKnown::NoteAndPositionDisagree { note } },
+                        None => Place::Unknown {
+                            why: NotKnown::NoteAndPositionDisagree { note },
+                        },
                     },
                 },
                 // No note: the note track says no song plays. Between, unless
@@ -233,7 +271,9 @@ impl Arrangement {
         }
         match candidates.as_slice() {
             [at] => self.song_at(*at).map_or(Place::Between, |song| self.in_song(song, *at)),
-            _ => Place::Unknown { why: NotKnown::PastThePointer },
+            _ => Place::Unknown {
+                why: NotKnown::PastThePointer,
+            },
         }
     }
 
@@ -253,11 +293,29 @@ mod tests {
 
     /// 120 bpm for 100 beats, then 60: beat 100 is 50 s.
     fn tempo() -> Vec<TempoPoint> {
-        vec![TempoPoint { beats: 0.0, seconds: 0.0, bpm: 120.0 }, TempoPoint { beats: 100.0, seconds: 50.0, bpm: 60.0 }]
+        vec![
+            TempoPoint {
+                beats: 0.0,
+                seconds: 0.0,
+                bpm: 120.0,
+            },
+            TempoPoint {
+                beats: 100.0,
+                seconds: 50.0,
+                bpm: 60.0,
+            },
+        ]
     }
 
     fn song(entry: u64, start_beats: f64, end_beats: f64, note: Option<u8>) -> OutsideSong {
-        OutsideSong { entry, title: entry.to_string(), start_beats, end_beats, session_start: 0.0, note }
+        OutsideSong {
+            entry,
+            title: entry.to_string(),
+            start_beats,
+            end_beats,
+            session_start: 0.0,
+            note,
+        }
     }
 
     /// Three songs, the last past where a pointer reaches.
@@ -265,7 +323,11 @@ mod tests {
         let note = |n| notes.then_some(n);
         Arrangement {
             tempo: tempo(),
-            songs: vec![song(1, 8.0, 200.0, note(60)), song(2, 300.0, 600.0, note(61)), song(3, 4_200.0, 4_500.0, note(62))],
+            songs: vec![
+                song(1, 8.0, 200.0, note(60)),
+                song(2, 300.0, 600.0, note(61)),
+                song(3, 4_200.0, 4_500.0, note(62)),
+            ],
             ..Arrangement::default()
         }
     }
@@ -288,7 +350,13 @@ mod tests {
         // Song 1 from beat 8 (4 s): 56 s in is 60 s, past the change at beat
         // 100 (50 s), 10 beats at 60 bpm.
         assert_eq!(set.beats_in(1, 56.0), Some(110.0));
-        let parted = Arrangement { songs: vec![OutsideSong { session_start: 1_000.0, ..song(1, 8.0, 200.0, None) }], ..set.clone() };
+        let parted = Arrangement {
+            songs: vec![OutsideSong {
+                session_start: 1_000.0,
+                ..song(1, 8.0, 200.0, None)
+            }],
+            ..set.clone()
+        };
         assert_eq!(parted.beats_in(1, 1_016.0), Some(40.0), "a part of a longer session");
         assert_eq!(set.beats_in(9, 0.0), None);
     }
@@ -307,33 +375,76 @@ mod tests {
 
     #[test]
     fn a_position_is_a_song_and_its_place_or_between() {
-        let set = Arrangement { songs: vec![song(1, 8.0, 200.0, None), song(2, 300.0, 600.0, None)], ..set(false) };
+        let set = Arrangement {
+            songs: vec![song(1, 8.0, 200.0, None), song(2, 300.0, 600.0, None)],
+            ..set(false)
+        };
         // Beat 40 is 20 s; the song starts at beat 8, 4 s.
         assert_eq!(set.place_beats(40.0, None, true), Place::Song { entry: 1, seconds: 16.0 });
         assert_eq!(set.place_beats(250.0, None, true), Place::Between);
-        let parted = Arrangement { songs: vec![OutsideSong { session_start: 1_000.0, ..song(1, 8.0, 200.0, None) }], ..set.clone() };
-        assert_eq!(parted.place_seconds(20.0, None), Place::Song { entry: 1, seconds: 1_016.0 }, "a part of a longer session");
+        let parted = Arrangement {
+            songs: vec![OutsideSong {
+                session_start: 1_000.0,
+                ..song(1, 8.0, 200.0, None)
+            }],
+            ..set.clone()
+        };
+        assert_eq!(
+            parted.place_seconds(20.0, None),
+            Place::Song {
+                entry: 1,
+                seconds: 1_016.0
+            },
+            "a part of a longer session"
+        );
     }
 
     #[test]
     fn past_the_pointer_without_a_note_is_not_known() {
         let set = set(false);
         // A pointer of beat 104 could be beat 104 or 4,200 + 104 - 4,096 = beat 4,200 + 8.
-        assert_eq!(set.place_beats(104.0, None, true), Place::Unknown { why: NotKnown::PastThePointer });
-        assert!(matches!(set.place_beats(104.0, None, false), Place::Song { entry: 1, .. }), "from a Start the beats are exact");
-        assert!(matches!(set.place_seconds(set.seconds_at(4_300.0), None), Place::Song { entry: 3, .. }), "timecode isn't wrapped");
+        assert_eq!(
+            set.place_beats(104.0, None, true),
+            Place::Unknown {
+                why: NotKnown::PastThePointer
+            }
+        );
+        assert!(
+            matches!(set.place_beats(104.0, None, false), Place::Song { entry: 1, .. }),
+            "from a Start the beats are exact"
+        );
+        assert!(
+            matches!(set.place_seconds(set.seconds_at(4_300.0), None), Place::Song { entry: 3, .. }),
+            "timecode isn't wrapped"
+        );
     }
 
     #[test]
     fn the_note_says_which_song_and_so_which_beats() {
         let set = set(true);
         // Pointer 204 (wrapped from 4,300): song 3's note places it at 4,300.
-        let Place::Song { entry, seconds } = set.place_beats(204.0, Some(62), true) else { panic!() };
+        let Place::Song { entry, seconds } = set.place_beats(204.0, Some(62), true) else {
+            panic!()
+        };
         assert_eq!((entry, seconds), (3, set.seconds_at(4_300.0) - set.seconds_at(4_200.0)));
         assert!(matches!(set.place_beats(150.0, Some(60), true), Place::Song { entry: 1, .. }));
-        assert_eq!(set.place_beats(150.0, Some(61), true), Place::Unknown { why: NotKnown::NoteAndPositionDisagree { note: 61 } });
-        assert_eq!(set.place_beats(150.0, Some(70), true), Place::Unknown { why: NotKnown::NoSuchNote { note: 70 } });
-        assert_eq!(set.place_beats(4.0, None, true), Place::Between, "no note, outside every song wherever it wraps to (4, 4,100)");
+        assert_eq!(
+            set.place_beats(150.0, Some(61), true),
+            Place::Unknown {
+                why: NotKnown::NoteAndPositionDisagree { note: 61 }
+            }
+        );
+        assert_eq!(
+            set.place_beats(150.0, Some(70), true),
+            Place::Unknown {
+                why: NotKnown::NoSuchNote { note: 70 }
+            }
+        );
+        assert_eq!(
+            set.place_beats(4.0, None, true),
+            Place::Between,
+            "no note, outside every song wherever it wraps to (4, 4,100)"
+        );
         assert_eq!(
             set.place_beats(250.0, None, true),
             Place::Between,
@@ -345,13 +456,25 @@ mod tests {
     #[test]
     fn a_set_that_can_t_be_followed_is_refused() {
         assert_eq!(set(true).check(), Ok(()));
-        let long = Arrangement { songs: vec![song(1, 0.0, 4_096.0, None)], ..set(false) };
+        let long = Arrangement {
+            songs: vec![song(1, 0.0, 4_096.0, None)],
+            ..set(false)
+        };
         assert!(matches!(long.check(), Err(ArrangementError::TooLong { .. })));
-        let twice = Arrangement { songs: vec![song(1, 0.0, 10.0, Some(5)), song(2, 20.0, 30.0, Some(5))], ..set(false) };
+        let twice = Arrangement {
+            songs: vec![song(1, 0.0, 10.0, Some(5)), song(2, 20.0, 30.0, Some(5))],
+            ..set(false)
+        };
         assert_eq!(twice.check(), Err(ArrangementError::NoteTwice { note: 5 }));
-        let overlapping = Arrangement { songs: vec![song(1, 0.0, 10.0, None), song(2, 5.0, 30.0, None)], ..set(false) };
+        let overlapping = Arrangement {
+            songs: vec![song(1, 0.0, 10.0, None), song(2, 5.0, 30.0, None)],
+            ..set(false)
+        };
         assert!(matches!(overlapping.check(), Err(ArrangementError::Overlaps { .. })));
-        let no_tempo = Arrangement { tempo: vec![], ..set(false) };
+        let no_tempo = Arrangement {
+            tempo: vec![],
+            ..set(false)
+        };
         assert_eq!(no_tempo.check(), Err(ArrangementError::BadTempo));
     }
 }

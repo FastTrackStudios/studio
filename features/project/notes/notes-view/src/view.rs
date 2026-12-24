@@ -16,10 +16,20 @@ const LIT: &str = "#3b82f6";
 /// is fresh). Each gesture's action is `on_action`'s; a press on a note's
 /// time is `on_go`'s (the playhead there).
 #[component]
-pub fn NotesPanel(points: PointsOfInterest, playhead: f64, taken: Vec<MarkId>, on_action: EventHandler<PointOfInterestAction>, on_go: EventHandler<f64>) -> Element {
+pub fn NotesPanel(
+    points: PointsOfInterest,
+    playhead: f64,
+    taken: Vec<MarkId>,
+    on_action: EventHandler<PointOfInterestAction>,
+    on_go: EventHandler<f64>,
+) -> Element {
     let shown = model::shown(&points);
     let clear = model::cleared(&shown);
-    let count = if shown.rows.is_empty() { "No notes yet".to_owned() } else { format!("{} open of {}", shown.open, shown.rows.len()) };
+    let count = if shown.rows.is_empty() {
+        "No notes yet".to_owned()
+    } else {
+        format!("{} open of {}", shown.open, shown.rows.len())
+    };
     rsx! {
         div { "data-notes-panel": "", style: "width:100%; height:100%; display:flex; flex-direction:column; background:{GROUND}; color:{INK}; font-size:12px; min-width:0;",
             div { style: "flex:none; height:32px; display:flex; align-items:center; gap:8px; padding:0 10px; border-bottom:1px solid {LINE};",

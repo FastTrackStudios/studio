@@ -34,10 +34,16 @@ pub struct Hello {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Down {
     /// Let in as `me`; a message may hold up to `max` bytes.
-    Welcome { me: PeerId, max: usize },
+    Welcome {
+        me: PeerId,
+        max: usize,
+    },
     Joined(PeerId),
     Left(PeerId),
-    Received { from: PeerId, bytes: Vec<u8> },
+    Received {
+        from: PeerId,
+        bytes: Vec<u8>,
+    },
     /// Turned away (the pass, or no relay there), in words.
     Refused(String),
     Pong(u64),
@@ -95,7 +101,10 @@ impl Down {
             },
             JOINED => Down::Joined(peer()?),
             LEFT => Down::Left(peer()?),
-            RECEIVED => Down::Received { from: peer()?, bytes: frame.get(9..)?.to_vec() },
+            RECEIVED => Down::Received {
+                from: peer()?,
+                bytes: frame.get(9..)?.to_vec(),
+            },
             REFUSED => Down::Refused(String::from_utf8_lossy(&frame[1..]).into_owned()),
             PONG => Down::Pong(peer_at(frame)?),
             _ => return None,
@@ -121,7 +130,10 @@ impl Up {
     #[must_use]
     pub fn decode(frame: &[u8]) -> Option<Up> {
         Some(match *frame.first()? {
-            TO_PEER => Up::ToPeer { peer: PeerId(peer_at(frame)?), bytes: frame.get(9..)?.to_vec() },
+            TO_PEER => Up::ToPeer {
+                peer: PeerId(peer_at(frame)?),
+                bytes: frame.get(9..)?.to_vec(),
+            },
             TO_EVERYONE => Up::ToEveryone(frame[1..].to_vec()),
             PING => Up::Ping(peer_at(frame)?),
             _ => return None,
@@ -136,17 +148,33 @@ mod tests {
     #[test]
     fn every_frame_reads_back_as_written() {
         for down in [
-            Down::Welcome { me: PeerId(7), max: 8 << 20 },
+            Down::Welcome {
+                me: PeerId(7),
+                max: 8 << 20,
+            },
             Down::Joined(PeerId(1)),
             Down::Left(PeerId(u64::MAX)),
-            Down::Received { from: PeerId(1), bytes: vec![] },
-            Down::Received { from: PeerId(1), bytes: b"{\"play\":\"a/a\"}".to_vec() },
+            Down::Received {
+                from: PeerId(1),
+                bytes: vec![],
+            },
+            Down::Received {
+                from: PeerId(1),
+                bytes: b"{\"play\":\"a/a\"}".to_vec(),
+            },
             Down::Refused("its pass isn't this session's".into()),
             Down::Pong(42),
         ] {
             assert_eq!(Down::decode(&down.encode()), Some(down));
         }
-        for up in [Up::ToPeer { peer: PeerId(1), bytes: vec![1, 2] }, Up::ToEveryone(vec![]), Up::Ping(9)] {
+        for up in [
+            Up::ToPeer {
+                peer: PeerId(1),
+                bytes: vec![1, 2],
+            },
+            Up::ToEveryone(vec![]),
+            Up::Ping(9),
+        ] {
             assert_eq!(Up::decode(&up.encode()), Some(up));
         }
     }

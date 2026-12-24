@@ -37,7 +37,9 @@ pub struct RidesHost(pub ReadSignal<Vec<Ride>>);
 /// own, so a ride playing renders this alone. A held control is the hand's.
 #[component]
 pub(super) fn RideCopy(meters: mixer_canvas::Meters, drafts: mixer_store::Drafts, scene: Shared) -> Element {
-    let Some(host) = try_use_context::<RidesHost>() else { return rsx! {} };
+    let Some(host) = try_use_context::<RidesHost>() else {
+        return rsx! {};
+    };
     let rides = host.0.read();
     let mut moved = std::collections::HashMap::<String, mixer_canvas::Moved>::new();
     let mut scene = scene.0.borrow_mut();
@@ -50,7 +52,11 @@ pub(super) fn RideCopy(meters: mixer_canvas::Meters, drafts: mixer_store::Drafts
         let strip = scene.strips.iter_mut().find(|strip| strip.id == id);
         let to = moved.entry(guid).or_default();
         if drag == Drag::Volume {
-            to.fader = Some((mixer_view_model::fader::fader_position(ride.value), ride.value, super::strip::level_label(ride.value)));
+            to.fader = Some((
+                mixer_view_model::fader::fader_position(ride.value),
+                ride.value,
+                super::strip::level_label(ride.value),
+            ));
             if let Some(strip) = strip {
                 strip.volume = ride.value;
             }

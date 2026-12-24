@@ -94,7 +94,9 @@ impl PeakFiles {
     fn inside(&self, path: &Path) -> bool {
         let folder = self.folder();
         folder != Path::new(".")
-            && !Path::new(path).components().any(|part| matches!(part, std::path::Component::ParentDir))
+            && !Path::new(path)
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
             && path.starts_with(&folder)
     }
 
@@ -108,14 +110,22 @@ impl PeakFiles {
         let mut frames = self.media.read(id.clone())?;
         let channels = frames.channels().max(1);
         let total = frames.frames();
-        let name = path.file_name().map_or_else(|| id.0.clone(), |name| name.to_string_lossy().into_owned());
-        let job = self.jobs.as_ref().map(|jobs| (jobs, jobs.start(format!("Peaks for {name}"), total, true)));
+        let name = path
+            .file_name()
+            .map_or_else(|| id.0.clone(), |name| name.to_string_lossy().into_owned());
+        let job = self
+            .jobs
+            .as_ref()
+            .map(|jobs| (jobs, jobs.start(format!("Peaks for {name}"), total, true)));
         let mut builder = PeaksBuilder::new(channels, frames.rate());
         let mut buffer = vec![0.0; PIECE * channels];
         let mut at = 0;
         let outcome = loop {
             if job.is_some_and(|(jobs, job)| jobs.is_cancelled(job)) {
-                break Err(MediaError::Unreadable { id: id.clone(), why: "its peaks were cancelled".into() });
+                break Err(MediaError::Unreadable {
+                    id: id.clone(),
+                    why: "its peaks were cancelled".into(),
+                });
             }
             let read = frames.read(at, &mut buffer);
             if read == 0 {
@@ -163,9 +173,13 @@ impl media::PeakStore for PeakFiles {
         if !path.is_file() {
             // The file isn't here: the session's own peaks of it, if it has them.
             let read = carried.as_ref().and_then(|at| ReaPeaks::read(at).ok().map(|peaks| (at, peaks)));
-            let Some((at, peaks)) = read else { return Err(MediaError::NotFound { id }) };
+            let Some((at, peaks)) = read else {
+                return Err(MediaError::NotFound { id });
+            };
             self.hold(id, peaks_of(&peaks));
-            return Ok(Built::Cache { path: at.display().to_string() });
+            return Ok(Built::Cache {
+                path: at.display().to_string(),
+            });
         }
         if let Some((cache, peaks)) = current_cache(&path, carried.as_deref()) {
             self.hold(id, peaks_of(&peaks));
@@ -191,11 +205,21 @@ impl media::PeakStore for PeakFiles {
         // copy, which save reading the audio and are written there as ours.
         let ours = sessionpeaks::cache_path(&path);
         let (peaks, built) = match current_cache(&path, self.carried(&id).as_deref()) {
-            Some((cache, peaks)) if ours.as_ref() == Some(&cache) => (peaks, Built::Cache { path: cache.display().to_string() }),
+            Some((cache, peaks)) if ours.as_ref() == Some(&cache) => (
+                peaks,
+                Built::Cache {
+                    path: cache.display().to_string(),
+                },
+            ),
             other => {
                 let peaks = other.map_or_else(|| self.compute(&id, &path), |(_, peaks)| Ok(peaks))?;
                 let written = sessionpeaks::write(&path, &peaks).ok();
-                (peaks, Built::File { path: written.map(|path| path.display().to_string()) })
+                (
+                    peaks,
+                    Built::File {
+                        path: written.map(|path| path.display().to_string()),
+                    },
+                )
             }
         };
         if self.peaks(id.clone()).is_none() {
@@ -219,7 +243,12 @@ fn current_cache(media: &Path, carried: Option<&Path>) -> Option<(PathBuf, ReaPe
     sessionpeaks::candidates(media)
         .into_iter()
         .chain(carried.map(Path::to_path_buf))
-        .find_map(|path| ReaPeaks::read(&path).ok().filter(|peaks| sessionpeaks::is_current(peaks, media)).map(|peaks| (path, peaks)))
+        .find_map(|path| {
+            ReaPeaks::read(&path)
+                .ok()
+                .filter(|peaks| sessionpeaks::is_current(peaks, media))
+                .map(|peaks| (path, peaks))
+        })
 }
 
 /// Where a session folder keeps media id `id`'s peaks of its own: the id's
@@ -227,7 +256,10 @@ fn current_cache(media: &Path, carried: Option<&Path>) -> Option<(PathBuf, ReaPe
 /// `../set in stone/Media/44-In.wav` → `Peaks/set in stone/Media/44-In.wav.reapeaks`.
 #[must_use]
 pub fn carried_path(folder: &Path, id: &str) -> PathBuf {
-    let kept: PathBuf = Path::new(id).components().filter(|part| matches!(part, std::path::Component::Normal(_))).collect();
+    let kept: PathBuf = Path::new(id)
+        .components()
+        .filter(|part| matches!(part, std::path::Component::Normal(_)))
+        .collect();
     let mut name = kept.into_os_string();
     name.push(".reapeaks");
     folder.join(sessionpeaks::FOLDER).join(name)
@@ -245,7 +277,9 @@ pub fn peaks_of(peaks: &ReaPeaks) -> MediaPeaks {
             .map(|level| PeakLevel {
                 samples_per_peak: level.samples_per_peak,
                 channels: channels as u16,
-                pairs: (0..level.count).flat_map(|peak| (0..channels).map(move |channel| level.pair(channels, channel, peak))).collect(),
+                pairs: (0..level.count)
+                    .flat_map(|peak| (0..channels).map(move |channel| level.pair(channels, channel, peak)))
+                    .collect(),
             })
             .collect(),
     }

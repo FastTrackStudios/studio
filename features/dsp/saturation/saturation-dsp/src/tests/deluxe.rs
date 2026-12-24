@@ -3,8 +3,8 @@
 //! than compressing, Darkness darkening, a dry Mix of 0 — and it stays
 //! finite under anything at any rate.
 
-use dsp_core::num::{count_to_f64, f64_to_index};
 use crate::deluxe::{Deluxe, DeluxeParams};
+use dsp_core::num::{count_to_f64, f64_to_index};
 
 fn sine(hz: f64, amp: f64, secs: f64, sr: f64) -> Vec<f64> {
     (0..f64_to_index(secs * sr))

@@ -53,43 +53,14 @@ fn decay_graphic(b: &mut Builder<'_>, face: NodeId, x0: f64, x1: f64, top: f64, 
     grid.stroke.cap = frame::document::proto::StrokeCap::None;
     grid.stroke.dash_pattern = vec![2.0, 4.0];
     b.add(face, grid);
-    ui::line(
-        b,
-        face,
-        "axis",
-        &[(x0, base), (x1, base)],
-        1.0,
-        &ui::alpha(VFD, 0.55),
-    );
+    ui::line(b, face, "axis", &[(x0, base), (x1, base)], 1.0, &ui::alpha(VFD, 0.55));
     let secs = 2.0;
     for i in 0..=4 {
         let t = f64::from(i) * 0.5;
         let x = x0 + (x1 - x0) * t / secs;
-        ui::line(
-            b,
-            face,
-            "tick",
-            &[(x, base), (x, base + 4.0)],
-            1.0,
-            &ui::alpha(VFD, 0.55),
-        );
-        let l = if i == 4 {
-            "2.0 s".to_string()
-        } else {
-            format!("{t:.1}")
-        };
-        ui::lit_text(
-            b,
-            face,
-            &l,
-            x - 20.0,
-            base + 11.0,
-            40.0,
-            7.0,
-            VFD_DIM,
-            TextAlign::Center,
-            600.0,
-        );
+        ui::line(b, face, "tick", &[(x, base), (x, base + 4.0)], 1.0, &ui::alpha(VFD, 0.55));
+        let l = if i == 4 { "2.0 s".to_string() } else { format!("{t:.1}") };
+        ui::lit_text(b, face, &l, x - 20.0, base + 11.0, 40.0, 7.0, VFD_DIM, TextAlign::Center, 600.0);
     }
     let px = |t: f64| x0 + (x1 - x0) * t / secs;
     // Pre-delay: nothing, then the direct-path marker.
@@ -110,10 +81,7 @@ fn decay_graphic(b: &mut Builder<'_>, face: NodeId, x0: f64, x1: f64, top: f64, 
         let x = px(t + pre);
         er.push(vec![(x, base), (x, base - h * a)]);
     }
-    b.add(
-        face,
-        ui::glowing(ui::bars("early reflections", &er, 1.8, VFD), VFD, 0.9, 4.0),
-    );
+    b.add(face, ui::glowing(ui::bars("early reflections", &er, 1.8, VFD), VFD, 0.9, 4.0));
     // The tail: dense, under an exponential envelope (RT60 ≈ 2.4 s).
     let mut tail = Vec::new();
     let mut env = Vec::new();
@@ -134,17 +102,9 @@ fn decay_graphic(b: &mut Builder<'_>, face: NodeId, x0: f64, x1: f64, top: f64, 
     }
     b.add(
         face,
-        ui::glowing(
-            ui::bars("tail", &tail, 1.6, &ui::alpha(VFD, 0.62)),
-            VFD,
-            0.5,
-            3.0,
-        ),
+        ui::glowing(ui::bars("tail", &tail, 1.6, &ui::alpha(VFD, 0.62)), VFD, 0.5, 3.0),
     );
-    b.add(
-        face,
-        ui::glowing(ui::line_node("envelope", &env, 1.2, VFD), VFD, 0.8, 3.0),
-    );
+    b.add(face, ui::glowing(ui::line_node("envelope", &env, 1.2, VFD), VFD, 0.8, 3.0));
 }
 
 pub fn face() -> Face {
@@ -154,42 +114,13 @@ pub fn face() -> Face {
 
         // ── Badge ──────────────────────────────────────────────────────
         ui::plain(b, panel, "Hall", 84.0, 36.0, 17.0, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "Digital Reverberator",
-            116.0,
-            33.0,
-            7.5,
-            INK,
-            700.0,
-        );
-        ui::silk_left(
-            b,
-            panel,
-            "Stereo · 2 in / 2 out · 24-bit",
-            116.0,
-            45.0,
-            6.0,
-            DIM,
-            600.0,
-        );
+        ui::silk_left(b, panel, "Digital Reverberator", 116.0, 33.0, 7.5, INK, 700.0);
+        ui::silk_left(b, panel, "Stereo · 2 in / 2 out · 24-bit", 116.0, 45.0, 6.0, DIM, 600.0);
 
         // ── The display ────────────────────────────────────────────────
         let (dx, dy, dw, dh) = (56.0, 62.0, 420.0, 150.0);
         let face = ui::display(b, panel, "Display", dx, dy, dw, dh, VFD, "crt");
-        ui::lit_text(
-            b,
-            face,
-            "P1",
-            12.0,
-            17.0,
-            26.0,
-            10.0,
-            VFD_DIM,
-            TextAlign::Left,
-            700.0,
-        );
+        ui::lit_text(b, face, "P1", 12.0, 17.0, 26.0, 10.0, VFD_DIM, TextAlign::Left, 700.0);
         ui::lit_readout(
             b,
             face,
@@ -225,30 +156,8 @@ pub fn face() -> Face {
         let cw = (dw - 24.0) / cols.len() as f64;
         for (i, (label, addr)) in cols.iter().enumerate() {
             let x = 12.0 + cw * i as f64;
-            ui::lit_text(
-                b,
-                face,
-                label,
-                x,
-                121.0,
-                cw,
-                7.0,
-                VFD_DIM,
-                TextAlign::Left,
-                700.0,
-            );
-            ui::lit_readout(
-                b,
-                face,
-                label,
-                bind(addr),
-                x,
-                136.0,
-                cw - 6.0,
-                12.0,
-                VFD,
-                TextAlign::Left,
-            );
+            ui::lit_text(b, face, label, x, 121.0, cw, 7.0, VFD_DIM, TextAlign::Left, 700.0);
+            ui::lit_readout(b, face, label, bind(addr), x, 136.0, cw - 6.0, 12.0, VFD, TextAlign::Left);
             if i > 0 {
                 ui::rule(b, face, x - 7.0, 116.0, 1.0, 28.0, &ui::alpha(VFD, 0.2));
             }
@@ -282,21 +191,9 @@ pub fn face() -> Face {
             .options(&["1", "2", "3"]);
         let pk = ui::put(b, panel, "button.illuminated_bank", &prog, 300.0, 258.0);
         ui::strip_legend(b, pk);
-        ui::bank_labels(
-            b,
-            panel,
-            pk,
-            &["Concert", "Cathedral", "Arena"],
-            290.0,
-            6.5,
-            DIM,
-        );
+        ui::bank_labels(b, panel, pk, &["Concert", "Cathedral", "Arena"], 290.0, 6.5, DIM);
         ui::silk(b, panel, "Program", 300.0, 306.0, 7.5, INK, 800.0);
-        let inb = Place::new("In")
-            .size(40.0)
-            .variant("green")
-            .legend("In")
-            .bind(bind("hall/on"));
+        let inb = Place::new("In").size(40.0).variant("green").legend("In").bind(bind("hall/on"));
         ui::put(b, panel, "button.illuminated", &inb, 96.0, 264.0);
         ui::silk(b, panel, "Engage", 96.0, 296.0, 7.5, INK, 800.0);
 
@@ -304,28 +201,12 @@ pub fn face() -> Face {
         let (fx0, pitch) = (556.0, 47.0);
         ui::rule(b, panel, fx0 - 34.0, 36.0, 1.0, 256.0, "#00000099");
         ui::rule(b, panel, fx0 - 33.0, 36.0, 1.0, 256.0, "#ffffff14");
-        ui::silk(
-            b,
-            panel,
-            "Parameters",
-            fx0 + pitch * 3.5,
-            44.0,
-            7.5,
-            DIM,
-            800.0,
-        );
+        ui::silk(b, panel, "Parameters", fx0 + pitch * 3.5, 44.0, 7.5, DIM, 800.0);
         for (i, (addr, legend, cap)) in FADERS.iter().enumerate() {
             let cx = fx0 + pitch * i as f64;
-            let p = Place::new(*legend)
-                .size(134.0)
-                .variant(*cap)
-                .legend(*legend)
-                .bind(bind(addr));
+            let p = Place::new(*legend).size(134.0).variant(*cap).legend(*legend).bind(bind(addr));
             let f = ui::put(b, panel, "lever.fader", &p, cx, 0.0);
-            let (fw, _) = b
-                .scene
-                .node(f)
-                .map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
+            let (fw, _) = b.scene.node(f).map_or((0.0, 0.0), |n| (n.size.width, n.size.height));
             ui::move_to(b, f, cx - fw / 2.0, 62.0);
             ui::add_value(b, f, 7.5, DIM);
         }

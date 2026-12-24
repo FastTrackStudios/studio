@@ -149,10 +149,7 @@ pub fn vu_to_angle(vu: f64) -> f64 {
 /// Tip of the needle for a VU value, in design space.
 pub fn needle_tip(vu: f64) -> (f64, f64) {
     let rad = vu_to_angle(vu).to_radians();
-    (
-        PIVOT_X + NEEDLE_LEN * rad.sin(),
-        PIVOT_Y - NEEDLE_LEN * rad.cos(),
-    )
+    (PIVOT_X + NEEDLE_LEN * rad.sin(), PIVOT_Y - NEEDLE_LEN * rad.cos())
 }
 
 /// Horizontal extent of the printed scale, as a fraction of the card's width.
@@ -216,18 +213,9 @@ const BASELINE_DROP: f64 = 2.2 / 6.0;
 /// A leaning numeral turns with the needle at its value, so its baseline is
 /// tangent to the arc; the baseline drop turns with it, so the digit stays
 /// centred on the same point of the arc whichever way it leans.
-pub fn numeral_placement(
-    scale: VuScale,
-    value: f64,
-    inset: f64,
-    numerals: Numerals,
-) -> NumeralPlacement {
+pub fn numeral_placement(scale: VuScale, value: f64, inset: f64, numerals: Numerals) -> NumeralPlacement {
     let (cx, cy) = scale_point(scale, value, inset);
-    let rotate = if numerals.follow_arc {
-        scale.angle(value)
-    } else {
-        0.0
-    };
+    let rotate = if numerals.follow_arc { scale.angle(value) } else { 0.0 };
     let drop = numerals.size * BASELINE_DROP;
     let rad = rotate.to_radians();
     NumeralPlacement {
@@ -240,10 +228,7 @@ pub fn numeral_placement(
 /// The needle tip for a scale position.
 pub fn scale_needle_tip(scale: VuScale, value: f64) -> (f64, f64) {
     let rad = scale.angle(value).to_radians();
-    (
-        PIVOT_X + NEEDLE_LEN * rad.sin(),
-        PIVOT_Y - NEEDLE_LEN * rad.cos(),
-    )
+    (PIVOT_X + NEEDLE_LEN * rad.sin(), PIVOT_Y - NEEDLE_LEN * rad.cos())
 }
 
 /// The scale arc as an SVG path for a given card.

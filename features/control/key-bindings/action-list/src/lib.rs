@@ -12,7 +12,9 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-pub use model::{ActionRow, Ask, Catalogued, HELD, MousePlace, Shortcut, Showing, args, filtered, held_words, mouse_places, pressed, rows, words};
+pub use model::{
+    ActionRow, Ask, Catalogued, HELD, MousePlace, Shortcut, Showing, args, filtered, held_words, mouse_places, pressed, rows, words,
+};
 
 use dioxus::prelude::*;
 use key_bindings::{Modifiers, MouseBinding};
@@ -170,7 +172,11 @@ fn ActionLine(row: ActionRow, capturing: bool, ask: EventHandler<Ask>, on_captur
 fn ShortcutChip(shortcut: Shortcut, ask: EventHandler<Ask>) -> Element {
     let (keys, context) = (shortcut.keys.clone(), shortcut.context.clone());
     let (reset_keys, reset_context) = (keys.clone(), context.clone());
-    let said = if shortcut.args.is_empty() { shortcut.keys.to_string() } else { format!("{} · {}", shortcut.keys, shortcut.args) };
+    let said = if shortcut.args.is_empty() {
+        shortcut.keys.to_string()
+    } else {
+        format!("{} · {}", shortcut.keys, shortcut.args)
+    };
     let class = if shortcut.yours { "fts-al-chip yours" } else { "fts-al-chip" };
     rsx! {
         span { class, "data-shortcut": "{shortcut.keys}",
@@ -215,7 +221,16 @@ fn Mouse(mouse: Vec<MousePlace>, ask: EventHandler<Ask>) -> Element {
 /// One combination of keys on a place: what it does; opened, the
 /// behaviours to pick from, nothing, and back to the factory's.
 #[component]
-fn MouseLine(place: String, offers: Vec<String>, held: Modifiers, does: Option<String>, yours: bool, open: bool, on_open: EventHandler<Option<(String, Modifiers)>>, ask: EventHandler<Ask>) -> Element {
+fn MouseLine(
+    place: String,
+    offers: Vec<String>,
+    held: Modifiers,
+    does: Option<String>,
+    yours: bool,
+    open: bool,
+    on_open: EventHandler<Option<(String, Modifiers)>>,
+    ask: EventHandler<Ask>,
+) -> Element {
     let shown = does.as_deref().map_or_else(|| "—".to_owned(), words);
     let toggle_place = place.clone();
     let class = if yours { "fts-al-does yours" } else { "fts-al-does" };
@@ -246,7 +261,14 @@ fn MouseLine(place: String, offers: Vec<String>, held: Modifiers, does: Option<S
 
 /// A behaviour to pick for keys on a place.
 #[component]
-fn OfferButton(place: String, held: Modifiers, offer: String, on: bool, ask: EventHandler<Ask>, on_open: EventHandler<Option<(String, Modifiers)>>) -> Element {
+fn OfferButton(
+    place: String,
+    held: Modifiers,
+    offer: String,
+    on: bool,
+    ask: EventHandler<Ask>,
+    on_open: EventHandler<Option<(String, Modifiers)>>,
+) -> Element {
     let class = if on { "fts-al-offer on" } else { "fts-al-offer" };
     let said = words(&offer);
     rsx! {

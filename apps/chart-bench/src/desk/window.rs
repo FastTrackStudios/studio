@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use chart::ChartAction;
-use notation_view::EngravedPage;
 use dioxus::prelude::*;
+use notation_view::EngravedPage;
 
 use super::Desk;
 
@@ -18,8 +18,13 @@ const BAR_H: f32 = 30.0;
 /// With `first_frame`, print the time from it to the first frame shown and
 /// quit (`just bench-time`).
 pub fn open(desk: Rc<RefCell<Desk>>, title: &str, first_frame: Option<Instant>) {
-    let attributes = dioxus_native::WindowAttributes::default().with_title(title).with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
-    let props = RootProps { desk: Held(desk), first_frame };
+    let attributes = dioxus_native::WindowAttributes::default()
+        .with_title(title)
+        .with_surface_size(dioxus_native::LogicalSize::new(1440.0, 900.0));
+    let props = RootProps {
+        desk: Held(desk),
+        first_frame,
+    };
     dioxus_native::launch_cfg_with_props(Root, props, vec![], vec![Box::new(attributes)]);
 }
 
@@ -79,7 +84,11 @@ fn Root(props: RootProps) -> Element {
     });
     let stepping = desk.clone();
     let step = use_callback(move |back: bool| {
-        let moved = if back { stepping.borrow_mut().undo() } else { stepping.borrow_mut().redo() };
+        let moved = if back {
+            stepping.borrow_mut().undo()
+        } else {
+            stepping.borrow_mut().redo()
+        };
         if moved {
             refused.set(None);
             revision.set(stepping.borrow().revision());
@@ -88,7 +97,12 @@ fn Root(props: RootProps) -> Element {
     let look = ::theme::current::use_look();
     let (width, height) = size();
     let says = refused().unwrap_or_else(|| format!("revision {}", revision()));
-    let (ground, ink, faint, rule) = (look.chrome.surface_sunken.css(), look.chrome.text_bright.css(), look.chrome.text_faint.css(), look.chrome.border.css());
+    let (ground, ink, faint, rule) = (
+        look.chrome.surface_sunken.css(),
+        look.chrome.text_bright.css(),
+        look.chrome.text_faint.css(),
+        look.chrome.border.css(),
+    );
     let shown = reading();
     rsx! {
         div {
@@ -113,4 +127,3 @@ fn Root(props: RootProps) -> Element {
         }
     }
 }
-

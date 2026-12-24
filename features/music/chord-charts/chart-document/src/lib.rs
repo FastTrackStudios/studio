@@ -516,7 +516,12 @@ impl ChartDocument {
     /// Every override of a section linked to `content` renumbered by `to`
     /// (None: dropped).
     fn shift_overrides(&mut self, content: ContentId, to: impl Fn(usize) -> Option<usize>) {
-        for link in self.sections.iter_mut().filter_map(|s| s.link.as_mut()).filter(|link| link.content == content) {
+        for link in self
+            .sections
+            .iter_mut()
+            .filter_map(|s| s.link.as_mut())
+            .filter(|link| link.content == content)
+        {
             link.overrides = core::mem::take(&mut link.overrides)
                 .into_iter()
                 .filter_map(|mut over| {

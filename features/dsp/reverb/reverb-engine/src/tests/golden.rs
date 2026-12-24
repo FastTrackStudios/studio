@@ -5,13 +5,13 @@
 //! back, so its output is the reference rounded to `f32`: within the
 //! golden's tolerance (1e-6 of peak), never bit-exact.
 
+use crate::Reverb;
 use audio::Audio;
 use dsp_core::audio::{AudioConfig, Processor as _};
 use dsp_core::golden::{Golden, signal};
 use processor::{Format, Rig};
 use reverb::AlgorithmType;
 use reverb_dsp::ReverbChain;
-use crate::Reverb;
 use time::{Block, SampleRate};
 
 const BLOCK: u32 = 512;
@@ -74,7 +74,12 @@ fn through_the_engine(chain: ReverbChain) -> Vec<f64> {
 #[test]
 fn the_reference_impulse_responses_hold_through_the_engine() {
     let golden = Golden::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../reverb-dsp"));
-    for (name, algorithm) in [("room", AlgorithmType::Room), ("hall", AlgorithmType::Hall), ("plate", AlgorithmType::Plate), ("spring", AlgorithmType::Spring)] {
+    for (name, algorithm) in [
+        ("room", AlgorithmType::Room),
+        ("hall", AlgorithmType::Hall),
+        ("plate", AlgorithmType::Plate),
+        ("spring", AlgorithmType::Spring),
+    ] {
         for (tag, decay) in [("short", 0.2_f64), ("long", 0.85)] {
             let out = through_the_engine(chain(algorithm, decay));
             if let Err(mismatch) = golden.check(&format!("ir_{name}_{tag}"), &out) {

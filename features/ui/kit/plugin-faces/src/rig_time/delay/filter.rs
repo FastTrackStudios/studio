@@ -89,11 +89,7 @@ const MACHINE: Machine = Machine {
         ("mod_depth", "Sweep"),
         ("level", "Level"),
     ],
-    phone: [
-        ("feedback", "Repeats"),
-        ("high_cut", "Cutoff"),
-        ("level", "Level"),
-    ],
+    phone: [("feedback", "Repeats"), ("high_cut", "Cutoff"), ("level", "Level")],
     main: [
         ("feedback", "Repeats"),
         ("high_cut", "Cutoff"),
@@ -137,23 +133,12 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
         }
     }
     for lv in [0.25, 0.5, 0.75] {
-        grid.push(vec![
-            (0.0, base - (base - top) * lv),
-            (w, base - (base - top) * lv),
-        ]);
+        grid.push(vec![(0.0, base - (base - top) * lv), (w, base - (base - top) * lv)]);
     }
+    b.add(f, ui::strokes("grid", &grid, 0.5, draw::solid(&ui::alpha(GRID, 0.14))));
     b.add(
         f,
-        ui::strokes("grid", &grid, 0.5, draw::solid(&ui::alpha(GRID, 0.14))),
-    );
-    b.add(
-        f,
-        ui::strokes(
-            "floor",
-            &[vec![(0.0, base), (w, base)]],
-            0.8,
-            draw::solid(&ui::alpha(GRID, 0.4)),
-        ),
+        ui::strokes("floor", &[vec![(0.0, base), (w, base)]], 0.8, draw::solid(&ui::alpha(GRID, 0.4))),
     );
     if labels {
         for (i, s) in ["20", "200", "2k", "20k"].iter().enumerate() {
@@ -178,11 +163,7 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
             base - top,
             draw::linear(
                 90.0,
-                &[
-                    (0.0, "#00000000"),
-                    (0.7, &ui::alpha(GRID, 0.05)),
-                    (1.0, &ui::alpha(GRID, 0.22)),
-                ],
+                &[(0.0, "#00000000"), (0.7, &ui::alpha(GRID, 0.05)), (1.0, &ui::alpha(GRID, 0.22))],
             ),
         ),
     );
@@ -202,10 +183,7 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
     motion::add(
         b,
         sweep,
-        Motion::new(Target::X)
-            .input(peak())
-            .range(0.0, w)
-            .dynamics(machine::spring()),
+        Motion::new(Target::X).input(peak()).range(0.0, w).dynamics(machine::spring()),
     );
     let hh = base - top;
     for n in (1..=PASSES).rev() {
@@ -215,10 +193,7 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
                 (half + d * per_oct, hh * (1.0 - gain(d).powi(n as i32)))
             })
             .collect();
-        let g = b.add(
-            sweep,
-            draw::frame(&format!("pass {n}"), 0.0, top, 2.0 * half, hh),
-        );
+        let g = b.add(sweep, draw::frame(&format!("pass {n}"), 0.0, top, 2.0 * half, hh));
         let first = n == 1;
         let color = if first { kit::BLUE_LIGHT } else { kit::BLUE };
         if first {
@@ -236,31 +211,13 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
                     2.0 * half,
                     hh,
                     d,
-                    draw::linear(
-                        180.0,
-                        &[
-                            (0.0, &ui::alpha(kit::BLUE, 0.4)),
-                            (1.0, &ui::alpha(kit::BLUE, 0.0)),
-                        ],
-                    ),
+                    draw::linear(180.0, &[(0.0, &ui::alpha(kit::BLUE, 0.4)), (1.0, &ui::alpha(kit::BLUE, 0.0))]),
                 ),
             );
         }
         // The filter's own curve gives off light; the repeats' are drawn.
-        let curve = ui::strokes(
-            "response",
-            &[pts],
-            if first { 1.8 } else { 1.2 },
-            draw::solid(color),
-        );
-        b.add(
-            g,
-            if first {
-                ui::glowing(curve, color, 1.3, kit::GLOW)
-            } else {
-                curve
-            },
-        );
+        let curve = ui::strokes("response", &[pts], if first { 1.8 } else { 1.2 }, draw::solid(color));
+        b.add(g, if first { ui::glowing(curve, color, 1.3, kit::GLOW) } else { curve });
         // Each repeat lower by the feedback; the whole dimmer while
         // bypassed.
         let fall = format!("pow(param({DLY}/feedback), {}) * (0.3 + 0.7 * {ON})", n - 1);
@@ -291,10 +248,7 @@ fn plot(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64, f64), l
     motion::add(
         b,
         mark,
-        Motion::new(Target::X)
-            .input(peak())
-            .range(0.0, w)
-            .dynamics(machine::spring()),
+        Motion::new(Target::X).input(peak()).range(0.0, w).dynamics(machine::spring()),
     );
 }
 
@@ -321,10 +275,7 @@ fn loop_diagram(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64,
         ),
     );
     for (bx, name) in [(dx, "Delay"), (fx, "Filter")] {
-        let bx_node = draw::rounded(
-            draw::rect(name, bx, mid - 13.0, bw, 26.0, draw::solid("#ffffff08")),
-            4.0,
-        );
+        let bx_node = draw::rounded(draw::rect(name, bx, mid - 13.0, bw, 26.0, draw::solid("#ffffff08")), 4.0);
         b.add(f, draw::stroked(bx_node, &line, 1.0));
         ui::silk(b, f, name, bx + bw / 2.0, mid - 5.0, 5.5, DIM, 800.0);
     }
@@ -350,20 +301,12 @@ fn loop_diagram(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64,
             vec![(tx, mid + 3.0), (tx, mid + 9.0)]
         })
         .collect();
-    b.add(
-        f,
-        ui::strokes("cells", &taps, 1.0, draw::solid(&ui::alpha(GRID, 0.5))),
-    );
+    b.add(f, ui::strokes("cells", &taps, 1.0, draw::solid(&ui::alpha(GRID, 0.5))));
     // The feedback path: out of the filter, under both, back into the line.
     let low = h - 10.0;
     let mut fb = ui::strokes(
         "feedback",
-        &[vec![
-            (fx + bw + 6.0, mid),
-            (fx + bw + 6.0, low),
-            (dx - 6.0, low),
-            (dx - 6.0, mid),
-        ]],
+        &[vec![(fx + bw + 6.0, mid), (fx + bw + 6.0, low), (dx - 6.0, low), (dx - 6.0, mid)]],
         1.6,
         draw::solid(kit::BLUE),
     );
@@ -380,9 +323,7 @@ fn loop_diagram(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64,
         b,
         fb,
         Motion::new(Target::Opacity)
-            .input(format!(
-                "(0.25 + 0.75 * param({DLY}/feedback) / 0.95) * (0.3 + 0.7 * {ON})"
-            ))
+            .input(format!("(0.25 + 0.75 * param({DLY}/feedback) / 0.95) * (0.3 + 0.7 * {ON})"))
             .range(0.0, 1.0)
             .dynamics(machine::spring()),
     );
@@ -394,36 +335,16 @@ fn loop_diagram(b: &mut Builder<'_>, well: NodeId, (x, y, w, h): (f64, f64, f64,
             0.0,
             0.0,
             0.0,
-            draw::polygon(&[
-                (dx - 9.0, mid + 7.0),
-                (dx - 6.0, mid + 1.0),
-                (dx - 3.0, mid + 7.0),
-            ]),
+            draw::polygon(&[(dx - 9.0, mid + 7.0), (dx - 6.0, mid + 1.0), (dx - 3.0, mid + 7.0)]),
             draw::solid(kit::BLUE),
         ),
     );
     ui::silk_left(b, f, "In", 0.0, mid - 7.0, 5.0, DIM, 800.0);
     ui::silk_right(b, f, "Out", w, mid - 7.0, 5.0, DIM, 800.0);
-    ui::silk(
-        b,
-        f,
-        "Feedback",
-        (dx + fx + bw) / 2.0,
-        low + 6.0,
-        5.0,
-        DIM,
-        800.0,
-    );
+    ui::silk(b, f, "Feedback", (dx + fx + bw) / 2.0, low + 6.0, 5.0, DIM, 800.0);
 }
 
-fn picture(
-    b: &mut Builder<'_>,
-    well: NodeId,
-    (w, h): (f64, f64),
-    _l: &Look,
-    room: Room,
-    _dark: bool,
-) {
+fn picture(b: &mut Builder<'_>, well: NodeId, (w, h): (f64, f64), _l: &Look, room: Room, _dark: bool) {
     match room {
         Room::Phone => plot(b, well, (8.0, 18.0, w - 16.0, h - 22.0), false),
         Room::Lane => {

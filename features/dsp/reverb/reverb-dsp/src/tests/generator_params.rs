@@ -3,9 +3,9 @@
 //! bit-transparent; the generators must be audible, pitch-relevant,
 //! and numerically stable when engaged.
 
-use reverb::AlgorithmType;
 use crate::algorithm::{ChoirVoice, ChoraleParams};
 use crate::chain::ReverbChain;
+use reverb::AlgorithmType;
 
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;

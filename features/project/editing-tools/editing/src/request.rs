@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use track::TrackId;
 
 use crate::{
-    ClassLabel, DetectPatch, Editing, EditingAction, EditingError, EditGroupId, EventId, Patch, PlanStep, Scope, Shift, Span, SpotKind, Where,
+    ClassLabel, DetectPatch, EditGroupId, Editing, EditingAction, EditingError, EventId, Patch, PlanStep, Scope, Shift, Span, SpotKind,
+    Where,
 };
 
 /// One note an edit writes as MIDI: where, how long, which, how hard.
@@ -432,7 +433,11 @@ pub enum EditQuery {
     },
     /// Bar by bar: sections, takes, zones, events, written notes (old
     /// `DRUMS_BARS`; at most 64 bars).
-    Bars { group: EditGroupId, from_bar: i32, to_bar: Option<i32> },
+    Bars {
+        group: EditGroupId,
+        from_bar: i32,
+        to_bar: Option<i32>,
+    },
     /// The edit lane's slices, flagged slow or fast (old `SLICES_LIST`).
     Slices {
         group: EditGroupId,
@@ -669,7 +674,11 @@ fn check_span(span: Span) -> Result<(), RequestError> {
     if span.is_time() {
         Ok(())
     } else {
-        Err(EditingError::EmptySpan { from: span.from, to: span.to }.into())
+        Err(EditingError::EmptySpan {
+            from: span.from,
+            to: span.to,
+        }
+        .into())
     }
 }
 
@@ -745,7 +754,11 @@ impl EditRequest {
         let id = self.group();
         if let EditRequest::SetUpKit { .. } = self {
             // The one request that makes its group.
-            return if editing.group(id).is_some() { Err(EditingError::GroupExists { id }.into()) } else { Ok(()) };
+            return if editing.group(id).is_some() {
+                Err(EditingError::GroupExists { id }.into())
+            } else {
+                Ok(())
+            };
         }
         let group = editing.group(id).ok_or(EditingError::NoSuchGroup { id })?;
         let known = |ids: &[EventId]| -> Result<(), RequestError> {
@@ -780,7 +793,9 @@ impl EditRequest {
                 if let Some(list) = list
                     && !LIST_FORMATS.contains(&list.format.as_str())
                 {
-                    return Err(RequestError::BadListFormat { format: list.format.clone() });
+                    return Err(RequestError::BadListFormat {
+                        format: list.format.clone(),
+                    });
                 }
                 let named: Vec<EventId> = decisions
                     .targets
@@ -844,14 +859,23 @@ impl EditRequest {
                 }
             }
             EditRequest::FillGaps { place, .. } => check_where(place),
-            EditRequest::Level { place, consistency, range_db, .. } => {
+            EditRequest::Level {
+                place,
+                consistency,
+                range_db,
+                ..
+            } => {
                 check_where(place)?;
                 if let Some(percent) = consistency
                     && !(0.0..=100.0).contains(percent)
                 {
                     return Err(RequestError::BadConsistency { percent: *percent });
                 }
-                if *range_db > 0.0 { Ok(()) } else { Err(RequestError::BadRange { db: *range_db }) }
+                if *range_db > 0.0 {
+                    Ok(())
+                } else {
+                    Err(RequestError::BadRange { db: *range_db })
+                }
             }
             EditRequest::EventsToNotes { classes, .. } => match classes.iter().find(|class| group.note_of(class).is_none()) {
                 Some(class) => Err(RequestError::NoNote { class: class.clone() }),
@@ -873,7 +897,11 @@ fn shift_ok(to: Shift) -> Result<(), RequestError> {
         Shift::To { seconds } => seconds,
         Shift::By { ms } => ms,
     };
-    if value.is_finite() { Ok(()) } else { Err(EditingError::NotATime { at: value }.into()) }
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(EditingError::NotATime { at: value }.into())
+    }
 }
 
 impl EditQuery {
@@ -910,9 +938,9 @@ impl EditQuery {
                 group.event(id).ok_or_else(|| EditingError::NoSuchEvent { id: id.clone() })?;
                 Ok(())
             }
-            EditQuery::Audit { span: Some(span), .. } | EditQuery::Slices { span: Some(span), .. } | EditQuery::NotesInStep { span: Some(span), .. } => {
-                check_span(*span)
-            }
+            EditQuery::Audit { span: Some(span), .. }
+            | EditQuery::Slices { span: Some(span), .. }
+            | EditQuery::NotesInStep { span: Some(span), .. } => check_span(*span),
             EditQuery::Fundamental { class, band_hz, .. } => match band_hz.or_else(|| group.preset.class(class).and_then(|c| c.band_hz)) {
                 None => Err(RequestError::NoBand { class: class.clone() }),
                 Some((low, high)) if !(low > 0.0 && high > low) => Err(RequestError::BadBand { low, high }),
@@ -921,7 +949,9 @@ impl EditQuery {
             EditQuery::Review { place, .. } | EditQuery::Groove { place, .. } | EditQuery::Judge { place, .. } => check_where(place),
             EditQuery::WrittenNotes { written, span, .. } => {
                 match written {
-                    Written::Class(class) if group.note_of(class).is_none() => return Err(RequestError::NotMapped { class: class.clone() }),
+                    Written::Class(class) if group.note_of(class).is_none() => {
+                        return Err(RequestError::NotMapped { class: class.clone() });
+                    }
                     Written::Note(note) if *note > 127 => return Err(RequestError::NotANote { note: *note }),
                     Written::Class(_) | Written::Note(_) => {}
                 }

@@ -251,10 +251,7 @@ mod tests {
         let x = t.x(30.0);
         t.zoom_about(30.0, 4.0);
         assert!((t.x(30.0) - x).abs() < 1e-9);
-        let mut r = RowView {
-            y0: 5.0,
-            px_per_unit: 2.0,
-        };
+        let mut r = RowView { y0: 5.0, px_per_unit: 2.0 };
         let y = r.y(40.0);
         r.zoom_about(40.0, 0.5);
         assert!((r.y(40.0) - y).abs() < 1e-9);
@@ -267,10 +264,7 @@ mod tests {
                 t0: -5.0,
                 units_per_px: 0.05,
             },
-            rows: RowView {
-                y0: 0.0,
-                px_per_unit: 1.0,
-            },
+            rows: RowView { y0: 0.0, px_per_unit: 1.0 },
         };
         let vp = Viewport::new(1000.0, 600.0);
         c.constrain(&bounds(), vp);
@@ -323,10 +317,7 @@ mod tests {
                 t0: 0.0,
                 units_per_px: 0.1,
             },
-            rows: RowView {
-                y0: 0.0,
-                px_per_unit: 1.0,
-            },
+            rows: RowView { y0: 0.0, px_per_unit: 1.0 },
         };
         let vp = Viewport::new(1000.0, 100.0);
         c.constrain(&b, vp);

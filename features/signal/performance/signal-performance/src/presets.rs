@@ -57,7 +57,26 @@ pub fn module_blocks(module: &str) -> &'static [&'static str] {
 /// order (gate, captures, reverbs, delays, chorus, then the rest).
 pub(crate) fn rank(id: &str) -> usize {
     const ORDER: [&str; 20] = [
-        "input", "gate", "precomp", "pitch", "drive-1", "drive-2", "drive-3", "premotion", "amp", "cab", "amp-r", "ampeq", "comp", "verb", "verb2", "delay", "delay2", "chorus", "boost", "limit",
+        "input",
+        "gate",
+        "precomp",
+        "pitch",
+        "drive-1",
+        "drive-2",
+        "drive-3",
+        "premotion",
+        "amp",
+        "cab",
+        "amp-r",
+        "ampeq",
+        "comp",
+        "verb",
+        "verb2",
+        "delay",
+        "delay2",
+        "chorus",
+        "boost",
+        "limit",
     ];
     ORDER.iter().position(|each| *each == id).unwrap_or(ORDER.len())
 }
@@ -71,7 +90,10 @@ pub(crate) fn rank(id: &str) -> usize {
 pub fn apply_module(chain: &mut signal::Chain, module: &str, preset: &ModulePreset) -> Vec<String> {
     let mut changed = Vec::new();
     for from in &preset.blocks {
-        let here = chain.lanes.iter_mut().find_map(|lane| lane.blocks.iter_mut().find(|block| block.id == from.id));
+        let here = chain
+            .lanes
+            .iter_mut()
+            .find_map(|lane| lane.blocks.iter_mut().find(|block| block.id == from.id));
         match here {
             Some(here) => {
                 let id = here.id.clone();
@@ -79,7 +101,11 @@ pub fn apply_module(chain: &mut signal::Chain, module: &str, preset: &ModulePres
             }
             None => {
                 let Some(lane) = chain.lanes.first_mut() else { continue };
-                let at = lane.blocks.iter().position(|block| rank(&block.id) > rank(&from.id)).unwrap_or(lane.blocks.len());
+                let at = lane
+                    .blocks
+                    .iter()
+                    .position(|block| rank(&block.id) > rank(&from.id))
+                    .unwrap_or(lane.blocks.len());
                 lane.blocks.insert(at, from.clone());
             }
         }
@@ -89,7 +115,12 @@ pub fn apply_module(chain: &mut signal::Chain, module: &str, preset: &ModulePres
         if preset.blocks.iter().any(|block| block.id == *owned) {
             continue;
         }
-        for block in chain.lanes.iter_mut().flat_map(|lane| lane.blocks.iter_mut()).filter(|block| block.id == *owned) {
+        for block in chain
+            .lanes
+            .iter_mut()
+            .flat_map(|lane| lane.blocks.iter_mut())
+            .filter(|block| block.id == *owned)
+        {
             block.bypass = true;
         }
     }
@@ -117,5 +148,8 @@ pub fn compose(chain: &mut signal::Chain, links: &[ModuleLink], find: &dyn Fn(&s
 pub fn link_of(words: &str) -> Option<ModuleLink> {
     let (module, preset) = words.split_once('/')?;
     let (module, preset) = (module.trim(), preset.trim());
-    (!module.is_empty() && !preset.is_empty()).then(|| ModuleLink { module: module.to_owned(), preset: preset.to_owned() })
+    (!module.is_empty() && !preset.is_empty()).then(|| ModuleLink {
+        module: module.to_owned(),
+        preset: preset.to_owned(),
+    })
 }

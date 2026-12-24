@@ -66,19 +66,47 @@ pub enum Likeness {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SelectionAction {
     /// These notes.
-    SelectNotes { item: ItemId, notes: Vec<NoteId>, #[serde(default)] how: Pick },
+    SelectNotes {
+        item: ItemId,
+        notes: Vec<NoteId>,
+        #[serde(default)]
+        how: Pick,
+    },
     /// Every note a filter holds for (REAPER's event filter, the logical
     /// editor's "find").
-    SelectWhere { item: ItemId, filter: NoteFilter, #[serde(default)] how: Pick },
+    SelectWhere {
+        item: ItemId,
+        filter: NoteFilter,
+        #[serde(default)]
+        how: Pick,
+    },
     /// Every note like `to` in every way `by` names; `bar` is the bar's
     /// length in ticks, for a beat position.
-    SelectSimilar { item: ItemId, to: NoteId, by: Vec<Likeness>, #[serde(default = "bar")] bar: i64, #[serde(default)] how: Pick },
+    SelectSimilar {
+        item: ItemId,
+        to: NoteId,
+        by: Vec<Likeness>,
+        #[serde(default = "bar")]
+        bar: i64,
+        #[serde(default)]
+        how: Pick,
+    },
     /// Every note that wasn't selected, and none that was.
     InvertSelection { item: ItemId },
     /// Controller points.
-    SelectEvents { item: ItemId, events: Vec<EventId>, #[serde(default)] how: Pick },
+    SelectEvents {
+        item: ItemId,
+        events: Vec<EventId>,
+        #[serde(default)]
+        how: Pick,
+    },
     /// Controller points a filter holds for.
-    SelectEventsWhere { item: ItemId, filter: EventFilter, #[serde(default)] how: Pick },
+    SelectEventsWhere {
+        item: ItemId,
+        filter: EventFilter,
+        #[serde(default)]
+        how: Pick,
+    },
     /// Nothing.
     SelectNone,
 }
@@ -116,10 +144,22 @@ impl MidiSelection {
     /// names), or why it's refused. Picking in another item starts afresh.
     pub fn apply(&self, content: &MidiItem, action: &SelectionAction) -> Result<MidiSelection, SelectionError> {
         use SelectionAction as A;
-        let here = |item: ItemId| if self.item == Some(item) { self.clone() } else { MidiSelection { item: Some(item), ..MidiSelection::default() } };
+        let here = |item: ItemId| {
+            if self.item == Some(item) {
+                self.clone()
+            } else {
+                MidiSelection {
+                    item: Some(item),
+                    ..MidiSelection::default()
+                }
+            }
+        };
         let notes_of = |item: ItemId, ids: Vec<NoteId>, how: Pick| {
             let was = here(item);
-            MidiSelection { notes: picked(&was.notes, ids, how), ..was }
+            MidiSelection {
+                notes: picked(&was.notes, ids, how),
+                ..was
+            }
         };
         Ok(match action {
             A::SelectNotes { item, notes, how } => {
@@ -157,18 +197,27 @@ impl MidiSelection {
             A::InvertSelection { item } => {
                 let was = here(*item);
                 let all: Vec<NoteId> = content.notes.keys().copied().filter(|id| !was.notes.contains(id)).collect();
-                MidiSelection { notes: all.into_iter().collect(), ..was }
+                MidiSelection {
+                    notes: all.into_iter().collect(),
+                    ..was
+                }
             }
             A::SelectEvents { item, events, how } => {
                 if let Some(missing) = events.iter().find(|id| !content.events.contains_key(id)) {
                     return Err(SelectionError::NoSuchEvent { event: *missing });
                 }
                 let was = here(*item);
-                MidiSelection { events: picked(&was.events, events.iter().copied(), *how), ..was }
+                MidiSelection {
+                    events: picked(&was.events, events.iter().copied(), *how),
+                    ..was
+                }
             }
             A::SelectEventsWhere { item, filter, how } => {
                 let was = here(*item);
-                MidiSelection { events: picked(&was.events, content.matching_events(filter), *how), ..was }
+                MidiSelection {
+                    events: picked(&was.events, content.matching_events(filter), *how),
+                    ..was
+                }
             }
             A::SelectNone => MidiSelection::default(),
         })
