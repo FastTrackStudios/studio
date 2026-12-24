@@ -85,7 +85,9 @@ pub fn Routing() -> Element {
                 }
             });
         }
-        CanvasPick::Move(block, onto, module) => picking.edit_blocks(BlockEdit::Drop { block, onto, module }),
+        CanvasPick::Move(block, onto, module) => {
+            picking.edit_blocks(BlockEdit::Drop { block, onto, module });
+        }
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {
