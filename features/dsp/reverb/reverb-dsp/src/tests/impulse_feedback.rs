@@ -94,8 +94,8 @@ fn the_tail_is_longer_with_every_step_of_feedback_and_always_ends() {
             let times: Vec<f64> = [0.0, 0.3, 0.5, 0.9, 1.0]
                 .into_iter()
                 .map(|feedback| {
-                    let heard = hit(&mut engine(&ir, &with_feedback(feedback), &mods), 10.0);
-                    fades_in(&heard).unwrap_or_else(|| panic!("{name}, {predelay_ms} ms, {feedback}: still heard after 9 s"))
+                    let heard = hit(&mut engine(&ir, &with_feedback(feedback), &mods), 4.0);
+                    fades_in(&heard).unwrap_or_else(|| panic!("{name}, {predelay_ms} ms, {feedback}: still heard after 3.6 s"))
                 })
                 .collect();
             println!("{name}, pre-delay {predelay_ms} ms: -60 dB at 0/30/50/90/100 % after {times:.3?} s");
@@ -139,10 +139,10 @@ fn it_fades_however_the_impulse_response_is_shaped() {
     ];
     for (name, impulse) in shapes {
         for ir in [noise_ir(), resonant_ir()] {
-            let heard = hit(&mut engine(&ir, &impulse, &ConvolutionModParams::default()), 14.0);
+            let heard = hit(&mut engine(&ir, &impulse, &ConvolutionModParams::default()), 4.0);
             let faded = fades_in(&heard);
             println!("{name}: {faded:?}");
-            assert!(faded.is_some(), "{name}: still heard after 12.6 s");
+            assert!(faded.is_some(), "{name}: still heard after 3.6 s");
         }
     }
 }
@@ -154,7 +154,7 @@ fn it_fades_in_true_stereo() {
     let mut conv = Convolution::new(SR);
     assert!(conv.load_ir_true_stereo(&ir, &ir, &ir, &ir));
     conv.set_impulse(&with_feedback(1.0), true);
-    let faded = fades_in(&hit(&mut conv, 10.0));
+    let faded = fades_in(&hit(&mut conv, 4.0));
     println!("true stereo: {faded:?}");
     assert!(faded.is_some());
 }
@@ -172,12 +172,12 @@ fn it_fades_between_two_equal_slots() {
     };
     conv.set_mod_params(&mods, true);
     conv.set_impulse(&with_feedback(1.0), true);
-    let faded = fades_in(&hit(&mut conv, 10.0));
+    let faded = fades_in(&hit(&mut conv, 4.0));
     println!("morph: {faded:?}");
     assert!(faded.is_some());
 }
 
-/// A knob swept for seconds: a crossfade is always under way, between two
+/// A knob swept without a stop: a crossfade is always under way, between two
 /// IRs that add up.
 #[test]
 fn it_fades_through_reshape_crossfades() {
@@ -190,8 +190,8 @@ fn it_fades_through_reshape_crossfades() {
         ..PreparedIrPair::build(ir, ir)
     });
     let every = samples(0.06);
-    let mut heard = Vec::with_capacity(samples(10.0));
-    for n in 0..samples(10.0) {
+    let mut heard = Vec::with_capacity(samples(4.0));
+    for n in 0..samples(4.0) {
         if n % every == every - 1 {
             assert!(conv.swap_reshaped_ir(pairs[n / every % 2].clone(), IrSlot::A));
         }
@@ -209,7 +209,7 @@ fn it_fades_through_reshape_crossfades() {
 fn it_fades_on_the_synthetic_impulse_response() {
     let mut conv = Convolution::new(SR);
     conv.set_impulse(&with_feedback(1.0), true);
-    let faded = fades_in(&hit(&mut conv, 10.0));
+    let faded = fades_in(&hit(&mut conv, 4.0));
     println!("synthetic: {faded:?}");
     assert!(faded.is_some());
 }
@@ -233,7 +233,7 @@ fn it_fades_with_the_loop_modulated_at_full_depth() {
         conv.set_mod_params(&mods, true);
         conv.set_impulse(&with_feedback(1.0), true);
         let input = widen(&noise(samples(1.0), 13));
-        let heard: Vec<f64> = (0..samples(15.0))
+        let heard: Vec<f64> = (0..samples(5.0))
             .map(|n| {
                 let x = input.get(n).copied().unwrap_or(0.0);
                 let (left, right) = conv.tick(x, x);
@@ -243,7 +243,7 @@ fn it_fades_with_the_loop_modulated_at_full_depth() {
             .collect();
         let faded = fades_in(&heard);
         println!("modulated at {lfo_rate} Hz: highest {}, {faded:?}", highest(&heard));
-        assert!(faded.is_some(), "{lfo_rate} Hz: still heard 12.5 s after the input stopped");
+        assert!(faded.is_some(), "{lfo_rate} Hz: still heard 3.5 s after the input stopped");
     }
 }
 
