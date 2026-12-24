@@ -1,0 +1,161 @@
+//! Text a chart holds that was read as something else, dropped without a
+//! word, or took the reader down.
+
+use crate::text::bar_times::{BarClock, bar_times};
+use crate::text::chart::{Chart, parse_chart};
+use crate::text::ide::analyze;
+
+fn chart(body: &str) -> Chart {
+    parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\n{body}\n")).unwrap()
+}
+
+/// Each section's name and its bars' chords.
+fn bars(chart: &Chart) -> Vec<(String, Vec<String>)> {
+    let symbols = |bar: &crate::text::chart::types::Measure| {
+        bar.chords
+            .iter()
+            .map(|chord| chord.full_symbol.clone())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let named = chart.sections.iter().filter(|section| !section.measures().is_empty());
+    named
+        .map(|section| (section.section.display_name(), section.measures().iter().map(symbols).collect()))
+        .collect()
+}
+
+fn named(all: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+    all.iter()
+        .map(|(name, bars)| ((*name).to_owned(), bars.iter().map(|bar| (*bar).to_owned()).collect()))
+        .collect()
+}
+
+/// The chords in the order they're played.
+fn played(body: &str) -> String {
+    let chart = chart(body);
+    let written: Vec<String> = bars(&chart).into_iter().flat_map(|(_, bars)| bars).collect();
+    bar_times(&chart, BarClock::at(0.0))
+        .iter()
+        .take(40)
+        .map(|bar| written[bar.bar].clone())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn letters_of_any_language_can_be_typed() {
+    for word in ["voilà", "Å", "a\u{a0}b", "…", "naïve\u{85}x"] {
+        let text = format!("Song - Nobody\n120bpm 4/4 #C\n\nVS 1\nC {word}\n");
+        let _ = parse_chart(&text);
+        let _ = analyze(&text);
+    }
+}
+
+#[test]
+fn a_count_too_big_to_be_meant_is_refused() {
+    for body in [
+        "VS 8\nr1 x^",
+        "VS\nC x999999999",
+        "VS\nC %999999999",
+        "VS\nC .999999999",
+        "VS 999999999\nC",
+        "VS\nr1 x999999999",
+    ] {
+        let _ = parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\n{body}\n"));
+    }
+}
+
+#[test]
+fn a_rest_repeats_to_fill_its_section() {
+    assert_eq!(chart("VS 8\nr1 x^").sections[0].measures().len(), 8);
+    assert_eq!(chart("VS 8\nC_2 r2 x^").sections[0].measures().len(), 8);
+}
+
+#[test]
+fn the_first_line_under_a_title_is_read_for_what_it_is() {
+    let read = |text: &str| bars(&parse_chart(text).unwrap());
+    assert_eq!(read("My Song\nbridge 2\nC D\n"), named(&[("Bridge", &["C", "D"])]));
+    let parsed = parse_chart("My Song\nWords by Bob\n120bpm 4/4 #C\nVS 1\nC\n").unwrap();
+    assert_eq!(parsed.tempo.map(|tempo| tempo.bpm), Some(120.0));
+    let parsed = parse_chart("Song\n120bpm 4/4 #C\nm{ C:44 D:44 E:42 }\n").unwrap();
+    assert_eq!(
+        parsed
+            .sections
+            .iter()
+            .flat_map(|s| s.measures())
+            .filter(|bar| !bar.melodies.is_empty())
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_header_s_tempo_is_read_however_it_s_written() {
+    for (written, bpm) in [
+        ("4.=72", 108.0),
+        ("8th=168", 84.0),
+        ("120BPM", 120.0),
+        ("96.5", 96.5),
+        ("4.=72bpm", 108.0),
+    ] {
+        let chart = parse_chart(&format!("Song - Nobody\n{written} 6/8 #C\n\nVS 1\nC\n")).unwrap();
+        assert_eq!(chart.tempo.map(|tempo| tempo.bpm), Some(bpm), "{written}");
+    }
+}
+
+#[test]
+fn a_section_on_one_line_ends_the_section_above_it() {
+    assert_eq!(
+        bars(&chart("CH\nC | D\nVS: F | G")),
+        named(&[("Chorus", &["C", "D"]), ("Verse", &["F", "G"])])
+    );
+}
+
+#[test]
+fn a_new_meter_in_a_line_shares_its_own_bars() {
+    let chart = chart("VS\nT6/8 C F | G D");
+    assert_eq!(bars(&chart), named(&[("Verse", &["C F", "G D"])]));
+}
+
+#[test]
+fn dynamics_in_a_bar_of_layers_are_kept() {
+    let chart = chart("VS 1\n<< dyn mf C ; m{ C4 D4 E4 F4 } >>");
+    assert_eq!(chart.sections[0].measures()[0].classical_dynamics.len(), 1);
+}
+
+#[test]
+fn a_change_of_tempo_off_the_beat_stays_there() {
+    let chart = chart("VS 1\nC_4. ->60bpm G_8 F_2");
+    let at = chart.tempo_changes[0].position.total_duration;
+    assert_eq!((at.beat, at.subdivision), (1, 500));
+}
+
+#[test]
+fn every_ending_is_played() {
+    assert_eq!(played("VS\n|: C | [1] G :| [2] F"), "C G C F");
+    assert_eq!(played("VS\n|: C | [1] G :| [2] F :| [3] D | A"), "C G C F C D A");
+    assert_eq!(played("VS\n|: C | [1,2] G :| [3] F"), "C G C G C F");
+    assert_eq!(played("VS\n|: C | [1] G :| [2] F :|x3 [3] D"), "C G C F C D");
+    assert_eq!(played("VS\n|: C | G :|x3 F |: D :| A"), "C G C G C G F D D A");
+    assert_eq!(played("VS\n|: C | [1] G :| [2] F |: D | [1] A :| [2] E"), "C G C F D A D E");
+}
+
+#[test]
+fn a_chord_sheet_s_bars_and_sections_read_back() {
+    use crate::text::chart::exporter::chart_to_keyflow;
+    let text = "Song - Nobody\n120bpm 3/4 #C\n\nVS 2\nC_2 G_4 | F\n\nTAG 1\nC\n\nPRE-VS 1\nF\n\nPOST-CH 1\nG\n";
+    let first = parse_chart(text).unwrap();
+    let mut split = first.clone();
+    // As an importer leaves them: two chords in a bar, no lengths said.
+    for section in &mut split.sections {
+        for bar in section.measures_mut() {
+            for chord in &mut bar.chords {
+                chord.rhythm = chord_chart::ChordRhythm::Default;
+            }
+        }
+    }
+    for chart in [&first, &split] {
+        let written = chart_to_keyflow(chart);
+        assert_eq!(bars(&parse_chart(&written).unwrap()), bars(&first), "{written}");
+    }
+}

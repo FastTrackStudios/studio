@@ -28,6 +28,7 @@ pub fn worship_bass(captures: &str) -> Profile {
         colour: colour.into(),
         patches: vec![Patch {
             modules: Default::default(),
+            variations: Default::default(),
             id: PatchId(id.into()),
             name: name.into(),
             chain: chain(name, blocks),

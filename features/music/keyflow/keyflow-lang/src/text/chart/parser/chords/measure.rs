@@ -159,7 +159,10 @@ impl<'a> ChartParser<'a> {
         if digits.is_empty() {
             return Some(1);
         }
-        digits.parse::<usize>().ok().filter(|n| *n > 0)
+        digits
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=crate::text::rests::MOST_BARS).contains(n))
     }
 
     /// `%%` → 2 bars once, `%%%%` → 4, `%%3` → 2 bars three times: one sign
@@ -199,7 +202,9 @@ impl<'a> ChartParser<'a> {
         if system == NotationSystem::Degree {
             return None;
         }
-        rest.parse::<usize>().ok().filter(|n| *n > 0)
+        rest.parse::<usize>()
+            .ok()
+            .filter(|n| (1..=crate::text::rests::MOST_BARS).contains(n))
     }
 
     /// The measure a simile mark stands for: the same music, none of the

@@ -235,7 +235,8 @@ struct Moving {
 /// The tempos of every written bar, by section and bar in it, each bar's
 /// stretches in order and filling it. The chart opens at `opening`.
 ///
-/// A tempo written on a bar's last beat or later is the next bar's. A
+/// A tempo written inside a bar starts at its beat, off the beat too; one
+/// written past the bar's end is the next bar's. A
 /// gradual change ends at the next tempo mark or `a tempo`, or with its
 /// section, and what it got to holds until one.
 #[must_use]

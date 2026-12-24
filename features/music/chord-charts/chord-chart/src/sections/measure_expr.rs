@@ -100,7 +100,7 @@ impl MeasureExpression {
         if let Some(pos) = input.find('x').or_else(|| input.find('*')) {
             let left = input[..pos].parse::<usize>().ok()?;
             let right = input[pos + 1..].parse::<usize>().ok()?;
-            return Some(left * right);
+            return Some(left.saturating_mul(right));
         }
 
         // Try addition (8+1)
@@ -110,7 +110,7 @@ impl MeasureExpression {
         {
             let left = input[..pos].parse::<usize>().ok()?;
             let right = input[pos + 1..].parse::<usize>().ok()?;
-            return Some(left + right);
+            return Some(left.saturating_add(right));
         }
 
         // Try subtraction (8-1)

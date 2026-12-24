@@ -47,7 +47,7 @@ pub fn export(chart: &Chart, written: Option<Transposed>) -> Exported {
         gradual: Vec::new(),
         tempos: bar_tempos(score.chart, score.chart.opening_tempo().map_or(DEFAULT_BPM, |tempo| tempo.bpm)),
         said: Said::default(),
-        slurs: [0; 5],
+        slurs: Default::default(),
     };
     writer.document();
     let (mut losses, mut notes) = (score.losses.clone(), score.notes.clone());
@@ -170,8 +170,8 @@ struct Writer<'s, 'c> {
     /// Every bar's tempos.
     tempos: Vec<Vec<Vec<TempoStretch>>>,
     said: Said,
-    /// The slurs begun in each voice, for their numbers.
-    slurs: [usize; 5],
+    /// The numbers of the slurs open in each voice, the innermost last.
+    slurs: [Vec<u8>; 5],
 }
 
 /// One stretch of a voice, ready to be written as notes.
@@ -922,14 +922,16 @@ impl Writer<'_, '_> {
         if rings {
             xml.empty("tied", &[("type", "let-ring")]);
         }
-        // One slur may end where the next begins: they take turns at two numbers.
+        // Slurs open together have a number each (MusicXML has six), and one
+        // starting where another ends takes a different one.
         let slurs = &mut self.slurs[voice.min(4)];
-        if slur_stops && *slurs > 0 {
-            xml.empty("slur", &[("type", "stop"), ("number", if *slurs % 2 == 1 { "1" } else { "2" })]);
+        let stopped = if slur_stops { slurs.pop() } else { None };
+        if let Some(number) = stopped {
+            xml.empty("slur", &[("type", "stop"), ("number", &number.to_string())]);
         }
-        if slur_starts {
-            *slurs += 1;
-            xml.empty("slur", &[("type", "start"), ("number", if *slurs % 2 == 1 { "1" } else { "2" })]);
+        if slur_starts && let Some(number) = (1..=6).find(|n| !slurs.contains(n) && stopped != Some(*n)) {
+            slurs.push(number);
+            xml.empty("slur", &[("type", "start"), ("number", &number.to_string())]);
         }
         if let Some(tuplet) = tuplet {
             if tuplet.starts {

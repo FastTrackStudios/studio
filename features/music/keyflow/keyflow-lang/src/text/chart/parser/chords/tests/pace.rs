@@ -52,3 +52,17 @@ fn bars_under_a_rit_last_longer_and_a_tempo_ends_it() {
     // A tempo mark inside it ends it.
     assert_eq!(lengths(&chart("rit 1..+3 ->60bpm\nC\n->100bpm C\nC\nC\n"))[1..], [2.4, 2.4, 2.4]);
 }
+
+#[test]
+fn a_step_inside_a_bar_and_a_rit_are_each_timed_where_they_are() {
+    // A beat and a half at 120, two and a half at 60; then 60 to 30 over a
+    // bar, four quarters at 45; what is written past a bar's end is the next's.
+    assert_eq!(
+        lengths(&chart("C_4. ->60bpm G_8 F_2\nrit 1..4 ->30bpm\nC\nC //// ->120bpm\nC\n")),
+        [3.25, 5.3333, 8.0, 2.0]
+    );
+    // A step inside the bars a rit is written over ends it there.
+    let stopped = lengths(&chart("rit 1..+1 ->60bpm\nC\nC // ->60bpm G //\nC\n"));
+    assert_eq!(stopped[2], 4.0, "{stopped:?}");
+    assert!(stopped[1] < 4.0, "{stopped:?}");
+}

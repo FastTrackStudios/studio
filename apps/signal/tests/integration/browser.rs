@@ -31,6 +31,24 @@ fn write(path: &Path, value: &serde_json::Value) {
     std::fs::write(path, value.to_string()).expect("written");
 }
 
+/// Tap `selector`, in the list `over` is in: scrolled to first.
+fn tap_in(run: &mut Run, over: &str, selector: &str) {
+    let at = run.window.middle(over).expect("the list");
+    let turn = |run: &mut Run| {
+        let now = run.now();
+        run.window.wheel(at, 2.0, now);
+        run.frame();
+    };
+    if run.window.middle(selector).is_none() {
+        while run.window.middle(selector).is_none() && run.now() < 60_000.0 {
+            turn(run);
+        }
+        // Its edge is in: once more, and its middle is.
+        turn(run);
+    }
+    run.tap(selector);
+}
+
 #[test]
 fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     let root = tempfile::tempdir().expect("a folder");
@@ -88,7 +106,7 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
     });
 
     run.step = "a block preset of a kind the patch hasn't";
-    run.tap("[data-browser-kind=block-flanger]");
+    tap_in(&mut run, "[data-browser-kind]", "[data-browser-kind=block-flanger]");
     run.until("the flanger presets", Duration::from_secs(10), |run| {
         run.has("[data-browser-thing=jet]")
     });
@@ -101,4 +119,53 @@ fn a_time_preset_from_the_browser_sets_the_patchs_delay_and_reverb() {
                 .any(|b| b.kind == signal::BlockKind::Signal("flanger".into()) && b.params.get("rate") == Some(&0.3))
         })
     });
+}
+
+/// A new block from the browser, then another in its place: Replace shows
+/// blocks only, and the chain is as long as it was.
+#[test]
+fn a_new_block_is_added_and_another_put_in_its_place() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let home = root.path().join("signal-home");
+    let (host, _rigs) = desktop(root.path(), &library, Mode::Standalone, None);
+    let mut run = Run::open(host, DESKTOP);
+    run.opened();
+    run.until("the rig's screen", Duration::from_secs(10), |run| {
+        run.has("[data-signal-live=screen]")
+    });
+    run.tap("[data-foot=browser]");
+    run.until("the new blocks", Duration::from_secs(10), |run| run.has("[data-browser-kind=new]"));
+    run.tap("[data-browser-kind=new]");
+    run.until("a chorus", Duration::from_secs(10), |run| run.has("[data-browser-thing=chorus]"));
+    let names = |home: &Path| {
+        playing(home)
+            .map(|patch| {
+                patch.chain.lanes[0]
+                    .blocks
+                    .iter()
+                    .map(|block| block.name.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let count = |home: &Path, name: &str| names(home).iter().filter(|each| *each == name).count();
+    run.tap("[data-browser-thing=chorus]");
+    run.until("one more than the rig's own", Duration::from_secs(10), |_| {
+        count(&home, "Chorus") == 2
+    });
+    let (long, tremolos) = (names(&home).len(), count(&home, "Tremolo"));
+
+    run.step = "another in its place";
+    run.tap("[data-foot=routing]");
+    run.frame();
+    let now = run.now();
+    run.window.press("alt+r", now);
+    run.until("blocks, and nothing else", Duration::from_secs(10), |run| {
+        run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]")
+    });
+    tap_in(&mut run, "[data-browser-thing]", "[data-browser-thing=trem]");
+    run.until("the tremolo", Duration::from_secs(10), |_| count(&home, "Tremolo") == tremolos + 1);
+    assert_eq!(count(&home, "Chorus"), 1);
+    assert_eq!(names(&home).len(), long);
 }
