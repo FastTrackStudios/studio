@@ -629,7 +629,7 @@ fn placed(
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut done: Vec<usize> = Vec::new();
     let all: Vec<usize> = cells.iter().map(|c| c.0).collect();
-    for index in all {
+    for &index in &all {
         if done.contains(&index) {
             continue;
         }
@@ -648,7 +648,10 @@ fn placed(
                         .iter()
                         .find(|(j, _)| *j == i)
                         .map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
-                    (i, s, e, text, own)
+                    // A bar under a sign for several has no text of its own:
+                    // written, even as what it played, the sign goes.
+                    let written = m.simile_run.is_some() && all.contains(&i);
+                    (i, s, e, text, if written { String::new() } else { own })
                 })
             })
             .collect();

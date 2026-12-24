@@ -223,7 +223,6 @@ fn a_long_rest_comes_back_as_one() {
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
             "->90 R1*2\nT2/4 R1*3\nC",
-            "C\nG\n%%\nF",
         ] {
             let text = format!(
                 "Song - Band\n#Db 90bpm {meter}\n\nCount 1\n\nVS\n{}\n",
@@ -474,4 +473,14 @@ fn a_chord_by_its_place_is_voiced_as_playback_voices_it() {
     assert_eq!(asked, strokes.into_values().collect::<Vec<_>>());
     assert!(chord_heard(&chart, 1, 0, 1.0).is_empty(), "no chord is written there");
     assert!(chord_heard(&chart, 9, 0, 0.0).is_empty(), "nor in a section that isn't there");
+}
+
+/// One sign for the two or the four bars before it stays one.
+#[test]
+fn a_sign_for_several_bars_comes_back_as_one() {
+    for (line, sign) in [("C\nG\n%%\nF", "%%"), ("C\nG\nF\nC\n%%%%", "%%%%")] {
+        let (chart, back, written) = round_trip(&format!("Song - Band\n#C 90bpm 4/4\n\nCount 1\n\nVS\n{line}\n"));
+        assert_eq!(shape::shape(&chart).differences(&shape::shape(&back)), [], "{written}");
+        assert!(written.lines().any(|line| line.trim() == sign), "{written}");
+    }
 }
