@@ -68,7 +68,8 @@ pub fn rendered(mix: &dyn Mixdown, hears: &Hears, file: &PlannedFile, tail_s: f6
     let total = file.frames(rate);
     let tail = ((tail_s * f64::from(rate)) + 0.5) as u64;
     let range = total.saturating_sub(tail.min(total));
-    let mut mixing = mix.start(hears, file.from).map_err(|why| ListenError::Failed { why })?;
+    let upto = file.from + total as f64 / f64::from(rate);
+    let mut mixing = mix.start(hears, file.from, upto).map_err(|why| ListenError::Failed { why })?;
     let mut samples = Vec::with_capacity(total as usize * 2);
     pull(&mut *mixing, range, &mut samples, work)?;
     match until_db {
@@ -190,7 +191,8 @@ pub const TAPPED_CHUNK: usize = 48_000;
 pub fn tapped(mix: &dyn Mixdown, points: &[render::Point], from: f64, frames: u64, paths: &[PathBuf], master: Option<&Path>) -> Result<bool, ListenError> {
     // A mix that can't tap them (a point inside Signal, a mix with no
     // taps) has each rendered alone.
-    let Ok(mut mixing) = mix.start_tapped(points, from, TAPPED_CHUNK) else { return Ok(false) };
+    let upto = from + frames as f64 / f64::from(mix.rate());
+    let Ok(mut mixing) = mix.start_tapped(points, from, upto, TAPPED_CHUNK) else { return Ok(false) };
     let failed = |path: &Path, why: String| ListenError::Failed {
         why: format!("{}: {why}", path.display()),
     };
