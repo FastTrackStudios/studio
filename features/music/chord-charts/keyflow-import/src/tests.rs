@@ -690,3 +690,37 @@ fn a_beam_is_kept_where_the_chart_would_draw_another() {
         done.text
     );
 }
+
+#[test]
+fn a_tempo_in_six_eight_comes_in_as_it_sounds() {
+    let bar = "<attributes><divisions>4</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>\
+        <direction><direction-type><metronome><beat-unit>quarter</beat-unit><beat-unit-dot/><per-minute>72</per-minute></metronome></direction-type><sound tempo=\"108\"/></direction>";
+    let done = imported(
+        "rocking.musicxml",
+        &score(&[&format!("{bar}{C}<note><rest measure=\"yes\"/><duration>12</duration></note>")]),
+    );
+    let chart = keyflow_lang::text::chart::parse_chart(&done.text).unwrap();
+    assert_eq!(chart.tempo.map(|tempo| tempo.bpm), Some(108.0), "{}", done.text);
+}
+
+#[test]
+fn tuplets_of_any_size_come_in_as_long_as_they_are() {
+    let note = |step: &str, divisions: u32, ratio: &str| {
+        format!("<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{divisions}</duration>{ratio}</note>")
+    };
+    let of = |actual: u32, normal: u32| {
+        format!("<time-modification><actual-notes>{actual}</actual-notes><normal-notes>{normal}</normal-notes></time-modification>")
+    };
+    // Five eighths in the time of four, then a half.
+    let five: String = (0..5).map(|_| note("D", 126, &of(5, 4))).collect();
+    // Nine sixteenths in the time of eight, then a half.
+    let nine: String = (0..9).map(|_| note("E", 70, &of(9, 8))).collect();
+    let half = note("F", 630, "");
+    let divisions = "<attributes><divisions>315</divisions></attributes>";
+    let done = imported(
+        "tuplets.musicxml",
+        &score(&[&format!("{divisions}{C}{five}{half}"), &format!("{nine}{half}")]),
+    );
+    assert_eq!(done.text.matches("D:48t5").count(), 5, "{}", done.text);
+    assert_eq!(done.text.matches("t9").count(), 9, "{}", done.text);
+}

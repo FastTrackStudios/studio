@@ -296,6 +296,7 @@ impl FixtureType {
                     fixture::Mode {
                         channels,
                         rest: self.rest_defaults(name),
+                        strobes: self.strobes(name),
                     },
                 )
             })

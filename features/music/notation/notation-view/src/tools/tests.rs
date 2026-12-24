@@ -518,3 +518,57 @@ fn a_press_just_off_the_staff_selects_its_beat() {
     assert_eq!(picked(-2.0), Selected::Beat { bar: 2, beat: 3 }, "over it");
     assert_eq!(picked(70.0), Selected::Nothing, "the paper");
 }
+
+/// A chord's shape typed: from the one its diagram has, a bad one still
+/// there to put right, a good one among the chart's own.
+#[test]
+fn a_chords_shape_is_typed_over_the_one_found_and_written_among_the_charts_own() {
+    let mut context = Context {
+        page: page(),
+        model: Some(Rc::new(
+            Model::read("Song\n#C 120bpm 4/4\n\\frets = \"G 355433\"\n\nVS 3\nG\nC // D //\nEm\n").expect("reads"),
+        )),
+        ..Context::default()
+    };
+    let field = |context: &Context| context.editing.typing.clone().map(|typing| (typing.text, typing.selected));
+    let on = |bar: u32, beat: u32| gesture::Editing {
+        selected: Selected::Beat { bar, beat },
+        typing: None,
+    };
+    context.editing = on(1, 1);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!(field(&context), Some(("355433".into(), true)), "the chart's own");
+    context.editing = on(2, 1);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!(field(&context), Some(("x32010".into(), true)), "the one found");
+    for key in ["x", "3"] {
+        assert_eq!(typed(&mut context, key), None);
+    }
+    assert_eq!(typed(&mut context, "Enter"), None, "two strings aren't a shape");
+    assert!(
+        context.said.as_deref().is_some_and(|said| said.contains("6 strings")),
+        "{:?}",
+        context.said
+    );
+    for key in ["5", "5", "5", "3"] {
+        assert_eq!(typed(&mut context, key), None);
+    }
+    let header = |field, value: &str| ChartAction::SetHeader {
+        field,
+        value: value.into(),
+    };
+    assert_eq!(
+        typed(&mut context, "Enter"),
+        Some(header(chart::HeaderField::Frets, "G 355433, C x35553"))
+    );
+    assert_eq!(
+        context.more,
+        [header(chart::HeaderField::Fretboards, "guitar")],
+        "and its diagrams shown"
+    );
+    assert_eq!(field(&context), None);
+
+    context.editing = on(2, 2);
+    assert_eq!(run(&mut context, ChartViewAction::TypeFrets), None);
+    assert_eq!((field(&context), context.said.as_deref()), (None, Some("Select a chord first")));
+}
