@@ -42,8 +42,15 @@ fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     if bar == 0 {
         return None;
     }
-    let pick = notes::drawn(score, modes::pos(score, bar, anchor.num("tick") as i32), anchor.num("voice") as u8, nth)?;
-    is_note(score, pick).then_some(pick)
+    let at = modes::pos(score, bar, anchor.num("tick") as i32);
+    let pick = notes::drawn(score, at, anchor.num("voice") as u8, nth)?;
+    // Under a bar of chords with no line written is a bar's rest: what's
+    // drawn there is the chords' slashes and rests, not it.
+    let chords_own = match nth {
+        Some(_) => !is_pitched(score, pick),
+        None => pick.tick != at.tick && score.voice_bars(pick.voice).get(pick.bar).is_some_and(|bar| !bar.written),
+    };
+    (!chords_own && is_note(score, pick)).then_some(pick)
 }
 
 /// Whether `pick` is a note or a rest, not a slash.
