@@ -101,7 +101,12 @@ fn section_edit(
                 .filter_map(|measure| measure.source_span)
                 .map(|span| line_of(text, span.start));
             let last = own.filter(|(from, to)| *from >= block.0 && *to <= block.1).map(|(_, to)| to).max();
-            (last.unwrap_or(header(text, chart, s)?.1), "lrc".to_owned())
+            // Its header, and any line under it (`bar 2: Am`).
+            let headed = || -> Result<usize, ChartRefusal> {
+                let from = header(text, chart, s)?.0;
+                Ok(text[from..block.1].find("\n\n").map_or(block.1, |at| from + at + 1))
+            };
+            (last.map_or_else(headed, Ok)?, "lrc".to_owned())
         }
     };
     let line = if at == 0 || text[..at].ends_with('\n') { "" } else { "\n" };
