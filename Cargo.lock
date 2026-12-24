@@ -12124,6 +12124,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "web-sys",
@@ -12283,6 +12284,7 @@ dependencies = [
  "session-chart",
  "song-base",
  "song-chart",
+ "telemetry-view",
  "tempo-map",
  "theme",
  "tracing",
@@ -20646,6 +20648,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-touch"
+version = "26.12.3"
+dependencies = [
+ "comping",
+ "dioxus",
+ "headless-window",
+ "item",
+ "marker",
+ "mixer",
+ "mixer-view-model",
+ "progress-view-model",
+ "project",
+ "routing",
+ "song-key",
+ "tempo-map",
+ "time 26.12.3",
+ "timeline-view-model",
+ "track",
+ "transport",
+ "view-fixtures",
+]
+
+[[package]]
 name = "set-performance"
 version = "26.12.3"
 dependencies = [
@@ -21198,6 +21223,7 @@ dependencies = [
  "studio-config",
  "studio-web",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "transient",
@@ -21518,6 +21544,7 @@ dependencies = [
  "signal-live-view",
  "signal-performance",
  "signal-widgets",
+ "telemetry-view",
  "tracing",
 ]
 
@@ -22824,6 +22851,7 @@ dependencies = [
  "session-link",
  "session-people",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-bar",
  "setlist-import",
@@ -22855,6 +22883,7 @@ dependencies = [
  "studio-mcp",
  "sync",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "theme",
  "thiserror 2.0.21",
@@ -23385,6 +23414,7 @@ dependencies = [
  "serde",
  "serde_json",
  "session-text",
+ "session-touch",
  "setlist",
  "setlist-planner",
  "setlist-send",
@@ -24364,6 +24394,18 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.34.0",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "telemetry-view"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]

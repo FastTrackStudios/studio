@@ -1,0 +1,133 @@
+//! The Session set on a phone or a tablet: `session-touch`'s pages over this
+//! window's own session ([`Screen`]), its engine, its history and its
+//! recorder.
+
+use dioxus::prelude::*;
+use launcher_model::RowKind;
+use launcher_model::phone_page::SessionPage;
+use launcher_view::InLauncher;
+use session_touch::{Page, SetSong, Touch, TouchSession};
+use setlist::PerformAction;
+use timeline_view_model::Edit;
+
+use crate::screen::Screen;
+
+/// Whether the Session set is a thumb's pages here: the phone app at any
+/// size (an iPad too), or a window as narrow as a phone.
+pub fn is_touched(width: f64) -> bool {
+    cfg!(feature = "phone") || width <= launcher_view::PHONE_WIDTH
+}
+
+fn page_of(page: SessionPage) -> Page {
+    match page {
+        SessionPage::Arrangement => Page::Play,
+        SessionPage::Mixer => Page::Mixer,
+        SessionPage::Editor => Page::Arrange,
+        SessionPage::Fx => Page::Record,
+    }
+}
+
+#[component]
+pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
+    let screen: Screen = use_context();
+    let launcher: InLauncher = use_context();
+    let playhead = use_memo({
+        let screen = screen.clone();
+        move || f64::from((screen.playhead)())
+    });
+    let shown = screen.transport;
+    let playing = use_memo(move || shown.read().playing);
+    let looping = use_memo(move || shown.read().looping);
+    let recording = use_memo(move || shown.read().recording);
+    let songs = use_memo(move || {
+        launcher.order.read().as_ref().map_or_else(Vec::new, |order| {
+            let key = |what: &RowKind| match what {
+                RowKind::Song { key, .. } => key.clone().unwrap_or_default(),
+                _ => String::new(),
+            };
+            order
+                .songs()
+                .iter()
+                .map(|row| SetSong {
+                    title: row.title.clone(),
+                    key: key(&row.what),
+                })
+                .collect()
+        })
+    });
+    let set = screen.set;
+    // The song the engine has, else the one the page is on.
+    let song = use_memo(move || {
+        let current = set.read().current;
+        let order = launcher.order.read();
+        let loaded = order
+            .as_ref()
+            .and_then(|order| order.songs().iter().position(|row| Some(row.entry) == current));
+        loaded.unwrap_or(launcher.at.read().song)
+    });
+    let run = use_callback({
+        let screen = screen.clone();
+        move |edit: Edit| screen.run(edit)
+    });
+    let undo = use_callback({
+        let screen = screen.clone();
+        move |back: bool| {
+            screen.run_action(
+                if back {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }
+                .into(),
+            )
+        }
+    });
+    let record = use_callback({
+        let screen = screen.clone();
+        move |()| screen.toggle_recording()
+    });
+    let open = use_callback({
+        let screen = screen.clone();
+        move |n: usize| {
+            let entry = launcher
+                .order
+                .peek()
+                .as_ref()
+                .and_then(|order| order.songs().get(n).map(|row| row.entry));
+            let (Some(entry), Some(hub)) = (entry, screen.platform.hub.clone()) else {
+                return;
+            };
+            if let Err(why) = hub
+                .borrow_mut()
+                .perform_apart(PerformAction::GoToSong { entry }, (screen.platform.now_ms)())
+            {
+                let mut refused = screen.refused;
+                refused.set(Some(why.to_string()));
+            }
+        }
+    });
+    // The document's history makes a drag one step itself.
+    let held = use_callback(|_: bool| {});
+    let now_ms = screen.platform.now_ms;
+    use_context_provider(|| Touch {
+        project: screen.project.into(),
+        playhead: playhead.into(),
+        playing: playing.into(),
+        looping: looping.into(),
+        levels: screen.levels.into(),
+        songs: songs.into(),
+        song: song.into(),
+        run,
+        held,
+        open,
+        undo,
+        record: Some(record),
+        recording: recording.into(),
+        now_ms,
+    });
+    rsx! {
+        div { "data-home-session": "touch", style: "position:absolute; inset:0;",
+            TouchSession { page: page_of(page), width, wide: width > launcher_view::PHONE_WIDTH }
+        }
+    }
+}

@@ -37,9 +37,9 @@ pub enum Target {
     /// is one, a flam or a loose unison kept as played.
     Planned,
     /// The section's own groove: an event in a slot the section plays bar
-    /// after bar goes to that slot's line, however far it drifted — the
-    /// line the bars around it say, not the nearest; an event in no slot as
-    /// Guided.
+    /// after bar goes to that slot's line — the line the bars around it
+    /// say, not the nearest; an event in no slot (most of a sixteenth from
+    /// one, or too few bars to tell) as Guided.
     Pattern,
 }
 
