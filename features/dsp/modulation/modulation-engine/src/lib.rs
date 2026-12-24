@@ -450,13 +450,7 @@ impl Processor for ModulationProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // An engine that isn't there is the control side's to send.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.pointed;
-        next.0[index as usize] = value;
-        if next.engine().is_none_or(|engine| self.chains.chorus.has_engine(engine)) {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -469,7 +463,12 @@ impl Processor for ModulationProcessor {
         // it's in the queue by the time they're seen.
         if self.values.updated() | self.automated.moved() {
             self.pointed = *self.values.read();
-            self.automated.over(&mut self.pointed.0);
+            // An engine that isn't there is the control side's to send.
+            let (engine, chorus) = (self.pointed.engine(), &self.chains.chorus);
+            self.automated.over(&mut self.pointed.0, |next| {
+                let next = Values(*next).engine();
+                next == engine || next.is_none_or(|next| chorus.has_engine(next))
+            });
         }
         while let Some((engine, built)) = self.engines.pop() {
             if let Some(spare) = self.chains.chorus.install_engine(engine, built) {

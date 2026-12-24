@@ -540,13 +540,7 @@ impl Processor for MicProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // Other models are the control side's to send.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.playing;
-        next.0[index as usize] = value;
-        if next.want() == self.playing.want() {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -565,7 +559,9 @@ impl Processor for MicProcessor {
         // their values: older values would set them up for other models).
         if self.values.updated() | self.automated.moved() {
             let mut values = *self.values.read();
-            self.automated.over(&mut values.0);
+            // Other models are the control side's to send: not from an envelope.
+            let want = values.want();
+            self.automated.over(&mut values.0, |next| Values(*next).want() == want);
             if values != self.playing && values.want() == self.playing.want() {
                 self.mics.sync(&values);
                 self.playing = values;

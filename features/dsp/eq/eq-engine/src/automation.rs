@@ -175,7 +175,8 @@ impl EqProcessor {
         }
         let next = self.values.read();
         for (i, rev) in next.revisions.iter().enumerate() {
-            if *rev != self.previous.revisions[i] {
+            // An envelope's keeps it until it lets go ([`Self::release_lanes`]).
+            if *rev != self.previous.revisions[i] && !self.laned[i] {
                 self.taken.0[i] = next.values.0[i];
                 self.events.clear(i);
             }

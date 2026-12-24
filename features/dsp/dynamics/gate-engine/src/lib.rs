@@ -358,13 +358,7 @@ impl Processor for GateProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // One that moves the latency waits for the graph: not from an envelope.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.playing.1;
-        next.0[index as usize] = value;
-        if latency_of(&next, self.rate) == latency_of(&self.playing.1, self.rate) {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -375,7 +369,10 @@ impl Processor for GateProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() | self.automated.moved() {
             self.taken = *self.values.read();
-            self.automated.over(&mut self.taken.0);
+            // One that moves the latency waits for the graph: not from an envelope.
+            let (latency, rate) = (latency_of(&self.taken, self.rate), self.rate);
+            self.automated
+                .over(&mut self.taken.0, |next| latency_of(&Values(*next), rate) == latency);
             self.follow();
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {

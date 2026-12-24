@@ -523,25 +523,7 @@ impl Processor for SaturationProcessor {
     // Coalesce them before updating the smoothers. The first six controls
     // describe the prepared topology and require graph latency negotiation.
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        if self.values.updated() {
-            self.follow();
-        }
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let (multiband, latency) = (self.playing.multiband(), latency_of(&self.playing, self.bluebox));
-        let topology = (index as usize)
-            .checked_sub(saturation::LEGACY_PARAMETER_COUNT)
-            .is_some_and(|i| i < 6 || (saturation::multiband::SPLIT_SLOPES..saturation::multiband::COLOR).contains(&i));
-        let before = core::mem::replace(&mut self.playing.0[index as usize], value);
-        let same = self.playing.multiband() == multiband
-            && if multiband {
-                !topology
-            } else {
-                latency_of(&self.playing, self.bluebox) == latency
-            };
-        self.playing.0[index as usize] = before;
-        if same {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -611,7 +593,18 @@ impl SaturationProcessor {
     /// Play the values taken with what the envelopes hold over them.
     fn play_automation(&mut self) {
         let mut next = self.set;
-        self.automated.over(&mut next.0);
+        // What changes the latency, or how the bands are split, is the control
+        // side's to work out: not from an envelope.
+        let (set, bluebox) = (self.set, self.bluebox);
+        self.automated.over(&mut next.0, |next| {
+            let next = Values(*next);
+            next.multiband() == set.multiband()
+                && if set.multiband() {
+                    split(&next) == split(&set)
+                } else {
+                    latency_of(&next, bluebox) == latency_of(&set, bluebox)
+                }
+        });
         if next.multiband() {
             self.bands.automate(&next.config());
         } else {
@@ -646,6 +639,15 @@ impl SaturationProcessor {
             self.playing = next;
         }
     }
+}
+
+/// The multiband's settings only a plan made by the control side changes.
+fn split(values: &Values) -> (&[f64], &[f64]) {
+    use saturation::{LEGACY_PARAMETER_COUNT as FIRST, multiband};
+    (
+        &values.0[FIRST..FIRST + 6],
+        &values.0[FIRST + multiband::SPLIT_SLOPES..FIRST + multiband::COLOR],
+    )
 }
 
 /// Values with a profile on the engine a stage made by hand plays, as far

@@ -362,10 +362,7 @@ impl Processor for PitchProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // The engine is another chain, the control side's to send.
-        if index as usize != ENGINE {
-            self.automated.hold_at(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -377,7 +374,9 @@ impl Processor for PitchProcessor {
         // The values first: a chain they pick was sent before them.
         if self.values.updated() | self.automated.moved() {
             self.playing = *self.values.read();
-            self.automated.over(&mut self.playing.0);
+            // The engine is another chain, the control side's to send.
+            let engine = self.playing.0[ENGINE];
+            self.automated.over(&mut self.playing.0, |next| next[ENGINE] == engine);
         }
         while let Some(chain) = self.chains.pop() {
             match self.granted {

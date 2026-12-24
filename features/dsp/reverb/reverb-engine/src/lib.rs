@@ -558,14 +558,7 @@ impl Processor for ReverbProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // One that needs another chain waits for the control side: not from an
-        // envelope.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.playing;
-        next.0[index as usize] = value;
-        if !rebuilds(&self.playing, &next) {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -585,11 +578,9 @@ impl Processor for ReverbProcessor {
         if self.values.updated() | self.automated.moved() | arrived {
             let set = *self.values.read();
             let mut values = set;
-            self.automated.over(&mut values.0);
-            if rebuilds(&self.playing, &values) {
-                // Held for the chain before this one, of another kind.
-                values = set;
-            }
+            // One that needs another chain is the control side's to send: not
+            // from an envelope.
+            self.automated.over(&mut values.0, |next| !rebuilds(&set, &Values(*next)));
             // A chain is made with its values: write them in again only if
             // they've moved since. Values that need another chain (another
             // profile, a convolution's size or decay) wait for it: the

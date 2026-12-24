@@ -110,7 +110,7 @@ pub struct Deesser {
     #[init(defaults())]
     settings: [f64; deesser::COUNT],
     #[control]
-    held: (Config, Vec<Parameter>),
+    held: ([f64; deesser::COUNT], Vec<Parameter>),
     #[control]
     control_rate: f64,
     #[control]
@@ -143,7 +143,7 @@ impl Deesser {
         let c = Config::default();
         let meters = Arc::new(Meters::new());
         Self::pair(
-            (c, deesser::parameters()),
+            (defaults(), deesser::parameters()),
             hz,
             meters.clone(),
             meters,
@@ -167,14 +167,13 @@ impl DeesserController {
                 plain[i as usize] = p.plain(value);
             }
         }
-        let next = config(plain);
-        if next != held.0 {
-            held.0 = next;
+        if plain != held.0 {
+            held.0 = plain;
             self.set_settings(plain);
         }
     }
     pub fn latency(&self) -> u32 {
-        self.held.lock().0.prepare(*self.control_rate.lock()).latency() as u32
+        config(self.held.lock().0).prepare(*self.control_rate.lock()).latency() as u32
     }
     pub fn most_latency(&self) -> u32 {
         (*self.control_rate.lock() * 0.015).ceil() as u32 + OversampleFactor::X8.latency_samples() as u32
@@ -222,13 +221,7 @@ impl Processor for DeesserProcessor {
         self.follow();
     }
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // One that moves the latency waits for the graph: not from an envelope.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.plain;
-        next[index as usize] = value;
-        if config(next).prepare(self.rate).latency() == self.dsp.latency() {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
     fn release_automation(&mut self) {
         self.automated.release();
@@ -236,7 +229,10 @@ impl Processor for DeesserProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.settings.updated() | self.automated.moved() {
             self.plain = *self.settings.read();
-            self.automated.over(&mut self.plain);
+            // One that moves the latency waits for the graph: not from an envelope.
+            let latency = |plain: &[f64; deesser::COUNT]| config(*plain).prepare(self.rate).latency();
+            let set = latency(&self.plain);
+            self.automated.over(&mut self.plain, |next| latency(next) == set);
             self.wanted = config(self.plain);
             self.follow();
         }

@@ -840,13 +840,7 @@ impl Processor for CompProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // One that moves the latency waits for the graph: not from an envelope.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.playing;
-        next.0[index as usize] = value;
-        if latency_of(&next, self.stage.rate) == latency_of(&self.playing, self.stage.rate) {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -856,8 +850,12 @@ impl Processor for CompProcessor {
     /// Process one audio block. Real-time safe (zero allocations, zero locks).
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.values.updated() | self.automated.moved() {
-            let mut values = *self.values.read();
-            self.automated.over(&mut values.0);
+            let set = *self.values.read();
+            let mut values = set;
+            // One that moves the latency waits for the graph: not from an envelope.
+            let (latency, rate) = (latency_of(&set, self.stage.rate), self.stage.rate);
+            self.automated
+                .over(&mut values.0, |next| latency_of(&Values(*next), rate) == latency);
             self.playing = values;
             self.stage.sync_at(&values, self.tempo);
             self.levels.aim(&values);

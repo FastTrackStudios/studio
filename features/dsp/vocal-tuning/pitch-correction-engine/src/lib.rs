@@ -168,7 +168,7 @@ pub struct PitchCorrection {
     #[control]
     collector: Collector<Vec<ChordSpan>>,
     #[control]
-    held: (Wanted, Vec<Parameter>),
+    held: ([f64; COUNT], Vec<Parameter>),
     #[control]
     control_rate: f64,
     #[control]
@@ -214,7 +214,7 @@ impl PitchCorrection {
         Self::pair(
             returns,
             collector,
-            (first, pitch_correction::parameters()),
+            (defaults(), pitch_correction::parameters()),
             hz,
             heard.clone(),
             heard,
@@ -254,9 +254,8 @@ impl PitchCorrectionController {
                 plain[slot as usize] = parameter.plain(value);
             }
         }
-        let next = worked_out(plain);
-        if next != held.0 {
-            held.0 = next;
+        if plain != held.0 {
+            held.0 = plain;
             self.set_settings(plain);
         }
     }
@@ -275,7 +274,7 @@ impl PitchCorrectionController {
     }
 
     pub fn latency(&self) -> u32 {
-        self.held.lock().0.settings.latency(*self.control_rate.lock())
+        worked_out(self.held.lock().0).settings.latency(*self.control_rate.lock())
     }
 
     pub fn most_latency(&self) -> u32 {
@@ -389,13 +388,7 @@ impl Processor for PitchCorrectionProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        // One that moves the latency waits for the graph: not from an envelope.
-        let Some(value) = self.automated.plain(index, value) else { return };
-        let mut next = self.plain;
-        next[index as usize] = value;
-        if worked_out(next).settings.latency(self.rate) == self.dsp.latency() {
-            self.automated.hold(index, value);
-        }
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -405,7 +398,10 @@ impl Processor for PitchCorrectionProcessor {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         if self.settings.updated() | self.automated.moved() {
             self.plain = *self.settings.read();
-            self.automated.over(&mut self.plain);
+            // One that moves the latency waits for the graph: not from an envelope.
+            let latency = |plain: &[f64; COUNT]| worked_out(*plain).settings.latency(self.rate);
+            let set = latency(&self.plain);
+            self.automated.over(&mut self.plain, |next| latency(next) == set);
             self.wanted = worked_out(self.plain);
             self.aimed = self.goes_to();
             self.follow();

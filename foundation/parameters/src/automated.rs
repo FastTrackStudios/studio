@@ -24,28 +24,21 @@ impl Automated {
         }
     }
 
-    /// Parameter `index`'s value at `position` (0 to 1); none for one that
-    /// isn't there or takes no automation.
-    #[must_use]
-    pub fn plain(&self, index: u32, position: f64) -> Option<f64> {
-        let parameter = self.parameters.get(index as usize).filter(|parameter| parameter.automatable)?;
-        position.is_finite().then(|| parameter.plain(Normalized::new(position)))
-    }
-
-    /// Hold parameter `index` at `value`, a plain one.
-    pub fn hold(&mut self, index: u32, value: f64) {
-        if let Some(held) = self.held.get_mut(index as usize)
-            && *held != Some(value)
-        {
-            *held = Some(value);
-            self.moved = true;
+    /// Hold parameter `index` at `position` (0 to 1), unless it isn't there
+    /// or takes no automation.
+    pub fn hold(&mut self, index: u32, position: f64) {
+        let Some(parameter) = self.parameters.get(index as usize).filter(|parameter| parameter.automatable) else {
+            return;
+        };
+        if !position.is_finite() {
+            return;
         }
-    }
-
-    /// Hold parameter `index` at `position` (0 to 1).
-    pub fn hold_at(&mut self, index: u32, position: f64) {
-        if let Some(value) = self.plain(index, position) {
-            self.hold(index, value);
+        let value = Some(parameter.plain(Normalized::new(position)));
+        if let Some(held) = self.held.get_mut(index as usize)
+            && *held != value
+        {
+            *held = value;
+            self.moved = true;
         }
     }
 
@@ -67,11 +60,16 @@ impl Automated {
         core::mem::take(&mut self.moved)
     }
 
-    /// `values` (set by hand, in the parameters' order) with what's held.
-    pub fn over(&self, values: &mut [f64]) {
-        for (value, held) in values.iter_mut().zip(&self.held) {
-            if let Some(held) = held {
-                *value = *held;
+    /// `values` (set by hand, in the parameters' order) with what's held
+    /// over them. What an envelope can't move (it would change the latency,
+    /// or need an engine made elsewhere) `fits` says no to: it's passed
+    /// over, and asked again each time, since a change by hand can let it in.
+    pub fn over<const N: usize>(&self, values: &mut [f64; N], fits: impl Fn(&[f64; N]) -> bool) {
+        for (index, held) in self.held.iter().enumerate().take(N) {
+            let Some(held) = held else { continue };
+            let before = core::mem::replace(&mut values[index], *held);
+            if !fits(values) {
+                values[index] = before;
             }
         }
     }

@@ -254,7 +254,7 @@ impl Processor for NeuralAmpProcessor {
     }
 
     fn automate(&mut self, _at: u64, index: u32, value: f64) {
-        self.automated.hold_at(index, value);
+        self.automated.hold(index, value);
     }
 
     fn release_automation(&mut self) {
@@ -273,7 +273,7 @@ impl Processor for NeuralAmpProcessor {
             && let Some(capture) = self.playing.as_deref_mut()
         {
             let mut values = *self.values.read();
-            self.automated.over(&mut values.0);
+            self.automated.over(&mut values.0, |_| true);
             sync(capture, &values);
         }
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
