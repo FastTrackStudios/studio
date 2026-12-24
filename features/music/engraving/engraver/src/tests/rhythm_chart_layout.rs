@@ -282,6 +282,8 @@ fn glyphs_down(node: &SceneNode, parent: Affine, glyph: char) -> Vec<f64> {
     let place = parent * node.transform;
     let own = node.commands.iter().filter_map(|command| match command {
         PaintCommand::Glyph { codepoint, position, .. } if *codepoint == glyph => Some((place * *position).y),
+        // A tuplet's number is written, not a glyph of its own.
+        PaintCommand::Text { text, position, .. } if text.chars().eq([glyph]) => Some((place * *position).y),
         _ => None,
     });
     let under = node.children.iter().flat_map(|child| glyphs_down(child, place, glyph));
