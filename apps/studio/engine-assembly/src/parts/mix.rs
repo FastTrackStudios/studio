@@ -944,6 +944,9 @@ impl Mix {
             // What an on-stop leaves where it is: nothing, unless the rules
             // ask it to keep heads or limit where they point.
             self.lights.set_steady(super::lighting::steady_channels(&rig));
+            let stage = self.lighting.get().stage.clone();
+            let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
+            self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.
