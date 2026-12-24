@@ -116,7 +116,7 @@ const run = async ([name, width, height]) => {
       check("the page goes back after note input", !(await ev(`/scale/.test(document.querySelector("[data-engraved-press]").parentElement.style.transform)`)));
       const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => [e.dataset.anchor, e.dataset.bar, e.dataset.beat]))`);
       const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'), was = await places(), b = await bar(3); await tap(note.cx, note.cy);
-      const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="carried"]')?.innerText ?? ""`); });
+      const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
       check("a note carried says where it goes", /Bar \d+, beat \d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
     });
     await step("pinch", async () => {
