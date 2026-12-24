@@ -451,6 +451,35 @@ pub fn revert(song: &Song, group: &EditGroup, spans: &[Span], xfade: f64, ids: &
     items
 }
 
+/// The gaps the edit left inside `spans` (anywhere, when none) filled on
+/// every track, and how many: not the recording's own stops.
+#[must_use]
+pub fn fill_gaps(song: &Song, group: &EditGroup, spans: &[Span], ids: &mut Ids) -> (Vec<ItemAction>, usize) {
+    let tracks = cut_tracks(group);
+    let edit: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.edit))).collect();
+    let source: Vec<Vec<item::Item>> = tracks.iter().map(|(t, lanes)| song.on_lane(t.track, Some(lanes.source))).collect();
+    let mics: Vec<&[item::Item]> = edit.iter().map(Vec::as_slice).collect();
+    let recorded = |(from, to): (f64, f64)| {
+        source.iter().any(|items| {
+            let sounds = |at: f64| items.iter().any(|i| i.position <= at && at < i.end());
+            sounds(from) || sounds((from + to) / 2.0) || sounds(to)
+        })
+    };
+    let everywhere = [Span { from: f64::NEG_INFINITY, to: f64::INFINITY }];
+    let mut gaps: Vec<(f64, f64)> = if spans.is_empty() { &everywhere[..] } else { spans }
+        .iter()
+        .flat_map(|span| slicing_dsp::seams::gaps(&mics, (span.from, span.to)))
+        .filter(|gap| recorded(*gap))
+        .collect();
+    gaps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    gaps.dedup();
+    let playing = song.playing(group);
+    let mut hits: Vec<f64> = group.events.iter().filter_map(|event| playing.plays(event)).collect();
+    hits.sort_by(f64::total_cmp);
+    let leads = guide(&tracks).and_then(|(lead, _)| tracks.iter().position(|(t, _)| t.track == lead.track)).unwrap_or(0);
+    (slicing_dsp::seams::filled(&mics, &hits, &gaps, leads, &mut || ids.take()), gaps.len())
+}
+
 /// `span` taken out of some tracks' edit lanes (all the group's when
 /// none): cut at both ends, the ends faded over 2 ms.
 #[must_use]

@@ -68,6 +68,8 @@ pub const POINTING: &[(&str, &str)] = &[
     ("the mixer mute of track {track}", "[data-anchor=strip][data-name={track}] [data-area=mute]"),
     ("the mixer solo of track {track}", "[data-anchor=strip][data-name={track}] [data-area=solo]"),
     ("the FX slot {name}", "[data-fx-slot-named={name}]"),
+    ("the list button of the FX slot {name}", "[data-fx-slot-list={name}]"),
+    ("the list's {item}", "[data-menu-item={item}]"),
 ];
 
 #[cfg(test)]

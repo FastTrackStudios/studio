@@ -68,6 +68,14 @@ pub struct Heard {
     pub looped: Option<(f64, f64)>,
 }
 
+impl Heard {
+    /// Whether a melody is played beside the chords.
+    #[must_use]
+    pub fn has_melody(&self) -> bool {
+        midi_item::MidiItem::of(&self.item).is_some_and(|notes| notes.notes.values().any(|note| note.channel >= chart_midi::MELODY_CHANNEL))
+    }
+}
+
 /// The song `chart` is of: its session's, else the chart laid out as one,
 /// as Session lays a chart over a new song.
 ///

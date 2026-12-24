@@ -484,7 +484,7 @@ impl SectionType {
         }
 
         // Parse standard sections (case-insensitive)
-        let input_lower = input.to_lowercase();
+        let input_lower = joined_prefix(input.to_lowercase());
         let parts: Vec<&str> = input_lower.split_whitespace().collect();
 
         if parts.is_empty() {
@@ -553,7 +553,8 @@ impl SectionType {
         let comment = comment.or(sub_label_comment);
 
         // Resolve the base type, then a `pre-`/`post-` prefix wrapping it, so
-        // `Pre-Chorus`, `PRE-CH`, `post-verse`, … all parse (not just bare `pre`).
+        // `Pre-Chorus`, `PRE-CH`, `post-verse`, … all parse. Alone, `pre` and
+        // `post` are the chorus's.
         let section_type = base_section_type(section_str)
             .or_else(|| {
                 section_str
@@ -598,8 +599,20 @@ fn base_section_type(token: &str) -> Option<SectionType> {
         "refrain" | "ref" => Some(SectionType::Refrain),
         "turnaround" | "turn" => Some(SectionType::Turnaround),
         "transition" | "trans" => Some(SectionType::Transition),
+        "pre" => Some(SectionType::Pre(Box::new(SectionType::Chorus))),
+        "post" => Some(SectionType::Post(Box::new(SectionType::Chorus))),
         _ => None,
     }
+}
+
+/// `pre chorus 4` as `pre-chorus 4`.
+fn joined_prefix(mut line: String) -> String {
+    if let Some((before @ ("pre" | "post"), rest)) = line.split_once(' ')
+        && rest.split_whitespace().next().is_some_and(|word| base_section_type(word).is_some())
+    {
+        line = format!("{before}-{}", rest.trim_start());
+    }
+    line
 }
 
 /// Peel a trailing key-change token (`#G`, `bBb`) off a section-header line.

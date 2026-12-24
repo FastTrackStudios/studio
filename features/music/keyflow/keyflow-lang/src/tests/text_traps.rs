@@ -68,3 +68,23 @@ fn a_tie_before_a_barline_is_one() {
     assert_eq!(bars("F_2. C_4 ~ | C_8 G_4. F_2"), bars("F_2. C_4 ~ C_8 G_4. F_2"));
     assert_ne!(bars("F_2. C_4 ~ | C_8 G_4. F_2"), bars("F_2. C_4 | C_8 G_4. F_2"));
 }
+
+/// `PRE` and `POST` alone are the chorus's, and their headers say all that
+/// any section's does: a note, a key, another section's bars.
+#[test]
+fn a_pre_is_a_section_like_any_other() {
+    let header = |line: &str| {
+        let chart = parse_chart(&format!("Song - Nobody\n120bpm 4/4 #C\n\nCH 2\nC | F\n\n{line}\nG | Am\n\nVS 1\nC\n")).unwrap();
+        let section = &chart.sections[1];
+        (section.section.section_type.abbreviation(), section.section.comment.clone(), section.measures().len())
+    };
+    let is = |name: &str, note: Option<&str>| (name.to_owned(), note.map(str::to_owned), 2);
+    assert_eq!(header("PRE 2"), is("PRE-CH", None));
+    assert_eq!(header("PRE 2 (build)"), is("PRE-CH", Some("build")));
+    assert_eq!(header("Pre Chorus 2 (build)"), is("PRE-CH", Some("build")));
+    assert_eq!(header("PRE VS 2"), is("PRE-VS", None));
+    assert_eq!(header("POST 2 (half time)"), is("POST-CH", Some("half time")));
+    let keyed = parse_chart("Song - Nobody\n120bpm 4/4 #C\n\nCH 2\nC | F\n\nPRE 2 #D\nD | G\n\nPOST 2 = CH\n").unwrap();
+    assert_eq!(keyed.key_changes.len(), 1);
+    assert_eq!(keyed.sections[2].measures().len(), 2);
+}

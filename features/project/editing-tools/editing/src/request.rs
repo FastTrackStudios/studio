@@ -317,6 +317,16 @@ pub enum EditRequest {
         #[serde(default)]
         tracks: Vec<TrackId>,
     },
+    /// Fill the silences an edit left where the recording sounds, on every
+    /// track alike: a short one by the slice after reaching back into its
+    /// ring, a longer one by the ring before it drawn out or played on. No
+    /// event moves; a stop in the recording itself stays.
+    FillGaps {
+        group: EditGroupId,
+        /// Everywhere, when none.
+        #[serde(default, rename = "where")]
+        place: Where,
+    },
     /// Even each class out toward its median. Old `DRUMS_LEVEL`, `EDIT_LEVEL`.
     Level {
         group: EditGroupId,
@@ -676,6 +686,7 @@ impl EditRequest {
             | EditRequest::Stretch { group, .. }
             | EditRequest::Delete { group, .. }
             | EditRequest::RemoveSpan { group, .. }
+            | EditRequest::FillGaps { group, .. }
             | EditRequest::Level { group, .. }
             | EditRequest::FindZones { group, .. }
             | EditRequest::GridFromNotes { group, .. }
@@ -699,7 +710,8 @@ impl EditRequest {
             | EditRequest::Place { .. }
             | EditRequest::Stretch { .. }
             | EditRequest::Delete { .. }
-            | EditRequest::RemoveSpan { .. } => true,
+            | EditRequest::RemoveSpan { .. }
+            | EditRequest::FillGaps { .. } => true,
             EditRequest::Plan { apply, .. } => *apply,
             EditRequest::SetUpKit { .. }
             | EditRequest::SetUpLanes { .. }
@@ -825,6 +837,7 @@ impl EditRequest {
                     None => Ok(()),
                 }
             }
+            EditRequest::FillGaps { place, .. } => check_where(place),
             EditRequest::Level { place, consistency, range_db, .. } => {
                 check_where(place)?;
                 if let Some(percent) = consistency
