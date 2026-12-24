@@ -12124,6 +12124,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "web-sys",
@@ -12283,6 +12284,7 @@ dependencies = [
  "session-chart",
  "song-base",
  "song-chart",
+ "telemetry-view",
  "tempo-map",
  "theme",
  "tracing",
@@ -21198,6 +21200,7 @@ dependencies = [
  "studio-config",
  "studio-web",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "tracing",
  "transient",
@@ -21518,6 +21521,7 @@ dependencies = [
  "signal-live-view",
  "signal-performance",
  "signal-widgets",
+ "telemetry-view",
  "tracing",
 ]
 
@@ -22855,6 +22859,7 @@ dependencies = [
  "studio-mcp",
  "sync",
  "telemetry",
+ "telemetry-view",
  "tempfile",
  "theme",
  "thiserror 2.0.21",
@@ -24364,6 +24369,18 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry 0.34.0",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "telemetry-view"
+version = "26.12.3"
+dependencies = [
+ "app-frame",
+ "dioxus",
+ "futures-timer",
+ "headless-window",
+ "telemetry",
+ "tracing",
 ]
 
 [[package]]

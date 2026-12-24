@@ -279,7 +279,8 @@ fn Lead() -> Element {
     }
 }
 
-/// The bar's actions: Undo and Redo, on a chart.
+/// The bar's actions: Undo and Redo, on a chart; on Home, Settings (where the
+/// app has any).
 #[component]
 fn Actions() -> Element {
     let keyflow: Keyflow = use_context();
@@ -293,6 +294,9 @@ fn Actions() -> Element {
                 let (mark, icon) = if action == Action::Undo { ("undo", navigation::UNDO) } else { ("redo", navigation::REDO) };
                 rsx! { TopButton { key: "{action.id()}", mark, action, icon, label: action.label() } }
             }
+        }
+        if keyflow.space() == SpaceId::Home {
+            telemetry_view::SettingsButton { width: TOUCH, height: TOUCH }
         }
     }
 }
