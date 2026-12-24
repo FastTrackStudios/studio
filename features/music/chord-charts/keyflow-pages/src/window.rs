@@ -230,7 +230,7 @@ pub fn KeyflowWindow(
             Frame { title, phone, grounds: Grounds::KEYFLOW, keymap: use_hook(|| app_shell::ui::KeymapHandle::new(ShellKeys)),
                 // The shell takes the form the one rule chose, never its own.
                 form: (*keyflow.viewport.read()).map(|(width, height)| crate::arrangement::form_factor(width, height)),
-                phone_top_bar: phone.then(|| if only { rsx! {} } else { rsx! { PhoneTop {} } }),
+                phone_top_bar: phone.then(|| if only || (editing && keyflow.sideways()) { rsx! {} } else { rsx! { PhoneTop {} } }),
                 theme: phone.then(phone_theme),
                 destinations: foot.as_ref().map(|foot| foot.destinations.clone()).unwrap_or_default(),
                 destination: foot.as_ref().map(|foot| foot.lit.id().to_owned()),

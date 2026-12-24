@@ -10,6 +10,17 @@ use crate::theory::{Key, shown};
 
 const CHART: &str = "Steady - Keyflow\n#G 92bpm 4/4\n\nVS 4\nG C Em D\n";
 
+/// The window once `selector` is drawn. The page is engraved on a thread of
+/// its own, which a busy machine keeps waiting past any count of settles.
+fn drawn(window: &mut headless_window::Headless, selector: &str, now_ms: f64) {
+    let began = std::time::Instant::now();
+    while window.find(selector).is_none() {
+        assert!(began.elapsed().as_secs() < 10, "{selector} is drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        window.settle(now_ms);
+    }
+}
+
 fn names(key: &str) -> Vec<String> {
     Key::read(key).expect("a key").chords().into_iter().map(|(name, _)| name).collect()
 }
@@ -378,11 +389,14 @@ mod window {
     }
 
     fn window() -> Headless {
-        Headless::new(VirtualDom::new(Root), SIZE, 0.0)
+        let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
+        super::drawn(&mut window, "[data-kind=beat]", 0.0);
+        window
     }
 
     fn click(window: &mut Headless, selector: &str, at: &mut f64) {
-        let spot = window.middle(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        super::drawn(window, selector, *at);
+        let spot = window.middle(selector).expect("it is drawn");
         *at += 50.0;
         window.down(spot, *at);
         *at += 30.0;
@@ -2844,6 +2858,7 @@ mod annotating {
     fn window() -> (Headless, Keyflow) {
         let mut window = Headless::new(VirtualDom::new(Root), SIZE, 0.0);
         window.settle(10.0);
+        super::drawn(&mut window, "[data-kind=beat]", 10.0);
         (window, OPENED.with(std::cell::Cell::get).expect("the window told its state"))
     }
 

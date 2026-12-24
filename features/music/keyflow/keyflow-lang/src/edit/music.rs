@@ -858,6 +858,50 @@ impl Bar {
     #[must_use]
     pub fn to_melody(&self) -> String {
         let notes: Vec<String> = self.events.iter().map(note_text).collect();
+        self.melody_of(&notes)
+    }
+
+    /// [`Bar::to_melody`], a note still as `was` has it in `voice` written as
+    /// it was where a note here says less: a space not drawn (`s4`), a degree
+    /// (`3:4_4`), a tied slash.
+    #[must_use]
+    pub fn to_melody_from(&self, was: &Measure, voice: u8) -> String {
+        let mut at = 0;
+        let mut before = Vec::new();
+        for note in was
+            .melodies
+            .iter()
+            .filter(|melody| melody.voice == voice)
+            .flat_map(|melody| &melody.notes)
+        {
+            let Ok(event) = event_of(note) else { return self.to_melody() };
+            if note.pitch == "s" || note.scale_degree.is_some() || (event.kind == EventKind::Slash && note.tie_start) {
+                before.push((at, event, note));
+            }
+            at += event.duration.ticks();
+        }
+        let notes: Vec<String> = self
+            .events
+            .iter()
+            .zip(self.starts())
+            .map(|(event, start)| {
+                let same = before.iter().find(|(at, was, _)| *at == start && was == event);
+                same.map_or_else(
+                    || note_text(event),
+                    |(_, _, note)| {
+                        let mut note = (*note).clone();
+                        if note.scale_degree.is_none() {
+                            note.octave = None;
+                        }
+                        note.to_string()
+                    },
+                )
+            })
+            .collect();
+        self.melody_of(&notes)
+    }
+
+    fn melody_of(&self, notes: &[String]) -> String {
         format!("m{{ {}{} }}", if self.cue { "cue " } else { "" }, notes.join(" "))
     }
 }

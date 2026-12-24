@@ -123,6 +123,22 @@ fn commands(chord: &ChordInstance) -> (String, String) {
     (before.join(" "), after.join(" "))
 }
 
+/// `after`, the commands written after a chord, without those the token of
+/// `slot` says itself (`>C`).
+fn commands_beside(slot: &Slot, after: &str) -> String {
+    let marks = match slot {
+        Slot::Chord(token) => parts(token).map_or("", |p| p.0),
+        _ => "",
+    };
+    let said = |command: &str| match command {
+        "\\marcato" => marks.contains('^'),
+        "\\accent" => marks.contains('>'),
+        "\\staccato" => marks.contains('.'),
+        _ => false,
+    };
+    after.split(' ').filter(|command| !said(command)).collect::<Vec<_>>().join(" ")
+}
+
 /// `measure`'s chords as its text has them: a section's first chord, when
 /// it's pushed, is read with a silence before it that isn't written.
 #[must_use]
@@ -569,7 +585,13 @@ impl ChordBar {
                 (_, Spelling::Value) => format!("{silence}{length}"),
             };
             let was_held = was.or_else(|| held(at - ticks).filter(|_| slot == Slot::Rest));
-            let (before, after) = was_held.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
+            // Another chord in the place of one keeps what was written on it.
+            let here = was_held.or_else(|| {
+                let chord = |slot: &Slot| matches!(slot, Slot::Chord(_));
+                self.written.iter().find(|w| w.at == at - ticks && chord(&w.slot) && chord(&slot))
+            });
+            let (before, after) = here.map_or(("", String::new()), |w| (w.before.as_str(), commands_beside(&slot, &w.after)));
+            let after = after.as_str();
             let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) {
                 "~"
             } else {
@@ -671,11 +693,23 @@ fn token(original: &str) -> String {
     }
 }
 
-/// `token`'s root moved a semitone (`up`: spelled with sharps), its
-/// marks (`!`, `>`, `'`) and quality kept: `!F#m7` → `!Gm7`. `None` for a
-/// token whose root is not a letter (a degree).
+/// `token`'s root, and its bass, moved a semitone (`up`: spelled with
+/// sharps), its marks (`!`, `>`, `'`) and quality kept: `!F#m7/E` →
+/// `!Gm7/F`. `None` for a token whose root is not a letter (a degree).
 #[must_use]
 pub fn transpose(token: &str, up: bool) -> Option<String> {
+    let front = token.find(|c: char| c.is_ascii_alphanumeric())?;
+    if token[front..]
+        .trim_start_matches(['b', '#'])
+        .starts_with(|c: char| c.is_ascii_digit())
+    {
+        return None;
+    }
+    if let Some((chord, bass)) = token.split_once('/')
+        && let Some(bass) = transpose(bass, up)
+    {
+        return Some(format!("{}/{bass}", transpose(chord, up)?));
+    }
     let marks_len = token.char_indices().find(|(_, c)| c.is_ascii_alphabetic()).map(|(i, _)| i)?;
     let (marks, rest) = token.split_at(marks_len);
     let mut chars = rest.chars();

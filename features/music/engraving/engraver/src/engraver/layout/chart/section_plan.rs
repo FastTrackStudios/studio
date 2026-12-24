@@ -199,7 +199,7 @@ impl ChartLayoutEngine {
 
         // Preprocess melodies to handle cross-measure spillover
         let beats_per_measure = time_signature.0 as f64;
-        let melody_data_map = self.expanded_melody_data(chart, chart_section, beats_per_measure);
+        let melody_data_map = self.expanded_melody_data(chart, section_idx, chart_section, beats_per_measure);
 
         // Chords pushed into the bar before, the next section's opening
         // chord included.
