@@ -326,7 +326,7 @@ enum Field {
 
 /// One answer of a few, lit when it's the one.
 #[component]
-fn Choice(hook: String, words: String, on: bool, height: f64, onpress: EventHandler<()>) -> Element {
+pub(crate) fn Choice(hook: String, words: String, on: bool, height: f64, onpress: EventHandler<()>) -> Element {
     let (bg, ink, rim) = if on {
         (ACCENT, "#ffffff", ACCENT)
     } else {
