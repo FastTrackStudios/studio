@@ -179,7 +179,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     // A Studio of its own follows a file of its own: never the one a
     // running Studio may follow.
-    let (follow, own) = match mode {
+    let (follow, mut own) = match mode {
         Mode::Running => (flag(args, "--follow").map_or_else(default_follow, PathBuf::from), None),
         Mode::Headless | Mode::Windowed => {
             let follow = std::env::temp_dir().join(format!("studio-gallery-at-{}", std::process::id()));
@@ -196,17 +196,24 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             let own = Own::start(mode, &follow, size, &starting_as, &out.join("studio.log"))?;
             eprintln!("studio gallery: started in {:.1} s", starting.elapsed().as_secs_f64());
-            (follow, Some(own))
+            (follow, Some((own, starting_as)))
         }
     };
-    let client = match &own {
-        Some(own) => own.client.clone(),
-        None => connect(&which(args))?,
-    };
-    let windows = Windows::new(client);
     let mut shot = Vec::new();
     let mut every = Vec::new();
-    for sized in &sizes {
+    for (n, sized) in sizes.iter().enumerate() {
+        // Each size on a Studio that has just started: what the last size's
+        // pages loaded and pressed isn't in its first page.
+        if n > 0 && let Some((before, starting_as)) = own.take() {
+            before.stop();
+            std::fs::write(&follow, &pages[0].at).map_err(|why| format!("{}: {why}", follow.display()))?;
+            own = Some((Own::start(mode, &follow, sized.size, &starting_as, &out.join("studio.log"))?, starting_as));
+        }
+        let client = match &own {
+            Some((own, _)) => own.client.clone(),
+            None => connect(&which(args))?,
+        };
+        let windows = Windows::new(client);
         // Headless, the window's drawn at the size asked; windowed, it's its own.
         let asked = match mode {
             Mode::Headless => json!({ "picture": true, "width": sized.size.0, "height": sized.size.1, "density": density }),
@@ -218,8 +225,7 @@ fn run(args: &[String]) -> Result<(), String> {
         every.push((sized.clone(), taken.clone()));
         shot = taken;
     }
-    drop(windows);
-    if let Some(own) = own {
+    if let Some((own, _)) = own {
         own.stop();
         let _ = std::fs::remove_file(&follow);
     }
