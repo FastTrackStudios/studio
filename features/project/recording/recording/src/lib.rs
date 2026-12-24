@@ -271,8 +271,8 @@ pub enum RecordingError {
     #[error("time went backwards, from {from} s to {to} s, without a loop")]
     Backwards { from: f64, to: f64 },
     /// A take's file couldn't be made, or writing it failed (a full disk, a
-    /// folder gone): the recording stopped and left nothing in the project;
-    /// what was written stays on disk, readable to its last flush.
+    /// folder gone): the recording stopped. What was whole on disk before
+    /// that is in the project, as a stop leaves it.
     #[error("recording stopped: {path} couldn't be written: {why}")]
     Write { path: String, why: String },
     /// No device input can be recorded (the recorder isn't running).

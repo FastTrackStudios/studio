@@ -18692,10 +18692,12 @@ dependencies = [
  "recording",
  "rtrb 0.4.1",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
+ "tracing",
  "track",
  "transport",
 ]
