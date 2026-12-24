@@ -102,20 +102,21 @@ pub struct Target {
 #[must_use]
 pub fn targets(project: &ProjectState, from: TrackId) -> Vec<Target> {
     let id = fresh(project);
-    project
-        .tracks
-        .all()
-        .iter()
-        .filter(|track| track.id != from)
-        .map(|track| {
-            let add = RoutingAction::AddSend {
-                send: Send::to_track(id, from, track.id),
-            };
-            Target {
-                track: track.id,
-                name: track.name.clone(),
-                refused: project.routing.apply(&project.tracks, &add).err(),
-            }
+    others(project, from, |to| Send::to_track(id, from, to))
+}
+
+/// Every track but `than`, in order, with why the send `made` for it would
+/// be refused.
+pub(crate) fn others(project: &ProjectState, than: TrackId, made: impl Fn(TrackId) -> Send) -> Vec<Target> {
+    let others = project.tracks.all().iter().filter(|track| track.id != than);
+    others
+        .map(|track| Target {
+            track: track.id,
+            name: track.name.clone(),
+            refused: project
+                .routing
+                .apply(&project.tracks, &RoutingAction::AddSend { send: made(track.id) })
+                .err(),
         })
         .collect()
 }
@@ -305,27 +306,31 @@ pub fn channels(of: Channels) -> String {
     }
 }
 
-/// Every track a send could go to, those the routing refuses dim, each
-/// folder a list of its own (itself first, then what's in it), a long one
-/// folded: a song's hundred tracks are a few rows at a time.
+/// Every track a send could go to, as [`track_rows`] lists them.
 pub(crate) fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(TrackId) -> Edit) -> Vec<Row> {
-    fn level(project: &ProjectState, targets: &[Target], folder: Option<TrackId>, edit: &impl Fn(TrackId) -> Edit) -> Vec<Row> {
+    track_rows(project, &targets(project, from), &|to| (false, edit(to)))
+}
+
+/// `targets` as rows, each checked or not with its edit, those the routing
+/// refuses dim, each folder a list of its own (itself first, then what's in
+/// it), a long one folded: a song's hundred tracks are a few rows at a time.
+pub(crate) fn track_rows(project: &ProjectState, targets: &[Target], pick: &impl Fn(TrackId) -> (bool, Edit)) -> Vec<Row> {
+    fn level(project: &ProjectState, targets: &[Target], folder: Option<TrackId>, pick: &impl Fn(TrackId) -> (bool, Edit)) -> Vec<Row> {
         let mut rows = Vec::new();
         for track in project.tracks.all().iter().filter(|track| track.parent == folder) {
-            // The track the send is from is no target, but may be a folder of them.
+            // The track the list is of is no target, but may be a folder of them.
             let own = targets.iter().find(|target| target.track == track.id).map(|target| {
                 let label = target.name.clone();
                 match target.refused {
                     Some(RoutingError::Feedback { .. }) => Row::Dim(format!("{label}  would feed back")),
                     Some(why) => Row::Dim(format!("{label}  {why}")),
-                    None => Row::Pick {
-                        label,
-                        checked: false,
-                        edit: edit(track.id),
-                    },
+                    None => {
+                        let (checked, edit) = pick(track.id);
+                        Row::Pick { label, checked, edit }
+                    }
                 }
             });
-            let inside = level(project, targets, Some(track.id), edit);
+            let inside = level(project, targets, Some(track.id), pick);
             if inside.is_empty() {
                 rows.extend(own);
             } else {
@@ -334,7 +339,7 @@ pub(crate) fn target_rows(project: &ProjectState, from: TrackId, edit: impl Fn(T
         }
         folded(rows, MOST)
     }
-    level(project, &targets(project, from), None, &edit)
+    level(project, targets, None, pick)
 }
 
 /// The list strip `track`'s sends section opens: its sends, each with its

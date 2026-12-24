@@ -176,6 +176,27 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// The master's panel is one strip wide: its insert list opens beside it,
+/// whole, and an effect is picked there with the pointer.
+#[test]
+fn the_masters_lists_open_whole_over_the_tracks() {
+    let (_room, cody, mut window, _screen) = mixing();
+    click(&mut window, "[data-fx-add=Master]", 200.0);
+    picture(&mut window, "the-masters.png");
+    let list = window
+        .tree()
+        .elements
+        .iter()
+        .find(|element| element.attr("data-menu").is_some())
+        .map(|element| (element.rect, element.shown))
+        .expect("the list is open");
+    assert_eq!(list.0, list.1, "and not cut off");
+    click(&mut window, "[data-menu-item=EQ]", 300.0);
+    settle(&mut window, 400.0);
+    let owners: Vec<_> = cody.borrow().project().effects.chains().iter().map(|chain| chain.owner).collect();
+    assert_eq!(owners, [effect_chains::Owner::Master]);
+}
+
 /// A menu takes the keys as it opens and gives them back as it goes: after
 /// a pick, with nothing clicked, the keyboard is the window's again.
 #[test]
