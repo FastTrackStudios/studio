@@ -1959,6 +1959,17 @@ impl Screen {
         }
     }
 
+    /// The rides this window's hand finished, each written as its own step
+    /// here: this person's undo takes it back.
+    fn write_passes(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let by = self.platform.studio.borrow().who().author;
+        let passes = hub.borrow().engine().take_passes(by);
+        for step in passes {
+            self.run_actions(step.into_iter().filter_map(named).collect());
+        }
+    }
+
     /// The engine's answers to what it was asked apart, taken in: a comp's
     /// best proposed is applied as one step, a refusal said.
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
@@ -2204,6 +2215,7 @@ impl Screen {
         }
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
+        self.write_passes();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
             let _span = tracing::info_span!("ui.deferred").entered();
@@ -2765,6 +2777,16 @@ pub fn App() -> Element {
     // Every press in the window, for an open menu to shut on.
     let mut presses = use_signal(|| 0_u64);
     use_context_provider(|| components::WindowPresses(presses));
+    // The window's body, focused again when a menu that had the keys goes.
+    let mut body = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let keys_home = use_callback(move |()| {
+        if let Some(body) = body.peek().clone() {
+            spawn(async move {
+                let _ = body.set_focus(true).await;
+            });
+        }
+    });
+    use_context_provider(|| components::WindowKeys(keys_home));
 
     rsx! {
         // The mixer's controls are written in Tailwind classes: its compiled sheet.
@@ -2779,6 +2801,7 @@ pub fn App() -> Element {
             // The window takes keys from the start, before anything in it is
             // clicked (a key otherwise goes nowhere until a click focuses it).
             onmounted: move |evt: MountedEvent| async move {
+                body.set(Some(evt.data()));
                 // A host that can't focus leaves keys to the first click.
                 let _ = evt.set_focus(true).await;
             },

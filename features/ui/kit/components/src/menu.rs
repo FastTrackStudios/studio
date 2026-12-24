@@ -211,6 +211,12 @@ const LIST_STYLE: &str = "box-sizing:border-box; padding:5px; outline:none; bord
 #[derive(Clone, Copy, PartialEq)]
 pub struct WindowPresses(pub Signal<u64>);
 
+/// Gives the window its keys back: a [`Menu`] takes them as it opens, and
+/// one gone with the focus would leave every key going nowhere until the
+/// next click.
+#[derive(Clone, Copy, PartialEq)]
+pub struct WindowKeys(pub Callback<()>);
+
 /// The menu: `rows` in a list `width` wide at `left`, `top` (px, in the
 /// layer it's drawn in). `on_pick` is told a picked row's index (in
 /// [`flatten`]'s count), then `on_close`; a press outside or Escape tells
@@ -235,6 +241,12 @@ pub fn Menu(
     use_effect(move || {
         if presses.map(|presses| (presses.0)()) != opened {
             on_close.call(());
+        }
+    });
+    let keys_home = try_use_context::<WindowKeys>();
+    use_drop(move || {
+        if let Some(home) = keys_home {
+            home.0.call(());
         }
     });
     // The platform's own, while it says it can: measured where it drops

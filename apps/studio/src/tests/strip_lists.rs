@@ -176,6 +176,20 @@ fn an_effect_added_from_the_strip_opens_and_its_window_closes() {
     assert!(window.find("[data-effect-window]").is_none(), "closed by Escape");
 }
 
+/// A menu takes the keys as it opens and gives them back as it goes: after
+/// a pick, with nothing clicked, the keyboard is the window's again.
+#[test]
+fn the_keys_are_the_windows_again_after_a_pick_from_a_menu() {
+    let (_room, _cody, mut window, _screen) = mixing();
+    click(&mut window, "[data-fx-add=Track(TrackId(2))]", 200.0);
+    click(&mut window, "[data-menu-item=EQ]", 300.0);
+    settle(&mut window, 400.0);
+    assert!(window.find("[data-effect-window]").is_some(), "open as it's added");
+    window.key("Escape", 500.0);
+    settle(&mut window, 550.0);
+    assert!(window.find("[data-effect-window]").is_none(), "closed by a key pressed straight after");
+}
+
 /// The strip at the right edge of a small window, over thirty tracks beside
 /// each other: its lists open to the left and up, whole, and the last track
 /// is picked there with the pointer.

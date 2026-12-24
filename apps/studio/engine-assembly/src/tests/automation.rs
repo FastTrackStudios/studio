@@ -426,6 +426,41 @@ fn a_touch_on_a_fader_never_automated_writes_an_envelope_of_its_own_as_one_step(
     assert_eq!(engine.project.state().automation, before, "one undo takes both back");
 }
 
+/// A window that collects its passes is handed its hand's ride to write
+/// itself (its person's step to undo); another person's isn't given to it,
+/// and with no window asking the engine writes it.
+#[test]
+fn a_ride_is_left_for_the_window_whose_hand_it_was() {
+    use automation_writing::WritingAction;
+    let someone = |n| session::Author { person: session::PersonId(n), device: session::DeviceId(n) };
+    let (rider, other) = (session::Author::LOCAL, someone(77));
+    let volume = parameters::Address::new(parameters::Holder::Track(1), parameters::ParameterId::from(parameters::strip::VOLUME));
+    let ride = |engine: &Engine, by: session::Author| {
+        let run = |action: WritingAction| engine.run(actions::Request { by, action: actions::Action::AutomationWriting(action) }).expect("writes");
+        let touch: automation_writing::Touch = serde_json::from_value(run(WritingAction::BeginTouch { address: volume.clone(), at: Some(0.2) }).expect("a touch")).expect("a touch");
+        run(WritingAction::TouchValue { touch, value: 0.25, at: Some(0.3) });
+        run(WritingAction::EndTouch { touch, at: Some(0.4) });
+    };
+    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: 256, ..Config::default() }).expect("offline opens");
+    super_run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }));
+    super_run(&engine, ProjectAction::Automation(AutomationAction::SetTrackMode { owner: automation::ModeOwner::Track(TrackId(1)), mode: Mode::Touch }));
+    engine.transport.execute(TransportAction::Play).unwrap();
+
+    assert!(engine.take_passes(rider).is_empty(), "nothing ridden yet");
+    ride(&engine, rider);
+    assert!(engine.project.state().automation.on(&volume).is_none(), "left for its window");
+    assert!(engine.take_passes(other).is_empty(), "not another person's");
+    let passes = engine.take_passes(rider);
+    assert_eq!(passes.len(), 1, "one ride, one step: {passes:?}");
+    assert!(engine.take_passes(rider).is_empty(), "handed over once");
+    engine.project.execute_all(passes.into_iter().next().expect("one")).expect("the step runs");
+    assert_eq!(engine.project.state().automation.on(&volume).expect("written").value_at(0.3), Some(0.25), "the hand's");
+
+    let agent = someone(5);
+    ride(&engine, agent);
+    assert!(engine.take_passes(agent).is_empty(), "no window of theirs was asking: the engine wrote it");
+}
+
 /// Played from a window (its transport, no action of the engine's), a
 /// fader held in trim/read is heard at the value the hand holds, and back
 /// at its own once let go, with nothing in the document.

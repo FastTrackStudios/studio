@@ -44,7 +44,25 @@ pub(crate) struct Writing {
     /// The transport as the writer last heard it, and on which frame of the
     /// engine's clock.
     heard: Mutex<Option<(transport::TransportState, u64)>>,
+    /// Whose hand last touched each parameter.
+    hands: Mutex<Vec<(Address, session::Author)>>,
+    /// The windows that write their own passes, and when each last looked.
+    collecting: Mutex<Vec<(session::Author, std::time::Instant)>>,
+    /// The passes waiting for theirs, and since when.
+    passes: Mutex<Vec<Pass>>,
 }
+
+/// A finished pass left for the window whose hand rode it: written by the
+/// window, it's a step of that person's, which their undo takes back.
+struct Pass {
+    by: session::Author,
+    step: Vec<project::ProjectAction>,
+    since: std::time::Instant,
+}
+
+/// How long a window that collects its passes may be quiet before the
+/// engine writes them itself.
+const COLLECTED_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How long a window's values with no gesture around them stay quiet
 /// before the plug-in's state is kept.
@@ -62,6 +80,9 @@ impl Default for Writing {
             settings,
             made: Mutex::default(),
             heard: Mutex::default(),
+            hands: Mutex::default(),
+            collecting: Mutex::default(),
+            passes: Mutex::default(),
         }
     }
 }
@@ -90,6 +111,21 @@ impl Writing {
             unkept.remove(block);
         }
         due
+    }
+
+    /// `by`'s hand is on `address`.
+    fn touched_by(&self, address: &Address, by: session::Author) {
+        let mut hands = self.hands.lock().unwrap_or_else(PoisonError::into_inner);
+        hands.retain(|(held, _)| held != address);
+        hands.push((address.clone(), by));
+    }
+
+    /// Who writes a pass on `address`: the window whose hand it was, while
+    /// it collects; else none (the engine itself).
+    fn writes(&self, address: &Address, now: std::time::Instant) -> Option<session::Author> {
+        let by = self.hands.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|(held, _)| held == address)?.1;
+        let collecting = self.collecting.lock().unwrap_or_else(PoisonError::into_inner);
+        collecting.iter().any(|(who, at)| *who == by && now.duration_since(*at) < COLLECTED_WITHIN).then_some(by)
     }
 
     /// `instance`'s editor opened (`true`) or closed: whether its changes
@@ -211,13 +247,14 @@ fn own_value(state: &project::ProjectState, address: &Address) -> Option<f64> {
 
 impl Engine {
     /// [`run`](Self::run)'s automation-writing actions.
-    pub(crate) fn run_writing(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
+    pub(crate) fn run_writing(&self, action: &actions::Action, asked: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
         let actions::Action::AutomationWriting(action) = action else { unreachable!("routed here by `run`") };
         self.hear_transport();
         let now = |at: Option<f64>| at.unwrap_or_else(|| self.playhead());
         let writer = &self.writing.writer;
         let answer = match action {
             WritingAction::BeginTouch { address, at } => {
+                self.writing.touched_by(address, asked.by);
                 self.make_ready(address);
                 self.follow_writer();
                 let touch = writer.begin(address.clone(), now(*at))?;
@@ -228,6 +265,7 @@ impl Engine {
                 None
             }
             WritingAction::UntouchedValue { address, value, at } => {
+                self.writing.touched_by(address, asked.by);
                 self.make_ready(address);
                 self.follow_writer();
                 writer.untouched(address.clone(), *value, now(*at))?;
@@ -294,6 +332,7 @@ impl Engine {
             .collect();
         drop(editing);
         writer.expire(at);
+        self.write_uncollected(now);
         // A refused write is the project's own refusal, reported there.
         let _ = self.deliver_writing();
         // What a window set as the plug-in's own, kept in the document.
@@ -379,17 +418,57 @@ impl Engine {
     fn keep_pass(&self, action: automation::AutomationAction) -> Result<(), actions::Refusal> {
         let automation::AutomationAction::WritePoints { id, points } = action else { return Ok(self.project.execute(action.into())?) };
         let made = self.writing.made.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-        let Some(mut envelope) = made else { return Ok(self.project.execute(automation::AutomationAction::WritePoints { id, points }.into())?) };
         let state = self.project.state();
-        // Someone automated it in the meantime: the pass goes on theirs.
-        if let Some(there) = state.automation.on(&envelope.target) {
-            return Ok(self.project.execute(automation::AutomationAction::WritePoints { id: there.id, points }.into())?);
+        let target = made.as_ref().map(|envelope| envelope.target.clone()).or_else(|| Some(state.automation.get(id)?.target.clone()));
+        let step = match made {
+            None => vec![automation::AutomationAction::WritePoints { id, points }.into()],
+            Some(mut envelope) => match state.automation.on(&envelope.target) {
+                // Someone automated it in the meantime: the pass goes on theirs.
+                Some(there) => vec![automation::AutomationAction::WritePoints { id: there.id, points }.into()],
+                None => {
+                    if state.automation.get(id).is_some() {
+                        envelope.id = automation::EnvelopeId(state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1);
+                    }
+                    let id = envelope.id;
+                    vec![automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()]
+                }
+            },
+        };
+        let now = std::time::Instant::now();
+        match target.and_then(|target| self.writing.writes(&target, now)) {
+            Some(by) => {
+                self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).push(Pass { by, step, since: now });
+                Ok(())
+            }
+            None => Ok(self.project.execute_all(step)?),
         }
-        if state.automation.get(id).is_some() {
-            envelope.id = automation::EnvelopeId(state.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0) + 1);
+    }
+
+    /// The passes `by`'s hands finished since they last looked, each one
+    /// step for their own copy of the project to run: theirs to undo. Asked
+    /// each frame by a window; one that stops asking has them written here.
+    pub fn take_passes(&self, by: session::Author) -> Vec<Vec<project::ProjectAction>> {
+        let now = std::time::Instant::now();
+        {
+            let mut collecting = self.writing.collecting.lock().unwrap_or_else(PoisonError::into_inner);
+            collecting.retain(|(who, at)| *who != by && now.duration_since(*at) < COLLECTED_WITHIN);
+            collecting.push((by, now));
         }
-        let id = envelope.id;
-        Ok(self.project.execute_all(vec![automation::AutomationAction::AddEnvelope { envelope }.into(), automation::AutomationAction::WritePoints { id, points }.into()])?)
+        let mut passes = self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        let (theirs, rest) = std::mem::take(&mut *passes).into_iter().partition(|pass: &Pass| pass.by == by);
+        *passes = rest;
+        theirs.into_iter().map(|pass: Pass| pass.step).collect()
+    }
+
+    /// The passes left for a window that stopped asking, written here.
+    fn write_uncollected(&self, now: std::time::Instant) {
+        let (late, rest): (Vec<Pass>, Vec<Pass>) =
+            std::mem::take(&mut *self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner)).into_iter().partition(|pass| now.duration_since(pass.since) >= COLLECTED_WITHIN);
+        self.writing.passes.lock().unwrap_or_else(PoisonError::into_inner).extend(rest);
+        for pass in late {
+            // A refused write is the project's own refusal, reported there.
+            let _ = self.project.execute_all(pass.step);
+        }
     }
 
     /// What the writer has for the engine and the document, done.
