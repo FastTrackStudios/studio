@@ -411,6 +411,7 @@ impl ChartLayoutEngine {
                 // articulations on it.
                 let system_artic_lift = chord_renderer::system_articulation_lift(
                     measure_indices.iter().filter_map(|&i| chart_section.measures().get(i)),
+                    plan.pushed_into(measure_indices.last().copied()),
                     self.config.spatium,
                 );
                 for (local_measure_idx, &measure_idx) in measure_indices.iter().enumerate() {

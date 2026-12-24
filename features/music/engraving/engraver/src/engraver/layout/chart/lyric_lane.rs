@@ -82,8 +82,6 @@ impl LyricFont {
         use std::sync::{Arc, OnceLock};
         // layout:allow(static) metrics of an embedded font, read once and never changed
         static OBLIQUE: OnceLock<TextFontMetrics> = OnceLock::new();
-        // layout:allow(static) metrics of an embedded font, read once and never changed
-        static UPRIGHT: OnceLock<TextFontMetrics> = OnceLock::new();
         if self.family != "FreeSans" {
             return chart.clone();
         }
@@ -92,11 +90,16 @@ impl LyricFont {
                 .get_or_init(|| TextFontMetrics::new(Arc::new(crate::engraver::fonts::bundle::FREESANS_OBLIQUE_FONT_BYTES.to_vec())))
                 .clone()
         } else {
-            UPRIGHT
-                .get_or_init(|| TextFontMetrics::new(Arc::new(crate::engraver::fonts::bundle::FREESANS_FONT_BYTES.to_vec())))
-                .clone()
+            upright().clone()
         }
     }
+}
+
+/// FreeSans upright, the page's words' face, measured from its own outlines.
+pub(super) fn upright() -> &'static TextFontMetrics {
+    // layout:allow(static) metrics of an embedded font, read once and never changed
+    static UPRIGHT: std::sync::OnceLock<TextFontMetrics> = std::sync::OnceLock::new();
+    UPRIGHT.get_or_init(|| TextFontMetrics::new(std::sync::Arc::new(crate::engraver::fonts::bundle::FREESANS_FONT_BYTES.to_vec())))
 }
 
 /// A word of a line of lyrics as drawn, in the line's own space: what lights
