@@ -543,19 +543,25 @@ fn insert_adds_a_bar_after_and_selects_it() {
 
 #[test]
 fn the_status_line_says_where_and_what_is_typed() {
-    assert_eq!(status(&Editing::default()), "Nothing selected");
+    assert_eq!(status(&ChartPage::default(), &Editing::default()), "Nothing selected");
     assert_eq!(
-        status(&Editing {
-            selected: Selected::Beat { bar: 5, beat: 3 },
-            typing: chord("Am")
-        }),
+        status(
+            &ChartPage::default(),
+            &Editing {
+                selected: Selected::Beat { bar: 5, beat: 3 },
+                typing: chord("Am")
+            }
+        ),
         "Bar 5, beat 3 · chord: Am▏"
     );
     assert_eq!(
-        status(&Editing {
-            selected: Selected::Bars { from: 2, to: 4 },
-            typing: None
-        }),
+        status(
+            &ChartPage::default(),
+            &Editing {
+                selected: Selected::Bars { from: 2, to: 4 },
+                typing: None
+            }
+        ),
         "Bars 2 to 4"
     );
 }
@@ -759,5 +765,5 @@ fn the_status_line_names_what_is_typed() {
             selected: false,
         }),
     };
-    assert_eq!(status(&editing), "Section 2 · section name: Tag▏");
+    assert_eq!(status(&ChartPage::default(), &editing), "Section 2 · section name: Tag▏");
 }

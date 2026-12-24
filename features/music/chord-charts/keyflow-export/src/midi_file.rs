@@ -340,8 +340,8 @@ impl<'s, 'c> Played<'s, 'c> {
                         let Some(pitch) = pitch(name, octave) else { continue };
                         let (from, velocity) = match held.remove(&pitch) {
                             Some((from, velocity, until)) if tone.tied_from && until == start => (from, velocity),
-                            Some((from, velocity, until)) => {
-                                track.note(channel, pitch, velocity, from, until);
+                            Some((from, was, until)) => {
+                                track.note(channel, pitch, was, from, until);
                                 (start, velocity)
                             }
                             None => (start, velocity),

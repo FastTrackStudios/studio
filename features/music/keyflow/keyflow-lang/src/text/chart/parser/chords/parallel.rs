@@ -362,6 +362,11 @@ impl<'a> ChartParser<'a> {
 
         if let Some(after) = meter_after {
             self.time_signature = after;
+            // The lanes were read in the block's own meter: a pickup is drawn in the one after it.
+            let after = after.map_or((4, 4), |meter| (meter.numerator as u8, meter.denominator as u8));
+            for measure in merged.iter_mut().filter(|measure| measure.pickup.is_some()) {
+                measure.pickup = Some(after);
+            }
         }
         Ok(merged)
     }
@@ -418,6 +423,9 @@ impl<'a> ChartParser<'a> {
 
         if let Some(after) = meter_after {
             self.time_signature = after;
+            // The lanes were read in the block's own meter: a pickup is drawn in the one after it.
+            let after = after.map_or((4, 4), |meter| (meter.numerator as u8, meter.denominator as u8));
+            merged.pickup = merged.pickup.map(|_| after);
         }
         Ok(merged)
     }
@@ -457,6 +465,7 @@ impl<'a> ChartParser<'a> {
         // of its lanes is the bar's.
         merged.volta_start = merged.volta_start.take().or(branch_measure.volta_start);
         merged.starts = merged.starts.or(branch_measure.starts);
+        merged.pickup = merged.pickup.or(branch_measure.pickup);
         if branch_measure.end_barline != BarlineStyle::Normal {
             merged.end_barline = branch_measure.end_barline;
         }

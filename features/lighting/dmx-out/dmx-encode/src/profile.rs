@@ -238,6 +238,8 @@ pub struct FixtureProfile {
     pub color_preference: ColorPreference,
     pub color_space: DeclaredColorSpace,
     pub defaults: HashMap<Attribute, f32>,
+    /// Where its strobe channel strobes; empty: nobody said.
+    pub strobes: Vec<fixture::StrobeRange>,
 }
 
 impl FixtureProfile {
@@ -254,8 +256,16 @@ impl FixtureProfile {
             wheel: Vec::new(),
             color_space: DeclaredColorSpace::default(),
             defaults,
+            strobes: Vec::new(),
             map,
         }
+    }
+
+    /// The same profile, its strobe channel strobing in `strobes`.
+    #[must_use]
+    pub fn with_strobes(mut self, strobes: Vec<fixture::StrobeRange>) -> Self {
+        self.strobes = strobes;
+        self
     }
 
     /// The same profile with a wheel table, re-deciding the preference

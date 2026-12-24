@@ -4,6 +4,7 @@ mod clef;
 mod editing;
 mod lines;
 mod part;
+mod pickup;
 mod spelled;
 mod syllables;
 

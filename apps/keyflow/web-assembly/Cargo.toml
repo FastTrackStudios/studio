@@ -38,6 +38,8 @@ session-text.workspace = true
 song-chart.workspace = true
 web-time.workspace = true
 tracing.workspace = true
+# One telling of the device at a time.
+futures-util.workspace = true
 # What it plays: the chart's voiced MIDI and recordings, told to the worklet as JSON.
 keyflow-playback.workspace = true
 serde_json.workspace = true

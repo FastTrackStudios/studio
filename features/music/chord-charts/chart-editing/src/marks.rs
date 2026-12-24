@@ -25,6 +25,7 @@ use chord_chart::{Chart, ChordRhythm};
 use keyflow_lang::text::barlines;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
+use keyflow_lang::text::rests::bar_rest;
 
 use crate::page::drawn_bars;
 
@@ -122,6 +123,11 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
                 .map_or((4, 4), |measure| measure.time_signature);
             prefix(text, (start, end), meter, mark, on)
         }
+    };
+    let edited = if matches!(mark, BarMark::Meter { .. }) {
+        rests_refilled(edited, chart)?
+    } else {
+        edited
     };
     let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
     let after_bars = drawn_bars(&after);
@@ -660,7 +666,7 @@ pub(crate) fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
             None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
         };
         let token = &rest[..len];
-        if !(read_prefix(token).is_some() || token.starts_with('"') || token.starts_with("^\"") || is_key_token(token)) {
+        if !(read_prefix(token).is_some() || token.starts_with('"') || token.starts_with("^\"") || token == PICKUP || is_key_token(token)) {
             break;
         }
         out.push(((from, from + len), token));
@@ -695,6 +701,9 @@ pub(crate) fn words_cue_replaced(text: &str, start: usize, end: usize, cue: Opti
     }
     format!("{}{out}{}", &text[..start], &text[end..])
 }
+
+/// What a pickup's bar says after its meter: `!T1/4 pickup G_4`.
+pub(crate) const PICKUP: &str = "pickup";
 
 /// A key token (`#A`, `bBb`).
 fn is_key_token(word: &str) -> bool {
@@ -787,7 +796,7 @@ fn same_kind(a: &BarMark, b: &BarMark) -> bool {
 }
 
 /// How long the longest voice of `measure`'s notes is, in quarter notes.
-fn melody_beats(measure: &Measure) -> f64 {
+pub(crate) fn melody_beats(measure: &Measure) -> f64 {
     let beats = |melody: &Melody| melody.notes.iter().map(|note| note.duration_beats()).sum::<f64>();
     measure.melodies.iter().map(beats).fold(0.0, f64::max)
 }
@@ -798,6 +807,32 @@ pub(crate) fn block_opens(bar: &str) -> usize {
     let words = leading(bar).last().map_or(0, |((_, to), _)| *to);
     let gap = bar[words..].len() - bar[words..].trim_start().len();
     if bar[words + gap..].starts_with("<<") { words + gap + 2 } else { 0 }
+}
+
+/// `text` with the bars of rest whose meter isn't the one they had in
+/// `before` as long as a bar still: `r2.` is a bar of 3/4, and in 4/4 `r1`.
+fn rests_refilled(text: String, before: &Chart) -> Result<String, ChartRefusal> {
+    let after = read_chart(&text).map_err(ChartRefusal::does_not_read)?;
+    let (was, now) = (drawn_bars(before), drawn_bars(&after));
+    if was.len() != now.len() {
+        return Ok(text);
+    }
+    let mut refilled = text;
+    for (was, now) in was.iter().zip(&now).rev() {
+        let (old, new) = (bar_rest(was.time_signature), bar_rest(now.time_signature));
+        let Some(span) = now.source_span.as_ref().filter(|_| old != new) else {
+            continue;
+        };
+        let end = (span.start + span.len).min(refilled.len());
+        let Some(bar) = refilled.get(span.start..end).map(str::trim_end) else {
+            continue;
+        };
+        if music(bar) == old {
+            let at = span.start + bar.len();
+            refilled.replace_range(at - old.len()..at, &new);
+        }
+    }
+    Ok(refilled)
 }
 
 /// The bar at `start..end` with `mark` before its chords, in the place of
@@ -823,7 +858,9 @@ fn marked(bar: &str, meter: (u8, u8), mark: &BarMark, on: bool) -> String {
     let mut written = bar.to_owned();
     // Its own kind's token out (the last first, so the ranges hold).
     for ((a, b), token) in leading(bar).into_iter().rev() {
-        if read_prefix(token).is_some_and(|old| same_kind(&old, mark)) {
+        // A pickup is one by its own short meter: without it, a bar like any other.
+        let no_pickup = token == PICKUP && matches!(mark, BarMark::Meter { once, .. } if !on || !once);
+        if no_pickup || read_prefix(token).is_some_and(|old| same_kind(&old, mark)) {
             let b = b + (bar.len() - b - bar[b..].trim_start().len());
             written.replace_range(a..b, "");
         }

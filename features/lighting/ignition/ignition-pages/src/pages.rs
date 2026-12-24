@@ -356,10 +356,11 @@ fn tell(
     playing: Option<bool>,
 ) {
     let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
+    let note = try_use_context::<crate::shell::StripNote>().and_then(|note| note.0.read().clone());
     let now = busk.read();
     let strip = Strip {
         song: if song.is_empty() { "Busking".to_owned() } else { song },
-        under: if set.is_empty() { venue.clone().unwrap_or_default() } else { set },
+        under: note.unwrap_or_else(|| if set.is_empty() { venue.clone().unwrap_or_default() } else { set }),
         output,
         master: now.masters.intensity,
         bpm: now.bpm * f64::from(now.time.factor()),

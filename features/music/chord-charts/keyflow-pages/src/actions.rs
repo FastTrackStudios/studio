@@ -138,6 +138,8 @@ pub enum Action {
     /// The selected bars' chords kept without their melodies: pasted, they
     /// leave the melodies there alone.
     CopyChords,
+    /// How the selected chord is held typed, for its fretboard diagram.
+    Frets,
     /// The notes selected kept, and rests in their place; bars selected
     /// kept and taken out.
     CutNotes,
@@ -157,6 +159,9 @@ pub enum Action {
     AddBarBefore,
     /// The selected bars out.
     RemoveBar,
+    /// The chart opened with a pickup this long, a bar that isn't counted
+    /// (`Pickup(1, 4)` is a quarter); of 0, the one there out.
+    Pickup(u8, u8),
     /// The selected section's name typed.
     RenameSection,
     /// The selected section again, linked to it (a chorus again): the song
@@ -541,6 +546,9 @@ impl Mark {
     }
 }
 
+/// The pickups a palette offers, and none.
+pub const PICKUPS: [(u8, u8); 6] = [(1, 8), (1, 4), (3, 8), (2, 4), (3, 4), (0, 4)];
+
 /// Keyflow's spaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpaceId {
@@ -602,6 +610,7 @@ impl Action {
         all.extend((2..=9).map(Action::Tuplet));
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
+        all.extend(PICKUPS.map(|(over, under)| Action::Pickup(over, under)));
         all.extend([
             Action::Push(Push::Eighth),
             Action::Push(Push::Sixteenth),
@@ -611,6 +620,7 @@ impl Action {
             Action::KeyChange,
             Action::Words,
             Action::Cue,
+            Action::Frets,
             Action::Dynamic,
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
@@ -733,6 +743,7 @@ impl Action {
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
             Action::Cue => "chart.cue".into(),
+            Action::Frets => "chord.frets".into(),
             Action::Dynamic => "chart.dynamic".into(),
             Action::Articulate(Articulation::Accent) => "chord.accent".into(),
             Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
@@ -750,6 +761,8 @@ impl Action {
             Action::PasteAsNewBars => "bars.paste-new".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
+            Action::Pickup(0, _) => "pickup.none".into(),
+            Action::Pickup(over, under) => format!("pickup.{over}-{under}"),
             Action::AddBar => "chart.add-bar".into(),
             Action::AddBarBefore => "chart.add-bar-before".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
@@ -843,6 +856,7 @@ impl Action {
             Action::KeyChange => "Key change".into(),
             Action::Words => "Words".into(),
             Action::Cue => "Cue".into(),
+            Action::Frets => "Fretboard shape".into(),
             Action::Dynamic => "Dynamic".into(),
             Action::Articulate(Articulation::Accent) => "Accent".into(),
             Action::Articulate(Articulation::Staccato) => "Staccato".into(),
@@ -865,6 +879,8 @@ impl Action {
             Action::PasteAsNewBars => "Paste as new bars before".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
+            Action::Pickup(0, _) => "No pickup bar".into(),
+            Action::Pickup(over, under) => format!("Pickup bar, {over}/{under} long"),
             Action::AddBar => "Add a bar".into(),
             Action::AddBarBefore => "Add a bar before".into(),
             Action::RemoveBar => "Remove the bar".into(),
@@ -955,7 +971,13 @@ impl Action {
             Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
             Action::Mark(Mark::Hairpin(Swell::Crescendo)) => "<",
             Action::Mark(Mark::Hairpin(Swell::Diminuendo)) => ">",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
+            Action::Degree(_)
+            | Action::Mark(_)
+            | Action::InsertSnippet(_)
+            | Action::LongRest
+            | Action::Pickup(..)
+            | Action::CopyChords
+            | Action::Frets => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",
@@ -1121,6 +1143,7 @@ impl Action {
             Action::KeyChange => page(V::TypeKeyChange),
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
+            Action::Frets => page(V::TypeFrets),
             Action::Dynamic => page(V::TypeDynamic),
             Action::AddBar => page(V::InsertBar),
             Action::AddBarBefore => page(V::InsertBarBefore),
@@ -1179,6 +1202,7 @@ impl Action {
             | Action::PasteAsNewBars
             | Action::Repeat
             | Action::LongRest
+            | Action::Pickup(..)
             | Action::Undo
             | Action::Redo
             | Action::Speed(_)

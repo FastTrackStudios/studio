@@ -5,6 +5,8 @@ use fixture::Attribute;
 use light_safety::{Protected, SafetyAction, SafetyRules};
 use patch::Selection;
 
+use crate::strobe::{Shutter, Speed};
+
 use crate::tests::{peak_hz, values};
 
 const HZ: usize = 48;
@@ -332,18 +334,157 @@ fn a_dimmer_that_never_falls_below_a_quarter_flashes_too() {
     assert!(out.iter().enumerate().all(|(k, light)| *light == swell(k)));
 }
 
-#[test]
-fn a_shutter_strobe_is_held_open_under_a_ceiling() {
-    let mut rules = SafetyRules::default();
-    let mut state = SafetyState::new([1, 2], []).with_shutters([(1, 0.1)]);
-    let mut strobes = |rules: &SafetyRules| {
-        let mut map = values(&[(1, 1.0), (2, 1.0)], &[(1, 0.7), (2, 0.7)]);
-        let held = clamp(&mut map, rules, &mut state, FRAME).strobe_limited;
-        (map[&(1, Attribute::Strobe)], map[&(2, Attribute::Strobe)], held)
+/// A shutter open at 0 that strobes from 1 to 20 Hz over the rest.
+fn known() -> Shutter {
+    let steps: Vec<(f32, f32)> = (4..=255u8)
+        .map(|byte| (f32::from(byte) / 255.0, 1.0 + 19.0 * f32::from(byte - 4) / 251.0))
+        .collect();
+    Shutter {
+        speeds: vec![Speed::known(&steps).unwrap()],
+        dims: true,
+        ..Shutter::default()
+    }
+}
+
+/// One nobody says the speed of, open at `open`.
+fn unknown(open: f32, dims: bool) -> Shutter {
+    Shutter {
+        open,
+        dims,
+        ..Shutter::default()
+    }
+}
+
+/// `seconds` of fixture 1 with `shutter` under `ceiling`, asked for the
+/// dimmer and the strobe `ask` says of each frame: what it was sent.
+fn strobed(shutter: Shutter, ceiling: f32, seconds: usize, ask: impl Fn(usize) -> (f32, f32)) -> (Vec<(f32, f32)>, Option<u32>) {
+    let rules = SafetyRules {
+        venue_ceiling_hz: ceiling,
+        ..SafetyRules::default()
     };
-    assert_eq!(strobes(&rules), (0.7, 0.7, 0), "no ceiling below what DMX can flash");
-    rules.venue_ceiling_hz = 8.0;
-    assert_eq!(strobes(&rules), (0.1, 0.0, 2), "open: where it rests");
+    let mut state = SafetyState::new([1], []).with_shutters([(1, shutter)]);
+    let mut slowed_to = None;
+    let sent = (0..seconds * HZ)
+        .map(|k| {
+            let (level, strobe) = ask(k);
+            let mut map = values(&[(1, level)], &[(1, strobe)]);
+            slowed_to = clamp(&mut map, &rules, &mut state, FRAME).slowed_to;
+            (map[&(1, Attribute::Dimmer)], map[&(1, Attribute::Strobe)])
+        })
+        .collect();
+    (sent, slowed_to)
+}
+
+/// The [`known`] shutter's flashes a second at `value`.
+fn known_hz(value: f32) -> f32 {
+    if value == 0.0 {
+        0.0
+    } else {
+        1.0 + 19.0 * (value * 255.0 - 4.0) / 251.0
+    }
+}
+
+/// The most flashes in any second of what the [`known`] shutter was sent:
+/// its light coming up, and its own as it's lit.
+fn known_peak(sent: &[(f32, f32)]) -> usize {
+    let mut turned = 1.0;
+    let (mut lit, mut strobes) = (false, false);
+    let flashes: Vec<usize> = sent
+        .iter()
+        .map(|(level, value)| {
+            let rise = !lit && *level >= 0.5;
+            lit = if lit { *level >= 0.25 } else { rise };
+            turned = if !strobes { 1.0 } else { turned + known_hz(*value) * FRAME };
+            strobes = *value != 0.0;
+            let flash = strobes && turned >= 0.9999;
+            if flash {
+                turned -= 1.0;
+            }
+            usize::from(rise) + usize::from(flash && lit)
+        })
+        .collect();
+    flashes.windows(HZ).map(|w| w.iter().sum()).max().unwrap()
+}
+
+#[test]
+fn a_shutter_strobe_of_a_known_speed_is_slowed_to_the_ceiling() {
+    let (sent, slowed_to) = strobed(known(), 3.0, 4, |_| (1.0, 0.9));
+    assert_eq!(slowed_to, Some(3));
+    assert!(sent.iter().all(|(level, _)| *level == 1.0), "the dimmer is left alone");
+    let hz = known_hz(sent[HZ * 3].1);
+    assert!((2.9..=3.0).contains(&hz), "the fastest it goes under it: {hz}");
+    assert!(known_peak(&sent) <= 3);
+
+    let slow = 30.0 / 255.0;
+    let (sent, slowed_to) = strobed(known(), 8.0, 2, |_| (1.0, slow));
+    assert!(sent.iter().all(|sent| *sent == (1.0, slow)), "slower than the ceiling: as asked");
+    assert_eq!(slowed_to, None);
+}
+
+#[test]
+fn a_shutter_strobe_of_an_unknown_speed_is_made_with_the_dimmer_at_the_ceiling() {
+    let (sent, slowed_to) = strobed(unknown(0.1, true), 3.0, 4, |_| (0.8, 0.9));
+    assert_eq!(slowed_to, Some(3));
+    assert!(sent.iter().all(|(_, shutter)| *shutter == 0.1), "open");
+    let light: Vec<f32> = sent.iter().map(|(level, _)| *level).collect();
+    assert_eq!(peak_hz(&light, HZ), 3);
+    assert_eq!(light[0], 0.8, "lit at once");
+    assert!(light.iter().all(|level| *level == 0.8 || *level == 0.0));
+    let lit = light.iter().filter(|level| **level > 0.0).count();
+    assert!((HZ * 4 * 4 / 10..HZ * 4 * 6 / 10).contains(&lit), "half the time: {lit}");
+
+    // Asked for less than the ceiling: as slow as that.
+    let (sent, slowed_to) = strobed(unknown(0.0, true), 8.0, 4, |_| (1.0, 0.5 / 24.0));
+    let light: Vec<f32> = sent.iter().map(|(level, _)| *level).collect();
+    assert_eq!((peak_hz(&light, HZ), slowed_to), (2, None));
+}
+
+#[test]
+fn a_shutter_strobe_with_no_dimmer_is_held_open_under_a_ceiling() {
+    let (sent, slowed_to) = strobed(unknown(0.1, false), 8.0, 2, |_| (1.0, 0.7));
+    assert!(sent.iter().all(|sent| *sent == (1.0, 0.1)));
+    assert_eq!(slowed_to, Some(0));
+}
+
+#[test]
+fn with_no_ceiling_a_shutter_strobe_is_as_asked() {
+    for shutter in [known(), unknown(0.1, true), unknown(0.0, false)] {
+        let (sent, slowed_to) = strobed(shutter, light_safety::DMX_MAX_FLASH_HZ, 2, |_| (1.0, 0.7));
+        assert!(sent.iter().all(|sent| *sent == (1.0, 0.7)));
+        assert_eq!(slowed_to, None);
+    }
+}
+
+/// A light flashing by its dimmer and its shutter at once, and two lights
+/// strobed at two speeds: together no more than the ceiling.
+#[test]
+fn two_strobes_at_once_keep_to_the_ceiling_together() {
+    // The dimmer five times a second, over the shutter's strobe.
+    let effect = |k: usize| if k % 9 < 4 { 1.0 } else { 0.0 };
+    let (sent, _) = strobed(known(), 4.0, 6, |k| (effect(k), 0.9));
+    assert!(known_peak(&sent) <= 4, "{}", known_peak(&sent));
+    let (sent, _) = strobed(unknown(0.0, true), 4.0, 6, |k| (effect(k), 0.9));
+    let light: Vec<f32> = sent.iter().map(|(level, _)| *level).collect();
+    assert!((2..=4).contains(&peak_hz(&light, HZ)));
+    // The effect begun over a strobe already going.
+    let (sent, _) = strobed(known(), 4.0, 6, |k| (if k < HZ * 3 { 1.0 } else { effect(k) }, 0.9));
+    assert!(known_peak(&sent) <= 4, "{}", known_peak(&sent));
+    assert!(sent[HZ * 4..].iter().any(|(level, _)| *level == 1.0), "and is seen");
+
+    let rules = SafetyRules {
+        venue_ceiling_hz: 3.0,
+        ..SafetyRules::default()
+    };
+    let mut state = SafetyState::new([1, 2], []).with_shutters([(1, unknown(0.0, true)), (2, unknown(0.0, true))]);
+    let (mut room, mut slow) = (Vec::new(), Vec::new());
+    for _ in 0..HZ * 4 {
+        let mut map = values(&[(1, 1.0), (2, 1.0)], &[(1, 0.9), (2, 1.0 / 24.0)]);
+        clamp(&mut map, &rules, &mut state, FRAME);
+        slow.push(map[&(2, Attribute::Dimmer)]);
+        room.push(map[&(1, Attribute::Dimmer)].max(slow[slow.len() - 1]));
+    }
+    assert_eq!(peak_hz(&room, HZ), 3, "on one beat");
+    assert!(peak_hz(&slow, HZ) <= 2);
 }
 
 /// Every desk move drops the frames worked out ahead and works them out

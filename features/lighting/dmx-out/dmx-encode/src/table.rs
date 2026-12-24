@@ -75,6 +75,7 @@ pub fn profile_of(fixture_type: &fixture::FixtureType, mode: &fixture::Mode) -> 
     FixtureProfile::from_channel_map(mode.channels.clone())
         .with_wheel(wheel)
         .with_rest(&mode.rest)
+        .with_strobes(mode.strobes.clone())
 }
 
 impl PatchTable {
@@ -263,7 +264,8 @@ pub fn profile_for(library: &light_fixture::Library, manufacturer: &str, model: 
     Some(
         FixtureProfile::from_channel_map(map)
             .with_wheel(wheel)
-            .with_rest(&doc.rest_defaults(mode)),
+            .with_rest(&doc.rest_defaults(mode))
+            .with_strobes(doc.strobes(mode)),
     )
 }
 

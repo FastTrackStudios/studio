@@ -134,6 +134,9 @@ pub const VERSIONS: usize = 16;
 struct SafetyHeld {
     now: [AtomicU32; 5],
     ever: [AtomicU64; 5],
+    /// Frames with a strobe slowed, ever, and the speed the last had.
+    slowed: AtomicU64,
+    slowed_to: AtomicU32,
 }
 
 /// The fixtures the safety stage held, a frame at a time, ever: a
@@ -145,10 +148,18 @@ pub struct SafetyTotals {
     pub stopped: u64,
     pub darkened: u64,
     pub lit: u64,
+    /// Frames with a strobe slowed to a ceiling, ever (the same in both).
+    pub slowed: u64,
+    /// Flashes a second the last such frame slowed it to; 0: held open.
+    pub slowed_to: u32,
 }
 
 impl SafetyHeld {
     fn add(&self, reading: SafetyReading) {
+        if let Some(hz) = reading.slowed_to {
+            self.slowed_to.store(hz, Ordering::Relaxed);
+            self.slowed.fetch_add(1, Ordering::Relaxed);
+        }
         let counts = [
             reading.strobe_limited,
             reading.clamped,
@@ -169,6 +180,8 @@ impl SafetyHeld {
             stopped,
             darkened,
             lit,
+            slowed: self.slowed.load(Ordering::Relaxed),
+            slowed_to: self.slowed_to.load(Ordering::Relaxed),
         };
         (
             totals(self.now.each_ref().map(|n| u64::from(n.load(Ordering::Relaxed)))),

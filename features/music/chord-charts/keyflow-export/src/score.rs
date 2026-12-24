@@ -47,7 +47,12 @@ pub struct Bar<'c> {
     /// Where it starts, from the chart's first bar.
     pub at: Ticks,
     pub length: Ticks,
+    /// Its own: a pickup's is as short as it is.
     pub meter: (u8, u8),
+    /// The one written at it: a pickup's is of the bars it leads into.
+    pub shown: (u8, u8),
+    /// Not one of the bars counted.
+    pub pickup: bool,
     /// The section that opens with it.
     pub opens: Option<&'c ChartSection>,
     pub key: Option<&'c Key>,
@@ -117,6 +122,12 @@ pub struct Tone {
     pub head: Head,
     pub tied_from: bool,
     pub tied: bool,
+    /// The pitches it holds from the note before, and into the next: some
+    /// of a chord's may be new, or stop.
+    pub held_from: Vec<(Spelling, u8)>,
+    pub held_on: Vec<(Spelling, u8)>,
+    /// How many notes in the time of how many, when it's in a tuplet.
+    pub tuplet: Option<(u8, u8)>,
     /// Tied, with no note after it to be tied to.
     pub rings: bool,
     pub slur_starts: bool,
@@ -391,6 +402,10 @@ impl<'c> Score<'c> {
                 tone.tied_from = meets;
                 if let Some((_, last)) = before {
                     last.rings = last.tied && !meets;
+                    if meets {
+                        tone.held_from = shared(&last.head, &tone.head);
+                        last.held_on.clone_from(&tone.held_from);
+                    }
                 }
                 before = Some((at + tone.end, tone));
             }
@@ -504,6 +519,11 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 measure.time_signature
             };
             let length = bar_length(meter);
+            let pickup = measure.pickup.is_some();
+            if pickup {
+                // It has the number of the bar before it: 0 before bar 1.
+                number -= 1;
+            }
             out.push(Bar {
                 section,
                 index,
@@ -513,6 +533,8 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 at,
                 length,
                 meter,
+                shown: measure.pickup.unwrap_or(meter),
+                pickup,
                 opens: (index == 0).then_some(written),
                 key: None,
                 clef: written.clef.unwrap_or(plain),
@@ -631,6 +653,14 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
     debug_assert!(out.len() > from || place.end <= place.start);
 }
 
+/// The pitches both have.
+fn shared(one: &Head, other: &Head) -> Vec<(Spelling, u8)> {
+    match (one, other) {
+        (Head::Pitches(one), Head::Pitches(other)) => one.iter().filter(|pitch| other.contains(pitch)).copied().collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn share_a_pitch(one: &Head, other: &Head) -> bool {
     match (one, other) {
         (Head::Pitches(one), Head::Pitches(other)) => one.iter().any(|pitch| other.contains(pitch)),
@@ -646,6 +676,9 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
         head: Head::Rest,
         tied_from: false,
         tied: false,
+        held_from: Vec::new(),
+        held_on: Vec::new(),
+        tuplet: None,
         rings: false,
         slur_starts: false,
         slur_stops: false,
@@ -671,6 +704,9 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
                 head: head(note, key),
                 tied_from: note.tie_stop,
                 tied: note.tie_start,
+                held_from: Vec::new(),
+                held_on: Vec::new(),
+                tuplet: note.tuplet.map(|ratio| (ratio.numerator, ratio.denominator)),
                 rings: false,
                 slur_starts: note.slur_start,
                 slur_stops: note.slur_stop,

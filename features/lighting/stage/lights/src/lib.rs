@@ -67,6 +67,14 @@ pub struct LightsSafety {
     pub panic: bool,
     /// No shutter strobe opens ("no strobes" for the room).
     pub strobes_off: bool,
+    /// Frames with a shutter's strobe slowed to a ceiling, since the engine
+    /// started: a number that grew says one was in between.
+    #[serde(default)]
+    pub slowed: u64,
+    /// Flashes a second the last of them was slowed to; 0: held open, on a
+    /// light that can't be slowed.
+    #[serde(default)]
+    pub slowed_to_hz: u32,
     /// Fixtures held in the last frame.
     pub now: Held,
     /// Fixtures held, a frame at a time, since the engine started: read

@@ -281,7 +281,11 @@ impl<'a> ChartParser<'a> {
         let rest = first
             .strip_prefix(['r', 's', 'R'])
             .is_some_and(|length| length.starts_with(|c: char| c.is_ascii_digit()));
-        rest || line.contains('|') || line.starts_with(['\'', '>', '$']) || line.starts_with("m{") || line.starts_with("m {")
+        rest || line.contains('|')
+            || line.starts_with(['\'', '>', '$'])
+            || line.starts_with("m{")
+            || line.starts_with("m {")
+            || line.starts_with("!T")
     }
 
     /// Parse a version string like "V1", "V2", etc.
@@ -692,6 +696,7 @@ fn has_a_word(line: &str) -> bool {
                 && token.chars().all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}'))
                 && !is_letters_of_a_chord(token)
                 && !is_roman_numeral_chord(token)
+                && token != "pickup"
         })
 }
 

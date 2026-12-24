@@ -500,6 +500,7 @@ impl Keyflow {
                 Action::PasteAsNewBars => self.paste_as_new_bars().err(),
                 Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
+                Action::Pickup(numerator, denominator) => self.pickup(numerator, denominator).err(),
                 Action::Transpose(by) => self.transpose(by).err(),
                 Action::TransposeTo => {
                     self.transposing.set(true);
@@ -994,6 +995,13 @@ impl Keyflow {
                 *chart = rested;
             }
         });
+        done.map_err(|why| why.to_string())
+    }
+
+    /// The chart opened with a pickup that long, or with none (0).
+    fn pickup(self, numerator: u8, denominator: u8) -> Result<(), String> {
+        let mut done = Ok(());
+        self.change(|chart| done = chart.apply(&chart::ChartAction::SetPickup { numerator, denominator }));
         done.map_err(|why| why.to_string())
     }
 
@@ -1903,16 +1911,16 @@ impl Keyflow {
     /// The chart changed by `change`, the change done to the shared
     /// document as its actions (one undo step, or part of the typing's),
     /// and told to `saved`.
-    fn change_as(mut self, typed: bool, change: impl FnOnce(&mut OpenChart)) {
+    pub(crate) fn change_as(mut self, typed: bool, change: impl FnOnce(&mut OpenChart)) {
         // What was typed first: an edit made on a chart a moment old would
         // undo it. Then what arrived from someone else: likewise.
         if !typed {
             self.flush_typed();
             self.follow_arrived();
         }
-        let (before, had) = {
+        let (before, had, unread) = {
             let chart = self.chart.peek();
-            (chart.revision, chart.text.clone())
+            (chart.revision, chart.text.clone(), chart.untaken.is_some())
         };
         change(&mut self.chart.write());
         let live = self.live.peek().clone();
@@ -1954,6 +1962,7 @@ impl Keyflow {
         self.read_page();
         if self.chart.peek().revision != before {
             self.save();
+            self.remember_unread(&self.chart.peek(), unread);
         }
     }
 
@@ -1982,8 +1991,12 @@ impl Keyflow {
         // What's typed meets what arrived as the typing always has: made
         // the chart's first, rebased over theirs.
         self.flush_typed();
-        let before = self.chart.peek().revision;
+        let (before, unread) = {
+            let chart = self.chart.peek();
+            (chart.revision, chart.untaken.is_some())
+        };
         self.follow(&live);
+        self.remember_unread(&self.chart.peek(), unread);
         let changed = self.chart.peek().revision != before;
         if changed {
             self.read_page();
