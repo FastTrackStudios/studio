@@ -2,17 +2,40 @@
 //! envelope belongs to one item, so without this a slice would lose the
 //! volume, pan, mute or pitch it was recorded under.
 
-use crate::*;
+use std::collections::BTreeMap;
+
 use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, Target, edits::take_span};
-use curve::{Point, Shape};
+use comping::LaneId;
+use curve::{Point, Scaling, Shape};
 use editing::EditOutcome;
 use editing_engine::comps::Carried;
-use parameters::Address;
+use item::ItemId;
+use project::{ProjectAction, ProjectState};
 
 /// How close two rides' product is followed where both move, seconds.
 const CLOSE: f64 = 0.010;
 /// How long a jump takes where two rides are made one, seconds.
 const JUMP: f64 = 1e-6;
+
+/// The rides on one item, each as it plays.
+#[derive(Default)]
+struct Rides {
+    volume: Option<Ride>,
+    /// Each take's own volume, by its lane.
+    takes: BTreeMap<LaneId, Ride>,
+    others: Vec<(fn(ItemId) -> Target, Ride)>,
+}
+
+/// An envelope as it plays: its points in seconds from the item's start,
+/// whatever it counts (an item's plays through the tempo map, then from the
+/// item's start), its automation items played into them, valued as its
+/// scaling joins them.
+struct Ride {
+    points: Vec<Point>,
+    /// Everything else about it.
+    envelope: Envelope,
+    plays: bool,
+}
 
 /// A step for each envelope a new item gets.
 ///
@@ -23,74 +46,79 @@ pub(super) fn carried(
     song: &editing::Song,
     outcome: &EditOutcome,
 ) -> Result<Vec<ProjectAction>, editing::RequestError> {
-    let on_items = project.automation.envelopes().iter().any(|envelope| {
-        matches!(
-            envelope.target.holder,
-            parameters::Holder::Item(_) | parameters::Holder::Take { .. }
-        )
-    });
-    if !on_items {
+    let rides = rides(project);
+    if rides.is_empty() {
         return Ok(Vec::new());
     }
-    let mut next = project
+    let next = project
         .automation
         .envelopes()
         .iter()
         .map(|envelope| envelope.id.0)
         .max()
-        .unwrap_or(0);
-    let mut steps = Vec::new();
-    for new in editing_engine::comps::carried(song, outcome)? {
-        for envelope in rides_of(project, song, &new) {
-            next += 1;
-            steps.push(ProjectAction::Automation(AutomationAction::AddEnvelope {
-                envelope: Envelope {
-                    id: EnvelopeId(next),
-                    ..envelope
-                },
-            }));
-        }
-    }
-    Ok(steps)
+        .unwrap_or(0)
+        + 1;
+    let made = editing_engine::comps::carried(song, outcome)?;
+    Ok(made
+        .iter()
+        .filter_map(|new| Some((new, rides.get(&new.from)?)))
+        .flat_map(|(new, rides)| rides.over(song, new))
+        .zip(next..)
+        .map(|(envelope, id)| {
+            let envelope = Envelope {
+                id: EnvelopeId(id),
+                ..envelope
+            };
+            ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })
+        })
+        .collect())
 }
 
-/// What `new` plays of the envelopes of the item it is cut from. The take it
-/// was cut from had a volume of its own: a slice has no takes, so that is in
-/// its item's volume, with what the item's was.
-fn rides_of(project: &ProjectState, song: &editing::Song, new: &Carried) -> Vec<Envelope> {
-    let on = |target: Target| project.automation.on(&target.address());
-    let ride = |envelope: &Envelope, target: Target| over(project, envelope, new, target.address());
-    let own = on(Target::ItemVolume(new.from));
-    let take = take_played(song, new)
-        .and_then(|lane| on(Target::TakeVolume { item: new.from, lane }))
-        .filter(|envelope| project.plays(envelope));
-    let volume = match (own, take) {
-        (None, None) => None,
-        (Some(one), None) | (None, Some(one)) => Some(ride(one, Target::ItemVolume(new.to))),
-        // Off, it is only kept: the take's is what plays.
-        (Some(own), Some(take)) if !project.plays(own) => Some(ride(take, Target::ItemVolume(new.to))),
-        (Some(own), Some(take)) => {
-            let (own, take) = (ride(own, Target::ItemVolume(new.to)), ride(take, Target::ItemVolume(new.to)));
-            Some(Envelope {
-                points: both(&own, &take),
-                scaling: curve::Scaling::Amplitude,
-                ..own
-            })
+/// Every item's rides, read once.
+fn rides(project: &ProjectState) -> BTreeMap<ItemId, Rides> {
+    let mut all: BTreeMap<ItemId, Rides> = BTreeMap::new();
+    for envelope in project.automation.envelopes() {
+        let Some(target) = Target::from_address(&envelope.target) else {
+            continue;
+        };
+        let ride = || Ride::of(project, envelope);
+        match target {
+            Target::ItemVolume(id) => all.entry(id).or_default().volume = Some(ride()),
+            Target::TakeVolume { item, lane } => {
+                all.entry(item).or_default().takes.insert(lane, ride());
+            }
+            Target::ItemPan(id) => all.entry(id).or_default().others.push((Target::ItemPan, ride())),
+            Target::ItemMute(id) => all.entry(id).or_default().others.push((Target::ItemMute, ride())),
+            Target::ItemPitch(id) => all.entry(id).or_default().others.push((Target::ItemPitch, ride())),
+            _ => {}
         }
-    };
-    let others = [
-        (Target::ItemPan(new.from), Target::ItemPan(new.to)),
-        (Target::ItemMute(new.from), Target::ItemMute(new.to)),
-        (Target::ItemPitch(new.from), Target::ItemPitch(new.to)),
-    ];
-    volume
-        .into_iter()
-        .chain(others.into_iter().filter_map(|(from, to)| Some(ride(on(from)?, to))))
-        .collect()
+    }
+    all
+}
+
+impl Rides {
+    /// What `new` plays of these, the rides of the item it is cut from. The
+    /// take it was cut from had a volume of its own: a slice has no takes,
+    /// so that is in its item's volume, with what the item's was.
+    fn over(&self, song: &editing::Song, new: &Carried) -> Vec<Envelope> {
+        let to = Target::ItemVolume(new.to);
+        let take = take_played(song, new)
+            .and_then(|lane| self.takes.get(&lane))
+            .filter(|ride| ride.plays);
+        let volume = match (&self.volume, take) {
+            (None, None) => None,
+            (Some(one), None) | (None, Some(one)) => Some(one.over(new, to)),
+            // Off, it is only kept: the take's is what plays.
+            (Some(own), Some(take)) if !own.plays => Some(take.over(new, to)),
+            (Some(own), Some(take)) => Some(both(own.over(new, to.clone()), &take.over(new, to))),
+        };
+        let others = self.others.iter().map(|(on, ride)| ride.over(new, on(new.to)));
+        volume.into_iter().chain(others).collect()
+    }
 }
 
 /// The lane of its item's takes that `new` was cut from, when it has takes.
-fn take_played(song: &editing::Song, new: &Carried) -> Option<comping::LaneId> {
+fn take_played(song: &editing::Song, new: &Carried) -> Option<LaneId> {
     let was = song.items.get(new.from)?;
     let middle = was.content_time(was.position + new.starts + new.lasts / 2.0);
     let segments = song.takes.get(&new.from)?.segments();
@@ -100,34 +128,48 @@ fn take_played(song: &editing::Song, new: &Carried) -> Option<comping::LaneId> {
         .map(|segment| segment.lane)
 }
 
-/// `envelope` as it plays over `new`, on `target`: in seconds whatever it
-/// counts (an item's plays through the tempo map, then from the item's
-/// start), its automation items played into it.
-fn over(project: &ProjectState, envelope: &Envelope, new: &Carried, target: Address) -> Envelope {
-    let span = Span {
-        from: new.starts,
-        to: new.starts + new.lasts,
-    };
-    // Cut as its scaling joins it, so what's between two points stays.
-    let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
-    for point in &mut points {
-        point.value = envelope.scaling.to_curve(point.value);
+impl Ride {
+    fn of(project: &ProjectState, envelope: &Envelope) -> Ride {
+        let mut points = automation::flatten_in_seconds(envelope, &project.automation_items, &project.tempo);
+        for point in &mut points {
+            point.value = envelope.scaling.to_curve(point.value);
+        }
+        Ride {
+            points,
+            plays: project.plays(envelope),
+            envelope: Envelope {
+                points: Vec::new(),
+                point_ids: Vec::new(),
+                time: EnvelopeTime::Seconds,
+                authors: Default::default(),
+                ..envelope.clone()
+            },
+        }
     }
-    let mut ride = Envelope {
-        points: straightened(&points, span),
-        point_ids: Vec::new(),
-        time: EnvelopeTime::Seconds,
-        authors: Default::default(),
-        target,
-        ..envelope.clone()
-    };
-    ride.points = take_span(&ride, span);
-    let (low, high) = automation::range(&ride.target);
-    for point in &mut ride.points {
-        point.at /= new.rate;
-        point.value = ride.scaling.gain(point.value).clamp(low, high);
+
+    /// What of it plays over `new`, on `target`.
+    fn over(&self, new: &Carried, target: Target) -> Envelope {
+        let span = Span {
+            from: new.starts,
+            to: new.starts + new.lasts,
+        };
+        // Only the points around it: a song's slices each read a few.
+        let points = &self.points;
+        let first = points.partition_point(|point| point.at < span.from).saturating_sub(1);
+        let last = (points.partition_point(|point| point.at <= span.to) + 1).min(points.len());
+        let mut ride = Envelope {
+            points: straightened(&points[first..last], span),
+            target: target.into(),
+            ..self.envelope.clone()
+        };
+        ride.points = take_span(&ride, span);
+        let (low, high) = automation::range(&ride.target);
+        for point in &mut ride.points {
+            point.at /= new.rate;
+            point.value = ride.scaling.gain(point.value).clamp(low, high);
+        }
+        ride
     }
-    ride
 }
 
 /// `points` with a bend that an edge of `span` falls inside drawn closely
@@ -164,7 +206,7 @@ fn closely(from: f64, to: f64) -> impl Iterator<Item = f64> {
 
 /// Two volumes at once, as one: their product wherever either has a point,
 /// and closely between, where both move.
-fn both(a: &Envelope, b: &Envelope) -> Vec<Point> {
+fn both(own: Envelope, take: &Envelope) -> Envelope {
     let joined = |ride: &Envelope| -> Vec<Point> {
         let to_curve = |point: &Point| Point {
             value: ride.scaling.to_curve(point.value),
@@ -172,18 +214,25 @@ fn both(a: &Envelope, b: &Envelope) -> Vec<Point> {
         };
         ride.points.iter().map(to_curve).collect()
     };
-    let (a_joined, b_joined) = (joined(a), joined(b));
-    let gain = |ride: &Envelope, joined: &[Point], at: f64| curve::value_at(joined, at).map_or(1.0, |value| ride.scaling.gain(value));
-    let mut places: Vec<f64> = a.points.iter().chain(&b.points).map(|point| point.at).collect();
+    let gain = |scaling: Scaling, joined: &[Point], at: f64| curve::value_at(joined, at).map_or(1.0, |value| scaling.gain(value));
+    let (own_joined, take_joined) = (joined(&own), joined(take));
+    let mut places: Vec<f64> = own.points.iter().chain(&take.points).map(|point| point.at).collect();
     places.sort_by(f64::total_cmp);
     places.dedup();
-    let between = places
+    let (low, high) = automation::range(&own.target);
+    let points = places
         .windows(2)
         // Just before each point too, where one of them may jump.
-        .flat_map(|pair| closely(pair[0], pair[1]).chain([(pair[1] - JUMP).max(pair[0])]));
-    let (low, high) = automation::range(&a.target);
-    between
+        .flat_map(|pair| closely(pair[0], pair[1]).chain([(pair[1] - JUMP).max(pair[0])]))
         .chain(places.last().copied())
-        .map(|at| Point::new(at, (gain(a, &a_joined, at) * gain(b, &b_joined, at)).clamp(low, high)))
-        .collect()
+        .map(|at| {
+            let value = gain(own.scaling, &own_joined, at) * gain(take.scaling, &take_joined, at);
+            Point::new(at, value.clamp(low, high))
+        })
+        .collect();
+    Envelope {
+        points,
+        scaling: Scaling::Amplitude,
+        ..own
+    }
 }

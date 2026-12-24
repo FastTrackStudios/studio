@@ -477,7 +477,7 @@ fn shaped(items: &[&Item], edge: ItemEdge, shape: (item::FadeShape, f64)) -> Vec
 
 /// `items`' content slipped `by` seconds under them, as far as all have it.
 fn slipped(items: &[&Item], by: f64) -> Vec<Landing> {
-    let by = by.max(-least(items, before_it));
+    let by = by.max(-least(items, |item| item.room().0.min(item.room().1)));
     if by == 0.0 {
         return Vec::new();
     }

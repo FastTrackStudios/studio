@@ -271,6 +271,10 @@ impl ProjectState {
                 }
                 refused
             }
+            // One for every slice of a kit that is ridden: each in place.
+            ProjectAction::Automation(automation::AutomationAction::AddEnvelope { envelope }) if self.has_target(&envelope.target) => {
+                Ok(self.automation.add(envelope.clone())?)
+            }
             _ => {
                 *self = self.apply(action)?;
                 Ok(())
@@ -623,8 +627,11 @@ impl ProjectState {
         actions
             .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
             .try_fold(self.clone(), |project, run| match run {
-                [ProjectAction::Item(item)] => project.apply_item(item),
-                [action] => project.apply(action),
+                [action] => {
+                    let mut project = project;
+                    project.apply_mut(action)?;
+                    Ok(project)
+                }
                 _ => project.remove_items(run.iter().filter_map(removes)),
             })
     }

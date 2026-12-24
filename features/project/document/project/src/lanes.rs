@@ -361,7 +361,7 @@ impl ProjectState {
             })?;
             for area in &comp.areas {
                 let (start, end) = item.timeline_span(area.start, area.end);
-                let (first, last) = if item.reversed {
+                let (first, last) = if item.backwards() {
                     (area.fade_out, area.fade_in)
                 } else {
                     (area.fade_in, area.fade_out)

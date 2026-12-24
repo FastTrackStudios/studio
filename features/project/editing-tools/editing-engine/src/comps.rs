@@ -354,7 +354,7 @@ impl EditingEngine {
             let mut sounds = false;
             for member in members {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let items = song.on_lane(member.track, Some(*lane));
+                let items = audio::chosen(song, &song.on_lane(member.track, Some(*lane)));
                 sounds |= items.iter().any(|i| i.position < stretch.end && i.end() > stretch.start);
                 let heard = audio::hear(&self.media, &items, (stretch.start, stretch.end))?;
                 hits.extend(gate(&heard.samples, heard.rate, &GATE).into_iter().map(|at| Strike {
@@ -655,8 +655,8 @@ impl EditingEngine {
                         let (Some(b), Some(a)) = (member.lanes.get(&name(before)), member.lanes.get(&name(after))) else {
                             continue;
                         };
-                        let out = audio::hear(&self.media, &song.on_lane(member.track, Some(*b)), window)?;
-                        let incoming = audio::hear(&self.media, &song.on_lane(member.track, Some(*a)), window)?;
+                        let out = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*b))), window)?;
+                        let incoming = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*a))), window)?;
                         heard_tracks.push((out, incoming));
                     }
                     let sources: Vec<quantize_dsp::seam::Source<'_>> = heard_tracks
@@ -718,7 +718,7 @@ impl EditingEngine {
         for member in members {
             for take in [&before, &after] {
                 let Some(lane) = member.lanes.get(take) else { continue };
-                let heard = audio::hear(&self.media, &song.on_lane(member.track, Some(*lane)), window)?;
+                let heard = audio::hear(&self.media, &audio::chosen(song, &song.on_lane(member.track, Some(*lane))), window)?;
                 for found in gate(&heard.samples, heard.rate, &GATE) {
                     let t = heard.time(found);
                     attack = Some(attack.map_or(t, |a| a.min(t)));

@@ -188,9 +188,9 @@ pub fn trimmed(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -
 /// `item`'s part from `start` to `end` as a new item, its content where it
 /// was, with these fades.
 pub fn part(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64, new_id: &mut dyn FnMut() -> ItemId) -> ItemAction {
-    let mut rest = cut_down(item, item.content_time(start), end - start, item.rate);
+    let mut rest = item.clone();
+    rest.cut_to(start, end);
     rest.id = new_id();
-    rest.position = start;
     (rest.fade_in, rest.fade_out) = fitted(fade_in, fade_out, end - start);
     ItemAction::AddItem { item: rest }
 }

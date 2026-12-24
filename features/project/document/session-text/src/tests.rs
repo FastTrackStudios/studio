@@ -4098,17 +4098,30 @@ fn an_item_that_plays_backwards_is_cut_at_either_end_by_its_text() {
     };
     let holding = |item: Item| ProjectState::from_parts([track::Track::new(TrackId(1), "Vox")], [item]);
     let from = holding(whole.clone());
-    for (position, length, offset) in [(4.0, 2.0, 4.0), (5.0, 2.0, 2.0), (4.5, 1.0, 5.0), (4.0, 4.0, 0.0), (9.0, 1.0, 3.0)] {
+    for (position, length, offset) in [
+        (4.0, 2.0, 4.0),
+        (5.0, 2.0, 2.0),
+        (4.5, 1.0, 5.0),
+        (4.0, 4.0, 0.0),
+        (9.0, 1.0, 3.0),
+        (4.0, 4.0, 2.0),
+        (0.0, 9.0, 2.0),
+    ] {
         let to = holding(Item {
             position,
             length,
             offset,
             ..whole.clone()
         });
-        assert_eq!(
-            from.apply_all(&crate::diff::changes(&from, &to)).as_ref(),
-            Ok(&to),
-            "to {position}, {length} s, from {offset}"
-        );
+        let edits = crate::diff::changes(&from, &to);
+        // In place: taken out and put in again, what hangs on it would go.
+        let anew = |edit: &ProjectAction| {
+            matches!(
+                edit,
+                ProjectAction::Item(ItemAction::RemoveItem { .. } | ItemAction::AddItem { .. })
+            )
+        };
+        assert!(!edits.iter().any(anew), "to {position}, {length} s, from {offset}: {edits:?}");
+        assert_eq!(from.apply_all(&edits).as_ref(), Ok(&to), "to {position}, {length} s, from {offset}");
     }
 }
