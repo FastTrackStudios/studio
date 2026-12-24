@@ -2414,7 +2414,7 @@ fn BrowserChip(label: String, attribute: &'static str, onpress: EventHandler<Mou
 pub(crate) type LaneBand = (String, usize, Vec<(usize, f64, f64, (f64, f64))>);
 
 /// A track whose lanes show, its lanes, and each lane's band.
-type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64)>);
+type ShownLanes = (track::TrackId, Vec<comping::LaneId>, Vec<(usize, f64, f64, (f64, f64))>);
 
 /// Where a point of the canvas is: the time and track under it, and the
 /// take lane, if one.
