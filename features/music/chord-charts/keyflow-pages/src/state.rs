@@ -1444,6 +1444,10 @@ impl Keyflow {
         // Its first beat selected: a letter is its first chord, N its notes.
         self.select(notation_view::gesture::Selected::Beat { bar: 1, beat: 1 });
         note.set(Some(format!("New chart: {title}")));
+        // By thumb, its chords are written first.
+        if self.phone() {
+            self.choose_pane(crate::touch_edit::Pane::Chords);
+        }
         Ok(())
     }
 

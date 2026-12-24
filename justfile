@@ -760,7 +760,29 @@ web-app-keyflow:
     rm -rf target/dx/keyflow/release/web/public
     cd apps/keyflow && dx bundle --platform web -p keyflow-app --bin keyflow --release
     just keyflow-engine-into target/dx/keyflow/release/web/public/engine ../assets
-    cp apps/keyflow/web/service-worker.js target/dx/keyflow/release/web/public/
+    cp apps/keyflow/web/* target/dx/keyflow/release/web/public/
+    just landing-into keyflow target/dx/keyflow/release/web/public
+
+# An app's landing page into its web bundle, as `landing/`: index.html and its files side
+# by side. The server gives them as `/` and `/_site/`, never as /landing (docs/web/landing.md).
+landing-into app public:
+    cd web/site && bun src/build.ts
+    rm -rf "{{public}}/landing" && mkdir "{{public}}/landing"
+    cp web/site/dist/{{app}}/*.* web/site/dist/{{app}}/_site/* "{{public}}/landing/"
+
+# The charts Keyflow's landing page types (web/site), engraved again by the app's
+# engraver: after the charts in the example, or the engraving, changed.
+keyflow-landing-frames:
+    cargo run -p notation-view --example landing_frames -- target/landing-frames.json
+    gzip -9 -n -c target/landing-frames.json > web/site/keyflow/frames.json.gz
+
+# The landing pages in web/site/dist, a folder a domain.
+landing:
+    cd web/site && bun src/build.ts
+
+# Keyflow's landing page and its app on one origin, in headless Chrome (after `just web-app-keyflow`).
+landing-check:
+    node tests/web/landing-check.mjs target/dx/keyflow/release/web/public
 
 # Keyflow's sound into `out`: the worklet's module and scripts (web/engine, built
 # for wasm), and the piano, the Salamander Grand `.signalpack`, with its CC-BY
