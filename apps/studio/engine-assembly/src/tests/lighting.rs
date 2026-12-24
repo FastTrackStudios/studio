@@ -2314,7 +2314,6 @@ fn a_library_change_cooks_again_every_prepared_song_that_plays_it() {
         for entry in [EntryId(1), EntryId(2)] {
             performer.perform(PerformAction::GoToSong { entry }).unwrap();
         }
-        engine.execute(EngineAction::Transport(TransportAction::Play)).unwrap();
         render_for(&engine, 1.5);
         let level = universe_one(&engine)[0];
         assert!((210..=225).contains(&level), "song 2's par 1 glows the next time too ({level})");
