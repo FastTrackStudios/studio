@@ -408,7 +408,8 @@ it loads inside Session as Signal does. It is also what a band member
 downloads when all they want is the chart: they open it, join the Session
 that is playing, and read along.
 
-- **Does:** reads and writes charts (Keyflow `.kf`), steps through a chart
+- **Does:** reads and writes charts (Keyflow `.kf`), brings in ChordPro and
+  MusicXML, saves MusicXML and MIDI files, steps through a chart
   setlist, transposes, picks an instrument part, annotates, shares a part
   by link, and **follows live playback**: the chart scrolls and lights the
   section and bar while Session or Ignition plays elsewhere.

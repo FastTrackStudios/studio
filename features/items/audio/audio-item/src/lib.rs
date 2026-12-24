@@ -34,8 +34,10 @@ use serde::{Deserialize, Serialize};
 
 /// What the audio kind's items say they are.
 pub const KIND: &str = "audio";
-/// The loudest an item's own gain goes: 4 is about +12 dB.
-pub const MAX_GAIN: f64 = 4.0;
+/// The loudest an item's own gain goes: 1,000 is +60 dB. Above a fader's
+/// +12 dB: a quiet take brought up to level is often more (+20 dB on a real
+/// album), and REAPER plays it.
+pub const MAX_GAIN: f64 = 1_000.0;
 
 /// The field naming the media an audio item plays.
 pub const SOURCE: &str = "source";
@@ -322,8 +324,8 @@ mod tests {
             AudioItemError::NotAudio { id: ItemId(2) }
         );
         assert_eq!(
-            refused(SetItemGain { id: ItemId(1), gain: 5.0 }),
-            AudioItemError::GainOutOfRange { gain: 5.0 }
+            refused(SetItemGain { id: ItemId(1), gain: 1_001.0 }),
+            AudioItemError::GainOutOfRange { gain: 1_001.0 }
         );
         assert_eq!(
             refused(SetSource {

@@ -1,0 +1,40 @@
+[package]
+name = "ignition-pages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Ignition's screens in the family's window: busking live, the show and its cues, looks and groups, effects, the rig, Home"
+
+[package.metadata.style]
+kind = "ui"
+
+[features]
+# A window on screen: the title bar's empty parts move it.
+window = ["app-frame/window"]
+
+[dependencies]
+dioxus.workspace = true
+# The family's window: its frame, its phone foot, its transport.
+app-frame.workspace = true
+app-shell.workspace = true
+# What the pages show and what each press asks for.
+launcher-model.workspace = true
+# The busk shared by the pages, the link to a lights machine, the fixture tester, the icons.
+launcher-view.workspace = true
+fixture-test.workspace = true
+# What the outputs say of themselves (Rig's Outputs).
+dmx-out.workspace = true
+playback.workspace = true
+# Guarded presses, the beat's lamps.
+futures-timer.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-timer = { workspace = true, features = ["wasm-bindgen"] }
+
+[dev-dependencies]
+# The pages laid out by Blitz with no screen, pressed and read back, and drawn.
+headless-window.workspace = true
+# The library's looks and presets, for the pages' tests and pictures.
+ignition-library.workspace = true
+setlist.workspace = true

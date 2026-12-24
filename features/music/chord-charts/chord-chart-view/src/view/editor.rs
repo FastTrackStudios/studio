@@ -20,11 +20,10 @@ use dioxus::prelude::*;
 use editor_view::editor_state::{
     Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands,
 };
-use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, dispatch_spec};
+use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, WordAt, dispatch_spec};
 use futures_util::StreamExt;
 
 use super::control::{self, Command, Control};
-use super::pointer::TextPointer;
 use super::style::PANE_CSS;
 use crate::lang::{HighlightTheme, highlight_css, keyflow_decorations, keyflow_hover};
 
@@ -231,10 +230,6 @@ pub fn KeyflowEditor(
         on_change.call(state.read().doc.to_string());
     });
 
-    // Presses and drags in the text, where the editor draws it itself.
-    let pointer = use_hook(|| TextPointer::new(state, forward));
-    let (placed, down, moved, up, twice) = (pointer.clone(), pointer.clone(), pointer.clone(), pointer.clone(), pointer);
-
     let css = highlight_css(&highlight_theme.unwrap_or_else(HighlightTheme::default_dark));
 
     rsx! {
@@ -268,11 +263,6 @@ pub fn KeyflowEditor(
                 // In a browser the pane is what scrolls (by hand, and to the
                 // bar selected on the page); on Blitz the editor itself does.
                 style: if cfg!(target_arch = "wasm32") { "overflow-y:auto;" },
-                onmounted: move |event: MountedEvent| placed.mounted(event.data()),
-                onpointerdown: move |event: PointerEvent| down.down(&event),
-                onpointermove: move |event: PointerEvent| moved.moved(&event),
-                onpointerup: move |_| up.up(),
-                ondoubleclick: move |_| twice.twice(),
                 div { class: "kf-code-editor-frame",
                     Editor {
                         state,
@@ -286,6 +276,8 @@ pub fn KeyflowEditor(
                         // The page beside it moves its caret too, and keeps
                         // the keys when it does.
                         takes_focus: false,
+                        // A chart is drawn as it's written.
+                        text_mouse: chord_at as WordAt,
                     }
                 }
             }
@@ -319,6 +311,16 @@ pub fn KeyflowEditor(
     }
 }
 
+/// The word round `at` (a chord with all its marks is one: spaces and bar
+/// lines end it), or nothing at `at` between two spaces.
+fn chord_at(text: &str, at: usize) -> std::ops::Range<usize> {
+    let ends = |c: char| c.is_whitespace() || c == '|';
+    let at = at.min(text.len());
+    let start = text[..at].rfind(ends).map_or(0, |space| space + text[space..].chars().next().map_or(1, char::len_utf8));
+    let end = text[at..].find(ends).map_or(text.len(), |space| at + space);
+    start..end
+}
+
 /// The bindings a chart buffer gets: select all, and Enter, Backspace and
 /// Delete as plain text does them. A chart isn't Markdown: no bold, list,
 /// heading or link keys (a host's own Ctrl keys, the palette's, the
@@ -335,4 +337,21 @@ fn chart_keymap() -> Keymap {
         })
         .with("Backspace", |s: &_| commands::delete_backward(s))
         .with("Delete", |s: &_| commands::delete_forward(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord_at;
+
+    #[test]
+    fn a_word_is_a_chord_with_its_marks() {
+        let text = "VS 4\n| 'F#m7/A . | é7";
+        let chord = text.find("'F").expect("the chord");
+        for at in [chord, chord + 3, chord + 7] {
+            assert_eq!(&text[chord_at(text, at)], "'F#m7/A", "from {at}");
+        }
+        assert_eq!(&text[chord_at(text, text.len())], "é7");
+        assert_eq!(&text[chord_at(text, 0)], "VS");
+        assert!(chord_at("a  b", 2).is_empty());
+    }
 }

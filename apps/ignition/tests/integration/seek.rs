@@ -157,13 +157,12 @@ fn a_seek_on_ignitions_bar_moves_the_playhead_the_section_and_the_lights_to_that
         ..Options::default()
     };
     let mut harness = Harness::open(&first, options).expect("the engine opens a song");
+    harness.engine.open_library(&config);
     harness.join("Phone").expect("the phone's window");
     harness.setlist(&folders.songs.display().to_string(), &folders.setlists.display().to_string(), &set.0).expect("the recital opened");
     let mut run = Run { harness, step: "Open Ignition".to_owned() };
 
-    run.until("the set's Overview", Duration::from_secs(30), |run| run.has("[data-home-press=open-view]"));
-    run.tap("[data-home-press=open-view]");
-    run.until("the bar over the transport", Duration::from_secs(20), |run| run.has("[data-home-progress=app] [data-progress-song]") && run.has("[data-home-transport]"));
+    run.until("the bar over the transport", Duration::from_secs(30), |run| run.has("[data-home-progress=app] [data-progress-song]") && run.has("[data-home-transport]"));
 
     // The song the engine has, by the same model the bar draws.
     let song = progress_view_model::song(&run.harness.engine.project.state());

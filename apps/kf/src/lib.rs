@@ -226,6 +226,27 @@ enum Commands {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Write a chart as a MusicXML 4.0 score, for a notation program.
+    ///
+    /// What the score can't hold, or has another way, is said on stderr.
+    ExportMusicxml {
+        /// Path to a .kf file, or `-` for stdin.
+        input: String,
+        /// The score to write; beside the input under its name if not given.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Write a chart as a MIDI file: chords, melodies, tempos, meters and
+    /// section markers, the repeats and jumps played out.
+    ///
+    /// What the file can't hold is said on stderr.
+    ExportMidi {
+        /// Path to a .kf file, or `-` for stdin.
+        input: String,
+        /// The file to write; beside the input under its name if not given.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Import a chordsheet.com source `.txt` and emit Keyflow text.
     ///
     /// Prints the converted `.kf` to stdout by default so it can be piped or
@@ -779,6 +800,26 @@ fn read_bytes(input: &str) -> Result<Vec<u8>, String> {
 
 fn parse_chart(source: &str) -> Result<Chart, String> {
     keyflow_lang::parse(source).map_err(|e| format!("{e}"))
+}
+
+/// The chart in `input` written as a file of `format`, and what the file
+/// doesn't have, or has another way, said.
+fn export_chart(input: &str, output: Option<PathBuf>, format: keyflow_export::Format) -> Result<(), String> {
+    let output = match output {
+        Some(output) => output,
+        None if input == "-" => return Err("A chart from stdin needs --output".to_owned()),
+        None => PathBuf::from(input).with_extension(format.extension()),
+    };
+    let file = keyflow_export::export_text(&read_source(input)?, format)?;
+    std::fs::write(&output, &file.bytes).map_err(|e| format!("Failed to write {}: {e}", output.display()))?;
+    for said in &file.losses {
+        eprintln!("  not in the file: {said}");
+    }
+    for said in &file.notes {
+        eprintln!("  {said}");
+    }
+    eprintln!("Wrote {}", output.display());
+    Ok(())
 }
 
 fn generate_midi_chart_text(input: &str) -> Result<String, String> {
@@ -1663,8 +1704,14 @@ fn run(cli: Cli) -> Result<(), String> {
         Commands::Chordsheet { input, output, manifest } => chordsheet_import(&input, output.as_deref(), manifest.as_deref()),
 
         Commands::MusicxmlKf { input, output } => {
-            let chart = keyflow_lang::musicxml::import_file(&input).map_err(|e| format!("musicxml import: {e}"))?;
-            let kf_text = keyflow_lang::text::chart::exporter::chart_to_keyflow(&chart);
+            let bytes = std::fs::read(&input).map_err(|e| format!("Failed to read {}: {e}", input.display()))?;
+            // Named for what it is: any other ending is read as MusicXML too.
+            let name = if bytes.starts_with(b"PK") { input.with_extension("mxl") } else { input.with_extension("musicxml") };
+            let read = keyflow_import::import(&name.file_name().unwrap_or_default().to_string_lossy(), &bytes).map_err(|e| format!("musicxml import: {e}"))?;
+            for said in read.losses.iter().chain(&read.notes) {
+                eprintln!("  {said}");
+            }
+            let kf_text = read.text;
             match output {
                 Some(output) => {
                     if let Some(parent) = output.parent()
@@ -1681,6 +1728,9 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
+
+        Commands::ExportMusicxml { input, output } => export_chart(&input, output, keyflow_export::Format::MusicXml),
+        Commands::ExportMidi { input, output } => export_chart(&input, output, keyflow_export::Format::Midi),
 
         Commands::MusicxmlCompare {
             musicxml,

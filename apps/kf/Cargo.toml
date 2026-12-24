@@ -45,6 +45,9 @@ chord-chart.workspace = true
 keyflow-lang = { workspace = true, features = ["manifest", "musicxml", "midi", "highlighting"] }
 engraver = { workspace = true, features = ["pdf"] }
 finale-import.workspace = true
+# Charts to and from other programs' files.
+keyflow-export.workspace = true
+keyflow-import.workspace = true
 lyric-alignment.workspace = true
 # `kf book`: concatenating part PDFs into instrument books (same lopdf
 # engraver's PDF export uses).

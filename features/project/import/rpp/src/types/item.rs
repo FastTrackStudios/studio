@@ -215,7 +215,8 @@ impl From<&str> for SourceType {
         match value.to_uppercase().as_str() {
             "WAVE" => SourceType::Wave,
             "MP3" => SourceType::Mp3,
-            "MIDI" => SourceType::Midi,
+            // `MIDIPOOL`: MIDI whose events its pool shares (`share_pools`).
+            "MIDI" | "MIDIPOOL" => SourceType::Midi,
             "VIDEO" => SourceType::Video,
             "SECTION" => SourceType::Section,
             "EMPTY" => SourceType::Empty,

@@ -62,24 +62,24 @@
    7 chart-document-text
   39 chart-editing
    9 chart-heard
-  46 chart-midi
+  48 chart-midi
    8 chart-part
   42 chart-reader
-  64 chord-chart
+  65 chord-chart
    5 chord-chart-view
   15 clap-extensions
   10 clap-host
    7 click-instrument
-  67 color-palette
+  68 color-palette
   68 comp
   11 comp-engine
- 192 comping
+ 194 comping
    8 comping-dsp
   22 components
   23 control-surface
    0 cradle-mix
    4 crash-report
- 191 curve
+ 193 curve
    0 daslight
    1 daw-convert
    2 daw-convert-ableton
@@ -192,7 +192,7 @@
    6 ignition-link
   17 input-select
    3 interchange
- 190 item
+ 192 item
    7 job-board
   28 jobs
    2 jobs-conformance
@@ -207,8 +207,9 @@
    0 keyflow-app
    1 keyflow-desktop-assembly
    2 keyflow-drive
-   5 keyflow-import
-  56 keyflow-lang
+   6 keyflow-export
+   7 keyflow-import
+  57 keyflow-lang
    0 keyflow-lsp
    4 keyflow-pages
    3 keyflow-playback
@@ -273,7 +274,7 @@
    8 mic-modeling-engine
   15 mic-modeling-view
   54 midi
-  61 midi-conventions
+  63 midi-conventions
   25 midi-device
    2 midi-device-conformance
    0 midi-device-fake
@@ -281,7 +282,7 @@
   15 midi-editor-canvas
   14 midi-editor-view
   16 midi-editor-view-model
-  92 midi-item
+  94 midi-item
    7 midi-item-document
   10 midi-item-player
    8 midi-ports
@@ -300,7 +301,7 @@
   15 modulation-view
   38 multiband
   36 multiband-dsp
-  66 music-catalog
+  67 music-catalog
   37 nam
   10 nam-engine
    0 nam-library
@@ -356,7 +357,7 @@
    7 preset-library
    0 pro-faces
    3 pro-tools
- 259 processor
+ 261 processor
   47 processor-conformance
   22 progress-view
   24 progress-view-model
@@ -485,7 +486,7 @@
   10 sound-card
    1 sound-space
   29 sound-tags
- 161 spelling
+ 162 spelling
    8 stage-3d
    4 stage-feed-inprocess
    4 stage-link
@@ -522,13 +523,13 @@
    8 system-video-writer
   30 telemetry
    0 tempo-detect
- 203 tempo-map
+ 205 tempo-map
    8 test-plugins
   62 theme
   17 theme-widget
- 280 time
+ 282 time
    3 time-conformance
- 191 timebase
+ 193 timebase
   11 timecode
   65 timeline
   29 timeline-editing
@@ -540,7 +541,7 @@
    8 tool-conformance
   27 tool-host
    4 tool-script
- 216 track
+ 218 track
    9 track-colours
    2 track-conformance
    7 track-fader

@@ -465,7 +465,7 @@ impl Keyflow {
                     }
                     why => why,
                 },
-                Action::Print | Action::SaveFile => self.hand_out(action),
+                Action::Print | Action::SaveFile | Action::SaveAs(_) => self.hand_out(action),
                 Action::CloseTab => self.close_shown(),
                 Action::NextTab => {
                     self.step_tab(1);

@@ -150,6 +150,13 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("a push", "' with a beat picked"),
     ("add a bar", "Insert"),
     ("a chord's quality", "Alt+↑ / Alt+↓ with a chord picked"),
+    ("select a note", "press its head, one of a chord's too, or a rest"),
+    ("select notes to there", "Shift-press another, or Shift → / ←"),
+    ("add a note to the selection", "Ctrl-press it (⌘ on a Mac), again to take it out"),
+    ("select notes in a box", "drag over the paper round them"),
+    ("move notes", "drag one up or down, or ↑ / ↓ by a semitone, Alt+Shift+↑ / ↓ by a step, Ctrl+↑ / ↓ by an octave"),
+    ("change selected notes", "1 to 7 their length, . a dot, + - = an accidental, J its spelling, T a tie"),
+    ("make notes rests", "Delete with notes picked"),
     // The note input modes.
     ("enter notes by name", "N, a duration (1 to 7), a letter"),
     ("enter notes by duration", "Shift+N, ↑ ↓ to the pitch, a duration"),
