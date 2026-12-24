@@ -298,6 +298,28 @@ pub struct ZoneChange {
     pub grid: Option<Option<u32>>,
 }
 
+/// Where a moment of the song is once its time has changed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Moment {
+    At(f64),
+    /// In a stretch that went; where that was closed up.
+    Gone(f64),
+}
+
+impl Moment {
+    fn at(self) -> f64 {
+        let (Moment::At(at) | Moment::Gone(at)) = self;
+        at
+    }
+
+    fn there(self) -> Option<f64> {
+        match self {
+            Moment::At(at) => Some(at),
+            Moment::Gone(_) => None,
+        }
+    }
+}
+
 /// A stroke the detector found that a hand took out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Refused {
@@ -387,6 +409,89 @@ impl EditGroup {
         self.refused.dedup();
         self.accepted.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.kind.cmp(&b.kind)));
         self.accepted.dedup();
+    }
+
+    /// The group with the song's time changed under it: where each moment
+    /// is now on the source lane (`recorded`: the events, the zones, what
+    /// was refused) and on the edit lane (`played`: where a hand put an
+    /// event, what was accepted). What was in a stretch that went goes.
+    #[must_use]
+    pub fn retimed(&self, recorded: impl Fn(f64) -> Moment, played: impl Fn(f64) -> Moment) -> EditGroup {
+        let events: Vec<Event> = self
+            .events
+            .iter()
+            .filter_map(|event| {
+                Some(Event {
+                    at: recorded(event.at).there()?,
+                    placed: event.placed.and_then(|at| played(at).there()),
+                    found_at: event.found_at.and_then(|at| recorded(at).there()),
+                    ..event.clone()
+                })
+            })
+            .collect();
+        let left: BTreeSet<&EventId> = events.iter().map(|event| &event.id).collect();
+        let stays = |ride: &Ride| left.contains(&ride.leader);
+        let rides: Vec<Option<Ride>> = events.iter().map(|event| event.ride.clone().filter(stays)).collect();
+        // A stretch lasts from where its start is now to where its end is.
+        let span = |from: f64, to: f64| {
+            let (from, to) = (recorded(from).at(), recorded(to).at());
+            (to - from >= SAME_STROKE).then_some((from, to))
+        };
+        let mut next = EditGroup {
+            events: events.into_iter().zip(rides).map(|(event, ride)| Event { ride, ..event }).collect(),
+            zones: self
+                .zones
+                .iter()
+                .filter_map(|zone| {
+                    let (start, end) = span(zone.start, zone.end)?;
+                    Some(Zone {
+                        start,
+                        end,
+                        ..zone.clone()
+                    })
+                })
+                .collect(),
+            refused: self
+                .refused
+                .iter()
+                .filter_map(|refused| {
+                    Some(Refused {
+                        at: recorded(refused.at).there()?,
+                        ..refused.clone()
+                    })
+                })
+                .collect(),
+            accepted: self
+                .accepted
+                .iter()
+                .filter_map(|accepted| {
+                    Some(Accepted {
+                        at: played(accepted.at).there()?,
+                        ..*accepted
+                    })
+                })
+                .collect(),
+            plan: self
+                .plan
+                .iter()
+                .filter_map(|step| {
+                    let mut step = step.clone();
+                    let had = !step.place.spans.is_empty();
+                    step.place.spans = step
+                        .place
+                        .spans
+                        .iter()
+                        .filter_map(|was| span(was.from, was.to).map(|(from, to)| Span { from, to }))
+                        .collect();
+                    // With no stretch left it would mean the whole song.
+                    (!had || !step.place.is_everywhere()).then_some(step)
+                })
+                .collect(),
+            ..self.clone()
+        };
+        next.sort();
+        next.sort_judged();
+        next
     }
 
     /// Whether `track` is one of its tracks.

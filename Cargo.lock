@@ -11731,6 +11731,7 @@ dependencies = [
  "automation",
  "comping",
  "curve",
+ "editing",
  "effect-chains",
  "item",
  "marker",

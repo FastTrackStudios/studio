@@ -1210,6 +1210,69 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
 }
 
 #[test]
+fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
+    use editing::{ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset};
+    let (source, edit) = (LaneId(1), LaneId(2));
+    let owner = lanes::Owner::Track(TrackId(1));
+    let mut actions: Vec<ProjectAction> = [(source, "Source"), (edit, "Edit")]
+        .map(|(id, name)| {
+            let lane = comping::Lane::new(id, name);
+            ProjectAction::Lanes(lanes::LaneAction {
+                owner,
+                action: CompingAction::AddLane { lane, at: None },
+            })
+        })
+        .to_vec();
+    // The recording from 1 s to 3 s, and on the edit lane its second half
+    // 20 ms earlier than it was played.
+    actions.push(
+        ItemAction::SetItemLane {
+            id: ItemId(10),
+            lane: Some(source),
+        }
+        .into(),
+    );
+    let slice = Item {
+        lane: Some(edit),
+        ..Item::new(ItemId(12), TrackId(1), "audio", 1.98, 1.0)
+    };
+    actions.push(ItemAction::AddItem { item: slice }.into());
+    let mut group = EditGroup::new(EditGroupId(1), "Kit", Preset::plain());
+    group.tracks = vec![GroupTrack {
+        lanes: Some(EditLanes { source, edit }),
+        ..GroupTrack::new(TrackId(1), [ClassLabel::new("A")])
+    }];
+    group.events = vec![Event {
+        placed: Some(2.0),
+        ..Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)
+    }];
+    actions.push(EditingAction::AddEditGroup { group }.into());
+    let project = timed().apply_all(&actions).unwrap();
+    let heard = |project: &ProjectState| {
+        let event = &project.editing.groups()[0].events[0];
+        (event.at, event.placed.unwrap())
+    };
+    let slower = project.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    // Both items play at half speed, from twice as late.
+    let (at, placed) = heard(&slower);
+    assert!((at - 4.04).abs() < 1e-9 && (placed - 4.0).abs() < 1e-9, "{at}, {placed}");
+    let (at, placed) = heard(&slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap());
+    assert!((at - 2.02).abs() < 1e-9 && (placed - 2.0).abs() < 1e-9, "{at}, {placed}");
+    // One whose items keep their time stays.
+    let still = project
+        .apply(
+            &TimebaseAction::SetTrackTimebase {
+                track: TrackId(1),
+                timebase: Some(Timebase::Time),
+            }
+            .into(),
+        )
+        .unwrap();
+    let still = still.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
+    assert_eq!(heard(&still), (2.02, 2.0));
+}
+
+#[test]
 fn an_item_moved_on_a_beats_track_is_pinned_where_it_lands() {
     let moved = timed()
         .apply(

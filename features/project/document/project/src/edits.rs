@@ -1,0 +1,69 @@
+//! What an edit keeps goes with its items: a tempo change that moves the
+//! items keeping their beats moves the hits found in them, the fills and
+//! what a hand decided, or the next cut would be made of the old song.
+
+use alloc::vec::Vec;
+
+use editing::{Editing, Moment};
+use item::Items;
+use track::TrackId;
+
+use crate::ProjectState;
+
+/// Where the items of one lane went, in time order.
+struct Went(Vec<Move>);
+
+/// One item's place, before and now.
+struct Move {
+    was: f64,
+    now: f64,
+    /// How much longer it lasts.
+    stretched: f64,
+}
+
+impl Went {
+    fn of(before: &Items, after: &Items, track: TrackId, lane: comping::LaneId) -> Went {
+        let mut moves: Vec<Move> = before
+            .on(track)
+            .filter(|item| item.lane == Some(lane))
+            .filter_map(|was| {
+                let now = after.get(was.id)?;
+                Some(Move {
+                    was: was.position,
+                    now: now.position,
+                    stretched: now.length / was.length,
+                })
+            })
+            .collect();
+        moves.sort_by(|a, b| a.was.total_cmp(&b.was));
+        Went(moves)
+    }
+
+    /// Where `at` is now: as far into the item there, the later of two that
+    /// overlap; before them all, as far before the first.
+    fn to(&self, at: f64) -> f64 {
+        let next = self.0.partition_point(|item| item.was <= at);
+        match self.0.get(next.saturating_sub(1)) {
+            Some(first) if next == 0 => at + first.now - first.was,
+            Some(item) => item.now + (at - item.was) * item.stretched,
+            None => at,
+        }
+    }
+}
+
+impl ProjectState {
+    /// The edit groups, moved as their items were from `before`: by one
+    /// track that has its lanes, as they are cut and moved as one.
+    pub(crate) fn edits_moved(&self, before: &Items) -> Editing {
+        if self.items.shares(before) {
+            return self.editing.clone();
+        }
+        Editing::from_groups(self.editing.groups().iter().map(|group| {
+            let Some((track, lanes)) = group.tracks.iter().find_map(|member| Some((member.track, member.lanes?))) else {
+                return group.clone();
+            };
+            let [recorded, played] = [lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, track, lane));
+            group.retimed(|at| Moment::At(recorded.to(at)), |at| Moment::At(played.to(at)))
+        }))
+    }
+}
