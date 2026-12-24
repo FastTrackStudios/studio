@@ -857,7 +857,10 @@ fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
     };
     let plain = slashes("F\nC");
     assert!(plain > 0);
-    assert_eq!(slashes("|: F\nC :|"), plain);
+    // The page writes a repeat out: both times through are drawn.
+    assert_eq!(slashes("|: F\nC :|"), 2 * plain);
+    assert_eq!(slashes("|: F :|"), plain, "one bar, twice");
+    assert_eq!(slashes("|: !F :|"), 0, "a hold asked for stays one");
     assert!(slashes("F_1\nC") < plain, "a length written is a hold");
 }
 

@@ -241,9 +241,11 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     };
     const PASTES: [&str; 3] = ["Paste", "Paste at half length", "Paste at double length"];
     const TAKE_OUT: [&str; 2] = ["Delete", "Delete and close up"];
-    const ON_A_NOTE: [&str; 5] = [
+    const ON_A_NOTE: [&str; 7] = [
         "Add chord",
         "Words",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
         "Select similar",
         "Select similar in these bars",
@@ -271,6 +273,7 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     );
     const CHORDS: &str = "Copy the chords only";
     let bar = [
+        "Cut",
         "Copy",
         CHORDS,
         "Delete",
@@ -278,17 +281,34 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Words",
         "Add a bar after",
         "Remove the bar",
+        "Start a line here",
+        "Start a page here",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
     ];
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
-    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| !["Cut", CHORDS].contains(label)).collect();
     assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
-        [&["Copy", CHORDS][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
+        [
+            &["Cut", "Copy", CHORDS][..],
+            &PASTES,
+            &[
+                "Add a bar after",
+                "Go to a bar or section",
+                "Transpose to a key",
+                "Select whole chart"
+            ]
+        ]
+        .concat(),
         "several bars have no one beat"
     );
-    assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
+    assert_eq!(
+        labels(Selected::Nothing, None, true),
+        ["Go to a bar or section", "Transpose to a key", "Select whole chart"]
+    );
 }
 
 #[test]
@@ -2942,6 +2962,12 @@ mod bars_and_sections {
         let made = after(bars, &[Action::CutNotes, Action::PasteAsNewBars]);
         assert_eq!(made[0], "VS 2\nG\nD\n\nCH 2\nAm\nD\n");
         assert_eq!(made[1], had, "before the bar after them, so where they were");
+        let bare = Selected::Beat { bar: 2, beat: 3 };
+        assert_eq!(
+            after(bare, &[Action::CutNotes])[0],
+            "VS 3\nG\nEm\nD\n\nCH 2\nAm\nD\n",
+            "a beat with nothing on it is its bar"
+        );
     }
 
     /// `selected`, then `keys` pressed, Ctrl held for those written `^d`:

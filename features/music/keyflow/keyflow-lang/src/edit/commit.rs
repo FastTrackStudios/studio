@@ -732,7 +732,37 @@ fn placed(
             }
         }
     }
-    Ok(edits)
+    Ok(edits.into_iter().map(|edit| marks_inside(source, edit)).collect())
+}
+
+/// `edit` with the marks its bar opens with (`T3/4`, `#G`, `->84bpm`) taken
+/// into it, when it makes the bar a block: a block is a bar of its own, and
+/// its marks go in it (`<< T3/4 C ; m{ … } >>`).
+fn marks_inside(source: &str, (start, end, text): (usize, usize, String)) -> (usize, usize, String) {
+    // The marks in the bar's own text, unless they're only words over it.
+    let own = lead(&text);
+    if let Some(block) = text.trim_start()[own.len()..].trim_start().strip_prefix("<<")
+        && own
+            .split_whitespace()
+            .any(|word| word.starts_with(['T', '!', '#', 'b']) || word.starts_with("->"))
+    {
+        let block = block.trim_start();
+        let block = block.strip_prefix(own).unwrap_or(block).trim_start();
+        let text = format!("<< {own} {block}");
+        return (start, end, text);
+    }
+    let Some(block) = text.strip_prefix("<<") else {
+        return (start, end, text);
+    };
+    let line = line_of(source, start).0;
+    let from = source[line..start].rfind('|').map_or(line, |bar| line + bar + 1);
+    let before = &source[from..start];
+    let marks = before.trim();
+    if marks.is_empty() || lead(marks) != marks {
+        return (start, end, text);
+    }
+    let from = from + before.len() - before.trim_start().len();
+    (from, end, format!("<< {marks} {}", block.trim_start()))
 }
 
 /// The bars of a rest that was broken into (`r1 | C | r1 | r1`), with the
@@ -1670,6 +1700,36 @@ mod tests {
         let out = input.apply(&mut score, Op::Letter('G'));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
         assert!(new.contains("!T3/4 G"), "{new}");
+    }
+
+    /// A bar that opens with a new meter, key or tempo takes notes, and more
+    /// after them; the marks stay its own, and the bars after it as they were.
+    #[test]
+    fn a_bar_that_opens_with_marks_takes_notes() {
+        for (marks, section) in [("T3/4", "BR 2 bBb"), ("bBb T3/4", "BR 2"), ("->84bpm", "BR 2"), ("T3/4", "BR 2")] {
+            let mut text = format!("T - A\n#G 120bpm 4/4\n\nVS 2\nG\nC\n\n{section}\n{marks} Bb\nEb\n");
+            let before = parse_chart(&text).unwrap();
+            let meters = |chart: &Chart| measures(chart).iter().map(|bar| bar.time_signature).collect::<Vec<_>>();
+            for (tick, letter) in [(0_u32, 'D'), (1, 'F')] {
+                let chart = parse_chart(&text).unwrap();
+                let mut score = Score::from_text(&text, &chart);
+                let mut input = InputState {
+                    mode: Mode::NoteName,
+                    target: Target::Notes,
+                    ..InputState::default()
+                };
+                let tick = tick * crate::edit::TICKS_PER_WHOLE / 4;
+                input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 2, tick }));
+                input.apply(&mut score, Op::Duration(Value::Quarter));
+                let out = input.apply(&mut score, Op::Letter(letter));
+                text = write_bars(&text, &chart, &score, &out.changed).unwrap_or_else(|why| panic!("{marks} {letter}: {why}\n{text}"));
+            }
+            assert!(text.contains(&format!("<< {marks} Bb ; m{{ D")), "{text}");
+            let after = parse_chart(&text).unwrap();
+            assert_eq!(meters(&after), meters(&before), "{text}");
+            assert_eq!(after.key_changes.len(), before.key_changes.len(), "{text}");
+            assert_eq!(measures(&after)[2].melodies.len(), 1, "{text}");
+        }
     }
 
     #[test]
