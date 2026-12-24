@@ -128,10 +128,13 @@ pub enum Action {
     /// The selected bars' chords kept without their melodies: pasted, they
     /// leave the melodies there alone.
     CopyChords,
-    /// The notes selected kept, and rests in their place.
+    /// The notes selected kept, and rests in their place; bars selected
+    /// kept and taken out.
     CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
+    /// The bars kept put in as new bars before the selection.
+    PasteAsNewBars,
     /// In note input the last note again; else the selected bars written
     /// again after themselves.
     Repeat,
@@ -140,7 +143,9 @@ pub enum Action {
     LongRest,
     /// A bar added after the selected one.
     AddBar,
-    /// The selected bar out.
+    /// A bar added before the selected one.
+    AddBarBefore,
+    /// The selected bars out.
     RemoveBar,
     /// The selected section's name typed.
     RenameSection,
@@ -537,6 +542,7 @@ impl Action {
             Action::NoteMark(NoteMark::LetRing),
             Action::GraceNote,
             Action::AddBar,
+            Action::AddBarBefore,
             Action::RemoveBar,
             Action::RenameSection,
             Action::SectionAgain,
@@ -553,6 +559,7 @@ impl Action {
             Action::CopyChords,
             Action::CutNotes,
             Action::PasteBars,
+            Action::PasteAsNewBars,
             Action::Repeat,
             Action::LongRest,
         ]);
@@ -647,9 +654,11 @@ impl Action {
             Action::CopyChords => "bars.copy-chords".into(),
             Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
+            Action::PasteAsNewBars => "bars.paste-new".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
             Action::AddBar => "chart.add-bar".into(),
+            Action::AddBarBefore => "chart.add-bar-before".into(),
             Action::RemoveBar => "chart.remove-bar".into(),
             Action::RenameSection => "chart.rename-section".into(),
             Action::SectionAgain => "section.again".into(),
@@ -751,11 +760,13 @@ impl Action {
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
             Action::CopyBars => "Copy".into(),
             Action::CopyChords => "Copy the chords only".into(),
-            Action::CutNotes => "Cut the notes".into(),
+            Action::CutNotes => "Cut".into(),
             Action::PasteBars => "Paste".into(),
+            Action::PasteAsNewBars => "Paste as new bars before".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
+            Action::AddBarBefore => "Add a bar before".into(),
             Action::RemoveBar => "Remove the bar".into(),
             Action::RenameSection => "Rename the section".into(),
             Action::SectionAgain => "The section again (linked)".into(),
@@ -855,8 +866,10 @@ impl Action {
             Action::CopyBars => "Ctrl+C",
             Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
+            Action::PasteAsNewBars => "Ctrl+Shift+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
+            Action::AddBarBefore => "Shift+Insert",
             Action::RemoveBar => "Ctrl+Delete",
             Action::RenameSection => "Enter",
             Action::SectionAgain => "Ctrl+D",
@@ -989,6 +1002,7 @@ impl Action {
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
             Action::AddBar => page(V::InsertBar),
+            Action::AddBarBefore => page(V::InsertBarBefore),
             Action::RemoveBar => page(V::ChartRemoveBar),
             Action::RenameSection => page(V::RenameSection),
             Action::Palette => Does::Slots(SlotAction::Toggle { slot: Slot::Left }),
@@ -1035,6 +1049,7 @@ impl Action {
             | Action::CopyChords
             | Action::CutNotes
             | Action::PasteBars
+            | Action::PasteAsNewBars
             | Action::Repeat
             | Action::LongRest
             | Action::Undo
@@ -1069,6 +1084,7 @@ impl Action {
             ("c", true, false, false) => Some(Action::CopyBars),
             ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
+            ("v", true, false, true) => Some(Action::PasteAsNewBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
             ("o", false, false, true) => Some(Action::Articulate(Articulation::Marcato)),

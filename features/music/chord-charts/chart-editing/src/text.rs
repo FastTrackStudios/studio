@@ -15,6 +15,7 @@ use keyflow_lang::edit::{ChordBar, Slot as Line, chords, long_rests};
 use keyflow_lang::text::chart::{parse_chart, read_chart};
 use keyflow_lang::text::rests::rest_run;
 
+use crate::bars::At;
 use crate::page::{drawn, drawn_bars};
 
 /// `text` after `action`.
@@ -87,8 +88,24 @@ pub fn edit_text(text: &str, action: &ChartAction) -> Result<String, ChartRefusa
             line.events[i].slot = Line::Chord(moved);
             Ok(())
         })?,
-        ChartAction::AddBar { after } => crate::bars::add_bar(text, &chart, *after)?,
-        ChartAction::RemoveBar { bar } => crate::bars::remove_bar(text, &chart, *bar)?,
+        ChartAction::AddBar { after: 0 } => crate::bars::insert(text, At::Before(1), "")?,
+        ChartAction::AddBar { after } => crate::bars::insert(text, At::After(*after), "")?,
+        ChartAction::InsertBars { before, bars } => crate::bars::insert(text, At::Before(*before), bars)?,
+        ChartAction::RemoveBar { bar } => {
+            let bars = |section: usize| chart.sections[section].measures().len();
+            let mut last = 0;
+            for section in sections(&chart) {
+                last += bars(section);
+                if *bar as usize <= last {
+                    if bars(section) == 1 {
+                        return Err(ChartRefusal::OnlyBar { bar: *bar });
+                    }
+                    break;
+                }
+            }
+            crate::bars::remove(text, *bar, *bar)?
+        }
+        ChartAction::RemoveBars { from, to } => crate::bars::remove(text, *from, *to)?,
         ChartAction::NameSection { section, name } => name_section(text, &chart, *section, name)?,
         ChartAction::MoveSection { section, to } => move_section(text, &chart, *section, *to)?,
         ChartAction::SetKey { bar, key } => set_key(text, &chart, *bar, key)?,
@@ -206,21 +223,18 @@ pub fn rests_over(text: &str, from: u32, to: u32) -> Result<Vec<ChartAction>, Ch
 fn inside_a_long_rest(text: &str, chart: &Chart, action: &ChartAction) -> Result<Option<String>, ChartRefusal> {
     let bars = drawn_bars(chart);
     let run = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).and_then(|measure| measure.rest_run);
-    // The bar, and how many bars more there are after it.
-    let (bar, more) = match action {
-        ChartAction::AddBar { after } if run(*after).is_some_and(|run| !run.is_last()) => (*after, 1),
-        ChartAction::RemoveBar { bar } if run(*bar).is_some() => (*bar, -1),
+    let bar = match action {
         ChartAction::SetBarMark {
             bar,
             mark: BarMark::RepeatEnd { .. },
             ..
-        } if run(*bar).is_some_and(|run| !run.is_last()) => (*bar, 0),
+        } if run(*bar).is_some_and(|run| !run.is_last()) => *bar,
         ChartAction::SetBarMark { bar, mark, .. }
             if !matches!(mark, BarMark::RepeatEnd { .. }) && run(*bar).is_some_and(|run| !run.is_first()) =>
         {
-            (*bar, 0)
+            *bar
         }
-        ChartAction::SetKey { bar, .. } | ChartAction::SetCue { bar, .. } if run(*bar).is_some_and(|run| !run.is_first()) => (*bar, 0),
+        ChartAction::SetKey { bar, .. } | ChartAction::SetCue { bar, .. } if run(*bar).is_some_and(|run| !run.is_first()) => *bar,
         _ => return Ok(None),
     };
     // The language counts a count-in's bars too.
@@ -235,8 +249,7 @@ fn inside_a_long_rest(text: &str, chart: &Chart, action: &ChartAction) -> Result
         return Ok(None);
     };
     let edited = edit_text(&apart, action)?;
-    let end = rest.end.saturating_add_signed(more);
-    long_rests::joined(&edited, rest.start..end).map(Some).map_err(why)
+    long_rests::joined(&edited, rest).map(Some).map_err(why)
 }
 
 /// The articulations the chord written on `beat` of `bar` has (none when
@@ -543,6 +556,13 @@ pub(crate) fn drop_bar(lines: &mut [(String, Vec<Stamp>)], bar: usize) {
     }
 }
 
+/// Bars `bars`' words gone.
+pub(crate) fn drop_bars(lines: &mut [(String, Vec<Stamp>)], bars: std::ops::RangeInclusive<usize>) {
+    for (_, stamps) in lines.iter_mut() {
+        stamps.retain(|stamp| !bars.contains(&stamp.bar));
+    }
+}
+
 /// The lyric lanes of section block `block`, a verse each: from each
 /// `[lyrics` line to the next, the last to the block's end.
 pub(crate) fn lanes(text: &str, block: (usize, usize)) -> Vec<(usize, usize)> {
@@ -686,12 +706,25 @@ fn move_section(text: &str, chart: &Chart, section: u32, to: u32) -> Result<Stri
     };
     let rest = format!("{}{}", &text[..moved.0], &text[moved.1..]);
     let (head, tail) = rest.split_at(at);
+    // A blank line between the sections, however the last one ended.
+    let apart = text[..moved.0].ends_with("\n\n") || text[moved.0..moved.1].ends_with("\n\n");
+    let gap = |s: &str| if apart && !s.ends_with("\n\n") { "\n" } else { "" };
     let mut out = ensure(head);
     if head.is_empty() {
         out.clear();
+    } else {
+        out.push_str(gap(head));
     }
     out.push_str(&moved_text);
+    if tail.is_empty() {
+        out.truncate(out.trim_end().len() + 1);
+    } else {
+        out.push_str(gap(&moved_text));
+    }
     out.push_str(tail);
+    if insert_at < moved.0 && moved.1 == text.len() {
+        out.truncate(out.trim_end().len() + 1);
+    }
     Ok(out)
 }
 
@@ -718,14 +751,13 @@ pub(crate) fn is_key_token(word: &str) -> bool {
 }
 
 pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
-    let places = places(text, chart)?;
-    let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
+    let (section, index) = place_of(chart, bar)?;
     // Blank: the change taken off, the key before it going on.
     let token = if key.trim().is_empty() { String::new() } else { key_token(key) };
     if bar == 1 {
         // The chart's first bar: its key is the chart's, on the header's
         // key line (`#C 120bpm 4/4`), and no key change on its section.
-        let (start, end) = header(text, chart, place.section)?;
+        let (start, end) = header(text, chart, section)?;
         let mut at = 0;
         for line in text[..start].split_inclusive('\n') {
             let words: Vec<&str> = line.trim_end_matches('\n').split(' ').collect();
@@ -745,8 +777,8 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
             at += line.len();
         }
     }
-    let (start, end) = header(text, chart, place.section)?;
-    if place.index == 0 && start != end {
+    let (start, end) = header(text, chart, section)?;
+    if index == 0 && start != end {
         // A section's first bar: the key goes on its header, last.
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
@@ -755,16 +787,32 @@ pub(crate) fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<
             vec![((start, end), format!("{}\n", format!("{} {token}", kept.join(" ")).trim_end()))],
         ));
     }
-    let (start, end) = place.line;
-    let line = &text[start..end];
-    let bare = line
-        .split_once(' ')
-        .filter(|(first, _)| is_key_token(first))
-        .map_or(line, |(_, rest)| rest);
-    Ok(splice(
-        text,
-        vec![((start, end), format!("{token} {bare}").trim_start().to_owned())],
-    ))
+    let (start, end) = crate::marks::span(text, chart, bar)?;
+    let mut own = text[start..end].to_owned();
+    // The key it had out, wherever among its marks.
+    for ((from, to), _) in crate::marks::leading(&text[start..end])
+        .into_iter()
+        .filter(|(_, word)| is_key_token(word))
+        .rev()
+    {
+        let gap = own[to..].len() - own[to..].trim_start().len();
+        own.replace_range(from..to + gap, "");
+    }
+    Ok(splice(text, vec![((start, end), format!("{token} {own}").trim_start().to_owned())]))
+}
+
+/// Drawn bar `bar`'s section (its index in `chart.sections`) and its place
+/// in it.
+fn place_of(chart: &Chart, bar: u32) -> Result<(usize, usize), ChartRefusal> {
+    let mut left = bar.checked_sub(1).ok_or(ChartRefusal::NoSuchBar { bar })? as usize;
+    for section in sections(chart) {
+        let bars = chart.sections[section].measures().len();
+        if left < bars {
+            return Ok((section, left));
+        }
+        left -= bars;
+    }
+    Err(ChartRefusal::NoSuchBar { bar })
 }
 
 /// Typed words without what opens them: the verse they are of (`2. Then I
