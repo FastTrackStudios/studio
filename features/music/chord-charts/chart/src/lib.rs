@@ -437,6 +437,9 @@ pub enum HeaderField {
     /// What stands at the foot of every page (blank: the app's own; `-`
     /// for nothing).
     Footer,
+    /// The next line's new key and meter at the end of this one: `false` for
+    /// not (blank: printed).
+    CourtesySigns,
     /// Whose fretboard diagrams stand under the title, `guitar` or
     /// `ukulele` (blank: none).
     Fretboards,
@@ -454,6 +457,7 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
+            Self::CourtesySigns => Some("courtesy_signs"),
             Self::Fretboards => Some("fretboards"),
             Self::Frets => Some("frets"),
             Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,

@@ -353,10 +353,7 @@ impl Keyflow {
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
-            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| {
-                let note = app_frame::song::NoteValue::counted_in(last_page.meter.0.into(), last_page.meter.1.into());
-                app_frame::song::shown_bpm(bpm, note).round() as u32
-            })),
+            tempo_mark: Signal::new(tempo_counted(&last_page)),
             agreed: Signal::new(buffer.doc.to_string()),
             text_picked: Signal::new(Vec::new()),
             editor: Signal::new(buffer),
@@ -1291,11 +1288,13 @@ impl Keyflow {
         page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
-    /// The bars selected as bars or as a section, not a chord or note in one.
+    /// The bars selected as bars or as a section, or the one a beat with
+    /// nothing on it is in; not a chord or note in one.
     fn whole_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
         match self.page.peek().selected {
             Selected::Bar(_) | Selected::Bars { .. } | Selected::Section(_) => self.bars_or_section(),
+            Selected::Beat { .. } if !self.on_notes() && !self.on_symbol() => self.selected_bars(),
             Selected::Beat { .. } | Selected::Nothing => None,
         }
     }
@@ -1598,6 +1597,10 @@ impl Keyflow {
         {
             self.retitle(&page.title);
             self.marks_follow(&self.last_page.peek().clone(), &page);
+            let tempo = tempo_counted(&page);
+            if tempo_counted(&self.last_page.peek()) != tempo {
+                self.tempo_mark.set(tempo);
+            }
             self.last_page.set(page);
             self.keep_beat_in_bar();
         }
@@ -2109,6 +2112,15 @@ pub(crate) fn speaks(before: &PageState, now: &PageState) -> bool {
     let moved = before.input != now.input || before.selected != now.selected;
     let busy = now.selected != notation_view::gesture::Selected::Nothing || now.input.mode != keyflow_lang::edit::Mode::Normal;
     moved && busy
+}
+
+/// `page`'s tempo as it's printed, in the note its meter counts: what the
+/// palette's tempo change starts from.
+pub(crate) fn tempo_counted(page: &chart::ChartPage) -> u32 {
+    page.tempo.map_or(120, |bpm| {
+        let note = app_frame::song::NoteValue::counted_in(page.meter.0.into(), page.meter.1.into());
+        app_frame::song::shown_bpm(bpm, note).round() as u32
+    })
 }
 
 /// Whether key `name` moves the caret of a text, or deletes at it.

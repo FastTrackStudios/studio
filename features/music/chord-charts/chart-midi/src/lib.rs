@@ -133,7 +133,7 @@ pub fn written_bars(chart: &Chart) -> Vec<PlacedBar> {
 use chord_chart::chart::settings::{ChartSetting, SettingValue};
 
 /// The settings a chart can write as `\name = value`.
-pub const SETTINGS: [ChartSetting; 12] = [
+pub const SETTINGS: [ChartSetting; 13] = [
     ChartSetting::SmartRepeats,
     ChartSetting::AutoRhythmSlashes,
     ChartSetting::PushAltersRhythm,
@@ -144,6 +144,7 @@ pub const SETTINGS: [ChartSetting; 12] = [
     ChartSetting::BarsPerLine,
     ChartSetting::Paper,
     ChartSetting::Footer,
+    ChartSetting::CourtesySigns,
     ChartSetting::Fretboards,
     ChartSetting::Frets,
 ];

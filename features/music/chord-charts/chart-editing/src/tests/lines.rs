@@ -749,6 +749,7 @@ fn a_setting_of_the_page_is_one_line_of_the_header_written_changed_and_taken_off
         (HeaderField::BarsPerLine, "6", "\\bars_per_line = 6\n", "6"),
         (HeaderField::Paper, "Letter", "\\paper = letter\n", "letter"),
         (HeaderField::Footer, "Second set", "\\footer = \"Second set\"\n", "Second set"),
+        (HeaderField::CourtesySigns, "false", "\\courtesy_signs = false\n", "false"),
         (HeaderField::Fretboards, "guitar", "\\fretboards = guitar\n", "guitar"),
         (
             HeaderField::Frets,

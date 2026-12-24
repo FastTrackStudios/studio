@@ -323,7 +323,11 @@ fn a_note_left_to_ring_has_a_tie_into_nothing() {
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
     let result = render("K\n#B 86bpm 4/4\n\nVS 2\nB E\n\nVS 2 #C\nC F\n");
-    assert_eq!(count_glyphs(&result.scene, '\u{E261}'), 5, "five naturals cancel B major's sharps");
+    assert_eq!(
+        count_glyphs(&result.scene, '\u{E261}'),
+        10,
+        "five naturals cancel B major's sharps, there and as a courtesy at the end of the line before"
+    );
 }
 
 #[test]
@@ -853,6 +857,9 @@ fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
     };
     let plain = slashes("F\nC");
     assert!(plain > 0);
-    assert_eq!(slashes("|: F\nC :|"), plain);
+    // The page writes a repeat out: both times through are drawn.
+    assert_eq!(slashes("|: F\nC :|"), 2 * plain);
+    assert_eq!(slashes("|: F :|"), plain, "one bar, twice");
+    assert_eq!(slashes("|: !F :|"), 0, "a hold asked for stays one");
     assert!(slashes("F_1\nC") < plain, "a length written is a hold");
 }
