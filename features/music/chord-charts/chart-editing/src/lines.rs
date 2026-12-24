@@ -297,6 +297,12 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         .map(|s| header(text, chart, *s))
         .transpose()?
         .map_or(text.len(), |(start, _)| start);
+    let counts =
+        |line: &str| line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok());
+    let first_section = lines
+        .iter()
+        .find(|(_, line)| counts(line))
+        .map_or(first_section, |(start, _)| first_section.min(*start));
     let head: Vec<&(usize, &str)> = lines
         .iter()
         .filter(|(start, line)| *start < first_section && !line.trim().is_empty() && !line.trim_start().starts_with(';'))
@@ -483,9 +489,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     why: "a count-in is 0 to 8 bars".to_owned(),
                 })?
             };
-            let count = lines.iter().find(|(_, line)| {
-                line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok())
-            });
+            let count = lines.iter().find(|(_, line)| counts(line));
             let new = if bars == 0 { String::new() } else { format!("Count {bars}\n") };
             match count {
                 Some(found) => {

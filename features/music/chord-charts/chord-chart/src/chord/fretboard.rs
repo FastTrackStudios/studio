@@ -1,6 +1,8 @@
 //! Where a chord is held on a guitar's or a ukulele's neck: the shape for its
 //! diagram, found from its notes, or written (`x32010`).
 
+use std::fmt;
+
 use super::Chord;
 use crate::key::Key;
 use crate::primitives::Note;
@@ -104,6 +106,21 @@ impl Shape {
 
     fn lowest(&self) -> u8 {
         self.pressed().min().unwrap_or(1)
+    }
+}
+
+/// As players write it, [`Shape::parse`]d back.
+impl fmt::Display for Shape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let between = if self.highest() > 9 { "-" } else { "" };
+        for (n, fret) in self.frets.iter().enumerate() {
+            let before = if n > 0 { between } else { "" };
+            match fret {
+                Some(fret) => write!(f, "{before}{fret}")?,
+                None => write!(f, "{before}x")?,
+            }
+        }
+        Ok(())
     }
 }
 

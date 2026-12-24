@@ -105,6 +105,11 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
         vec![
             (one_bar, Row::window("Add chord", Action::TypeChord)),
             (one_bar, Row::window("Words", Action::Words)),
+            // A chord's symbol is its beat; on notes it is theirs.
+            (
+                matches!(page.selected, Selected::Beat { .. }) && !noted,
+                Row::window("Fretboard shape…", Action::Frets),
+            ),
         ],
         // On notes these are their bar's, and the key closes up what is left
         // of it.

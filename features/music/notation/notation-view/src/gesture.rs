@@ -71,6 +71,9 @@ pub enum Entry {
     SectionName,
     /// A cue over the selected bar.
     Cue,
+    /// How the selected chord is held: a fret for each string
+    /// ([`crate::frets`]).
+    Frets,
     /// In note input, the selected chord symbol typed again.
     Retype,
     /// The mark selected, typed again: a dynamic's letters, a tempo's
@@ -87,6 +90,7 @@ impl Entry {
             Entry::Syllable(_) => "word",
             Entry::SectionName => "section name",
             Entry::Cue => "cue",
+            Entry::Frets => "frets",
             Entry::Retype => "chord",
             Entry::Mark => "mark",
         }
@@ -868,6 +872,7 @@ pub fn status(page: &ChartPage, editing: &Editing) -> String {
             let hint = match typed.entry {
                 Entry::Words => " · `:2.5 ` first puts them on the and of 2, `2. ` in verse 2",
                 Entry::Cue => " · `^` first puts it over the bar, `@drums ` makes it theirs, blank takes the bar's cues away",
+                Entry::Frets => " · from the lowest string, `x` silent, `0` open; blank finds one again",
                 _ => "",
             };
             format!("{place} · {}: {text}▏{hint}", typed.entry.name())

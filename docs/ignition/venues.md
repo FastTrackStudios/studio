@@ -76,8 +76,11 @@ A venue's `safety.json` sets `venue_ceiling_hz` and protected fixtures; the
 safety clamp applies it after everything else, on every frame. A look's
 Strobe step on a venue with a ceiling of 8 Hz plays at 8 Hz at most: its light,
 the dimmer and the colour together, so a colour that flickers to black counts
-too. A fixture's own shutter strobe is held open under a ceiling below 22 Hz,
-since no fixture profile says how fast it goes: flash the dimmer instead.
+too. A fixture's own shutter strobe is slowed to the ceiling where its profile
+gives the speed in hertz (a strobe range's `physical` span, or "1-20 Hz" in its
+meaning). Where it doesn't, the shutter is held open and the dimmer strobes the
+light at the ceiling; a fixture with nothing to dim is held open. A fixture's
+flashes by either count together, and the strip says "Strobe slowed to 3 Hz".
 (Wired.)
 
 A rule in `safety.json` that names a group, role or tag the rig hasn't got holds
