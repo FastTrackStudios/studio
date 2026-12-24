@@ -114,7 +114,7 @@ fn the_waltz_second_vox_item_starts_3_6_s_into_its_media() {
 #[test]
 fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     let (state, notes) = opened(&one_item(
-        "      PLAYRATE 2 1 3 -1 0 0.0025\n      FADEIN 1 0.25 0 0 0 0 0\n      VOLPAN 8 0.5 1 -1\n      CHANMODE 1\n      LOOP 1",
+        "      PLAYRATE 2 1 3 -1 0 0.0025\n      FADEIN 1 0.25 0 0 0 0 0\n      VOLPAN 2000 0.5 1 -1\n      CHANMODE 1\n      LOOP 1",
     ));
     let item = &state.items.all()[0];
     assert_eq!(item.rate, 2.0, "kept: the document holds a rate");
@@ -123,7 +123,7 @@ fn what_an_item_holds_beyond_the_contracts_is_noted_where_it_is() {
     assert_eq!(
         said,
         [
-            format!("{place}: gain 8: held at 4"),
+            format!("{place}: gain 2000: held at 1000"),
             format!("{place}: channel mode ReverseStereo: played as normal"),
         ]
     );

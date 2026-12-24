@@ -580,3 +580,29 @@ fn a_track_heard_through_a_send_into_a_bus_is_heard_on_both_sides() {
     let [left, right] = samples(&path).chunks(2).fold([0.0f32; 2], |most, frame| [most[0].max(frame[0].abs()), most[1].max(frame[1].abs())]);
     assert!(left > 0.3 && (left - right).abs() < 1e-4, "both sides through the send: {left}, {right}");
 }
+
+/// A listen to a track in a muted folder reads as a muted track's does:
+/// nothing after its fader, itself before it; the same in one pass of the
+/// mix as made alone.
+#[test]
+fn a_track_in_a_muted_folder_is_heard_before_its_fader_and_not_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = small_song(dir.path());
+    let folder = TrackId(3);
+    run(&engine, ProjectAction::Track(TrackAction::AddTrack { track: Track::new(folder, "Folder") }));
+    run(&engine, ProjectAction::Track(TrackAction::MoveTrack { id: TrackId(1), parent: Some(folder), to: 0 }));
+    run(&engine, ProjectAction::Mixer(MixerAction::SetMute { id: StripId::Track(folder), muted: true }));
+    let span = render::Span::new(0.0, 2.0);
+    let points = [render::Tap::PostFader, render::Tap::PostFx].map(|at| render::Point { track: TrackId(1), at }).to_vec();
+    let files = engine
+        .listening
+        .render_points(render::RenderPoints { points: points.clone(), span, folder: Some(dir.path().display().to_string()), exact: true, master: None })
+        .unwrap();
+    let heard = engine
+        .listening
+        .listen(render::Listen { points, span, solo: Default::default(), fresh: true, exact: true, bands: render::Bands::Octave })
+        .unwrap();
+    let together: Vec<bool> = files.iter().map(|file| file.loudness.peak_dbfs > -20.0).collect();
+    let alone: Vec<bool> = heard.points.iter().map(|point| point.figures.loudness.peak_dbfs > -20.0).collect();
+    assert_eq!((together, alone), (vec![false, true], vec![false, true]));
+}
