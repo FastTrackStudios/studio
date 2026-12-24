@@ -941,7 +941,9 @@ impl Action {
             Action::Accidental(_) => "+",
             Action::Mark(Mark::Break(Starts::Line)) => "Ctrl+Enter",
             Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
-            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords | Action::Frets => "palette",
+            Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords | Action::Frets => {
+                "palette"
+            }
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
             Action::Mix(_) => "]",

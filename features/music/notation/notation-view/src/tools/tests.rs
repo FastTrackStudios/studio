@@ -545,16 +545,27 @@ fn a_chords_shape_is_typed_over_the_one_found_and_written_among_the_charts_own()
         assert_eq!(typed(&mut context, key), None);
     }
     assert_eq!(typed(&mut context, "Enter"), None, "two strings aren't a shape");
-    assert!(context.said.as_deref().is_some_and(|said| said.contains("6 strings")), "{:?}", context.said);
+    assert!(
+        context.said.as_deref().is_some_and(|said| said.contains("6 strings")),
+        "{:?}",
+        context.said
+    );
     for key in ["5", "5", "5", "3"] {
         assert_eq!(typed(&mut context, key), None);
     }
-    let header = |field, value: &str| ChartAction::SetHeader { field, value: value.into() };
+    let header = |field, value: &str| ChartAction::SetHeader {
+        field,
+        value: value.into(),
+    };
     assert_eq!(
         typed(&mut context, "Enter"),
         Some(header(chart::HeaderField::Frets, "G 355433, C x35553"))
     );
-    assert_eq!(context.more, [header(chart::HeaderField::Fretboards, "guitar")], "and its diagrams shown");
+    assert_eq!(
+        context.more,
+        [header(chart::HeaderField::Fretboards, "guitar")],
+        "and its diagrams shown"
+    );
     assert_eq!(field(&context), None);
 
     context.editing = on(2, 2);
