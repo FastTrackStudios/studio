@@ -62,12 +62,19 @@ pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, ho
     }
 }
 
-/// The rack over the strips shown (`tracks`, in order), scrolled with them
+/// The inserts with their controls shown, kept by a host that shows more
+/// than one mixer (the tracks' and the master's), so their racks agree.
+#[derive(Clone, Copy, PartialEq)]
+pub struct InsertsShown(pub Signal<Vec<BlockId>>);
+
+/// The rack over the strips shown (`owners`, in order), scrolled with them
 /// (`scroll`), in a mixer `room` wide and tall.
 #[component]
 pub(super) fn InsertRack(
     project: ProjectState,
-    tracks: Vec<TrackId>,
+    owners: Vec<Owner>,
+    /// The owners of the inserts in the rack next to it, as tall as this one.
+    beside: Vec<Owner>,
     picked: Vec<TrackId>,
     width: f64,
     scroll: ReadSignal<f64>,
@@ -91,9 +98,9 @@ pub(super) fn InsertRack(
         let x = index as f64 * width - at;
         x + width >= -room.0 && x <= 2.0 * room.0.max(width)
     };
-    let columns = tracks.iter().map(|track| Owner::Track(*track)).map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) });
-    let rack = std::rc::Rc::new(Rack { columns: columns.collect(), width, open: open() });
-    let height = rack.height();
+    let of = |owners: Vec<Owner>| Rack { columns: owners.into_iter().map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) }).collect(), width, open: open() };
+    let rack = std::rc::Rc::new(of(owners));
+    let height = rack.height().max(of(beside).height());
     let total = rack.columns.len() as f64 * width;
     let tall = height.min((room.1 * 0.45).max(3.0 * ROW));
     let ground = look.mixer.strip.css();

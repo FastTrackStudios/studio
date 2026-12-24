@@ -44,6 +44,7 @@ pub mod hit;
 pub mod input;
 pub mod inserts;
 pub mod list;
+pub mod loudness;
 pub mod meters;
 pub mod modes;
 pub mod output;

@@ -1048,6 +1048,12 @@ impl Screen {
         if let Action::MixerView(asked) = &action {
             let source = self.platform.studio.borrow().source.get();
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            if *asked == mixer::MixerViewAction::ResetLoudness {
+                if let Some(meters) = &self.meters {
+                    meters.measure_master_afresh();
+                }
+                return Ok(None);
+            }
             return self.mixer_remote.scroll(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
         // The 3D stage's camera: the viewer keys were last pressed in.
@@ -4907,17 +4913,37 @@ pub fn MixerPanelHere() -> Element {
     let published = screen.mixer_geometry.clone();
     // The wheel over the strips: `mixer_view.scroll_mixer`, traced, run back on the panel.
     let scrolling = screen.clone();
+    // The master at the right, its inserts' rack as tall as the tracks'.
+    let inserts_shown = use_signal(Vec::new);
+    use_context_provider(|| mixer_view::InsertsShown(inserts_shown));
+    let resetting = screen.clone();
+    let transport = screen.transport;
+    let playing = use_memo(move || transport.read().playing);
+    let length = use_memo(move || project_now.read().end());
+    let width = mixer_view::components::strip::strip_width(&theme::current::use_look());
     // No levels of its own: the window feeds every meter (`App`'s `MeterFeed`).
     rsx! {
-        MixerPanel {
-            project,
-            timeline: Some(timeline),
+        div { style: "display:flex; width:100%; height:100%; overflow:hidden;",
+        div { style: "flex:1 1 0; min-width:0; height:100%;", MixerPanel {
+            project: project.clone(),
+            timeline: Some(timeline.clone()),
             levels: None,
             execute,
             on_geometry: move |geometry| *published.borrow_mut() = Some(geometry),
             meter: Some(screen.mixer.clone()),
             remote: Some(screen.mixer_remote.clone()),
             on_scroll: move |action: mixer::MixerViewAction| scrolling.run_action(action.into()),
+        } }
+        div { "data-master": "", style: "flex:0 0 {width}px; width:{width}px; height:100%; border-left:1px solid rgba(255,255,255,0.12);",
+            MixerPanel { project, timeline: Some(timeline), levels: None, execute, meter: Some(screen.mixer.clone()), master: true }
+        }
+        mixer_view::MasterLoudness {
+            levels: screen.levels,
+            playhead: screen.playhead,
+            playing,
+            length,
+            on_reset: move |()| resetting.run_action(mixer::MixerViewAction::ResetLoudness.into()),
+        }
         }
     }
 }

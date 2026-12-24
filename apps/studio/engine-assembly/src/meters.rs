@@ -66,6 +66,13 @@ impl Meters {
             .unwrap_or_default()
     }
 
+    /// The master's loudness, true peak and clips measured afresh.
+    pub fn measure_master_afresh(&self) {
+        if let Some(master) = &self.bank.read().unwrap_or_else(PoisonError::into_inner).master {
+            master.measure_afresh();
+        }
+    }
+
     pub(crate) fn set_master(&self, meter: StripMeterController) {
         self.bank.write().unwrap_or_else(PoisonError::into_inner).master = Some(meter);
     }

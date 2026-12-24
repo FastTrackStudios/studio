@@ -32,6 +32,9 @@ impl Measurable for Pair {
 /// A strip's meter.
 #[architect::processor(name = "strip meter")]
 pub struct StripMeter {
+    /// Counts up to measure loudness afresh, taken at a block's start.
+    #[value]
+    afresh: u64,
     /// The last block's peak, each side.
     #[measure]
     peak: Pair,
@@ -62,6 +65,8 @@ pub struct StripMeter {
     /// Its loudness meter, when it has one: made with it, off the audio
     /// thread; fed each block without allocating (`LoudnessMeter::live`).
     loudness: Option<Box<LoudnessMeter>>,
+    /// The last `afresh` taken.
+    begun: u64,
 }
 
 const PORTS: &[Port] = &[Port::input::<Audio>("in")];
@@ -74,7 +79,7 @@ impl StripMeter {
         reason = "an architect processor is made as its controller and its processor"
     )]
     pub fn new() -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(Pair::default(), 0, None)
+        StripMeter::pair(0, Pair::default(), 0, None, 0)
     }
 
     /// A meter at rest that measures loudness too (LUFS and true peak) at
@@ -82,11 +87,17 @@ impl StripMeter {
     /// The loudness meter is made here, not on the audio thread.
     #[must_use]
     pub fn with_loudness(rate: f64) -> (StripMeterController, StripMeterProcessor) {
-        StripMeter::pair(Pair::default(), 0, Some(Box::new(LoudnessMeter::live(rate))))
+        StripMeter::pair(0, Pair::default(), 0, Some(Box::new(LoudnessMeter::live(rate))), 0)
     }
 }
 
 impl StripMeterController {
+    /// Measure the loudness, the true peak and the clips afresh from the
+    /// next block on. Never waits.
+    pub fn measure_afresh(&self) {
+        self.set_afresh(self.afresh() + 1);
+    }
+
     /// The strip's levels now, as the `mixer` contract has them. Never waits.
     #[must_use]
     pub fn levels(&self) -> Levels {
@@ -165,6 +176,14 @@ impl Processor for StripMeterProcessor {
         let input = inputs.get::<Audio>(0);
         let frames = block.frames as usize;
         let (peak, rms) = input.map_or((Pair::default(), Pair::default()), |input| measure(input, frames));
+        let afresh = *self.afresh.read();
+        if afresh != self.begun {
+            self.begun = afresh;
+            self.clipped = 0;
+            if let Some(meter) = self.loudness.as_mut() {
+                meter.reset();
+            }
+        }
         self.correlation.set(Pair(input.map_or(0.0, |input| correlation(input, frames)), 0.0));
         if let (Some(meter), Some(input)) = (self.loudness.as_mut(), input)
             && input.channels() > 0

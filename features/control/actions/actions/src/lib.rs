@@ -1519,6 +1519,7 @@ actions! {
     MixerView("mixer_view", mixer::MixerViewAction, mixer::MixerViewAction) {
         ScrollMixer "scroll_mixer" Changes,
         ScrollMixerTo "scroll_mixer_to" Changes,
+        ResetLoudness "reset_loudness" Changes,
     }
     // The 3D stage's camera (`lights::StageCameraAction`): what a key bound
     // in the keymap's `stage` context asks of the stage shown. A window's own.

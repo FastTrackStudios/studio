@@ -177,3 +177,33 @@ fn a_block_allocates_nothing_with_or_without_loudness() {
     let _ = run(20, |n, _| sine(n, 0.5));
     let _ = run_loud(20, |n, channel| sine(n, if channel == 0 { 0.5 } else { 1.5 }));
 }
+
+#[test]
+fn measured_afresh_the_loud_part_before_is_forgotten() {
+    // Clipping and loud, then afresh, then quiet: the quiet part alone.
+    let (controller, mut meter) = StripMeter::with_loudness(48_000.0);
+    let mut rig = Rig::new(&meter, &FORMAT);
+    let mut block = Block::new(0, FRAMES, RATE);
+    let mut play = |blocks: usize, amplitude: f32| {
+        for _ in 0..blocks {
+            rig.clear_inputs(FRAMES);
+            for channel in 0..2 {
+                for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(channel).iter_mut().enumerate() {
+                    *sample = sine(k, amplitude);
+                }
+            }
+            architect::rt::assert_no_alloc(|| rig.run(&mut meter, &block));
+            block = block.next();
+        }
+    };
+    play(500, 1.2);
+    let loud = controller.levels();
+    assert!(loud.clips > 0 && loud.loudness.unwrap().integrated > 0.0);
+    controller.measure_afresh();
+    play(500, 0.1);
+    let quiet = controller.levels();
+    let loudness = quiet.loudness.unwrap();
+    assert_eq!(quiet.clips, 0);
+    assert!((loudness.integrated + 20.0).abs() < 0.1, "{}", loudness.integrated);
+    assert!((loudness.true_peak + 20.0).abs() < 0.2, "{}", loudness.true_peak);
+}
