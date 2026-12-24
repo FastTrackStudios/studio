@@ -10,7 +10,7 @@
 //! the ink on an accent fill, success, warning, error) are chosen so no two
 //! of them are mistaken for each other. Every text pair is held to WCAG AA
 //! by the tests below. What is functional keeps its colour: meters, track
-//! and key colours, the lighting colours, the Console (`console.css` sets its
+//! and key colours, the lighting colours, the Console (which sets its
 //! own, in amber too).
 //!
 //! Studio, the combined app, has no palette: it is `style.css` as it was.
@@ -78,7 +78,7 @@ pub const SESSION: Palette = Palette {
     err_strong: "#f75c61",
 };
 
-/// Ignition: warm amber on near-black, the Console's own (`console.css`:
+/// Ignition: warm amber on near-black, the Console's own (
 /// amber on `#08080a`). The surfaces are barely tinted so the shell and the
 /// Console read as one thing.
 pub const IGNITION: Palette = Palette {

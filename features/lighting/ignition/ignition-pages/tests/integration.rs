@@ -3,6 +3,8 @@
 mod made_up;
 
 mod integration {
+    mod link;
+    mod over_the_link;
     mod same_commands;
     mod touch;
 }

@@ -31,23 +31,14 @@ mod icons;
 #[allow(dead_code)]
 mod look;
 mod pages {
-    pub mod address;
-    pub mod busk_side;
-    pub mod colours;
-    pub mod console;
-    pub mod desk;
     pub mod detail;
     pub mod fixture_test;
     pub mod home;
-    pub mod lights;
-    pub mod live;
-    pub mod looks;
-    pub mod macros;
     pub mod mode;
     pub mod sessions;
     pub mod set;
+    pub mod shared;
     pub mod shows;
-    pub mod starting;
 }
 mod pieces;
 pub mod theme;
@@ -71,13 +62,10 @@ pub use chrome::{ChoosingSet, NoSetPanel};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
 use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 use pages::home::{HomeView, LightShowsView, SignalView};
-pub use pages::desk::{Picked, RigAddresses, RigTest};
 pub use icons::{I, Icon};
-pub use pages::live::{BuskShared, LinkChip, RemoteBusk, StatusBar, ViewBadge, now_ms, set_clock_offset, use_busk, use_send};
+pub use pages::shared::{BuskShared, FEED_ASPECT, LinkChip, Picked, RemoteBusk, RigAddresses, RigTest, feed_height, now_ms, set_clock_offset, use_busk, use_send};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
-pub use pages::lights::{FEED_ASPECT, LightControls, LightsView, PartView, feed_height};
 pub use pages::mode::{ModeSwitch, with_setting};
-pub use pages::starting::IgnitionStarting;
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill

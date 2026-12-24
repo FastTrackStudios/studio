@@ -13,7 +13,7 @@ use launcher_model::desk::{DeskPress, PhoneDesk};
 use launcher_model::ignition::{Ask, Ignition, IgnitionPress, Mode, Shows};
 use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
-use launcher_view::{InLauncher, now_ms, use_busk, use_send};
+use launcher_view::{InLauncher, LinkChip, RemoteBusk, now_ms, use_busk, use_send};
 
 use crate::busk::{BuskPage, Ui, ViewBar};
 use crate::fx::FxPage;
@@ -180,6 +180,10 @@ pub fn Pages(
         }
     });
     let page = Page::of(tab);
+    // On a device that plays another machine's lights, the output is that machine's.
+    let link = try_use_context::<LinkChip>();
+    let linked = try_use_context::<RemoteBusk>().is_some();
+    let output = link.filter(|_| linked).and_then(|LinkChip(chip, _)| linked_output(chip.read().as_ref())).unwrap_or(output);
     // Something to play: a set's song.
     let playing = launcher.is_some_and(|launcher| launcher.at.read().drives_the_engine()).then_some(playing);
     tell(shell, page, busk, stage, &venue, output.clone(), launcher, playing);
@@ -195,6 +199,11 @@ pub fn Pages(
             }
             ShellPress::Home => home.toggle(),
             ShellPress::Stage => stage.toggle(),
+            ShellPress::Output if linked => {
+                if let Some(LinkChip(_, Some(open))) = link {
+                    open.call(());
+                }
+            }
             ShellPress::Output => {
                 // A fault says what's wrong; the output is turned from the rest.
                 let fault = match &shell.strip.peek().output {
@@ -291,6 +300,17 @@ fn ask_launcher(launcher: Option<InLauncher>, press: Press) {
     if let Some(launcher) = launcher {
         launcher.press.call(press);
     }
+}
+
+/// What the strip says of a link to the lights machine, from its chip (its
+/// words and its dot).
+fn linked_output(chip: Option<&(String, String)>) -> Option<Output> {
+    let (words, dot) = chip?;
+    Some(match dot.as_str() {
+        "green" => Output::Linked,
+        "amber" | "red" => Output::Lost(words.clone()),
+        _ => Output::Linking,
+    })
 }
 
 /// The strip told what's live, only when it changed.

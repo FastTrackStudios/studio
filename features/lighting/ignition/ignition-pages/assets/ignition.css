@@ -455,6 +455,10 @@
 .gn-line.on b, .gn-line.on .gn-line-n { color: var(--on); }
 .gn-venues { display: flex; flex-direction: column; gap: 6px; padding: 0 10px; }
 .gn-venues .gn-key { min-height: 50px; justify-content: flex-start; padding: 0 14px !important; font-size: 15px; }
+.gn-key.link { gap: 12px; }
+.gn-key.link b { flex: 1 1 0px; min-width: 0; text-align: left; font-weight: 650; white-space: nowrap; overflow: hidden; }
+.gn-link-dot { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--g4); }
+.gn-link-dot.d-green { background: var(--live); } .gn-link-dot.d-amber { background: #f0b429; } .gn-link-dot.d-red { background: #ff5a5f; }
 
 /* ---- an iPad and a wide window ---- */
 .gn-pages.is-tall { flex-direction: column-reverse; }

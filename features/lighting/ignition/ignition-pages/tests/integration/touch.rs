@@ -10,10 +10,10 @@ const SCREEN: (u32, u32) = (402, 874);
 
 /// Every page, and the ones that open over it.
 const PAGES: &[&str] = &[
-    "", "queued", "auto", "lead", "show", "black", "home", "tab=show,at=40,show", "tab=show,at=40,show,queued", "tab=looks", "tab=colours", "tab=groups", "tab=fx", "tab=rig", "tab=rig,fault",
+    "", "queued", "auto", "lead", "show", "black", "home", "home,link=up", "link=lost", "tab=show,at=40,show", "tab=show,at=40,show,queued", "tab=looks", "tab=colours", "tab=groups", "tab=fx", "tab=rig", "tab=rig,fault",
 ];
 
-fn open(words: &str) -> (Headless, Asked) {
+pub fn open(words: &str) -> (Headless, Asked) {
     open_at(words, SCREEN)
 }
 
@@ -26,7 +26,7 @@ fn open_at(words: &str, size: (u32, u32)) -> (Headless, Asked) {
     (window, asked)
 }
 
-fn press(window: &mut Headless, at: (f32, f32), now: f64) {
+pub fn press(window: &mut Headless, at: (f32, f32), now: f64) {
     window.down(at, now);
     window.settle(now + 20.0);
     window.up(at, now + 40.0);

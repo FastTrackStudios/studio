@@ -463,7 +463,7 @@ pub fn Foot(
     // An app that is its view alone has nothing to go back to: its set's button instead.
     let in_view = at.app.view().is_some() && at.set() == at.app.view() && !at.app.is_its_view_alone();
     // Over Ignition's busk page the transport and the bar take the
-    // Console's look (console.css), not Home's.
+    // Console's look, not Home's.
     let console = at.app == App::Ignition && at.tab() == Some(Tab::Ignition) && at.drives_the_engine();
     rsx! {
         div { class: "ln-foot", "data-home-foot": "", "data-foot-look": if console { "console" } else { "" },

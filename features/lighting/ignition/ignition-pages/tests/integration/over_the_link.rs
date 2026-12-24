@@ -1,6 +1,5 @@
-//! The phone's Console against a lights machine, headless: the real
-//! Console page (`launcher_view::LightsView` on Ignition, busking) with the
-//! phone's contexts (`studio-ios`'s `link::use_remote_console`): its
+//! The phone's busk page against a lights machine, headless: the real
+//! page with the phone's contexts (Studio's `phone::link::use_remote_console`): its
 //! busk is the copy the lights machine sends back and every press goes
 //! over the link. Pressed by selector as a finger would; the lights
 //! machine here is a `DeskHost` and a `Busk` over the fake carrier,
@@ -8,7 +7,7 @@
 //!
 //! What it shows: a press changes nothing on the phone by itself; it lands
 //! on the lights machine's busk, and the phone shows it once that busk
-//! comes back; the chip shows the link.
+//! comes back; the strip and Home show the link.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,10 +17,12 @@ use carrier::{CarrierRef, PeerId};
 use carrier_fake::FakeNetwork;
 use dioxus::prelude::*;
 use headless_window::{Headless, find_in};
+use ignition_pages::pages::Pages;
+use ignition_pages::shell::{IgnitionFrame, Output};
 use ignition_link::{DESK, DeskHost, DeskLink, Heard};
 use launcher_model::busk::{Busk, BuskPress};
 use launcher_model::desk::PhoneDesk;
-use launcher_model::ignition::{Mode, Shows};
+use launcher_model::ignition::Shows;
 use launcher_model::live_fx::LightAsk;
 use launcher_model::navigation::Tab;
 
@@ -40,7 +41,7 @@ impl PartialEq for Phone {
 }
 
 #[component]
-fn LinkedConsole(phone: Phone) -> Element {
+fn LinkedPage(phone: Phone) -> Element {
     let busk = use_signal(Busk::default);
     use_hook(|| *phone.shown.borrow_mut() = Some(busk));
     use_context_provider(|| launcher_view::BuskShared(busk));
@@ -49,21 +50,26 @@ fn LinkedConsole(phone: Phone) -> Element {
         link.borrow().press(press).expect("the lights machine is there");
     });
     use_context_provider(|| launcher_view::RemoteBusk(remote));
+    let sheet = use_callback(|()| {});
     let chip = use_signal(|| Some(("Lights · test ● 3 ms".to_owned(), "green".to_owned())));
-    use_context_provider(|| launcher_view::LinkChip(chip, None));
+    use_context_provider(|| launcher_view::LinkChip(chip, Some(sheet)));
     let asking = phone.link.clone();
+    let desk = use_signal(PhoneDesk::default);
+    let size = use_signal(|| Some((402.0, 874.0)));
     rsx! {
-        launcher_view::LightsView {
-            tab: Tab::Ignition,
-            start: Some(Mode::Manual),
-            desk: Some(PhoneDesk::default()),
-            shows: Shows::default(),
-            venue: Some("Room138".to_owned()),
-            status: String::new(),
-            on_light: move |ask: LightAsk| {
-                let _ = asking.borrow().ask(ask);
-            },
-            feed: rsx! {},
+        IgnitionFrame { title: "Ignition", size,
+            Pages {
+                tab: Tab::Ignition,
+                at: 0.0,
+                desk: Some(desk.into()),
+                shows: Shows::default(),
+                venue: "Room138",
+                output: Output::Off,
+                on_light: move |ask: LightAsk| {
+                    let _ = asking.borrow().ask(ask);
+                },
+                feed: rsx! {},
+            }
         }
     }
 }
@@ -82,7 +88,7 @@ impl Rig {
         let network = FakeNetwork::new();
         let host = DeskHost::new(Arc::new(network.join(DESK)) as CarrierRef);
         let phone = Phone { link: Rc::new(RefCell::new(DeskLink::new(Arc::new(network.join(PeerId(42))) as CarrierRef))), shown: Rc::default() };
-        let vdom = VirtualDom::new_with_props(LinkedConsole, LinkedConsoleProps { phone: phone.clone() });
+        let vdom = VirtualDom::new_with_props(LinkedPage, LinkedPageProps { phone: phone.clone() });
         let window = Headless::new(vdom, (402, 874), 0.0);
         let mut rig = Rig { window, host, lights: Busk::default(), phone, now: 0.0, _network: network };
         rig.pump();
@@ -126,12 +132,6 @@ impl Rig {
         let key = find_in(&tree, selector, self.window.size()).unwrap_or_else(|| panic!("nothing at {selector}"));
         key.attr("data-console-on") == Some("true")
     }
-
-    /// What the Console's flash says.
-    fn flash(&self) -> String {
-        let tree = self.window.tree();
-        tree.elements.iter().find(|e| e.attr("data-console-flash").is_some()).and_then(|e| e.attr("data-console-flash").map(str::to_owned)).unwrap_or_default()
-    }
 }
 
 #[test]
@@ -141,7 +141,6 @@ fn a_press_on_the_phones_console_plays_on_the_lights_machine_and_shows_when_it_c
     assert!(!rig.on(talking));
     rig.press(talking);
     assert!(!rig.on(talking), "nothing changes on the phone by itself");
-    assert_eq!(rig.flash(), "Talking on", "the flash says what was asked, not the busk not yet back");
     assert!(!rig.lights.talking, "not there yet");
     rig.pump();
     assert!(rig.lights.talking, "the lights machine's busk took it");
@@ -163,11 +162,14 @@ fn a_press_on_the_phones_console_plays_on_the_lights_machine_and_shows_when_it_c
 }
 
 #[test]
-fn the_chip_says_the_link() {
-    let rig = Rig::new();
+fn the_strip_and_home_say_the_link() {
+    let mut rig = Rig::new();
     let tree = rig.window.tree();
-    let chip = find_in(&tree, "[data-console-link]", rig.window.size()).expect("the chip");
-    assert_eq!(chip.attr("data-console-link"), Some("green"));
-    let words = tree.elements.iter().any(|e| e.text.contains("Lights · test ● 3 ms"));
-    assert!(words, "its words shown");
+    let output = find_in(&tree, "[data-strip-press=output]", rig.window.size()).expect("the output");
+    assert_eq!(output.attr("data-output"), Some("live"), "the lights machine sends, whatever this phone does");
+    rig.press("[data-strip-press=home]");
+    let tree = rig.window.tree();
+    let row = find_in(&tree, "[data-ignition-link]", rig.window.size()).expect("the lights machine on Home");
+    assert_eq!(row.attr("data-ignition-link"), Some("green"));
+    assert!(tree.elements.iter().any(|e| e.text.contains("test · 3 ms")), "its words shown");
 }

@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use launcher_model::live_fx::{LightAsk, VENUES};
 use launcher_model::{Press, RowKind};
-use launcher_view::{ChoosingSet, I, Icon, InLauncher};
+use launcher_view::{ChoosingSet, I, Icon, InLauncher, LinkChip};
 
 use crate::parts::clock;
 use crate::shell::use_shell;
@@ -23,11 +23,18 @@ fn facts_of(key: Option<&str>, tempo: Option<f64>, length: Option<f64>) -> Strin
     [key.map(str::to_owned), tempo, length].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
 }
 
+/// The link's words without its dot, which is drawn: `voyager · 12 ms`.
+fn link_words(words: &str) -> String {
+    words.trim_start_matches("Lights · ").replace(" ● ", " · ")
+}
+
 #[component]
 pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<LightAsk>) -> Element {
     let shell = use_shell();
     let launcher = try_use_context::<InLauncher>();
     let choosing = try_use_context::<ChoosingSet>();
+    // Whose lights this device plays, and the sheet that picks them.
+    let link = try_use_context::<LinkChip>().and_then(|LinkChip(chip, open)| Some((chip.read().clone()?, open?)));
     let (song, set) = launcher.map(InLauncher::names).unwrap_or_default();
     let on = launcher.map_or(0, |launcher| launcher.at.read().song);
     let songs: Vec<Song> = launcher.map_or_else(Vec::new, |launcher| {
@@ -77,6 +84,16 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
                     }
                 }
             }
+            if let Some(((words, dot), open)) = link {
+                div { class: "gn-home-head", b { "Lights machine" } }
+                div { class: "gn-venues",
+                    button { class: "gn-key link", "data-ignition-link": "{dot}", onclick: move |_| open.call(()),
+                        span { class: "gn-link-dot d-{dot}" }
+                        b { {link_words(&words)} }
+                        Icon { name: I::ChevRight, size: 18 }
+                    }
+                }
+            }
             div { class: "gn-home-head", b { "Venue" } }
             div { class: "gn-venues",
                 for (id , name) in VENUES {
@@ -93,6 +110,12 @@ pub fn HomePage(#[props(default)] venue: Option<String>, on_light: Callback<Ligh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_links_words_name_the_machine() {
+        assert_eq!(link_words("Lights · voyager ● 12 ms"), "voyager · 12 ms");
+        assert_eq!(link_words("On this phone"), "On this phone");
+    }
 
     #[test]
     fn a_songs_facts_say_only_what_is_known() {
