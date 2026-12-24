@@ -214,6 +214,40 @@ fn reversed_followers_move_the_other_way() {
     assert_eq!(ganged[1..], [M::SetPan { id: t(2).into(), pan: -0.25 }, M::SetPan { id: t(3).into(), pan: 0.25 }]);
 }
 
+/// A balance group: what one takes the others give back, in equal shares of
+/// dB; one pulled out takes no share, and coming back moves nobody.
+#[test]
+fn a_balance_group_makes_room_for_the_one_turned_up() {
+    let gains = |actions: &[M]| -> Vec<f64> {
+        let mut gains: Vec<(StripId, f64)> = actions
+            .iter()
+            .map(|action| match action {
+                M::SetVolume { id, gain } => (*id, *gain),
+                other => panic!("a volume: {other:?}"),
+            })
+            .collect();
+        gains.sort_by_key(|(id, _)| *id);
+        gains.into_iter().map(|(_, gain)| gain).collect()
+    };
+    let near = |got: Vec<f64>, want: &[f64]| assert!(got.len() == want.len() && got.iter().zip(want).all(|(got, want)| (got - want).abs() < 1e-9), "{got:?}, want {want:?}");
+    let balance = (1..=3).fold(ok(&Groups::default(), CreateGroup { id: g(1), name: "Colours".into(), linked: Some([Family::Volume].into()) }), |groups, n| {
+        let groups = ok(&groups, AddMember { id: g(1), track: t(n), role: Role::Both });
+        ok(&groups, SetModifier { id: g(1), track: t(n), modifier: Modifier::VolumeBalance, on: true })
+    });
+    let set = |id: u64, gain: f64| M::SetVolume { id: t(id).into(), gain };
+    // Four times as loud (12 dB): each of the two others halves (6 dB).
+    near(gains(&balance.ganged(&mixer(&[set(1, 0.5)]), &set(1, 2.0))), &[2.0, 0.5, 0.5]);
+    near(gains(&balance.ganged(&mixer(&[set(1, 2.0), set(2, 0.5), set(3, 0.5)]), &set(1, 0.5))), &[0.5, 1.0, 1.0]);
+    // With 3 out, 2 makes all the room.
+    near(gains(&balance.ganged(&mixer(&[set(3, 0.0)]), &set(1, 2.0))), &[2.0, 0.5]);
+    // Back from silence: only itself.
+    near(gains(&balance.ganged(&mixer(&[set(3, 0.0)]), &set(3, 1.0))), &[1.0]);
+    // Making up for one pulled out boosts nobody past unity, and making room
+    // silences nobody.
+    near(gains(&balance.ganged(&Mixer::default(), &set(1, 0.0))), &[0.0, 1.0, 1.0]);
+    near(gains(&balance.ganged(&mixer(&[set(1, 0.002), set(2, 0.01)]), &set(1, 4.0))), &[4.0, 0.001, 1.0 / 2000_f64.sqrt()]);
+}
+
 /// The first fader at the top stops them all, so the balance between them
 /// is still there when they come down again.
 #[test]

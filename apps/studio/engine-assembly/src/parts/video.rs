@@ -43,7 +43,7 @@ impl Engine {
         video.set_folder(&self.media_folder.lock().unwrap_or_else(PoisonError::into_inner));
         *self.video.write().unwrap_or_else(PoisonError::into_inner) = Some(video.clone());
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.kinds = crate::parts::media::kinds_keeping(&self.media, mix.rate, &mix.lighting, Some(video.as_ref()), &mix.keep_pitch);
+        mix.kinds = crate::parts::media::kinds_keeping(&self.media, mix.rate, &mix.lighting, Some(video.as_ref()), &mix.keep_pitch, &self.tuner);
         mix.follow(&self.project.state());
         Ok(())
     }

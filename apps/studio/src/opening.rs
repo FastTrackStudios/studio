@@ -214,5 +214,6 @@ pub fn OpeningOver() -> Element {
             }
         }
     });
-    rsx! { loading_view::LoadingOver { progress } }
+    let product = crate::launch::product();
+    rsx! { loading_view::LoadingOver { progress, app: product.name(), brief: product == crate::launch::Product::Ignition } }
 }

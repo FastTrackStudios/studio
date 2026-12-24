@@ -7,3 +7,4 @@ mod keep_pitch;
 mod no_alloc;
 mod play;
 mod streaming;
+mod tuned;

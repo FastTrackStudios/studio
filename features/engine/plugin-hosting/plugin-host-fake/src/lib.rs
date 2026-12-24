@@ -294,6 +294,10 @@ impl PluginHost for FakeHost {
         self.made(&id).map(|made| made.descriptor.clone())
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         let made = self.made(&id)?;
         let mut inner = self.lock();

@@ -237,6 +237,10 @@ impl PluginHost for JsfxHost {
         self.find(&mut held, &id).map(|(described, _)| described)
     }
 
+    fn find(&self, id: PluginId) -> Option<Descriptor> {
+        self.describe(id).ok()
+    }
+
     fn instantiate(&self, id: PluginId) -> Result<InstanceId, PluginError> {
         let mut held = lock(&self.held);
         if held.blocked.contains(&id) {

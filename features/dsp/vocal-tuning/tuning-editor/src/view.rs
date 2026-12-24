@@ -1,0 +1,95 @@
+//! What one window's note editor is set to. View state: never stored in the
+//! project, sent to anyone, or undone.
+
+use vocal_tuning::{Scale, Snap, best_scale};
+
+use crate::Take;
+
+/// What a drag on a note changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TuningTool {
+    /// Up and down its pitch, sideways its place, an end its length.
+    #[default]
+    Main,
+    Vibrato,
+    Drift,
+    Formant,
+    Gain,
+    /// Cuts where it's pressed.
+    Split,
+}
+
+impl TuningTool {
+    pub const ALL: [TuningTool; 6] = [
+        TuningTool::Main,
+        TuningTool::Vibrato,
+        TuningTool::Drift,
+        TuningTool::Formant,
+        TuningTool::Gain,
+        TuningTool::Split,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            TuningTool::Main => "Pitch",
+            TuningTool::Vibrato => "Vibrato",
+            TuningTool::Drift => "Drift",
+            TuningTool::Formant => "Formant",
+            TuningTool::Gain => "Gain",
+            TuningTool::Split => "Split",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TuningView {
+    /// The notes on show, rather than the audio.
+    pub open: bool,
+    pub tool: TuningTool,
+    /// The scale drawn and snapped to; none, the one the notes fit best.
+    pub scale: Option<Scale>,
+    /// Whether a drag up or down lands on the scale's notes.
+    pub snaps: bool,
+    /// What the Snap button asks, on the scale above.
+    pub strength: f64,
+    /// Whether the view turns its page with the playhead.
+    pub follows: bool,
+}
+
+impl Default for TuningView {
+    fn default() -> Self {
+        TuningView {
+            open: false,
+            tool: TuningTool::Main,
+            scale: None,
+            snaps: true,
+            strength: Snap::NATURAL.strength,
+            follows: true,
+        }
+    }
+}
+
+impl TuningView {
+    /// The scale in force over `takes`.
+    #[must_use]
+    pub fn scale_for(&self, takes: &[Take]) -> Scale {
+        self.scale.unwrap_or_else(|| {
+            let notes: Vec<_> = takes
+                .iter()
+                .filter_map(|take| take.tuning.as_ref())
+                .flat_map(|tuning| tuning.notes.iter().copied())
+                .collect();
+            best_scale(&notes).unwrap_or(Scale::CHROMATIC)
+        })
+    }
+
+    /// What the Snap button asks, on `scale`.
+    #[must_use]
+    pub fn snap(&self, scale: Scale) -> Snap {
+        Snap {
+            strength: self.strength,
+            ..Snap::natural(scale)
+        }
+    }
+}
