@@ -212,32 +212,30 @@ impl Glyph {
 #[component]
 fn Toolbar() -> Element {
     let keyflow: Keyflow = use_context();
-    let state = keyflow.page.read().input.clone();
-    let mode = state.mode;
-    // The next note's choices light only while notes are being entered.
-    let input = mode.is_input();
+    let page = keyflow.page.read().clone();
+    let lit = |action| crate::palette::lit(action, &page, &[]);
     rsx! {
         div { "data-toolbar": "keyflow", style: "display:flex; align-items:center; gap:8px; width:100%; min-width:0; color:{INK};",
             ToolPill {
                 for each in InputMode::ALL {
-                    Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: mode == each.mode(), wide: true }
+                    Tool { key: "{each.name()}", action: Action::Input(each), label: each.name(), lit: lit(Action::Input(each)), wide: true }
                 }
             }
             ToolPill {
                 for value in NOTE_VALUES {
-                    Tool { key: "{value_name(value).0}", action: Action::Note(value), label: value_name(value).0, glyph: Glyph::Note(value), lit: input && state.duration.value == value }
+                    Tool { key: "{value_name(value).0}", action: Action::Note(value), label: value_name(value).0, glyph: Glyph::Note(value), lit: lit(Action::Note(value)) }
                 }
             }
             ToolPill {
-                Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: input && state.duration.dots > 0 }
-                Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: false }
-                Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: input && state.rest }
-                Tool { action: Action::Triplet, label: "3", lit: input && state.duration.triplet }
+                Tool { action: Action::Dot, label: "Dot", glyph: Glyph::Dot, lit: lit(Action::Dot) }
+                Tool { action: Action::Tie, label: "Tie", glyph: Glyph::Tie, lit: lit(Action::Tie) }
+                Tool { action: Action::Rest, label: "Rest", glyph: Glyph::Rest, lit: lit(Action::Rest) }
+                Tool { action: Action::Triplet, label: "3", lit: lit(Action::Triplet) }
             }
             ToolPill {
-                Tool { action: Action::Accidental(-1), label: "♭", lit: input && state.accidental == Some(-1) }
-                Tool { action: Action::Accidental(0), label: "♮", lit: input && state.accidental == Some(0) }
-                Tool { action: Action::Accidental(1), label: "♯", lit: input && state.accidental == Some(1) }
+                Tool { action: Action::Accidental(-1), label: "♭", lit: lit(Action::Accidental(-1)) }
+                Tool { action: Action::Accidental(0), label: "♮", lit: lit(Action::Accidental(0)) }
+                Tool { action: Action::Accidental(1), label: "♯", lit: lit(Action::Accidental(1)) }
             }
         }
     }
