@@ -12,7 +12,7 @@ use std::{
 
 use architect::rt::assert_no_alloc;
 use audio::Audio;
-use audio_item::AudioItem;
+use audio_item::{AudioItem, Guide};
 use item::{Item, ItemId, KindPlayer as _};
 use media::{Decoded, FakeMediaStore, Frames, MediaInfo, Shape, Source, Window};
 use processor::{Format, Processor, Rig};
@@ -192,6 +192,23 @@ fn a_rate_that_keeps_its_pitch_stretches_the_tuned_take() {
     let file = Arc::new(Decoded::new(HZ, HZ, vec![HEARD.clone()]));
     let expected = heard_of(clip(&slow, RATE, |_| Some(file.clone())).expect("it plays"), 0, 72_000);
     assert_eq!(heard_of(tuned(&slow, SUNG.clone()), 0, 72_000), expected);
+}
+
+#[test]
+fn a_tuned_take_stretches_by_its_own_sound_not_by_its_guides() {
+    // Another mic of the same take: a guide as recorded, not as tuned.
+    let mut slow = item();
+    (slow.rate, slow.preserve_pitch, slow.length) = (0.8, true, 1.5);
+    let mut guided = slow.clone();
+    let mut audio = AudioItem::from_data(&slow.data).expect("audio");
+    audio.guide = Some(Guide {
+        source: "room.wav".into(),
+        later: 0.002,
+    });
+    guided.data = audio.write_into(&slow.data);
+    let clip = tuned(&guided, SUNG.clone());
+    assert!(clip.guide.is_some(), "it has one");
+    assert_eq!(heard_of(clip, 0, 72_000), heard_of(tuned(&slow, SUNG.clone()), 0, 72_000));
 }
 
 #[test]

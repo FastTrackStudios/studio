@@ -351,7 +351,8 @@ impl voice::Frames for ClipFrames<'_> {
         match feed {
             Feed::Resident(media) => (0..media.channel_count()).filter_map(|n| media.channel(n).get(at)).sum(),
             Feed::Streamed { window, reading: Some(reading) } if at < window.frames() => (0..window.channel_count()).map(|n| reading.sample(at as u64, n)).sum(),
-            Feed::Streamed { .. } => 0.0,
+            // A guide is never tuned.
+            Feed::Streamed { .. } | Feed::Tuned { .. } => 0.0,
         }
     }
 
@@ -520,7 +521,9 @@ impl Clip {
         };
         if let How::Vocoder(voice) = &self.how {
             let feed = Feed::Tuned { raw, take: &*tuned.take, held };
-            return self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed });
+            // By its own sound, never a guide's: the guide isn't sung at the
+            // pitches this is.
+            return self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed, guide: None });
         }
         let mut k = from;
         while k < until {
@@ -1071,6 +1074,7 @@ impl ItemPlayer for Follower {
                         how: clip.how.clone(),
                         source: guide.source,
                         window: window.clone(),
+                        tuned: None,
                     });
                 }
                 if let How::Vocoder(voice) = &clip.how {
