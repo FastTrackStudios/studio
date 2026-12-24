@@ -1165,6 +1165,20 @@ fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
     assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
 }
 
+/// Bars of rest stay bars of rest in the meter they're put in, up to the next
+/// one written; what isn't a bar of rest stays as it is.
+#[test]
+fn a_new_meter_keeps_bars_of_rest_whole() {
+    let text = "Lantern Marks - Studio\n#G 100bpm 3/4\n\nVS 4\nG\nr2.\nr2.\nT6/8 r2.\n";
+    let four = chart::BarMark::Meter {
+        numerator: 4,
+        denominator: 4,
+        once: false,
+    };
+    let made = marked(text, 2, four, true);
+    assert!(made.ends_with("\nG\nT4/4 r1\nr1\nT6/8 r2.\n"), "{made}");
+}
+
 #[test]
 fn a_bar_of_notes_takes_a_meter_and_a_break_and_lets_them_go() {
     use chart::{BarMark, Starts};

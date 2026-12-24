@@ -22,10 +22,15 @@ const PRINT: &str = r#"
             @page { size: portrait; margin: 0 }
             html, body { position: static !important; height: auto !important; margin: 0 !important; overflow: visible !important; background: #fff !important }
             body > *:not(#keyflow-paper) { display: none !important }
-            #keyflow-paper svg { display: block; width: 100%; height: auto; max-height: 100vh; break-inside: avoid; break-after: page }
+            #keyflow-paper svg { display: block; width: 100%; height: auto; margin: 0 auto; max-height: 100vh; break-inside: avoid; break-after: page }
             #keyflow-paper svg:last-of-type { break-after: auto }
         }
     </style>` + pages.join("");
+    // A page is as wide as fits, its own shape: nothing beside it is printed.
+    for (const page of paper.querySelectorAll("svg")) {
+        const { width, height } = page.viewBox.baseVal;
+        if (height > 0) page.style.width = `min(100%, calc(100vh * ${width / height}))`;
+    }
     document.body.append(paper);
     const had = document.title;
     document.title = title;
