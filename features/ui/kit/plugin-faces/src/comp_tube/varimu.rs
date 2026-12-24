@@ -76,24 +76,9 @@ pub fn face() -> Face {
                 Range::linear(-6.0, 18.0, Unit::Db),
                 0.0,
             ),
-            ui::toggle(
-                &format!("varimu/limit_{ch}"),
-                &format!("{name} Limit / Compress"),
-                false,
-            )
-            .short("Limit"),
-            ui::toggle(
-                &format!("varimu/hp_sc_{ch}"),
-                &format!("{name} HP Sidechain"),
-                true,
-            )
-            .short("HP SC"),
-            ui::toggle(
-                &format!("varimu/bypass_{ch}"),
-                &format!("{name} In / Bypass"),
-                true,
-            )
-            .short("In"),
+            ui::toggle(&format!("varimu/limit_{ch}"), &format!("{name} Limit / Compress"), false).short("Limit"),
+            ui::toggle(&format!("varimu/hp_sc_{ch}"), &format!("{name} HP Sidechain"), true).short("HP SC"),
+            ui::toggle(&format!("varimu/bypass_{ch}"), &format!("{name} In / Bypass"), true).short("In"),
         ]);
     }
     params.push(ui::toggle("varimu/link", "Sep / Link", true).short("Link"));
@@ -119,25 +104,14 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         b,
         root,
         "panel.brushed",
-        &Place::new("Vari-Mu panel").variant("natural").options(&[
-            &format!("w={W}"),
-            &format!("h={H}"),
-            "ends=none",
-        ]),
+        &Place::new("Vari-Mu panel")
+            .variant("natural")
+            .options(&[&format!("w={W}"), &format!("h={H}"), "ends=none"]),
     );
-    ui::repaint(
-        b,
-        panel,
-        &[(0.0, "#8b8591"), (0.5, "#7a7480"), (1.0, "#68626d")],
-    );
+    ui::repaint(b, panel, &[(0.0, "#8b8591"), (0.5, "#7a7480"), (1.0, "#68626d")]);
 
     // ── Rack slots and the screw columns ─────────────────────────────
-    for (x, y) in [
-        (113.0, 157.0),
-        (113.0, 436.0),
-        (1807.0, 157.0),
-        (1807.0, 436.0),
-    ] {
+    for (x, y) in [(113.0, 157.0), (113.0, 436.0), (1807.0, 157.0), (1807.0, 436.0)] {
         ui::rack_slot(b, panel, at(x, y), 17.0, 11.0);
     }
     for x in [213.0, 1708.0] {
@@ -192,24 +166,14 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
             ],
         ),
     );
-    for (x, y) in [
-        (620.0, 193.0),
-        (1305.0, 193.0),
-        (620.0, 425.0),
-        (1305.0, 425.0),
-    ] {
+    for (x, y) in [(620.0, 193.0), (1305.0, 193.0), (620.0, 425.0), (1305.0, 425.0)] {
         ui::phillips(b, panel, at(x, y), 7.0, CHROME);
     }
 
     let cap = Ink::new(8.6, INK).weight(600.0).track(0.02);
     let word = Ink::new(8.0, INK).weight(600.0).track(0.02);
     // A fin knob in a ring of white ticks, its caption above.
-    let knob = |b: &mut Builder<'_>,
-                name: &str,
-                legend: &str,
-                addr: &str,
-                (x, y): (f64, f64),
-                ends: Option<(&str, &str)>| {
+    let knob = |b: &mut Builder<'_>, name: &str, legend: &str, addr: &str, (x, y): (f64, f64), ends: Option<(&str, &str)>| {
         let c = at(x, y);
         let k = ui::rotary_at(
             b,
@@ -260,30 +224,9 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
         ui::silk_left(b, panel, "Fast", c.0 + 29.0, c.1 - 14.0, word);
     };
     recovery(b, "Left Recovery", "varimu/recovery_l", 685.0);
-    knob(
-        b,
-        "Left Output",
-        "Output",
-        "varimu/output_l",
-        (823.0, 245.0),
-        None,
-    );
-    knob(
-        b,
-        "Dual Input",
-        "Dual Input",
-        "varimu/input",
-        (962.0, 245.0),
-        None,
-    );
-    knob(
-        b,
-        "Right Output",
-        "Output",
-        "varimu/output_r",
-        (1100.0, 245.0),
-        None,
-    );
+    knob(b, "Left Output", "Output", "varimu/output_l", (823.0, 245.0), None);
+    knob(b, "Dual Input", "Dual Input", "varimu/input", (962.0, 245.0), None);
+    knob(b, "Right Output", "Output", "varimu/output_r", (1100.0, 245.0), None);
     recovery(b, "Right Recovery", "varimu/recovery_r", 1238.0);
     knob(
         b,
@@ -320,10 +263,7 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
 
     // ── The toggle cluster ───────────────────────────────────────────
     let small = Ink::new(7.2, INK).weight(600.0).track(0.02);
-    for (x, addr, name) in [
-        (887.0, "varimu/hp_sc_l", "Left HP SC"),
-        (1027.0, "varimu/hp_sc_r", "Right HP SC"),
-    ] {
+    for (x, addr, name) in [(887.0, "varimu/hp_sc_l", "Left HP SC"), (1027.0, "varimu/hp_sc_r", "Right HP SC")] {
         let c = at(x, 327.0);
         toggle(b, panel, name, addr, c);
         ui::silk(b, panel, "HP SC", c.0, at(0.0, 283.0).1, small);
@@ -341,65 +281,24 @@ fn build(b: &mut Builder<'_>, root: NodeId) {
     let steel = Ink::new(7.2, "#f4f4f6").weight(700.0).track(0.02);
     for (side, ch, limit_x, meter_x, bypass_x, jacks, adjust_x) in [
         ("Left", "l", 567.0, 570.0, 300.0, [385.0, 425.0], 477.0),
-        (
-            "Right",
-            "r",
-            1357.0,
-            1355.0,
-            1620.0,
-            [1487.0, 1525.0],
-            1447.0,
-        ),
+        ("Right", "r", 1357.0, 1355.0, 1620.0, [1487.0, 1525.0], 1447.0),
     ] {
         let c = at(limit_x, 345.0);
-        toggle(
-            b,
-            panel,
-            &format!("{side} Limit / Compress"),
-            &format!("varimu/limit_{ch}"),
-            c,
-        );
+        toggle(b, panel, &format!("{side} Limit / Compress"), &format!("varimu/limit_{ch}"), c);
         ui::silk(b, panel, "Limit", c.0, at(0.0, 318.0).1, steel);
         ui::silk(b, panel, "Compress", c.0, at(0.0, 376.0).1, steel);
         let c = at(bypass_x, 402.0);
-        toggle(
-            b,
-            panel,
-            &format!("{side} Bypass"),
-            &format!("varimu/bypass_{ch}"),
-            c,
-        );
+        toggle(b, panel, &format!("{side} Bypass"), &format!("varimu/bypass_{ch}"), c);
         ui::silk(b, panel, "In", c.0, at(0.0, 372.0).1, steel);
         ui::silk(b, panel, "Bypass", c.0, at(0.0, 432.0).1, steel);
         trim_hole(b, panel, at(meter_x, 402.0));
-        ui::silk(
-            b,
-            panel,
-            "Meter",
-            at(meter_x, 0.0).0,
-            at(0.0, 432.0).1,
-            steel,
-        );
+        ui::silk(b, panel, "Meter", at(meter_x, 0.0).0, at(0.0, 432.0).1, steel);
         trim_hole(b, panel, at(adjust_x, 402.0));
-        ui::silk(
-            b,
-            panel,
-            "Adjust",
-            at(adjust_x, 0.0).0,
-            at(0.0, 432.0).1,
-            steel,
-        );
+        ui::silk(b, panel, "Adjust", at(adjust_x, 0.0).0, at(0.0, 432.0).1, steel);
         for x in jacks {
             jack(b, panel, at(x, 404.0));
         }
-        ui::silk(
-            b,
-            panel,
-            "Balance",
-            at((jacks[0] + jacks[1]) / 2.0, 0.0).0,
-            at(0.0, 432.0).1,
-            steel,
-        );
+        ui::silk(b, panel, "Balance", at((jacks[0] + jacks[1]) / 2.0, 0.0).0, at(0.0, 432.0).1, steel);
     }
 
     ui::fit_root(b, root, panel);
@@ -413,11 +312,7 @@ fn toggle(b: &mut Builder<'_>, panel: NodeId, name: &str, addr: &str, (cx, cy): 
         b,
         panel,
         "switch.toggle_bare",
-        &Place::new(name)
-            .size(size)
-            .legend(" ")
-            .options(&["", ""])
-            .bind(ui::bind(addr)),
+        &Place::new(name).size(size).legend(" ").options(&["", ""]).bind(ui::bind(addr)),
     );
     super::opto_leveler::place_toggle(b, t, cx, cy);
 }
@@ -427,14 +322,7 @@ fn meter(b: &mut Builder<'_>, panel: NodeId, (cx, cy): (f64, f64), side: &str, g
     let (w, h) = (292.0 * S, 220.0 * S);
     let (x, y) = (cx - w / 2.0, cy - h / 2.0);
     let case = draw::rounded(
-        draw::rect(
-            "meter case",
-            x,
-            y,
-            w,
-            h,
-            draw::linear(180.0, &[(0.0, "#1b1b1d"), (1.0, "#0f0f10")]),
-        ),
+        draw::rect("meter case", x, y, w, h, draw::linear(180.0, &[(0.0, "#1b1b1d"), (1.0, "#0f0f10")])),
         2.0,
     );
     b.add(
@@ -507,18 +395,10 @@ fn jack(b: &mut Builder<'_>, panel: NodeId, (cx, cy): (f64, f64)) {
                 cx,
                 cy,
                 7.0,
-                draw::radial_at(
-                    0.38,
-                    0.32,
-                    0.85,
-                    &[(0.0, "#4a4a4c"), (0.5, "#1a1a1c"), (1.0, "#060607")],
-                ),
+                draw::radial_at(0.38, 0.32, 0.85, &[(0.0, "#4a4a4c"), (0.5, "#1a1a1c"), (1.0, "#060607")]),
             ),
             vec![draw::drop_shadow("#00000073", 0.0, 1.0, 1.5)],
         ),
     );
-    b.add(
-        panel,
-        draw::circle("jack socket", cx, cy, 2.6, draw::solid("#000000")),
-    );
+    b.add(panel, draw::circle("jack socket", cx, cy, 2.6, draw::solid("#000000")));
 }

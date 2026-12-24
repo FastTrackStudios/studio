@@ -60,11 +60,14 @@ impl Place {
     /// rig (the old Signal place), and `lights` the shows.
     pub fn named(name: &str) -> Option<Place> {
         let name = name.trim();
-        PLACES.into_iter().find(|place| place.name().eq_ignore_ascii_case(name)).or_else(|| match name.to_ascii_lowercase().as_str() {
-            "signal" => Some(Place::Rig),
-            "lights" | "show" | "ignition" => Some(Place::LightShows),
-            _ => None,
-        })
+        PLACES
+            .into_iter()
+            .find(|place| place.name().eq_ignore_ascii_case(name))
+            .or_else(|| match name.to_ascii_lowercase().as_str() {
+                "signal" => Some(Place::Rig),
+                "lights" | "show" | "ignition" => Some(Place::LightShows),
+                _ => None,
+            })
     }
 }
 
@@ -165,7 +168,9 @@ impl Tab {
             Tab::Overview | Tab::Teams | Tab::Chart | Tab::Lyrics => Some(TabSet::Overview),
             Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor => Some(TabSet::Session),
             Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser => Some(TabSet::Signal),
-            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Some(TabSet::Ignition),
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => {
+                Some(TabSet::Ignition)
+            }
             Tab::Notes | Tab::More | Tab::Album | Tab::Review => None,
         }
     }
@@ -177,7 +182,9 @@ impl Tab {
             Tab::Chart | Tab::Lyrics => Round::Guide,
             // A session's Album and Review: play its latest versions.
             Tab::Album | Tab::Review => Round::Play,
-            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => Round::LightingSettings,
+            Tab::Ignition | Tab::LightMacros | Tab::Looks | Tab::LightFx | Tab::LightColours | Tab::Rig | Tab::Cues => {
+                Round::LightingSettings
+            }
             Tab::Overview
             | Tab::Teams
             | Tab::Notes
@@ -320,7 +327,16 @@ const SETLIST_TABS: [Tab; 20] = [
     Tab::More,
 ];
 const SESSION_TABS: [Tab; 2] = [Tab::Album, Tab::Review];
-const REALTIME_TABS: [Tab; 8] = [Tab::Ignition, Tab::LightMacros, Tab::Looks, Tab::LightFx, Tab::LightColours, Tab::Rig, Tab::Cues, Tab::More];
+const REALTIME_TABS: [Tab; 8] = [
+    Tab::Ignition,
+    Tab::LightMacros,
+    Tab::Looks,
+    Tab::LightFx,
+    Tab::LightColours,
+    Tab::Rig,
+    Tab::Cues,
+    Tab::More,
+];
 const SETLIST_SETS: [TabSet; 4] = [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition];
 const REALTIME_SETS: [TabSet; 1] = [TabSet::Ignition];
 
@@ -583,7 +599,10 @@ impl Where {
             at.stack.retain(|opened| !matches!(opened, Opened::Realtime));
             at.tab = None;
         }
-        if at.tab.is_some_and(|tab| !app.has_tab(tab) || tab.set().is_some_and(|set| !app.has(set))) {
+        if at
+            .tab
+            .is_some_and(|tab| !app.has_tab(tab) || tab.set().is_some_and(|set| !app.has(set)))
+        {
             at.tab = None;
         }
         at.last.retain(|tab| app.has_tab(*tab));
@@ -597,9 +616,22 @@ impl Where {
     #[must_use]
     fn on_its_view(self) -> Where {
         let Some(view) = self.app.view() else { return self };
-        let open = self.stack.iter().rev().find(|opened| matches!(opened, Opened::Setlist(_) | Opened::Realtime)).cloned().unwrap_or(Opened::Realtime);
-        let place = if matches!(open, Opened::Setlist(_)) { Place::Setlists } else { Place::Home };
-        let tab = self.tab.filter(|tab| tab.set() == Some(view) || (tab.is_lights() && open.tabs().contains(tab))).unwrap_or(view.main());
+        let open = self
+            .stack
+            .iter()
+            .rev()
+            .find(|opened| matches!(opened, Opened::Setlist(_) | Opened::Realtime))
+            .cloned()
+            .unwrap_or(Opened::Realtime);
+        let place = if matches!(open, Opened::Setlist(_)) {
+            Place::Setlists
+        } else {
+            Place::Home
+        };
+        let tab = self
+            .tab
+            .filter(|tab| tab.set() == Some(view) || (tab.is_lights() && open.tabs().contains(tab)))
+            .unwrap_or(view.main());
         let first = open.tabs().first().copied();
         Where {
             place,
@@ -730,7 +762,12 @@ impl Where {
             };
         }
         let first = top.tabs().first().copied();
-        let mut last: Vec<Tab> = self.last.iter().copied().filter(|each| each.set().is_none() || each.set() != tab.set()).collect();
+        let mut last: Vec<Tab> = self
+            .last
+            .iter()
+            .copied()
+            .filter(|each| each.set().is_none() || each.set() != tab.set())
+            .collect();
         if tab.set().is_some() {
             last.push(tab);
         }
@@ -745,16 +782,26 @@ impl Where {
     /// The tab last shown in `set`, if the top has it.
     pub fn last_in(&self, set: TabSet) -> Option<Tab> {
         let top = self.top()?;
-        self.last.iter().copied().find(|tab| tab.set() == Some(set) && top.tabs().contains(tab))
+        self.last
+            .iter()
+            .copied()
+            .find(|tab| tab.set() == Some(set) && top.tabs().contains(tab))
     }
 
     /// The pill's sets: the top's that this app has.
     pub fn sets(&self) -> Vec<TabSet> {
-        let sets: Vec<TabSet> = self.top().map(|top| top.sets().iter().copied().filter(|set| self.app.has(*set)).collect()).unwrap_or_default();
+        let sets: Vec<TabSet> = self
+            .top()
+            .map(|top| top.sets().iter().copied().filter(|set| self.app.has(*set)).collect())
+            .unwrap_or_default();
         // A split app shows one set at a time (no swipe, no dots): the
         // tab's, else the first.
         if self.app.view().is_some() {
-            let showing = self.tab().and_then(Tab::set).filter(|set| sets.contains(set)).or_else(|| sets.first().copied());
+            let showing = self
+                .tab()
+                .and_then(Tab::set)
+                .filter(|set| sets.contains(set))
+                .or_else(|| sets.first().copied());
             return showing.into_iter().collect();
         }
         sets
@@ -763,7 +810,10 @@ impl Where {
     /// The pill's set showing: the tab's, else the first set.
     pub fn set(&self) -> Option<TabSet> {
         let sets = self.sets();
-        self.tab().and_then(Tab::set).filter(|set| sets.contains(set)).or_else(|| sets.first().copied())
+        self.tab()
+            .and_then(Tab::set)
+            .filter(|set| sets.contains(set))
+            .or_else(|| sets.first().copied())
     }
 
     /// The pill on `set`, on the tab last shown in it, else its main tab:
@@ -785,7 +835,9 @@ impl Where {
             return self.clone();
         }
         let sets = self.sets();
-        let Some(now) = self.set().and_then(|set| sets.iter().position(|each| *each == set)) else { return self.clone() };
+        let Some(now) = self.set().and_then(|set| sets.iter().position(|each| *each == set)) else {
+            return self.clone();
+        };
         let next = now.saturating_add_signed(by).min(sets.len().saturating_sub(1));
         self.show_set(sets[next])
     }

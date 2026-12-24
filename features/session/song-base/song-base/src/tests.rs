@@ -6,7 +6,10 @@ use marker::{MarkId, Marks, Region};
 use super::*;
 
 fn region(id: u64, start: f64, end: f64, name: &str, lane: Option<u32>) -> Region {
-    Region { lane, ..Region::new(MarkId(id), start, end, name) }
+    Region {
+        lane,
+        ..Region::new(MarkId(id), start, end, name)
+    }
 }
 
 fn names(marks: &Marks) -> Vec<&str> {
@@ -16,7 +19,15 @@ fn names(marks: &Marks) -> Vec<&str> {
 #[test]
 fn the_sections_are_the_lane_with_the_most_regions() {
     // A song-long region on lane 0, its parts on lane 1 (old Studio's chart import).
-    let marks = Marks::from_parts([], [region(1, 0.0, 16.0, "SONG", None), region(2, 0.0, 8.0, "Verse", Some(1)), region(3, 8.0, 16.0, "Chorus", Some(1))], []);
+    let marks = Marks::from_parts(
+        [],
+        [
+            region(1, 0.0, 16.0, "SONG", None),
+            region(2, 0.0, 8.0, "Verse", Some(1)),
+            region(3, 8.0, 16.0, "Chorus", Some(1)),
+        ],
+        [],
+    );
     assert_eq!(names(&marks), ["Verse", "Chorus"]);
 }
 
@@ -32,11 +43,20 @@ fn a_song_with_no_regions_has_no_sections() {
 }
 
 fn three() -> SongBase {
-    let section = |name: &str, start: f64, end: f64| Section { name: name.into(), colour: None, start, end };
+    let section = |name: &str, start: f64, end: f64| Section {
+        name: name.into(),
+        colour: None,
+        start,
+        end,
+    };
     SongBase {
         start: 0.0,
         end: 30.0,
-        sections: vec![section("Intro", 0.0, 10.0), section("Verse", 10.0, 20.0), section("Chorus", 20.0, 30.0)],
+        sections: vec![
+            section("Intro", 0.0, 10.0),
+            section("Verse", 10.0, 20.0),
+            section("Chorus", 20.0, 30.0),
+        ],
         ..SongBase::default()
     }
 }
@@ -53,7 +73,11 @@ fn a_section_holds_its_start_and_not_its_end() {
 
 #[test]
 fn a_song_ending_before_it_starts_is_no_length() {
-    let base = SongBase { start: 5.0, end: 2.0, ..SongBase::default() };
+    let base = SongBase {
+        start: 5.0,
+        end: 2.0,
+        ..SongBase::default()
+    };
     assert_eq!(base.length(), 0.0);
 }
 

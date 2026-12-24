@@ -16,7 +16,11 @@ fn main() {
     let folder = std::path::PathBuf::from(std::env::args().nth(1).expect("a folder to write into"));
     std::fs::create_dir_all(&folder).unwrap();
     let actions = session::make(&folder);
-    let engine = studio_engine::start(studio_engine::Config { output: studio_engine::Output::Offline, ..Default::default() }).unwrap();
+    let engine = studio_engine::start(studio_engine::Config {
+        output: studio_engine::Output::Offline,
+        ..Default::default()
+    })
+    .unwrap();
     engine.new_session(&folder).unwrap();
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.project.execute_all(actions).unwrap();
@@ -37,10 +41,23 @@ fn input() -> project::ProjectState {
     use track::{Track, TrackAction, TrackId};
     let id = TrackId(1);
     let actions: Vec<ProjectAction> = vec![
-        TrackAction::AddTrack { track: Track::new(id, "Guitar") }.into(),
-        MixerAction::SetInput { id, input: Some(Input::Audio { channel: 2 }) }.into(),
+        TrackAction::AddTrack {
+            track: Track::new(id, "Guitar"),
+        }
+        .into(),
+        MixerAction::SetInput {
+            id,
+            input: Some(Input::Audio { channel: 2 }),
+        }
+        .into(),
         MixerAction::SetRecordArm { id, armed: true }.into(),
-        MixerAction::SetMonitoring { id, monitoring: Monitoring::On }.into(),
+        MixerAction::SetMonitoring {
+            id,
+            monitoring: Monitoring::On,
+        }
+        .into(),
     ];
-    actions.iter().fold(project::ProjectState::default(), |project, action| project.apply(action).unwrap())
+    actions
+        .iter()
+        .fold(project::ProjectState::default(), |project, action| project.apply(action).unwrap())
 }

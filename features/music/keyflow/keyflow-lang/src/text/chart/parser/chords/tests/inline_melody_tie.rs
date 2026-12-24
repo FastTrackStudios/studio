@@ -40,8 +40,14 @@ fn a_block_keeps_the_signs_written_in_it() {
     let chart = crate::text::chart::parse_chart(text).expect("parse");
     let ms = chart.sections[0].measures();
     assert_eq!(ms[0].start_repeat, RepeatMark::Forward);
-    assert_eq!((ms[1].end_repeat, ms[1].repeat_count, ms[1].starts), (RepeatMark::Backward, 3, Some(LayoutBreak::Line)));
-    let endings: Vec<Option<Vec<u8>>> = ms.iter().map(|m| m.volta_start.as_ref().map(|volta| volta.numbers.clone())).collect();
+    assert_eq!(
+        (ms[1].end_repeat, ms[1].repeat_count, ms[1].starts),
+        (RepeatMark::Backward, 3, Some(LayoutBreak::Line))
+    );
+    let endings: Vec<Option<Vec<u8>>> = ms
+        .iter()
+        .map(|m| m.volta_start.as_ref().map(|volta| volta.numbers.clone()))
+        .collect();
     assert_eq!(endings, [None, Some(vec![1]), Some(vec![3])]);
     assert!(ms.iter().all(|m| m.melodies.len() == 1), "each has its melody");
 }

@@ -12,12 +12,7 @@ impl Editor {
     }
 
     /// Add a track carrying the host's identity.
-    pub fn add_track_with_guid(
-        &mut self,
-        guid: impl Into<String>,
-        name: impl Into<String>,
-        doc: ExpressionDoc,
-    ) -> usize {
+    pub fn add_track_with_guid(&mut self, guid: impl Into<String>, name: impl Into<String>, doc: ExpressionDoc) -> usize {
         self.tracks.push(tracks::Track::with_guid(guid, name, doc))
     }
 
@@ -66,9 +61,7 @@ impl Editor {
     /// else, and a highlight you cannot see is worse than a small
     /// scroll.
     pub fn scroll_lane_into_view(&mut self, lane: usize, active_boost: f32) {
-        let rows = self
-            .tracks
-            .stack(self.viewport.h as f32, active_boost, self.lane_floor());
+        let rows = self.tracks.stack(self.viewport.h as f32, active_boost, self.lane_floor());
         let Some(row) = rows.iter().find(|r| r.lane == lane) else {
             return;
         };
@@ -112,10 +105,7 @@ impl Editor {
                     .find(|(l, _)| *l == lane)
                     .map(|(_, h)| *h)
                     .unwrap_or(self.viewport.h.max(1.0));
-                match self
-                    .tracks
-                    .lane_row_range(lane, &self.doc, Self::LANE_FIT_PAD)
-                {
+                match self.tracks.lane_row_range(lane, &self.doc, Self::LANE_FIT_PAD) {
                     Some((lo, hi)) => camera::VerticalCamera::fitted(lo, hi, height),
                     None => camera::VerticalCamera::default(),
                 }
@@ -136,9 +126,7 @@ impl Editor {
             .find(|r| r.lane == lane)
             .map(|r| r.height as f64)
             .unwrap_or(self.viewport.h.max(1.0));
-        if let Some((lo, hi)) = self
-            .tracks
-            .lane_row_range(lane, &self.doc, Self::LANE_FIT_PAD)
+        if let Some((lo, hi)) = self.tracks.lane_row_range(lane, &self.doc, Self::LANE_FIT_PAD)
             && let Some(slot) = self.lane_cameras.get_mut(lane)
         {
             *slot = camera::VerticalCamera::fitted(lo, hi, height);
@@ -154,10 +142,7 @@ impl Editor {
         let hidden = match &self.row_space {
             RowSpace::Drums(map) => {
                 let visible = map.visible_rows(&self.split_pieces);
-                (0..map.lanes.len())
-                    .filter(|r| !visible.contains(r))
-                    .map(|r| r as i32)
-                    .collect()
+                (0..map.lanes.len()).filter(|r| !visible.contains(r)).map(|r| r as i32).collect()
             }
             _ => Vec::new(),
         };
@@ -210,11 +195,7 @@ impl Editor {
     /// active. See [`tracks::Workspace::reload_doc`] for why history
     /// resets.
     pub fn reload_track_doc(&mut self, guid: &str, doc: doc::ExpressionDoc) -> bool {
-        if self
-            .tracks
-            .track(self.tracks.active())
-            .is_some_and(|t| t.guid == guid)
-        {
+        if self.tracks.track(self.tracks.active()).is_some_and(|t| t.guid == guid) {
             self.doc = doc;
             self.history = History::new(tracks::HISTORY_LIMIT);
             self.selection.clear();

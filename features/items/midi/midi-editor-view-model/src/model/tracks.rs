@@ -434,12 +434,7 @@ impl Workspace {
     pub fn lane_tracks(&self, lane: usize) -> Vec<usize> {
         self.layout
             .lane(lane)
-            .map(|l| {
-                l.tracks
-                    .iter()
-                    .filter_map(|g| self.index_of_guid(g))
-                    .collect()
-            })
+            .map(|l| l.tracks.iter().filter_map(|g| self.index_of_guid(g)).collect())
             .unwrap_or_default()
     }
 
@@ -455,9 +450,7 @@ impl Workspace {
     /// what gives both gestures, hiding a track *inside* a lane and
     /// hiding a whole lane, without a second flag to keep consistent.
     pub fn lane_is_visible(&self, lane: usize) -> bool {
-        self.lane_tracks(lane)
-            .iter()
-            .any(|&i| !self.tracks[i].hidden)
+        self.lane_tracks(lane).iter().any(|&i| !self.tracks[i].hidden)
     }
 
     /// The natural height for a lane: the **max** of its members' modes.
@@ -506,10 +499,7 @@ impl Workspace {
             }
         }
 
-        self.layout = LaneLayout {
-            lanes,
-            arranged: false,
-        };
+        self.layout = LaneLayout { lanes, arranged: false };
         self.refresh_lane_weights();
     }
 
@@ -566,11 +556,7 @@ impl Workspace {
     /// caller can leave the active track alone rather than pointlessly
     /// re-selecting it.
     pub fn next_in_lane(&self, lane: usize, from: usize) -> Option<usize> {
-        let members: Vec<usize> = self
-            .lane_tracks(lane)
-            .into_iter()
-            .filter(|&i| !self.tracks[i].hidden)
-            .collect();
+        let members: Vec<usize> = self.lane_tracks(lane).into_iter().filter(|&i| !self.tracks[i].hidden).collect();
         if members.len() < 2 {
             return None;
         }
@@ -629,10 +615,7 @@ impl Workspace {
         if self.layout.lane(from)?.tracks.len() < 2 {
             return None;
         }
-        let weight = self
-            .track_by_guid(guid)
-            .map(|t| t.mode.stack_weight())
-            .unwrap_or(1.0);
+        let weight = self.track_by_guid(guid).map(|t| t.mode.stack_weight()).unwrap_or(1.0);
 
         if let Some(lane) = self.layout.lane_mut(from) {
             lane.tracks.retain(|g| g != guid);
@@ -688,11 +671,7 @@ impl Workspace {
         }
         // A blob needs room above and below for its excursions; a bar
         // does not.
-        let pad = if mode.draws_blobs() {
-            fit_pad + 1.0
-        } else {
-            fit_pad
-        };
+        let pad = if mode.draws_blobs() { fit_pad + 1.0 } else { fit_pad };
         (lo - pad, hi + pad + 1.0)
     }
 
@@ -704,21 +683,12 @@ impl Workspace {
     ///
     /// `active_doc` is the live document for the active track, whose
     /// parked copy is stale by design.
-    pub fn lane_row_range(
-        &self,
-        lane: usize,
-        active_doc: &ExpressionDoc,
-        fit_pad: f64,
-    ) -> Option<(f64, f64)> {
+    pub fn lane_row_range(&self, lane: usize, active_doc: &ExpressionDoc, fit_pad: f64) -> Option<(f64, f64)> {
         self.lane_tracks(lane)
             .into_iter()
             .filter(|&i| !self.tracks[i].hidden)
             .filter_map(|i| {
-                let doc = if i == self.active {
-                    active_doc
-                } else {
-                    self.doc_of(i)?
-                };
+                let doc = if i == self.active { active_doc } else { self.doc_of(i)? };
                 Some(Self::doc_row_range(doc, self.tracks[i].mode, fit_pad))
             })
             .reduce(|(alo, ahi), (blo, bhi)| (alo.min(blo), ahi.max(bhi)))
@@ -834,10 +804,7 @@ impl Workspace {
 
     /// The active track's mode.
     pub fn mode(&self) -> Mode {
-        self.tracks
-            .get(self.active)
-            .map(|t| t.mode)
-            .unwrap_or_default()
+        self.tracks.get(self.active).map(|t| t.mode).unwrap_or_default()
     }
 
     /// Lay the visible tracks out over `height`, in order.
@@ -858,11 +825,7 @@ impl Workspace {
             .filter(|&i| self.lane_is_visible(i))
             .map(|i| {
                 let weight = self.layout.lane(i).map(|l| l.weight).unwrap_or(1.0);
-                let boost = if Some(i) == active_lane {
-                    active_boost
-                } else {
-                    1.0
-                };
+                let boost = if Some(i) == active_lane { active_boost } else { 1.0 };
                 (i, weight.max(0.01) * boost.max(0.01))
             })
             .collect();
@@ -937,12 +900,7 @@ impl Workspace {
     ///
     /// Both halves happen here so there is no window in which two slots
     /// believe they own the same history.
-    pub(crate) fn swap_active(
-        &mut self,
-        to: usize,
-        doc: ExpressionDoc,
-        history: History,
-    ) -> Option<(ExpressionDoc, History)> {
+    pub(crate) fn swap_active(&mut self, to: usize, doc: ExpressionDoc, history: History) -> Option<(ExpressionDoc, History)> {
         if to == self.active || to >= self.tracks.len() {
             return None;
         }
@@ -956,10 +914,7 @@ impl Workspace {
         // sensible empty `ExpressionDoc` to leave behind, and a track
         // switch is a keystroke, not a hot path. The copy left here is
         // stale, which is precisely what `doc_of` refuses to hand out.
-        Some((
-            next.doc.clone(),
-            core::mem::replace(&mut next.history, History::new(HISTORY_LIMIT)),
-        ))
+        Some((next.doc.clone(), core::mem::replace(&mut next.history, History::new(HISTORY_LIMIT))))
     }
 
     /// Replace a parked track's document with a fresh analysis.

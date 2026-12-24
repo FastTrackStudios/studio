@@ -132,12 +132,7 @@ fn NodeRow(
 /// Selected by name rather than id, because the slot holds *that node* and
 /// its id is the thing being chosen — there is nothing else to match against.
 #[component]
-fn SlotPicker(
-    node: String,
-    alternatives: Vec<LivePreset>,
-    current: String,
-    on_replace: EventHandler<(String, String)>,
-) -> Element {
+fn SlotPicker(node: String, alternatives: Vec<LivePreset>, current: String, on_replace: EventHandler<(String, String)>) -> Element {
     rsx! {
         crate::picker::Picker {
             options: alternatives.iter().map(|a| a.name.clone()).collect::<Vec<String>>(),
@@ -168,12 +163,7 @@ fn SlotPicker(
 /// A list's order changes the moment a capture is imported; an index into it
 /// does not survive that, and the wrong pedal setting is a silent failure.
 #[component]
-fn PresetPicker(
-    node: String,
-    presets: Vec<LivePreset>,
-    current: String,
-    on_select: EventHandler<(String, String)>,
-) -> Element {
+fn PresetPicker(node: String, presets: Vec<LivePreset>, current: String, on_select: EventHandler<(String, String)>) -> Element {
     rsx! {
         crate::picker::Picker {
             options: presets.iter().map(|p| p.name.clone()).collect::<Vec<String>>(),
@@ -211,12 +201,7 @@ fn SavePreset(node: String, name: String, on_save: EventHandler<(String, String)
 
     // A plain fn rather than a closure, so both the Enter key and the button
     // can call it without fighting over one `FnMut`.
-    fn save(
-        on_save: EventHandler<(String, String)>,
-        mut naming: Signal<bool>,
-        mut draft: Signal<String>,
-        node: String,
-    ) {
+    fn save(on_save: EventHandler<(String, String)>, mut naming: Signal<bool>, mut draft: Signal<String>, node: String) {
         let preset = draft().trim().to_string();
         if preset.is_empty() {
             return;

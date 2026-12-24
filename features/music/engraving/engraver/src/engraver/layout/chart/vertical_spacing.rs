@@ -141,7 +141,11 @@ impl ChartLayoutEngine {
                 .unwrap_or(false)
         };
         // A phone's line with words has their room, and its cues', in its own height.
-        let hangs_below = if system_lyrics { !self.config.section_labels_over_staff } else { draws_below_staff(system_measures) };
+        let hangs_below = if system_lyrics {
+            !self.config.section_labels_over_staff
+        } else {
+            draws_below_staff(system_measures)
+        };
         if section_folded || next_is_folded {
             bare_system_gap(&self.config)
         } else if self.config.tight_system_spacing && !hangs_below && !next_system_draws_above() {
@@ -273,7 +277,11 @@ pub(super) fn bare_system_gap(config: &ChartLayoutConfig) -> f64 {
 
 /// Is a bar's first chord pushed, so drawn over the barline before it?
 pub(super) fn opens_pushed(measure: &Measure) -> bool {
-    measure.chords.iter().find(|chord| chord.original_token != "s").is_some_and(|chord| chord.push_pull.is_some())
+    measure
+        .chords
+        .iter()
+        .find(|chord| chord.original_token != "s")
+        .is_some_and(|chord| chord.push_pull.is_some())
 }
 
 /// Are these bars chords over beat slashes and nothing else: no stems, no
@@ -284,14 +292,22 @@ pub(super) fn only_slashes(measures: &[Measure]) -> bool {
             measure.melodies.is_empty()
                 && measure.chords.iter().all(|chord| {
                     chord.push_pull.is_none()
-                        && matches!(chord.rhythm, crate::chord::ChordRhythm::Default | crate::chord::ChordRhythm::Slashes { tied: false, .. })
+                        && matches!(
+                            chord.rhythm,
+                            crate::chord::ChordRhythm::Default | crate::chord::ChordRhythm::Slashes { tied: false, .. }
+                        )
                 })
         })
 }
 
 /// Does a chord of this bar carry a fermata (drawn over its symbol)?
 pub(super) fn holds_a_fermata(measure: &Measure) -> bool {
-    measure.chords.iter().any(|chord| chord.commands.iter().any(|command| matches!(command, crate::chart::commands::Command::Fermata)))
+    measure.chords.iter().any(|chord| {
+        chord
+            .commands
+            .iter()
+            .any(|command| matches!(command, crate::chart::commands::Command::Fermata))
+    })
 }
 
 /// The gap above and below a folded row.

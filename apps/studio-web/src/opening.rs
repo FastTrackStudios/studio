@@ -71,7 +71,9 @@ impl Default for Opening {
 
 /// Whether `path` is the public demo's (`/demo`, `/demo/…`): only the apps on a domain of their own have one.
 pub fn is_demo_path(path: &str) -> bool {
-    path.split('/').find(|segment| !segment.is_empty()).is_some_and(|segment| segment.eq_ignore_ascii_case("demo"))
+    path.split('/')
+        .find(|segment| !segment.is_empty())
+        .is_some_and(|segment| segment.eq_ignore_ascii_case("demo"))
 }
 
 /// A place by the name the pill says, any case.
@@ -81,7 +83,11 @@ fn place_named(name: &str) -> Option<Place> {
 
 /// A setlist's tab by the name its pill says, any case.
 fn tab_named(name: &str) -> Option<Tab> {
-    Opened::Setlist(SetlistId(String::new())).tabs().iter().copied().find(|tab| tab.name().eq_ignore_ascii_case(name))
+    Opened::Setlist(SetlistId(String::new()))
+        .tabs()
+        .iter()
+        .copied()
+        .find(|tab| tab.name().eq_ignore_ascii_case(name))
 }
 
 /// `text` with `%xx` and `+` decoded.
@@ -92,15 +98,13 @@ fn decoded(text: &str) -> String {
     while n < bytes.len() {
         match bytes[n] {
             b'+' => out.push(b' '),
-            b'%' if n + 2 < bytes.len() => {
-                match u8::from_str_radix(std::str::from_utf8(&bytes[n + 1..n + 3]).unwrap_or("zz"), 16) {
-                    Ok(byte) => {
-                        out.push(byte);
-                        n += 2;
-                    }
-                    Err(_) => out.push(b'%'),
+            b'%' if n + 2 < bytes.len() => match u8::from_str_radix(std::str::from_utf8(&bytes[n + 1..n + 3]).unwrap_or("zz"), 16) {
+                Ok(byte) => {
+                    out.push(byte);
+                    n += 2;
                 }
-            }
+                Err(_) => out.push(b'%'),
+            },
             byte => out.push(byte),
         }
         n += 1;
@@ -121,14 +125,21 @@ fn share_named(link: &str) -> Option<(String, String)> {
 ///
 /// A word that names nothing (the words).
 pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
-    let mut opening = Opening { demo: is_demo_path(path), ..Opening::default() };
+    let mut opening = Opening {
+        demo: is_demo_path(path),
+        ..Opening::default()
+    };
     if let Some((_, link)) = path.trim_end_matches('/').rsplit_once("/s/") {
         opening.share = share_named(link);
     }
     // The base (`/studio`) is the deploy's, not a route: read the segments from the
     // last place or `setlists` word on, so both `/home` and `/studio/home` mean Home.
     // A share link's path is its org and token, never a route.
-    let segments: Vec<String> = if opening.share.is_some() { Vec::new() } else { path.split('/').filter(|segment| !segment.is_empty()).map(decoded).collect() };
+    let segments: Vec<String> = if opening.share.is_some() {
+        Vec::new()
+    } else {
+        path.split('/').filter(|segment| !segment.is_empty()).map(decoded).collect()
+    };
     opening.callback = segments.ends_with(&["auth".to_owned(), "callback".to_owned()]);
     if let Some(at) = segments.iter().position(|segment| segment.eq_ignore_ascii_case("setlists")) {
         match &segments[at + 1..] {
@@ -139,31 +150,57 @@ pub fn parse(path: &str, query: &str) -> Result<Opening, String> {
             }
             [] => opening.place = Some(Place::Setlists),
         }
-    } else if let Some(place) = segments.last().and_then(|segment| place_named(segment)).filter(|place| *place != Place::Home) {
+    } else if let Some(place) = segments
+        .last()
+        .and_then(|segment| place_named(segment))
+        .filter(|place| *place != Place::Home)
+    {
         // `/home` is no place of its own: it is what the app opens on with no words.
         opening.place = Some(place);
     }
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
-        let (key, value) = pair.split_once('=').map_or((pair, String::new()), |(key, value)| (key, decoded(value)));
+        let (key, value) = pair
+            .split_once('=')
+            .map_or((pair, String::new()), |(key, value)| (key, decoded(value)));
         match key {
-            "place" => opening.place = Some(place_named(&value).ok_or_else(|| format!("no place {value}: Home, Sessions, Setlists, Shows or Rig"))?),
+            "place" => {
+                opening.place =
+                    Some(place_named(&value).ok_or_else(|| format!("no place {value}: Home, Sessions, Setlists, Shows or Rig"))?)
+            }
             "setlist" => opening.setlist = Some(value),
             "tab" => opening.tab = Some(tab_named(&value).ok_or_else(|| format!("no setlist tab {value}"))?),
-            "song" => opening.song = Some(value.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("song={value}: a song's number, from 1"))?),
+            "song" => {
+                opening.song = Some(
+                    value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("song={value}: a song's number, from 1"))?,
+                )
+            }
             "realtime" => opening.realtime = true,
             "share" => opening.share = Some(share_named(&value).ok_or_else(|| format!("share={value}: a link's <org>/<token>"))?),
             "org" => opening.org = Some(value),
             "fixture" => opening.fixture = true,
             "follow" => opening.follow = Some(value),
             "device" => opening.device = Some(value),
-            "mode" => opening.mode = crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?,
+            "mode" => {
+                opening.mode = crate::engine::mode_named(&value).ok_or_else(|| format!("mode={value}: Control, Synced, Follow or Full"))?
+            }
             // Anything else is someone else's (a tracking word, a cache buster).
             _ => {}
         }
     }
     if opening.demo {
         // The demo is one sandbox: nothing in the address points it elsewhere.
-        opening = Opening { share: None, org: None, fixture: false, follow: None, device: None, ..opening };
+        opening = Opening {
+            share: None,
+            org: None,
+            fixture: false,
+            follow: None,
+            device: None,
+            ..opening
+        };
     }
     Ok(opening)
 }
@@ -179,7 +216,10 @@ impl Opening {
             parse(&path, query.trim_start_matches('?')).unwrap_or_default()
         }
         #[cfg(not(target_arch = "wasm32"))]
-        Opening { fixture: true, ..Opening::default() }
+        Opening {
+            fixture: true,
+            ..Opening::default()
+        }
     }
 
     /// The place the URL asks for when `app` doesn't have it (`/signal` on
@@ -239,7 +279,17 @@ mod tests {
         for (path, query) in [("/", ""), ("/home", ""), ("/rig", ""), ("/", "fixture")] {
             assert!(parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
         }
-        for (path, query) in [("/setlists", ""), ("/setlists/sunday", ""), ("/s/org/token", ""), ("/demo", ""), ("/", "tab=chart"), ("/", "follow=wss://x"), ("/sessions", ""), ("/auth/callback", "code=x&state=y"), ("/studio/auth/callback", "error=access_denied")] {
+        for (path, query) in [
+            ("/setlists", ""),
+            ("/setlists/sunday", ""),
+            ("/s/org/token", ""),
+            ("/demo", ""),
+            ("/", "tab=chart"),
+            ("/", "follow=wss://x"),
+            ("/sessions", ""),
+            ("/auth/callback", "code=x&state=y"),
+            ("/studio/auth/callback", "error=access_denied"),
+        ] {
             assert!(!parse(path, query).unwrap().wants_rig_first(), "{path}?{query}");
         }
     }
@@ -259,7 +309,11 @@ mod tests {
         assert_eq!(parse("/sessions", "").unwrap().place, Some(Place::Sessions));
         assert_eq!(parse("/setlists", "").unwrap().place, Some(Place::Setlists));
         assert_eq!(parse("/rig", "").unwrap().place, Some(Place::Rig));
-        assert_eq!(parse("/signal", "").unwrap().place, Some(Place::Rig), "the old name still opens the rig");
+        assert_eq!(
+            parse("/signal", "").unwrap().place,
+            Some(Place::Rig),
+            "the old name still opens the rig"
+        );
         assert_eq!(parse("/shows", "").unwrap().place, Some(Place::LightShows));
         // A setlist by id or name, and its tab.
         let opening = parse("/setlists/Sunday%20Morning", "").unwrap();
@@ -280,7 +334,10 @@ mod tests {
         assert_eq!(opening.setlist.as_deref(), Some("Sunday Morning"));
         let id = SetlistId("sunday".into());
         let at = opening.at(Some(id.clone()));
-        assert_eq!((at.place, at.top(), at.tab(), at.song), (Place::Setlists, Some(&Opened::Setlist(id)), Some(Tab::Lyrics), 1));
+        assert_eq!(
+            (at.place, at.top(), at.tab(), at.song),
+            (Place::Setlists, Some(&Opened::Setlist(id)), Some(Tab::Lyrics), 1)
+        );
     }
 
     #[test]
@@ -288,7 +345,14 @@ mod tests {
         let link = |org: &str, token: &str| Some((org.to_owned(), token.to_owned()));
         assert_eq!(parse("/s/cbu/ab%2Bc", "").unwrap().share, link("cbu", "ab+c"));
         assert_eq!(parse("/studio/s/cbu/tok/", "").unwrap().share, link("cbu", "tok"));
-        assert_eq!(parse("/", "share=cbu/tok&fixture").unwrap(), Opening { share: link("cbu", "tok"), fixture: true, ..Opening::default() });
+        assert_eq!(
+            parse("/", "share=cbu/tok&fixture").unwrap(),
+            Opening {
+                share: link("cbu", "tok"),
+                fixture: true,
+                ..Opening::default()
+            }
+        );
         assert_eq!(parse("/songs/x", "").unwrap().share, None);
         assert_eq!(parse("/s/tok", "").unwrap().share, None, "a link names its org");
         assert!(parse("/", "share=tok").is_err());
@@ -299,10 +363,26 @@ mod tests {
         for path in ["/demo", "/demo/", "/Demo/setlists"] {
             assert!(parse(path, "").unwrap().demo, "{path}");
         }
-        assert!(!parse("/studio/demo", "").unwrap().demo && !parse("/home", "").unwrap().demo && !parse("/s/demo/tok", "").unwrap().demo && !parse("/", "demo=1").unwrap().demo);
-        let opening = parse("/demo", "share=cbu/tok&org=cbu&fixture&follow=wss://x&device=ws://y&setlist=Show&tab=lyrics").unwrap();
-        assert_eq!((opening.share, opening.org, opening.fixture, opening.follow, opening.device), (None, None, false, None, None));
-        assert_eq!((opening.setlist.as_deref(), opening.tab), (Some("Show"), Some(Tab::Lyrics)), "where in the set is still the visitor's");
+        assert!(
+            !parse("/studio/demo", "").unwrap().demo
+                && !parse("/home", "").unwrap().demo
+                && !parse("/s/demo/tok", "").unwrap().demo
+                && !parse("/", "demo=1").unwrap().demo
+        );
+        let opening = parse(
+            "/demo",
+            "share=cbu/tok&org=cbu&fixture&follow=wss://x&device=ws://y&setlist=Show&tab=lyrics",
+        )
+        .unwrap();
+        assert_eq!(
+            (opening.share, opening.org, opening.fixture, opening.follow, opening.device),
+            (None, None, false, None, None)
+        );
+        assert_eq!(
+            (opening.setlist.as_deref(), opening.tab),
+            (Some("Show"), Some(Tab::Lyrics)),
+            "where in the set is still the visitor's"
+        );
     }
 
     #[test]
@@ -336,7 +416,11 @@ mod apps {
         assert_eq!(sessions.in_app(App::Signal, None).place, Place::Home);
         assert_eq!(sessions.in_app(App::Session, None).place, Place::Sessions);
         let shows = parse("/shows", "").unwrap().in_app(App::Ignition, None);
-        assert_eq!((shows.top(), shows.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "Ignition shows no place: its live page");
+        assert_eq!(
+            (shows.top(), shows.tab()),
+            (Some(&Opened::Realtime), Some(Tab::Ignition)),
+            "Ignition shows no place: its live page"
+        );
         assert_eq!(parse("/shows", "").unwrap().in_app(App::Session, None).place, Place::Home);
     }
 
@@ -345,14 +429,24 @@ mod apps {
         let id = SetlistId("sunday".into());
         for app in [App::Session, App::Signal, App::Ignition] {
             let setlist = parse("/setlists/sunday", "").unwrap().in_app(app, Some(id.clone()));
-            assert_eq!((setlist.place, setlist.top(), setlist.app), (Place::Setlists, Some(&Opened::Setlist(id.clone())), app));
+            assert_eq!(
+                (setlist.place, setlist.top(), setlist.app),
+                (Place::Setlists, Some(&Opened::Setlist(id.clone())), app)
+            );
         }
         for app in [App::Session, App::Signal] {
-            assert_eq!(parse("/home", "").unwrap().in_app(app, None), Where { app, ..Where::default() }, "{app:?}");
+            assert_eq!(
+                parse("/home", "").unwrap().in_app(app, None),
+                Where { app, ..Where::default() },
+                "{app:?}"
+            );
             assert_eq!(parse("/setlists", "").unwrap().in_app(app, None).place, Place::Setlists);
         }
         // Ignition is its live page alone: a set's opens on Ignition's tab, no set's on Realtime's.
-        assert_eq!(parse("/setlists/sunday", "").unwrap().in_app(App::Ignition, Some(id)).tab(), Some(Tab::Ignition));
+        assert_eq!(
+            parse("/setlists/sunday", "").unwrap().in_app(App::Ignition, Some(id)).tab(),
+            Some(Tab::Ignition)
+        );
         for nowhere in ["/home", "/setlists"] {
             let at = parse(nowhere, "").unwrap().in_app(App::Ignition, None);
             assert_eq!((at.top(), at.tab()), (Some(&Opened::Realtime), Some(Tab::Ignition)), "{nowhere}");
@@ -364,10 +458,18 @@ mod apps {
         let id = SetlistId("sunday".into());
         let lyrics = parse("/setlists/sunday/lyrics", "").unwrap();
         assert_eq!(lyrics.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Lyrics));
-        assert_eq!(lyrics.in_app(App::Ignition, Some(id.clone())).tab(), Some(Tab::Ignition), "Lyrics is Session's: Ignition's live page");
+        assert_eq!(
+            lyrics.in_app(App::Ignition, Some(id.clone())).tab(),
+            Some(Tab::Ignition),
+            "Lyrics is Session's: Ignition's live page"
+        );
         assert_eq!(lyrics.in_app(App::Signal, Some(id.clone())).tab(), Some(Tab::Overview));
         let signal = parse("/setlists/sunday/switches", "").unwrap();
-        assert_eq!(signal.in_app(App::Session, Some(id.clone())).tab(), Some(Tab::Overview), "Switches is Signal's");
+        assert_eq!(
+            signal.in_app(App::Session, Some(id.clone())).tab(),
+            Some(Tab::Overview),
+            "Switches is Signal's"
+        );
         assert_eq!(signal.in_app(App::Signal, Some(id)).tab(), Some(Tab::Switches));
     }
 

@@ -146,11 +146,7 @@ impl MetricsHandle {
     /// Publish a box measured by a host that paints this picture itself —
     /// the browser's canvas surface, which has no `Widget::paint` to do it.
     pub fn publish(&self, width: f32, height: f32, scale: f32) {
-        self.set(CompMetrics {
-            width,
-            height,
-            scale,
-        });
+        self.set(CompMetrics { width, height, scale });
     }
 }
 
@@ -247,19 +243,10 @@ impl CompUniforms {
         u.meter = [
             view.in_db,
             view.gr_db,
-            if view.input.is_empty() {
-                0.0
-            } else {
-                TRACE_LEN as f32
-            },
+            if view.input.is_empty() { 0.0 } else { TRACE_LEN as f32 },
             if view.grabbable { 1.0 } else { 0.0 },
         ];
-        u.color = [
-            f32::from(r) / 255.0,
-            f32::from(g) / 255.0,
-            f32::from(b) / 255.0,
-            1.0,
-        ];
+        u.color = [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0];
         pack_trace(&mut u.input, &view.input);
         pack_trace(&mut u.gr, &view.gr);
         u
@@ -297,23 +284,13 @@ impl CompWidget {
     /// half of `Widget::can_create_surfaces`, so a browser canvas can make
     /// the same call (`fts_audio_ui::scene_canvas`).
     pub fn create_surfaces(&mut self, render_ctx: &mut dyn RenderContext) {
-        self.gpu = render_ctx.renderer_specific_context().and_then(|ctx| {
-            ShaderSurface::with_uniform_size(
-                ctx,
-                SHADER,
-                std::mem::size_of::<CompUniforms>() as u64,
-            )
-        });
+        self.gpu = render_ctx
+            .renderer_specific_context()
+            .and_then(|ctx| ShaderSurface::with_uniform_size(ctx, SHADER, std::mem::size_of::<CompUniforms>() as u64));
     }
 
     /// Record a frame — the host-agnostic half of `Widget::paint`.
-    pub fn paint_frame(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    pub fn paint_frame(&mut self, render_ctx: &mut dyn RenderContext, width: u32, height: u32, scale: f64) -> Scene {
         // Published before the early-out: a host mapping a pointer needs the
         // box even on a frame this widget declines to draw.
         self.metrics.set(CompMetrics {
@@ -358,20 +335,17 @@ impl Widget for CompWidget {
         self.create_surfaces(render_ctx);
     }
 
-    fn paint(
-        &mut self,
-        render_ctx: &mut dyn RenderContext,
-        _styles: &ComputedStyles,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Scene {
+    fn paint(&mut self, render_ctx: &mut dyn RenderContext, _styles: &ComputedStyles, width: u32, height: u32, scale: f64) -> Scene {
         self.paint_frame(render_ctx, width, height, scale)
     }
 
     fn accessible_children(&self) -> Vec<blitz_dom::AccessibleChild> {
         let metrics = self.metrics.get();
-        let width = if metrics.scale > 0.0 { f64::from(metrics.width) / f64::from(metrics.scale) } else { 0.0 };
+        let width = if metrics.scale > 0.0 {
+            f64::from(metrics.width) / f64::from(metrics.scale)
+        } else {
+            0.0
+        };
         accessible(&self.view.borrow(), (width, metrics.css_height()))
     }
 }
@@ -390,8 +364,18 @@ pub fn accessible(view: &CompView, (w, h): (f64, f64)) -> Vec<blitz_dom::Accessi
     let whole = AccessibleChild {
         key: 0,
         role: "group",
-        label: format!("Compressor, ratio {:.1}:1, knee {:.1} dB, gain reduction {:.1} dB{state}", view.ratio.max(1.0), view.knee, view.gr_db),
-        bounds: AccessibleBounds { x: 0.0, y: 0.0, width: w, height: h },
+        label: format!(
+            "Compressor, ratio {:.1}:1, knee {:.1} dB, gain reduction {:.1} dB{state}",
+            view.ratio.max(1.0),
+            view.knee,
+            view.gr_db
+        ),
+        bounds: AccessibleBounds {
+            x: 0.0,
+            y: 0.0,
+            width: w,
+            height: h,
+        },
         ..AccessibleChild::default()
     };
     let y = db_to_y(f64::from(view.threshold), h);
@@ -402,8 +386,17 @@ pub fn accessible(view: &CompView, (w, h): (f64, f64)) -> Vec<blitz_dom::Accessi
         role: "slider",
         label: "Threshold".to_owned(),
         value: Some(format!("{:.1} dB", view.threshold)),
-        range: Some(AccessibleRange { now: f64::from(view.threshold), min: -f64::from(RANGE_DB), max: 0.0 }),
-        bounds: AccessibleBounds { x: 0.0, y: top, width: w, height: 8.0_f64.min(h) },
+        range: Some(AccessibleRange {
+            now: f64::from(view.threshold),
+            min: -f64::from(RANGE_DB),
+            max: 0.0,
+        }),
+        bounds: AccessibleBounds {
+            x: 0.0,
+            y: top,
+            width: w,
+            height: 8.0_f64.min(h),
+        },
         ..AccessibleChild::default()
     };
     vec![whole, threshold]
@@ -430,11 +423,7 @@ impl fts_audio_ui::scene_canvas::CanvasPanel for CompWidget {
 fn paint_threshold(scene: &mut Scene, view: &CompView, w: f64, h: f64) {
     let (signal, _) = lane::palette(view.on, view.color);
     let y = db_to_y(f64::from(view.threshold), h);
-    let (width, alpha) = if view.grabbable {
-        (2.0, 0.95)
-    } else {
-        (1.0, 0.55)
-    };
+    let (width, alpha) = if view.grabbable { (2.0, 0.95) } else { (1.0, 0.55) };
     scene.stroke(
         &Stroke::new(width),
         Affine::IDENTITY,
@@ -466,13 +455,7 @@ pub fn paint_comp(scene: &mut Scene, view: &CompView, w: f64, h: f64) {
         }
         path.line_to((w, h));
         path.close_path();
-        scene.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            lane::faded(signal, 0.22),
-            None,
-            &path,
-        );
+        scene.fill(Fill::NonZero, Affine::IDENTITY, lane::faded(signal, 0.22), None, &path);
     }
 
     // The gain reduction, hanging from the ceiling: what was taken away.
@@ -501,12 +484,7 @@ pub fn paint_comp(scene: &mut Scene, view: &CompView, w: f64, h: f64) {
     for i in 0..=96 {
         let t = f64::from(i) / 96.0;
         let in_db = (t - 1.0) * f64::from(RANGE_DB);
-        let out_db = f64::from(compress_transfer(
-            in_db as f32,
-            view.threshold,
-            view.ratio.max(1.0),
-            view.knee,
-        ));
+        let out_db = f64::from(compress_transfer(in_db as f32, view.threshold, view.ratio.max(1.0), view.knee));
         let x = t * w;
         let y = db_to_y(out_db, h);
         if i == 0 {
@@ -515,23 +493,12 @@ pub fn paint_comp(scene: &mut Scene, view: &CompView, w: f64, h: f64) {
             curve.line_to((x, y));
         }
     }
-    scene.stroke(
-        &Stroke::new(1.5),
-        Affine::IDENTITY,
-        lane::faded(accent, 0.9),
-        None,
-        &curve,
-    );
+    scene.stroke(&Stroke::new(1.5), Affine::IDENTITY, lane::faded(accent, 0.9), None, &curve);
 
     // The ball: where the signal is sitting on its own curve right now.
     if view.on {
         let t = (f64::from(view.in_db) / f64::from(RANGE_DB) + 1.0).clamp(0.0, 1.0);
-        let out_db = f64::from(compress_transfer(
-            view.in_db,
-            view.threshold,
-            view.ratio.max(1.0),
-            view.knee,
-        ));
+        let out_db = f64::from(compress_transfer(view.in_db, view.threshold, view.ratio.max(1.0), view.knee));
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -601,9 +568,10 @@ pub fn CompViz(
         let view = Rc::clone(&view);
         let fresh = fresh.clone();
         move || {
-            dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(
-                fts_audio_ui::widget::Freshened::new(CompWidget::new(view, metrics), fresh),
-            ))
+            dioxus_native_dom::CustomWidgetAttr::new(fts_audio_ui::widget::Rasterized::new(fts_audio_ui::widget::Freshened::new(
+                CompWidget::new(view, metrics),
+                fresh,
+            )))
         }
     });
 
@@ -643,12 +611,7 @@ pub fn CompViz(
         // device, so it builds its shader surface and paints the lit
         // picture — not the vector fallback. It publishes its own box as it
         // paints, so the pointer maths is the same in both hosts.
-        let panel = use_hook(|| {
-            fts_audio_ui::scene_canvas::Panel::new(CompWidget::new(
-                Rc::clone(&view),
-                metrics.clone(),
-            ))
-        });
+        let panel = use_hook(|| fts_audio_ui::scene_canvas::Panel::new(CompWidget::new(Rc::clone(&view), metrics.clone())));
         rsx! {
             fts_audio_ui::scene_canvas::SceneCanvas {
                 panel,

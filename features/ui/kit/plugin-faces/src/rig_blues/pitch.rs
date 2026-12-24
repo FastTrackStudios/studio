@@ -61,9 +61,7 @@ fn interval_format() -> ValueFormat {
         (-24.0, "2 Oct ↓"),
     ]
     .iter()
-    .fold(ValueFormat::decimals(0).signed(), |f, (at, l)| {
-        f.mark(*at, *l)
-    })
+    .fold(ValueFormat::decimals(0).signed(), |f, (at, l)| f.mark(*at, *l))
 }
 
 /// The ladder in `v` (`w × h`): the scale, the dry note, the voices.
@@ -78,17 +76,8 @@ fn ladder(b: &mut Builder<'_>, v: NodeId, w: f64, h: f64) {
             minor.push(vec![(44.0, y), (52.0, y)]);
         }
     }
-    b.add(
-        v,
-        ui::strokes("semitones", &minor, 1.0, draw::solid("#ffffff1c")),
-    );
-    for (s, label) in [
-        (24, "+2 OCT"),
-        (12, "+OCT"),
-        (0, "UNISON"),
-        (-12, "−OCT"),
-        (-24, "−2 OCT"),
-    ] {
+    b.add(v, ui::strokes("semitones", &minor, 1.0, draw::solid("#ffffff1c")));
+    for (s, label) in [(24, "+2 OCT"), (12, "+OCT"), (0, "UNISON"), (-12, "−OCT"), (-24, "−2 OCT")] {
         let y = y_of(f64::from(s));
         let mut line = ui::strokes(
             "octave",
@@ -100,18 +89,7 @@ fn ladder(b: &mut Builder<'_>, v: NodeId, w: f64, h: f64) {
         b.add(v, line);
         b.add(
             v,
-            ui::text(
-                "octave label",
-                label,
-                2.0,
-                y,
-                40.0,
-                6.5,
-                DIM,
-                TextAlign::Right,
-                800.0,
-                false,
-            ),
+            ui::text("octave label", label, 2.0, y, 40.0, 6.5, DIM, TextAlign::Right, 800.0, false),
         );
     }
     // The dry note: a white line at unison, as long as the dry level.
@@ -122,10 +100,7 @@ fn ladder(b: &mut Builder<'_>, v: NodeId, w: f64, h: f64) {
     b.add(
         dry,
         ui::glowing(
-            draw::rounded(
-                draw::rect("note", 0.0, 0.0, w - 70.0, 4.0, draw::solid("#f7f5ef")),
-                2.0,
-            ),
+            draw::rounded(draw::rect("note", 0.0, 0.0, w - 70.0, 4.0, draw::solid("#f7f5ef")), 2.0),
             "#ffffff",
             0.6,
             4.0,
@@ -159,10 +134,7 @@ fn ladder(b: &mut Builder<'_>, v: NodeId, w: f64, h: f64) {
         if let Some(n) = b.scene.node_mut(g) {
             n.layout_child.resize_x = Some(ResizeX::Stretch);
         }
-        let bar = b.add(
-            g,
-            draw::frame("bar", 0.0, 0.0, lane_w - 6.0 * i as f64, bar_h),
-        );
+        let bar = b.add(g, draw::frame("bar", 0.0, 0.0, lane_w - 6.0 * i as f64, bar_h));
         b.add(
             bar,
             ui::glowing(
@@ -184,18 +156,7 @@ fn ladder(b: &mut Builder<'_>, v: NodeId, w: f64, h: f64) {
         );
         b.add(
             g,
-            ui::text(
-                "tag",
-                name,
-                4.0,
-                bar_h / 2.0,
-                12.0,
-                7.0,
-                "#101114",
-                TextAlign::Center,
-                900.0,
-                false,
-            ),
+            ui::text("tag", name, 4.0, bar_h / 2.0, 12.0, 7.0, "#101114", TextAlign::Center, 900.0, false),
         );
         let span = (bottom - top) / 2.0;
         motion::add(
@@ -262,10 +223,7 @@ pub fn pitch_unit() -> Face {
         ui::fit_root(b, root, W, H);
         let mut p = draw::frame("Panel", 0.0, 0.0, W, H);
         p.fills = vec![draw::linear(180.0, &[(0.0, "#1a1b20"), (1.0, "#101115")])];
-        let p = b.add(
-            root,
-            draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let p = b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         let head = Lettering::family(family::INTER).weight(800.0);
         set(b, p, "PITCH", 36.0, 18.0, 12.0, "#facc15", &head, 0.3);
         ui::silk_left(b, p, "Four voices · harmony", 72.0, 18.0, 6.5, DIM, 700.0);
@@ -285,65 +243,16 @@ pub fn pitch_unit() -> Face {
         let col = 62.0;
         for (i, (name, st, lv, color)) in VOICES.iter().enumerate() {
             let cx = x0 + col * (i as f64 + 0.5);
-            b.add(
-                p,
-                draw::circle("voice dot", cx - 20.0, 42.0, 3.5, draw::solid(color)),
-            );
-            ui::silk(
-                b,
-                p,
-                &format!("Voice {name}"),
-                cx + 4.0,
-                42.0,
-                7.5,
-                INK,
-                800.0,
-            );
-            dial(
-                b,
-                p,
-                &a(st),
-                "Interval",
-                42.0,
-                (cx, 84.0),
-                color,
-                Some(interval_format()),
-            );
+            b.add(p, draw::circle("voice dot", cx - 20.0, 42.0, 3.5, draw::solid(color)));
+            ui::silk(b, p, &format!("Voice {name}"), cx + 4.0, 42.0, 7.5, INK, 800.0);
+            dial(b, p, &a(st), "Interval", 42.0, (cx, 84.0), color, Some(interval_format()));
             dial(b, p, &a(lv), "Level", 32.0, (cx, 180.0), color, None);
         }
         // ── The dry and the mix ─────────────────────────────────────────
         let dx = x0 + col * 4.0 + 16.0;
-        b.add(
-            p,
-            draw::rect(
-                "divider",
-                dx - 8.0,
-                34.0,
-                1.0,
-                H - 50.0,
-                draw::solid("#ffffff14"),
-            ),
-        );
-        dial(
-            b,
-            p,
-            &a("dry"),
-            "Dry",
-            30.0,
-            (dx + 18.0, 84.0),
-            "#f7f5ef",
-            None,
-        );
-        dial(
-            b,
-            p,
-            &a("mix"),
-            "Mix",
-            30.0,
-            (dx + 18.0, 180.0),
-            "#f7f5ef",
-            None,
-        );
+        b.add(p, draw::rect("divider", dx - 8.0, 34.0, 1.0, H - 50.0, draw::solid("#ffffff14")));
+        dial(b, p, &a("dry"), "Dry", 30.0, (dx + 18.0, 84.0), "#f7f5ef", None);
+        dial(b, p, &a("mix"), "Mix", 30.0, (dx + 18.0, 180.0), "#f7f5ef", None);
         // The unit's own On, top right of its column.
         // Its On key in the header: the top-right corner is the host's.
         kit::bypass(b, p, NS, 196.0, 18.0, 18.0, "amber", "On");
@@ -351,12 +260,8 @@ pub fn pitch_unit() -> Face {
         // Responsive: the ladder takes the width; the controls pin right.
         kit::responsive(b, p, &[v]);
     });
-    let semis = |id: &str, name: &str, d: f64| {
-        ui::param(&a(id), name, Range::linear(-24.0, 24.0, Unit::None), d)
-    };
-    let level = |id: &str, name: &str, d: f64| {
-        ui::param(&a(id), name, Range::linear(0.0, 1.0, Unit::None), d)
-    };
+    let semis = |id: &str, name: &str, d: f64| ui::param(&a(id), name, Range::linear(-24.0, 24.0, Unit::None), d);
+    let level = |id: &str, name: &str, d: f64| ui::param(&a(id), name, Range::linear(0.0, 1.0, Unit::None), d);
     let params = vec![
         semis("semitones", "Voice A", 12.0).featured(),
         level("a_level", "Voice A level", 0.7).featured(),

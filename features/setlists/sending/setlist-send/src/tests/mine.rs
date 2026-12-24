@@ -1,8 +1,8 @@
 //! What a musician's page lists: each song, their charts, the key they read.
 
+use crate::mine;
 use people::PersonKey;
 use setlist::{Details, Entry, EntryId, Lineup, Piece, Position, Setlist, SetlistId, Setlists, Transition};
-use crate::mine;
 use song::{Library, PartChart, Placed, RelativePath, Song, SongId, Written};
 use song_key::Key;
 
@@ -36,15 +36,18 @@ fn set() -> Setlist {
         entries: vec![
             entry(1, Piece::song(SongId("know-me".into()), "Know Me")),
             entry(2, Piece::Section { name: "Top Set".into() }),
-            entry(3, Piece::Song {
-                song: SongId("drive".into()),
-                title: "Drive".into(),
-                artist: Some("The Band".into()),
-                arrangement: None,
-                key: Some(Key::major(4)),
-                tempo: None,
-                part: None,
-            }),
+            entry(
+                3,
+                Piece::Song {
+                    song: SongId("drive".into()),
+                    title: "Drive".into(),
+                    artist: Some("The Band".into()),
+                    arrangement: None,
+                    key: Some(Key::major(4)),
+                    tempo: None,
+                    part: None,
+                },
+            ),
             entry(4, Piece::song(SongId("gone".into()), "Gone")),
         ],
     }
@@ -68,8 +71,14 @@ fn library() -> Library {
         ..Song::titled("Drive")
     };
     Library::from_songs([
-        Placed { folder: path("Know Me"), song: know_me },
-        Placed { folder: path("Drive"), song: drive },
+        Placed {
+            folder: path("Know Me"),
+            song: know_me,
+        },
+        Placed {
+            folder: path("Drive"),
+            song: drive,
+        },
     ])
 }
 
@@ -106,7 +115,10 @@ fn each_song_in_order_with_the_charts_its_player_gets() {
 
 #[test]
 fn a_song_with_no_chart_file_has_its_sessions_chart_as_master() {
-    let library = Library::from_songs([Placed { folder: path("Know Me"), song: Song::titled("Know Me") }]);
+    let library = Library::from_songs([Placed {
+        folder: path("Know Me"),
+        song: Song::titled("Know Me"),
+    }]);
     let songs = mine::songs(&set(), &library, Some(&PersonKey::new("sam")));
     let master = &songs[0].charts[0];
     assert!(master.master && master.session);
@@ -116,13 +128,19 @@ fn a_song_with_no_chart_file_has_its_sessions_chart_as_master() {
 #[test]
 fn everyones_link_gets_the_master_charts() {
     let songs = mine::songs(&set(), &library(), None);
-    let labels: Vec<Vec<&str>> = songs.iter().map(|song| song.charts.iter().map(|chart| chart.label.as_str()).collect()).collect();
+    let labels: Vec<Vec<&str>> = songs
+        .iter()
+        .map(|song| song.charts.iter().map(|chart| chart.label.as_str()).collect())
+        .collect();
     assert_eq!(labels, [vec!["Master Rhythm"], vec!["Master Rhythm"], vec![]]);
 }
 
 #[test]
 fn the_page_says_who_it_is_for_and_what_they_play() {
     let sam = PersonKey::new("sam");
-    assert_eq!(mine::who(&set(), &Setlists::default(), Some(&sam)), ("sam".to_owned(), vec!["Sax".to_owned()]));
+    assert_eq!(
+        mine::who(&set(), &Setlists::default(), Some(&sam)),
+        ("sam".to_owned(), vec!["Sax".to_owned()])
+    );
     assert_eq!(mine::who(&set(), &Setlists::default(), None).0, "Everyone");
 }

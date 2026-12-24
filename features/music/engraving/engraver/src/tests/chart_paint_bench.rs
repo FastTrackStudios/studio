@@ -16,8 +16,8 @@
 
 use std::time::Instant;
 
-use anyrender::PaintScene as _;
 use crate::renderer::ChartView;
+use anyrender::PaintScene as _;
 
 /// A real chart from the repo's own examples: repeats, sections, text
 /// cues, rhythm slashes — about a page and a half.

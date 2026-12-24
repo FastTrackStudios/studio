@@ -6,25 +6,27 @@
 #[allow(unused_imports)]
 use crate::*;
 #[allow(unused_imports)]
+use account::Accounts as _;
+#[allow(unused_imports)]
 use room::RoomStore as _;
 #[allow(unused_imports)]
 use session::SessionHost as _;
-#[allow(unused_imports)]
-use account::Accounts as _;
 #[allow(unused_imports)]
 use set_playback::SetPlayback as _;
 
 impl Engine {
     /// [`run`](Self::run)'s devices actions (its arms, as they were).
     pub(crate) fn run_devices(&self, action: &actions::Action, _request: Asked) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        use actions::{Action};
+        use actions::Action;
         let answer = |value: Result<serde_json::Value, serde_json::Error>| Some(value.expect("our own values serialize"));
         match action {
             // The keymap as it stands (its files, your changes over them)
             // is the window's: it answers these reads, never the engine.
-            Action::KeyBindings(_) if action.effect() == actions::Effect::Reads => Err(actions::Refusal::Action(actions::ActionError::WindowsOwn {
-                name: action.name().to_string(),
-            })),
+            Action::KeyBindings(_) if action.effect() == actions::Effect::Reads => {
+                Err(actions::Refusal::Action(actions::ActionError::WindowsOwn {
+                    name: action.name().to_string(),
+                }))
+            }
             // This device's settings: kept in its file, answered by group.
             Action::KeyBindings(keys) => self
                 .change_settings(device_settings::DeviceAction::KeyBindings(keys.clone()))
@@ -32,15 +34,20 @@ impl Engine {
             Action::TransportPreferences(preference) => self
                 .change_settings(device_settings::DeviceAction::Transport(*preference))
                 .map(|settings| answer(serde_json::to_value(settings.transport))),
-            Action::RenderAhead(ahead) => self.change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone())).map(|settings| {
-                self.set_buffer_guard(settings.render_ahead.on);
-                answer(serde_json::to_value(settings.render_ahead))
-            }),
+            Action::RenderAhead(ahead) => self
+                .change_settings(device_settings::DeviceAction::RenderAhead(ahead.clone()))
+                .map(|settings| {
+                    self.set_buffer_guard(settings.render_ahead.on);
+                    answer(serde_json::to_value(settings.render_ahead))
+                }),
             // Opened first, kept only once it plays: a device that refuses
             // the choice leaves the one before playing, and kept.
             Action::AudioOutput(output) => {
                 let chosen = self.device_settings().output.apply(output);
-                if matches!(output, audio_device::OutputAction::ChooseOutput { .. } | audio_device::OutputAction::ChooseInput { .. }) {
+                if matches!(
+                    output,
+                    audio_device::OutputAction::ChooseOutput { .. } | audio_device::OutputAction::ChooseInput { .. }
+                ) {
                     self.take_up_output(&chosen).map_err(|why| {
                         actions::Refusal::Action(actions::ActionError::BadArguments {
                             name: action.name().to_string(),
@@ -141,7 +148,10 @@ impl Engine {
     /// while the engine runs either way. Taking a new output or
     /// render-ahead up (opening the device again) waits on the engine
     /// reopening its device.
-    pub(crate) fn change_settings(&self, action: device_settings::DeviceAction) -> Result<device_settings::DeviceSettings, actions::Refusal> {
+    pub(crate) fn change_settings(
+        &self,
+        action: device_settings::DeviceAction,
+    ) -> Result<device_settings::DeviceSettings, actions::Refusal> {
         use device_settings::DeviceSettingsStore as _;
         let store = self.settings.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let settings = store.change(action).map_err(actions::Refusal::KeyBindings)?;
@@ -163,11 +173,18 @@ impl Engine {
     /// it's the one open: its channels are the open inputs.
     pub fn input_devices(&self) -> Vec<(String, bool)> {
         let open = self.input_names();
-        let is_open = |device: &str| open.first().is_some_and(|first| first.strip_prefix(device).is_some_and(|rest| rest.starts_with(' ')));
-        sound_card::device_names().1.into_iter().map(|device| {
-            let open = is_open(&device);
-            (device, open)
-        }).collect()
+        let is_open = |device: &str| {
+            open.first()
+                .is_some_and(|first| first.strip_prefix(device).is_some_and(|rest| rest.starts_with(' ')))
+        };
+        sound_card::device_names()
+            .1
+            .into_iter()
+            .map(|device| {
+                let open = is_open(&device);
+                (device, open)
+            })
+            .collect()
     }
 
     /// The devices the engine can play on, by name (the sound card's

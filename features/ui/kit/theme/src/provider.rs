@@ -11,7 +11,6 @@ use dioxus::prelude::*;
 
 use std::fmt::Write as _;
 
-
 const SHADOW_KEYS: [&str; 6] = [
     "shadow-color",
     "shadow-opacity",
@@ -71,10 +70,7 @@ impl ThemeStyle {
 
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.tokens
-            .iter()
-            .find(|token| token.key == key)
-            .map(|token| token.value.as_str())
+        self.tokens.iter().find(|token| token.key == key).map(|token| token.value.as_str())
     }
 
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
@@ -225,9 +221,7 @@ pub struct ThemeScopeProps {
 #[component]
 pub fn ThemeScope(props: ThemeScopeProps) -> Element {
     let inherited = try_consume_context::<ThemeContext>();
-    let inherited_mode = inherited
-        .as_ref()
-        .map_or(ThemeMode::Light, |context| (context.state)().mode);
+    let inherited_mode = inherited.as_ref().map_or(ThemeMode::Light, |context| (context.state)().mode);
     let mode = props.mode.unwrap_or(inherited_mode);
     let style = theme_style_attribute(&props.styles, mode, props.allow_layout_scale);
 
@@ -301,11 +295,7 @@ pub fn default_theme_state() -> ThemeState {
     ThemeState::new(default_theme_preset(), ThemeMode::Light)
 }
 
-fn theme_style_attribute(
-    styles: &ThemeStyles,
-    mode: ThemeMode,
-    allow_layout_scale: bool,
-) -> String {
+fn theme_style_attribute(styles: &ThemeStyles, mode: ThemeMode, allow_layout_scale: bool) -> String {
     let mut style = styles.active(mode).css_variables();
     let color_scheme = if mode.is_dark() { "dark" } else { "light" };
 

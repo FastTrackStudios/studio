@@ -39,15 +39,10 @@ pub fn cases(set: &Path) -> Vec<Case> {
         .flatten()
         .filter_map(|entry| {
             let dir = entry.path();
-            let reference = std::fs::read_dir(&dir)
-                .ok()?
-                .flatten()
-                .map(|e| e.path())
-                .find(|p| {
-                    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"))
-                        && p.file_name()
-                            .is_some_and(|n| n.to_string_lossy().contains("Tempo Mapped"))
-                })?;
+            let reference = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+                p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpp"))
+                    && p.file_name().is_some_and(|n| n.to_string_lossy().contains("Tempo Mapped"))
+            })?;
             Some(Case {
                 slug: dir.file_name()?.to_string_lossy().into_owned(),
                 stems: dir,
@@ -129,11 +124,7 @@ fn script_beats(path: &Path) -> Option<(Vec<f64>, Vec<String>)> {
         .collect();
     let sources: Vec<String> = value.get("src").and_then(|s| s.as_array()).map_or_else(
         || vec!["hit".to_owned(); beats.len()],
-        |a| {
-            a.iter()
-                .map(|s| s.as_str().unwrap_or("hit").to_owned())
-                .collect()
-        },
+        |a| a.iter().map(|s| s.as_str().unwrap_or("hit").to_owned()).collect(),
     );
     Some((beats, sources))
 }
@@ -141,11 +132,7 @@ fn script_beats(path: &Path) -> Option<(Vec<f64>, Vec<String>)> {
 /// The beat of `beats` nearest `time`, and how far it is, ms.
 fn nearest(beats: &[f64], time: f64) -> (usize, f64) {
     let i = (0..beats.len())
-        .min_by(|a, b| {
-            (beats[*a] - time)
-                .abs()
-                .total_cmp(&(beats[*b] - time).abs())
-        })
+        .min_by(|a, b| (beats[*a] - time).abs().total_cmp(&(beats[*b] - time).abs()))
         .unwrap_or(0);
     (i, beats.get(i).map_or(0.0, |b| (b - time) * 1000.0))
 }
@@ -175,24 +162,14 @@ fn measure(
         },
     );
     let diff: Comparison = eval::compare(reference, &map, TOLERANCE_MS);
-    let measured = eval::evaluate(
-        &map,
-        features,
-        Some(Tracked {
-            beats,
-            sources,
-            bar1,
-        }),
-    );
+    let measured = eval::evaluate(&map, features, Some(Tracked { beats, sources, bar1 }));
     let row = Row {
         song: song.to_owned(),
         stems: stems.to_owned(),
         method: method.to_owned(),
         beats: beats.len(),
         bar1_ms,
-        bar1_guess: analysis
-            .and_then(|a| a.candidates.first())
-            .map(|c| c.beat as i64 - bar1 as i64),
+        bar1_guess: analysis.and_then(|a| a.candidates.first()).map(|c| c.beat as i64 - bar1 as i64),
         bar1_rank: analysis
             .and_then(|a| a.candidates.iter().position(|c| c.beat == bar1))
             .map(|p| p + 1),
@@ -215,12 +192,7 @@ fn measure(
 /// (`<scripts>/set/<slug>_s.json`, `<scripts>/alt/<slug>_s.json`).
 /// `progress` hears each song as it starts.
 #[must_use]
-pub fn run(
-    set: &Path,
-    alt: Option<&Path>,
-    scripts: Option<&Path>,
-    mut progress: impl FnMut(&str),
-) -> Report {
+pub fn run(set: &Path, alt: Option<&Path>, scripts: Option<&Path>, mut progress: impl FnMut(&str)) -> Report {
     let mut report = Report::default();
     for case in cases(set) {
         let reference = match rpp::reference(&case.reference) {
@@ -232,10 +204,7 @@ pub fn run(
         };
         let bpm = reference.bars.first().map_or(120.0, |b| b.bpm).round();
         let mut maps: Vec<(String, String, TempoMap)> = Vec::new();
-        let folders = [
-            ("set", Some(case.stems.clone())),
-            ("alt", alt.map(|a| a.join(&case.slug))),
-        ];
+        let folders = [("set", Some(case.stems.clone())), ("alt", alt.map(|a| a.join(&case.slug)))];
         for (name, folder) in folders {
             let Some(folder) = folder.filter(|f| f.is_dir()) else {
                 continue;
@@ -252,9 +221,7 @@ pub fn run(
                 .map(|s| s.join(name).join(format!("{}_s.json", case.slug)))
                 .and_then(|p| script_beats(&p))
             {
-                let (row, map) = measure(
-                    &case.slug, name, "scripts", &beats, &sources, None, &reference, &features,
-                );
+                let (row, map) = measure(&case.slug, name, "scripts", &beats, &sources, None, &reference, &features);
                 report.rows.push(row);
                 maps.push((name.to_owned(), "scripts".to_owned(), map));
             }
@@ -286,11 +253,7 @@ pub fn run(
             }
         }
         for method in ["scripts", "port", "studio"] {
-            let of = |stems: &str| {
-                maps.iter()
-                    .find(|(s, m, _)| s == stems && m == method)
-                    .map(|(_, _, map)| map)
-            };
+            let of = |stems: &str| maps.iter().find(|(s, m, _)| s == stems && m == method).map(|(_, _, map)| map);
             if let (Some(a), Some(b)) = (of("set"), of("alt")) {
                 let diff = eval::compare(a, b, TOLERANCE_MS);
                 report.agreement.push(Agreement {
@@ -318,10 +281,7 @@ impl Report {
             out,
             "| song | stems | method | beats | bars | median ms | p95 ms | max ms | bars > {TOLERANCE_MS:.0} ms | ±beats | grid ms | on hits | bar 1 guess | rank |"
         );
-        let _ = writeln!(
-            out,
-            "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
-        );
+        let _ = writeln!(out, "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         for r in &self.rows {
             let _ = writeln!(
                 out,
@@ -338,10 +298,8 @@ impl Report {
                 r.slips,
                 r.grid_ms,
                 r.on_hits * 100.0,
-                r.bar1_guess
-                    .map_or_else(|| "–".to_owned(), |g| format!("{g:+}")),
-                r.bar1_rank
-                    .map_or_else(|| "–".to_owned(), |g| g.to_string()),
+                r.bar1_guess.map_or_else(|| "–".to_owned(), |g| format!("{g:+}")),
+                r.bar1_rank.map_or_else(|| "–".to_owned(), |g| g.to_string()),
             );
         }
         if !self.agreement.is_empty() {
@@ -358,24 +316,10 @@ impl Report {
                 );
             }
         }
-        let _ = writeln!(
-            out,
-            "\nWhere a map is whole beats off its reference (bar: beats):\n"
-        );
+        let _ = writeln!(out, "\nWhere a map is whole beats off its reference (bar: beats):\n");
         for r in self.rows.iter().filter(|r| !r.slipped_at.is_empty()) {
-            let list: Vec<String> = r
-                .slipped_at
-                .iter()
-                .map(|s| format!("{}: {:+}", s.bar, s.beats))
-                .collect();
-            let _ = writeln!(
-                out,
-                "- {} ({}, {}): {}",
-                r.song,
-                r.stems,
-                r.method,
-                list.join(", ")
-            );
+            let list: Vec<String> = r.slipped_at.iter().map(|s| format!("{}: {:+}", s.bar, s.beats)).collect();
+            let _ = writeln!(out, "- {} ({}, {}): {}", r.song, r.stems, r.method, list.join(", "));
         }
         for s in &self.skipped {
             let _ = writeln!(out, "\nskipped: {s}");

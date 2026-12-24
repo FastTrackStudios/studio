@@ -2,9 +2,7 @@
 //! `Native` impl). Unity by default; the `ModMatrix` will drive its gain from the
 //! amp envelope once control-rate modulation lands (roadmap §2).
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 pub struct NativeAmp {
     gain: f32,
@@ -65,18 +63,10 @@ impl NativeAmp {
     }
 
     /// Width, pan and gain over `frames` of `l`/`r`, in place.
-    fn finish_in_place(
-        &self,
-        l: &mut [f32],
-        r: &mut [f32],
-        frames: usize,
-    ) -> Result<(), PluginError> {
+    fn finish_in_place(&self, l: &mut [f32], r: &mut [f32], frames: usize) -> Result<(), PluginError> {
         let side = self.width * 2.0;
         let p = self.pan * 2.0 - 1.0;
-        let (gl, gr) = (
-            self.gain * (1.0 - p.max(0.0)),
-            self.gain * (1.0 + p.min(0.0)),
-        );
+        let (gl, gr) = (self.gain * (1.0 - p.max(0.0)), self.gain * (1.0 + p.min(0.0)));
         for f in 0..frames {
             let m = (l[f] + r[f]) * 0.5;
             let s = (l[f] - r[f]) * 0.5 * side;
@@ -190,16 +180,9 @@ impl PluginInstance for NativeAmp {
 
 impl NativeAmp {
     /// Tone, pan/width and gain over one block.
-    fn render(
-        &mut self,
-        in_l: &[f32],
-        in_r: &[f32],
-        out_l: &mut [f32],
-        out_r: &mut [f32],
-    ) -> Result<(), PluginError> {
+    fn render(&mut self, in_l: &[f32], in_r: &[f32], out_l: &mut [f32], out_r: &mut [f32]) -> Result<(), PluginError> {
         let frames = out_l.len().min(out_r.len()).min(in_l.len()).min(in_r.len());
-        let toned =
-            (self.warmth - 0.5).abs() > 1e-4 || (self.body - 0.5).abs() > 1e-4 || self.drive > 0.0;
+        let toned = (self.warmth - 0.5).abs() > 1e-4 || (self.body - 0.5).abs() > 1e-4 || self.drive > 0.0;
         if toned {
             // Shelves as a one-pole split: body scales what is under its
             // corner, warmth what is over its corner; ±6 dB at the ends.
@@ -241,10 +224,7 @@ impl NativeAmp {
         // Width on mid/side, then a balance pan (centre = unity).
         let side = self.width * 2.0;
         let p = self.pan * 2.0 - 1.0;
-        let (gl, gr) = (
-            self.gain * (1.0 - p.max(0.0)),
-            self.gain * (1.0 + p.min(0.0)),
-        );
+        let (gl, gr) = (self.gain * (1.0 - p.max(0.0)), self.gain * (1.0 + p.min(0.0)));
         for f in 0..frames {
             let m = (in_l[f] + in_r[f]) * 0.5;
             let s = (in_l[f] - in_r[f]) * 0.5 * side;
@@ -265,8 +245,7 @@ mod tests {
             .map(|i| (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin() * 0.3)
             .collect();
         let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
-        amp.process_block(&x, &x, &mut l, &mut r, &PluginEvents::default())
-            .unwrap();
+        amp.process_block(&x, &x, &mut l, &mut r, &PluginEvents::default()).unwrap();
         (l[n / 2..].iter().map(|v| v * v).sum::<f32>() / (n / 2) as f32).sqrt()
     }
 
@@ -296,14 +275,8 @@ mod tests {
         mono.prepare(48_000.0, 4).unwrap();
         set(&mut mono, 2, 0.0);
         let (mut l, mut r) = (vec![0.0; 4], vec![0.0; 4]);
-        mono.process_block(
-            &[1.0; 4],
-            &[0.0; 4],
-            &mut l,
-            &mut r,
-            &PluginEvents::default(),
-        )
-        .unwrap();
+        mono.process_block(&[1.0; 4], &[0.0; 4], &mut l, &mut r, &PluginEvents::default())
+            .unwrap();
         assert!((l[0] - r[0]).abs() < 1e-6, "width 0 is mono");
     }
 
@@ -318,8 +291,7 @@ mod tests {
             midi: &[],
             note_expressions: &[],
         };
-        amp.process_block(&input, &input, &mut l, &mut r, &ev)
-            .unwrap();
+        amp.process_block(&input, &input, &mut l, &mut r, &ev).unwrap();
         assert!((l[0] - 0.501).abs() < 0.01, "-6 dB ≈ ×0.5, got {}", l[0]);
     }
 }

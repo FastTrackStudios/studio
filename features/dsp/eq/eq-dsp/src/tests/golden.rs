@@ -25,9 +25,9 @@
 
 use dsp_core::golden::{Golden, signal};
 
-use dsp_core::golden;
 use crate::engine::{BandConfig, BandDynamics, FtsEq};
 use crate::runtime::band::Placement;
+use dsp_core::golden;
 
 // The program's one global allocator is `api.rs`'s, which counts through
 // `dsp_core::golden::CountingAlloc`.

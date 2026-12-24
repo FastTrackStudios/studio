@@ -324,7 +324,11 @@ impl RecordingSettings {
                 next.pre_roll.on &= next.pre_roll.measures > 0.0;
             }
             RecordingAction::DoublePreRoll => {
-                let doubled = if self.pre_roll.measures == 0.0 { 1.0 } else { self.pre_roll.measures * 2.0 };
+                let doubled = if self.pre_roll.measures == 0.0 {
+                    1.0
+                } else {
+                    self.pre_roll.measures * 2.0
+                };
                 next.pre_roll.measures = check_pre_roll(doubled)?;
             }
             RecordingAction::HalvePreRoll => {
@@ -497,7 +501,10 @@ impl InProgress {
             RecordMode::Normal | RecordMode::Punch { .. } | RecordMode::Loop { .. } => (record_from - pre_roll).max(0.0),
         };
         let phase = if play_from >= record_from {
-            Phase::Recording { pass: 1, since: record_from }
+            Phase::Recording {
+                pass: 1,
+                since: record_from,
+            }
         } else {
             Phase::Lead {
                 record_from,
@@ -565,7 +572,10 @@ impl InProgress {
         if let Phase::Lead { record_from, .. } = self.phase
             && self.at >= record_from
         {
-            self.phase = Phase::Recording { pass: 1, since: record_from };
+            self.phase = Phase::Recording {
+                pass: 1,
+                since: record_from,
+            };
         }
         if let (Phase::Recording { since, .. }, RecordMode::Punch { end, .. }) = (self.phase, self.mode)
             && self.at >= end
@@ -645,7 +655,10 @@ impl Take {
     /// names aren't a comp's or the edit's ([`names_a_comp_or_edit`]), what's
     /// on them its items there (`on_track`). With none free, a new lane
     /// `new_lane`, named one past the take lanes ([`next_take_lane_name`]).
-    #[expect(clippy::too_many_arguments, reason = "a placement is asked for by its parts, as the callers have them")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a placement is asked for by its parts, as the callers have them"
+    )]
     pub fn place<'a>(
         &self,
         id: ItemId,
@@ -737,7 +750,12 @@ pub enum LaneChoice<L> {
 /// in order (comps and the drum editor's lane left out) and what's on them
 /// (`(lane, start, end)`), by `policy`. Old Studio's `choose_take_lane`,
 /// over any lane id instead of a lane's index.
-pub fn choose_take_lane<L: Copy + PartialEq>(take_lanes: &[L], occupied: &[(L, f64, f64)], span: (f64, f64), policy: LanePolicy) -> LaneChoice<L> {
+pub fn choose_take_lane<L: Copy + PartialEq>(
+    take_lanes: &[L],
+    occupied: &[(L, f64, f64)],
+    span: (f64, f64),
+    policy: LanePolicy,
+) -> LaneChoice<L> {
     let empty_over = |lane: L, (from, to): (f64, f64)| {
         !occupied
             .iter()

@@ -173,7 +173,10 @@ pub enum Holder {
     /// An effect in a chain, built in or hosted.
     Slot(u64),
     /// One take of an item: the item, and the lane of its comping the take is.
-    Take { item: u64, lane: u64 },
+    Take {
+        item: u64,
+        lane: u64,
+    },
     /// The project itself, for what no track holds (its play rate).
     Project,
     /// The lighting control system (Ignition's control surface): one per
@@ -245,7 +248,9 @@ impl From<Normalized> for f64 {
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
     /// A bare number, shown with this many decimals.
-    Number { decimals: u8 },
+    Number {
+        decimals: u8,
+    },
     Decibels,
     /// Shown in kHz from 1 kHz up.
     Hertz,
@@ -374,7 +379,14 @@ impl Parameter {
     /// A choice among `names`, starting at the first.
     pub fn choice(id: impl Into<ParameterId>, name: impl Into<String>, names: &[&str]) -> Parameter {
         let last = names.len().saturating_sub(1) as f64;
-        Parameter::new(id, name, Unit::Choice(names.iter().map(|name| name.to_string()).collect()), 0.0, last, 0.0)
+        Parameter::new(
+            id,
+            name,
+            Unit::Choice(names.iter().map(|name| name.to_string()).collect()),
+            0.0,
+            last,
+            0.0,
+        )
     }
 
     /// Off or on.
@@ -401,7 +413,10 @@ impl Parameter {
             return Err(ParameterError::NoName);
         }
         if !self.min.is_finite() || !self.max.is_finite() {
-            return Err(ParameterError::NotARange { min: self.min, max: self.max });
+            return Err(ParameterError::NotARange {
+                min: self.min,
+                max: self.max,
+            });
         }
         let (low, high) = (self.min.min(self.max), self.min.max(self.max));
         if !(low..=high).contains(&self.default) {
@@ -493,7 +508,11 @@ impl Parameter {
             }
             Taper::Skewed { factor } => maths::powf(n, 1.0 / factor),
             Taper::SymmetricalSkewed { factor, center } => {
-                let c = if span == 0.0 { 0.0 } else { ((center - self.min) / span).clamp(0.0, 1.0) };
+                let c = if span == 0.0 {
+                    0.0
+                } else {
+                    ((center - self.min) / span).clamp(0.0, 1.0)
+                };
                 if n > 0.5 {
                     maths::powf((n - 0.5) * 2.0, 1.0 / factor) * (1.0 - c) + c
                 } else {

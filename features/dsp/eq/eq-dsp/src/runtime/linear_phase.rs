@@ -224,12 +224,7 @@ impl LinearPhaseEngine {
         let max_half = base_half_length(LinearPhaseResolution::Maximum) * scale;
         let max_design_n = 2 * max_half;
         let max_design_bins = max_half + 1;
-        let max_design_scratch = plans
-            .design_inv
-            .iter()
-            .map(|p| p.get_scratch_len())
-            .max()
-            .unwrap_or(0);
+        let max_design_scratch = plans.design_inv.iter().map(|p| p.get_scratch_len()).max().unwrap_or(0);
 
         let fdl_len = MAX_PARTITIONS * part_bins;
         let fade: Vec<f32> = (0..part_size)
@@ -430,11 +425,7 @@ impl LinearPhaseEngine {
                 for i in 0..count {
                     self.part_time[i] = (self.fir_buf[start + i] as f32) * inv_part_fft;
                 }
-                let _ = part_fwd.process_with_scratch(
-                    &mut self.part_time,
-                    &mut self.part_freq,
-                    &mut self.part_fwd_scratch,
-                );
+                let _ = part_fwd.process_with_scratch(&mut self.part_time, &mut self.part_freq, &mut self.part_fwd_scratch);
                 let dst_start = p * self.part_bins;
                 self.kernels[slot][dst_start..dst_start + self.part_bins].copy_from_slice(&self.part_freq);
             }
@@ -494,11 +485,9 @@ impl LinearPhaseEngine {
             // RealFFT requires purely real DC and Nyquist bins.
             self.accum[ch][0].im = 0.0;
             self.accum[ch][bins - 1].im = 0.0;
-            let _ = plans.part_inv.process_with_scratch(
-                &mut self.accum[ch],
-                &mut self.part_time,
-                &mut self.part_inv_scratch,
-            );
+            let _ = plans
+                .part_inv
+                .process_with_scratch(&mut self.accum[ch], &mut self.part_time, &mut self.part_inv_scratch);
             let target = if into_old { &mut self.old_out[ch] } else { &mut self.out_buf[ch] };
             target.copy_from_slice(&self.part_time[part_size..2 * part_size]);
         }
@@ -548,11 +537,9 @@ impl LinearPhaseEngine {
         for ch in 0..2 {
             self.part_time[..part_size].copy_from_slice(&self.prev_in[ch]);
             self.part_time[part_size..2 * part_size].copy_from_slice(&self.curr_in[ch]);
-            let _ = plans.part_fwd.process_with_scratch(
-                &mut self.part_time,
-                &mut self.part_freq,
-                &mut self.part_fwd_scratch,
-            );
+            let _ = plans
+                .part_fwd
+                .process_with_scratch(&mut self.part_time, &mut self.part_freq, &mut self.part_fwd_scratch);
             self.fdl[ch][dst_off..dst_off + bins].copy_from_slice(&self.part_freq);
             self.prev_in[ch].copy_from_slice(&self.curr_in[ch]);
         }

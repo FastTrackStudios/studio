@@ -8,11 +8,11 @@ use super::studio_parts;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::{Config, Engine, OpenError, Output};
 use actions::{Action, Refusal, Request};
 use project::{HistoryAction, Project as _, ProjectAction, ProjectState};
 use serde_json::{Value, json};
 use session::{Author, DeviceId, PersonId};
-use crate::{Config, Engine, OpenError, Output};
 
 fn offline() -> Engine {
     studio_parts::start(Config {
@@ -70,12 +70,24 @@ fn opening_an_old_song_is_refused_with_the_import_offered_and_nothing_written() 
     let engine = offline();
     for path in [song.clone(), song.join("Small Song.session")] {
         let refused = engine.open(&path).err();
-        assert!(matches!(refused, Some(OpenError::OldSession { ref format, .. }) if format == "one_file"), "{}: {refused:?}", path.display());
-        assert!(refused.map(|why| why.to_string()).unwrap_or_default().contains("import_old_session"));
+        assert!(
+            matches!(refused, Some(OpenError::OldSession { ref format, .. }) if format == "one_file"),
+            "{}: {refused:?}",
+            path.display()
+        );
+        assert!(
+            refused
+                .map(|why| why.to_string())
+                .unwrap_or_default()
+                .contains("import_old_session")
+        );
     }
     assert!(matches!(engine.new_session(&song), Err(OpenError::OldSession { .. })));
     let opened = run(&engine, "project_file.open_session", json!({ "path": song.display().to_string() }));
-    assert!(matches!(opened, Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession { .. }))), "{opened:?}");
+    assert!(
+        matches!(opened, Err(Refusal::ProjectFile(project_file::ProjectFileError::OldSession { .. }))),
+        "{opened:?}"
+    );
     assert_eq!(contents(&song), before, "nothing written in the old song");
 }
 
@@ -106,8 +118,17 @@ fn importing_makes_a_new_session_from_it_as_one_step_and_leaves_it_as_it_was() {
     assert!(to.join(session_history::HISTORY).is_file());
     assert!(to.join("Small Song.session").is_file());
     assert_eq!(engine.session_folder().as_deref(), Some(to.as_path()));
-    let kick = built.items.all().iter().find(|item| item.track == track::TrackId(2)).expect("the kick's item");
-    assert_eq!(kick.data.get("source"), Some(&item::KindValue::Text("../../Old/Small Song/Media/Kick.wav".into())), "media found from the new folder");
+    let kick = built
+        .items
+        .all()
+        .iter()
+        .find(|item| item.track == track::TrackId(2))
+        .expect("the kick's item");
+    assert_eq!(
+        kick.data.get("source"),
+        Some(&item::KindValue::Text("../../Old/Small Song/Media/Kick.wav".into())),
+        "media found from the new folder"
+    );
 
     // Opened again, the new folder is the same song.
     let again = offline();
@@ -115,11 +136,18 @@ fn importing_makes_a_new_session_from_it_as_one_step_and_leaves_it_as_it_was() {
     assert!(again.project.state() == built);
 
     // One undo takes the import back.
-    engine.project.execute_all(vec![ProjectAction::History(HistoryAction::Undo)]).expect("undo");
+    engine
+        .project
+        .execute_all(vec![ProjectAction::History(HistoryAction::Undo)])
+        .expect("undo");
     assert!(engine.project.state().tracks.all().is_empty(), "one step");
 
     // Importing into a session that's there is refused.
-    let twice = run(&engine, "project_file.import_old_session", json!({ "from": song.display().to_string(), "to": to.display().to_string() }));
+    let twice = run(
+        &engine,
+        "project_file.import_old_session",
+        json!({ "from": song.display().to_string(), "to": to.display().to_string() }),
+    );
     assert!(twice.is_err(), "{twice:?}");
     assert_eq!(contents(&song), before, "the old song is byte for byte as it was");
 }
@@ -141,14 +169,34 @@ fn importing_into_its_own_folder_converts_it_there_and_keeps_the_old_in_backups(
     assert_eq!(answer["done"], "imported");
 
     // The old files, byte for byte, in Backups/; the new session where they were.
-    let kept: BTreeMap<PathBuf, Vec<u8>> = before.into_iter().map(|(path, bytes)| (Path::new("Backups").join(path), bytes)).collect();
+    let kept: BTreeMap<PathBuf, Vec<u8>> = before
+        .into_iter()
+        .map(|(path, bytes)| (Path::new("Backups").join(path), bytes))
+        .collect();
     let after = contents(&song);
-    assert!(kept.iter().all(|(path, bytes)| after.get(path) == Some(bytes)), "the old song kept in Backups/");
+    assert!(
+        kept.iter().all(|(path, bytes)| after.get(path) == Some(bytes)),
+        "the old song kept in Backups/"
+    );
     assert!(song.join(session_history::HISTORY).is_file());
-    assert!(!std::fs::read(song.join("Small Song.session")).unwrap().starts_with(b"SQLite format 3"), "the session is text now");
+    assert!(
+        !std::fs::read(song.join("Small Song.session"))
+            .unwrap()
+            .starts_with(b"SQLite format 3"),
+        "the session is text now"
+    );
     let built = engine.project.state();
-    let kick = built.items.all().iter().find(|item| item.track == track::TrackId(2)).expect("the kick's item");
-    assert_eq!(kick.data.get("source"), Some(&item::KindValue::Text("Media/Kick.wav".into())), "media paths as they were");
+    let kick = built
+        .items
+        .all()
+        .iter()
+        .find(|item| item.track == track::TrackId(2))
+        .expect("the kick's item");
+    assert_eq!(
+        kick.data.get("source"),
+        Some(&item::KindValue::Text("Media/Kick.wav".into())),
+        "media paths as they were"
+    );
 
     // It opens again as a session, no longer an old song.
     let again = offline();

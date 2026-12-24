@@ -23,7 +23,7 @@ pub mod factory;
 
 use effect_face::{Face, PackageKind, Refusal, Schema, manifest};
 use frame::document::proto::Scene;
-use frame::surface::proto::{ActionInfo, Catalog, EntryId, ControlKind, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
+use frame::surface::proto::{ActionInfo, Catalog, ControlKind, EntryId, FeedInfo, FeedKind, ParamInfo, ParamKind, Range, Source, Unit};
 use frame::surface::runtime::Surface;
 
 /// Where a package came from.
@@ -103,28 +103,28 @@ impl Library {
             let mut seen_here: Vec<String> = Vec::new();
             for package in package_folders(folder) {
                 for one in read_package(&package, *origin, &self.schemas) {
-                match one {
-                    Ok(read) => {
-                        let id = read.face.id().to_string();
-                        if seen_here.contains(&id) {
-                            refused.push(Refusal {
-                                package: id,
-                                reasons: vec![format!(
-                                    "{} has the id of another package in {}",
-                                    package.display(),
-                                    folder.display()
-                                )],
-                            });
-                            continue;
+                    match one {
+                        Ok(read) => {
+                            let id = read.face.id().to_string();
+                            if seen_here.contains(&id) {
+                                refused.push(Refusal {
+                                    package: id,
+                                    reasons: vec![format!(
+                                        "{} has the id of another package in {}",
+                                        package.display(),
+                                        folder.display()
+                                    )],
+                                });
+                                continue;
+                            }
+                            seen_here.push(id.clone());
+                            if *origin == Origin::Factory {
+                                factory.insert(id.clone());
+                            }
+                            by_id.insert(id, Arc::new(read));
                         }
-                        seen_here.push(id.clone());
-                        if *origin == Origin::Factory {
-                            factory.insert(id.clone());
-                        }
-                        by_id.insert(id, Arc::new(read));
+                        Err(refusal) => refused.push(refusal),
                     }
-                    Err(refusal) => refused.push(refusal),
-                }
                 }
             }
         }
@@ -286,9 +286,18 @@ fn read_unguarded(folder: &Path, origin: Origin, schemas: &[Schema], name: &str)
     };
     let scene = match frame::document::io::load_surface(folder.join(&manifest.document)) {
         Ok(scene) => scene,
-        Err(e) => return vec![Err(Refusal { package: manifest.id.clone(), reasons: vec![format!("its document: {e}")] })],
+        Err(e) => {
+            return vec![Err(Refusal {
+                package: manifest.id.clone(),
+                reasons: vec![format!("its document: {e}")],
+            })];
+        }
     };
-    manifest.serving().iter().map(|one| checked(one, &scene, folder, origin, schemas)).collect()
+    manifest
+        .serving()
+        .iter()
+        .map(|one| checked(one, &scene, folder, origin, schemas))
+        .collect()
 }
 
 /// `manifest` (the package as one effect has it) checked against that
@@ -363,7 +372,10 @@ fn binding_issues(scene: &Scene, catalog: &Catalog, face: &Face) -> Vec<String> 
     let is_shown = |address: &str| shows(address, &shown, &text, &items);
     for view in face.views() {
         if !is_shown(&view.address) {
-            issues.push(format!("view {} is in the mapping, and nothing in the document shows it", view.address));
+            issues.push(format!(
+                "view {} is in the mapping, and nothing in the document shows it",
+                view.address
+            ));
         }
     }
     for (key, _) in face.files() {
@@ -441,7 +453,11 @@ pub fn catalog(face: &Face) -> Catalog {
         .collect();
     // Each view: a param in its own units that the panel fills.
     for view in face.views() {
-        let mut info = ParamInfo::new(view.address.clone(), view.address.clone(), Range::linear(view.range.0, view.range.1, Unit::None));
+        let mut info = ParamInfo::new(
+            view.address.clone(),
+            view.address.clone(),
+            Range::linear(view.range.0, view.range.1, Unit::None),
+        );
         info.default = 0.0;
         params.push(info);
     }
@@ -449,7 +465,11 @@ pub fn catalog(face: &Face) -> Catalog {
     // its file's name shows in.
     let mut actions = Vec::new();
     for (key, spec) in face.files() {
-        actions.push(ActionInfo { id: EntryId::new(key), name: spec.label.clone(), group: None });
+        actions.push(ActionInfo {
+            id: EntryId::new(key),
+            name: spec.label.clone(),
+            group: None,
+        });
         let mut name = ParamInfo::new(format!("{key}/name"), spec.label.clone(), Range::linear(0.0, 1.0, Unit::None));
         name.kind = ParamKind::Text;
         params.push(name);

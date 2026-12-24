@@ -18,7 +18,11 @@ pub struct Look {
 
 impl Look {
     /// What a free session opens on: the rig up, a warm wash.
-    pub const HOUSE: Look = Look { dimmer: 255, color: [255, 170, 110], white: 60 };
+    pub const HOUSE: Look = Look {
+        dimmer: 255,
+        color: [255, 170, 110],
+        white: 60,
+    };
 
     /// The bytes it puts on the wire for `patch`: (universe, channel from
     /// 0, level), each fixture's at every address it's patched at.
@@ -26,10 +30,30 @@ impl Look {
     pub fn bytes(&self, patch: &PatchTable) -> Vec<(u16, u16, u8)> {
         let levels = [
             (Attribute::Dimmer, self.dimmer),
-            (Attribute::ColorAdd { channel: ColorChannel::Red }, self.color[0]),
-            (Attribute::ColorAdd { channel: ColorChannel::Green }, self.color[1]),
-            (Attribute::ColorAdd { channel: ColorChannel::Blue }, self.color[2]),
-            (Attribute::ColorAdd { channel: ColorChannel::White }, self.white),
+            (
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Red,
+                },
+                self.color[0],
+            ),
+            (
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Green,
+                },
+                self.color[1],
+            ),
+            (
+                Attribute::ColorAdd {
+                    channel: ColorChannel::Blue,
+                },
+                self.color[2],
+            ),
+            (
+                Attribute::ColorAdd {
+                    channel: ColorChannel::White,
+                },
+                self.white,
+            ),
         ];
         let mut out = Vec::new();
         for (_, fixture) in patch.iter() {

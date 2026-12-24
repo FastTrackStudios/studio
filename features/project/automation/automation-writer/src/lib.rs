@@ -66,7 +66,12 @@ pub struct AutomationWriter {
 
 impl AutomationWriter {
     pub fn new(settings: Writing) -> AutomationWriter {
-        AutomationWriter { inner: Mutex::new(Inner { settings, ..Inner::default() }) }
+        AutomationWriter {
+            inner: Mutex::new(Inner {
+                settings,
+                ..Inner::default()
+            }),
+        }
     }
 
     /// The automation it writes into, and the mode in force for each
@@ -106,9 +111,15 @@ impl AutomationWriter {
 
 impl Inner {
     fn context(&self, address: &Address) -> Context {
-        let mode = self.override_mode.unwrap_or_else(|| self.modes.get(address).copied().unwrap_or_default());
+        let mode = self
+            .override_mode
+            .unwrap_or_else(|| self.modes.get(address).copied().unwrap_or_default());
         let armed = self.automation.on(address).is_some_and(|envelope| envelope.armed);
-        Context { mode, armed, playing: self.playing }
+        Context {
+            mode,
+            armed,
+            playing: self.playing,
+        }
     }
 
     /// `event` on `address`'s touch at `at`: the rule, and what it says done.
@@ -130,27 +141,33 @@ impl Inner {
                 Effect::Record(value) => open.pass.get_or_insert_with(Vec::new).push((at, value)),
                 Effect::RecordHeld => {
                     if let (Some(pass), Some(last)) = (open.pass.as_mut(), open.last)
-                        && at.is_finite() {
-                            pass.push((at, last));
-                        }
+                        && at.is_finite()
+                    {
+                        pass.push((at, last));
+                    }
                 }
                 Effect::RecordReturn => open.returning = Some(at),
                 Effect::EndPass { on_stop } => {
                     if let (Some(pass), Some(before)) = (open.pass.take(), open.before.take()) {
                         let extend = if on_stop { self.settings.write_on_stop } else { OnStop::Nothing };
                         if let Some(points) = written(&before, &pass, open.returning.take(), extend, &self.settings) {
-                            self.out.push(Written::Action(AutomationAction::WritePoints { id: before.id, points }));
+                            self.out
+                                .push(Written::Action(AutomationAction::WritePoints { id: before.id, points }));
                         }
                     }
                 }
                 Effect::Punch(value) => {
                     if let Some(envelope) = self.automation.on(address) {
                         let points = punched(envelope, at, value);
-                        self.out.push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
+                        self.out
+                            .push(Written::Action(AutomationAction::WritePoints { id: envelope.id, points }));
                     }
                 }
                 Effect::Hold(_) | Effect::Trim(_) | Effect::Release | Effect::SetControl(_) => {
-                    self.out.push(Written::Engine { address: address.clone(), effect });
+                    self.out.push(Written::Engine {
+                        address: address.clone(),
+                        effect,
+                    });
                 }
             }
         }
@@ -173,9 +190,17 @@ fn written(before: &Envelope, pass: &[(f64, f64)], returning: Option<f64>, exten
         points.push(Point::new(start, value));
     }
     // Thinned in the parameter's space (a gain in dB).
-    let in_space: Vec<Point> = pass.iter().map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value))).collect();
+    let in_space: Vec<Point> = pass
+        .iter()
+        .map(|&(at, value)| Point::new(at, edits::to_space(&before.target, value)))
+        .collect();
     let keep = curve::thin(&in_space, settings.thin_tolerance);
-    points.extend(pass.iter().zip(keep).filter(|(_, kept)| *kept).map(|(&(at, value), _)| Point::new(at, value)));
+    points.extend(
+        pass.iter()
+            .zip(keep)
+            .filter(|(_, kept)| *kept)
+            .map(|(&(at, value), _)| Point::new(at, value)),
+    );
     match extend {
         OnStop::Nothing => {}
         OnStop::ToEnd => {

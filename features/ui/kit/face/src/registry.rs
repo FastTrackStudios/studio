@@ -3,8 +3,8 @@
 use dioxus::prelude::*;
 use parameters::{Parameter, ParameterId};
 
-use face_form::FormFactor;
 use crate::generic::GenericFace;
+use face_form::FormFactor;
 
 /// Parameter edits and editor state applied together in one undo step.
 pub type PanelChange = (Vec<(ParameterId, f64)>, Option<String>);
@@ -128,13 +128,17 @@ impl Registry {
 
     /// The face for `processor` in `form`.
     pub fn face(&self, processor: &str, form: FormFactor) -> Resolved {
-        self.declared(processor).and_then(|set| set.face(form)).map_or(Resolved::Generic, Resolved::Own)
+        self.declared(processor)
+            .and_then(|set| set.face(form))
+            .map_or(Resolved::Generic, Resolved::Own)
     }
 
     /// The face for a block of `processor` named `name` in `form` (a
     /// named face first: an amp's, a pedal's).
     pub fn face_for(&self, processor: &str, name: &str, form: FormFactor) -> Resolved {
-        self.declared(processor).and_then(|set| set.face_named(name, form)).map_or(Resolved::Generic, Resolved::Own)
+        self.declared(processor)
+            .and_then(|set| set.face_named(name, form))
+            .map_or(Resolved::Generic, Resolved::Own)
     }
 
     /// Every declaration, in order.
@@ -151,7 +155,10 @@ impl Registry {
 /// A processor drawn in a form factor: its own face, or the generic one.
 #[component]
 pub fn ProcessorFace(registry: Registry, processor: String, face: FaceProps) -> Element {
-    let face = FaceProps { processor: processor.clone(), ..face };
+    let face = FaceProps {
+        processor: processor.clone(),
+        ..face
+    };
     match registry.face_for(&processor, &face.name, face.form) {
         Resolved::Own(render) => render(face),
         Resolved::Generic => GenericFace(face),

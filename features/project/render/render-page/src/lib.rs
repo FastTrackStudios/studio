@@ -29,7 +29,16 @@ impl Row {
     /// The cells, in [`HEADS`]' order.
     #[must_use]
     pub fn cells(&self) -> [&str; 8] {
-        [&self.file, &self.length, &self.peak, &self.clips, &self.max_momentary, &self.max_short_term, &self.integrated, &self.range]
+        [
+            &self.file,
+            &self.length,
+            &self.peak,
+            &self.clips,
+            &self.max_momentary,
+            &self.max_short_term,
+            &self.integrated,
+            &self.range,
+        ]
     }
 }
 
@@ -50,7 +59,16 @@ pub fn row(file: &FileReport) -> Row {
             integrated: lufs(stats.integrated_lufs),
             range: format!("{:.1}", stats.range_lu),
         },
-        None => Row { file: name, length: length(file.length_s), peak: dash(), clips: dash(), max_momentary: dash(), max_short_term: dash(), integrated: dash(), range: dash() },
+        None => Row {
+            file: name,
+            length: length(file.length_s),
+            peak: dash(),
+            clips: dash(),
+            max_momentary: dash(),
+            max_short_term: dash(),
+            integrated: dash(),
+            range: dash(),
+        },
     }
 }
 
@@ -75,7 +93,10 @@ pub fn lufs(lufs: f64) -> String {
 
 /// Text made safe inside HTML.
 fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// What a file's chart is drawn from, as the page's script reads it.
@@ -103,10 +124,21 @@ pub fn page(report: &RenderReport, song: &str) -> String {
     let rows: String = report
         .files
         .iter()
-        .map(|file| format!("<tr>{}</tr>\n", row(file).cells().iter().map(|cell| format!("<td>{}</td>", escaped(cell))).collect::<String>()))
+        .map(|file| {
+            format!(
+                "<tr>{}</tr>\n",
+                row(file)
+                    .cells()
+                    .iter()
+                    .map(|cell| format!("<td>{}</td>", escaped(cell)))
+                    .collect::<String>()
+            )
+        })
         .collect();
     let heads: String = HEADS.iter().map(|head| format!("<th>{head}</th>")).collect();
-    let charts: String = (0..report.files.len()).map(|n| format!("<canvas id=\"chart_{n}\" width=\"800\" height=\"420\"></canvas>\n")).collect();
+    let charts: String = (0..report.files.len())
+        .map(|n| format!("<canvas id=\"chart_{n}\" width=\"800\" height=\"420\"></canvas>\n"))
+        .collect();
     let data = serde_json::Value::Array(report.files.iter().map(chart_data).collect());
     // `</` can't end the script early.
     let data = data.to_string().replace("</", "<\\/");

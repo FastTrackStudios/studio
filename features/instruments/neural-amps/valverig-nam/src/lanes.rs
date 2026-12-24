@@ -30,8 +30,7 @@
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod imp {
     use core::arch::aarch64::{
-        float32x4_t, vaddq_f32, vdupq_laneq_f32, vdupq_n_f32, vfmaq_f32, vfmaq_laneq_f32,
-        vld1q_f32, vmulq_f32, vst1q_f32,
+        float32x4_t, vaddq_f32, vdupq_laneq_f32, vdupq_n_f32, vfmaq_f32, vfmaq_laneq_f32, vld1q_f32, vmulq_f32, vst1q_f32,
     };
 
     /// Four `f32` lanes.
@@ -115,8 +114,7 @@ mod imp {
 #[cfg(target_arch = "x86_64")]
 mod imp {
     use core::arch::x86_64::{
-        __m128, _mm_add_ps, _mm_fmadd_ps, _mm_loadu_ps, _mm_mul_ps, _mm_set1_ps, _mm_setzero_ps,
-        _mm_shuffle_ps, _mm_storeu_ps,
+        __m128, _mm_add_ps, _mm_fmadd_ps, _mm_loadu_ps, _mm_mul_ps, _mm_set1_ps, _mm_setzero_ps, _mm_shuffle_ps, _mm_storeu_ps,
     };
 
     /// Four `f32` lanes.
@@ -194,10 +192,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(
-    all(target_arch = "aarch64", target_feature = "neon"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(any(all(target_arch = "aarch64", target_feature = "neon"), target_arch = "x86_64")))]
 mod imp {
     /// Four `f32` lanes.
     #[derive(Clone, Copy)]

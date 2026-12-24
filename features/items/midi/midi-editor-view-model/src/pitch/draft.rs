@@ -113,12 +113,7 @@ impl PitchDraft {
             .iter()
             .enumerate()
             .filter(|(_, a)| (a.t - t).abs() <= tolerance)
-            .min_by(|(_, a), (_, b)| {
-                (a.t - t)
-                    .abs()
-                    .partial_cmp(&(b.t - t).abs())
-                    .unwrap_or(core::cmp::Ordering::Equal)
-            })
+            .min_by(|(_, a), (_, b)| (a.t - t).abs().partial_cmp(&(b.t - t).abs()).unwrap_or(core::cmp::Ordering::Equal))
             .map(|(i, _)| i)
     }
 
@@ -162,8 +157,7 @@ impl PitchDraft {
     pub fn undo(&mut self) -> bool {
         match self.past.pop() {
             Some(prev) => {
-                self.future
-                    .push(core::mem::replace(&mut self.anchors, prev));
+                self.future.push(core::mem::replace(&mut self.anchors, prev));
                 true
             }
             None => false,

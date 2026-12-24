@@ -88,7 +88,11 @@ fn the_factory_value_control_map_is_what_the_controls_did() {
             assert_eq!(at(Trigger::Wheel).fineness(), old_fine_multiplier(held), "{control:?} {held:?}");
             // A double click resets, as it always did; with Alt it types
             // a value (as on the mixer's strips).
-            let double = if held.alt { ControlDoes::DoubleClickType } else { ControlDoes::DoubleClickReset };
+            let double = if held.alt {
+                ControlDoes::DoubleClickType
+            } else {
+                ControlDoes::DoubleClickReset
+            };
             assert_eq!(at(Trigger::DoubleClick), double, "{control:?} {held:?}");
         }
     }
@@ -350,11 +354,23 @@ fn a_run_from_the_list_goes_through_the_editors_runner() {
 
     let offered = Offered::new("Test").with(
         vec![
-            Described { name: "test.flip", description: "Flip it" },
-            Described { name: "test.hold", description: "While held" },
+            Described {
+                name: "test.flip",
+                description: "Flip it",
+            },
+            Described {
+                name: "test.hold",
+                description: "While held",
+            },
         ],
         vec![
-            key_bindings::Binding { keys: Keys::parse("f").expect("keys"), context: Context::Global, run: action_call::Call::new("test.flip"), description: None, release: None },
+            key_bindings::Binding {
+                keys: Keys::parse("f").expect("keys"),
+                context: Context::Global,
+                run: action_call::Call::new("test.flip"),
+                description: None,
+                release: None,
+            },
             key_bindings::Binding {
                 keys: Keys::parse("h").expect("keys"),
                 context: Context::Global,
@@ -367,7 +383,10 @@ fn a_run_from_the_list_goes_through_the_editors_runner() {
         Vec::new(),
     );
     let input = SharedInput::new(PluginInput::factory(offered));
-    assert_eq!(input.run("test.flip", Source::List), Err(RunError::NoRunner { plugin: "Test".into() }));
+    assert_eq!(
+        input.run("test.flip", Source::List),
+        Err(RunError::NoRunner { plugin: "Test".into() })
+    );
     let ran = Rc::new(RefCell::new(Vec::new()));
     let heard = ran.clone();
     input.runs_with(Rc::new(move |call: &action_call::Call| {
@@ -376,8 +395,22 @@ fn a_run_from_the_list_goes_through_the_editors_runner() {
     }));
     assert_eq!(input.run("test.flip", Source::List), Ok(()));
     assert_eq!(*ran.borrow(), ["test.flip"], "run as its key runs it");
-    assert_eq!(input.run("test.hold", Source::List), Err(RunError::Held { name: "test.hold".into() }));
-    assert_eq!(input.run("control.reset", Source::List), Err(RunError::NeedsAControl { name: "control.reset".into() }));
-    assert_eq!(input.run("test.nothing", Source::List), Err(RunError::NoSuchAction { plugin: "Test".into(), name: "test.nothing".into() }));
+    assert_eq!(
+        input.run("test.hold", Source::List),
+        Err(RunError::Held { name: "test.hold".into() })
+    );
+    assert_eq!(
+        input.run("control.reset", Source::List),
+        Err(RunError::NeedsAControl {
+            name: "control.reset".into()
+        })
+    );
+    assert_eq!(
+        input.run("test.nothing", Source::List),
+        Err(RunError::NoSuchAction {
+            plugin: "Test".into(),
+            name: "test.nothing".into()
+        })
+    );
     assert_eq!(ran.borrow().len(), 1, "none of the refused ran");
 }

@@ -268,7 +268,9 @@ impl Feed {
         let read = if history.exists() {
             history
         } else {
-            let name = folder.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            let name = folder
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
             folder.join(format!("{name}.{}", session_history::EXTENSION))
         };
         let bytes = std::fs::metadata(&read).map_or(0, |found| found.len());
@@ -279,8 +281,15 @@ impl Feed {
     /// going on (whoever began that one finishes it), its read named, a
     /// refusal kept as a problem, the engine's stages done after, and
     /// finished here if begun here.
-    pub(crate) fn session<T, E: std::fmt::Display>(&self, folder: &Path, opening: Opening, open: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        let name = folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+    pub(crate) fn session<T, E: std::fmt::Display>(
+        &self,
+        folder: &Path,
+        opening: Opening,
+        open: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let name = folder
+            .file_name()
+            .map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
         let own = self.begin_unless_loading(&name, opening);
         if !own {
             // Begun by someone who didn't know its name (a setlist's next song).
@@ -519,7 +528,11 @@ mod tests {
     media_conformance::suite!(|rate| {
         let feed = Feed::default();
         feed.begin("Song", Opening::Session);
-        Reporting { inner: Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))), feed, folder: Mutex::new(PathBuf::new()) }
+        Reporting {
+            inner: Arc::new(media_store::FileStore::new(time::SampleRate::constant(rate))),
+            feed,
+            folder: Mutex::new(PathBuf::new()),
+        }
     });
 
     /// A load whose last file arrives while `act` asks whether any is still

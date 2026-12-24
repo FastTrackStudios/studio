@@ -90,13 +90,15 @@ fn sheet(trace: &Rc<Clicks>, lanes: usize, slices: usize) -> Sheet {
         inks: inks(),
         tempo: Rc::new(TempoMap::constant(120.0, TimeSignature::COMMON)),
         grid: None,
-        lanes: Rc::new((0..lanes)
-            .map(|_| Lane {
-                ink: Color::WHITE,
-                pieces: (0..slices).map(piece).collect(),
-                alone: false,
-            })
-            .collect()),
+        lanes: Rc::new(
+            (0..lanes)
+                .map(|_| Lane {
+                    ink: Color::WHITE,
+                    pieces: (0..slices).map(piece).collect(),
+                    alone: false,
+                })
+                .collect(),
+        ),
         classes: vec![class("Kick", 0), class("Snare", 1)],
         hits: (0..slices * 24).map(hit).collect(),
         moves: Rc::new([]),

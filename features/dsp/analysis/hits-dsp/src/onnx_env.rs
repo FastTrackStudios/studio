@@ -32,9 +32,7 @@ impl std::error::Error for Error {}
 pub fn environment() -> Result<Environment, Error> {
     // layout:allow(static) ort allows one environment per process; it is made once and shared
     static ENVIRONMENT: Mutex<Option<Environment>> = Mutex::new(None);
-    let mut held = ENVIRONMENT
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut held = ENVIRONMENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(environment) = &*held {
         return Ok(environment.clone());
     }
@@ -45,8 +43,7 @@ pub fn environment() -> Result<Environment, Error> {
 
 fn build(dylib: Option<String>) -> Result<Environment, Error> {
     let builder = match dylib.filter(|path| !path.trim().is_empty()) {
-        Some(path) => ort::init_from(&path)
-            .map_err(|e| Error(format!("load ONNX Runtime from {path}: {e}")))?,
+        Some(path) => ort::init_from(&path).map_err(|e| Error(format!("load ONNX Runtime from {path}: {e}")))?,
         None => ort::init(),
     };
     builder

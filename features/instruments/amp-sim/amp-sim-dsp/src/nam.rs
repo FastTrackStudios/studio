@@ -65,20 +65,12 @@ impl NamProcessor {
     ///
     /// Returns an error if the file cannot be read or parsed.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn load(
-        path: impl AsRef<std::path::Path>,
-        sample_rate: f64,
-        max_block: usize,
-    ) -> Result<Self, String> {
+    pub fn load(path: impl AsRef<std::path::Path>, sample_rate: f64, max_block: usize) -> Result<Self, String> {
         let path = crate::assets::on_disk(path.as_ref()).map_err(|e| e.to_string())?;
         let path = path.as_path();
         let mut model = NamModel::load(path)?;
         model.reset(sample_rate, max_block);
-        let display_name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("NAM")
-            .to_string();
+        let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("NAM").to_string();
         Ok(Self {
             model,
             in_mono: vec![0.0; max_block],
@@ -102,12 +94,7 @@ impl NamProcessor {
     /// # Errors
     ///
     /// Returns an error if the bytes are not a model this engine can run.
-    pub fn from_bytes(
-        bytes: &[u8],
-        name: impl Into<String>,
-        sample_rate: f64,
-        max_block: usize,
-    ) -> Result<Self, String> {
+    pub fn from_bytes(bytes: &[u8], name: impl Into<String>, sample_rate: f64, max_block: usize) -> Result<Self, String> {
         let mut model = NamModel::from_bytes(bytes)?;
         model.reset(sample_rate, max_block);
         let name = name.into();
@@ -180,12 +167,7 @@ impl NamProcessor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = std::path::PathBuf::from(&self.model_path);
-            let loudness = crate::nam_calibrate::measured_loudness(
-                &mut self.model,
-                &path,
-                self.sample_rate,
-                max_block,
-            );
+            let loudness = crate::nam_calibrate::measured_loudness(&mut self.model, &path, self.sample_rate, max_block);
             self.model_block = max_block;
             loudness
         }
@@ -217,8 +199,7 @@ impl NamProcessor {
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(step);
-            self.model
-                .process(&self.in_mono[at..at + n], &mut self.out_mono[at..at + n]);
+            self.model.process(&self.in_mono[at..at + n], &mut self.out_mono[at..at + n]);
             at += n;
         }
     }
@@ -279,9 +260,7 @@ impl std::fmt::Debug for NamProcessor {
 // and broadcasts the result back to both output channels — the same conversion
 // `process_interleaved` does, just on planar buffers.
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 impl PluginInstance for NamProcessor {
     fn descriptor(&self) -> PluginDescriptor {
@@ -377,9 +356,7 @@ mod tests {
     use plugin_instance::{PluginEvents, PluginInstance};
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/assets")
-            .join(name)
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets").join(name)
     }
 
     /// A known input through the `PluginInstance::process_block` planar path is
@@ -399,30 +376,18 @@ mod tests {
         const N: usize = 1000;
         let sig: Vec<f32> = (0..N).map(|i| (i as f32 * 0.05).sin() * 0.3).collect();
         let (mut ll, mut lr) = (vec![0.0f32; N], vec![0.0f32; N]);
-        long.process_block(&sig, &sig, &mut ll, &mut lr, &PluginEvents::default())
-            .unwrap();
+        long.process_block(&sig, &sig, &mut ll, &mut lr, &PluginEvents::default()).unwrap();
         let mut pl = vec![0.0f32; N];
         for at in (0..N).step_by(64) {
             let end = (at + 64).min(N);
             let mut pr = vec![0.0f32; end - at];
             pieces
-                .process_block(
-                    &sig[at..end],
-                    &sig[at..end],
-                    &mut pl[at..end],
-                    &mut pr,
-                    &PluginEvents::default(),
-                )
+                .process_block(&sig[at..end], &sig[at..end], &mut pl[at..end], &mut pr, &PluginEvents::default())
                 .unwrap();
         }
         assert!(ll.iter().any(|x| x.abs() > 1e-6), "the model was heard");
         for i in 0..N {
-            assert!(
-                (ll[i] - pl[i]).abs() < 1e-6,
-                "diverged at {i}: {} != {}",
-                ll[i],
-                pl[i]
-            );
+            assert!((ll[i] - pl[i]).abs() < 1e-6, "diverged at {i}: {} != {}", ll[i], pl[i]);
         }
     }
 
@@ -441,8 +406,7 @@ mod tests {
 
         // Planar path.
         let (mut ol, mut or_) = (vec![0.0f32; N], vec![0.0f32; N]);
-        a.process_block(&sig, &sig, &mut ol, &mut or_, &PluginEvents::default())
-            .unwrap();
+        a.process_block(&sig, &sig, &mut ol, &mut or_, &PluginEvents::default()).unwrap();
 
         // Interleaved path (broadcast the same mono into both channels).
         let mut inter: Vec<f32> = sig.iter().flat_map(|&s| [s, s]).collect();
@@ -451,10 +415,7 @@ mod tests {
         let energy: f64 = ol.iter().map(|x| (*x as f64).powi(2)).sum();
         assert!(energy > 1e-9, "NAM output should be non-silent");
         for i in 0..N {
-            assert!(
-                (ol[i] - or_[i]).abs() < 1e-9,
-                "L/R must match (mono broadcast)"
-            );
+            assert!((ol[i] - or_[i]).abs() < 1e-9, "L/R must match (mono broadcast)");
             assert!(
                 (ol[i] - inter[2 * i]).abs() < 1e-5,
                 "planar vs interleaved diverge at {i}: {} != {}",
@@ -487,9 +448,7 @@ static INTERFACE_CAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 /// level — the MiniFuse instrument input is +11.5 dBu at minimum gain), or
 /// off with `None`. Chains built afterwards are calibrated.
 pub fn set_interface_calibration_dbu(dbu: Option<f32>) {
-    let bits = dbu
-        .filter(|d| d.is_finite())
-        .map_or(0x7fc0_0000, f32::to_bits);
+    let bits = dbu.filter(|d| d.is_finite()).map_or(0x7fc0_0000, f32::to_bits);
     INTERFACE_CAL.store(bits, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -509,22 +468,13 @@ static MODEL_SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// for its threads — trades a little accuracy for a lot of speed: a quarter
 /// size runs about twice as fast.
 pub fn set_model_size(size: f64) {
-    let size = if size.is_finite() {
-        size.clamp(0.1, 1.0)
-    } else {
-        1.0
-    };
-    MODEL_SIZE.store(
-        (size as f32).to_bits(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    let size = if size.is_finite() { size.clamp(0.1, 1.0) } else { 1.0 };
+    MODEL_SIZE.store((size as f32).to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
 #[must_use]
 pub fn model_size() -> f64 {
-    f64::from(f32::from_bits(
-        MODEL_SIZE.load(std::sync::atomic::Ordering::Relaxed),
-    ))
+    f64::from(f32::from_bits(MODEL_SIZE.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
 /// `(input dB, output dB)` calibration for a capture declaring
@@ -533,11 +483,7 @@ pub fn model_size() -> f64 {
 /// domain across every model: a model is fed what it was trained on, and
 /// hands back what it would have put out. An undeclared level is 0 dB.
 #[must_use]
-pub fn calibration_for(
-    input_level: Option<f64>,
-    output_level: Option<f64>,
-    interface: f32,
-) -> (f32, f32) {
+pub fn calibration_for(input_level: Option<f64>, output_level: Option<f64>, interface: f32) -> (f32, f32) {
     let i = f64::from(interface);
     (
         input_level.map_or(0.0, |l| (i - l) as f32),

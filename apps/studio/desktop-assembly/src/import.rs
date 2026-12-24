@@ -26,7 +26,11 @@ impl Importing for ReaperImport {
         Ok(Imported {
             actions: opened.actions,
             moved,
-            not_carried: opened.not_carried.iter().map(|entry| NotCarried::of(&entry.place, &entry.what, entry)).collect(),
+            not_carried: opened
+                .not_carried
+                .iter()
+                .map(|entry| NotCarried::of(&entry.place, &entry.what, entry))
+                .collect(),
         })
     }
 

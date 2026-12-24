@@ -9,7 +9,7 @@ use parameters::{Address, Catalogue, Holder, Parameter, Resolution};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AutomationItems, Automation, Envelope, EnvelopeId};
+use crate::{Automation, AutomationItems, Envelope, EnvelopeId};
 
 /// One parameter, as the manager lists it.
 #[derive(Debug, Clone, PartialEq)]

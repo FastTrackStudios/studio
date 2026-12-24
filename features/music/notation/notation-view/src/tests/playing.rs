@@ -4,18 +4,31 @@
 
 use std::path::Path;
 
-use chart::ChartPage;
 use crate::engraving::{Engraved, Room, engrave};
 use crate::playing::{page_shown, playing, sung};
+use chart::ChartPage;
 use tempo_map::{TempoMap, TimeSignature};
 use theme::look::Look;
 use theme::pages::Values;
 
 fn chart(name: &str) -> (Engraved, ChartPage) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../keyflow/keyflow-lang/fixtures/charts").join(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../keyflow/keyflow-lang/fixtures/charts")
+        .join(name);
     let text = std::fs::read_to_string(path).expect("the fixture chart");
     let engraved = engrave(&text, 1, Room::FULL).expect("engraves");
-    let page = chart_editing::page_of(&text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let page = chart_editing::page_of(
+        &text,
+        &TempoMap::constant(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
     (engraved, page)
 }
 
@@ -29,7 +42,8 @@ fn every_bar_is_lit_on_every_pass_it_plays() {
             let anchor = engraved.geometry.get(&format!("bar:{}", bar.number)).expect("each bar anchored");
             assert!(!bar.plays.is_empty(), "{name}: bar {} plays", bar.number);
             for (start, end) in &bar.plays {
-                let lit = playing(&page, &engraved.geometry, (start + end) / 2.0).unwrap_or_else(|| panic!("{name}: bar {} lit", bar.number));
+                let lit =
+                    playing(&page, &engraved.geometry, (start + end) / 2.0).unwrap_or_else(|| panic!("{name}: bar {} lit", bar.number));
                 assert_eq!(lit.bar, bar.number, "{name}");
                 assert_eq!(lit.bar_rect, anchor.rect, "{name}: the bar's own box");
             }
@@ -42,7 +56,10 @@ fn nothing_is_lit_before_the_first_bar_or_after_the_last() {
     for name in CHARTS {
         let (engraved, page) = chart(name);
         let first = page.bars().flat_map(|b| b.plays.iter().map(|p| p.0)).fold(f64::INFINITY, f64::min);
-        let last = page.bars().flat_map(|b| b.plays.iter().map(|p| p.1)).fold(f64::NEG_INFINITY, f64::max);
+        let last = page
+            .bars()
+            .flat_map(|b| b.plays.iter().map(|p| p.1))
+            .fold(f64::NEG_INFINITY, f64::max);
         assert_eq!(playing(&page, &engraved.geometry, first - 0.01), None, "{name}: before bar 1");
         assert_eq!(playing(&page, &engraved.geometry, last + 0.01), None, "{name}: after the end");
         assert_eq!(playing(&page, &engraved.geometry, -1.0), None, "{name}: nowhere");
@@ -69,15 +86,31 @@ fn the_cursor_steps_from_slot_to_slot_through_the_bar() {
                 let at = start + (end - start) * (from + to) / 2.0 / length;
                 let lit = playing(&page, &engraved.geometry, at).expect("lit");
                 let beat = lit.beat.unwrap_or_else(|| panic!("{name}: bar {} has a cursor", bar.number));
-                assert_eq!(f64::from(beat.tick), from, "{name}: bar {} at {at:.3}s is on the slot at tick {from}", bar.number);
+                assert_eq!(
+                    f64::from(beat.tick),
+                    from,
+                    "{name}: bar {} at {at:.3}s is on the slot at tick {from}",
+                    bar.number
+                );
                 let (cursor, under) = (beat.rect, slot.rect);
-                assert!(cursor.x <= under.x + 0.01 && cursor.x + cursor.w >= under.x + under.w - 0.01, "{name}: the cursor covers its slot");
-                assert!(cursor.y < under.y && cursor.y + cursor.h > under.y + under.h, "{name}: the cursor reaches past the staff");
+                assert!(
+                    cursor.x <= under.x + 0.01 && cursor.x + cursor.w >= under.x + under.w - 0.01,
+                    "{name}: the cursor covers its slot"
+                );
+                assert!(
+                    cursor.y < under.y && cursor.y + cursor.h > under.y + under.h,
+                    "{name}: the cursor reaches past the staff"
+                );
                 stepped += 1;
             }
             // Its first slot from the bar's very start.
             let lit = playing(&page, &engraved.geometry, start).expect("lit at its start");
-            assert_eq!(lit.beat.map(|b| f64::from(b.tick)), Some(first.num("tick")), "{name}: bar {}", bar.number);
+            assert_eq!(
+                lit.beat.map(|b| f64::from(b.tick)),
+                Some(first.num("tick")),
+                "{name}: bar {}",
+                bar.number
+            );
         }
     }
     assert!(stepped > 100, "the fixtures have slots to step through ({stepped})");
@@ -88,7 +121,12 @@ fn the_cursor_steps_from_slot_to_slot_through_the_bar() {
 fn half_way_through_a_bar_of_four_slashes_is_beat_three() {
     let found = CHARTS.iter().map(|name| chart(name)).find_map(|(engraved, page)| {
         let four = |bar: &chart::PageBar| {
-            let mut ticks: Vec<f64> = engraved.geometry.children(&format!("bar:{}", bar.number)).filter(|a| a.kind.as_str() == "beat").map(|a| a.num("tick")).collect();
+            let mut ticks: Vec<f64> = engraved
+                .geometry
+                .children(&format!("bar:{}", bar.number))
+                .filter(|a| a.kind.as_str() == "beat")
+                .map(|a| a.num("tick"))
+                .collect();
             ticks.sort_by(f64::total_cmp);
             bar.meter == (4, 4) && ticks == [0.0, 480.0, 960.0, 1440.0]
         };
@@ -109,9 +147,15 @@ fn half_way_through_a_bar_of_four_slashes_is_beat_three() {
 fn the_bar_and_the_beat_are_drawn_in_the_playback_blue() {
     let look = Look::fts();
     for role in ["notation.playing", "notation.beat"] {
-        let drawn = look.pages.draw(role, (40.0, 40.0), &Values::new(), "t", look.chrome.text, &mut |_, _| {}).unwrap_or_else(|| panic!("FTS draws {role}"));
+        let drawn = look
+            .pages
+            .draw(role, (40.0, 40.0), &Values::new(), "t", look.chrome.text, &mut |_, _| {})
+            .unwrap_or_else(|| panic!("FTS draws {role}"));
         let svg = drawn.svg.to_ascii_lowercase();
-        assert!(svg.contains("#3b82f6") || svg.contains("59,130,246") || svg.contains("59, 130, 246"), "{role} is blue: {svg}");
+        assert!(
+            svg.contains("#3b82f6") || svg.contains("59,130,246") || svg.contains("59, 130, 246"),
+            "{role} is blue: {svg}"
+        );
         assert!(!svg.contains("#fafafa"), "{role} isn't the white play line: {svg}");
     }
 }
@@ -121,8 +165,27 @@ fn the_bar_and_the_beat_are_drawn_in_the_playback_blue() {
 #[test]
 fn a_page_turns_half_a_bar_before_it_is_due() {
     let text = format!("Long\n120bpm 4/4 #G\n\nVS 40\n|: {} :|\n", ["G | D | Em | C"; 10].join(" | "));
-    let engraved = engrave(&text, 1, Room::Paged { width: 390.0, height: 640.0 }).expect("engraves");
-    let page = chart_editing::page_of(&text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
+    let engraved = engrave(
+        &text,
+        1,
+        Room::Paged {
+            width: 390.0,
+            height: 640.0,
+        },
+    )
+    .expect("engraves");
+    let page = chart_editing::page_of(
+        &text,
+        &TempoMap::constant(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
     let tops: Vec<f64> = engraved.pages.iter().map(|page| page.top).collect();
     assert!(tops.len() > 1, "more than a page");
     let shown = |at: f64| page_shown(&page, &engraved.geometry, &tops, at);
@@ -145,10 +208,29 @@ fn a_page_turns_half_a_bar_before_it_is_due() {
 /// over a bar line still, and a repeat's second pass sings the second line.
 #[test]
 fn the_word_being_sung_is_lit() {
-    let text = "Sung\n120bpm 4/4 #G\n\nVS 2\n|: G | C :|\n[lyrics lrc]\n@1 One @1:3 two @2:3 three\n[lyrics lrc]\n@1 Four @1:3 _ @2:4 five\n";
+    let text =
+        "Sung\n120bpm 4/4 #G\n\nVS 2\n|: G | C :|\n[lyrics lrc]\n@1 One @1:3 two @2:3 three\n[lyrics lrc]\n@1 Four @1:3 _ @2:4 five\n";
     let engraved = engrave(text, 1, Room::FULL).expect("engraves");
-    let page = chart_editing::page_of(text, &TempoMap::constant(120.0, TimeSignature { numerator: 4, denominator: 4 }), "x").expect("a page");
-    let word = |line: usize, nth: usize| engraved.words.iter().filter(|word| word.line == line).nth(nth).unwrap_or_else(|| panic!("a word: {:?}", engraved.words));
+    let page = chart_editing::page_of(
+        text,
+        &TempoMap::constant(
+            120.0,
+            TimeSignature {
+                numerator: 4,
+                denominator: 4,
+            },
+        ),
+        "x",
+    )
+    .expect("a page");
+    let word = |line: usize, nth: usize| {
+        engraved
+            .words
+            .iter()
+            .filter(|word| word.line == line)
+            .nth(nth)
+            .unwrap_or_else(|| panic!("a word: {:?}", engraved.words))
+    };
     // Half a second a beat, two bars twice.
     let lit = |at: f64| sung(&page, &engraved.words, at);
     assert_eq!(lit(0.2), [word(0, 0).rect]);

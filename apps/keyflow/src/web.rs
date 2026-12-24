@@ -85,12 +85,18 @@ fn Window(ready: Ready) -> Element {
         let window = web_sys::window()?;
         Some((window.inner_width().ok()?.as_f64()?, window.inner_height().ok()?.as_f64()?))
     });
-    let place = visible().map_or_else(|| "top:0; height:100%;".to_owned(), |(height, top)| format!("top:{top}px; height:{height}px;"));
+    let place = visible().map_or_else(
+        || "top:0; height:100%;".to_owned(),
+        |(height, top)| format!("top:{top}px; height:{height}px;"),
+    );
     let opener = use_hook(|| Opener(Rc::new(|entry| keyflow_web_assembly::live::live(entry))));
     // The piano: nothing of it is fetched or started until the first press of Play.
     let player = use_hook(|| Player(Rc::new(keyflow_web_assembly::playback::WebPiano::new(ready.media.clone()))));
     // Printing and saving a file are the browser's.
-    let supply = use_hook(|| Supply { hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))), ..ready.supply.clone() });
+    let supply = use_hook(|| Supply {
+        hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
+        ..ready.supply.clone()
+    });
     // The window's state, once it has told it: what keeping a chart needs.
     let mut state = use_signal(|| None::<Keyflow>);
     let keep: Rc<RefCell<Option<Rc<dyn Fn(OpenChart)>>>> = use_hook(Rc::default);

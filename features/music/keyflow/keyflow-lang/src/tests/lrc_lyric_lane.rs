@@ -2,12 +2,12 @@
 //! `[lyrics lrc]` lanes. The fixture's lyrics are made up — real song
 //! lyrics are never committed here.
 
-use chord_chart::chart::{Chart, TrackType};
-use chord_chart::lrc;
 use crate::text::chart::parse_chart;
 use crate::text::lyric_lane::{
     BarWord, PlaceOptions, Timeline, count_in_bars, place_bar_words, place_lrc, read_chord_sheet, read_word_map, write_lanes,
 };
+use chord_chart::chart::{Chart, TrackType};
+use chord_chart::lrc;
 
 const CHART: &str = include_str!("../../tests/fixtures/lrc/lanterns.kf");
 const LRC: &str = include_str!("../../tests/fixtures/lrc/lanterns.lrc");

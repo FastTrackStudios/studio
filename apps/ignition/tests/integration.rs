@@ -48,6 +48,10 @@ fn one_launch_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 /// platform's data folder (`dirs::data_dir`), which macOS keeps under
 /// `HOME` whatever `XDG_DATA_HOME` says.
 fn lights_link_pass(home: &std::path::Path, xdg_data: &std::path::Path) -> std::path::PathBuf {
-    let data = if cfg!(target_os = "macos") { home.join("Library/Application Support") } else { xdg_data.to_path_buf() };
+    let data = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else {
+        xdg_data.to_path_buf()
+    };
     data.join("studio/lights-link.pass")
 }

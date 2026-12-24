@@ -6,9 +6,26 @@ use super::*;
 /// " reference " track and lights; Intro 0–4 s and Verse 4–12 s on the
 /// ruler, and a song-long region on another lane.
 fn song() -> ProjectState {
-    let tracks = [(1, "Reference", None), (2, "SONG REFERENCE Reference +G:REFERENCE", Some(1)), (3, "Drums", None), (5, "Click", None), (9, " reference ", None), (10, "Lights", None)];
-    let items = [(2, "audio", 3.0, false), (9, "audio", 0.0, false), (9, "audio", 50.0, true), (3, "audio", 0.0, false), (5, "audio", 0.0, false), (10, "lighting", 0.0, false)];
-    let tracks: Vec<serde_json::Value> = tracks.into_iter().map(|(id, name, parent)| serde_json::json!({"id": id, "name": name, "parent": parent})).collect();
+    let tracks = [
+        (1, "Reference", None),
+        (2, "SONG REFERENCE Reference +G:REFERENCE", Some(1)),
+        (3, "Drums", None),
+        (5, "Click", None),
+        (9, " reference ", None),
+        (10, "Lights", None),
+    ];
+    let items = [
+        (2, "audio", 3.0, false),
+        (9, "audio", 0.0, false),
+        (9, "audio", 50.0, true),
+        (3, "audio", 0.0, false),
+        (5, "audio", 0.0, false),
+        (10, "lighting", 0.0, false),
+    ];
+    let tracks: Vec<serde_json::Value> = tracks
+        .into_iter()
+        .map(|(id, name, parent)| serde_json::json!({"id": id, "name": name, "parent": parent}))
+        .collect();
     let items: Vec<serde_json::Value> = items
         .into_iter()
         .enumerate()
@@ -26,8 +43,18 @@ fn song() -> ProjectState {
 fn the_base_is_the_songs_sections_tempo_and_reference_clips_in_time_order() {
     let project = song();
     let base = base_of(&project);
-    assert_eq!(base.sections.iter().map(|s| (s.name.as_str(), s.colour, s.start, s.end)).collect::<Vec<_>>(), [("Intro", Some(0xff0000), 0.0, 4.0), ("Verse", None, 4.0, 12.0)]);
-    assert_eq!(base.reference.iter().map(|r| (r.source.as_str(), r.at)).collect::<Vec<_>>(), [("9-1.wav", 0.0), ("2-0.wav", 3.0)], "the reference tracks' audio, a muted clip left out; not the drums or the click");
+    assert_eq!(
+        base.sections
+            .iter()
+            .map(|s| (s.name.as_str(), s.colour, s.start, s.end))
+            .collect::<Vec<_>>(),
+        [("Intro", Some(0xff0000), 0.0, 4.0), ("Verse", None, 4.0, 12.0)]
+    );
+    assert_eq!(
+        base.reference.iter().map(|r| (r.source.as_str(), r.at)).collect::<Vec<_>>(),
+        [("9-1.wav", 0.0), ("2-0.wav", 3.0)],
+        "the reference tracks' audio, a muted clip left out; not the drums or the click"
+    );
     assert_eq!(base.tempo, project.tempo);
     assert_eq!((base.start, base.end), (0.0, project.end()));
 }
