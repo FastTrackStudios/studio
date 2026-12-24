@@ -63,6 +63,14 @@ pub fn key(key: AudioKey, camera: Camera, extent: &Extent, playhead: f64, select
         | AudioKey::NudgeFarLater
         | AudioKey::Tool(_)
         | AudioKey::SliceHere
-        | AudioKey::FillGaps | AudioKey::QuantiseBar | AudioKey::Quantise => return None,
+        | AudioKey::FillGaps
+        | AudioKey::Quantise
+        | AudioKey::Judge
+        | AudioKey::NextPlace
+        | AudioKey::PreviousPlace
+        | AudioKey::AcceptPlace
+        | AudioKey::PutBackPlace
+        | AudioKey::OtherLine
+        | AudioKey::QuantiseBar => return None,
     })
 }

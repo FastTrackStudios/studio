@@ -4,17 +4,20 @@
 # "Sunday Morning", and no one's real show or venue. The live page leads.
 
 ## The live page
-# First run, then a set loaded: each shot is drawn anew, and Ignition shows
-# the set its engine has once one is loaded, so the no-set pages come first.
-The live page · first run, no set | realtime
-Load a setlist | realtime | [data-home-press=sets]
-The live page · a set loaded | setlist=sunday-morning,tab=ignition
+# Busking first, on the desk Ignition makes for a show with no set; then the
+# set, which stays loaded once a page has opened it.
+Busk | realtime
 
 ## Ignition's other pages
-Looks | setlist=sunday-morning,tab=looks
-FX | setlist=sunday-morning,set=ignition,tab=fx
-Rig | setlist=sunday-morning,tab=rig
-Rig · addresses | setlist=sunday-morning,tab=rig,rig=addresses
-Colour presets | setlist=sunday-morning,tab=colour presets
-Cues | setlist=sunday-morning,tab=cues
-Macros | setlist=sunday-morning,set=ignition,tab=macros
+Looks | realtime,tab=looks
+Looks · colour | realtime,tab=colour presets
+Looks · groups | realtime,set=ignition,tab=macros
+FX | realtime,set=ignition,tab=fx
+Rig | realtime,tab=rig
+Rig · addresses | realtime,tab=rig,rig=addresses
+Home, no set | realtime | [data-strip-press=home]
+
+## With a set
+Busk, a set loaded | setlist=sunday-morning,tab=ignition
+Show | setlist=sunday-morning,tab=cues
+Home | setlist=sunday-morning,tab=ignition | [data-strip-press=home]

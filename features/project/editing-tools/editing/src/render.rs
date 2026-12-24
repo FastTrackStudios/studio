@@ -56,6 +56,9 @@ pub struct TrackLanes {
     pub edit: Vec<Item>,
     /// The source lane's items (the comp the cut is made from), in time order.
     pub source: Vec<Item>,
+    /// What every track of the group keeps in phase with where it is
+    /// drawn out: one track's source lane, the same for all; empty: none.
+    pub guide: Vec<Item>,
 }
 
 /// How seams are joined.

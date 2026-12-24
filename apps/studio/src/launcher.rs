@@ -249,9 +249,11 @@ pub fn IgnitionHere(
             {sheet}
         };
     }
+    let settings = crate::screen::use_open_settings_on(&screen);
+    let on_settings = move |()| settings.call(None);
     let arrangement = wide.then(|| no_set.unwrap_or_else(|| rsx! { crate::ignition_arrangement::IgnitionArrangement {} }));
     rsx! {
-        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, playing: playing(), progress }
+        Pages { tab, shows, at, on_ask, on_light, start, visualizer, desk: Some(desk), on_desk, patch, on_address, tested, on_test, feed, venue, wire: Some(wire.into()), arrangement, output: output(), on_output, on_settings, playing: playing(), progress }
     }
 }
 
@@ -860,46 +862,27 @@ pub fn LauncherPanel() -> Element {
     let page = if matches!(at.read().top(), Some(Opened::Realtime)) {
         // Realtime here: no set, so no song's venue to show yet.
         let tab = at.read().tab().unwrap_or(Tab::Ignition);
-        match crate::stage_pane::venue_named(&realtime_venue(&screen.project.read())) {
-            // An app that is its view alone (Ignition): its live page as a
-            // set's, the Console and the stage, the set's place offering one.
-            Some((venue, universes)) if alone => rsx! {
+        let stage = crate::stage_pane::venue_named(&realtime_venue(&screen.project.read()));
+        let here = stage.is_some();
+        rsx! {
+            if here && makes_its_own_show(at.read().app, shown.as_ref()) {
                 RealtimeDefaults {}
-                IgnitionHere {
-                    tab,
-                    shows: launcher_model::ignition::Shows::default(),
-                    feed: rsx! {
+            }
+            IgnitionHere {
+                tab,
+                shows: launcher_model::ignition::Shows::default(),
+                feed: rsx! {
+                    if let Some((venue, universes)) = stage {
                         div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
                             crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
                         }
-                    },
-                    // What the stage is, in words: the paired venue's name.
-                    venue: Some(realtime_venue_name(&screen.project.read())),
-                    wide: width() > launcher_view::PHONE_WIDTH,
-                    no_set: rsx! { launcher_view::NoSetPanel {} },
-                }
-            },
-            Some((venue, universes)) => rsx! {
-                launcher_view::LightsView {
-                    tab,
-                    start: ignition_start(),
-                    visualizer: Some(visualizer),
-                    feed: rsx! {
-                        div { "data-home-stage": "realtime", style: "position:absolute; inset:0;",
-                            crate::stage_pane::StageLive { instance: "launcher".to_owned(), venue, universes }
-                        }
-                    },
-                    status: format!("Realtime · {} · no set planned", crate::stage_pane::REALTIME_VENUE),
-                    venue: Some(crate::stage_pane::REALTIME_VENUE.to_owned()),
-                }
-            },
-            None => rsx! {
-                launcher_view::LightsView {
-                    tab,
-                    feed: rsx! {},
-                    status: format!("Realtime: venue {} isn't here", crate::stage_pane::REALTIME_VENUE),
-                }
-            },
+                    }
+                },
+                // What the stage is, in words: the paired venue's name.
+                venue: Some(realtime_venue_name(&screen.project.read())),
+                wide: width() > launcher_view::PHONE_WIDTH,
+                no_set: rsx! { launcher_view::NoSetPanel {} },
+            }
         }
     } else {
         sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
@@ -1111,7 +1094,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
                     tab,
                     shows: read.shows.clone(),
                     feed: rsx! {
-                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading {read.sheet.title}…" } else { "No venue for {read.sheet.title}" } }
+                        div { class: "gn-no-stage", "data-home-stage": "none", if read.loading { "Loading…" } else { "No venue" } }
                     },
                     wide,
                 }
@@ -1231,6 +1214,14 @@ pub fn PlaceRailHere() -> Element {
     }
 }
 
+/// Whether Realtime in `app` pairs its default venue and makes its desk, in
+/// the project open: Ignition with no set, where the project is its own. A
+/// song of the set `shown` keeps its venue and desk as they are, and so
+/// does what another app has open.
+fn makes_its_own_show(app: launcher_model::navigation::App, shown: Option<&SetlistId>) -> bool {
+    app.is_its_view_alone() && shown.is_none()
+}
+
 /// Where an app that is its view alone goes when the set its engine shows
 /// changes from `before` to `shown`: onto `shown`; when the set it had open
 /// is closed, Realtime (an empty show). Nothing in another app, or when it
@@ -1299,6 +1290,15 @@ fn starting_at(asked: &str) -> Option<Where> {
 mod starting {
     use launcher_model::navigation::{Opened, Tab};
     use setlist::SetlistId;
+
+    #[test]
+    fn realtime_never_makes_a_desk_in_a_song_of_a_set() {
+        use launcher_model::navigation::App;
+        let sunday = SetlistId("sunday".into());
+        assert!(super::makes_its_own_show(App::Ignition, None));
+        assert!(!super::makes_its_own_show(App::Ignition, Some(&sunday)));
+        assert!(!super::makes_its_own_show(App::default(), None), "Studio's open project");
+    }
 
     #[test]
     fn ignition_follows_the_set_its_title_bar_shows() {

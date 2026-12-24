@@ -267,3 +267,78 @@ fn a_new_ratio_moves_the_read_ahead_so_the_input_keeps_its_place() {
     let centre = weighted / total;
     assert!((centre - 14_640.0).abs() < 320.0, "the burst centred at output {centre:.1}");
 }
+
+/// A mic of a kit: what it hears, and the guide every mic shares.
+struct Mic<'a> {
+    hears: &'a dyn core::ops::Fn(i64) -> f64,
+    guide: Option<&'a dyn core::ops::Fn(i64) -> f64>,
+}
+
+impl Source for Mic<'_> {
+    fn read(&mut self, start: i64, left: &mut [f32], right: &mut [f32]) {
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            *l = (self.hears)(start + i as i64) as f32;
+            *r = *l;
+        }
+    }
+
+    fn guide(&mut self, start: i64, guide: &mut [f32]) -> bool {
+        let Some(hears) = self.guide else { return false };
+        for (i, g) in guide.iter_mut().enumerate() {
+            *g = hears(start + i as i64) as f32;
+        }
+        true
+    }
+}
+
+#[test]
+fn two_mics_stretched_by_one_guide_stay_as_far_apart_as_they_were() {
+    const LATE: i64 = 20;
+    // A kick ringing down: a few partials, gliding.
+    let kick = |t: i64| {
+        let t = t as f64 / SR;
+        if t < 0.0 {
+            return 0.0;
+        }
+        [(58.0, 1.0, 9.0), (121.0, 0.5, 14.0), (187.0, 0.3, 20.0), (410.0, 0.15, 30.0)]
+            .iter()
+            .map(|&(hz, level, decay): &(f64, f64, f64)| level * (-decay * t).exp() * (core::f64::consts::TAU * hz * (t - 0.4 * t * t)).sin())
+            .sum::<f64>()
+    };
+    // The far mic hears it later, under a drum of its own.
+    let own = |t: i64| {
+        let t = t as f64 / SR;
+        if t < 0.0 { 0.0 } else { 0.6 * (-12.0 * t).exp() * (core::f64::consts::TAU * 95.0 * t).sin() }
+    };
+    let near = |t: i64| kick(t);
+    let far = |t: i64| 0.7 * kick(t - LATE);
+    let muddy = |t: i64| far(t) + own(t);
+    let overhead = |t: i64| 0.5 * kick(t - 60) + 0.5 * own(t - 40);
+    let play = |hears: &dyn core::ops::Fn(i64) -> f64, guide: Option<&dyn core::ops::Fn(i64) -> f64>| {
+        let mut source = Mic { hears, guide };
+        let mut stretcher = Stretcher::new(Config::for_sample_rate(SR));
+        stretcher.seek(960.0, 0.4, 1.0, &mut source);
+        let (mut l, mut r) = (vec![0.0f32; 4800], vec![0.0f32; 4800]);
+        stretcher.render(&mut l, &mut r, 0.4, 1.0, &mut source);
+        l
+    };
+    // How much later `b` is than `a`, samples, the best of -100..100.
+    let lag = |a: &[f32], b: &[f32]| {
+        (-100i64..100)
+            .map(|d| {
+                let at = |t: i64| usize::try_from(t).ok().and_then(|t| b.get(t)).copied().unwrap_or(0.0);
+                let sum: f64 = a.iter().enumerate().skip(100).take(4600).map(|(t, &x)| f64::from(x) * f64::from(at(t as i64 + d))).sum();
+                (d, sum)
+            })
+            .max_by(|x, y| x.1.total_cmp(&y.1))
+            .unwrap()
+            .0
+    };
+    let (a, b) = (play(&near, Some(&overhead)), play(&far, Some(&overhead)));
+    // The far mic's own drum taken out again: with one guide the stretch is
+    // the same for every mic, so what it does to a sum is the sum.
+    let (both, just) = (play(&muddy, Some(&overhead)), play(&own, Some(&overhead)));
+    let error = both.iter().zip(b.iter().zip(&just)).map(|(s, (x, y))| (s - x - y).abs()).fold(0.0f32, f32::max);
+    assert!(error < 1e-5, "one stretch for every mic: {error}");
+    assert!((lag(&a, &b) - LATE).abs() <= 1, "guided: {}", lag(&a, &b));
+}

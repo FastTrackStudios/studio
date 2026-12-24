@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::edit::commit::write_bars;
-use crate::edit::notes::{beside, between, change, common, describe, in_bars, settle, toggle, within};
+use crate::edit::notes::{beside, between, change, common, copy, describe, in_bars, paste, repeat, settle, toggle, within};
 use crate::edit::{Bar, Change, Pick, Pos, Score, Value};
 use crate::text::chart::parse_chart;
 
@@ -237,4 +237,72 @@ fn rests_left_are_grouped_by_the_meter() {
     assert_eq!(after("3/4", "C:42.", 0, Change::Length(Value::Eighth)), "C:48 r8 r2");
     assert_eq!(after("4/4", "C:44 D:42.", 96, Change::Delete), "C:44 r4 r2");
     assert_eq!(after("5/4", "C:44 D:41", 96, Change::Delete), "C:44 r2 r2");
+}
+
+/// `picks` of `bars` pasted at `at`: the bars after, and what is selected.
+fn pasted(bars: &[&str], picks: &[Pick], at: Pos) -> (Vec<String>, Vec<Pick>) {
+    let text = chart("C", bars);
+    let mut score = score(&text);
+    let phrase = copy(&score, picks).unwrap();
+    let mut picks = picks.to_vec();
+    let out = paste(&mut score, &mut picks, 0, at, &phrase);
+    assert_eq!(out.refused, None);
+    let text = write_bars(&text, &parse_chart(&text).unwrap(), &score, &out.changed).unwrap();
+    (self::score(&text).bars.iter().map(shown).collect(), picks)
+}
+
+const EMPTY: &str = "<< G ; m{ r1 } >>";
+
+#[test]
+fn notes_are_pasted_where_they_are_put_and_selected_there() {
+    let (bars, picks) = pasted(&[LINE, EMPTY], &[pick(0, 0), pick(0, 96)], Pos { bar: 1, tick: 96 });
+    assert_eq!(bars[1], "r4 C:44 D:44 r4");
+    assert_eq!(picks, [pick(1, 96), pick(1, 192)]);
+    // What was not selected between them is silent.
+    let (bars, picks) = pasted(&[LINE, EMPTY], &[pick(0, 0), pick(0, 192)], Pos { bar: 1, tick: 0 });
+    assert_eq!(bars[1], "C:44 r4 E:44 r4");
+    assert_eq!(picks.len(), 2);
+}
+
+#[test]
+fn a_phrase_keeps_its_ties_marks_and_accidentals_over_a_barline() {
+    let from = "<< C ; m{ C#:44->~ C#:42 F:44-. } >>";
+    let (bars, _) = pasted(&[from, EMPTY, EMPTY], &[pick(0, 0), pick(0, 96), pick(0, 288)], Pos { bar: 1, tick: 192 });
+    assert_eq!(bars[1], "r2 C#:44~-> C#:44~");
+    assert_eq!(bars[2], "C#:44 F:44-. r2");
+}
+
+#[test]
+fn one_note_of_a_chord_is_copied_alone() {
+    let (bars, _) = pasted(&[CHORDS, EMPTY], &[head(0, 0, 1)], Pos { bar: 1, tick: 0 });
+    assert_eq!(bars[1], "E:44 r4 r2");
+}
+
+#[test]
+fn a_triplet_is_copied_whole_or_not_at_all() {
+    let text = chart("C", &["<< C ; m{ C:48t D:48t E:48t r4 r2 } >>", EMPTY]);
+    let score = score(&text);
+    assert!(copy(&score, &[pick(0, 0)]).is_err());
+    assert!(copy(&score, &[pick(0, 0), pick(0, 32), pick(0, 64)]).is_ok());
+}
+
+#[test]
+fn repeated_notes_go_on_after_themselves() {
+    let mut score = score(&chart("C", &["<< C ; m{ C:44 D:44 r2 } >>"]));
+    let mut picks = vec![pick(0, 0), pick(0, 96)];
+    assert_eq!(repeat(&mut score, &mut picks).refused, None);
+    assert_eq!(shown(&score.bars[0]), "C:44 D:44 C:44 D:44");
+    assert_eq!(picks, [pick(0, 192), pick(0, 288)]);
+    assert!(repeat(&mut score, &mut picks).short, "the bar after it is to be added");
+}
+
+#[test]
+fn a_slur_goes_on_and_off_and_never_keeps_one_end() {
+    let on = after(&[LINE], &[pick(0, 0), pick(0, 192)], Change::Slur);
+    assert_eq!(on, ["C:44( D:44 E:44) F:44"]);
+    let slurred = "<< C ; m{ C:44( D:44 E:44) F:44 } >>";
+    assert_eq!(after(&[slurred], &[pick(0, 0), pick(0, 96), pick(0, 192)], Change::Slur), ["C:44 D:44 E:44 F:44"]);
+    assert_eq!(after(&[LINE], &[pick(0, 96)], Change::Slur), ["C:44 D:44( E:44) F:44"], "one note, to the next");
+    assert_eq!(after(&[slurred], &[pick(0, 192)], Change::Delete), ["C:44 D:44 r4 F:44"], "its other end goes with it");
+    assert_eq!(after(&[slurred], &[pick(0, 96)], Change::Delete), ["C:44( r4 E:44) F:44"]);
 }

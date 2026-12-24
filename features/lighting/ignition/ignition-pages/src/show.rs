@@ -58,6 +58,9 @@ pub fn ShowPage(ig: ReadSignal<Ignition>, at: ReadSignal<f64>, press: Callback<I
     let loaded = shows.read().loaded.clone();
     let over = use_memo(move || ig.read().taken_over);
     let programmed = loaded.is_some();
+    if !programmed && shows.read().names.is_empty() {
+        return rsx! { div { class: "gn-empty", "data-ignition-shows": "none", b { "No show" } } };
+    }
     rsx! {
         div { class: "gn-show", "data-ignition-mode": mode().name(),
             div { class: "gn-show-head",

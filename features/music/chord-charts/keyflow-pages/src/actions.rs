@@ -85,6 +85,9 @@ pub enum Action {
     Note(Value),
     Dot,
     Tie,
+    /// A slur over the notes selected.
+    Slur,
+    Tenuto,
     Rest,
     /// A space on chord symbols (`s4`): silent, not drawn.
     SilentSpace,
@@ -114,6 +117,8 @@ pub enum Action {
     Transpose(i8),
     /// The selected bars kept to be pasted.
     CopyBars,
+    /// The notes selected kept, and rests in their place.
+    CutNotes,
     /// The bars kept written from the selected bar on.
     PasteBars,
     /// In note input the last note again; else the selected bars written
@@ -440,7 +445,7 @@ impl Action {
         all.extend(InputMode::ALL.map(Action::Input));
         all.push(Action::Leave);
         all.extend(NOTE_VALUES.map(Action::Note));
-        all.extend([Action::Dot, Action::Tie, Action::Rest, Action::SilentSpace, Action::Triplet]);
+        all.extend([Action::Dot, Action::Tie, Action::Slur, Action::Rest, Action::SilentSpace, Action::Triplet]);
         all.extend([-1, 0, 1].map(Action::Accidental));
         all.extend((1..=7).map(Action::Degree));
         all.extend([
@@ -455,6 +460,7 @@ impl Action {
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
             Action::Articulate(Articulation::Marcato),
+            Action::Tenuto,
             Action::Articulate(Articulation::Fermata),
             Action::Articulate(Articulation::Stop),
             Action::AddBar,
@@ -467,7 +473,7 @@ impl Action {
             Action::UnlinkSection,
         ]);
         all.extend(SectionKind::ALL.map(Action::AddSection));
-        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::PasteBars, Action::Repeat, Action::LongRest]);
+        all.extend([Action::Transpose(1), Action::Transpose(-1), Action::CopyBars, Action::CutNotes, Action::PasteBars, Action::Repeat, Action::LongRest]);
         all.extend(Mark::all().into_iter().map(Action::Mark));
         all.extend([Action::Mix(1), Action::Mix(-1), Action::Speed(1), Action::Speed(-1), Action::Loop, Action::Click, Action::Annotate]);
         all.push(Action::SaveSnippet);
@@ -509,6 +515,8 @@ impl Action {
             Action::Note(value) => format!("note.{}", value_name(value).0.to_lowercase()),
             Action::Dot => "note.dot".into(),
             Action::Tie => "note.tie".into(),
+            Action::Slur => "note.slur".into(),
+            Action::Tenuto => "note.tenuto".into(),
             Action::Rest => "note.rest".into(),
             Action::SilentSpace => "note.space".into(),
             Action::Triplet => "note.triplet".into(),
@@ -533,6 +541,7 @@ impl Action {
             Action::Transpose(by) if by > 0 => "chart.transpose-up".into(),
             Action::Transpose(_) => "chart.transpose-down".into(),
             Action::CopyBars => "bars.copy".into(),
+            Action::CutNotes => "notes.cut".into(),
             Action::PasteBars => "bars.paste".into(),
             Action::Repeat => "bars.repeat".into(),
             Action::LongRest => "bars.long-rest".into(),
@@ -595,6 +604,8 @@ impl Action {
             Action::Note(value) => format!("{} note", value_name(value).0),
             Action::Dot => "Dot".into(),
             Action::Tie => "Tie".into(),
+            Action::Slur => "Slur".into(),
+            Action::Tenuto => "Tenuto".into(),
             Action::Rest => "Rest".into(),
             Action::SilentSpace => "Space: no chord, not drawn (under a melody)".into(),
             Action::Triplet => "Triplet".into(),
@@ -621,8 +632,9 @@ impl Action {
             }
             Action::Transpose(by) if by > 0 => "Transpose up a semitone (key and chords)".into(),
             Action::Transpose(_) => "Transpose down a semitone (key and chords)".into(),
-            Action::CopyBars => "Copy the bars".into(),
-            Action::PasteBars => "Paste the bars".into(),
+            Action::CopyBars => "Copy".into(),
+            Action::CutNotes => "Cut the notes".into(),
+            Action::PasteBars => "Paste".into(),
             Action::Repeat => "Repeat the note, or the bars".into(),
             Action::LongRest => "The selected bars one long rest".into(),
             Action::AddBar => "Add a bar".into(),
@@ -682,6 +694,7 @@ impl Action {
             Action::Note(value) => ["1", "2", "3", "4", "5", "6", "7"][usize::from(value_name(value).1 - 1)],
             Action::Dot => ".",
             Action::Tie => "T",
+            Action::Slur => "S",
             Action::Rest => "0",
             Action::SilentSpace => "palette",
             Action::Triplet => "Ctrl+3",
@@ -707,11 +720,12 @@ impl Action {
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Marcato) => "Shift+O",
-            Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
+            Action::Tenuto | Action::Articulate(Articulation::Fermata | Articulation::Stop) => "palette",
             Action::AddSection(_) => "palette",
             Action::Transpose(by) if by > 0 => "Ctrl+Shift+↑",
             Action::Transpose(_) => "Ctrl+Shift+↓",
             Action::CopyBars => "Ctrl+C",
+            Action::CutNotes => "Ctrl+X",
             Action::PasteBars => "Ctrl+V",
             Action::Repeat => "R",
             Action::AddBar => "Insert",
@@ -812,6 +826,8 @@ impl Action {
             }),
             Action::Dot => page(V::ToggleDot),
             Action::Tie => page(V::ToggleTie),
+            Action::Slur => page(V::ToggleSlur),
+            Action::Tenuto => page(V::ToggleTenuto),
             Action::Rest => page(V::EnterRest),
             Action::SilentSpace => page(V::EnterSpace),
             Action::Triplet => page(V::ToggleTriplet),
@@ -863,6 +879,7 @@ impl Action {
             | Action::AddSection(_)
             | Action::Transpose(_)
             | Action::CopyBars
+            | Action::CutNotes
             | Action::PasteBars
             | Action::Repeat
             | Action::LongRest
@@ -895,6 +912,7 @@ impl Action {
             ("m", true, true, _) => Some(Action::SaveAs(keyflow_export::Format::Midi)),
             ("d", true, true, _) => Some(Action::CopyChart),
             ("c", true, false, false) => Some(Action::CopyBars),
+            ("x", true, false, false) => Some(Action::CutNotes),
             ("v", true, false, false) => Some(Action::PasteBars),
             ("v", false, false, true) => Some(Action::Articulate(Articulation::Accent)),
             ("s", false, false, true) => Some(Action::Articulate(Articulation::Staccato)),
