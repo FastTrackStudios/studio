@@ -235,12 +235,21 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     };
     const PASTES: [&str; 4] = ["Copy", "Paste", "Paste at half length", "Paste at double length"];
     const ON_A_BAR: [&str; 5] = ["Add chord", "Words", "Add a bar after", "Remove the bar", "Select whole chart"];
+    const ON_A_NOTE: [&str; 6] = [
+        "Add chord",
+        "Words",
+        "Add a bar after",
+        "Select whole chart",
+        "Select similar",
+        "Select similar in these bars",
+    ];
     let beat = Selected::Beat { bar: 2, beat: 1 };
     let all = [
         &["Cut"][..],
         &PASTES,
-        &["Swap with copied", "Delete", "Tie", "Slur", "Accent", "Staccato", "Respell"],
-        &ON_A_BAR,
+        &["Swap with copied", "Delete", "Delete and close up", "Tie", "Slur"],
+        &["Accent", "Staccato", "Respell"],
+        &ON_A_NOTE,
     ]
     .concat();
     assert_eq!(labels(beat, Some(Common::default())), all, "a note has them all");
@@ -250,7 +259,13 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     };
     assert_eq!(
         labels(beat, Some(rest)),
-        [&["Cut"][..], &PASTES, &["Swap with copied", "Delete"], &ON_A_BAR].concat(),
+        [
+            &["Cut"][..],
+            &PASTES,
+            &["Swap with copied", "Delete", "Delete and close up"],
+            &ON_A_NOTE
+        ]
+        .concat(),
         "a rest has no tie"
     );
     let bar = [&PASTES[..], &["Delete"], &ON_A_BAR].concat();
@@ -1915,6 +1930,7 @@ mod palette {
             Action::Slur,
             Action::Rest,
             Action::Tenuto,
+            Action::NoteMark(chart::NoteMark::Cross),
             Action::Tuplet(3),
             Action::Accidental(1),
         ] {

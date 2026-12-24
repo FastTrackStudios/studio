@@ -84,6 +84,18 @@ pub enum NoteHeadOverride {
     Default,
     /// Force slash notehead (for fill slashes after melody)
     Slash,
+    /// An X notehead (a melody note marked `-x`: a cymbal, a hi-hat)
+    Cross,
+}
+
+/// The head `segment` asks for in place of its value's own: a slash for a
+/// `/` in the melody (no pitch), an X for a note marked `-x`.
+fn head_override(segment: &super::types::MelodyNoteSegment) -> Option<NoteHeadOverride> {
+    if segment.pitch == "/" {
+        return Some(NoteHeadOverride::Slash);
+    }
+    let cross = segment.articulations.iter().any(|mark| mark == "cross");
+    (cross && !segment.is_rest).then_some(NoteHeadOverride::Cross)
 }
 
 /// Complete output of rhythm building.
@@ -600,10 +612,7 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
                 result.note_pitch_stacks.push(Vec::new());
             }
         }
-        // A `/` in the melody is a rhythm slash: a slash head, no pitch.
-        result
-            .head_type_overrides
-            .push((segment.pitch == "/").then_some(NoteHeadOverride::Slash));
+        result.head_type_overrides.push(head_override(segment));
     }
 
     result.tuplet_specs = melody_tuplets(&data.segments, &mut result.entries);

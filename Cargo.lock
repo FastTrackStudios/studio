@@ -25736,6 +25736,7 @@ dependencies = [
  "project",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tool",
  "tool-host",
  "track",

@@ -122,7 +122,9 @@ pub struct MelodyNote {
     pub beam_stop: bool,
     /// Articulations, by name: `staccato` (`-.`), `accent` (`->`),
     /// `tenuto` (`--`), `marcato` (`-^`), `staccatissimo` (`-!`),
-    /// `fall` (`-fall`), `fermata` (`-fermata`).
+    /// `fall` (`-fall`), `fermata` (`-fermata`); and a drum note's:
+    /// `cross` (`-x`), `ghost` (`-ghost`), `tremolo1` to `tremolo3`
+    /// (`-trem1` to `-trem3`).
     #[facet(default)]
     pub articulations: Vec<String>,
 
@@ -802,7 +804,7 @@ fn write_beam(note: &MelodyNote, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 /// The articulation marks a note may carry after it, LilyPond's spellings.
-const ARTICULATION_MARKS: [(&str, &str); 7] = [
+const ARTICULATION_MARKS: [(&str, &str); 12] = [
     ("-fermata", "fermata"),
     ("-fall", "fall"),
     ("-.", "staccato"),
@@ -810,6 +812,11 @@ const ARTICULATION_MARKS: [(&str, &str); 7] = [
     ("--", "tenuto"),
     ("-^", "marcato"),
     ("-!", "staccatissimo"),
+    ("-x", "cross"),
+    ("-ghost", "ghost"),
+    ("-trem1", "tremolo1"),
+    ("-trem2", "tremolo2"),
+    ("-trem3", "tremolo3"),
 ];
 
 /// A trailing articulation mark: the note without it, and its name.
