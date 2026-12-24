@@ -120,6 +120,7 @@ impl<'a> ChartParser<'a> {
 
         // Phase 1: Parse metadata at the beginning
         let mut line_idx = self.parse_metadata(&lines, 0)?;
+        let after_metadata = past(input, &lines[..line_idx.min(lines.len())]);
 
         // Phase 1.5: Apply defaults for unspecified metadata
         // Default time signature: 4/4 (common time)
@@ -158,7 +159,7 @@ impl<'a> ChartParser<'a> {
 
         // Phase 3.7: each bar written out in a section's text gets its span
         // (`bar_cells`), so an edit made on the chart can write that bar back.
-        self.assign_measure_source_spans(input);
+        self.assign_measure_source_spans(input, after_metadata);
 
         let _ = line_idx; // Suppress unused warning
 
@@ -343,7 +344,11 @@ impl<'a> ChartParser<'a> {
     /// as many cells as it has bars, in order. A section whose bars come
     /// from elsewhere (a recalled template, a repeat the parser unrolled)
     /// keeps `None`, and an editor says so rather than writing a wrong bar.
-    fn assign_measure_source_spans(&mut self, input: &str) {
+    ///
+    /// Bars with no header of their own (`implicit`) are looked for after
+    /// the section before them, the first from `after_metadata`, where the
+    /// title and the key, meter and tempo end.
+    fn assign_measure_source_spans(&mut self, input: &str, after_metadata: usize) {
         use crate::text::parsing::TextSpan;
 
         let starts: Vec<Option<usize>> = self.sections.iter().map(|s| s.source_span.as_ref().map(|t| t.start)).collect();
@@ -382,11 +387,17 @@ impl<'a> ChartParser<'a> {
             }
         }
         let mut bars_before = 0usize;
+        // Where the last line placed ends, in the section before.
+        let mut reached = Some(after_metadata);
         for (i, section) in self.sections.iter_mut().enumerate() {
             let first_bar = bars_before;
             bars_before += section.measures().len();
-            let body = section.source_span.as_ref().map(|header| {
-                let from = input[header.start..].find('\n').map_or(input.len(), |n| header.start + n + 1);
+            let from = match &section.source_span {
+                Some(header) => Some(input[header.start..].find('\n').map_or(input.len(), |n| header.start + n + 1)),
+                None if section.implicit => reached,
+                None => None,
+            };
+            let body = from.map(|from| {
                 let to = starts[i + 1..]
                     .iter()
                     .flatten()
@@ -430,6 +441,7 @@ impl<'a> ChartParser<'a> {
                     m.source_span = Some(TextSpan::with_location(abs, span.len, line, col));
                 }
             }
+            reached = body.map(|_| cursor);
             // What is left, by the cells between barlines, when they are
             // exactly the section's bars.
             let Some((from, to)) = body else {
@@ -803,6 +815,15 @@ impl<'a> ChartParser<'a> {
 // endregion: --- Parser Entry Point
 
 // region:    --- Tests
+
+/// Where `input` goes on after `lines`, the ones it starts with.
+fn past(input: &str, lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .fold(0, |at, line| find_line(input, at, input.len(), line).map_or(at, |found| found + line.len()))
+}
 
 /// Where `text` (a trimmed section line) starts in `input[from..to]`: the
 /// first line there whose text, trimmed, begins with it.

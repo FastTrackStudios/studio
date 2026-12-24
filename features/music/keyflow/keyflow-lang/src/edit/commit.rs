@@ -768,7 +768,11 @@ fn prefixes(source: &str, chart: &Chart) -> Vec<String> {
     let first = chart
         .sections
         .iter()
-        .find_map(|s| s.source_span.as_ref().map(|sp| sp.start))
+        .find_map(|s| {
+            // Bars before any header: the chart's own ends at their line.
+            let bare = || s.measures().iter().find_map(|m| m.source_span).map(|sp| line_of(source, sp.start).0);
+            s.source_span.map(|sp| sp.start).or_else(bare)
+        })
         .unwrap_or(0);
     let header = source[..first].trim_end();
     super::input::sections(chart)
@@ -1860,5 +1864,27 @@ mod tests {
         assert_eq!(again(1), text, "a tempo change between its chords kept");
         assert_eq!(again(2), text, "its melody kept");
         assert_eq!(again(4), text, "a `%` bar stays `%`");
+    }
+
+    /// Chords typed with no section named: every bar is edited where it is
+    /// written, under a title that reads like a line of chords too.
+    #[test]
+    fn bars_before_any_section_header_are_edited_in_place() {
+        for (text, wrote) in [
+            ("T - A\n120bpm 4/4 #C\n\nC F G C\n", "T - A\n120bpm 4/4 #C\n\nC | Bb | G | C\n"),
+            ("T - A\n4/4 #C\n\nC F G C\n\nVS\nC F G C\n", "T - A\n4/4 #C\n\nC | Bb | G | C\n\nVS\nC F G C\n"),
+            ("T - A\n4/4 #C\n\nC F G C\n\nC F G C\n\nAm F\n", "T - A\n4/4 #C\n\nC | Bb | G | C\n\nC F G C\n\nAm F\n"),
+            ("| C | F | G | C |\n", "| C | Bb | G | C |\n"),
+            ("T - A\nC F G/B F#m\n", "T - A\nC | Bb | G/B | F#m\n"),
+            ("T - A\n| C | F | G | C |\n", "T - A\n| C | Bb | G | C |\n"),
+            ("T - A\n4/4 #C\n\n| C | F | G |\n| C | F |\n", "T - A\n4/4 #C\n\n| C | Bb | G |\n| C | F |\n"),
+        ] {
+            let chart = parse_chart(text).unwrap();
+            let score = Score::from_text(text, &chart);
+            assert!(score.read_only.iter().all(Option::is_none), "{text}: {:?}", score.read_only);
+            assert!(score.read_only.len() >= 4, "{text}");
+            let got = splice_syntax(text, &chart, 1, "Bb").map(|w| w.0);
+            assert_eq!(got.as_deref(), Ok(wrote), "{text}");
+        }
     }
 }
