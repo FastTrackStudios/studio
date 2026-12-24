@@ -1129,6 +1129,17 @@ async function editing(root, node, put, elsewhere) {
     await phone.until(`document.querySelector('[data-song="tempo"]')`);
     check(at("the tempo survived the reload"), (await field("tempo")) === newTempo, `${await field("tempo")}, set ${newTempo}`);
     await phone.shot("reloaded");
+    // A line of the chart's heading, typed and left without Enter: kept, on the page and on Drive.
+    const line = `document.querySelector('[data-header="Subtitle"]')`;
+    check(at("the heading's fields are a finger's height, and don't zoom the page"), await phone.evaluate(`${line}.getBoundingClientRect().height >= 40 && parseFloat(getComputedStyle(${line}).fontSize) >= 16`));
+    await phone.evaluate(`${line}.focus()`);
+    await phone.page("Input.insertText", { text: "By the Water" });
+    await phone.click('.as-pill [role=tab][aria-label="Chart"]');
+    await nowait(2500);
+    check(at("a subtitle typed and left is kept"), (await stored(node, SONG)).includes("By the Water"));
+    await phone.shot("subtitle-left");
+    await phone.click('.as-pill [role=tab][aria-label="Info"]');
+    await phone.until(`document.querySelector('[data-song="tempo"]')`);
     // The meter: taken when the bars still fit, refused with its reason when they don't; never silent.
     await type("meter", "3/4");
     const said = await phone.evaluate(`document.querySelector("[data-phone-said]")?.textContent ?? ""`);

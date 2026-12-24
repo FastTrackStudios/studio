@@ -567,12 +567,22 @@ fn TextPanel() -> Element {
     }
 }
 
-/// One header line, typed: Enter writes it to the chart, Escape leaves it.
+/// One header line, typed: Enter or leaving the field writes it to the chart,
+/// Escape leaves it as it was.
 #[component]
 fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hint: &'static str) -> Element {
     let keyflow: Keyflow = use_context();
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| value.clone());
+    let mut keep = move || {
+        let text = typed.peek().clone();
+        typed.set(None);
+        if let Some(text) = text {
+            keyflow.set_header_line(field, text);
+        }
+    };
+    // 16 px on a phone, or Safari zooms the page to the field.
+    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (24.0, 12) };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
@@ -581,18 +591,14 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
                 r#type: "text",
                 value: "{shown}",
                 placeholder: "{hint}",
-                style: "flex:1 1 0; min-width:0; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                style: "flex:1 1 0; min-width:0; height:{height}px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:{font}px;",
                 oninput: move |event| typed.set(Some(event.value())),
+                onblur: move |_| keep(),
                 // Its keys are its own; Enter writes the line.
                 onkeydown: move |event| {
                     event.stop_propagation();
                     match event.key().to_string().as_str() {
-                        "Enter" => {
-                            if let Some(text) = typed.peek().clone() {
-                                keyflow.set_header_line(field, text);
-                            }
-                            typed.set(None);
-                        }
+                        "Enter" => keep(),
                         "Escape" => typed.set(None),
                         _ => {}
                     }
@@ -640,6 +646,7 @@ fn SectionBars(section: u32, bars: u32) -> Element {
     let keyflow: Keyflow = use_context();
     let mut typed = use_signal(|| None::<String>);
     let shown = typed().unwrap_or_else(|| bars.to_string());
+    let (height, font) = if keyflow.phone() { (crate::arrangement::TOUCH, 16) } else { (24.0, 12) };
     rsx! {
         div { style: "display:flex; align-items:center; gap:10px; padding:3px 0 6px; font-size:13px;",
             span { style: "flex:none; width:70px; color:{DIM};", "Its bars" }
@@ -647,7 +654,7 @@ fn SectionBars(section: u32, bars: u32) -> Element {
                 "data-section-bars": "{section}",
                 r#type: "text",
                 value: "{shown}",
-                style: "width:56px; height:24px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:12px;",
+                style: "width:56px; height:{height}px; box-sizing:border-box; padding:0 6px; border-radius:6px; border:1px solid {RIM}; background:#171016; color:{INK}; font-size:{font}px;",
                 oninput: move |event| typed.set(Some(event.value())),
                 onkeydown: move |event| {
                     event.stop_propagation();
