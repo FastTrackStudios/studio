@@ -69,6 +69,9 @@ pub struct Context {
     pub pointer: Option<Point>,
     /// What a drag is doing, until its release.
     pub dragging: Option<Drag>,
+    /// The rest of an edit that is several (bars taken out), after the one
+    /// given back: whoever does that one takes these too.
+    pub more: Vec<ChartAction>,
 }
 
 impl Context {
@@ -171,7 +174,7 @@ impl ChartTool {
     /// else nothing to write.
     fn after(&self, action: Option<ChartAction>) -> Out<ChartAction> {
         match action {
-            Some(action) => Out::Commit(vec![action]),
+            Some(action) => Out::Commit(std::iter::once(action).chain(self.context.borrow_mut().more.drain(..)).collect()),
             None => Out::Nothing,
         }
     }
@@ -277,7 +280,8 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 
 /// A chart view's action (a key the keymap bound, `session do
 /// chart_view.…`): the note input modes first, unless Normal mode is
-/// typing something, then Normal mode's. The edit it makes, if any.
+/// typing something, then Normal mode's. The edit it makes, if any, and
+/// after it those left in [`Context::more`].
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
     // The chord symbol or notes selected, first: them changed, or others selected.
     if let Some(done) = symbols::run(context, action).or_else(|| picks::run(context, action)) {
@@ -346,13 +350,23 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
 pub fn why_nothing(action: ChartViewAction, in_input: bool) -> Option<&'static str> {
     use ChartViewAction as A;
     match action {
-        A::ToggleSlur | A::ToggleTenuto if in_input => Some("Leave note input (Esc) and select the notes first"),
+        A::ToggleSlur | A::ToggleTenuto | A::ToggleNoteMark { .. } | A::AddGraceNote if in_input => {
+            Some("Leave note input (Esc) and select the notes first")
+        }
         A::ToggleChordMark { .. } if in_input => Some("Leave note input (Esc) and select the chord's beat first"),
         A::ToggleChordMark { .. } => Some("This mark is a chord's: select the beat of a chord first"),
         A::EnterSpace => Some("A silent space is entered in note input: press N first"),
-        A::ToggleTie | A::ToggleSlur | A::ToggleTenuto | A::ToggleDot | A::EnterRest | A::MakeTuplet { .. } | A::SetAccidental { .. } => {
-            Some("Select a note first")
-        }
+        A::ToggleTie
+        | A::ToggleSlur
+        | A::ToggleTenuto
+        | A::ToggleNoteMark { .. }
+        | A::AddGraceNote
+        | A::ToggleDot
+        | A::EnterRest
+        | A::MakeTuplet { .. }
+        | A::SetAccidental { .. }
+        | A::RegroupRhythms
+        | A::ExtendToNextNote => Some("Select a note first"),
         _ => None,
     }
 }

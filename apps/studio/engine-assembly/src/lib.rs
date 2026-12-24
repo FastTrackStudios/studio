@@ -854,6 +854,7 @@ fn start_shared(
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        chords: None,
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),

@@ -141,7 +141,10 @@ impl ProjectAction {
             },
             ProjectAction::Effects(action) => effects_undo_name(&action.action),
             ProjectAction::EffectsMove(_) => "Move effect",
-            ProjectAction::Lanes(action) => lanes::undo_name(&action.action),
+            ProjectAction::Lanes(action) => match lanes::undo_name(&action.action) {
+                Some(name) => name,
+                None => return Undo::Unstepped,
+            },
             ProjectAction::Takes(TakesAction::ExplodeTakes { .. }) => "Explode takes to lanes",
             ProjectAction::Takes(TakesAction::ImplodeTakes { .. }) => "Implode lanes to takes",
             ProjectAction::Timebase(_) => "Timebase",

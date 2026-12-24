@@ -5855,6 +5855,12 @@ fn TuningEditorPanel() -> Element {
     let (timeline, transport) = (screen.timeline, screen.transport);
     let selected = use_memo(move || timeline.read().presence.items.clone());
     let playing = use_memo(move || transport.read().playing);
+    // Quarter notes a line; none, by the editor's own zoom.
+    let grid = use_memo(move || match timeline.read().view.grid {
+        timeline::Grid::Smart => None,
+        timeline::Grid::Bar => Some(f64::INFINITY),
+        timeline::Grid::Note { value, triplet } => Some(4.0 / f64::from(value.max(1)) * if triplet { 2.0 / 3.0 } else { 1.0 }),
+    });
     let asked = screen.tuning_hearing;
     let hearing = use_memo(move || asked() > 0);
     let stores = use_hook(|| screen.peak_store().map(|(peaks, media)| audio_editor_view::Stores { peaks, media }));
@@ -5867,6 +5873,7 @@ fn TuningEditorPanel() -> Element {
                 project: screen.project,
                 selected,
                 view: screen.tuning_shown,
+                grid,
                 playhead: screen.playhead,
                 playing_now: playing,
                 heard: screen.tuning_heard,

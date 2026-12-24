@@ -15,7 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::Duration;
 
 pub mod factory;
 
@@ -44,8 +46,9 @@ pub struct Package {
     pub origin: Origin,
 }
 
-/// Every package in a set of folders, kept current.
-#[derive(Debug)]
+/// Every package in a set of folders, kept current. A clone shares its
+/// packages.
+#[derive(Debug, Clone)]
 pub struct Library {
     folders: Vec<(PathBuf, Origin)>,
     schemas: Vec<Schema>,
@@ -79,8 +82,11 @@ impl Library {
     }
 
     /// Read every folder again if any file in them changed since the last
-    /// read; whether it did. Cheap enough to call a few times a second.
+    /// read; whether it did. It asks the disk about every file: never on a
+    /// window's thread, which a busy disk would hold for hundreds of
+    /// milliseconds ([`watch`]).
     pub fn reload_if_changed(&mut self) -> bool {
+        let _span = tracing::debug_span!("faces.look").entered();
         if stamp(&self.folders) == self.stamp {
             return false;
         }
@@ -211,6 +217,40 @@ pub fn standard(schemas: Vec<Schema>) -> Library {
         tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
     }
     library
+}
+
+/// Keep `library` current from a thread of its own, its folders looked at
+/// every `every`, until it's dropped. What's returned counts the times it
+/// was read again. The disk is read with nothing locked: whoever draws from
+/// the library only ever waits for a finished one to be put in its place.
+///
+/// With no thread to be had (a browser, which has no folders either) it
+/// stays as it was read.
+pub fn watch(library: &Arc<RwLock<Library>>, every: Duration) -> Arc<AtomicU64> {
+    let reads = Arc::new(AtomicU64::new(0));
+    let (shared, counted) = (Arc::downgrade(library), reads.clone());
+    let mut own = library.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let started = std::thread::Builder::new().name("faces".into()).spawn(move || {
+        loop {
+            std::thread::sleep(every);
+            if shared.strong_count() == 0 {
+                return;
+            }
+            if !own.reload_if_changed() {
+                continue;
+            }
+            for refusal in own.refused() {
+                tracing::warn!(target: "faces", package = %refusal.package, reasons = ?refusal.reasons, "face package refused");
+            }
+            let Some(library) = shared.upgrade() else { return };
+            *library.write().unwrap_or_else(PoisonError::into_inner) = own.clone();
+            counted.fetch_add(1, Ordering::Release);
+        }
+    });
+    if let Err(why) = started {
+        tracing::debug!(target: "faces", %why, "the faces' folders aren't watched");
+    }
+    reads
 }
 
 /// One package's folder read and checked: a package for each effect it
@@ -453,6 +493,26 @@ pub fn feed_kind(feed: &str) -> FeedKind {
         "input_history" | "output_history" | "input_mean_history" | "output_mean_history" => FeedKind::History {
             of: frame::feed::proto::ScalarKind::Level,
             len: HISTORY,
+        },
+        // Cents from the note, over the last seconds.
+        "pitch_sung" | "pitch_played" => FeedKind::History {
+            of: frame::feed::proto::ScalarKind::Scalar {
+                range: Range::linear(-100.0, 100.0, Unit::None),
+            },
+            len: HISTORY,
+        },
+        "pitch_note" => FeedKind::Tuner,
+        // One of the twelve notes, by its number: off, on, or the one gone to.
+        f if f.starts_with("pitch_key_") => FeedKind::Scalar {
+            range: Range::linear(0.0, 1.0, Unit::None),
+        },
+        // A note's number; below any while nobody sings.
+        "note_sung" | "note_aimed" => FeedKind::Scalar {
+            range: Range::linear(-1.0, 127.0, Unit::None),
+        },
+        // Cents.
+        "pitch_pull" => FeedKind::Scalar {
+            range: Range::linear(-1200.0, 1200.0, Unit::None),
         },
         // A decay time, s, at each of a spectrum's frequencies: declared as
         // one, since Frame gives only a spectrum's values a band, and a

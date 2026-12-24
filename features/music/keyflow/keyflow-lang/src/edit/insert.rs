@@ -63,7 +63,7 @@ fn before_the_note(score: &Score, voice: u8, at: Pos) -> Result<Pos, String> {
 }
 
 /// Whether `event` is silence a later note may take: a rest of no tuplet.
-fn is_free(event: &Event) -> bool {
+pub(super) fn is_free(event: &Event) -> bool {
     event.kind == EventKind::Rest && event.marks == 0 && event.duration.tuplet.is_none()
 }
 
@@ -100,7 +100,7 @@ fn moved(score: &Score, voice: u8, at: Pos, ticks: u32) -> Option<Vec<Event>> {
 
 /// `event` added to `line`; the second half of a note tied over a barline
 /// (`at_barline`) made one with its first again, when one value holds both.
-fn push_joined(line: &mut Vec<Event>, event: Event, at_barline: bool) {
+pub(super) fn push_joined(line: &mut Vec<Event>, event: Event, at_barline: bool) {
     let plain = event.duration.tuplet.is_none() && event.marks == 0 && !event.slur_start;
     if at_barline
         && plain
@@ -123,7 +123,7 @@ fn push_joined(line: &mut Vec<Event>, event: Event, at_barline: bool) {
 
 /// The tie into `at` taken off, so a note of the same pitch inserted there
 /// is not tied on to; the bar it was in.
-fn untied_before(score: &mut Score, voice: u8, at: Pos) -> Option<usize> {
+pub(super) fn untied_before(score: &mut Score, voice: u8, at: Pos) -> Option<usize> {
     let before = pos_at(score, voice, ticks_to(score, voice, at) - 1)?;
     let replayed = score.replays.get(before.bar).copied().flatten().is_some();
     if replayed || editable(score, voice, before.bar).is_err() {

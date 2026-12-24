@@ -36,6 +36,7 @@ delay.workspace = true
 reverb.workspace = true
 pitch.workspace = true
 unison.workspace = true
+pitch-correction.workspace = true
 mic-modeling.workspace = true
 drum-trigger.workspace = true
 amp-sim.workspace = true

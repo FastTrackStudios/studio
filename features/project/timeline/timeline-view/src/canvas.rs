@@ -370,22 +370,33 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
         // Offline: its media isn't here and there's nothing of it to draw.
         // Peaks the session carries draw as a waveform (the golden session
         // with no audio on the machine).
-        let mut peaks_for = |waves: Stores<'_>, media: media::MediaId| {
-            peaks_of
+        let mut peaks_for = |waves: Stores<'_>, media: &media::MediaId| match peaks_of.get(media) {
+            Some(held) => held.clone(),
+            None => peaks_of
                 .entry(media.clone())
-                .or_insert_with(|| media::PeakStore::peaks(&**waves.store, media))
-                .clone()
+                .or_insert_with(|| media::PeakStore::peaks(&**waves.store, media.clone()))
+                .clone(),
         };
         let offline = waves
             .and_then(|waves| {
-                let media = item.media.clone()?;
+                let media = item.media.as_ref()?;
                 let store = waves.media?;
-                let missing = *offline_of
-                    .entry(media.clone())
-                    .or_insert_with(|| media::MediaStore::availability(&**store, media.clone()) == media::Availability::Offline);
+                let missing = match offline_of.get(media) {
+                    Some(missing) => *missing,
+                    None => *offline_of
+                        .entry(media.clone())
+                        .or_insert_with(|| media::MediaStore::availability(&**store, media.clone()) == media::Availability::Offline),
+                };
                 Some(missing && peaks_for(waves, media).is_none())
             })
             .unwrap_or(false);
+        // Its own file's peaks, by which they are (a waveform kept keeps
+        // them, so another's never have their address): one file's landing
+        // draws that file's items again, not every item in the song.
+        let own_peaks = waves
+            .zip(item.media.as_ref())
+            .and_then(|(waves, media)| peaks_for(waves, media))
+            .map_or(0, |peaks| Arc::as_ptr(&peaks) as usize);
         // Drawn as last time when nothing it's drawn from changed.
         let drawn_from = (&*item.kind != "folder").then(|| {
             key_of((
@@ -420,7 +431,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     below.fields.get(&*item.guid),
                     below.tempo,
                     below.faces.get(&*item.guid),
-                    version,
+                    own_peaks,
                     look_key,
                     below.concert,
                     below.pictures.map(|(_, (_, show))| *show),
@@ -467,7 +478,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
             }
             _ => None,
         };
-        let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.clone())) {
+        let (fill, content): (Option<Fill>, u64) = match (preview, waves.zip(item.media.as_ref())) {
             (Some(preview), _) => {
                 let length = item.length.as_seconds();
                 let content = key_of(format!("{preview:?}"));
