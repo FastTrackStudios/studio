@@ -246,7 +246,7 @@ class DiskBetweenSteps(unittest.TestCase):
 
 class WhichSteps(unittest.TestCase):
     def test_pr_merge_runs_the_compile_and_the_cheap_gates_and_no_tests(self):
-        self.assertEqual(pv.steps_to_run(False, None, False), ["fmt", "check", "clippy", "layout"])
+        self.assertEqual(pv.steps_to_run(False, None, False), ["fmt", "check", "clippy", "layout", "lockfile", "scripts"])
         self.assertNotIn("tests", pv.FAST_STEPS)
         self.assertNotIn("rt-check", pv.FAST_STEPS)
 
