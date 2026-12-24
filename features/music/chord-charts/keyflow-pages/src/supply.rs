@@ -30,6 +30,9 @@ pub struct Supply {
     /// Prints the chart and saves it as a file ([`crate::handout`]); none:
     /// the window doesn't offer to.
     pub hand_out: Option<crate::handout::HandsOut>,
+    /// The folder a new chart is kept in when no chart is open or listed to
+    /// keep it beside (the desktop's own, opened with nothing named).
+    pub folder: Option<std::path::PathBuf>,
 }
 
 /// The song read: the entry again with its chart in it, or why it can't be.

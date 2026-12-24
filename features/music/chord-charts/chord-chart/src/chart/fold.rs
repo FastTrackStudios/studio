@@ -116,13 +116,17 @@ fn expanded(measures: &[Measure]) -> Vec<Measure> {
     use super::notations::RepeatMark;
 
     let mut out: Vec<Measure> = Vec::with_capacity(measures.len());
+    // Where the span being repeated begins, as written and in `out`: apart
+    // from each other once an earlier repeat has been written out.
     let mut span_start = 0usize;
+    let mut span_out = 0usize;
     let mut idx = 0usize;
 
     while idx < measures.len() {
         let measure = &measures[idx];
         if matches!(measure.start_repeat, RepeatMark::Forward) {
             span_start = idx;
+            span_out = out.len();
         }
 
         if matches!(measure.end_repeat, RepeatMark::Backward) {
@@ -130,21 +134,23 @@ fn expanded(measures: &[Measure]) -> Vec<Measure> {
             // An ending bracket means the two passes differ, and duplicating
             // the span would play the first ending twice.
             if span.iter().any(|m| m.volta_start.is_some()) {
-                out.extend(measures[out.len().max(span_start)..=idx].iter().cloned());
+                out.push(measure.clone());
                 idx += 1;
                 span_start = idx;
+                span_out = out.len();
                 continue;
             }
 
             // The bars before the span are already in `out`; the span itself
             // goes in twice, clean.
-            out.truncate(span_start.min(out.len()));
+            out.truncate(span_out);
             let passes = measure.repeat_count.max(2);
             for _ in 0..passes {
                 out.extend(span.iter().map(clear_repeat_marks));
             }
             idx += 1;
             span_start = idx;
+            span_out = out.len();
             continue;
         }
 
@@ -152,6 +158,27 @@ fn expanded(measures: &[Measure]) -> Vec<Measure> {
         idx += 1;
     }
     out
+}
+
+/// How many bars `measures` last when their repeats are played: a phrase
+/// between repeat signs once a pass, its ending brackets once each.
+#[must_use]
+pub fn played_length(measures: &[Measure]) -> usize {
+    use super::notations::RepeatMark;
+
+    let mut again = 0;
+    let mut span_start = 0;
+    for (idx, measure) in measures.iter().enumerate() {
+        if matches!(measure.start_repeat, RepeatMark::Forward) {
+            span_start = idx;
+        }
+        if matches!(measure.end_repeat, RepeatMark::Backward) {
+            let common = measures[span_start..=idx].iter().take_while(|m| m.volta_start.is_none()).count();
+            again += common * (measure.repeat_count.max(2) - 1);
+            span_start = idx + 1;
+        }
+    }
+    measures.len() + again
 }
 
 fn clear_repeat_marks(measure: &Measure) -> Measure {
@@ -454,6 +481,46 @@ mod tests {
                 .all(|m| matches!(m.start_repeat, RepeatMark::None) && matches!(m.end_repeat, RepeatMark::None)),
             "the signs go once the bars are written out"
         );
+    }
+
+    /// A second repeat writes out its own phrase and leaves the first one's
+    /// passes alone.
+    #[test]
+    fn two_repeats_in_a_section_both_expand() {
+        use crate::chart::notations::RepeatMark;
+
+        let repeated = |symbol: &str| {
+            let mut m = measure(&[symbol]);
+            m.start_repeat = RepeatMark::Forward;
+            m.end_repeat = RepeatMark::Backward;
+            m
+        };
+        let written = vec![repeated("A"), measure(&["B"]), repeated("C")];
+        assert_eq!(played_length(&written), 5);
+        let mut chart = chart_of(vec![written]);
+        expand_repeats(&mut chart);
+        assert_eq!(symbols(chart.sections[0].measures()), ["A", "A", "B", "C", "C"]);
+    }
+
+    /// `|: A B | [1] C :| [2] D`: A B C A B D.
+    #[test]
+    fn an_ending_is_played_once() {
+        use crate::chart::notations::{RepeatMark, Volta};
+
+        let ending = |symbol: &str, number| {
+            let mut m = measure(&[symbol]);
+            m.volta_start = Some(Volta {
+                numbers: vec![number],
+                label: String::new(),
+                length_measures: 1,
+            });
+            m
+        };
+        let mut a = measure(&["A"]);
+        a.start_repeat = RepeatMark::Forward;
+        let mut first = ending("C", 1);
+        first.end_repeat = RepeatMark::Backward;
+        assert_eq!(played_length(&[a, measure(&["B"]), first, ending("D", 2)]), 6);
     }
 
     /// First and second endings do not expand by duplication — the second pass

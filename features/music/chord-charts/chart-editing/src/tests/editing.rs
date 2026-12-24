@@ -386,10 +386,35 @@ fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
 }
 
 #[test]
+fn a_bar_is_the_one_before_it_again_or_written_out() {
+    use chart::BarMark;
+    let sign = marked(MARKED, 5, BarMark::RepeatBar, true);
+    assert!(sign.contains("\nEm | D | % | G\n"), "{sign}");
+    assert_eq!(crate::bar_marks(&sign, 5), [BarMark::RepeatBar]);
+    // Its own marks stay, and so does the bar's line.
+    let tempo = marked(&marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true), 2, BarMark::RepeatBar, true);
+    assert!(tempo.contains("\n->132 %\n"), "{tempo}");
+    assert!(marked(&tempo, 2, BarMark::RepeatBar, false).contains("\n->132 G\n"));
+    // Written out, a sign after a sign is the bar they both repeat.
+    let two = marked(&sign, 6, BarMark::RepeatBar, true);
+    assert!(marked(&two, 6, BarMark::RepeatBar, false).contains("\nEm | D | % | D\n"));
+    let three = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 4\nG %3\n";
+    assert!(marked(three, 3, BarMark::RepeatBar, false).contains("\nG % | G | %\n"), "{}", marked(three, 3, BarMark::RepeatBar, false));
+    // Nothing before it, or notes of its own: refused, and nothing changes.
+    let notes = "Lantern Marks - Studio\n#G 100bpm 4/4\n\nVS 2\nG\n<< C ; m{ C:51 } >>\n";
+    for (text, bar) in [(MARKED, 1), (notes, 2)] {
+        assert!(edit_text(text, &ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on: true }).is_err());
+    }
+}
+
+#[test]
 fn a_mark_in_a_bars_text_is_written_before_its_chords_and_replaced_or_taken_off() {
     use chart::{BarMark, Navigation};
     let tempo = marked(MARKED, 2, BarMark::Tempo { bpm: 132 }, true);
     assert!(tempo.contains("\n->132 C\n"), "{tempo}");
+    // 6/8 is counted in dotted quarters, and its mark says so.
+    let six = marked(&MARKED.replace("4/4", "6/8"), 2, BarMark::Tempo { bpm: 72 }, true);
+    assert!(six.contains("\n->4.=72 C\n"), "{six}");
     assert_eq!(crate::bar_marks(&tempo, 2), [BarMark::Tempo { bpm: 132 }]);
     let again = marked(&tempo, 2, BarMark::Tempo { bpm: 90 }, true);
     assert!(again.contains("\n->90 C\n") && !again.contains("132"), "one tempo a bar: {again}");
