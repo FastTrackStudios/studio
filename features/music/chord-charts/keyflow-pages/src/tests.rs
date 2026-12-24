@@ -1401,6 +1401,15 @@ fn the_header_line_takes_a_tempo_and_a_meter_as_typed() {
         Some("Song\n#D 104bpm 4/4 treble\n\nVS 1\nG\n"),
         "a clef on the line stays on it"
     );
+    // 6/8 is written in the dotted quarters it is counted in.
+    assert_eq!(
+        with_header("Song\n#D 92bpm 6/8\n\nVS 1\nG\n", Some(108.0), None).as_deref(),
+        Some("Song\n#D 4.=72bpm 6/8\n\nVS 1\nG\n"),
+    );
+    assert_eq!(
+        with_header("Song\n#D 4.=72bpm 6/8\n\nVS 1\nG\n", Some(90.0), Some((4, 4))).as_deref(),
+        Some("Song\n#D 90bpm 4/4\n\nVS 1\nG\n"),
+    );
     assert_eq!(with_header("", Some(120.0), None), None);
 }
 

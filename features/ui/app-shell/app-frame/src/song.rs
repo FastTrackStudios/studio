@@ -33,6 +33,17 @@ impl NoteValue {
         }
     }
 
+    /// The note a meter is counted in: a dotted quarter in 6/8, 9/8 and
+    /// 12/8, a quarter in the others.
+    #[must_use]
+    pub fn counted_in(numerator: u16, denominator: u16) -> Self {
+        if denominator == 8 && numerator > 3 && numerator.is_multiple_of(3) {
+            NoteValue::DottedQuarter
+        } else {
+            NoteValue::Quarter
+        }
+    }
+
     /// The note drawn (the font has no music symbols): a head, a stem,
     /// an eighth's flag, a dotted note's dot.
     pub fn drawn(self, ink: &'static str) -> Element {

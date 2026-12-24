@@ -274,7 +274,10 @@ impl Keyflow {
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
             selecting: Signal::new(None),
-            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| bpm.round() as u32)),
+            tempo_mark: Signal::new(last_page.tempo.map_or(120, |bpm| {
+                let note = app_frame::song::NoteValue::counted_in(last_page.meter.0.into(), last_page.meter.1.into());
+                app_frame::song::shown_bpm(bpm, note).round() as u32
+            })),
             agreed: Signal::new(buffer.doc.to_string()),
             text_picked: Signal::new(Vec::new()),
             editor: Signal::new(buffer),
@@ -684,11 +687,15 @@ impl Keyflow {
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
         let on = !mark.on(&crate::palette::marks_on(&text, bar, at));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        if written == BarMark::RepeatBar {
+            // Every bar selected.
+            actions.extend((from + 1..=to).map(|bar| ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on }));
+        }
         if on && range {
             match written {
                 BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
                 BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
-                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
+                BarMark::RepeatBar | BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
             }
         }
         let mut refused = None;

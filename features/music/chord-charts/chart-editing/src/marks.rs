@@ -5,7 +5,8 @@
 //!   this bar only), a break `\break` or `\pageBreak`;
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
 //! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3` (a bar sharing its line is put on a line
-//!   of its own first: a line break ends a bar, so the bars stay as they are).
+//!   of its own first: a line break ends a bar, so the bars stay as they are);
+//! - in the place of its chords: `%`, the bar before it again.
 //!
 //! Whatever is written, the bars must be the bars they were: an edit that
 //! would add or lose one is refused.
@@ -14,6 +15,7 @@ use chart::{BarMark, ChartRefusal, Navigation, Starts, Swell};
 use chord_chart::Chart;
 use chord_chart::chart::LayoutBreak;
 use chord_chart::chart::notations::HairpinKind;
+use chord_chart::time::Tempo;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
 
@@ -47,10 +49,12 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             };
             above(&|line| line.starts_with(HAIRPIN), on.then(|| format!("{HAIRPIN}{sign} 1..+{}", over.saturating_sub(1))))?
         }
+        BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
         BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {
-            prefix(text, start, end, mark, on)
+            let meter = bars.get(bar.wrapping_sub(1) as usize).map_or((4, 4), |measure| measure.time_signature);
+            prefix(text, (start, end), meter, mark, on)
         }
     };
     let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
@@ -59,6 +63,9 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             bar,
             why: "written there, it would change how the bars are counted".to_owned(),
         });
+    }
+    if on && *mark == BarMark::RepeatBar && !drawn_bars(&after).get(bar.wrapping_sub(1) as usize).is_some_and(|measure| measure.simile) {
+        return Err(ChartRefusal::CannotEdit { bar, why: NOTHING_TO_REPEAT.to_owned() });
     }
     Ok(edited)
 }
@@ -99,6 +106,9 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
     marks.extend(leading(&text[start..end]).into_iter().filter_map(|(_, token)| read_prefix(token)));
     if repeat_start_at(text, start).is_some() {
         marks.push(BarMark::RepeatStart);
+    }
+    if is_repeat_sign(music(&text[start..end])) {
+        marks.push(BarMark::RepeatBar);
     }
     if !first {
         marks.clear();
@@ -292,6 +302,52 @@ fn repeat_end(text: &str, end: usize, times: Option<u8>) -> String {
     }
 }
 
+const NOTHING_TO_REPEAT: &str = "there is no bar before it in its section to repeat";
+
+/// What `bar` plays, without the marks it opens with.
+fn music(bar: &str) -> &str {
+    bar[leading(bar).last().map_or(0, |((_, to), _)| *to)..].trim()
+}
+
+/// Whether a bar's music is the sign for the bar before it (`%`, `%3`).
+fn is_repeat_sign(music: &str) -> bool {
+    music.strip_prefix('%').is_some_and(|times| times.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Bar `bar` as a `%`, or its chords written out again. The other bars of a
+/// `%3` stay signs.
+fn repeat_bar(text: &str, chart: &Chart, bar: u32, on: bool) -> Result<String, ChartRefusal> {
+    let refuse = |why: &str| ChartRefusal::CannotEdit { bar, why: why.to_owned() };
+    let (start, end) = span(text, chart, bar)?;
+    let shared = |other: u32| other != bar && span(text, chart, other).is_ok_and(|at| at == (start, end));
+    let written = &text[start..end];
+    let own = music(written);
+    let marks = written.rfind(own).map_or("", |at| &written[..at]);
+    let new = match (on, is_repeat_sign(own)) {
+        (true, true) | (false, false) => return Ok(text.to_owned()),
+        (true, false) if own.contains("<<") || own.contains("m{") => return Err(refuse("it has notes of its own: take them out first")),
+        (true, false) if bar == 1 => return Err(refuse(NOTHING_TO_REPEAT)),
+        (true, false) if shared(bar.wrapping_sub(1)) || shared(bar + 1) => return Err(refuse("its chords are written together with the next bar's")),
+        (true, false) => "%".to_owned(),
+        (false, true) => {
+            let first = (1..=bar).rev().take_while(|&other| other == bar || shared(other)).last().unwrap_or(bar);
+            let last = (bar..).take_while(|&other| other == bar || shared(other)).last().unwrap_or(bar);
+            // The bar it repeats: the nearest before it that isn't a sign.
+            let repeated = (1..first)
+                .rev()
+                .filter_map(|other| span(text, chart, other).ok())
+                .map(|(a, b)| music(&text[a..b]))
+                .find(|music| !is_repeat_sign(music))
+                .ok_or_else(|| refuse(NOTHING_TO_REPEAT))?;
+            if repeated.contains("<<") {
+                return Err(refuse("the bar it repeats has notes: copy that bar here"));
+            }
+            (first..=last).map(|other| if other == bar { repeated } else { "%" }).collect::<Vec<_>>().join(" | ")
+        }
+    };
+    Ok(format!("{}{marks}{new}{}", &text[..start], &text[end..]))
+}
+
 /// The tokens written before a bar's first chord (byte range in `bar`, and
 /// the token): what a bar's text opens with that isn't music (its marks,
 /// a key, a cue), a quoted one whole.
@@ -376,7 +432,10 @@ fn read_prefix(token: &str) -> Option<BarMark> {
         return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
     }
     if let Some(bpm) = token.strip_prefix("->") {
-        return bpm.trim_end_matches("bpm").parse().ok().map(|bpm| BarMark::Tempo { bpm });
+        // `4.=72`: the note it counts goes with the bar's meter.
+        let beats = bpm.rsplit_once('=').map_or(bpm, |(_, beats)| beats);
+        let beats = beats.trim_end_matches("bpm").parse::<f64>().ok().filter(|beats| *beats >= 0.0)?;
+        return Some(BarMark::Tempo { bpm: beats.round() as u32 });
     }
     let once = token.starts_with("!T");
     let meter = token.strip_prefix('!').unwrap_or(token).strip_prefix('T')?;
@@ -388,20 +447,21 @@ fn read_prefix(token: &str) -> Option<BarMark> {
     })
 }
 
-/// How `mark` is written in a bar's text.
-fn token(mark: &BarMark) -> String {
+/// How `mark` is written in the text of a bar of `meter`.
+fn token(mark: &BarMark, meter: (u8, u8)) -> String {
     match mark {
         BarMark::Ending { number } => format!("[{number}]"),
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
         BarMark::Break { starts: Starts::Line } => breaks::written(LayoutBreak::Line).to_owned(),
         BarMark::Break { starts: Starts::Page } => breaks::written(LayoutBreak::Page).to_owned(),
+        BarMark::Tempo { bpm } if Tempo::counts_dotted_quarters(meter) => format!("->4.={bpm}"),
         BarMark::Tempo { bpm } => format!("->{bpm}"),
         BarMark::Meter {
             numerator,
             denominator,
             once,
         } => format!("{}T{numerator}/{denominator}", if *once { "!" } else { "" }),
-        BarMark::Dynamic { .. } | BarMark::Hairpin { .. } | BarMark::RepeatStart | BarMark::RepeatEnd { .. } => unreachable!("written around the bar, not in it"),
+        BarMark::Dynamic { .. } | BarMark::Hairpin { .. } | BarMark::RepeatStart | BarMark::RepeatEnd { .. } | BarMark::RepeatBar => unreachable!("written around the bar, not in it"),
     }
 }
 
@@ -410,7 +470,7 @@ fn same_kind(a: &BarMark, b: &BarMark) -> bool {
     core::mem::discriminant(a) == core::mem::discriminant(b)
 }
 
-fn prefix(text: &str, start: usize, end: usize, mark: &BarMark, on: bool) -> String {
+fn prefix(text: &str, (start, end): (usize, usize), meter: (u8, u8), mark: &BarMark, on: bool) -> String {
     let bar = &text[start..end];
     let mut written = bar.to_owned();
     // Its own kind's token out (the last first, so the ranges hold).
@@ -421,7 +481,7 @@ fn prefix(text: &str, start: usize, end: usize, mark: &BarMark, on: bool) -> Str
         }
     }
     if on {
-        written = format!("{} {}", token(mark), written.trim_start());
+        written = format!("{} {}", token(mark, meter), written.trim_start());
     }
     format!("{}{}{}", &text[..start], written, &text[end..])
 }
