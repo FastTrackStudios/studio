@@ -1847,6 +1847,16 @@ async function reloads(origin, size) {
   const at = (what) => `${size.name}, a reload: ${what}`;
   const ann = await person(origin, size, "reload");
   const shown = () => ann.evaluate(`(document.querySelector("[data-home]") ? "home" : "chart") + document.querySelectorAll('[data-anchor][data-kind="bar"]').length`);
+  // Home, by the phone's pill (a tap on the chart alone brings it) or the window's tab.
+  const home = async () => {
+    if (size.mobile && !(await ann.evaluate(`!!document.querySelector('.as-pill [role=tab]')`))) {
+      for (const type of ["touchStart", "touchEnd"]) await ann.page("Input.dispatchTouchEvent", { type, touchPoints: type === "touchStart" ? [{ x: size.width / 2, y: size.height / 2 }] : [] });
+      await ann.until(`document.querySelector('.as-pill [role=tab]')`, 5000);
+      await nowait(400);
+    }
+    await ann.click('.as-pill [role=tab][aria-label="Home"], [data-tab="Home"]');
+    await ann.until(`document.querySelector("[data-home]")`, 5000);
+  };
   const reload = async () => {
     await ann.page("Page.reload", {});
     await nowait(500);
@@ -1857,7 +1867,7 @@ async function reloads(origin, size) {
     await ann.open();
     await nowait(1500);
     const started = await shown();
-    await ann.home();
+    await home();
     await ann.until(`document.querySelector('[data-library-kind="chart"]')`);
     const other = await ann.evaluate(`(() => { const all = [...document.querySelectorAll('[data-library-kind="chart"]')]; all.at(-1).dataset.checked = "other"; return all.length; })()`);
     check(at("the library has another chart"), other > 1, String(other));
@@ -1869,8 +1879,8 @@ async function reloads(origin, size) {
     await ann.until(ann.engraved, 5000);
     check(at("it comes back to the chart"), was !== "chart0" && (await shown()) === was, `${was} -> ${await shown()}`);
     await ann.shot("again");
-    await ann.home();
-    await ann.until(`document.querySelector("[data-home]")`);
+    await home();
+    check(at("Home is up"), await ann.evaluate(`!!document.querySelector("[data-home]")`));
     await nowait(300);
     await reload();
     check(at("left from Home, it starts as a new visit does"), (await shown()) === started, `${started} -> ${await shown()}`);
