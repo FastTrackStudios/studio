@@ -628,7 +628,8 @@ pub(crate) fn is_key_token(word: &str) -> bool {
 fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, ChartRefusal> {
     let places = places(text, chart)?;
     let place = places.get(bar.wrapping_sub(1) as usize).ok_or(ChartRefusal::NoSuchBar { bar })?;
-    let token = key_token(key);
+    // Blank: the change taken off, the key before it going on.
+    let token = if key.trim().is_empty() { String::new() } else { key_token(key) };
     if bar == 1 {
         // The chart's first bar: its key is the chart's, on the header's
         // key line (`#C 120bpm 4/4`), and no key change on its section.
@@ -657,12 +658,12 @@ fn set_key(text: &str, chart: &Chart, bar: u32, key: &str) -> Result<String, Cha
         // A section's first bar: the key goes on its header, last.
         let line = text[start..end].trim_end_matches('\n');
         let kept: Vec<&str> = line.split(' ').filter(|word| !is_key_token(word)).collect();
-        return Ok(splice(text, vec![((start, end), format!("{} {token}\n", kept.join(" ")))]));
+        return Ok(splice(text, vec![((start, end), format!("{}\n", format!("{} {token}", kept.join(" ")).trim_end()))]));
     }
     let (start, end) = place.line;
     let line = &text[start..end];
     let bare = line.split_once(' ').filter(|(first, _)| is_key_token(first)).map_or(line, |(_, rest)| rest);
-    Ok(splice(text, vec![((start, end), format!("{token} {bare}"))]))
+    Ok(splice(text, vec![((start, end), format!("{token} {bare}").trim_start().to_owned())]))
 }
 
 /// Typed words without what opens them: the verse they are of (`2. Then I

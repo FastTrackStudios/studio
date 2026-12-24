@@ -16,7 +16,7 @@ use web_time::Instant;
 use engraver::export::svg::{SvgExportConfig, SvgSerializer};
 use engraver::fonts::ChartFontBundle;
 use engraver::layout::chart::lyric_lane::SungWord;
-use engraver::layout::chart::select::{Kind, node_at, selectables};
+use engraver::layout::chart::select::{Kind, mark_keys, node_at, selectables};
 use engraver::scene::metadata_keys;
 use keyflow_lang::edit::{ChordBar, Pos, Slot};
 use engraver::layout::PageMargins;
@@ -696,6 +696,29 @@ fn anchors(
                     fields.push(("bar".into(), Value::Num(bar as f64)));
                 }
                 (id, fields)
+            }
+            // A mark that starts where it's written: in the bar its left end
+            // is over, however far it runs, with what it says of itself.
+            (Kind::Cue | Kind::Text | Kind::Dynamic | Kind::Hairpin | Kind::Volta | Kind::Tempo, _) => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                let mut fields: Vec<(std::borrow::Cow<'static, str>, Value)> = Vec::new();
+                if let Some(bar) = bar_under(&bars, &Rect { x: rect.x + 1.0, w: 0.0, ..rect }).or(bar) {
+                    fields.push(("bar".into(), Value::Num(bar as f64)));
+                }
+                if let Some((node, _)) = element.node.as_deref().and_then(|path| node_at(&layout.scene, path)) {
+                    fields.extend(mark_keys::ALL.into_iter().filter_map(|key| Some((key.into(), Value::Text(node.metadata.get(key)?.clone().into())))));
+                }
+                (format!("{kind}:{n}"), fields)
+            }
+            // A chord's mark (an accent, a fermata, a push): which it is, and
+            // the beat it's over.
+            (Kind::Mark, Some(bar)) => {
+                let n = counts.entry(kind).or_default();
+                *n += 1;
+                let is = element.node.as_deref().and_then(|path| node_at(&layout.scene, path)).and_then(|(node, _)| node.get_element_type()).unwrap_or_default().to_owned();
+                let tick = tick_under(&slots, bar, rect.x + rect.w / 2.0);
+                (format!("{kind}:{n}"), vec![("bar".into(), Value::Num(bar as f64)), ("beat".into(), Value::Num(beat_of(tick, unit_of(&bars, bar) as u8))), ("is".into(), Value::Text(is.into()))])
             }
             _ => {
                 let n = counts.entry(kind).or_default();

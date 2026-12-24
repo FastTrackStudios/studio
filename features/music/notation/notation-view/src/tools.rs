@@ -22,6 +22,7 @@ use tool::{Button, Geometry, Input, Mark, Out, Point, Rect, Tool, Value};
 
 use crate::gesture::{self, Editing, Selected};
 use crate::keys::{self, Held};
+use crate::marked;
 use crate::modes::{self, Input as NoteInput, Model};
 use crate::picks::{self, Drag};
 use crate::shadow::{self, Shadow};
@@ -52,6 +53,8 @@ pub struct Context {
     pub pointer: Option<Point>,
     /// What a drag is doing, until its release.
     pub dragging: Option<Drag>,
+    /// The mark selected alone, on the bar selected ([`Context::marked`]).
+    pub marked: Option<crate::marked::Marked>,
 }
 
 impl Context {
@@ -127,6 +130,9 @@ impl ChartTool {
                 };
                 format!("Normal mode · {}", now.unwrap_or_else(|| gesture::status(&context.editing)))
             }
+            _ if context.editing.typing.is_none() && context.marked().is_some() => {
+                format!("Normal mode · {}", context.marked().map(crate::marked::Marked::said).unwrap_or_default())
+            }
             _ => format!("Normal mode · {}", gesture::status(&context.editing)),
         }
     }
@@ -201,6 +207,9 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
     {
         return context.take(step);
     }
+    if let Some(done) = marked::typed(context, key) {
+        return done;
+    }
     let typing = context.editing.typing.clone()?;
     // A chord retyped in note input: Enter writes it, its length kept.
     if typing.entry == gesture::Entry::Retype
@@ -221,7 +230,11 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
 /// chart_view.…`): the note input modes first, unless Normal mode is
 /// typing something, then Normal mode's. The edit it makes, if any.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction> {
-    // The notes selected, first: them changed, or others selected.
+    // The mark selected, first: taken off, or typed again.
+    if let Some(done) = marked::run(context, action) {
+        return done;
+    }
+    // The notes selected: them changed, or others selected.
     if let Some(done) = picks::run(context, action) {
         return done;
     }
@@ -288,7 +301,11 @@ impl Tool for ChartTool {
                     marks.push(mark(&format!("selected-{}", anchor.id.as_str()), "notation.selection", rect, vec![("person.is_me".into(), Value::Flag(true))]));
                 }
             }
-            for bar in context.editing.selected.bars() {
+            let marked = context.marked_at(geometry);
+            for (id, rect) in &marked {
+                marks.push(mark(&format!("selected-{id}"), "notation.selection", *rect, vec![("person.is_me".into(), Value::Flag(true))]));
+            }
+            for bar in context.editing.selected.bars().into_iter().filter(|_| marked.is_empty()) {
                 if let Some(anchor) = geometry.get(&format!("bar:{bar}")) {
                     marks.push(mark(&format!("selected-{bar}"), "notation.selection", anchor.rect, vec![("person.is_me".into(), Value::Flag(true))]));
                 }
@@ -366,6 +383,11 @@ impl Tool for ChartTool {
                     }
                     return Out::Nothing;
                 }
+                if let Some(mark) = marked::at(geometry, &context.page, model.as_deref(), *at).filter(|_| !held.shift && !held.ctrl) {
+                    context.press_mark(mark, *clicks >= 2);
+                    return Out::Nothing;
+                }
+                context.marked = None;
                 context.editing = gesture::press(geometry, &context.editing, &under, held);
                 context.pick_bars();
                 if *button == Button::Left && *clicks < 2 && !under.iter().any(|id| id.starts_with("section:")) {
@@ -440,7 +462,11 @@ impl Tool for ChartTool {
                 }
                 let under: Vec<&str> = anchors.iter().map(|id| id.as_str()).collect();
                 self.context.borrow_mut().hovered = gesture::picked(geometry, &under);
-                if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) {
+                let on_a_mark = || {
+                    let context = self.context.borrow();
+                    marked::at(geometry, &context.page, context.model.as_deref(), *at).is_some()
+                };
+                if anchors.iter().any(|id| geometry.get(id).is_some_and(|a| PRESSABLE.contains(&a.kind.as_str()))) || on_a_mark() {
                     Out::Cursor("pointer".into())
                 } else {
                     Out::Nothing

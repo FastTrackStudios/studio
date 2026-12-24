@@ -166,7 +166,8 @@ pub enum ChartAction {
     /// Section `section` moved to be section `to`, the others moving up
     /// or down.
     MoveSection { section: u32, to: u32 },
-    /// The key from bar `bar` on (`A`, `Bb`, `F#m`).
+    /// The key from bar `bar` on (`A`, `Bb`, `F#m`); blank, the change on
+    /// that bar taken off (the chart's own key, on bar 1, stays).
     SetKey { bar: u32, key: String },
     /// `words` sung from bar `bar` (blank: none). `:2.5 ` first starts them
     /// on that beat; `2. ` before it makes them the second verse's.
@@ -630,7 +631,7 @@ impl ChartPage {
             }
             ChartAction::SetKey { bar: number, key } => {
                 bar(*number)?;
-                if !is_key(key) {
+                if !is_key(key) && !(key.trim().is_empty() && *number > 1) {
                     return Err(ChartRefusal::NotAKey { key: key.clone() });
                 }
                 Ok(())

@@ -71,6 +71,9 @@ pub enum Entry {
     Cue,
     /// In note input, the selected chord symbol typed again.
     Retype,
+    /// The mark selected, typed again: a dynamic's letters, a tempo's
+    /// number, a meter ([`crate::marked`]).
+    Mark,
 }
 
 impl Entry {
@@ -82,6 +85,7 @@ impl Entry {
             Entry::SectionName => "section name",
             Entry::Cue => "cue",
             Entry::Retype => "chord",
+            Entry::Mark => "mark",
         }
     }
 }
@@ -159,6 +163,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("divide a note into a tuplet", "Ctrl+2 to 9 with it picked: that many in its time"),
     ("make notes rests", "Delete with notes picked"),
     // The note input modes.
+    ("select a mark", "press a dynamic, a hairpin, a cue, a tempo, an ending or an accent: it alone"),
+    ("take a mark off", "Delete with it picked"),
+    ("type a mark again", "press it twice (or Enter), type, Enter"),
+    ("a hairpin longer or shorter", "Shift → / ← with it picked"),
     ("enter notes by name", "N, a duration (1 to 7), a letter"),
     ("enter notes by duration", "Shift+N, ↑ ↓ to the pitch, a duration"),
     ("type Keyflow at the cursor", "Ctrl+T, type, Enter"),

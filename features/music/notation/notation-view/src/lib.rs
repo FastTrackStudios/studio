@@ -32,6 +32,7 @@ pub mod engraving;
 pub mod gesture;
 pub mod ink;
 pub mod keys;
+pub mod marked;
 pub mod modes;
 pub mod picks;
 pub mod pictures;
@@ -598,8 +599,11 @@ pub fn EngravedPage(
             Some(picks::Drag::Notes { by, step }) => f64::from(by) * step,
             _ => 0.0,
         };
+        let marked: Vec<String> = context.marked_at(&geometry).into_iter().map(|(id, _)| id).collect();
         let noted = !whole_pages && (context.has_notes() || up != 0.0);
         let picked = context.model.as_ref().filter(|_| noted).map(|model| picks::drawn(&geometry, &model.score, &context.input.state.picks).iter().map(|anchor| anchor.id.to_string()).collect::<Vec<_>>());
+        // A mark selected is drawn itself, not its bar.
+        let picked = picked.or_else(|| (!whole_pages && !marked.is_empty()).then_some(marked));
         (picked, up)
     };
     #[cfg(target_arch = "wasm32")]

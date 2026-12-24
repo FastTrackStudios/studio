@@ -232,7 +232,7 @@ fn the_status_line_says_where_and_what_is_typed() {
 
 #[test]
 fn every_gesture_is_listed() {
-    assert_eq!(GESTURES.len(), 47);
+    assert_eq!(GESTURES.len(), 51);
     let mut names: Vec<&str> = GESTURES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names.dedup();
