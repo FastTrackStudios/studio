@@ -397,6 +397,11 @@ pub enum HeaderField {
     /// What stands at the foot of every page (blank: the app's own; `-`
     /// for nothing).
     Footer,
+    /// Whose fretboard diagrams stand under the title, `guitar` or
+    /// `ukulele` (blank: none).
+    Fretboards,
+    /// Shapes of its own: `C x32010, G 320033` (blank: those found).
+    Frets,
 }
 
 impl HeaderField {
@@ -409,6 +414,8 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
+            Self::Fretboards => Some("fretboards"),
+            Self::Frets => Some("frets"),
             Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef => None,
         }
     }

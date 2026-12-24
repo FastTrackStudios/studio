@@ -801,6 +801,13 @@ fn Inspector() -> Element {
                 choices: vec![("", "Straight"), ("triplet", "Swing")],
                 hint: "Swing prints over the first bar and plays off-beat eighths late",
             }
+            HeaderChoice {
+                field: chart::HeaderField::Fretboards,
+                label: "Fretboards",
+                choices: vec![("", "None"), ("guitar", "Guitar"), ("ukulele", "Ukulele")],
+                hint: "How each chord is held, under the title",
+            }
+            SettingInput { field: chart::HeaderField::Frets, label: "Own shapes", hint: "C x32010, G 320033" }
             div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Printed page" }
             HeaderChoice {
                 field: chart::HeaderField::Paper,

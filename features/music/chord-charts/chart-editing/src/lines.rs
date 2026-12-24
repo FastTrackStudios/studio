@@ -401,7 +401,13 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 }
             }
         }
-        HeaderField::Swing | HeaderField::StaffSize | HeaderField::BarsPerLine | HeaderField::Paper | HeaderField::Footer => {
+        HeaderField::Swing
+        | HeaderField::StaffSize
+        | HeaderField::BarsPerLine
+        | HeaderField::Paper
+        | HeaderField::Footer
+        | HeaderField::Fretboards
+        | HeaderField::Frets => {
             let key = field.directive().unwrap_or_default();
             let usual = match field {
                 HeaderField::Swing => value.eq_ignore_ascii_case("straight"),
@@ -410,6 +416,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
             };
             let new = match field {
                 _ if value.is_empty() || usual => String::new(),
+                HeaderField::Frets => format!("\\{key} = \"{}\"\n", value.replace('"', "")),
                 HeaderField::Footer => {
                     let words = if value == "-" { "" } else { value };
                     format!("\\{key} = \"{}\"\n", words.replace('"', ""))
