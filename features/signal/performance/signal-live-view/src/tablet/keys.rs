@@ -44,7 +44,7 @@ pub enum Command {
 }
 
 /// Each command, its call's name, what it's called, and its default keys.
-const COMMANDS: [(Command, &str, &str, &[&str]); 22] = [
+const COMMANDS: [(Command, &str, &str, &[&str]); 23] = [
     (Command::Undo, "signal.undo", "Undo", &["<C-z>", "<D-z>"]),
     (Command::Save, "signal.save", "Save", &["<C-s>", "<D-s>"]),
     (Command::Redo, "signal.redo", "Redo", &["<C-S-z>", "<D-S-z>", "<C-y>"]),
@@ -58,6 +58,7 @@ const COMMANDS: [(Command, &str, &str, &[&str]); 22] = [
     (Command::Browser, "signal.view_browser", "Browser", &["<A-5>", "<C-b>", "<D-b>"]),
     (Command::Arrangement, "signal.view_arrangement", "Arrangement", &["<A-6>"]),
     (Command::Block(Act::Bypass), "signal.block_bypass", "Bypass block", &["<A-b>"]),
+    (Command::Block(Act::Replace), "signal.block_replace", "Replace block", &["<A-r>"]),
     (Command::Block(Act::Copy), "signal.block_copy", "Copy block", &["<C-c>", "<D-c>"]),
     (Command::Block(Act::Cut), "signal.block_cut", "Cut block", &["<C-x>", "<D-x>"]),
     (Command::Block(Act::Paste), "signal.block_paste", "Paste block", &["<C-v>", "<D-v>"]),

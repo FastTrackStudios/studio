@@ -357,22 +357,25 @@ impl TimeSignature {
         }
     }
 
-    /// Get beam groupings for this time signature.
-    /// Returns a list of tick counts for each beam group.
+    /// Get beam groupings for this time signature: the ticks of each group,
+    /// first to last.
+    ///
+    /// Beats of a quarter or longer are a group each. Shorter ones are
+    /// counted in groups: in threes where they divide so (3/8, 6/8, 9/8,
+    /// 12/8), five as three and two, else in twos with the odd one in the
+    /// last (7/8: 2+2+3).
     #[must_use]
     pub fn beam_groups(&self) -> Vec<i32> {
         let beat = self.beat_ticks();
-        match (self.numerator, self.denominator) {
-            // 4/4: beam in groups of 2 beats (or 1 beat for eighths)
-            (4, 4) => vec![beat, beat, beat, beat],
-            // 3/4: beam each beat separately
-            (3, 4) => vec![beat, beat, beat],
-            // 6/8: beam in groups of 3 eighths
-            (6, 8) => vec![beat * 3, beat * 3],
-            // 2/4: beam in groups of 1 beat
-            (2, 4) => vec![beat, beat],
-            // Default: beam each beat
-            _ => vec![beat; self.numerator as usize],
+        let beats = i32::from(self.numerator);
+        let groups = |size: i32, count: i32| (0..count).map(move |_| beat * size);
+        match (beats, self.denominator) {
+            (_, ..8) => groups(1, beats).collect(),
+            (5, _) => vec![beat * 3, beat * 2],
+            _ if beats % 3 == 0 => groups(3, beats / 3).collect(),
+            _ if beats % 2 == 0 => groups(2, beats / 2).collect(),
+            // One beat, or an odd count that isn't threes.
+            _ => groups(2, (beats - 3).max(0) / 2).chain([beat * beats.min(3)]).collect(),
         }
     }
 }

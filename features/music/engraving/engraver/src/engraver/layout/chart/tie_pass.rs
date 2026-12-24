@@ -252,6 +252,21 @@ impl ChartLayoutEngine {
             // Segment positions and the measure width are in points.
             let note_x = seg.x;
 
+            if !segment.tie_to_next && segment.articulations.iter().any(|mark| mark == "let-ring") {
+                // Left to ring: a short tie into nothing, short of the next note.
+                let from = note_x + 1.1 * spatium;
+                let room = chord_segments.get(i + 1).map_or(f64::INFINITY, |next| next.x - 0.1 * spatium);
+                let to = (from + 2.2 * spatium).min(room).max(from + 0.8 * spatium);
+                let [start, end] = [from, to].map(|x| SlurEndpoint {
+                    x,
+                    y: tie_y,
+                    stem_up: false,
+                });
+                let tie_layout = layout_tie(&start, &end, direction, 1500 + i as u64, spatium, &tie_config);
+                let mut node = SceneNode::anonymous_leaf(tie_layout.commands);
+                node.set_element_type("let_ring");
+                measure_result.scene.add_child(node);
+            }
             if segment.tie_to_next {
                 let next_in_bar = melody_data
                     .segments

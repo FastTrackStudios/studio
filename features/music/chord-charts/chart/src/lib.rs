@@ -287,10 +287,12 @@ pub enum NoteMark {
     Flam,
     /// `-drag`: two of them, in a flam's place.
     Drag,
+    /// `-lv`: left to ring (laissez vibrer), a tie into nothing.
+    LetRing,
 }
 
 impl NoteMark {
-    pub const ALL: [NoteMark; 7] = [
+    pub const ALL: [NoteMark; 8] = [
         NoteMark::Cross,
         NoteMark::Ghost,
         NoteMark::Tremolo,
@@ -298,6 +300,7 @@ impl NoteMark {
         NoteMark::Fall,
         NoteMark::Flam,
         NoteMark::Drag,
+        NoteMark::LetRing,
     ];
 }
 

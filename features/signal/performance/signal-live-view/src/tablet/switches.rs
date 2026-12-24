@@ -125,8 +125,10 @@ const FLUSH_PAD_WIDE: &str = "0 10px";
 /// A flush Tap Tempo tile's: its words below its number's corner, so a
 /// narrow tile never draws them over it.
 const TAP_PAD: &str = "14px 6px 0";
-/// A one-line Tap Tempo tile's: its words clear of the corner number.
-const TAP_PAD_TIGHT: &str = "0 8px 0 24px";
+/// A one-line Tap Tempo tile's: its number first, then its words.
+const TAP_PAD_TIGHT: &str = "0 5px";
+/// A compact tile's dots: along its foot.
+const FOOT: &str = "position: absolute; left: 0; right: 0; bottom: 7px;";
 const COLUMN: &str = "column";
 const TAP_FLASH: &str = "#52525b";
 const TAP_BG: &str = "#3f3f46";
@@ -625,6 +627,7 @@ fn StackTile(
     let dot = if compact || gig { 5 } else { 6 };
     let radius = if gig { 8 } else { 0 };
     let direction = pick(compact && !gig, ROW, COLUMN);
+    let foot = if compact && !gig { FOOT } else { "" };
     let name_size = if gig { 18.0 } else { name_px(&part, compact) };
     let stack_at = if gig {
         format!("left: {}px;", label_left(no))
@@ -675,7 +678,8 @@ fn StackTile(
             span { style: "position: absolute; top: 5px; {stack_at} font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: {ink}; opacity: 0.85;", "{stack.name}" }
             span { style: "font-size: {name_size}px; font-weight: 750; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; max-width: 100%; color: {ink};", "{part}" }
             if count > 1 {
-                span { style: "display: flex; align-items: center; gap: {pick(compact || gig, 4, 6)}px; margin-top: {pick(compact || gig, 0, 4)}px;",
+                // Compact: along the tile's foot, so a narrow one keeps its whole name.
+                span { style: "{foot} display: flex; align-items: center; justify-content: center; gap: {pick(compact || gig, 4, 6)}px; margin-top: {pick(compact || gig, 0, 4)}px;",
                     for k in 0..count {
                         span { key: "{k}", style: "width: {dot}px; height: {dot}px; border-radius: 999px; background: {ink}; opacity: {pick(k == pos, 0.95, 0.35)};" }
                     }
@@ -709,6 +713,7 @@ fn FnTile(
         (false, false) => dim(text, 0.45),
     };
     let justify = if tight { "flex-start" } else { "center" };
+    let gap = if tight { 6 } else { 8 };
     if gig {
         return rsx! {
             button {
@@ -732,15 +737,18 @@ fn FnTile(
             "aria-label": "Switch {no}, {title}: {subtitle}",
             "data-switch-title": "{title}",
             "data-switch-lit": "{lit}",
-            style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 8px 0 {pick(tight, 8, 24)}px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; justify-content: {justify}; gap: 8px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; min-width: 0; overflow: hidden; border: none; border-radius: 0; padding: 0 {gap}px 0 {pick(tight, gap, 24)}px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; justify-content: {justify}; gap: {gap}px; background: {tile_bg}; color: {ink}; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| on_down.call(e),
             onpointerup: move |e| on_up.call(e),
             onpointerleave: move |e| on_leave.call(e),
             if lit { LitRing {} }
             SwitchNo { no, ink: ink.clone(), inline: tight }
-            span { style: "{LINE_WORDS} flex-shrink: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: {ink};", "{title}" }
-            span { style: "{LINE_WORDS} font-size: 13px; opacity: 0.85; color: {ink};", "{after_title(&title, &subtitle)}" }
+            // One line of words: the second goes whole when it has no room.
+            span { style: "min-width: 0; height: 18px; line-height: 18px; overflow: hidden; display: flex; flex-wrap: wrap; column-gap: {gap}px;",
+                span { style: "{LINE_WORDS} max-width: 100%; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: {ink};", "{title}" }
+                span { style: "white-space: nowrap; font-size: 13px; opacity: 0.85; color: {ink};", "{after_title(&title, &subtitle)}" }
+            }
         }
     }
 }
@@ -795,7 +803,7 @@ fn TapTempo(
     rsx! {
         button {
             "aria-label": "Tap tempo, {tempo} BPM",
-            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, pick(tight, TAP_PAD_TIGHT, TAP_PAD))}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
+            style: "position: relative; border: none; border-radius: {pick(gig, 8, 0)}px; padding: {pick(gig, GIG_PAD, pick(tight, TAP_PAD_TIGHT, TAP_PAD))}; box-sizing: border-box; display: flex; flex-direction: {pick(tight, ROW, COLUMN)}; align-items: center; justify-content: center; gap: {pick(tight, 5, 2)}px; min-width: 0; overflow: hidden; background: {pick(flash(), TAP_FLASH, TAP_BG)}; color: #e4e4e7; font-family: {FONT}; cursor: pointer;",
             onclick: move |e| on_click.call(e),
             onpointerdown: move |e| {
                 flash.set(true);
@@ -808,10 +816,10 @@ fn TapTempo(
             onpointerup: move |e| on_up.call(e),
             onpointerleave: move |e| on_leave.call(e),
             if beat() { LitRing { radius: pick(gig, 8, 0) } }
-            SwitchNo { no, ink: INK.to_string() }
+            SwitchNo { no, ink: INK.to_string(), inline: tight }
             if tight {
                 // One line: a row too short for two.
-                span { style: "{LINE_WORDS} font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;", "Tap · {tempo}" }
+                span { style: "{LINE_WORDS} font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;", "Tap {tempo}" }
             } else if gig {
                 span { style: "position: absolute; top: 5px; left: {label_left(no)}px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; opacity: 0.85;", "TAP" }
                 span { style: "font-size: 18px; font-weight: 750; font-variant-numeric: tabular-nums;", "{tempo} bpm" }
