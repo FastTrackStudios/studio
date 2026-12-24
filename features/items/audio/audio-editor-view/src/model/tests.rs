@@ -27,8 +27,8 @@ fn inside(id: u64, name: &str, folder: u64) -> Track {
 /// A kit (Kick in a folder of its own, two toms, a room), and a bass.
 fn song() -> ProjectState {
     ProjectState::from_parts(
-        [Track::new(TrackId(1), "Drums"), inside(2, "Kick", 1), inside(3, "In", 2), inside(4, "Trig", 2), inside(5, "T1", 1), inside(6, "T2", 1), inside(7, "Room L", 1), Track::new(TrackId(8), "Bass")],
-        [audio(30, 3, 0.0, 10.0), audio(40, 4, 0.0, 10.0), audio(50, 5, 0.0, 10.0), audio(60, 6, 0.0, 10.0), audio(70, 7, 0.0, 10.0), audio(80, 8, 0.0, 10.0)],
+        [Track::new(TrackId(1), "Drums"), inside(2, "Kick", 1), inside(3, "In", 2), inside(4, "Trig", 2), inside(5, "T1", 1), inside(6, "T2", 1), inside(7, "Room L", 1), Track::new(TrackId(8), "Bass"), inside(9, "Snare", 1), inside(10, "Bottom", 9)],
+        [audio(30, 3, 0.0, 10.0), audio(40, 4, 0.0, 10.0), audio(50, 5, 0.0, 10.0), audio(60, 6, 0.0, 10.0), audio(70, 7, 0.0, 10.0), audio(80, 8, 0.0, 10.0), audio(100, 10, 0.0, 10.0)],
     )
 }
 
@@ -38,7 +38,7 @@ fn an_item_in_a_kit_opens_every_mic_of_it_each_with_its_drum() {
     let open = shown(&project, &[ItemId(50)], &AudioView::default()).expect("the kit");
     assert_eq!((open.name.as_str(), open.folder), ("Drums", Some(TrackId(1))));
     let mics: Vec<(&str, Option<&str>, bool)> = open.mics.iter().map(|mic| (mic.name.as_str(), mic.class.as_ref().map(|class| class.0.as_str()), mic.trigger)).collect();
-    assert_eq!(mics, [("In", Some("Kick"), false), ("Trig", Some("Kick"), true), ("T1", Some("Tom 1"), false), ("T2", Some("Tom 2"), false), ("Room L", None, false)]);
+    assert_eq!(mics, [("Kick In", Some("Kick"), false), ("Kick Trig", Some("Kick"), true), ("T1", Some("Tom 1"), false), ("T2", Some("Tom 2"), false), ("Room L", None, false), ("Snare Bottom", Some("Snare"), false)]);
 }
 
 #[test]

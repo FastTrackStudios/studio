@@ -25,6 +25,12 @@ pub trait Trace {
     /// The lowest and highest it reaches (−1 to 1) in each of `out.len()`
     /// columns `step` seconds wide, the first at `from`.
     fn columns(&self, from: f64, step: f64, out: &mut [(f32, f32)]) -> Read;
+
+    /// How loud its louder moments are (1, full scale), all of it: what its
+    /// lane is drawn to fit. None until that's known.
+    fn loudness(&self) -> Option<f32> {
+        Some(1.0)
+    }
 }
 
 /// Columns a chunk.
@@ -40,6 +46,8 @@ type Place = (u64, i32, i64);
 #[derive(Default)]
 pub struct Traces {
     kept: HashMap<Place, Rc<[(f32, f32)]>>,
+    /// Each recording's [`Trace::loudness`], once known.
+    loud: HashMap<u64, f32>,
     /// Columns read since [`Traces::take_read`].
     read: usize,
 }
@@ -64,6 +72,20 @@ impl Traces {
     /// Columns read since the last call.
     pub fn take_read(&mut self) -> usize {
         std::mem::take(&mut self.read)
+    }
+
+    /// `trace`'s loudness, asked for once.
+    pub(crate) fn loudness(&mut self, trace: &dyn Trace) -> Option<f32> {
+        let key = trace.key();
+        if let Some(loud) = self.loud.get(&key) {
+            return Some(*loud);
+        }
+        let loud = trace.loudness()?;
+        if self.loud.len() >= KEPT {
+            self.loud.clear();
+        }
+        self.loud.insert(key, loud);
+        Some(loud)
     }
 
     /// Each column of `trace` at `level` from `from` to `to` seconds of it:

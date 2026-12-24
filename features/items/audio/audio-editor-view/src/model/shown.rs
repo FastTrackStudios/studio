@@ -31,6 +31,14 @@ pub struct Shown {
     pub mics: Vec<Mic>,
 }
 
+impl Shown {
+    /// Mics of one kit, not a track of its own.
+    #[must_use]
+    pub fn is_kit(&self) -> bool {
+        self.group.is_some() || self.folder.is_some()
+    }
+}
+
 /// The folders `track` is in, nearest first.
 fn folders(project: &ProjectState, track: TrackId) -> Vec<TrackId> {
     let mut out = Vec::new();
@@ -85,12 +93,26 @@ pub fn class_of(project: &ProjectState, preset: &Preset, track: TrackId) -> Opti
         .or_else(|| Some(lane.clone()))
 }
 
+/// What to call `track`: its name, after its folder's when it says
+/// nothing alone ("Top" in "Snare").
+fn called(project: &ProjectState, preset: &Preset, track: TrackId) -> String {
+    let name = name_of(project, track);
+    let around = project.tracks.get(track).and_then(|track| track.parent).map_or("", |folder| name_of(project, folder));
+    // "Bottom" has a tom in it: only the drum its folder says counts.
+    let folder = classes::folder_lane(preset, around);
+    let says = folder.is_none() || classes::folder_lane(preset, name) == folder;
+    if says || around.is_empty() || classes::is_group_folder(preset, around) || name.to_lowercase().contains(&around.to_lowercase()) {
+        return name.to_owned();
+    }
+    format!("{around} {name}")
+}
+
 fn mic(project: &ProjectState, group: Option<&EditGroup>, view: &AudioView, preset: &Preset, track: TrackId) -> Mic {
-    let name = name_of(project, track).to_owned();
+    let name = called(project, preset, track);
     let held = group.and_then(|group| group.tracks.iter().find(|held| held.track == track));
     let (class, trigger) = match held {
         Some(held) => (held.classes.iter().next().cloned(), held.key),
-        None => (class_of(project, preset, track), classes::is_key_name(preset, &name)),
+        None => (class_of(project, preset, track), classes::is_key_name(preset, name_of(project, track))),
     };
     Mic { track, name, class, trigger, alone: view.alone.contains(&track) }
 }

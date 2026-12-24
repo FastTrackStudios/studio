@@ -100,7 +100,7 @@ pub fn AudioEditor(
     let send = execute;
 
     // ── what's drawn ────────────────────────────────────────────────────
-    let marks = Marks { classes: opened.read().as_ref().map(|shown| drawn::classes(shown, [])).unwrap_or_default(), ..Marks::default() };
+    let marks = Marks::default();
     let class_names: Vec<(String, String)> = marks.classes.iter().map(|class| (class.0.clone(), drawn::class_color(&look, class).css())).collect();
     let head = head_height(marks.classes.len());
     rows.change(|rows| *rows = marks.classes.len());
@@ -313,7 +313,7 @@ pub fn AudioEditor(
             "data-audio-editor": "{name}",
             tabindex: "0",
             style: "position:relative; flex:1 1 0; align-self:stretch; min-width:0; min-height:0; overflow:hidden; outline:none; user-select:none; \
-                    display:flex; flex-direction:column; background:{chrome.surface_sunken.css()}; font-family:{look.type_.ui};",
+                    display:flex; flex-direction:column; background:{chrome.surface_sunken.css()};",
             div {
                 style: "flex:none; height:{BAR}px; padding:0 8px; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
                 div { "data-audio-name": "{name}", style: "flex:none; padding:0 10px 0 4px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:{chrome.text_bright.css()};", "{name}" }
@@ -336,7 +336,7 @@ pub fn AudioEditor(
             }
             div { style: "position:relative; flex:1 1 0; min-height:0;",
                 div { style: "position:absolute; left:0; top:0; bottom:0; width:{HEADS}px; overflow:hidden; border-right:1px solid {chrome.border.css()};",
-                    Heads { opened, stand, head }
+                    Heads { project, opened, stand, head }
                     // The rulers' heads: over the mics scrolled under them.
                     div { style: "position:absolute; left:0; top:0; right:0; height:{head}px; background:{chrome.surface_sunken.css()};",
                         for (n, (class, ink)) in class_names.iter().enumerate() {
@@ -396,12 +396,13 @@ fn other_side(side: Side) -> AudioEditorAction {
 
 /// Each mic's name beside its lane.
 #[component]
-fn Heads(opened: ReadSignal<Option<Shown>>, stand: ReadSignal<(f64, f64)>, head: f64) -> Element {
+fn Heads(project: ReadSignal<ProjectState>, opened: ReadSignal<Option<Shown>>, stand: ReadSignal<(f64, f64)>, head: f64) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
     let (top, lane) = stand();
     let opened = opened.read();
     let mics = opened.as_ref().map(|shown| shown.mics.clone()).unwrap_or_default();
+    let colors: Vec<String> = opened.iter().flat_map(|shown| shown.mics.iter().map(|mic| drawn::mic_color(&project.read(), &look, shown, mic).css())).collect();
     rsx! {
         for (n, mic) in mics.iter().enumerate() {
             div {
@@ -410,7 +411,7 @@ fn Heads(opened: ReadSignal<Option<Shown>>, stand: ReadSignal<(f64, f64)>, head:
                 style: "position:absolute; left:0; right:0; top:{head + n as f64 * lane - top}px; height:{lane - 1.0}px; padding:0 8px; box-sizing:border-box; overflow:hidden; \
                         display:flex; align-items:center; gap:7px; background:{chrome.surface.css()};",
                 div {
-                    style: "flex:none; width:4px; height:60%; max-height:40px; border-radius:2px; background:{mic.class.as_ref().map_or_else(|| chrome.border_strong.css(), |class| drawn::class_color(&look, class).css())};",
+                    style: "flex:none; width:4px; height:60%; max-height:40px; border-radius:2px; background:{colors[n]};",
                 }
                 div { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:{chrome.text.css()};", "{mic.name}" }
             }

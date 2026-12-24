@@ -100,6 +100,18 @@ impl Recording {
         reach
     }
 
+    /// How high all but the loudest fiftieth of its quarter seconds go, so
+    /// one stick click doesn't make the rest small.
+    fn loudness(&self) -> Option<f32> {
+        let peaks = self.peaks()?;
+        let level = peaks.level_for(f64::from(peaks.rate) / 4.0)?;
+        let mut highs: Vec<f32> = (0..level.count())
+            .map(|peak| self.heard(usize::from(level.channels)).map(|channel| level.pair(channel, peak)).fold(0.0, |most: f32, (high, low)| most.max(high.abs()).max(low.abs())))
+            .collect();
+        highs.sort_by(f32::total_cmp);
+        highs.get((highs.len() * 49 / 50).min(highs.len().saturating_sub(1))).copied()
+    }
+
     /// Each of `out`, over the seconds of the recording `covers` gives it.
     fn fill(&self, out: &mut [Reach], covers: impl Fn(usize) -> (f64, f64)) -> Read {
         let Some(peaks) = self.peaks() else { return Read::Nothing };
@@ -153,6 +165,10 @@ impl Trace for Recording {
     fn columns(&self, from: f64, step: f64, out: &mut [Reach]) -> Read {
         self.fill(out, |column| (from + column as f64 * step, from + (column + 1) as f64 * step))
     }
+
+    fn loudness(&self) -> Option<f32> {
+        Recording::loudness(self)
+    }
 }
 
 /// A recording as an item with stretch markers, or one played backwards,
@@ -174,5 +190,9 @@ impl Trace for Warped {
 
     fn columns(&self, from: f64, step: f64, out: &mut [Reach]) -> Read {
         self.recording.fill(out, |column| self.warp.span(from + column as f64 * step, step))
+    }
+
+    fn loudness(&self) -> Option<f32> {
+        self.recording.loudness()
     }
 }

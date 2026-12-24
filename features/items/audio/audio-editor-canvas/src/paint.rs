@@ -141,6 +141,15 @@ fn grid(sheet: &Sheet, camera: &Camera, (width, height): (f64, f64), at: Affine,
     fill(canvas, at, sheet.inks.bar, &bars);
 }
 
+/// How much bigger `lane` is drawn than it is: a quiet mic's hits as tall
+/// as a loud one's. All its recordings count, on screen or not, so a scroll
+/// or a cut never changes it.
+pub(crate) fn fit(lane: &Lane, traces: &mut Traces) -> f64 {
+    let loudest = lane.pieces.iter().filter_map(|piece| Some(f64::from(traces.loudness(piece.trace.as_deref()?)?) * piece.gain.abs())).fold(0.0, f64::max);
+    // Under -70 dB there's nothing to see but noise.
+    if loudest > 3e-4 { (0.85 / loudest).clamp(0.5, 100.0) } else { 1.0 }
+}
+
 /// A lane's pieces on screen: their grounds, waveforms, fades and edges.
 fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f64), at: Affine, canvas: &mut dyn Canvas) -> usize {
     let (from, to) = camera.shown(width);
@@ -148,6 +157,7 @@ fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f
     let first = lane.pieces.partition_point(|piece| piece.to <= from).saturating_sub(1);
     let shown: Vec<&Piece> = lane.pieces[first..].iter().take_while(|piece| piece.from < to).filter(|piece| piece.to > from).collect();
     let place = at * Affine::translate((0.0, y));
+    let gain = camera.gain * fit(lane, traces);
     let (mut ground, mut picked, mut quiet, mut edges, mut fades) = (BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new(), BezPath::new());
     let (mut wave, mut line, mut still) = (BezPath::new(), BezPath::new(), BezPath::new());
     for piece in &shown {
@@ -159,14 +169,15 @@ fn pieces(lane: &Lane, camera: &Camera, traces: &mut Traces, (width, y): (f64, f
             add(&mut edges, Rect::new(x0.round(), 0.0, x0.round() + 1.0, tall));
             add(&mut edges, Rect::new(x1.round() - 1.0, 0.0, x1.round(), tall));
         }
-        waveform(piece, camera, traces, (width, tall), if piece.muted { &mut still } else { &mut wave }, &mut line);
+        waveform(piece, camera, gain, traces, (width, tall), if piece.muted { &mut still } else { &mut wave }, &mut line);
         fade_shapes(piece, camera, tall, &mut fades);
     }
-    fill(canvas, place, lane.ink.multiply_alpha(0.12), &ground);
-    fill(canvas, place, lane.ink.multiply_alpha(0.26), &picked);
+    fill(canvas, place, lane.ink.multiply_alpha(0.08), &ground);
+    fill(canvas, place, lane.ink.multiply_alpha(0.17), &picked);
     fill(canvas, place, lane.ink.multiply_alpha(0.05), &quiet);
-    fill(canvas, place, lane.ink, &wave);
-    fill(canvas, place, lane.ink.multiply_alpha(0.35), &still);
+    // Under full strength: a hit's line in the same colour reads over it.
+    fill(canvas, place, lane.ink.multiply_alpha(0.62), &wave);
+    fill(canvas, place, lane.ink.multiply_alpha(0.22), &still);
     canvas.stroke(place, &Stroke::new(1.25), &Brush::Solid(lane.ink), &line);
     fill(canvas, place, Color::BLACK.multiply_alpha(0.35), &fades);
     fill(canvas, place, lane.ink.multiply_alpha(0.55), &edges);
@@ -192,7 +203,7 @@ fn level(piece: &Piece, into: f64) -> f64 {
 
 /// `piece`'s waveform as heard, added to `body` (a shape as tall as the
 /// audio goes each pixel) or, where samples are pixels apart, to `line`.
-fn waveform(piece: &Piece, camera: &Camera, traces: &mut Traces, (width, tall): (f64, f64), body: &mut BezPath, line: &mut BezPath) {
+fn waveform(piece: &Piece, camera: &Camera, gain: f64, traces: &mut Traces, (width, tall): (f64, f64), body: &mut BezPath, line: &mut BezPath) {
     let Some(trace) = piece.trace.as_deref() else { return };
     let (mid, half) = (tall / 2.0, tall / 2.0 - 2.0);
     if half <= 1.0 || piece.rate <= 0.0 {
@@ -209,7 +220,7 @@ fn waveform(piece: &Piece, camera: &Camera, traces: &mut Traces, (width, tall): 
     let mut begun = false;
     traces.each(trace, column, (into_trace(from), into_trace(to)), |second, low, high| {
         let at = (piece.from + (second - piece.heard_from) / piece.rate).clamp(piece.from, piece.to);
-        let scale = level(piece, at - piece.from) * camera.gain * half;
+        let scale = level(piece, at - piece.from) * gain * half;
         let y = |value: f32| mid - (f64::from(value) * scale).clamp(-half, half);
         let x = camera.x_of(at);
         let path = if drawn_as_line { &mut *line } else { &mut *body };

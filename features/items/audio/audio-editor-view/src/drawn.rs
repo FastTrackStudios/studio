@@ -14,7 +14,7 @@ use project::ProjectState;
 use theme::Look;
 use theme::pages::paint_of;
 
-use crate::model::Shown;
+use crate::model::{Mic, Shown};
 use crate::recording::{Recording, Warped};
 use crate::samples::Samples;
 
@@ -46,22 +46,23 @@ pub fn inks(look: &Look) -> Inks {
 /// and cymbals.
 #[must_use]
 pub fn class_color(look: &Look, class: &ClassLabel) -> theme::Color {
-    let name = class.0.to_lowercase();
-    let at = ["kick", "snare", "tom", "hat", "ride", "cymbal"].iter().position(|word| name.contains(word));
-    look.hues.drums[at.unwrap_or(6)]
+    look.hues.drums[rank(&class.0)]
 }
 
-/// Every class with a mic or a hit, as the kit's written: from the kick up.
+/// A mic's: its drum's; one that hears the whole kit by its name; a track
+/// that's in no kit, its own.
 #[must_use]
-pub fn classes(shown: &Shown, heard: impl IntoIterator<Item = ClassLabel>) -> Vec<ClassLabel> {
-    let mut out: Vec<ClassLabel> = shown.mics.iter().filter_map(|mic| mic.class.clone()).chain(heard).collect();
-    out.sort_by_key(|class| (rank(class), class.0.clone()));
-    out.dedup();
-    out
+pub fn mic_color(project: &ProjectState, look: &Look, shown: &Shown, mic: &Mic) -> theme::Color {
+    if shown.is_kit() {
+        return look.hues.drums[rank(mic.class.as_ref().map_or(&mic.name, |class| &class.0))];
+    }
+    look.track(project.mixer.look(mic.track).color.map(|rgb| theme::Color { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8, a: 255 }))
 }
 
-fn rank(class: &ClassLabel) -> usize {
-    let name = class.0.to_lowercase();
+/// Which of the theme's drums a name says, from the kick up; the last, none
+/// of them.
+fn rank(name: &str) -> usize {
+    let name = name.to_lowercase();
     ["kick", "snare", "tom", "hat", "ride", "cymbal"].iter().position(|word| name.contains(word)).unwrap_or(6)
 }
 
@@ -107,9 +108,10 @@ pub fn sheet(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<V
         .mics
         .iter()
         .zip(playing)
-        .map(|(mic, items)| {
-            let own = project.mixer.look(mic.track).color.map(|rgb| theme::Color { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8, a: 255 });
-            Lane { ink: paint_of(look.track(own)), pieces: items.iter().map(|item| piece(item, sounds, selected.contains(&item.id))).collect(), alone: mic.alone }
+        .map(|(mic, items)| Lane {
+            ink: paint_of(mic_color(project, look, shown, mic)),
+            pieces: items.iter().map(|item| piece(item, sounds, selected.contains(&item.id))).collect(),
+            alone: mic.alone,
         })
         .collect();
     let classes = marks

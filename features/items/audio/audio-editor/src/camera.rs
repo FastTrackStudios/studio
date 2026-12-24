@@ -42,6 +42,12 @@ impl Extent {
     fn least_zoom(&self) -> f64 {
         self.width.max(1.0) / ((self.end - self.start).max(0.05) * 1.1)
     }
+
+    /// The shortest its lanes go: a strip, and never so short that there's
+    /// empty room under the last.
+    fn least_lane(&self) -> f64 {
+        (self.height / f64::from(self.lanes.max(1))).clamp(LANE.0, LANE.1)
+    }
 }
 
 impl Camera {
@@ -85,7 +91,7 @@ impl Camera {
     #[must_use]
     pub fn held(self, extent: &Extent) -> Camera {
         let zoom = self.zoom.clamp(extent.least_zoom().min(MAX_ZOOM), MAX_ZOOM);
-        let lane = self.lane.clamp(LANE.0, LANE.1);
+        let lane = self.lane.clamp(extent.least_lane(), LANE.1);
         let shown = extent.width / zoom;
         // A twentieth of the view past either end, so an end can be worked on.
         let (first, last) = (extent.start - shown * 0.05, extent.end - shown * 0.95);
@@ -105,7 +111,7 @@ impl Camera {
     /// Lanes `factor` taller, what's at `y` staying there.
     #[must_use]
     pub fn lanes_zoomed(self, factor: f64, y: f64, extent: &Extent) -> Camera {
-        let lane = (self.lane * factor).clamp(LANE.0, LANE.1);
+        let lane = (self.lane * factor).clamp(extent.least_lane(), LANE.1);
         Camera { top: (self.top + y) / self.lane * lane - y, lane, ..self }.held(extent)
     }
 

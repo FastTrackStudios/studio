@@ -8,7 +8,7 @@ use kurbo::Affine;
 use peniko::Color;
 use tempo_map::{TempoMap, TimeSignature};
 
-use crate::paint::{clock, seconds_step};
+use crate::paint::{clock, fit, seconds_step};
 use crate::trace::{CHUNK, level_for};
 use crate::*;
 
@@ -141,4 +141,40 @@ fn a_frame_of_sixteen_mics_and_a_whole_song_is_quick() {
     painted(&song, &whole, &mut traces);
     let again = painted(&song, &whole, &mut traces);
     assert_eq!((again.read, again.pieces), (0, 16 * 45));
+}
+
+/// A recording this loud, or not known yet.
+struct Loud(Option<f32>);
+
+impl Trace for Loud {
+    fn key(&self) -> u64 {
+        u64::from(self.0.unwrap_or_default().to_bits())
+    }
+
+    fn sample(&self) -> f64 {
+        1.0 / 48_000.0
+    }
+
+    fn columns(&self, _: f64, _: f64, _: &mut [(f32, f32)]) -> Read {
+        Read::Nothing
+    }
+
+    fn loudness(&self) -> Option<f32> {
+        self.0
+    }
+}
+
+#[test]
+fn a_quiet_mic_is_drawn_as_tall_as_a_loud_one() {
+    let tall = |loud: Option<f32>, gain: f64| {
+        let mut lane = sheet(&clicks(Read::Whole), 1, 2).lanes.remove(0);
+        for piece in &mut lane.pieces {
+            piece.trace = Some(Rc::new(Loud(loud)));
+            piece.gain = gain;
+        }
+        fit(&lane, &mut Traces::new()) * f64::from(loud.unwrap_or(1.0)) * gain
+    };
+    assert!((tall(Some(0.02), 1.0) - tall(Some(0.8), 1.0)).abs() < 1e-6);
+    assert!((tall(Some(0.02), 4.0) - tall(Some(0.8), 1.0)).abs() < 1e-6, "its gain is part of it");
+    assert!((tall(None, 1.0) - 1.0).abs() < 1e-9, "as it is until that's known");
 }

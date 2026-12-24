@@ -93,3 +93,11 @@ fn every_key_is_called_by_a_name_of_its_own() {
     }
     assert_eq!(AudioKey::named("audio_editor.fly"), None);
 }
+
+#[test]
+fn lanes_never_leave_empty_room_under_them() {
+    let few = Extent { lanes: 4, ..EXTENT };
+    let shortest = Camera::all(&few).lanes_zoomed(0.1, 0.0, &few);
+    close(shortest.lane, 100.0);
+    close(shortest.held(&Extent { height: 800.0, ..few }).lane, 200.0);
+}
