@@ -64,6 +64,8 @@ impl Engine {
             | Action::Dock(_)
             | Action::Windows(_)
             | Action::Arrangement(_)
+            | Action::AudioEditor(_)
+            | Action::AudioEditorView(_)
             | Action::MidiEditor(_)
             | Action::ChartView(_)
             | Action::StageCamera(_)

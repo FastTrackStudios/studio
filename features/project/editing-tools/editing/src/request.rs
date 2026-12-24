@@ -545,6 +545,10 @@ pub enum EditQuery {
         items: bool,
         #[serde(default)]
         limit: Option<u32>,
+        /// The most moves told, the furthest ones: 40 when none; all of them
+        /// are counted in `report`.
+        #[serde(default)]
+        moves: Option<u32>,
     },
 }
 

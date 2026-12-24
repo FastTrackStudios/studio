@@ -645,14 +645,14 @@ impl Editor for EditingEngine {
                 let against = judge::Against { place: &place, settings: &settings, lines: &lines };
                 Ok(EditAnswer::Judge(judge::judge(&song, &group, &against, &kinds, limit)?))
             }
-            EditQuery::Preview { request, items, limit } => {
+            EditQuery::Preview { request, items, limit, moves } => {
                 let outcome = self.edit(song.clone(), (*request).clone())?;
                 let group = group(request.group())?;
                 let (place, patch) = judge::terms(&request);
                 let settings = group.settings.with(&patch);
                 let lines = judge::lines(&self.media, &song, &group, &settings)?;
                 let against = judge::Against { place: &place, settings: &settings, lines: &lines };
-                Ok(EditAnswer::Preview(judge::preview(&song, &group, outcome, &against, items, limit)?))
+                Ok(EditAnswer::Preview(judge::preview(&song, &group, outcome, &against, items, limit, moves)?))
             }
             EditQuery::Review { group: id, place, fills, limit } => written::review(&song, &group(id)?, &place, fills, limit),
             EditQuery::Compare {

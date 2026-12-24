@@ -60,7 +60,7 @@ pub fn request(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> EditR
 #[must_use]
 pub fn preview(group: &EditGroup, picked: &Picked, quantise: &Quantise) -> Option<EditQuery> {
     let ready = !group.events.is_empty() && group.tracks.iter().any(|track| track.lanes.is_some());
-    ready.then(|| EditQuery::Preview { request: Box::new(request(group, picked, quantise)), items: false, limit: Some(0) })
+    ready.then(|| EditQuery::Preview { request: Box::new(request(group, picked, quantise)), items: false, limit: Some(0), moves: Some(u32::MAX) })
 }
 
 /// The moves drawn over the lanes, in time order of where they go.

@@ -1038,6 +1038,25 @@ impl Screen {
             let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
             return self.chart_keys.run(*asked).map(|()| None).map_err(|why| actions::Refusal::Action(actions::ActionError::BadArguments { name: action.name().to_string(), why }));
         }
+        // The audio editor's: the one shown does what the key does, and this
+        // window holds what it shows.
+        if let Action::AudioEditor(_) | Action::AudioEditorView(_) = &action {
+            let source = self.platform.studio.borrow().source.get();
+            let _span = tracing::info_span!("action.run", action = %action.name(), source = source.word()).entered();
+            let done = match &action {
+                Action::AudioEditor(key) => self.audio_remote.key(*key).then_some(()).ok_or(audio_editor::AudioEditorError::NotShown),
+                Action::AudioEditorView(asked) => {
+                    // Read and let go of first: the signal can't be set while it's read.
+                    let next = self.audio_shown.peek().apply(asked);
+                    next.map(|next| {
+                        let mut shown = self.audio_shown;
+                        shown.set(next);
+                    })
+                }
+                _ => Ok(()),
+            };
+            return done.map(|()| None).map_err(actions::Refusal::AudioEditor);
+        }
         // A tool armed in the arrangement (a held `z`): its tool host's.
         if let Action::Arrangement(timeline::ArrangementAction::ArmTool { tool }) = &action {
             let source = self.platform.studio.borrow().source.get();
@@ -1557,11 +1576,6 @@ impl Screen {
             }
             return;
         }
-        // The audio editor's own keys: the editor shown does them.
-        if let Some(key) = audio_editor::AudioKey::named(&run.name) {
-            self.audio_remote.key(key);
-            return;
-        }
         // A command of the keymap's: resolved here, as `session do
         // command.<name>` is ([`Screen::run_command`]).
         if let Some(command) = key_bindings::Command::of_call(&run) {
@@ -1684,19 +1698,7 @@ impl Screen {
         use audio_editor_view::{Ask, Edit as Asked};
         use timeline_view_model::editing_ui::EngineAsk;
         match edit {
-            Asked::View(action) => {
-                let next = self.audio_shown.peek().apply(&action);
-                match next {
-                    Ok(next) => {
-                        let mut shown = self.audio_shown;
-                        shown.set(next);
-                    }
-                    Err(why) => {
-                        let mut refused = self.refused;
-                        refused.set(Some(why.to_string()));
-                    }
-                }
-            }
+            Asked::View(action) => self.run_action(Action::AudioEditorView(action)),
             Asked::Items(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Item).collect())),
             Asked::Editing(actions) => self.run(Edit::Together(actions.into_iter().map(project::ProjectAction::Editing).collect())),
             Asked::Engine(asks) => self.run(Edit::Engine(

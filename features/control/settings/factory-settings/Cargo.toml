@@ -15,5 +15,3 @@ key-profiles.workspace = true
 
 [dev-dependencies]
 actions.workspace = true
-# The audio editor's keys, by name.
-audio-editor.workspace = true

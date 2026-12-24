@@ -238,7 +238,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     for never in ["lighting", "lighting_rig", "ignition", "setlist", "core", "more"] {
         assert!(!offered.contains(&never), "{never} is offered: {offered:?}");
     }
-    for set in ["multitrack", "songs", "mix", "edit", "comp", "midi", "chart", "listen", "transport", "session", "devices", "window"] {
+    for set in ["multitrack", "drums", "songs", "mix", "edit", "comp", "midi", "chart", "listen", "transport", "session", "devices", "window"] {
         assert!(offered.contains(&set), "{set} isn't offered: {offered:?}");
     }
     let reply = server.handle(&mut session, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }));
@@ -250,7 +250,7 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
     eprintln!("heaviest: {:?}", &heaviest[..heaviest.len().min(14)]);
     assert!(size < SESSION_START_BUDGET, "{size} characters of {SESSION_START_BUDGET}");
     for needed in [
-        "read_get_setlist", "read_get_project", "transport_play", "mixer_set_volume", "mixer_set_trim", "mixer_set_polarity", "routing_set_send_level", "mix_snapshot_take_snapshot",
+        "read_get_setlist", "read_get_tracks", "read_get_items", "read_get_project", "transport_play", "mixer_set_volume", "mixer_set_trim", "mixer_set_polarity", "routing_set_send_level", "mix_snapshot_take_snapshot",
         "mix_snapshot_recall_snapshot", "listen_measure_mix", "listen_listen", "listen_align_mics", "project_file_save_session", "history_undo", "project_history_mark_history",
         "song_notes_read", "song_notes_write",
     ] {
@@ -270,6 +270,27 @@ fn session_starts_small_enough_for_a_client_and_offers_no_lighting() {
 /// What a Session start list may weigh: a client holds 200,000 characters
 /// of tools beside everything else it knows.
 const SESSION_START_BUDGET: usize = 36_000;
+/// And with `drums` beside it: a third of it is the preview, whose schema
+/// holds every request it can try.
+const DRUMS_BUDGET: usize = 100_000;
+
+/// An agent can only call what its client lists: the kit's editing names
+/// nothing that the start tools and `drums` don't hold, and stays small.
+#[test]
+fn a_kit_is_edited_with_the_start_tools_and_one_set_more() {
+    let server = session();
+    let tools = server.tools(&Session::with_sets(["multitrack", "drums"]));
+    let size = serde_json::to_string(&tools).unwrap().len();
+    eprintln!("multitrack and drums: {size} characters, {} tools", tools.len());
+    assert!(size < DRUMS_BUDGET, "{size} characters");
+    let offered = names(&tools);
+    let all = names(&server.tools(&Session::with_sets(["all"])));
+    let prompt = crate::session_prompts().into_iter().find(|prompt| prompt.name == "edit-drums").expect("the drums' prompt");
+    assert!(prompt.text.contains(r#"tools {sets: ["drums"]}"#), "it says which set to ask for");
+    for word in prompt.text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|word| all.contains(&(*word).to_owned())) {
+        assert!(offered.contains(&word.to_owned()), "{word} isn't offered");
+    }
+}
 
 #[test]
 fn session_has_a_prompt_for_each_of_its_jobs_and_each_names_real_tools() {

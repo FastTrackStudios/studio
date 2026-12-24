@@ -5,6 +5,8 @@
 //! item per stretch span (`crate::items::copies`), `item` having no
 //! stretch markers.
 
+use std::collections::BTreeSet;
+
 use editing::render::{Joins, Piece, TrackLanes, Warp};
 use item::{Item, ItemAction, ItemId};
 
@@ -12,6 +14,8 @@ use crate::items::{self, Placed};
 
 /// Two times this close are one edge, seconds (`render_ops`' `EDGE`).
 const EDGE: f64 = 1e-6;
+/// Two places this close are one, seconds: a thousandth of a sample's worth.
+const SAME: f64 = 2e-8;
 
 /// What makes one track's edit lane over `start..end` the `pieces` of its
 /// source lane, in the order to apply: what starts there cleared (one item
@@ -96,7 +100,39 @@ pub fn render(lanes: &TrackLanes, pieces: &[Piece], (start, end): (f64, f64), jo
             out.extend(items::copies(source, lanes.edit_lane, &placed, &lanes.guide, new_id));
         }
     }
+    keep_unchanged(&lanes.edit, &mut out);
     out
+}
+
+/// Leaves the items an edit takes out only to put the same back: a hit
+/// settled by hand changes the slices beside it, not the song's thousands.
+fn keep_unchanged(edit: &[Item], out: &mut Vec<ItemAction>) {
+    let removed: BTreeSet<ItemId> = out.iter().filter_map(|action| if let ItemAction::RemoveItem { id } = action { Some(*id) } else { None }).collect();
+    let mut going: Vec<&Item> = edit.iter().filter(|item| removed.contains(&item.id)).collect();
+    going.sort_by(|a, b| a.position.total_cmp(&b.position));
+    let mut kept = BTreeSet::new();
+    out.retain(|action| {
+        let ItemAction::AddItem { item } = action else { return true };
+        let near = going.partition_point(|was| was.position < item.position - EDGE);
+        let was = going[near..].iter().take_while(|was| was.position <= item.position + EDGE).find(|was| !kept.contains(&was.id) && same(was, item));
+        was.is_none_or(|was| !kept.insert(was.id))
+    });
+    out.retain(|action| !matches!(action, ItemAction::RemoveItem { id } if kept.contains(id)));
+}
+
+/// Whether two items sound and look the same, whatever their ids: their
+/// places to within [`SAME`], the rest exactly.
+fn same(was: &Item, now: &Item) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < SAME;
+    let places = near(was.position, now.position) && near(was.length, now.length) && near(was.offset, now.offset) && near(was.rate, now.rate);
+    let fades = near(was.fade_in.seconds, now.fade_in.seconds) && near(was.fade_out.seconds, now.fade_out.seconds);
+    if !places || !fades {
+        return false;
+    }
+    let mut like = now.clone();
+    (like.id, like.position, like.length, like.offset, like.rate) = (was.id, was.position, was.length, was.offset, was.rate);
+    (like.fade_in.seconds, like.fade_out.seconds) = (was.fade_in.seconds, was.fade_out.seconds);
+    like == *was
 }
 
 /// What takes `start..end` out of `item` (`clear_ops`): gone if it lies

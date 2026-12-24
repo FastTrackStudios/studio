@@ -127,6 +127,27 @@ fn its_keys_are_the_keymaps_and_a_click_in_it_picks_and_seeks() {
 }
 
 #[test]
+fn an_agents_request_does_what_the_key_does_and_says_when_nothing_is_shown() {
+    use audio_editor::{AudioEditorError, AudioKey};
+    let mut room = room();
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let mut window = Window::open_on(cody, None, "MIDI");
+    let refused = window.does(|screen| screen.run_request(AudioKey::ZoomIn.into()));
+    assert!(matches!(refused, Err(actions::Refusal::AudioEditor(AudioEditorError::NotShown))), "{refused:?}");
+
+    window.does(|screen| screen.open_editor(Opens::Item(ItemId(20))));
+    sized(&mut window);
+    let before = wide(&mut window);
+    window.does(|screen| screen.run_request(AudioKey::ZoomIn.into())).expect("shown now");
+    window.settle();
+    assert!((wide(&mut window) / before - 1.5).abs() < 1e-6, "nearer, as its key does");
+
+    window.does(|screen| screen.run_request(AudioEditorAction::SetEditTool { tool: EditTool::Trim }.into())).expect("a tool");
+    assert_eq!(window.does(|screen| screen.audio_shown.peek().tool), EditTool::Trim);
+}
+
+#[test]
 fn what_it_shows_is_the_windows_own() {
     let mut room = room();
     let cody = room.join(1, "Cody");

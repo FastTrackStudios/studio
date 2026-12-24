@@ -164,6 +164,7 @@ pub struct AudioView {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AudioEditorAction {
+    /// The tool in hand.
     SetEditTool {
         tool: EditTool,
     },
@@ -177,19 +178,24 @@ pub enum AudioEditorAction {
         track: TrackId,
         alone: bool,
     },
+    /// What the quantise bar is set to; its preview follows.
     SetQuantise {
         quantise: Quantise,
     },
+    /// The quantise bar open, its moves drawn, or put away.
     ShowQuantise {
         on: bool,
     },
+    /// The list of places worth a listen open, or put away.
     ShowJudge {
         on: bool,
     },
+    /// Whether a place heard plays round until stopped.
     SetAuditionLoop {
         on: bool,
     },
-    SetFollow {
+    /// Whether the view turns its page with the playhead.
+    SetViewFollow {
         on: bool,
     },
 }
@@ -202,6 +208,8 @@ pub enum AudioEditorError {
     NoGrid,
     #[error("swing goes to 50 %, strength to 100 %, and hits within at most 100 ms are left")]
     OutOfRange,
+    #[error("no audio editor is shown: select an audio item and open the Editor panel")]
+    NotShown,
 }
 
 impl AudioView {
@@ -230,7 +238,7 @@ impl AudioView {
             AudioEditorAction::ShowQuantise { on } => next.quantising = on,
             AudioEditorAction::ShowJudge { on } => next.judging = on,
             AudioEditorAction::SetAuditionLoop { on } => next.looping = on,
-            AudioEditorAction::SetFollow { on } => next.following = on,
+            AudioEditorAction::SetViewFollow { on } => next.following = on,
         }
         Ok(next)
     }

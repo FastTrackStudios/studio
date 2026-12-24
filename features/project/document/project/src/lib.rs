@@ -47,6 +47,7 @@ use alloc::{collections::BTreeMap, string::{String, ToString}, vec::Vec};
 pub mod lanes;
 mod apply;
 mod building;
+mod outline;
 mod parts;
 mod seek_preroll;
 mod undo;
@@ -54,6 +55,7 @@ mod undo;
 pub use self::seek_preroll::{MAX_SEEK_PREROLL_MS, SeekPreroll, SeekPrerollAction, SeekPrerollError};
 
 pub use parts::{Parts};
+pub use outline::{ItemsBetween, MOST_ITEMS, TrackLine};
 pub use building::{strip_actions, list_building_actions};
 
 use automation::{Automation, AutomationAction, AutomationError, AutomationItemAction, AutomationItemError, AutomationItems, Envelope};

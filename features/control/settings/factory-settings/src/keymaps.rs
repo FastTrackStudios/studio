@@ -95,7 +95,7 @@ mod tests {
         let unserved: Vec<String> = profile
             .bindings
             .iter()
-            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name) && audio_editor::AudioKey::named(&binding.run.name).is_none())
+            .filter(|binding| Command::of_call(&binding.run).is_none() && !actions::is_action(&binding.run.name))
             .map(|binding| format!("{} → {}", binding.keys, binding.run.name))
             .collect();
         assert!(unserved.is_empty(), "keys that run nothing: {unserved:#?}");

@@ -39,6 +39,7 @@ claude mcp add session -- session mcp
 | Set | Holds | Offered at the start |
 |---|---|---|
 | `multitrack` | the set and the song read (`read_get_setlist`, `read_get_project`, `studio_use_song`), the song's notes (`song_notes_read`, `song_notes_write`), the transport, the faders (`mixer_set_volume`, `_pan`, `_mute`, `_solo`, `_trim`, `_polarity`, `routing_set_send_level`), mix snapshots, `listen_measure_mix`, `listen_listen`, `listen_align_mics`, history marks, undo, save | yes (41 tools, about 28,000 characters) |
+| `drums` | a kit, or any parts edited together: set up, hits found, a preview, quantise, what is left to judge, settle or accept it, listen, export a copy (the `edit-drums` prompt; about 60,000 characters, where `edit` is 370,000) | no |
 | `songs` | the library, a setlist's order, keys, arrangements, notes and transitions, performing it, a song's key change | no |
 | `mix` | sends, routing, plug-ins and Signal chains on tracks (`effects_*`), presets, snapshots, variants, groups, vocal leveling | no |
 | `edit`, `comp`, `midi`, `chart` | items, tempo, markers, computed edits, takes, lanes and comps, MIDI notes, the chart and its lyrics | no |
@@ -54,6 +55,18 @@ and planning that moved to FastTrackStudio (`setlist_put_event`,
 `setlist_put_team`, `setlist_publish_setlist`…). Not even `all` holds the
 lighting lens (`lighting_*`). `run` still reaches any action of the table by
 name, and `actions` searches them all.
+
+**Read a song in parts.** `read_get_tracks` is its tracks, a line each, and
+`read_get_items {tracks, from, to, limit}` a stretch of its items.
+`read_get_project` is everything at once: 15 million characters for a song whose
+18 drum mics are cut at 1,300 places. `edit_read_events` and `edit_read_judge`
+take a `limit`, and a preview tells the 40 furthest moves unless `moves` asks
+for more.
+
+**The audio editor on screen.** `audio_editor_*` do what its keys and buttons do
+(`audio_editor_next_place`, `audio_editor_accept_place`…) and
+`audio_editor_view_*` set what it shows, in the window attached; with no audio
+editor open they say so. They are in the `edit` set.
 
 **Reading a song needs it open, or pointed at.** `studio_use_song {song:
 "<title>"}` points every later call at that song, open or not; its tracks,
@@ -74,7 +87,8 @@ shows. [`render.md`](render.md).
 
 1. **Read the set.** `read_get_setlist {setlist}`: its entries (song, title, key,
    transition) and, per song, whether it is here, its length and key.
-2. **Read the song.** `read_get_project`: `tracks` (id, name, parent, gain, pan,
+2. **Read the song.** `read_get_tracks`, then `read_get_items` for a stretch;
+   `read_get_project` for the rest: `tracks` (id, name, parent, gain, pan,
    trim, polarity), `sends`, `items`, `marks` (markers and sections), `tempo`,
    `snapshots`, `compings`, `mix_variants`. It is large: read a part at a time.
 3. **A way back.** `mix_snapshot_take_snapshot {id, name}` keeps faders, pans,
