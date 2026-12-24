@@ -25,12 +25,14 @@ use crate::show::ShowPage;
 use crate::rig::RigPage;
 use crate::shell::{Output, Page, Shell, ShellPress, Strip, Transport, bar_has_transport, use_shell};
 
-/// How the page is laid out: a phone's one column, an iPad upright (the
+/// How the page is laid out: a phone's one column, a phone on its
+/// side (two, and no stage), an iPad upright (the
 /// stage over the page), a wide window (the page beside the stage and the
 /// arrangement).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Phone,
+    Side,
     Tall,
     Wide,
 }
@@ -40,6 +42,7 @@ impl Layout {
     pub fn of(size: Option<(f64, f64)>) -> Layout {
         match size {
             None => Layout::Phone,
+            size if crate::shell::on_its_side(size) => Layout::Side,
             Some((width, height)) if crate::shell::form_factor(width, height) == app_shell::ui::FormFactor::Phone => Layout::Phone,
             Some((width, height)) if width >= 960.0 && width > height => Layout::Wide,
             Some(_) => Layout::Tall,
@@ -50,6 +53,7 @@ impl Layout {
     pub fn class(self) -> &'static str {
         match self {
             Layout::Phone => "is-phone",
+            Layout::Side => "is-side",
             Layout::Tall => "is-tall",
             Layout::Wide => "is-wide",
         }
@@ -246,8 +250,10 @@ pub fn Pages(
     };
     // An action's controls open where the stage was: the pads don't move.
     let staged = layout == Layout::Phone && stage() && !home && !(page == Page::Busk && ui.read().controls_open());
+    // The busk page has its own view badge, and Home has none.
+    let viewed = page != Page::Busk && !home;
     // A wide window's transport is on its control bar.
-    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: !matches!(page, Page::Busk | Page::Show) || home } });
+    let song = playing.filter(|_| !bar_has_transport((shell.size)())).map(|playing| rsx! { SongBar { shell, progress, playing, slim: layout == Layout::Side || !matches!(page, Page::Busk | Page::Show) || home } });
     rsx! {
         Room { class: "gn-pages {layout.class()}",
             // The view queued or blind rings the page, so it can't be missed.
@@ -255,8 +261,8 @@ pub fn Pages(
                 if staged {
                     div { class: if matches!(page, Page::Busk | Page::Show) { "gn-stage" } else { "gn-stage low" }, "data-lights-feed": "", {feed.clone()} }
                 }
-                div { class: if staged { "gn-body staged" } else { "gn-body" },
-                    if page != Page::Busk && !home {
+                div { class: if staged { "gn-body staged" } else if viewed { "gn-body viewed" } else { "gn-body" },
+                    if viewed {
                         ViewBar { send }
                     }
                     {body}
@@ -266,7 +272,7 @@ pub fn Pages(
                     div { class: "gn-ring v-{view.name().to_lowercase()}" }
                 }
             }
-            if layout != Layout::Phone {
+            if matches!(layout, Layout::Tall | Layout::Wide) {
                 div { class: "gn-beside",
                     if stage() || arrangement.is_none() {
                         div { class: "gn-stage", "data-lights-feed": "", {feed} }
@@ -345,6 +351,7 @@ mod tests {
     #[test]
     fn an_ipad_upright_stacks_and_a_wide_window_sits_side_by_side() {
         assert_eq!(Layout::of(Some((402.0, 874.0))), Layout::Phone);
+        assert_eq!(Layout::of(Some((844.0, 390.0))), Layout::Side);
         assert_eq!(Layout::of(Some((820.0, 1180.0))), Layout::Tall);
         assert_eq!(Layout::of(Some((1180.0, 820.0))), Layout::Wide);
         assert_eq!(Layout::of(Some((1440.0, 900.0))), Layout::Wide);

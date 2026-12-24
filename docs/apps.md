@@ -133,7 +133,7 @@ a client sees.
 Session, Signal and Ignition don't each carry the planning, teams and
 client UI. Each pulls the set from FastTrackStudio and opens straight into
 its own view (no Overview in front since 2026-12-15, see "No launchers") (Session · Mixer · FX · Editor,
-Signal · Switches · Macros · Browser, Ignition · Looks · FX · Rig). The
+Signal · Switches · Macros · Browser, Ignition · Busk · Show · Looks · Colours · Groups · FX · Rig). The
 same sign-in (fts-auth) and storage (Drive, the VPS vault) cover all four.
 
 Follows from this:

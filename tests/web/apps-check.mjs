@@ -4,9 +4,9 @@
 // `/home`), opened on the made-up library at a
 // phone's and a desktop's width. Each lands on a set's Overview; Open goes
 // into its view; every tab of the view shows its page; Back returns to the
-// Overview. Ignition is its view alone (docs/apps.md, "No launchers"): it
-// lands on the set's live page, the set loaded from the foot's set button,
-// with no Overview, Open, Back or places. Signal opens straight into the rig
+// Overview. Ignition is its view alone (docs/apps.md, "No launchers"): its own
+// window on the busk page, the set loaded from its Home, with no Overview,
+// Open, Back or places. Signal opens straight into the rig
 // (its `/home` names no set: no library, no sign-in): the rig's screen, Load
 // and Unload, its views; a set's address still opens the set's Overview.
 // The console must stay free of errors. Screenshots of the
@@ -61,11 +61,9 @@ const APPS = [
     places: [], own: null, foreign: "/signal",
     // Its view alone: no Overview, Open, Back or places in front of it.
     alone: true,
-    overview: ["Overview"],
-    view: ["Ignition", "Looks", "FX", "Rig"],
-    // Its More: the lighting cue list, the rig's addresses, colour presets.
-    more: true,
-    shows: () => `!!document.getElementById("ignition-stage-frame")`,
+    // Its own window's pages (ignition-pages), by their marks.
+    view: ["Busk", "Show", "Looks", "FX", "Rig"],
+    shows: (tab) => `document.querySelector("[data-page-shown]")?.dataset.pageShown === ${JSON.stringify(tab.toLowerCase())}`,
   },
   {
     name: "signal", package: "signal",
@@ -264,28 +262,41 @@ async function run() {
   const on = () => js(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab ?? ""`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  // An app that is its view alone (Ignition): the set's live page at once,
-  // the set named on the foot's button and loaded from its sheet; every tab
-  // of the view shows its page; no Overview, Open, Back or places; a link to
-  // another app's place lands on the live page too.
+  // An app that is its view alone (Ignition): its own window, on the busk
+  // page at once, the set loaded; each page opens from the phone's foot or
+  // the desktop's bar; Home lists the set and loads another; no Overview,
+  // Open, Back or places; a link to another app's place lands there too.
   const aloneWalk = async (app, tag, label, origin) => {
-    const landed = await until(`(() => { const t = [...document.querySelectorAll("[data-home-pill] [data-home-tab]")].map((b) => b.dataset.homeTab).filter(Boolean); return t.includes(${JSON.stringify(app.view[0])}) && document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])} && t; })()`, 20000);
-    check(`${tag}: lands on the live page, ${app.view.join(" · ")}`, same(landed, app.more ? [...app.view, "More"] : app.view), landed ? landed.join(" · ") : (await pill()).join(" · "));
-    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && ![...document.querySelectorAll("[data-home-pill] [data-home-tab]")].some((b) => b.dataset.homeTab === "Overview")`);
-    check(`${tag}: no Overview, Open, Back or places in front of it`, nothingInFront === true);
-    const named = await until(`document.querySelector("[data-home-press=sets]")?.dataset.homeSetOpen ?? ""`, 10000);
-    check(`${tag}: the set's button names the set`, named === "Sunday Morning", named || "no set button");
-    await press("[data-home-press=sets]");
+    const landed = await until(app.shows(app.view[0]), 20000);
+    check(`${tag}: lands on the busk page`, landed === true);
+    const goTo = (tab) => js(`(() => {
+      const bar = document.querySelector(${JSON.stringify(`[data-page=${tab.toLowerCase()}]`)});
+      const foot = [...document.querySelectorAll(".as-pill-tab")].find((b) => b.innerText.trim() === ${JSON.stringify(tab)});
+      const at = bar ?? foot; at?.click(); return !!at; })()`);
+    const pages = await js(`document.querySelectorAll(".as-pill-tab").length || document.querySelectorAll("[data-ignition-window] [data-page]").length`);
+    check(`${tag}: ${app.view.join(" · ")}`, pages === app.view.length, `${pages} pages`);
+    const nothingInFront = await js(`!document.querySelector("[data-home-press=open-view]") && !document.querySelector("[data-home-press=back]") && !document.querySelector("[data-home-sidebar]") && !document.querySelector("[data-home-pill]")`);
+    check(`${tag}: no Overview, Open, Back, places or second foot`, nothingInFront === true);
+    if (label === "desktop") {
+      const tabs = await js(`[...document.querySelectorAll("[data-tab]")].map((b) => b.dataset.tab)`);
+      check(`${tag}: the set's songs are the window's tabs`, tabs.length > 1, tabs.join(" · "));
+    }
+    await press("[data-strip-press=home]");
+    const named = await until(`document.querySelector("[data-ignition-home]")?.innerText.includes("Sunday Morning")`, 10000);
+    check(`${tag}: Home names the set`, named === true);
+    await wait(300);
+    await shot(`${app.name}-${label}-home`);
+    await press("[data-home-press=load-set]");
     const sheet = await until(`(() => { const s = [...document.querySelectorAll("[data-home-sets-sheet] [data-home-set]")].map((b) => b.dataset.homeSet); return s.length && s; })()`, 10000);
-    check(`${tag}: Load a setlist lists the sets and Realtime`, !!sheet && sheet.includes("Sunday Morning") && sheet.includes("realtime"), sheet ? sheet.join(" · ") : "no sheet");
+    check(`${tag}: Load lists the sets and Realtime`, !!sheet && sheet.includes("Sunday Morning") && sheet.includes("realtime"), sheet ? sheet.join(" · ") : "no sheet");
     await wait(400);
     await shot(`${app.name}-${label}-load-a-setlist`);
     await js(`document.querySelector(".ln-scrim")?.click()`);
     await until(`!document.querySelector("[data-home-sets-sheet]")`, 5000);
     for (const tab of app.view) {
-      await js(`[...document.querySelectorAll("[data-home-pill] [data-home-tab]")].find((b) => b.dataset.homeTab === ${JSON.stringify(tab)})?.click()`);
-      const here = await until(`(document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(tab)}) && (${app.shows(tab)})`, 30000);
-      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
+      await goTo(tab);
+      const here = await until(app.shows(tab), 30000);
+      check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await js(`document.querySelector("[data-page-shown]")?.dataset.pageShown ?? "none"`)}`);
       if (tab === app.view[0]) {
         const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
         const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
@@ -294,11 +305,11 @@ async function run() {
       } else {
         await wait(400);
       }
-      if (tab === app.view[0] || label === "desktop") await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
+      await shot(`${app.name}-${label}-${tab.toLowerCase()}`);
     }
     await page("Page.navigate", { url: `${origin}${app.foreign}?fixture` });
-    const foreign = await until(`document.querySelector("[data-home-pill] [data-home-on=page]")?.dataset.homeTab === ${JSON.stringify(app.view[0])}`, 60000);
-    check(`${tag}: ${app.foreign} (another app's) lands on the live page`, foreign === true, foreign ? "" : `on ${await on()}`);
+    const foreign = await until(app.shows(app.view[0]), 60000);
+    check(`${tag}: ${app.foreign} (another app's) lands on the busk page`, foreign === true);
   };
 
   // An app whose home is its rig (Signal): the rig's screen at once, with no
@@ -452,13 +463,7 @@ async function run() {
           check(`${tag}: ${tab} shows its page`, here === true, here ? "" : `on ${await on()}`);
           // The view's first tab at both widths; the rest at the desktop's.
           if (tab === app.view[0] || label === "desktop") {
-            if (app.name === "ignition" && tab === app.view[0]) {
-              // The stage's own page: drawn on WebGPU (SwiftShader here).
-              const host = `document.getElementById("ignition-stage-frame")?.contentDocument?.getElementById("ignition-stage-host")`;
-              const stage = await until(`(() => { const h = ${host}; const s = h?.dataset.stage; return (s === "drawn" || s?.startsWith("failed")) && { ...h.dataset }; })()`, 120000);
-              check(`${tag}: the stage draws`, stage?.stage === "drawn", stage ? `${stage.stage}, ${stage.pictures} picture(s), fed ${stage.fed}, ${stage.lit} lit` : "no stage");
-              await wait(1500);
-            } else if (app.name === "session") {
+            if (app.name === "session") {
               await wait(800);
             } else {
               await wait(400);

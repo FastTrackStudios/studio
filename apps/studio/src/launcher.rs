@@ -444,7 +444,11 @@ pub fn browse_song(hub: &mut Hub, loaded: &Loaded, setlist: &SetlistId, entry: E
     match launcher_model::loaded::browse(loaded, setlist, entry) {
         Browse::Read | Browse::Live => Ok(()),
         Browse::GoTo(entry) => hub.perform(PerformAction::GoToSong { entry }, now_ms),
-        Browse::Open(entry) => open_heard_by_references(hub, setlist, Some(entry), now_ms),
+        Browse::Open(entry) => {
+            // The clock Realtime's effects ran on: the set waits for Play.
+            transport::Transport::execute(&*hub.engine().transport, transport::TransportAction::Stop).map_err(|why| why.to_string())?;
+            open_heard_by_references(hub, setlist, Some(entry), now_ms)
+        }
     }
 }
 

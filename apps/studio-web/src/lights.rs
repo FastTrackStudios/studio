@@ -1,5 +1,5 @@
-//! Ignition's tabs on the web: the Lights page (launcher-view's
-//! `LightsView`) with the 3D stage as its feed.
+//! Ignition's tabs on the web: its pages (`ignition-pages`) with the 3D
+//! stage as their picture.
 //!
 //! The stage is a page of its own (`apps/studio-web/stage-page`, served at
 //! `stage/`), held in a frame and fetched only when an Ignition tab first
@@ -31,21 +31,26 @@ pub fn stage() -> String {
 #[component]
 pub fn LightsTab(
     tab: Tab,
-    realtime: bool,
-    width: f64,
     library: Library,
-    #[props(default)] seconds: Option<f64>,
+    /// Where the song playing is, seconds (none: nothing plays here).
+    #[props(default)]
+    seconds: Option<f64>,
+    /// Where the song shown is, seconds.
+    at: ReadSignal<f64>,
+    #[props(default)] playing: bool,
+    /// The song's progress bar.
+    #[props(default)]
+    progress: Option<Element>,
     #[props(default)] folder: Option<String>,
     /// The song a laptop's arrangement shows and plays (none: a phone's
     /// page, which has no arrangement).
     #[props(default)]
     arranged: Option<Arranged>,
-    /// A page of Ignition's opened (the Console's look and colour chips).
+    /// A page of Ignition's opened (the busk page's look and colour).
     #[props(default)]
     on_open: Option<EventHandler<Tab>>,
 ) -> Element {
-    let _ = width;
-    // The Console's asks: what its busk (the page's, shared) asks of the
+    // The busk page's asks: what its busk (the page's, shared) asks of the
     // desk goes to the stage page's engine; a page asked for opens.
     let on_light = EventHandler::new(move |ask: launcher_model::live_fx::LightAsk| match ask {
         launcher_model::live_fx::LightAsk::Drives(drives) => post_drives(&drives),
@@ -58,24 +63,50 @@ pub fn LightsTab(
         // presets, and AUTO's planner, which read the desk the page hasn't.
         _ => {}
     });
-    let status = match (realtime, seconds) {
-        (true, _) => "Realtime · the stage".to_owned(),
-        (false, Some(_)) => "The song's show".to_owned(),
-        (false, None) => "The stage".to_owned(),
-    };
     let org = matches!(library.drive, studio_web_assembly::AnyDrive::Web(_)).then(|| library.org.0.clone());
     // The show the song names, when its file is in the library: played on the stage at the song's seconds.
     let show = folder.as_deref().and_then(|folder| crate::library::song_show(&library, std::path::Path::new(folder)));
     let shows = show.as_ref().map_or_else(Default::default, |show| launcher_model::ignition::Shows { names: vec![show.name.clone()], loaded: Some(show.name.clone()), ..Default::default() });
     rsx! {
-        launcher_view::LightsView {
+        ignition_pages::pages::Pages {
             tab,
-            status,
             shows,
-            at: seconds.unwrap_or(0.0),
+            at,
+            // A browser sends no DMX.
+            output: ignition_pages::shell::Output::Off,
+            playing,
+            progress,
             feed: rsx! { IgnitionStage { org, seconds, show, library: library.clone() } },
             on_light,
             arrangement: arranged.map(|arranged| rsx! { IgnitionArrangement { arranged } }),
+        }
+    }
+}
+
+/// Ignition's window on the web: the family's frame, the set's songs its
+/// tabs, and the page in it.
+#[cfg(not(feature = "split"))]
+#[component]
+pub fn IgnitionWindow(
+    at: Signal<launcher_model::navigation::Where>,
+    order: Signal<Option<launcher_model::RunningOrder>>,
+    on_press: EventHandler<launcher_model::Press>,
+    launcher: Element,
+) -> Element {
+    let (width, height) = (crate::browser::use_width(), crate::browser::use_height());
+    let size = use_memo(move || Some((width(), height())));
+    let songs = use_memo(move || order.read().as_ref().map(|order| order.songs().iter().map(|row| row.title.clone()).collect::<Vec<_>>()).unwrap_or_default());
+    let open = use_memo(move || order.read().is_some().then(|| at.read().song));
+    let on_song = move |n: usize| {
+        let entry = order.peek().as_ref().and_then(|order| order.songs().get(n).map(|row| row.entry));
+        if let Some(entry) = entry {
+            on_press.call(launcher_model::Press::Song(entry));
+        }
+    };
+    rsx! {
+        ignition_pages::shell::IgnitionFrame { title: "Ignition", size,
+            tabs: rsx! { ignition_pages::shell::SongTabs { songs, open, on_song } },
+            {launcher}
         }
     }
 }
