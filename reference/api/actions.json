@@ -1,5 +1,5 @@
 {
-"version": "1.3",
+"version": "1.6",
 "contracts": {
 "account": {
  "actions": {
@@ -288,6 +288,7 @@
   "chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "double_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "enter_pitch": {"effect":"changes","input":{"properties":{"add":{"default":false,"type":"boolean"},"note":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["note"],"type":"object"},"since":"1.4"},
   "enter_rest": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "enter_space": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "extend_chart_selection": {"effect":"changes","input":{"properties":{"by":{"format":"int32","type":"integer"}},"required":["by"],"type":"object"},"since":"1.0"},
@@ -296,6 +297,7 @@
   "extend_chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "halve_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
+  "insert_note": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.5"},
   "leave_chart_input": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "lengthen_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "make_tuplet": {"effect":"changes","input":{"properties":{"notes":{"format":"uint8","maximum":255,"minimum":0,"type":"integer"}},"required":["notes"],"type":"object"},"since":"1.0"},
@@ -444,6 +446,7 @@
  "actions": {
   "add_comp_area": {"effect":"changes","input":{"properties":{"area":{"$ref":"#/$defs/Area"},"comp":{"$ref":"#/$defs/CompId"},"owner":{"$ref":"#/$defs/Owner"}},"required":["comp","area","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "add_lane": {"effect":"changes","input":{"properties":{"at":{"default":null,"format":"uint32","minimum":0,"type":["integer","null"]},"lane":{"$ref":"#/$defs/Lane"},"owner":{"$ref":"#/$defs/Owner"}},"required":["lane","owner"],"type":"object"},"needs":"edit","since":"1.0"},
+  "audition_lane": {"effect":"changes","input":{"properties":{"lane":{"anyOf":[{"$ref":"#/$defs/LaneId"},{"type":"null"}],"default":null},"owner":{"$ref":"#/$defs/Owner"}},"required":["owner"],"type":"object"},"needs":"edit","since":"1.6"},
   "clear_comp": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/CompId"},"owner":{"$ref":"#/$defs/Owner"}},"required":["id","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "comp_whole_lane": {"effect":"changes","input":{"properties":{"comp":{"$ref":"#/$defs/CompId"},"end":{"format":"double","type":"number"},"lane":{"$ref":"#/$defs/LaneId"},"owner":{"$ref":"#/$defs/Owner"},"start":{"format":"double","type":"number"}},"required":["comp","lane","start","end","owner"],"type":"object"},"needs":"edit","since":"1.0"},
   "create_comp": {"effect":"changes","input":{"properties":{"id":{"$ref":"#/$defs/CompId"},"name":{"type":"string"},"owner":{"$ref":"#/$defs/Owner"}},"required":["id","name","owner"],"type":"object"},"needs":"edit","since":"1.0"},

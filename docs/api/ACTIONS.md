@@ -1,4 +1,4 @@
-# Every action, version 1.3
+# Every action, version 1.6
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -295,6 +295,7 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `move_comp` | Move a comp to place `to` in the list (0 is first). | changes | `id`, `owner`, `to` | 1.0 |
 | `set_record_lane` | The lane new recordings land on, or none. | changes | `lane`?, `owner` | 1.0 |
 | `play_lane` | Let one lane sound throughout: choose a take. | changes | `lane`, `owner` | 1.0 |
+| `audition_lane` | Hear one lane instead of what's chosen, to compare (none: what's chosen again). | changes | `lane`?, `owner` | 1.6 |
 | `play_next_lane` | Choose the next lane down (or, `back`, up), round the end. | changes | `back`?, `owner` | 1.0 |
 | `create_comp` | Make an empty comp and choose it. | changes | `id`, `name`, `owner` | 1.0 |
 | `duplicate_comp` | Copy a comp under a new id and name, and choose the copy. | changes | `id`, `name`, `new_id`, `owner` | 1.0 |
@@ -645,6 +646,8 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `chart_paste_half` | The notes copied, pasted at half their length (Ctrl+Shift+Q). | changes |  | 1.3 |
 | `chart_paste_double` | The notes copied, pasted at double their length (Ctrl+Shift+W). | changes |  | 1.3 |
 | `chart_swap` | What was copied before pasted at the notes selected, and they copied in its place (Ctrl+Shift+X). | changes |  | 1.3 |
+| `enter_pitch` | In note input, the key `note` of a MIDI keyboard (60 is middle C) entered at the cursor, spelled by the key signature; with `add`, added to the chord just entered (a key pressed while another is held). | changes | `add`?, `note` | 1.4 |
+| `insert_note` | In note input, a note `letter` (A to G) put in before what is at the cursor, the later notes of its voice moved on (Ctrl+Shift+A to G). | changes | `letter` | 1.5 |
 | `toggle_slur` | A slur over the notes selected, or away (S). | changes |  | 1.0 |
 | `toggle_beam` | One beam over the notes selected in place of the meter's, a note alone by itself, or the meter's again. | changes |  | 1.0 |
 | `toggle_tenuto` | The notes selected held their full length, or not. | changes |  | 1.0 |

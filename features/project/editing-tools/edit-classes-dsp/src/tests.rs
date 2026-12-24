@@ -3,6 +3,7 @@
 //! drum code gave. Then the same rules on a material with no drum words.
 
 use editing::{ClassLabel, ClassSpec, Preset};
+use track::{Track, TrackId, Tracks};
 
 use super::*;
 use crate::presets::{OTHER, TOMS, drums};
