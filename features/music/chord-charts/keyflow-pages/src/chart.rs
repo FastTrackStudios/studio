@@ -365,13 +365,13 @@ fn line_of(text: &str, at: usize) -> u32 {
     u32::try_from(before.matches('\n').count() + 1).unwrap_or(u32::MAX)
 }
 
-/// Where the section a refusal names (`Section Intro has …`) is headed,
+/// Where the section a refusal names (`Intro is 5 bars as written, …`) is headed,
 /// else line 1.
 fn section_line(text: &str, why: &str) -> u32 {
     let named = why
-        .strip_prefix("Section ")
-        .and_then(|rest| rest.split(" has ").next())
-        .unwrap_or_default()
+        .split_once(" bars as written")
+        .and_then(|(told, _)| told.rsplit_once(" is "))
+        .map_or("", |(name, _)| name)
         .to_lowercase();
     let short = match named.as_str() {
         "intro" => "in",
