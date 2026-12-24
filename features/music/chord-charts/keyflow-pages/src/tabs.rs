@@ -13,6 +13,46 @@ use crate::chart::OpenChart;
 use crate::live::Live;
 use crate::state::{Entry, Keyflow};
 
+/// What the chart on screen is remembered as, for this window.
+const ON_SCREEN: &str = "on-screen";
+
+/// A page loaded again (a reload, or a phone that had let it go) opens on
+/// the chart it showed, once the library lists it. A chart opened first is
+/// what is wanted instead.
+pub(crate) fn use_chart_after_reload(keyflow: Keyflow) {
+    let memory = use_hook(|| keyflow.supply.peek().as_ref().and_then(|supply| supply.memory.clone()));
+    let mut wanted = use_signal({
+        let memory = memory.clone();
+        move || {
+            memory
+                .and_then(|memory| memory.0.get_here(ON_SCREEN))
+                .filter(|from| !from.is_empty())
+        }
+    });
+    // The library's first chart, where one is up from the start.
+    let first = use_hook(|| keyflow.tabs.peek().shown);
+    use_effect(move || {
+        let Some(from) = wanted() else { return };
+        let entry = keyflow.library.read().iter().find(|entry| entry.from == from).cloned();
+        if keyflow.tabs.read().shown != first {
+            wanted.set(None);
+        } else if let Some(entry) = entry {
+            wanted.set(None);
+            keyflow.open(&entry);
+        }
+    });
+    let shown = use_memo(move || match keyflow.space() {
+        SpaceId::Chart => keyflow.chart.read().from.clone(),
+        SpaceId::Home => String::new(),
+    });
+    use_effect(move || {
+        let shown = shown();
+        if let Some(memory) = memory.as_ref().filter(|_| wanted.read().is_none()) {
+            memory.0.set_here(ON_SCREEN, &shown);
+        }
+    });
+}
+
 /// Which tab: never used again once it's closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TabId(u64);
@@ -315,6 +355,7 @@ impl Keyflow {
         self.agreed.set(agreed);
         // Changed by someone else while it was parked: the text has it too.
         self.text_follows();
+        self.tempo_mark.set(crate::state::tempo_counted(&last_page));
         self.last_page.set(last_page);
         self.resume.set(resume);
         self.bare.set(true);
@@ -359,6 +400,13 @@ impl Keyflow {
 
     /// The open chart kept at `from` is kept at `to` from now on.
     pub fn moved(self, from: &str, to: &str) {
+        self.carry_marks(from, to);
+        self.carry_unread(from, to);
+        let mut practices = self.practices;
+        let practised = practices.write().remove(from);
+        if let Some(now) = practised {
+            practices.write().insert(to.to_owned(), now);
+        }
         let Some(id) = self.tab_at(from) else { return };
         let (mut tabs, mut chart) = (self.tabs, self.chart);
         let mut tabs = tabs.write();
@@ -398,7 +446,7 @@ impl Keyflow {
                 if let Ok(page) = parked.chart.page() {
                     parked.last_page = page;
                 }
-                (parked.chart.revision != before && live.saves).then(|| parked.chart.clone())
+                (live.keeper.owed() || (parked.chart.revision != before && live.keeper.is_here())).then(|| parked.chart.clone())
             };
             if let Some((saved, chart)) = self.saved.zip(keep) {
                 saved.call(chart);

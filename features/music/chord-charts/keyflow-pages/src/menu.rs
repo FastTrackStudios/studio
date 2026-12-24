@@ -4,12 +4,12 @@
 //! the selection, by the same action its key runs.
 
 use app_frame::look::{DIM, INK, PILL, RIM};
-use chart::{Articulation, ChartViewAction as V};
+use chart::{Articulation, ChartViewAction as V, Starts};
 use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
 
-use crate::actions::Action;
+use crate::actions::{Action, Mark};
 use crate::state::Keyflow;
 
 /// What a row runs.
@@ -105,14 +105,33 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
         vec![
             (one_bar, Row::window("Add chord", Action::TypeChord)),
             (one_bar, Row::window("Words", Action::Words)),
+            // A chord's symbol is its beat; on notes it is theirs.
+            (
+                matches!(page.selected, Selected::Beat { .. }) && !noted,
+                Row::window("Fretboard shape…", Action::Frets),
+            ),
         ],
         // On notes these are their bar's, and the key closes up what is left
         // of it.
         vec![
             (in_a_bar && !alone, Row::window("Add a bar after", Action::AddBar)),
             (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
+            (
+                one_bar && !alone && page.selected.bar() == Some(1),
+                Row::window("A quarter's pickup before it", Action::Pickup(1, 4)),
+            ),
+            (
+                one_bar && !alone,
+                Row::window("Start a line here", Action::Mark(Mark::Break(Starts::Line))),
+            ),
+            (
+                one_bar && !alone,
+                Row::window("Start a page here", Action::Mark(Mark::Break(Starts::Page))),
+            ),
         ],
         vec![
+            (true, Row::window("Go to a bar or section", Action::GoTo)),
+            (true, Row::window("Transpose to a key", Action::TransposeTo)),
             (
                 true,
                 Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
@@ -141,10 +160,14 @@ fn clipboard_rows(page: &PageState, alone: bool, copied: Copied) -> Vec<(bool, R
     let bars = matches!(page.selected, Selected::Bar(_) | Selected::Bars { .. });
     let stretched = in_a_bar && copied.notes;
     vec![
-        (alone, Row::window("Cut", Action::CutNotes)),
+        (alone || bars, Row::window("Cut", Action::CutNotes)),
         (in_a_bar, Row::window("Copy", Action::CopyBars)),
         (bars, Row::window("Copy the chords only", Action::CopyChords)),
         (in_a_bar && (copied.bars || copied.notes), Row::window("Paste", Action::PasteBars)),
+        (
+            in_a_bar && !alone && copied.bars,
+            Row::window("Paste as new bars before", Action::PasteAsNewBars),
+        ),
         (
             stretched,
             Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
@@ -195,8 +218,9 @@ const EDGE: f64 = 5.0;
 const TOUCH_ROW: f64 = 44.0;
 const FOOT: f64 = 172.0;
 
-/// `groups` without what the keys under the menu do.
-fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
+/// `groups` without what the keys under the menu do, and with the palette,
+/// unless it is there beside the chart (`palette`).
+fn beyond_the_keys(groups: Vec<Vec<Row>>, palette: bool) -> Vec<Vec<Row>> {
     let on_a_key = |row: &Row| {
         matches!(
             row.runs,
@@ -204,18 +228,32 @@ fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
                 | Runs::Page { view: V::ChartDelete, .. }
         )
     };
-    groups
-        .into_iter()
+    let all = (!palette).then(|| vec![Row::window("All marks and symbols", Action::Palette)]);
+    all.into_iter()
+        .chain(groups)
         .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
         .filter(|group| !group.is_empty())
         .collect()
 }
 
+/// What stays clear in a window of `room`: a phone on its side has a row of
+/// keys less.
+fn foot(room: (f64, f64)) -> f64 {
+    if room.0 > room.1 && room.1 < 500.0 {
+        FOOT - TOUCH_ROW
+    } else {
+        FOOT
+    }
+}
+
 /// Where the menu `tall` high goes by finger, and how high it is there: over
 /// the keys at the foot, at the right, what doesn't fit scrolled to.
 fn over_the_keys(tall: f64, room: (f64, f64)) -> ((f64, f64), f64) {
-    let shown = tall.min(room.1 - FOOT - 16.0).max(TOUCH_ROW);
-    (((room.0 - WIDTH - 8.0).max(0.0), (room.1 - FOOT - 8.0 - shown).max(0.0)), shown)
+    let shown = tall.min(room.1 - foot(room) - 16.0).max(TOUCH_ROW);
+    (
+        ((room.0 - WIDTH - 8.0).max(0.0), (room.1 - foot(room) - 8.0 - shown).max(0.0)),
+        shown,
+    )
 }
 
 /// How tall the menu of `groups` is with rows `row` high, px.
@@ -241,7 +279,10 @@ pub(crate) fn open(keyflow: Keyflow, at: (f64, f64)) {
 fn close(keyflow: Keyflow) {
     let mut menu = keyflow.menu;
     menu.set(None);
-    keyflow.page_takes_keys();
+    // A field opened by finger has the keyboard.
+    if keyflow.touch_pane().is_none() {
+        keyflow.page_takes_keys();
+    }
 }
 
 /// A key pressed in the window: an open menu closes. True when that was all
@@ -256,6 +297,8 @@ pub(crate) fn key_down(keyflow: Keyflow, name: &str) -> bool {
 
 /// A row pressed: what it runs run, as its key would.
 fn choose(keyflow: Keyflow, runs: Runs) {
+    // First: what it runs may open a field, which takes the keyboard.
+    close(keyflow);
     match runs {
         Runs::Window(action) => keyflow.run(action),
         Runs::Page { view, .. } => {
@@ -264,7 +307,6 @@ fn choose(keyflow: Keyflow, runs: Runs) {
             said.set(refused);
         }
     }
-    close(keyflow);
 }
 
 /// The menu, while it's open, over a layer that takes the press outside it.
@@ -281,7 +323,11 @@ pub fn ChartMenu() -> Element {
     let groups = rows(&keyflow.page.read(), copied);
     let room = (keyflow.viewport)();
     let by_finger = room.filter(|_| keyflow.touch_pane().is_some());
-    let groups = if by_finger.is_some() { beyond_the_keys(groups) } else { groups };
+    let groups = if by_finger.is_some() {
+        beyond_the_keys(groups, !keyflow.phone() && keyflow.shown_layout().left.shown)
+    } else {
+        groups
+    };
     let ((left, top), tallest) = match by_finger {
         Some(room) => {
             let (at, shown) = over_the_keys(height(&groups, TOUCH_ROW), room);
@@ -353,12 +399,34 @@ mod tests {
             ..PageState::default()
         };
         let every = rows(&page, Copied { bars: true, notes: true });
-        let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
+        let labels = |palette: bool| -> Vec<&str> {
+            let left = beyond_the_keys(every.clone(), palette);
+            left.into_iter().flatten().map(|row| row.label).collect()
+        };
+        let left = labels(false);
+        assert!(!labels(true).contains(&"All marks and symbols"), "the palette is there already");
         assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
         assert!(
-            left.contains(&"Paste at half length") && left.contains(&"Add a bar after"),
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after") && left.contains(&"All marks and symbols"),
             "{left:?}"
         );
+    }
+
+    #[test]
+    fn a_bars_menu_cuts_it_puts_bars_before_it_and_starts_a_line() {
+        let copied = Copied { bars: true, notes: false };
+        let labels = |selected: Selected| -> Vec<&str> {
+            let page = PageState {
+                selected,
+                ..PageState::default()
+            };
+            rows(&page, copied).into_iter().flatten().map(|row| row.label).collect()
+        };
+        let bar = labels(Selected::Bar(2));
+        for label in ["Cut", "Paste as new bars before", "Start a line here", "Go to a bar or section"] {
+            assert!(bar.contains(&label), "{label}: {bar:?}");
+        }
+        assert!(!labels(Selected::Nothing).contains(&"Paste as new bars before"));
     }
 
     #[test]
@@ -367,7 +435,7 @@ mod tests {
             for tall in [44.0, 300.0, 1200.0] {
                 let ((x, y), shown) = over_the_keys(tall, room);
                 assert!(x >= 0.0 && x + WIDTH <= room.0, "{room:?}");
-                assert!(y >= 0.0 && y + shown <= room.1 - FOOT, "{room:?} {tall}: {y} {shown}");
+                assert!(y >= 0.0 && y + shown <= room.1 - foot(room), "{room:?} {tall}: {y} {shown}");
             }
         }
     }

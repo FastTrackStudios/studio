@@ -37,6 +37,31 @@ impl ChartLayoutEngine {
             systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + at).collect()));
             return systems;
         }
+        let systems = self.group_units_into_systems(measures, content_width, measured_min);
+        // A line that would end inside a sign's bars (`%%`) ends before them.
+        let split = systems
+            .iter()
+            .filter_map(|system| {
+                let &first = system.first()?;
+                let run = measures.get(first)?.simile_run.filter(|run| !run.is_first())?;
+                first.checked_sub(run.index)
+            })
+            .find(|start| *start > 0 && !systems.iter().any(|system| system.first() == Some(start)));
+        let Some(start) = split else { return systems };
+        let mut systems =
+            self.group_measures_into_systems(&measures[..start], content_width, measured_min.get(..start).unwrap_or(measured_min));
+        let rest = self.group_measures_into_systems(&measures[start..], content_width, measured_min.get(start..).unwrap_or_default());
+        systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + start).collect()));
+        systems
+    }
+
+    /// The bars on lines, a long rest one of them.
+    fn group_units_into_systems(
+        &self,
+        measures: &[crate::chart::types::Measure],
+        content_width: f64,
+        measured_min: &[f64],
+    ) -> Vec<Vec<usize>> {
         let units = rest_runs::units(measures);
         if units.len() == measures.len() {
             return self.group_bars_into_systems(measures, content_width, measured_min);

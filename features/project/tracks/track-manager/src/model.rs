@@ -118,7 +118,7 @@ pub fn rows(project: &ProjectState, selected: &[TrackId]) -> Vec<TrackRow> {
                 muted: strip.muted,
                 soloed: strip.soloed,
                 armed: strip.armed,
-                input: input_words(strip.input),
+                input: input_words(strip.input, project.mixer.ports(track.id).input.as_ref()),
                 lanes: project.comping(project::lanes::Owner::Track(track.id)).lanes().len(),
                 items: project.items.all().iter().filter(|item| item.track == track.id).count(),
                 effects: project
@@ -143,9 +143,10 @@ fn depth_of(project: &ProjectState, track: TrackId) -> usize {
     depth
 }
 
-/// A track's input in words, as its column shows it.
+/// A track's input in words, as its column shows it: a MIDI device by the
+/// `port` the track keeps, or its number.
 #[must_use]
-pub fn input_words(input: Option<Input>) -> String {
+pub fn input_words(input: Option<Input>, port: Option<&mixer::MidiPort>) -> String {
     let any = |n: Option<u8>| n.map_or_else(|| "all".to_owned(), |n| n.to_string());
     match input {
         None => "—".to_owned(),
@@ -155,7 +156,10 @@ pub fn input_words(input: Option<Input>) -> String {
             device: None,
             channel: None,
         }) => "MIDI all".to_owned(),
-        Some(Input::Midi { device, channel }) => format!("MIDI {} · ch {}", any(device), any(channel)),
+        Some(Input::Midi { device, channel }) => {
+            let device = port.map_or_else(|| format!("MIDI {}", any(device)), |port| port.called().to_owned());
+            format!("{device} · ch {}", any(channel))
+        }
     }
 }
 

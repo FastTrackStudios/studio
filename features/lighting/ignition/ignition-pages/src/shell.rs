@@ -192,6 +192,11 @@ impl Default for Strip {
     }
 }
 
+/// What the strip says under the song in place of the set, while there's
+/// something to say of the lights ("Strobe slowed to 3 Hz").
+#[derive(Clone, Copy, PartialEq)]
+pub struct StripNote(pub Signal<Option<String>>);
+
 /// A press on the window's own controls, for the app to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellPress {

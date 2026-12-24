@@ -24,6 +24,8 @@ pub struct Header {
     pub count: String,
     /// The clef named on the header line, as written.
     pub clef: String,
+    /// `\part`'s: whose part it is.
+    pub part: String,
 }
 
 /// The header of the chart `text`, as its fields show it.
@@ -40,6 +42,11 @@ pub fn header_of(text: &str) -> Header {
         .find_map(|line| directive(line, "\\subtitle"))
         .or(had)
         .unwrap_or_default();
+    let part = lines
+        .iter()
+        .find_map(|line| directive(line, "\\part"))
+        .unwrap_or_default()
+        .to_owned();
     let credit = lines
         .iter()
         .find(|line| line.to_lowercase().starts_with("transcribed by"))
@@ -68,6 +75,7 @@ pub fn header_of(text: &str) -> Header {
         credit,
         count,
         clef,
+        part,
     }
 }
 
@@ -132,6 +140,28 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     value.starts_with([' ', '\t']).then(|| value.trim().trim_matches('"'))
 }
 
+/// What the setting `key` is set to, if `line` sets it: `\swing = 0.6` and
+/// `\swing 0.6` are both `0.6`.
+fn setting<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let line = line.trim().strip_prefix('\\')?;
+    let end = line.find(|c: char| c == '=' || c.is_whitespace())?;
+    let (name, value) = line.split_at(end);
+    name.eq_ignore_ascii_case(key)
+        .then(|| value.trim_start().trim_start_matches('=').trim().trim_matches('"'))
+}
+
+/// What the header of `text` sets `field` to, one that is a setting; blank
+/// when it doesn't (and `-` for a footer of nothing).
+#[must_use]
+pub fn setting_of(text: &str, field: HeaderField) -> String {
+    let Some(key) = field.directive() else { return String::new() };
+    let set = text.lines().find_map(|line| setting(line, key));
+    match (field, set) {
+        (HeaderField::Footer, Some("")) => "-".to_owned(),
+        (_, set) => set.unwrap_or_default().to_owned(),
+    }
+}
+
 /// Bar `bar`'s cue set to `cue`, in the place of the one like it there:
 ///
 /// - `Tracks only`: words for the band, under the bar (`"Tracks only" C`);
@@ -140,6 +170,7 @@ fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 /// - `@drums Fill`: the drums' (`@drums "Fill"`, on the line above the bar),
 ///   beside the other instruments'; `@drums:3 Fill` on beat 3; `@drums`
 ///   alone takes theirs off.
+/// - `""`: the words under the bar gone, and nothing else.
 /// - Blank: every cue of the bar gone.
 pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String, ChartRefusal> {
     use crate::marks::{line_above, on_a_line_of_its_own, span, words_cue_replaced};
@@ -149,6 +180,7 @@ pub fn set_cue(text: &str, chart: &Chart, bar: u32, cue: &str) -> Result<String,
         .strip_prefix('@')
         .map(|rest| rest.split_once(char::is_whitespace).unwrap_or((rest, "")));
     let text = match (instrument, cue.strip_prefix('^')) {
+        _ if cue == "\"\"" => words_cue_replaced(text, start, end, Some(("", false))),
         (Some(_), _) => text.to_owned(),
         (None, Some(over)) => words_cue_replaced(text, start, end, Some((over.trim(), true))),
         (None, None) => words_cue_replaced(text, start, end, (!cue.is_empty()).then_some((cue, false))),
@@ -265,6 +297,12 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
         .map(|s| header(text, chart, *s))
         .transpose()?
         .map_or(text.len(), |(start, _)| start);
+    let counts =
+        |line: &str| line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok());
+    let first_section = lines
+        .iter()
+        .find(|(_, line)| counts(line))
+        .map_or(first_section, |(start, _)| first_section.min(*start));
     let head: Vec<&(usize, &str)> = lines
         .iter()
         .filter(|(start, line)| *start < first_section && !line.trim().is_empty() && !line.trim_start().starts_with(';'))
@@ -379,6 +417,70 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                 }
             }
         }
+        HeaderField::Part => {
+            let title = title.ok_or(ChartRefusal::NoChart)?;
+            let value = value.replace('"', "");
+            let new = if value.is_empty() {
+                String::new()
+            } else {
+                format!("\\part \"{value}\"\n")
+            };
+            if let Some(line) = head.iter().find(|(_, line)| directive(line, "\\part").is_some()) {
+                return Ok(splice(text, vec![(range(line), new)]));
+            }
+            // Under the title, who wrote it down, and the title's directives.
+            let above = |line: &str| {
+                line.trim().to_lowercase().starts_with("transcribed by")
+                    || ["\\title", "\\subtitle"].iter().any(|name| directive(line, name).is_some())
+            };
+            let at = range(head.iter().rev().find(|(_, line)| above(line)).copied().unwrap_or(title)).1;
+            Ok(splice(text, vec![((at, at), new)]))
+        }
+        HeaderField::Swing
+        | HeaderField::StaffSize
+        | HeaderField::BarsPerLine
+        | HeaderField::Paper
+        | HeaderField::Footer
+        | HeaderField::CourtesySigns
+        | HeaderField::Fretboards
+        | HeaderField::Frets => {
+            let key = field.directive().unwrap_or_default();
+            let usual = match field {
+                HeaderField::Swing => value.eq_ignore_ascii_case("straight"),
+                HeaderField::CourtesySigns => value.eq_ignore_ascii_case("true"),
+                HeaderField::StaffSize => value.trim_end_matches('%').trim() == "100",
+                _ => false,
+            };
+            let new = match field {
+                _ if value.is_empty() || usual => String::new(),
+                HeaderField::Frets => format!("\\{key} = \"{}\"\n", value.replace('"', "")),
+                HeaderField::Footer => {
+                    let words = if value == "-" { "" } else { value };
+                    format!("\\{key} = \"{}\"\n", words.replace('"', ""))
+                }
+                _ => format!("\\{key} = {}\n", value.to_lowercase()),
+            };
+            if !new.is_empty() {
+                // What it can be is the settings' own to say.
+                chord_chart::chart::settings::ChartSettings::new()
+                    .parse_setting_line(&new)
+                    .map_err(|why| ChartRefusal::NotAMark { why })?;
+            }
+            match head.iter().find(|(_, line)| setting(line, key).is_some()) {
+                Some(line) => Ok(splice(text, vec![(range(line), new)])),
+                None => {
+                    // Under the last line the header has.
+                    let last = head.last().copied().ok_or(ChartRefusal::NoChart)?;
+                    let at = range(last).1;
+                    let new = if text[..at].ends_with('\n') || new.is_empty() {
+                        new
+                    } else {
+                        format!("\n{new}")
+                    };
+                    Ok(splice(text, vec![((at, at), new)]))
+                }
+            }
+        }
         HeaderField::CountIn => {
             let bars: u8 = if value.is_empty() {
                 0
@@ -387,9 +489,7 @@ pub fn set_header(text: &str, chart: &Chart, field: HeaderField, value: &str) ->
                     why: "a count-in is 0 to 8 bars".to_owned(),
                 })?
             };
-            let count = lines.iter().find(|(_, line)| {
-                line.trim_start().starts_with("Count ") && line.split_whitespace().nth(1).is_some_and(|n| n.parse::<u8>().is_ok())
-            });
+            let count = lines.iter().find(|(_, line)| counts(line));
             let new = if bars == 0 { String::new() } else { format!("Count {bars}\n") };
             match count {
                 Some(found) => {

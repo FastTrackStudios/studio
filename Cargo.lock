@@ -268,6 +268,7 @@ dependencies = [
  "group",
  "history",
  "item",
+ "item-editing",
  "jobs",
  "key-bindings",
  "light-safety",
@@ -5005,6 +5006,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
+name = "clean-up-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor-view",
+ "audio-item",
+ "dioxus",
+ "item",
+ "item-editing",
+ "project",
+ "theme",
+ "time 26.12.3",
+ "track",
+]
+
+[[package]]
 name = "click-instrument"
 version = "26.12.3"
 dependencies = [
@@ -7087,7 +7103,7 @@ dependencies = [
 [[package]]
 name = "dioxus-test"
 version = "0.1.0"
-source = "git+https://www.github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://www.github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -7882,12 +7898,15 @@ dependencies = [
  "event-dsp",
  "hits-dsp",
  "item",
+ "item-editing",
  "jobs",
  "jobs-fake",
  "media",
  "midi-conventions",
  "midi-item",
+ "part-tightening-dsp",
  "placement-dsp",
+ "project",
  "quantize-dsp",
  "serde_json",
  "slicing-dsp",
@@ -7895,7 +7914,9 @@ dependencies = [
  "tempo-map",
  "time 26.12.3",
  "timebase",
+ "tracing",
  "track",
+ "vocal-cleanup-dsp",
 ]
 
 [[package]]
@@ -7909,7 +7930,7 @@ dependencies = [
 [[package]]
 name = "editor-ext"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "serde",
  "serde_json",
@@ -7918,7 +7939,7 @@ dependencies = [
 [[package]]
 name = "editor-state"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "editor-ext",
  "editor-syntax",
@@ -7932,7 +7953,7 @@ dependencies = [
 [[package]]
 name = "editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "arborium",
  "arborium-theme",
@@ -7942,7 +7963,7 @@ dependencies = [
 [[package]]
 name = "editor-view"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "blitz-dom",
  "dioxus",
@@ -7962,7 +7983,7 @@ dependencies = [
 [[package]]
 name = "editor-vim"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/editor?rev=d082afde5fcfaa394dcf0714225b7eec47af645c#d082afde5fcfaa394dcf0714225b7eec47af645c"
+source = "git+https://github.com/FastTrackStudios/editor?rev=7996fd8658152df87b7c01aa63a8a5a0def40349#7996fd8658152df87b7c01aa63a8a5a0def40349"
 dependencies = [
  "editor-state",
  "tracing",
@@ -11409,12 +11430,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignition-desk"
+version = "26.12.3"
+dependencies = [
+ "ignition-library",
+ "launcher-model",
+ "light-patch",
+ "palette 26.12.3",
+ "patch",
+ "playback",
+ "serde_json",
+]
+
+[[package]]
 name = "ignition-engine"
 version = "26.12.3"
 dependencies = [
  "desk-items",
  "effect-library-show",
  "fixture",
+ "fixture-test",
+ "ignition-desk",
  "ignition-library",
  "item",
  "launcher-model",
@@ -11427,13 +11463,13 @@ dependencies = [
  "palette 26.12.3",
  "patch",
  "playback",
- "serde_json",
  "session-text",
  "show",
  "show-cook",
  "tempo-map",
  "thiserror 2.0.21",
  "time 26.12.3",
+ "tracing",
  "track",
 ]
 
@@ -11684,6 +11720,27 @@ dependencies = [
  "thiserror 2.0.21",
  "time 26.12.3",
  "timebase",
+ "track",
+]
+
+[[package]]
+name = "item-editing"
+version = "26.12.3"
+dependencies = [
+ "audio-item",
+ "automation",
+ "comping",
+ "curve",
+ "effect-chains",
+ "item",
+ "marker",
+ "parameters",
+ "project",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time 26.12.3",
  "track",
 ]
 
@@ -12199,6 +12256,7 @@ dependencies = [
 name = "keyflow-export"
 version = "26.12.3"
 dependencies = [
+ "chart-editing",
  "chart-midi",
  "chord-chart",
  "keyflow-import",
@@ -12216,6 +12274,7 @@ version = "26.12.3"
 dependencies = [
  "chord-chart",
  "keyflow-lang",
+ "midly",
  "roxmltree 0.20.0",
  "spelling",
  "thiserror 2.0.21",
@@ -12288,6 +12347,7 @@ dependencies = [
  "telemetry-view",
  "tempo-map",
  "theme",
+ "time 26.12.3",
  "tracing",
  "track",
  "web-time",
@@ -12313,9 +12373,12 @@ dependencies = [
  "architect",
  "audio-item",
  "chart",
+ "chord-chart-view",
  "dioxus",
  "drive-access",
  "drive-access-fake",
+ "futures-util",
+ "headless-window",
  "item",
  "js-sys",
  "kept-drive-access",
@@ -12355,6 +12418,7 @@ dependencies = [
  "keyflow-playback",
  "media",
  "metronome",
+ "midi",
  "midi-item-player",
  "processor",
  "sampler-bank",
@@ -16765,6 +16829,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "part-tightening-dsp"
+version = "26.12.3"
+dependencies = [
+ "alignment",
+ "alignment-dsp",
+ "hits-dsp",
+ "hound",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -19538,6 +19612,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comp",
  "comping",
  "curve",
  "effect-chains",
@@ -19548,11 +19623,14 @@ dependencies = [
  "item",
  "marker",
  "media",
+ "media-finding",
  "midi-item",
  "mixer",
  "parameters",
  "plugin-host",
  "project",
+ "reverb",
+ "reverb-dsp",
  "routing",
  "rpp",
  "serde",
@@ -20540,7 +20618,9 @@ dependencies = [
 name = "session-history"
 version = "26.12.3"
 dependencies = [
+ "audio-item",
  "automation-conformance",
+ "comping",
  "history",
  "history-conformance",
  "item",
@@ -22734,6 +22814,7 @@ dependencies = [
  "chart",
  "chart-apply",
  "chart-editing",
+ "clean-up-view",
  "comping",
  "components",
  "crash-report",
@@ -22775,11 +22856,13 @@ dependencies = [
  "history",
  "hound",
  "ignition-arrangement",
+ "ignition-desk",
  "ignition-library",
  "ignition-link",
  "ignition-pages",
  "input-select",
  "item",
+ "item-editing",
  "jiff 0.2.46",
  "key-bindings",
  "key-sequence",
@@ -23134,6 +23217,7 @@ dependencies = [
  "history",
  "hound",
  "item",
+ "item-editing",
  "job-board",
  "jobs",
  "jsfx-host",
@@ -23405,9 +23489,11 @@ dependencies = [
  "launcher-home",
  "launcher-model",
  "launcher-view",
+ "lighting-item",
  "lyrics-view",
  "mixer",
  "notation-view",
+ "palette 26.12.3",
  "people",
  "pollster",
  "progress-view",
@@ -23428,6 +23514,7 @@ dependencies = [
  "studio-web-assembly",
  "telemetry",
  "tempo-map",
+ "time 26.12.3",
  "timeline",
  "timeline-view-model",
  "track",
@@ -24812,6 +24899,7 @@ dependencies = [
  "golden-template",
  "group",
  "item",
+ "item-editing",
  "key-bindings",
  "lighting-item",
  "lighting-item-preview",
@@ -27005,6 +27093,10 @@ dependencies = [
  "telemetry",
  "tracing",
 ]
+
+[[package]]
+name = "vocal-cleanup-dsp"
+version = "26.12.3"
 
 [[package]]
 name = "vocal-leveling"

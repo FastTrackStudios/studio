@@ -809,6 +809,8 @@ pub fn Studio(ready: Ready) -> Element {
                     rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true } },
                 ),
                 folder,
+                project: project.into(),
+                on_seek: seek,
                 arranged,
                 on_open: Some(on_open),
             };
@@ -839,10 +841,12 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(not(all(feature = "lights-pages", not(feature = "split"))))]
     let body = launcher(true);
-    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
-        60
+    // Under an Ignition phone's strip, whose right has the live state: a
+    // thin line, clear of the page's first row.
+    let note_at = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
+        "top:53px; padding:0 8px; font:10px/15px system-ui, sans-serif;"
     } else {
-        8
+        "top:8px; padding:4px 10px; font:11px system-ui, sans-serif;"
     };
     rsx! {
         div {
@@ -858,8 +862,7 @@ pub fn Studio(ready: Ready) -> Element {
                 div { "data-said": "", style: "position:absolute; left:16px; right:16px; bottom:84px; padding:10px 14px; border-radius:12px; background:var(--surface-2, #24262c); color:var(--ink, #dfe2e8); font:13px system-ui, sans-serif; text-align:center;", onclick: move |_| said.set(None), "{words}" }
             }
             if let Some(note) = note {
-                // Under a phone's strip, which has the live state at its right.
-                div { "data-note": "", style: "position:absolute; right:12px; top:{note_top}px; padding:4px 10px; border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); font:11px system-ui, sans-serif; pointer-events:none;", "{note}" }
+                div { "data-note": "", style: "position:absolute; right:12px; {note_at} border-radius:10px; background:var(--pill, #1b1d22); color:var(--ink-3, #9aa0aa); pointer-events:none;", "{note}" }
             }
         }
     }

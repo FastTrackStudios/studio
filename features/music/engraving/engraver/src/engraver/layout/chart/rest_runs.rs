@@ -75,4 +75,4 @@ pub(super) fn scene(alone: &SceneNode, run: RestRun, from: f64, bar_width: f64, 
 }
 
 /// How wide a meter figure is of its size (1.7 of 4 staff spaces).
-const FIGURE_WIDTH: f64 = 0.43;
+pub(super) const FIGURE_WIDTH: f64 = 0.43;

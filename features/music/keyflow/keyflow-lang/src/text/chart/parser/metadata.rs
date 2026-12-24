@@ -157,6 +157,23 @@ impl<'a> ChartParser<'a> {
             }
         }
 
+        // One more line of words between the subtitle and the metadata line
+        // is the part's name: stopping at it would lose the song's key,
+        // tempo and meter.
+        if let [words, next, ..] = &lines[idx.min(lines.len())..] {
+            let words = words.trim();
+            if !words.is_empty()
+                && Self::looks_like_metadata_line(next)
+                && !Self::looks_like_metadata_line(words)
+                && !Self::looks_like_section_marker(words)
+                && !Self::looks_like_chord_content(words)
+                && !Self::opens_with_music(words)
+            {
+                self.metadata.part_name = Some(words.to_string());
+                idx += 1;
+            }
+        }
+
         // Next line might be "120bpm 4/4 #G" (tempo, time sig, key)
         if idx < lines.len() {
             let line = lines[idx];
@@ -264,7 +281,11 @@ impl<'a> ChartParser<'a> {
         let rest = first
             .strip_prefix(['r', 's', 'R'])
             .is_some_and(|length| length.starts_with(|c: char| c.is_ascii_digit()));
-        rest || line.contains('|') || line.starts_with(['\'', '>', '$']) || line.starts_with("m{") || line.starts_with("m {")
+        rest || line.contains('|')
+            || line.starts_with(['\'', '>', '$'])
+            || line.starts_with("m{")
+            || line.starts_with("m {")
+            || line.starts_with("!T")
     }
 
     /// Parse a version string like "V1", "V2", etc.
@@ -454,6 +475,13 @@ impl<'a> ChartParser<'a> {
         if let Some(value) = trimmed.strip_prefix("\\subtitle ").or_else(|| trimmed.strip_prefix("\\Subtitle ")) {
             let subtitle = Self::directive_text(value);
             self.metadata.subtitle = (!subtitle.is_empty()).then_some(subtitle);
+            return Ok(());
+        }
+
+        // `\part "Alto sax"`: whose part it is, over the page's left corner.
+        if let Some(value) = trimmed.strip_prefix("\\part ").or_else(|| trimmed.strip_prefix("\\Part ")) {
+            let part = Self::directive_text(value);
+            self.metadata.part_name = (!part.is_empty()).then_some(part);
             return Ok(());
         }
 
@@ -668,6 +696,7 @@ fn has_a_word(line: &str) -> bool {
                 && token.chars().all(|c| c.is_alphabetic() || matches!(c, '\'' | '\u{2019}'))
                 && !is_letters_of_a_chord(token)
                 && !is_roman_numeral_chord(token)
+                && token != "pickup"
         })
 }
 

@@ -347,7 +347,7 @@ pub const SETS: &[Set] = &[
     },
     Set {
         name: "edit",
-        about: "Tracks, items, tempo, markers and computed edits",
+        about: "Tracks, items, tempo, markers, editing recorded parts by hand and in bulk (arrange.*: split, trim, nudge, crossfade, strip silence, clean up breaths, tighten) and computed edits",
         ops: &[
             "track",
             "item",
@@ -360,6 +360,8 @@ pub const SETS: &[Set] = &[
             "editing",
             "edit",
             "edit_read",
+            "arrange",
+            "arrange_read",
             "timebase",
             "grouped",
             "automation",

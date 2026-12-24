@@ -141,7 +141,7 @@ impl Bench {
                 LaneId(lanes)
             },
             ticks: &|seconds| (seconds * 2.0 * 960.0).round() as i64,
-            midi_slot: &|device| Some(u16::from(device)),
+            midi_slot: &|device, _| Some(u16::from(device)),
         })
     }
 
@@ -159,6 +159,8 @@ fn vocal(channel: u32) -> Armed {
         track: TrackId(1),
         name: "Vocal".into(),
         input: Input::Audio { channel },
+        port: None,
+        midi_slot: None,
     }
 }
 
@@ -240,16 +242,22 @@ fn a_stereo_pair_is_one_file_of_both_its_inputs() {
         track: TrackId(2),
         name: "Keys".into(),
         input: Input::Stereo { channel: 0 },
+        port: None,
+        midi_slot: None,
     };
     let right = Armed {
         track: TrackId(3),
         name: "Right".into(),
         input: Input::Audio { channel: 1 },
+        port: None,
+        midi_slot: None,
     };
     let past = Armed {
         track: TrackId(4),
         name: "Past".into(),
         input: Input::Stereo { channel: 1 },
+        port: None,
+        midi_slot: None,
     };
     bench.start(&RecordingSettings::default(), vec![keys, right, past], 0.0).unwrap();
     bench.play(0, 4);
@@ -390,7 +398,7 @@ fn a_take_lane_free_over_the_take_is_reused_when_the_policy_says_lowest_free() {
                 LaneId(lanes + 500)
             },
             ticks: &|_| 0,
-            midi_slot: &|_| None,
+            midi_slot: &|_, _| None,
         })
         .unwrap();
     assert_eq!(items_of(&done), [Some(LaneId(7))], "lane 7 is free after the first second");
@@ -674,6 +682,8 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
             device: Some(0),
             channel: Some(1),
         },
+        port: None,
+        midi_slot: None,
     };
     bench.start(&RecordingSettings::default(), vec![keys], 0.0).unwrap();
     // A note on at device frame 300 (block 1), off at 12,300: a quarter
@@ -698,6 +708,37 @@ fn midi_is_recorded_into_a_midi_item_on_its_frames() {
     assert_eq!(notes, [(12, 480, 60, 100)]);
 }
 
+/// A MIDI take is of the device its track had as it started, by its slot,
+/// not of what the number means when it stops; one that came later is found
+/// by its number then.
+#[test]
+fn a_midi_take_is_of_the_slot_its_device_started_on() {
+    let pitches = |midi_slot| {
+        let mut bench = Bench::new();
+        let input = Input::Midi {
+            device: Some(0),
+            channel: None,
+        };
+        let keys = Armed {
+            track: TrackId(2),
+            name: "Keys".into(),
+            input,
+            port: None,
+            midi_slot,
+        };
+        bench.start(&RecordingSettings::default(), vec![keys], 0.0).unwrap();
+        bench.midi.push(300, 0, [0x90, 60, 100]);
+        bench.midi.push(310, 7, [0x90, 72, 100]);
+        bench.play(0, 8);
+        // Device 0 is on slot 0 as it stops.
+        let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+        let content = midi_item::MidiItem::of(items(&done)[0]).unwrap();
+        content.notes.values().map(|note| note.pitch).collect::<Vec<_>>()
+    };
+    assert_eq!(pitches(Some(7)), [72], "the slot it started on");
+    assert_eq!(pitches(None), [60], "not there at the start: where it is now");
+}
+
 #[test]
 fn a_block_allocates_nothing_while_recording_with_every_core_busy() {
     let mut bench = Bench::new();
@@ -711,6 +752,8 @@ fn a_block_allocates_nothing_while_recording_with_every_core_busy() {
                     track: TrackId(2),
                     name: "Guitar".into(),
                     input: Input::Audio { channel: 1 },
+                    port: None,
+                    midi_slot: None,
                 },
             ],
             0.0,

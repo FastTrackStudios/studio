@@ -1,7 +1,18 @@
 //! A read asked of the engine again and again, as what it's about changes:
 //! one on its way at a time, the newest next, a stale answer never shown.
 
-use editing::EditQuery;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use editing::{EditGroupId, EditQuery};
+
+/// The group `query` is about, of those asked here.
+fn group_of(query: &EditQuery) -> Option<EditGroupId> {
+    match query {
+        EditQuery::Judge { group, .. } | EditQuery::Audit { group, .. } => Some(*group),
+        EditQuery::Preview { request, .. } => Some(request.group()),
+        _ => None,
+    }
+}
 
 /// One read's asks.
 #[derive(Debug, Default)]
@@ -13,9 +24,35 @@ pub struct Asking {
     floor: u64,
     /// On its way.
     out: Option<u64>,
+    /// Which group the last two sent are about: the one on its way, and the
+    /// last that came back.
+    about: [Option<(u64, EditGroupId)>; 2],
 }
 
 impl Asking {
+    /// An editor's own, just opened: no answer to another's, read before or
+    /// still on its way, has a number of this one's.
+    #[must_use]
+    pub fn opened() -> Asking {
+        static EDITORS: AtomicU64 = AtomicU64::new(1);
+        let number = EDITORS.fetch_add(1, Ordering::Relaxed) << 32;
+        Asking {
+            number,
+            floor: number + 1,
+            ..Asking::default()
+        }
+    }
+
+    /// Whose answer `number` is: none it didn't ask for.
+    #[must_use]
+    pub fn about(&self, number: u64) -> Option<EditGroupId> {
+        self.about
+            .iter()
+            .flatten()
+            .find(|(asked, _)| *asked == number)
+            .map(|(_, group)| *group)
+    }
+
     /// Whether [`Asking::want`] would do anything.
     #[must_use]
     pub fn wants(&self, query: Option<&EditQuery>, changed: bool) -> bool {
@@ -57,6 +94,7 @@ impl Asking {
         }
         let query = self.wanted.clone()?;
         self.out = Some(self.number);
+        self.about = [group_of(&query).map(|group| (self.number, group)), self.about[0]];
         Some((self.number, query))
     }
 
@@ -71,7 +109,6 @@ impl Asking {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editing::EditGroupId;
 
     fn about(group: u64) -> Option<EditQuery> {
         Some(EditQuery::Audit {
@@ -107,5 +144,25 @@ mod tests {
         assert!(!asking.shows(1) && asking.shows(2));
         assert_eq!(asking.want(None, false), None);
         assert!(!asking.shows(2));
+    }
+
+    #[test]
+    fn an_answer_is_the_kits_it_was_asked_for_whichever_is_shown_by_then() {
+        let mut asking = Asking::default();
+        asking.want(about(1), true);
+        assert_eq!(asking.about(1), Some(EditGroupId(1)), "as it comes");
+        asking.answered(1);
+        asking.want(about(2), false);
+        assert_eq!(asking.about(1), Some(EditGroupId(1)), "the last list, still the first kit's");
+        assert_eq!(asking.about(2), Some(EditGroupId(2)));
+    }
+
+    #[test]
+    fn an_editor_opened_again_takes_no_answer_the_one_before_asked_for() {
+        let (mut before, mut after) = (Asking::opened(), Asking::opened());
+        let (old, _) = before.want(about(1), true).expect("asked");
+        let (new, _) = after.want(about(2), false).expect("asked");
+        assert_eq!((after.about(old), after.shows(old), after.answered(old)), (None, false, None));
+        assert_eq!((after.about(new), after.shows(new)), (Some(EditGroupId(2)), true));
     }
 }

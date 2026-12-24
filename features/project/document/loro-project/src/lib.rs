@@ -14,7 +14,8 @@
 //! track's strip and parent send are fields of the track; an item kind's
 //! own fields are under `data`), and the track order and each chain's
 //! effect order are movable lists, so two people reordering at once never
-//! duplicate one. A track's look is fields of the track too; groups and
+//! duplicate one. A track's look is fields of the track too, and its MIDI
+//! ports are inside the input and output they're beside; groups and
 //! mix snapshots are maps by id (a group's members, and a snapshot's
 //! contents, one value each: two people editing one group's members at
 //! once keep the later edit whole), the snapshots' order a movable list;
@@ -47,7 +48,7 @@ use item::{Fade, Item, ItemId, KindData, KindValue};
 use loro::{ExportMode, LoroDoc, LoroError, LoroMap, LoroMovableList, LoroResult, LoroValue, UndoManager, VersionVector};
 use marker::{Marker, Marks, Region};
 use mix_snapshot::{MixSnapshots, Snapshot, SnapshotId};
-use mixer::{Look, Strip};
+use mixer::{Look, MidiPort, Strip, TrackPorts};
 use project::{HistoryAction, Parts, ProjectAction, ProjectError, ProjectRefusal, ProjectState, TrackEntry, Undo};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -85,6 +86,7 @@ const EDIT_GROUPS: &str = "edit-groups";
 const EDIT_GROUP_ORDER: &str = "edit-group-order";
 const EDIT_EVENTS: &str = "edit-events";
 const EDIT_ZONES: &str = "edit-zones";
+const EDIT_JUDGED: &str = "edit-judged";
 const FIXTURE_TYPES: &str = "fixture-types";
 const PATCH: &str = "patch";
 const PATCHED: &str = "patched-fixtures";
@@ -793,6 +795,37 @@ fn yes() -> bool {
     true
 }
 
+/// Where in a track's record its two MIDI ports are kept: each inside the
+/// value that has its device's number, so the two are one fact. A merge of
+/// two people's picks, or an older Studio writing a number alone, leaves a
+/// whole pick, never one device's number with another's port.
+const INPUT_PORT: &str = "/input/midi/port";
+const OUTPUT_PORT: &str = "/midi_output/port";
+
+/// The MIDI ports in a track's record; none in one from before they were
+/// kept.
+fn read_ports(record: &serde_json::Value) -> TrackPorts {
+    let port = |at: &str| MidiPort::deserialize(record.pointer(at)?).ok();
+    TrackPorts {
+        input: port(INPUT_PORT),
+        output: port(OUTPUT_PORT),
+    }
+}
+
+/// A track's record with its MIDI ports put where [`read_ports`] reads them.
+fn with_ports(record: &TrackRecord, ports: &TrackPorts) -> serde_json::Value {
+    let mut record = serde_json::to_value(record).expect("our own values serialize");
+    for (at, port) in [(INPUT_PORT, &ports.input), (OUTPUT_PORT, &ports.output)] {
+        let device = at
+            .strip_suffix("/port")
+            .and_then(|device| record.pointer_mut(device)?.as_object_mut());
+        if let (Some(port), Some(device)) = (port, device) {
+            device.insert("port".into(), serde_json::to_value(port).expect("our own values serialize"));
+        }
+    }
+    record
+}
+
 /// An effect as the document keeps it: the slot and the chain it's in.
 #[derive(Serialize, Deserialize)]
 struct EffectRecord {
@@ -837,18 +870,24 @@ fn view_with(doc: &LoroDoc, items: Vec<Item>) -> ProjectState {
 /// The document's parts as they're stored, items already read.
 fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
     let _span = tracing::info_span!("project.parts").entered();
-    let tracks: Vec<(String, TrackRecord)> = read_records(doc, TRACKS);
-    let tracks: Vec<(TrackId, TrackRecord)> = in_order(
+    let tracks: Vec<(TrackId, TrackRecord, TrackPorts)> = in_order(
         &read_list(doc, ORDER),
-        tracks
+        read_records::<serde_json::Value>(doc, TRACKS)
             .into_iter()
-            .filter_map(|(key, record)| Some((key.clone(), (TrackId(key.parse().ok()?), record))))
+            .filter_map(|(key, value)| {
+                let (id, ports) = (TrackId(key.parse().ok()?), read_ports(&value));
+                Some((key, (id, serde_json::from_value(value).ok()?, ports)))
+            })
             .collect(),
     );
-    let parent_send_off = tracks.iter().filter(|(_, record)| !record.parent_send).map(|(id, _)| *id).collect();
+    let parent_send_off = tracks
+        .iter()
+        .filter(|(_, record, _)| !record.parent_send)
+        .map(|(id, ..)| *id)
+        .collect();
     let tracks = tracks
         .into_iter()
-        .map(|(id, record)| TrackEntry {
+        .map(|(id, record, ports)| TrackEntry {
             track: Track {
                 id,
                 name: record.name,
@@ -857,6 +896,7 @@ fn read_parts(doc: &LoroDoc, items: Vec<Item>) -> Parts {
             },
             strip: record.strip,
             look: record.look,
+            ports,
             timebase: record.timebase,
         })
         .collect();
@@ -1807,7 +1847,9 @@ fn write_lighting(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) ->
 }
 
 /// The edit groups: each group's own fields by its id, in their order;
-/// its events and zones each a record of their own, keyed `group/id`.
+/// its events and zones each a record of their own, keyed `group/id`, and
+/// so is each stroke refused, place accepted and class's own detection
+/// (`group/list/what`).
 fn read_editing(doc: &LoroDoc) -> editing::Editing {
     let mut events: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
     for (key, event) in read_records::<serde_json::Value>(doc, EDIT_EVENTS) {
@@ -1821,6 +1863,13 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
             zones.entry(group.into()).or_default().push(zone);
         }
     }
+    let mut judged: BTreeMap<String, Judged> = BTreeMap::new();
+    for (key, entry) in read_records::<serde_json::Value>(doc, EDIT_JUDGED) {
+        let mut parts = key.splitn(3, '/');
+        if let (Some(group), Some(list), Some(what)) = (parts.next(), parts.next(), parts.next()) {
+            judged.entry(group.into()).or_default().take(list, what, entry);
+        }
+    }
     let groups: Vec<(String, serde_json::Value)> = read_records(doc, EDIT_GROUPS);
     let groups = in_order(
         &read_list(doc, EDIT_GROUP_ORDER),
@@ -1830,12 +1879,106 @@ fn read_editing(doc: &LoroDoc) -> editing::Editing {
         let fields = group.as_object_mut()?;
         fields.insert("events".into(), serde_json::Value::Array(events.remove(&key).unwrap_or_default()));
         fields.insert("zones".into(), serde_json::Value::Array(zones.remove(&key).unwrap_or_default()));
+        judged.remove(&key).unwrap_or_default().join(fields);
         // A record a merge left unreadable is left out.
-        serde_json::from_value::<editing::EditGroup>(group).ok()
+        let mut group = serde_json::from_value::<editing::EditGroup>(group).ok()?;
+        group.sort_judged();
+        Some(group)
     }))
 }
 
-/// A group's own fields: everything but its events and zones.
+/// A group's fields with a record an entry in [`EDIT_JUDGED`]. A document
+/// from before kept each whole in the group's own record.
+const JUDGED_FIELDS: [&str; 3] = ["refused", "accepted", "class_detect"];
+
+/// One group's entries of [`EDIT_JUDGED`], as they're read.
+#[derive(Default)]
+struct Judged {
+    refused: Vec<serde_json::Value>,
+    accepted: Vec<serde_json::Value>,
+    class_detect: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Judged {
+    fn take(&mut self, list: &str, what: &str, entry: serde_json::Value) {
+        match list {
+            "refused" => self.refused.push(entry),
+            "accepted" => self.accepted.push(entry),
+            "class_detect" => drop(self.class_detect.insert(what.into(), entry)),
+            // A list a later version writes: left as it is.
+            _ => {}
+        }
+    }
+
+    /// Put into the group's `fields`, beside what an old document's record
+    /// holds there.
+    fn join(self, fields: &mut serde_json::Map<String, serde_json::Value>) {
+        for (name, entries) in [("refused", self.refused), ("accepted", self.accepted)] {
+            if let Some(all) = fields.entry(name).or_insert_with(|| serde_json::json!([])).as_array_mut() {
+                all.extend(entries);
+            }
+        }
+        if let Some(all) = fields
+            .entry("class_detect")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+        {
+            all.extend(self.class_detect);
+        }
+    }
+}
+
+/// Every group's entries of [`EDIT_JUDGED`], by `group/list/what`.
+fn edit_judged_records(project: &ProjectState) -> BTreeMap<String, Fields> {
+    project
+        .editing
+        .groups()
+        .iter()
+        .flat_map(|group| {
+            let id = group.id.0;
+            let refused = group
+                .refused
+                .iter()
+                .map(move |stroke| (format!("{id}/refused/{}@{}", stroke.class.0, stroke.at), fields_of(stroke)));
+            let accepted = group
+                .accepted
+                .iter()
+                .map(move |place| (format!("{id}/accepted/{:?}@{}", place.kind, place.at), fields_of(place)));
+            let detect = group
+                .class_detect
+                .iter()
+                .map(move |(class, patch)| (format!("{id}/class_detect/{}", class.0), fields_of(patch)));
+            refused.chain(accepted).chain(detect)
+        })
+        .collect()
+}
+
+/// Write the entries that changed. In a document from before, the lists
+/// leave the groups' own records and every entry gets its own.
+fn write_judged(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> LoroResult<()> {
+    let groups = doc.get_map(EDIT_GROUPS);
+    let mut from_before = false;
+    for group in after.editing.groups() {
+        let record = groups
+            .get(&group.id.0.to_string())
+            .and_then(|value| value.into_container().ok()?.into_map().ok());
+        let Some(record) = record else { continue };
+        for name in JUDGED_FIELDS {
+            if record.get(name).is_some() {
+                record.delete(name)?;
+                from_before = true;
+            }
+        }
+    }
+    let was = if from_before {
+        BTreeMap::new()
+    } else {
+        edit_judged_records(before)
+    };
+    write_records(&doc.get_map(EDIT_JUDGED), &was, &edit_judged_records(after))
+}
+
+/// A group's own fields: everything with no record of its own.
 fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
     project
         .editing
@@ -1845,6 +1988,9 @@ fn edit_group_records(project: &ProjectState) -> BTreeMap<String, Fields> {
             let mut fields = fields_of(group);
             fields.remove("events");
             fields.remove("zones");
+            for name in JUDGED_FIELDS {
+                fields.remove(name);
+            }
             (group.id.0.to_string(), fields)
         })
         .collect()
@@ -1993,7 +2139,13 @@ fn track_records(project: &ProjectState) -> BTreeMap<String, Fields> {
                 timebase: project.timebases.track(track.id),
                 height: track.height,
             };
-            (track.id.0.to_string(), fields_of(&record))
+            let ports = project.mixer.ports(track.id);
+            let fields = if *ports == TrackPorts::default() {
+                fields_of(&record)
+            } else {
+                fields_of(&with_ports(&record, ports))
+            };
+            (track.id.0.to_string(), fields)
         })
         .collect()
 }
@@ -2222,6 +2374,7 @@ pub fn write(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> Loro
         )?;
         write_records(&doc.get_map(EDIT_EVENTS), &edit_event_records(before), &edit_event_records(after))?;
         write_records(&doc.get_map(EDIT_ZONES), &edit_zone_records(before), &edit_zone_records(after))?;
+        write_judged(doc, before, after)?;
     }
     write_lighting(doc, before, after)?;
     write_extras(doc, before, after)

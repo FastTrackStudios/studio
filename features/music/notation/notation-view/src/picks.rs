@@ -419,7 +419,7 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
     }
     match action {
         A::ChartCopy | A::ChartCut => {
-            let model = context.model.clone()?;
+            let model = context.copied_from()?.clone();
             match notes::copy(&model.score, &context.input.state.picks) {
                 Ok(phrase) => {
                     let notes = phrase.notes();
@@ -526,9 +526,8 @@ fn repeat(context: &mut Context) -> Option<Option<ChartAction>> {
 }
 
 /// Every bar taken out that the notes selected fill, or that is selected,
-/// when they are several: the last one's edit, those of the others left in
-/// [`Context::more`]. All of them or none, with why. None when it's another
-/// action, one bar, or part of one.
+/// when they are several: one edit. All of them or none, with why. None
+/// when it's another action, one bar, or part of one.
 fn remove_bars(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
     if action != ChartViewAction::ChartRemoveBar || context.input.mode().is_input() || context.editing.typing.is_some() {
         return None;
@@ -543,23 +542,19 @@ fn remove_bars(context: &mut Context, action: ChartViewAction) -> Option<Option<
     if from == to {
         return None;
     }
-    // The last first: those before it keep their numbers.
-    let mut edits = (from..=to).rev().map(|bar| ChartAction::RemoveBar { bar }).collect::<Vec<_>>();
-    let tried = edits
-        .iter()
-        .try_fold(model.text.clone(), |text, edit| chart_editing::edit_text(&text, edit));
-    if let Err(why) = tried {
+    let edit = ChartAction::RemoveBars { from, to };
+    if let Err(why) = chart_editing::edit_text(&model.text, &edit) {
         context.said = Some(why.to_string());
         return Some(None);
     }
-    context.more = edits.split_off(1);
+    let left = (model.score.bars.len() as u32).saturating_sub(to - from + 1).max(1);
     context.editing = Editing {
-        selected: Selected::Bar(from),
+        selected: Selected::Bar(from.min(left)),
         typing: None,
     };
     context.pick_bars();
     context.said = None;
-    Some(edits.pop())
+    Some(Some(edit))
 }
 
 /// `action` on the notes selected in Normal mode: them moved, changed, or
@@ -623,7 +618,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
                 return Some(None);
             }
             // A note's name: note input begins here with it, as MuseScore's;
-            // with Shift, it is added to the chord.
+            // with Shift, it is added to the chord. In a bar with no melody a
+            // letter is a chord's.
+            A::ChartLetter { .. } | A::AddToChord { .. } if score.bars.get(first.bar).is_some_and(|bar| !bar.written) => return None,
             A::ChartLetter { .. } | A::AddToChord { .. } => return Some(enter(context, &model, first, action)),
             // A whole bar is the bar's own to take out.
             A::ChartRemoveBar if !whole_bars(score, picks) => return Some(context.edit(|picks, score| close_up(score, picks))),
@@ -638,11 +635,8 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         }
         return None;
     }
-    let of_key = |by: i8| {
-        notes_of
-            .iter()
-            .all(|pitch| (pitch.alter, score.key_alter(pitch.letter)) == (by, by))
-    };
+    let in_keys = notes::picked_in_keys(score, picks);
+    let of_key = |by: i8| in_keys.iter().all(|(pitch, of_key)| (pitch.alter, *of_key) == (by, by));
     if let A::SetAccidental { by: by @ (-1 | 1) } = action
         && !notes_of.is_empty()
         && of_key(by)
@@ -651,10 +645,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
         return Some(None);
     }
     // The accidental they all have, not the key's own.
-    let all = |alter: i8| {
-        let mut pitches = notes_of.iter();
-        pitches.all(|pitch| pitch.alter == alter && score.key_alter(pitch.letter) != alter)
-    };
+    let all = |alter: i8| in_keys.iter().all(|(pitch, of_key)| pitch.alter == alter && *of_key != alter);
     let change = match action {
         A::StepPitch { up } => Change::Semitone(up),
         A::StepOctave { up } => Change::Octave(up),

@@ -123,6 +123,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::NoteMark(NoteMark::LetRing), "l.v."),
         text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
+        icon(Action::HearNotes, "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"),
     ]);
     let tuplets = (2..=9).map(|notes| text(Action::Tuplet(notes), &notes.to_string())).collect();
     let hairpins =
@@ -144,15 +145,18 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
 
             cells: vec![
                 icon(Action::AddBar, "M4 5v14M20 5v14M12 8v8M8 12h8"),
+                icon(Action::AddBarBefore, "M20 5v14M9 8v8M5 12h8M16 5v14"),
                 icon(Action::RemoveBar, "M4 5v14M20 5v14M8 12h8"),
                 icon(Action::RenameSection, "M4 5h16v14H4zM9 16l3-8 3 8M10 13.5h4"),
                 text(Action::KeyChange, "♯♭"),
+                icon(Action::TransposeTo, "M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"),
                 icon(Action::Transpose(1), "M12 19V5M6 11l6-6 6 6"),
                 icon(Action::Transpose(-1), "M12 5v14M6 13l6 6 6-6"),
                 icon(Action::CopyBars, "M9 9h11v11H9zM15 9V4H4v11h5"),
                 icon(Action::CopyChords, "M9 9h11v11H9zM15 9V4H4v11h5M16.5 12.8a2.2 2.2 0 1 0 0 3.4"),
                 icon(Action::CutNotes, "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"),
                 icon(Action::PasteBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6"),
+                icon(Action::PasteAsNewBars, "M8 5H5v15h14V5h-3M8 3h8v4H8zM12 10v7M8.5 13.5h7"),
                 icon(Action::LongRest, "M4 7v10M20 7v10M4 11h16v2H4z"),
             ],
         },
@@ -168,8 +172,17 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 icon(Action::RemoveSection, "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"),
             ],
         },
+        Section {
+            id: "clef",
+            title: "Clef, this section",
+
+            cells: (0_u8..)
+                .zip(["Bass", "Treble", "Alto", "Tenor", "Perc."])
+                .map(|(place, name)| text(Action::Clef(place), name))
+                .collect(),
+        },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
-        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
+        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatBars(_) | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",
             title: "Road signs",
@@ -179,10 +192,17 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .chain(of(|m| matches!(m, Mark::Sign(sign) if !matches!(sign, Navigation::Segno | Navigation::Coda | Navigation::ToCoda | Navigation::Fine))))
                 .collect(),
         },
-        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Meter(..))) },
+        Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Feel(_) | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
-        Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Break(_))) },
-        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
+        Section {
+            id: "pickup",
+            title: "Pickup bar (not counted)",
+            cells: crate::actions::PICKUPS
+                .map(|(over, under)| text(Action::Pickup(over, under), &if over == 0 { "None".to_owned() } else { format!("{over}/{under}") }))
+                .into(),
+        },
+        Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Barline(_) | Mark::Break(_))) },
+        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue"), text(Action::Dynamic, "Dynamic"), text(Action::Frets, "Frets")] },
         Section {
             id: "snippets",
             title: "Snippets",
@@ -251,13 +271,17 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::KeyChange
         | Action::Words
         | Action::Cue
+        | Action::Frets
+        | Action::Dynamic
         | Action::Articulate(_)
         | Action::CopyBars
         | Action::CopyChords
         | Action::CutNotes
         | Action::PasteBars
+        | Action::PasteAsNewBars
         | Action::LongRest
         | Action::AddBar
+        | Action::AddBarBefore
         | Action::RemoveBar
         | Action::RenameSection
         | Action::SectionAgain
@@ -265,6 +289,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::SectionEarlier
         | Action::SectionLater
         | Action::UnlinkSection
+        | Action::Clef(_)
         | Action::Mark(_)
         | Action::SaveSnippet
         | Action::InsertSnippet(_) => true,
@@ -278,13 +303,19 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::Palette
         | Action::NewChart
         | Action::Print
+        | Action::PrintParts
+        | Action::ShowLyrics
+        | Action::ShowCues
         | Action::SaveFile
         | Action::SaveAs(_)
+        | Action::ShowFor(_)
         | Action::CopyChart
         | Action::CloseTab
         | Action::NextTab
         | Action::PreviousTab
         | Action::Transpose(_)
+        | Action::Pickup(..)
+        | Action::TransposeTo
         | Action::AddSection(_)
         | Action::Undo
         | Action::Redo
@@ -295,6 +326,8 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::PreviousSection
         | Action::NextSection
         | Action::Hints
+        | Action::GoTo
+        | Action::HearNotes
         | Action::Mix(_)
         | Action::Speed(_)
         | Action::Loop
@@ -351,20 +384,32 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
         let at = state.input.cursor;
         let bar = u32::try_from(at.bar).unwrap_or(u32::MAX).saturating_add(1);
         let beat = page.bar(bar).map_or(chart::TICKS_PER_WHOLE / 4, chart::PageBar::beat_ticks).max(1);
-        return format!("Bar {bar}, beat {}", at.tick / beat + 1);
+        return format!("{}, beat {}", page.called(bar), at.tick / beat + 1);
     }
     let over = state
         .notes
         .filter(|_| matches!(state.selected, Selected::Beat { .. }))
         .map(|notes| notes.over);
     match state.selected {
-        _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => format!("Bars {from}–{to}"),
-        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("Bar {bar}, beats {from}–{to}"),
-        Selected::Beat { bar, beat } => format!("Bar {bar}, beat {beat}"),
-        Selected::Bar(bar) => format!("Bar {bar}"),
-        Selected::Bars { from, to } => format!("Bars {from}–{to}"),
+        _ if let Some([(from, _), (to, _)]) = over.filter(|[from, to]| from.0 != to.0) => page.called_from_to(from, to, "–"),
+        _ if let Some([(bar, from), (_, to)]) = over.filter(|[from, to]| from != to) => format!("{}, beats {from}–{to}", page.called(bar)),
+        Selected::Beat { bar, beat } => format!("{}, beat {beat}", page.called(bar)),
+        Selected::Bar(bar) => page.called(bar),
+        Selected::Bars { from, to } => page.called_from_to(from, to, "–"),
         Selected::Section(n) => format!("Section {n}"),
         Selected::Nothing => "Press a beat to insert there".into(),
+    }
+}
+
+/// The marks of what is selected, lit: those of the first bar of a range,
+/// the dynamic on the selected beat, or where the notes selected start.
+pub(crate) fn marks_selected(text: &str, page: &PageState) -> Vec<BarMark> {
+    let notes = page.notes.filter(|_| matches!(page.selected, Selected::Beat { .. }));
+    match page.selected {
+        _ if let Some(notes) = notes => marks_on(text, notes.over[0].0, u32::from(notes.over[0].1)),
+        Selected::Beat { bar, beat } => marks_on(text, bar, beat),
+        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(text, bar, 1),
+        Selected::Section(_) | Selected::Nothing => Vec::new(),
     }
 }
 
@@ -373,7 +418,7 @@ pub fn place(state: &PageState, page: &chart::ChartPage) -> String {
 #[must_use]
 pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
     let mut marks = chart_editing::bar_marks(text, bar);
-    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } if u32::from(*on) != beat));
+    marks.retain(|mark| !matches!(mark, BarMark::Dynamic { beat: on, .. } | BarMark::Hairpin { beat: on, .. } | BarMark::Gradual { beat: on, .. } | BarMark::ATempo { beat: on } if u32::from(*on) != beat));
     marks
 }
 
@@ -475,15 +520,7 @@ pub fn Palette() -> Element {
         .flat_map(|section| &section.cells)
         .map(|cell| cell.action)
         .next();
-    // The selected bar's marks, lit: the first bar of a range, the
-    // dynamic on the selected beat, or where the notes selected start.
-    let notes = state.notes.filter(|_| matches!(state.selected, Selected::Beat { .. }));
-    let marked = match state.selected {
-        _ if let Some(notes) = notes => marks_on(&keyflow.chart.read().text, notes.over[0].0, u32::from(notes.over[0].1)),
-        Selected::Beat { bar, beat } => marks_on(&keyflow.chart.read().text, bar, beat),
-        Selected::Bar(bar) | Selected::Bars { from: bar, .. } => marks_on(&keyflow.chart.read().text, bar, 1),
-        Selected::Section(_) | Selected::Nothing => Vec::new(),
-    };
+    let marked = marks_selected(&keyflow.chart.read().text, &state);
     let at = place(&state, &page);
     rsx! {
         div { "data-panel": "palette", style: "flex:1 1 0; min-height:0; overflow-y:scroll; overflow-x:hidden; padding:8px 8px 12px; color:{INK};",
@@ -591,7 +628,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked) || (each.action == Action::HearNotes && (keyflow.hear_notes)()), needs: needs_first(each.action, &state), cell: named_for(each, &state) }
                                     }
                                 }
                             }
@@ -620,7 +657,9 @@ pub fn lettering(words: &str) -> (u32, bool) {
         (0..=2, _) => (16, false),
         (3..=4, _) => (13, false),
         (_, 0..=5) => (10, true),
-        _ => (9, true),
+        (_, 6) => (9, true),
+        (_, 7) => (8, true),
+        _ => (7, true),
     }
 }
 
@@ -650,7 +689,12 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
                 Face::Text(words) => {
                     let (size, wraps) = lettering(words);
                     let (line, space) = (size + 1, if wraps { "normal" } else { "nowrap" });
-                    rsx! { span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" } }
+                    // The note is drawn: the letters' face may not have one.
+                    let (note, words) = words.strip_prefix('♩').map_or((false, words.as_str()), |rest| (true, rest));
+                    rsx! {
+                        if note { {NoteValue::Quarter.drawn(ink)} }
+                        span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" }
+                    }
                 }
                 Face::Chord { name, numeral } => rsx! {
                     span { style: "font-size:13px; line-height:15px; font-weight:700; white-space:nowrap;", "{name}" }

@@ -14,7 +14,7 @@ use crate::theory::Key;
 pub struct Summary {
     /// The key it starts in, as the chart names it.
     pub key: Option<String>,
-    /// Beats a minute at the start.
+    /// Quarter notes a minute at the start.
     pub tempo: Option<f64>,
     pub meter: (u8, u8),
     pub bars: usize,
@@ -41,12 +41,18 @@ impl Summary {
         })
     }
 
-    /// What the row's second line says: `72 BPM · 4/4 · 32 bars`.
+    /// What the row's second line says: `72 BPM · 4/4 · 32 bars`. The tempo is
+    /// in the beats the meter counts, as the page and the transport show it.
     #[must_use]
     pub fn line(&self) -> String {
         let mut parts = Vec::new();
         if let Some(tempo) = self.tempo {
-            parts.push(format!("{tempo:.0} BPM"));
+            let beats = if chord_chart::time::Tempo::counts_dotted_quarters(self.meter) {
+                tempo / 1.5
+            } else {
+                tempo
+            };
+            parts.push(format!("{beats:.0} BPM"));
         }
         parts.push(format!("{}/{}", self.meter.0, self.meter.1));
         parts.push(format!("{} {}", self.bars, if self.bars == 1 { "bar" } else { "bars" }));
@@ -160,7 +166,7 @@ pub fn PhoneHome() -> Element {
                     background:var(--as-bg); color:var(--as-text); -webkit-overflow-scrolling:touch;",
             div { style: "display:flex; flex-direction:column; gap:10px; margin-top:8px;", crate::notes::LibraryNotes {} crate::import::ImportReport {} }
             div { style: "margin-top:12px;", Search { query, all, first } }
-            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } }
+            Group { name: "Charts", empty, entries: charts, crate::import::ImportButton { touch: true } crate::paste::PasteButton { touch: true } }
             if !snippets.is_empty() {
                 Group { name: "Snippets", empty: "", entries: snippets }
             }
@@ -267,7 +273,8 @@ mod tests {
                 bars: 1
             }
             .line(),
-            "72 BPM · 6/8 · 1 bar"
+            "48 BPM · 6/8 · 1 bar",
+            "a dotted quarter a beat, as the page says"
         );
         assert_eq!(
             Summary {

@@ -139,6 +139,12 @@ impl Engine {
     /// alone (the module's docs), leaving the open song, the transport and
     /// an outside player as they are.
     pub fn run_on(&self, song: &str, request: actions::Request) -> Result<Option<serde_json::Value>, Refusal> {
+        // A track's MIDI device by its number: this computer's, whichever
+        // song it's for (as `run` keeps it).
+        let request = actions::Request {
+            action: self.name_ports(request.action),
+            ..request
+        };
         // The effect library is the app's, the same whichever song is
         // open: a song's document alone has none.
         if matches!(request.action, Action::EffectLibrary(_)) {
@@ -247,14 +253,26 @@ fn run_document(
         | Action::Recording(_)
         | Action::Edit(_)
         | Action::EditRead(_)
+        | Action::Arrange(_)
+        | Action::ArrangeRead(_)
         | Action::CompAnalysis(_)
         | Action::Tuner(_)
         | Action::TuningRead(_) => Err(needs_the_song_open(&action, folder)),
         Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(doc.state())),
         Action::Read(ReadAction::GetTracks) => answer(serde_json::to_value(doc.state().track_lines())),
-        Action::Read(ReadAction::GetItems { tracks, from, to, limit }) => {
-            answer(serde_json::to_value(doc.state().items_between(tracks, *from, *to, *limit)))
-        }
+        Action::Read(ReadAction::GetItems {
+            tracks,
+            from,
+            to,
+            limit,
+            every_lane,
+        }) => answer(serde_json::to_value(doc.state().items_between(
+            tracks,
+            *from,
+            *to,
+            *limit,
+            *every_lane,
+        ))),
         Action::Read(ReadAction::ListActions) => answer(Ok(catalog())),
         Action::MixRead(query) => {
             let state = doc.state();

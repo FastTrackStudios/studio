@@ -166,13 +166,29 @@ pub enum Confidence {
 
 /// One mode of a type, resolved: the map the encoder addresses bytes
 /// through, and where each channel rests when nothing drives it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Mode {
     pub channels: ChannelMap,
     /// `(0-based offset, value)` for every channel with a rest value: a
     /// shutter that rests closed is a fixture that never lights.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rest: Vec<(u16, u8)>,
+    /// Where its strobe channel strobes. Empty: nobody said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strobes: Vec<StrobeRange>,
+}
+
+/// The bytes of a strobe channel it strobes in.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StrobeRange {
+    pub from: u8,
+    pub to: u8,
+    /// Flashes a second at `from` and at `to`, where its manual says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hz: Option<(f32, f32)>,
+    /// Fastest at `from`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub falling: bool,
 }
 
 /// One slot of a colour or gobo wheel: its name and the DMX value that
@@ -259,6 +275,7 @@ impl FixtureType {
                 Mode {
                     channels,
                     rest: Vec::new(),
+                    strobes: Vec::new(),
                 },
             )]),
             colour: ColourSystem::default(),

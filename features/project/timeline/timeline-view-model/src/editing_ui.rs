@@ -28,6 +28,14 @@ pub enum EngineAsk {
         group: TrackId,
         action: comping::CompAnalysisAction,
     },
+    /// An edit of items that listens to them first.
+    Arrange(item_editing::ArrangeRequest),
+    /// The next (or last) note, word or edge on these tracks, for the edit cursor.
+    NextAttack {
+        tracks: Vec<TrackId>,
+        at: f64,
+        back: bool,
+    },
 }
 
 /// The tracks inside `folder` (its children, deepest first not needed:

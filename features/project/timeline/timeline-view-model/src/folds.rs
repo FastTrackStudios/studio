@@ -160,6 +160,7 @@ pub fn rows(project: &ProjectState, spans: &[Span], picked: &[ItemId]) -> Vec<It
                 warp: None,
                 fade_in: 0.0,
                 fade_out: 0.0,
+                level: crate::level::Level::default(),
                 lane: None,
             }
         })

@@ -82,6 +82,7 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
         ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
         ("Insert", false, false, false) => Some(A::InsertBar),
+        ("Insert", false, false, true) => Some(A::InsertBarBefore),
         ("Enter", false, false, false) => Some(A::RenameSection),
         _ => None,
     }
@@ -153,6 +154,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('k' | 'K', false, false) => Some(A::TypeKeyChange),
         ('l', true, false) => Some(A::TypeWords),
         ('e', true, false) => Some(A::TypeCue),
+        ('d', true, false) => Some(A::TypeDynamic),
         ('\'', false, false) => Some(A::TogglePush { by: Push::Eighth }),
         ('"', false, false) => Some(A::TogglePush { by: Push::Sixteenth }),
         ('/', false, false) => Some(A::ToggleSpelling),
@@ -182,8 +184,8 @@ pub fn is_typing(held: Held) -> bool {
 /// else None (the keymap's).
 #[must_use]
 pub fn field_key(name: &str, held: Held) -> Option<&str> {
-    if name == " " && held.shift && is_typing(held) {
-        Some(BACK)
+    if is_typing(held) && held.shift && matches!(name, " " | "Tab") {
+        Some(if name == "Tab" { BACK_A_BAR } else { BACK })
     } else if is_typing(held) {
         Some(name)
     } else if held.ctrl && !held.alt && name.eq_ignore_ascii_case("a") {
@@ -193,14 +195,18 @@ pub fn field_key(name: &str, held: Held) -> Option<&str> {
     }
 }
 
-/// Shift+Space in a field: back a syllable in the words, elsewhere a space.
-pub const BACK: &str = "ShiftSpace";
-
 /// Text pasted into a field: this, then the text, given as a key.
 pub const PASTED: &str = "Paste:";
 
 /// Ctrl+A in a field: what's typed selected, so the next key replaces it.
 pub const SELECT_ALL: &str = "SelectAll";
+
+/// Shift+Space in a field: the place before this one (a chord's beat, a
+/// syllable); a space where words are typed.
+pub const BACK: &str = "Back";
+
+/// Shift+Tab in a field: the bar before this one.
+pub const BACK_A_BAR: &str = "BackABar";
 
 /// What `action` is in the note input modes, in `mode`; None when it isn't
 /// theirs there (Normal mode's own: the selection's). Into and out of the
@@ -268,12 +274,15 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::TypeKeyChange
         | A::TypeWords
         | A::TypeCue
+        | A::TypeFrets
+        | A::TypeDynamic
         | A::ToggleChordMark { .. }
         | A::ToggleSpelling
         | A::RegroupRhythms
         | A::ExtendToNextNote
         | A::TogglePush { .. }
         | A::InsertBar
+        | A::InsertBarBefore
         | A::RenameSection => None,
     }
 }

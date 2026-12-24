@@ -12,7 +12,7 @@ use chord_chart::chart::melody::{Melody, MelodyNote};
 use chord_chart::chart::notations::{Hairpin, StaffText};
 use chord_chart::chart::track::TrackType;
 use chord_chart::chart::types::{ChordInstance, Measure, RhythmElement};
-use chord_chart::chart::{ChartClef, Command, RoadSign};
+use chord_chart::chart::{ChartClef, Command, Feel, RoadSign};
 use chord_chart::key::{DiatonicMode, ScaleMode};
 use chord_chart::{Chart, ChartSection, ChordRhythm, Key, SectionType};
 use spelling::{KeySignature, Spelling};
@@ -24,7 +24,7 @@ use crate::rhythm::{bar_length, compound, exact};
 pub struct Score<'c> {
     pub chart: &'c Chart,
     pub bars: Vec<Bar<'c>>,
-    /// The tempo it starts at, in its own beats ([`beat`]) a minute.
+    /// The tempo it starts at, in quarters a minute.
     pub tempo: Option<f64>,
     /// How many verses its lyrics have.
     pub verses: usize,
@@ -47,7 +47,12 @@ pub struct Bar<'c> {
     /// Where it starts, from the chart's first bar.
     pub at: Ticks,
     pub length: Ticks,
+    /// Its own: a pickup's is as short as it is.
     pub meter: (u8, u8),
+    /// The one written at it: a pickup's is of the bars it leads into.
+    pub shown: (u8, u8),
+    /// Not one of the bars counted.
+    pub pickup: bool,
     /// The section that opens with it.
     pub opens: Option<&'c ChartSection>,
     pub key: Option<&'c Key>,
@@ -117,6 +122,12 @@ pub struct Tone {
     pub head: Head,
     pub tied_from: bool,
     pub tied: bool,
+    /// The pitches it holds from the note before, and into the next: some
+    /// of a chord's may be new, or stop.
+    pub held_from: Vec<(Spelling, u8)>,
+    pub held_on: Vec<(Spelling, u8)>,
+    /// How many notes in the time of how many, when it's in a tuplet.
+    pub tuplet: Option<(u8, u8)>,
     /// Tied, with no note after it to be tied to.
     pub rings: bool,
     pub slur_starts: bool,
@@ -253,7 +264,11 @@ impl<'c> Score<'c> {
                 };
                 match element {
                     RhythmElement::Chord(chord) if chord.full_symbol == "s" => strokes.push(silence(&place, Kind::Space)),
-                    RhythmElement::Rest(_) => strokes.push(silence(&place, Kind::Rest)),
+                    RhythmElement::Rest(rest) => {
+                        let mut stroke = silence(&place, Kind::Rest);
+                        stroke.marks.extend(rest.fermata.then_some(Command::Fermata));
+                        strokes.push(stroke);
+                    }
                     RhythmElement::Space(_) => strokes.push(silence(&place, Kind::Space)),
                     RhythmElement::Chord(chord) => {
                         chords.push(Sounding {
@@ -387,6 +402,10 @@ impl<'c> Score<'c> {
                 tone.tied_from = meets;
                 if let Some((_, last)) = before {
                     last.rings = last.tied && !meets;
+                    if meets {
+                        tone.held_from = shared(&last.head, &tone.head);
+                        last.held_on.clone_from(&tone.held_from);
+                    }
                 }
                 before = Some((at + tone.end, tone));
             }
@@ -500,6 +519,11 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 measure.time_signature
             };
             let length = bar_length(meter);
+            let pickup = measure.pickup.is_some();
+            if pickup {
+                // It has the number of the bar before it: 0 before bar 1.
+                number -= 1;
+            }
             out.push(Bar {
                 section,
                 index,
@@ -509,6 +533,8 @@ fn bars(chart: &Chart) -> Vec<Bar<'_>> {
                 at,
                 length,
                 meter,
+                shown: measure.pickup.unwrap_or(meter),
+                pickup,
                 opens: (index == 0).then_some(written),
                 key: None,
                 clef: written.clef.unwrap_or(plain),
@@ -627,6 +653,14 @@ fn push_strokes(cuts: &[Ticks], place: &Place, step: Ticks, out: &mut Vec<Stroke
     debug_assert!(out.len() > from || place.end <= place.start);
 }
 
+/// The pitches both have.
+fn shared(one: &Head, other: &Head) -> Vec<(Spelling, u8)> {
+    match (one, other) {
+        (Head::Pitches(one), Head::Pitches(other)) => one.iter().filter(|pitch| other.contains(pitch)).copied().collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn share_a_pitch(one: &Head, other: &Head) -> bool {
     match (one, other) {
         (Head::Pitches(one), Head::Pitches(other)) => one.iter().any(|pitch| other.contains(pitch)),
@@ -642,6 +676,9 @@ fn silent_tone(start: Ticks, end: Ticks) -> Tone {
         head: Head::Rest,
         tied_from: false,
         tied: false,
+        held_from: Vec::new(),
+        held_on: Vec::new(),
+        tuplet: None,
         rings: false,
         slur_starts: false,
         slur_stops: false,
@@ -667,6 +704,9 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
                 head: head(note, key),
                 tied_from: note.tie_stop,
                 tied: note.tie_start,
+                held_from: Vec::new(),
+                held_on: Vec::new(),
+                tuplet: note.tuplet.map(|ratio| (ratio.numerator, ratio.denominator)),
                 rings: false,
                 slur_starts: note.slur_start,
                 slur_stops: note.slur_stop,
@@ -705,17 +745,26 @@ fn head(note: &MelodyNote, key: Option<&Key>) -> Head {
     Head::Pitches([(first, note.octave.unwrap_or(4))].into_iter().chain(more).collect())
 }
 
-/// A text of a bar that isn't a road sign.
+/// A text of a bar that isn't a road sign, nor swing or straight from it on.
 pub(crate) fn words(measure: &Measure) -> impl Iterator<Item = &StaffText> {
-    measure.staff_text.iter().filter(|text| RoadSign::of(text).is_none())
+    measure
+        .staff_text
+        .iter()
+        .filter(|text| RoadSign::of(text).is_none() && Feel::of(text).is_none())
 }
 
 /// Where `hairpin` of the score's bar `bar` ends, on the score's clock: at
 /// the end of its last beat, or its last bar's.
 pub(crate) fn hairpin_end(score: &Score, bar: usize, hairpin: &Hairpin) -> Ticks {
-    let last = &score.bars[(bar + usize::from(hairpin.end_measure_offset)).min(score.bars.len() - 1)];
+    span_end(score, bar, hairpin.start_beat, (hairpin.end_measure_offset, hairpin.end_beat))
+}
+
+/// Where a span from beat `start` of bar `bar` ends: with beat `beat` of the
+/// bar `on` bars later, or with the chart.
+pub(crate) fn span_end(score: &Score, bar: usize, start: u8, (on, beat): (u16, u8)) -> Ticks {
+    let last = &score.bars[(bar + usize::from(on)).min(score.bars.len() - 1)];
     let unit = |bar: &Bar| QUARTER * 4 / i64::from(bar.meter.1);
-    let ends = last.at + (i64::from(hairpin.end_beat) * unit(last)).min(last.length);
+    let ends = last.at + (i64::from(beat) * unit(last)).min(last.length);
     let first = &score.bars[bar];
-    ends.max(first.at + i64::from(hairpin.start_beat.max(1)) * unit(first))
+    ends.max(first.at + i64::from(start.max(1)) * unit(first))
 }

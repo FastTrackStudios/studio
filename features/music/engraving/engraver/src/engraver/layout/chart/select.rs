@@ -41,6 +41,29 @@ pub enum Kind {
     MeasureNumber,
     Lyrics,
     Simile,
+    /// A tempo change over its bar.
+    Tempo,
+}
+
+/// What a mark's node says of itself (scene metadata), for whoever selects
+/// it on the page: enough to find it in the chart's text again.
+pub mod mark_keys {
+    /// The words of a cue or a road sign.
+    pub const WORDS: &str = "mark_words";
+    /// Whether words are over the staff (`true`).
+    pub const OVER: &str = "mark_over";
+    /// Whose a cue is (`drums`, `drums:3`).
+    pub const WHOSE: &str = "mark_whose";
+    /// The beat a hairpin starts on.
+    pub const BEAT: &str = "mark_beat";
+    /// How many bars before this piece of it a hairpin starts.
+    pub const BARS_IN: &str = "mark_bars_in";
+    /// A tempo's beats a minute, an ending's number.
+    pub const NUMBER: &str = "mark_number";
+    /// A dynamic's level and beat, as the renderer names them.
+    pub const LEVEL: &str = "dynamic_level";
+    pub const DYNAMIC_BEAT: &str = "dynamic_beat";
+    pub const ALL: [&str; 8] = [WORDS, OVER, WHOSE, BEAT, BARS_IN, NUMBER, LEVEL, DYNAMIC_BEAT];
 }
 
 impl Kind {
@@ -66,6 +89,7 @@ impl Kind {
             Self::MeasureNumber => "measure-number",
             Self::Lyrics => "lyrics",
             Self::Simile => "simile",
+            Self::Tempo => "tempo",
         }
     }
 }
@@ -113,6 +137,7 @@ const MARKED: &[(&str, Kind)] = &[
     ("suspension", Kind::Text),
     ("lyric_lane", Kind::Lyrics),
     ("simile", Kind::Simile),
+    ("tempo_change", Kind::Tempo),
     ("folded_section", Kind::Section),
     ("section_label_text", Kind::Section),
     ("key", Kind::Key),
@@ -123,6 +148,10 @@ const MARKED: &[(&str, Kind)] = &[
 /// The kind of element `node` is, if it is one.
 #[must_use]
 pub fn kind_of(node: &SceneNode) -> Option<Kind> {
+    // A courtesy sign is the next line's own, printed early: that one is picked.
+    if node.has_metadata(super::courtesy::COURTESY) {
+        return None;
+    }
     match node.get_element_type() {
         Some("chord") => return Some(Kind::Chord),
         Some("chord_tie" | "push_tie") => return Some(Kind::Tie),

@@ -107,9 +107,12 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     for (song, chart) in MADE_UP {
         let folder = folders.songs.join(song);
         let file = folder.join(format!("{song}.session"));
-        files
-            .write(&file, &session_text::to_text(&charted(chart, song)?))
-            .map_err(|why| why.to_string())?;
+        let charted = charted(chart, song)?;
+        let text = session_text::light_show::choosing(&session_text::to_text(&charted), crate::fixture_show::NAME);
+        let show = session_text::light_show::file(&folder, crate::fixture_show::NAME);
+        for (file, text) in [(file, text), (show, crate::fixture_show::show(&charted)?)] {
+            files.write(&file, &text).map_err(|why| why.to_string())?;
+        }
     }
     // In old Studio's form, one song folder a line, as the phone writes it.
     let set: String = std::iter::once(format!("# {MADE_UP_SET}\n\n# Opener\n"))

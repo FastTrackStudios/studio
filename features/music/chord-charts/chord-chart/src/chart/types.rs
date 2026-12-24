@@ -8,6 +8,7 @@ use super::cues::TextCue;
 use super::dynamics::DynamicMarking;
 use super::melody::Melody;
 use super::notations::{BarlineStyle, Dynamic, FiguredBass, Hairpin, RepeatMark, StaffText, SuspensionFigure, Volta};
+use super::pace::Pace;
 use super::track::{Track, TrackType};
 use crate::chord::{Chord, ChordRhythm, PushPullAmount};
 use crate::key::Key;
@@ -218,6 +219,9 @@ pub struct RestInstance {
 
     /// Original token (e.g., "r8t", "r4", "r2")
     pub original_token: String,
+
+    /// Held: a fermata over it (`r4 \fermata`).
+    pub fermata: bool,
 }
 
 impl RestInstance {
@@ -228,6 +232,7 @@ impl RestInstance {
             duration,
             position,
             original_token,
+            fermata: false,
         }
     }
 }
@@ -242,7 +247,8 @@ pub enum LayoutBreak {
     Page,
 }
 
-/// A bar's place in a multi-measure rest.
+/// A bar's place in a multi-measure rest, or under a sign that repeats
+/// several bars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Facet)]
 pub struct RestRun {
     /// Which of its bars this is, from 0.
@@ -422,6 +428,11 @@ pub struct Measure {
     /// have said so.
     pub simile: bool,
 
+    /// This measure is one of the two or four a single sign stands for
+    /// (`%%`, `%%%%`): each plays the bar that many before it. `simile` is
+    /// set as well.
+    pub simile_run: Option<RestRun>,
+
     /// The multi-measure rest this bar is part of, written `R1*4`. Each of
     /// its bars is here, a whole bar's rest, so playback and the bars' count
     /// see them; the page draws them as one wide rest with its number.
@@ -432,6 +443,12 @@ pub struct Measure {
     /// written `\break` or `\pageBreak` in front of it.
     #[facet(default)]
     pub starts: Option<LayoutBreak>,
+
+    /// A pickup, written `!T1/4 pickup G_4`: a bar as long as its own
+    /// `time_signature`, which bar numbers and a section's count leave out.
+    /// The meter it is drawn in: the one of the bars after it.
+    #[facet(default)]
+    pub pickup: Option<(u8, u8)>,
 
     /// Text cues for instrument directions
     pub text_cues: Vec<TextCue>,
@@ -444,6 +461,9 @@ pub struct Measure {
 
     /// Crescendo / decrescendo hairpins anchored to this measure.
     pub hairpins: Vec<Hairpin>,
+
+    /// How the tempo moves from here: `rit 1..+2`, `a tempo`.
+    pub pace: Vec<Pace>,
 
     /// Stacked-numeral figured-bass annotations anchored to a beat.
     pub figured_bass: Vec<FiguredBass>,
@@ -518,12 +538,15 @@ impl Measure {
             time_signature: (4, 4), // Default to 4/4
             repeat_count: 1,        // Default to no repeat
             simile: false,
+            simile_run: None,
             rest_run: None,
             starts: None,
+            pickup: None,
             text_cues: Vec::new(),
             dynamics: Vec::new(),
             classical_dynamics: Vec::new(),
             hairpins: Vec::new(),
+            pace: Vec::new(),
             figured_bass: Vec::new(),
             suspensions: Vec::new(),
             staff_text: Vec::new(),
@@ -540,6 +563,19 @@ impl Measure {
             replays: None,
             plays_back: None,
         }
+    }
+
+    /// The meter the page shows for this bar: a pickup's is the one it leads
+    /// into, any other's its own.
+    #[must_use]
+    pub fn drawn_meter(&self) -> (u8, u8) {
+        self.pickup.unwrap_or(self.time_signature)
+    }
+
+    /// How many of `measures` are counted: all but the pickups.
+    #[must_use]
+    pub fn counted(measures: &[Self]) -> usize {
+        measures.iter().filter(|measure| measure.pickup.is_none()).count()
     }
 
     /// Check if this measure has explicit rhythm elements (chords and rests)

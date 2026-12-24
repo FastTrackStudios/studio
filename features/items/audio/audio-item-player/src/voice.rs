@@ -40,7 +40,11 @@ pub trait Frames {
     fn guided(&self) -> bool {
         false
     }
-    fn prepare_guide(&mut self, _from: i64, _until: i64) {}
+    /// The guide's frames `from..until` are about to be read: whether they
+    /// can be.
+    fn prepare_guide(&mut self, _from: i64, _until: i64) -> bool {
+        false
+    }
     /// The guide's frame heard with content frame `at`, mono.
     fn guide_frame(&mut self, _at: i64) -> f32 {
         0.0
@@ -77,7 +81,10 @@ impl<F: Frames> Source for Pull<'_, F> {
             self.base + self.direction * start as f64,
             self.base + self.direction * (end - 1) as f64,
         );
-        self.frames.prepare_guide(a.min(b).round() as i64, a.max(b).round() as i64 + 1);
+        // Not read yet: by its own phases, rather than by silence's.
+        if !self.frames.prepare_guide(a.min(b).round() as i64, a.max(b).round() as i64 + 1) {
+            return false;
+        }
         for (j, g) in guide.iter_mut().enumerate() {
             let content = (self.base + self.direction * (start + j as i64) as f64).round() as i64;
             *g = self.frames.guide_frame(content);

@@ -473,3 +473,56 @@ fn a_batch_in_a_window_is_sent_once_when_its_step_closes() {
         "the engine has what the window has"
     );
 }
+
+/// An agent's step open in a window: another client's isn't begun over it,
+/// nor does ending that one end it, and left open it ends by itself, so a
+/// person's next undo takes back their own edit and no more.
+#[test]
+fn a_step_in_a_window_is_ended_by_its_name_or_by_being_left() {
+    let mut room = room(0);
+    let cody = room.join(1, "Cody");
+    room.pump();
+    let author = cody.borrow().who().author;
+    let at = |now_ms: f64, action: actions::Action| cody.borrow_mut().execute(actions::Request { by: author, action }, now_ms);
+    let begin = |name: &str, timeout_s| {
+        actions::Action::ProjectHistory(history::HistoryAction::BeginHistoryStep {
+            name: name.into(),
+            timeout_s,
+        })
+    };
+    let end = |name: &str| {
+        actions::Action::ProjectHistory(history::HistoryAction::EndHistoryStep {
+            name: name.into(),
+            unfinished: false,
+        })
+    };
+    let fader = |gain| {
+        actions::Action::Mixer(MixerAction::SetVolume {
+            id: StripId::Track(TrackId(1)),
+            gain,
+        })
+    };
+    let gain = || cody.borrow().project().mixer.strip(TrackId(1)).gain;
+    at(0.0, begin("Agent: tidy", Some(60.0))).expect("begun");
+    at(1_000.0, fader(0.5)).expect("the agent's");
+    let refused = at(2_000.0, begin("Batch", None)).unwrap_err();
+    assert!(
+        matches!(refused, actions::Refusal::ProjectHistory(history::HistoryError::StepOpen { .. })),
+        "{refused:?}"
+    );
+    let refused = at(2_000.0, end("Batch")).unwrap_err();
+    assert!(
+        matches!(refused, actions::Refusal::ProjectHistory(history::HistoryError::NoOpenStep { .. })),
+        "{refused:?}"
+    );
+    at(30_000.0, fader(0.4)).expect("still in it");
+    // Its client forgot it: two minutes on, a person moves the fader.
+    at(150_000.0, fader(0.3)).expect("a person's");
+    at(151_000.0, fader(0.2)).expect("and again");
+    run(&cody, HistoryAction::Undo).expect("undone");
+    assert_eq!(gain(), 0.3, "the last edit alone");
+    run(&cody, HistoryAction::Undo).expect("undone");
+    assert_eq!(gain(), 0.4, "the first");
+    run(&cody, HistoryAction::Undo).expect("undone");
+    assert_eq!(gain(), 1.0, "and the agent's two as the one step they were");
+}

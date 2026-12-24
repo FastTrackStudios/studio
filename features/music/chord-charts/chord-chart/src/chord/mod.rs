@@ -12,6 +12,7 @@
 //! - [`alteration`], [`degree`] - Modification types
 //! - [`duration`] - Rhythm notation
 //! - [`root`] - Root parsing
+//! - [`fretboard`] - Where a chord is held on a guitar or a ukulele
 //! - [`semitone_sequence`] - Building chords from semitones
 //! - [`midi`] - MIDI note detection
 
@@ -24,6 +25,7 @@ pub mod duration;
 pub mod error;
 pub mod extensions;
 pub mod family;
+pub mod fretboard;
 mod intervals; // Internal module - extends Chord with interval methods
 pub mod midi;
 mod normalization; // Internal module - extends Chord with normalization

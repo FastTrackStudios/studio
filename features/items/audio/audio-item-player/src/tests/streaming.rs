@@ -685,3 +685,48 @@ fn reversed_and_looped_streaming_allocates_nothing_while_the_reader_and_every_co
         spinning.into_iter().for_each(|spinning| spinning.join().unwrap());
     }
 }
+
+/// A stretched item phased by a guide, both read while they play, minutes
+/// of reading past the start of either: as with both decoded whole, and no
+/// read of the guide missed.
+#[test]
+fn a_guide_is_read_ahead_beside_the_item_it_guides() {
+    let mut stretched = item();
+    (stretched.rate, stretched.preserve_pitch) = (0.9, true);
+    stretched.data = AudioItem {
+        guide: Some(audio_item::Guide {
+            source: "over.wav".into(),
+            later: 0.0025,
+        }),
+        ..AudioItem::new("long.wav")
+    }
+    .to_data();
+    let play = |own: Source, guide: Source, mut between: Box<dyn FnMut() + '_>| {
+        let mut player = Player::with(&item(), own.clone());
+        let made = clip(&stretched, RATE, |audio: &AudioItem| {
+            Some(if audio.source.0 == "over.wav" { guide.clone() } else { own.clone() })
+        });
+        assert!(made.as_ref().is_some_and(|clip| clip.guide.is_some()));
+        player._controller.play(made);
+        player.play(0, 4 * i64::from(HZ), &mut *between)
+    };
+    let whole = play(Source::Resident(decoded()), Source::Resident(decoded()), Box::new(|| {}));
+    let mut source = Ramp { pause: Duration::ZERO };
+    let own = Arc::new(Window::open(info(), &mut source, 0, SHAPE));
+    let guide = Arc::new(Window::open(info(), &mut source, 0, SHAPE));
+    let mut scratch = Vec::new();
+    // The reader, up to date between blocks.
+    let fill = || {
+        for window in [&own, &guide] {
+            while window.fill(&mut source, &mut scratch, 4_800) > 0 {}
+        }
+    };
+    let streamed = play(Source::Streamed(own.clone()), Source::Streamed(guide.clone()), Box::new(fill));
+    assert_eq!((own.underruns(), guide.underruns()), (0, 0));
+    assert!(whole.iter().any(|(l, _)| l.abs() > 0.1), "it played something");
+    assert_eq!(
+        whole.iter().zip(&streamed).position(|(a, b)| a != b),
+        None,
+        "the first frame that differs"
+    );
+}

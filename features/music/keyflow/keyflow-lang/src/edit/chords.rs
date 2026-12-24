@@ -123,6 +123,22 @@ fn commands(chord: &ChordInstance) -> (String, String) {
     (before.join(" "), after.join(" "))
 }
 
+/// `after`, the commands written after a chord, without those the token of
+/// `slot` says itself (`>C`).
+fn commands_beside(slot: &Slot, after: &str) -> String {
+    let marks = match slot {
+        Slot::Chord(token) => parts(token).map_or("", |p| p.0),
+        _ => "",
+    };
+    let said = |command: &str| match command {
+        "\\marcato" => marks.contains('^'),
+        "\\accent" => marks.contains('>'),
+        "\\staccato" => marks.contains('.'),
+        _ => false,
+    };
+    after.split(' ').filter(|command| !said(command)).collect::<Vec<_>>().join(" ")
+}
+
 /// `measure`'s chords as its text has them: a section's first chord, when
 /// it's pushed, is read with a silence before it that isn't written.
 #[must_use]
@@ -199,7 +215,8 @@ impl ChordBar {
             locked: None,
             beat: TICKS_PER_WHOLE / u32::from(time.1.max(1)),
             written: Vec::new(),
-            simile: measure.simile,
+            // Under a sign for several bars a bar has no `%` of its own.
+            simile: measure.simile && measure.simile_run.is_none(),
             tied_at: Vec::new(),
             read: Vec::new(),
         };
@@ -283,7 +300,8 @@ impl ChordBar {
                     }
                     RhythmElement::Rest(r) => {
                         slots.push((Slot::Rest, ticks_of(&r.duration, time)));
-                        how.push((Spelling::Value, String::new(), String::new(), false));
+                        let held = if r.fermata { "\\fermata" } else { "" };
+                        how.push((Spelling::Value, String::new(), held.to_owned(), false));
                     }
                     RhythmElement::Space(s) => {
                         slots.push((Slot::Space, ticks_of(&s.duration, time)));
@@ -462,14 +480,23 @@ impl ChordBar {
         // slashes (`Gb // >Gb_8`).
         let hits = self.beat > 0 && runs.iter().any(|(_, ticks)| ticks % self.beat != 0);
         // Rests side by side are one silence, written on the beat grid
-        // (`r2 r2` is `r1`; a 5/4 bar's after a quarter, `r2. r4`).
+        // (`r2 r2` is `r1`; a 5/4 bar's after a quarter, `r2. r4`). One held
+        // by a fermata stays by itself.
+        let held = |at: u32| {
+            self.written
+                .iter()
+                .find(|w| w.slot == Slot::Rest && w.at == at && !w.after.is_empty())
+        };
         let mut written: Vec<(Slot, u32)> = Vec::new();
-        let mut start = 0;
+        let (mut start, mut here, mut last_held) = (0, 0, false);
         for (slot, ticks) in runs {
+            let is_held = slot == Slot::Rest && held(here).is_some();
+            here += ticks;
             match written.last_mut() {
-                Some(last) if matches!(slot, Slot::Rest | Slot::Space) && last.0 == slot => last.1 += ticks,
+                Some(last) if matches!(slot, Slot::Rest | Slot::Space) && last.0 == slot && !is_held && !last_held => last.1 += ticks,
                 _ => written.push((slot, ticks)),
             }
+            last_held = is_held;
         }
         let runs: Vec<(Slot, u32)> = written
             .into_iter()
@@ -557,7 +584,14 @@ impl ChordBar {
                 ),
                 (_, Spelling::Value) => format!("{silence}{length}"),
             };
-            let (before, after) = was.map_or(("", ""), |w| (w.before.as_str(), w.after.as_str()));
+            let was_held = was.or_else(|| held(at - ticks).filter(|_| slot == Slot::Rest));
+            // Another chord in the place of one keeps what was written on it.
+            let here = was_held.or_else(|| {
+                let chord = |slot: &Slot| matches!(slot, Slot::Chord(_));
+                self.written.iter().find(|w| w.at == at - ticks && chord(&w.slot) && chord(&slot))
+            });
+            let (before, after) = here.map_or(("", String::new()), |w| (w.before.as_str(), commands_beside(&slot, &w.after)));
+            let after = after.as_str();
             let tie = if was.is_some_and(|w| w.tied) || self.tied_at.contains(&(at - ticks)) {
                 "~"
             } else {
@@ -659,11 +693,23 @@ fn token(original: &str) -> String {
     }
 }
 
-/// `token`'s root moved a semitone (`up`: spelled with sharps), its
-/// marks (`!`, `>`, `'`) and quality kept: `!F#m7` → `!Gm7`. `None` for a
-/// token whose root is not a letter (a degree).
+/// `token`'s root, and its bass, moved a semitone (`up`: spelled with
+/// sharps), its marks (`!`, `>`, `'`) and quality kept: `!F#m7/E` →
+/// `!Gm7/F`. `None` for a token whose root is not a letter (a degree).
 #[must_use]
 pub fn transpose(token: &str, up: bool) -> Option<String> {
+    let front = token.find(|c: char| c.is_ascii_alphanumeric())?;
+    if token[front..]
+        .trim_start_matches(['b', '#'])
+        .starts_with(|c: char| c.is_ascii_digit())
+    {
+        return None;
+    }
+    if let Some((chord, bass)) = token.split_once('/')
+        && let Some(bass) = transpose(bass, up)
+    {
+        return Some(format!("{}/{bass}", transpose(chord, up)?));
+    }
     let marks_len = token.char_indices().find(|(_, c)| c.is_ascii_alphabetic()).map(|(i, _)| i)?;
     let (marks, rest) = token.split_at(marks_len);
     let mut chars = rest.chars();
@@ -695,11 +741,7 @@ pub fn transpose(token: &str, up: bool) -> Option<String> {
 pub fn parts(token: &str) -> Option<(&str, &str, &str, &str)> {
     let start = token.find(|c: char| c.is_ascii_alphanumeric())?;
     // A degree written flat or sharp (`b7`, `#4`) starts at its accidental.
-    let start = if start > 0 && matches!(&token[start - 1..start], "#") {
-        start - 1
-    } else {
-        start
-    };
+    let start = if token[..start].ends_with('#') { start - 1 } else { start };
     let (marks, rest) = token.split_at(start);
     let mut end = 0;
     let bytes = rest.as_bytes();

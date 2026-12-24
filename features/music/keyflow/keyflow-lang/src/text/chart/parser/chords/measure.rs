@@ -7,7 +7,7 @@ use crate::text::chart::parser::ChartParser;
 use crate::text::chart::types::{Measure, RhythmElement};
 use crate::text::chord::{ChordRhythm, NotationSystem};
 use crate::text::time::{MusicalDuration, MusicalPositionExt, TimeSignature};
-use chord_chart::chart::{RepeatMark, Volta};
+use chord_chart::chart::{BarlineStyle, RepeatMark, Volta};
 
 impl<'a> ChartParser<'a> {
     pub(super) fn parse_chord_length_value(token: &str, time_sig: TimeSignature) -> Option<(ChordRhythm, MusicalDuration)> {
@@ -165,6 +165,24 @@ impl<'a> ChartParser<'a> {
             .filter(|n| (1..=crate::text::rests::MOST_BARS).contains(n))
     }
 
+    /// `%%` → 2 bars once, `%%%%` → 4, `%%3` → 2 bars three times: one sign
+    /// for the last two or four bars. Anything else is none.
+    pub(in crate::text::chart::parser) fn parse_bars_repeat(token: &str) -> Option<(usize, usize)> {
+        let count = token.trim_start_matches('%');
+        let bars = token.len() - count.len();
+        let times = if count.is_empty() { Some(1) } else { count.parse().ok() };
+        times
+            .filter(|times| matches!(bars, 2 | 4) && (1..=64).contains(times))
+            .map(|times| (bars, times))
+    }
+
+    /// The last bars of `line`, or of those `carried` into it: as many as a
+    /// sign can stand for.
+    pub(super) fn last_bars(carried: &[Measure], line: &[Measure]) -> Vec<Measure> {
+        let all = carried.len() + line.len();
+        carried.iter().chain(line).skip(all.saturating_sub(4)).cloned().collect()
+    }
+
     /// `.` → 1, `.3` → 3, `._4` → 1.
     ///
     /// `._N` is not a count: the auto-duration pass appends `_N` to bare
@@ -204,8 +222,10 @@ impl<'a> ChartParser<'a> {
         copy.dynamics.clear();
         copy.classical_dynamics.clear();
         copy.hairpins.clear();
+        copy.pace.clear();
         copy.volta_start = None;
         copy.starts = None;
+        copy.end_barline = BarlineStyle::Normal;
         copy.start_repeat = RepeatMark::None;
         copy.end_repeat = RepeatMark::None;
         copy.repeat_count = 1;

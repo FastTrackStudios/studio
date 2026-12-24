@@ -34,6 +34,8 @@ thread_local! {
     static FEED: RefCell<Option<Feed>> = const { RefCell::new(None) };
     /// The song's seconds as the page last said (None: no song playing).
     static SONG: Cell<Option<f64>> = const { Cell::new(None) };
+    /// Where the song shown is, playing or not, as the page last said.
+    static AT: Cell<f64> = const { Cell::new(0.0) };
     /// The venue's name, once read.
     static VENUE_NAME: RefCell<String> = const { RefCell::new(String::new()) };
     /// Whether the holding page says where the song is (its word wins
@@ -43,9 +45,13 @@ thread_local! {
     static LIT: Cell<Lit> = const { Cell::new(Lit::Dark) };
 }
 
-/// Where the song playing is, as the holding page last said (none: nothing plays).
-pub(crate) fn song() -> Option<f64> {
-    SONG.get()
+/// Where the song shown is and whether it plays, as the holding page last said.
+pub(crate) fn song_at() -> ignition_engine::At {
+    let song = SONG.get();
+    ignition_engine::At {
+        seconds: song.unwrap_or_else(|| AT.get()),
+        playing: song.is_some(),
+    }
 }
 
 /// The universes the page's own lighting engine writes, once the stage
@@ -304,8 +310,8 @@ fn listen(url: &str) {
     std::mem::forget(socket);
 }
 
-/// What the page that holds this one posts: `{"song": seconds | null}`
-/// (where the song playing is), or an `ArrayBuffer` of its lighting
+/// What the page that holds this one posts: `{"song": seconds | null, "at":
+/// seconds}` (where the song playing is, and where the song shown is), or an `ArrayBuffer` of its lighting
 /// engine's universes (the remote's wire).
 fn listen_to_host() {
     let heard = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
@@ -328,6 +334,9 @@ fn listen_to_host() {
         if let Ok(song) = js_sys::Reflect::get(&data, &"song".into()) {
             if js_sys::Reflect::has(&data, &"song".into()).unwrap_or(false) {
                 SONG.set(song.as_f64());
+                if let Some(at) = js_sys::Reflect::get(&data, &"at".into()).ok().and_then(|at| at.as_f64()) {
+                    AT.set(at);
+                }
                 HOSTED.set(true);
             }
         }

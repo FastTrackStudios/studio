@@ -725,6 +725,7 @@ impl<'a> ChartParser<'a> {
                     || trimmed.starts_with("dyn ")
                     || trimmed.starts_with("dynamic ")
                     || trimmed.starts_with("hairpin ")
+                    || chord_chart::chart::Pace::of_line(trimmed).is_some()
                     || trimmed.starts_with('@')
                     || trimmed.starts_with('"')
                     || trimmed.starts_with("^\"")
@@ -801,6 +802,7 @@ impl<'a> ChartParser<'a> {
         base.dynamics.extend(lane.dynamics.clone());
         base.classical_dynamics.extend(lane.classical_dynamics.clone());
         base.hairpins.extend(lane.hairpins.clone());
+        base.pace.extend(lane.pace.clone());
         chord_chart::chart::melody::add_voice(&mut base.melodies, lane.melodies.clone());
     }
 }
@@ -860,7 +862,7 @@ fn blank_directives(body: &str) -> String {
         let cue = t
             .strip_prefix('@')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()));
-        let dynamic = t.starts_with("dyn ");
+        let dynamic = t.starts_with("dyn ") || chord_chart::chart::Pace::of_line(t).is_some();
         if cue || dynamic {
             out.extend(line.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
             // a multi-byte char blanked to one space would shift offsets
@@ -1115,6 +1117,15 @@ cmaj7 dm7 #G gmaj7 am7
         // Verify chords - should have 4 chords (key change token is skipped)
         let measures = &chart.sections[0].measures();
         assert_eq!(measures.len(), 4);
+    }
+
+    /// Bars are counted, not beats: a bar of three before it moves no key.
+    #[test]
+    fn a_key_change_after_a_change_of_meter_is_in_its_own_bar() {
+        let bars = "C | F | G | C\nC | F | T3/4 G\n#A T4/4 A\nD | T2/4 #E E";
+        let chart = parse_chart(&format!("Song\n\n120bpm 4/4 #C\n\nvs\n{bars}\n")).expect("it reads");
+        let at: Vec<i32> = chart.key_changes.iter().map(|key| key.position.total_duration.measure).collect();
+        assert_eq!(at, [7, 9]);
     }
 
     /// A key change on the *second* line of a multi-line section must be

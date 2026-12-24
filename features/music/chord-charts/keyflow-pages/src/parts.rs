@@ -445,6 +445,12 @@ fn TextPanel() -> Element {
     use_effect(move || {
         let selected = keyflow.page.read().selected;
         let text = keyflow.chart.read().text.clone();
+        // While someone types here the caret is theirs: the page picks
+        // another bar as the bars change under it, and selecting that here
+        // would put the next letter over it. It follows once they leave.
+        if *keyflow.text_focused.read() {
+            return;
+        }
         // The page answering the caret: the caret stays where it was put.
         if keyflow.text_picked.peek().contains(&selected) {
             return;
@@ -611,6 +617,52 @@ fn HeaderInput(field: chart::HeaderField, label: &'static str, value: String, hi
     }
 }
 
+/// A setting of the chart's header, typed.
+#[component]
+fn SettingInput(field: chart::HeaderField, label: &'static str, hint: &'static str) -> Element {
+    let keyflow: Keyflow = use_context();
+    let value = chart_editing::setting_of(&keyflow.chart.read().text, field);
+    rsx! {
+        HeaderInput { field, label, value, hint }
+    }
+}
+
+/// A setting of the chart's header, one of a few: `choices` are what is
+/// written and what it is called, the usual one blank.
+#[component]
+fn HeaderChoice(field: chart::HeaderField, label: &'static str, choices: Vec<(&'static str, &'static str)>, hint: &'static str) -> Element {
+    let keyflow: Keyflow = use_context();
+    let height = if keyflow.phone() { crate::arrangement::TOUCH } else { 26.0 };
+    let set = chart_editing::setting_of(&keyflow.chart.read().text, field).to_lowercase();
+    // One written another way (`\swing = 0.6`) is not the usual one: the last.
+    let now = match set.as_str() {
+        "" | "straight" | "none" | "a4" | "true" => 0,
+        set => choices.iter().position(|(value, _)| *value == set).unwrap_or(choices.len() - 1),
+    };
+    rsx! {
+        div { title: hint, style: "display:flex; align-items:center; gap:10px; padding:3px 0; font-size:13px;",
+            span { style: "flex:none; width:70px; color:{DIM};", "{label}" }
+            div { style: "flex:1 1 0; min-width:0; display:flex; flex-wrap:wrap; gap:4px;",
+                for (n, (value, name)) in choices.into_iter().enumerate() {
+                    button {
+                        key: "{name}",
+                        "data-header-choice": "{name}",
+                        "data-lit": "{now == n}",
+                        aria_pressed: "{now == n}",
+                        style: format!(
+                            "height:{height}px; padding:0 9px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:{}; color:{}; font-size:12px; font-weight:700; cursor:pointer;",
+                            if now == n { ACCENT } else { "#1D1E22" },
+                            if now == n { ON_ACCENT } else { INK },
+                        ),
+                        onclick: move |_| if now != n { keyflow.set_header_line(field, value.to_owned()) },
+                        "{name}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The clef the chart's staves open with, chosen: the one it has by itself
 /// ([`clef_of_notes`](chord_chart::Chart::clef_of_notes)) takes the word off
 /// the header.
@@ -737,6 +789,7 @@ fn Inspector() -> Element {
         credit,
         count,
         clef,
+        part,
     } = chart_editing::header_of(&keyflow.chart.read().text);
     rsx! {
         div { "data-panel": "inspector", style: "flex:1 1 0; min-height:0; overflow:auto; padding:10px; color:{INK};",
@@ -747,8 +800,38 @@ fn Inspector() -> Element {
             HeaderInput { field: chart::HeaderField::Title, label: "Title", value: title, hint: "Title - Artist" }
             HeaderInput { field: chart::HeaderField::Subtitle, label: "Subtitle", value: subtitle, hint: "under the title (blank: none)" }
             HeaderInput { field: chart::HeaderField::Credit, label: "Written by", value: credit, hint: "Transcribed By …" }
+            HeaderInput { field: chart::HeaderField::Part, label: "Part", value: part, hint: "Alto sax, Rhythm …" }
             HeaderInput { field: chart::HeaderField::CountIn, label: "Count-in", value: count, hint: "bars (0: none)" }
             ClefChoice { clef }
+            HeaderChoice {
+                field: chart::HeaderField::Swing,
+                label: "Feel",
+                choices: vec![("", "Straight"), ("triplet", "Swing")],
+                hint: "Swing prints over the first bar and plays off-beat eighths late",
+            }
+            HeaderChoice {
+                field: chart::HeaderField::Fretboards,
+                label: "Fretboards",
+                choices: vec![("", "None"), ("guitar", "Guitar"), ("ukulele", "Ukulele")],
+                hint: "How each chord is held, under the title",
+            }
+            SettingInput { field: chart::HeaderField::Frets, label: "Own shapes", hint: "C x32010, G 320033" }
+            div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Printed page" }
+            HeaderChoice {
+                field: chart::HeaderField::Paper,
+                label: "Paper",
+                choices: vec![("", "A4"), ("letter", "Letter")],
+                hint: "The sheet it is laid out and printed on",
+            }
+            HeaderChoice {
+                field: chart::HeaderField::CourtesySigns,
+                label: "Courtesy",
+                choices: vec![("", "On"), ("false", "Off")],
+                hint: "A key or meter that changes on the next line, also printed at the end of this one",
+            }
+            SettingInput { field: chart::HeaderField::StaffSize, label: "Staff size", hint: "100 (percent)" }
+            SettingInput { field: chart::HeaderField::BarsPerLine, label: "Bars a line", hint: "4 at the most" }
+            SettingInput { field: chart::HeaderField::Footer, label: "Footer", hint: "at the foot of each page (-: none)" }
             crate::shown::ShownForChoice {}
             crate::handout::HandOutChoice {}
             div { style: "font-size:10px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:{FAINT}; margin:14px 0 8px;", "Inspector" }
@@ -794,16 +877,17 @@ fn Status() -> Element {
     } else {
         format!("{errors} errors")
     };
-    let error_ink = if errors.starts_with('0') { "" } else { "color:#FD7273;" };
+    let error_ink = if errors.starts_with('0') { "inherit" } else { "#FD7273" };
     rsx! {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT_TEXT}; font-weight:700;", "{mode}" }
             span { style: "flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis;", "{said}" }
-            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.joined.clone()) {
+            if let Some(joined) = keyflow.live.read().as_ref().and_then(|live| live.keeper.with()) {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
             crate::notes::SaveMark {}
-            span { style: "{error_ink}", "{errors}" }
+            // Always written: a colour left out would stay as it was.
+            span { style: "color:{error_ink};", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }
     }

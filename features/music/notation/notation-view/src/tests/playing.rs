@@ -164,7 +164,7 @@ fn the_bar_and_the_beat_are_drawn_in_the_playback_blue() {
 /// repeat's start the same way; the song's last page stays.
 #[test]
 fn a_page_turns_half_a_bar_before_it_is_due() {
-    let text = format!("Long\n120bpm 4/4 #G\n\nVS 40\n|: {} :|\n", ["G | D | Em | C"; 10].join(" | "));
+    let text = format!("Long\n120bpm 4/4 #G\n\nVS 80\n|: {} :|\n", ["G | D | Em | C"; 20].join(" | "));
     let engraved = engrave(
         &text,
         1,
@@ -194,14 +194,14 @@ fn a_page_turns_half_a_bar_before_it_is_due() {
         tops.iter().copied().rev().find(|top| *top <= y)
     };
     let plays = |bar: u32| page.bars().find(|b| b.number == bar).expect("the bar").plays.clone();
-    let last = (1..40).find(|bar| on(*bar) != on(bar + 1)).expect("a last bar on page 1");
+    let last = (1..80).find(|bar| on(*bar) != on(bar + 1)).expect("a last bar on page 1");
     let (start, end) = plays(last)[0];
     assert_eq!(shown(start + 0.1), on(last), "its own page first");
     assert_eq!(shown((start + end) / 2.0), on(last + 1), "turned half way through");
-    let passes = plays(40);
+    let passes = plays(80);
     assert_eq!(passes.len(), 2, "played twice");
     assert_eq!(shown(passes[0].1 - 0.1), on(1), "back to the repeat's start");
-    assert_eq!(shown(passes[1].1 - 0.1), on(40), "nothing after it: it stays");
+    assert_eq!(shown(passes[1].1 - 0.1), on(80), "nothing after it: it stays");
 }
 
 /// The word being sung is lit from its beat to the next word's, one held

@@ -319,11 +319,32 @@ fn a_note_left_to_ring_has_a_tie_into_nothing() {
     assert_eq!(rings("C:54-x C:54 r2"), 0);
 }
 
+/// After a key change, a note its key signature has sharp or flat needs no
+/// sign of its own, in a section's own key and from a bar on.
+#[test]
+fn notes_after_a_key_change_have_the_signs_of_their_own_key() {
+    for (change, opens) in [("BR 2 bBb", ""), ("BR 2", "bBb ")] {
+        let signs = |notes: &str| {
+            let result = render(&format!(
+                "K\n#G 86bpm 4/4\n\nVS 2\nG\nC\n\n{change}\n<< {opens}Bb ; m{{ {notes} }} >>\nEb\n"
+            ));
+            ['\u{E260}', '\u{E261}', '\u{E262}'].map(|sign| count_glyphs(&result.scene, sign))
+        };
+        let none = signs("D:44 D:44 D:44 D:44");
+        assert_eq!(signs("F:44 Bb:44 Eb:44 D:44"), none, "{change}");
+        assert_ne!(signs("F#:44 D:44 D:44 D:44"), none, "{change}");
+    }
+}
+
 #[test]
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
     let result = render("K\n#B 86bpm 4/4\n\nVS 2\nB E\n\nVS 2 #C\nC F\n");
-    assert_eq!(count_glyphs(&result.scene, '\u{E261}'), 5, "five naturals cancel B major's sharps");
+    assert_eq!(
+        count_glyphs(&result.scene, '\u{E261}'),
+        10,
+        "five naturals cancel B major's sharps, there and as a courtesy at the end of the line before"
+    );
 }
 
 #[test]
@@ -842,4 +863,35 @@ fn an_accidental_lasts_to_the_barline_so_a_later_plain_note_gets_its_natural() {
     let repeat = render("TC\nbF 93bpm 4/4\n\nVS 1\n<< Ebmaj9_4 Ebmaj9_4 Ebmaj9_2 ; m{ Eb:34 Eb:34 Eb:32 } >>\n");
     // Two flats: the key signature's B♭ and the first E♭ — not one per E♭.
     assert_eq!(count_glyphs(&repeat.scene, '\u{E260}'), 2, "the flat prints once per bar");
+}
+
+/// Repeat signs leave a bar of one chord the slashes it has without them.
+#[test]
+fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
+    let slashes = |bars: &str| {
+        let result = render(&format!("TC\nbF 93bpm 4/4\n\nVS 2\n{bars}\n"));
+        count_glyphs(&result.scene, '\u{E101}')
+    };
+    let plain = slashes("F\nC");
+    assert!(plain > 0);
+    // The page writes a repeat out: both times through are drawn.
+    assert_eq!(slashes("|: F\nC :|"), 2 * plain);
+    assert_eq!(slashes("|: F :|"), plain, "one bar, twice");
+    assert_eq!(slashes("|: !F :|"), 0, "a hold asked for stays one");
+    assert!(slashes("F_1\nC") < plain, "a length written is a hold");
+}
+
+#[test]
+fn a_fermata_stands_over_a_written_rest() {
+    let result = render("F - x\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{ C:44 r4-fermata E:44 F:44 } >>\n");
+    assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1);
+}
+
+#[test]
+fn a_fermata_after_a_rest_is_the_rests() {
+    // One over the rest, none over the chord before it; a bar of rest too.
+    for bar in ["C_2 r2 \\fermata", "r1 \\fermata"] {
+        let result = render(&format!("F - x\n#C 90bpm 4/4\n\nVS 2\nC\n{bar}\n"));
+        assert_eq!(count_glyphs(&result.scene, '\u{E4C0}'), 1, "{bar}");
+    }
 }

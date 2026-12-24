@@ -178,6 +178,8 @@ item.workspace = true
 # A best comp the engine proposes, applied.
 comping.workspace = true
 editing.workspace = true
+item-editing.workspace = true
+clean-up-view.workspace = true
 # The screens.
 timeline-view.workspace = true
 # A track's input menu (track panel and mixer), REAPER's.
@@ -319,6 +321,8 @@ launcher-model.workspace = true
 launcher-home.workspace = true
 # Ignition's factory library: looks seeded onto the desk, plans.
 ignition-library.workspace = true
+# The desk as Ignition's pages read it, and what their asks change of it.
+ignition-desk.workspace = true
 # Ignition driven from a phone: its presses in, the busk and desk out.
 ignition-link.workspace = true
 # Session's place to Ignition: the coordinator's show link (`show_follow`).

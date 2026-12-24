@@ -4,6 +4,7 @@
 //! tokenizer and chord parsing infrastructure.
 
 use super::{HighlightKind, HighlightSpan};
+use crate::chart::Pace;
 use crate::syntax::parsing::{Lexer, Token, TokenType};
 
 /// Highlighter for Keyflow notation.
@@ -466,11 +467,11 @@ impl Highlighter {
         None
     }
 
-    /// A `dyn mf` / `hairpin < 1..4` line: its keyword and what follows.
+    /// A `dyn mf` / `hairpin < 1..4` / `rit 1..+2` line: its keyword and what follows.
     fn try_highlight_dynamic_line(line: &str) -> Option<Vec<HighlightSpan>> {
         let trimmed = line.trim();
         let keyword = trimmed.split_whitespace().next()?;
-        if !matches!(keyword, "dyn" | "dynamic" | "hairpin") {
+        if !matches!(keyword, "dyn" | "dynamic" | "hairpin") && Pace::of_line(trimmed).is_none() {
             return None;
         }
         let start = line.len() - line.trim_start().len();
@@ -556,6 +557,8 @@ impl Highlighter {
                 blank(&mut spans, &mut blanked, at, 1, HighlightKind::MeasureSeparator);
             } else if is_repeat_token(word, last) {
                 blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Repeat);
+            } else if word == "pickup" {
+                blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Command);
             } else if is_key_token(word) {
                 blank(&mut spans, &mut blanked, at, word.len(), HighlightKind::Key);
             }

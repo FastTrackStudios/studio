@@ -68,6 +68,10 @@ session-text.workspace = true
 track.workspace = true
 item.workspace = true
 audio-item.workspace = true
+# Their light show.
+lighting-item.workspace = true
+palette.workspace = true
+time.workspace = true
 mixer.workspace = true
 chart.workspace = true
 chart-editing.workspace = true

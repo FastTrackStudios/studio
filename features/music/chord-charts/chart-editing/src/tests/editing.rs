@@ -669,6 +669,29 @@ fn every_road_sign_a_palette_writes_is_one_the_chart_follows() {
 }
 
 #[test]
+fn a_feel_goes_over_its_bar_beside_a_road_sign_and_comes_off() {
+    use chart::{BarMark, Feel, Navigation};
+    for feel in Feel::ALL {
+        assert!(chord_chart::chart::Feel::read(feel.words()).is_some(), "{feel:?}");
+    }
+    let swing = marked(MARKED, 3, BarMark::Feel { feel: Feel::Swing }, true);
+    assert!(swing.contains("^\"Swing\" Em"), "{swing}");
+    let signed = marked(&swing, 3, BarMark::Navigation { sign: Navigation::Segno }, true);
+    let straight = marked(&signed, 3, BarMark::Feel { feel: Feel::Straight }, true);
+    assert_eq!(
+        crate::bar_marks(&straight, 3)
+            .into_iter()
+            .filter(|mark| matches!(mark, BarMark::Feel { .. }))
+            .collect::<Vec<_>>(),
+        [BarMark::Feel { feel: Feel::Straight }],
+        "one feel a bar"
+    );
+    assert!(straight.contains("Segno"), "{straight}");
+    let off = marked(&swing, 3, BarMark::Feel { feel: Feel::Swing }, false);
+    assert_eq!(off, MARKED);
+}
+
+#[test]
 fn a_bar_is_the_one_before_it_again_or_written_out() {
     use chart::BarMark;
     let sign = marked(MARKED, 5, BarMark::RepeatBar, true);
@@ -781,6 +804,31 @@ fn a_repeat_is_its_signs_around_the_bars_and_an_ending_is_in_its_bar() {
         false,
     );
     assert!(none.contains("\nEm | [1] D | [2] C | G\n"), "the plain barlines back: {none}");
+}
+
+#[test]
+fn a_repeat_round_bars_written_without_barlines_keeps_them_bars() {
+    use chart::BarMark;
+    let song = "Lantern Marks - Studio\n#F 92bpm 4/4\n\nVS 4\nF Dm Gm C7\n\nCH 4\nBb C F F\n";
+    let chords = |text: &str| {
+        let page = page_of(text, &tempo(), "Lantern Marks").expect("it reads");
+        page.bars().map(|bar| format!("{:?}", bar.slots)).collect::<Vec<_>>()
+    };
+    let open = marked(song, 5, BarMark::RepeatStart, true);
+    assert!(open.contains("\n|: Bb //// | C //// | F //// | F ////\n"), "{open}");
+    let closed = marked(&open, 8, BarMark::RepeatEnd { times: 2 }, true);
+    assert!(closed.contains("\n|: Bb //// | C //// | F //// | F //// :|\n"), "{closed}");
+    assert_eq!(chords(&closed), chords(song), "each bar has the chords it had");
+    let end = marked(song, 4, BarMark::RepeatEnd { times: 2 }, true);
+    assert!(end.contains("\nF //// | Dm //// | Gm //// | C7 //// :|\n"), "{end}");
+    let within = marked(
+        &marked(song, 6, BarMark::RepeatStart, true),
+        7,
+        BarMark::RepeatEnd { times: 2 },
+        true,
+    );
+    assert!(within.contains("\nBb //// |: C //// | F //// :| F ////\n"), "{within}");
+    assert_eq!(chords(&within), chords(song));
 }
 
 #[test]
@@ -1117,6 +1165,20 @@ fn a_bar_is_made_to_start_a_line_or_a_page_and_let_go() {
     assert_eq!(crate::bar_marks(&chord, 4), [at(Starts::Line)], "{chord}");
 }
 
+/// Bars of rest stay bars of rest in the meter they're put in, up to the next
+/// one written; what isn't a bar of rest stays as it is.
+#[test]
+fn a_new_meter_keeps_bars_of_rest_whole() {
+    let text = "Lantern Marks - Studio\n#G 100bpm 3/4\n\nVS 4\nG\nr2.\nr2.\nT6/8 r2.\n";
+    let four = chart::BarMark::Meter {
+        numerator: 4,
+        denominator: 4,
+        once: false,
+    };
+    let made = marked(text, 2, four, true);
+    assert!(made.ends_with("\nG\nT4/4 r1\nr1\nT6/8 r2.\n"), "{made}");
+}
+
 #[test]
 fn a_bar_of_notes_takes_a_meter_and_a_break_and_lets_them_go() {
     use chart::{BarMark, Starts};
@@ -1172,4 +1234,58 @@ fn a_clef_is_kept_in_the_song() {
     let after = before.apply_all(&actions).unwrap();
     let text = crate::chart_text(&after, "Morning Lantern").expect("its text");
     assert_eq!(crate::header_of(&text).clef, "treble", "{text}");
+}
+
+#[test]
+fn a_rit_runs_over_its_bars_and_a_tempo_ends_it() {
+    use chart::{BarMark, Gradual};
+    let gradual = |change, bars, to| BarMark::Gradual {
+        change,
+        bars,
+        beat: 1,
+        until: 0,
+        to,
+    };
+    let rit = marked(MARKED, 1, gradual(Gradual::Rit, 2, Some(70)), true);
+    assert!(rit.contains("\nrit 1..+1 ->70\nG\n"), "{rit}");
+    assert_eq!(crate::bar_marks(&rit, 1), [gradual(Gradual::Rit, 2, Some(70))]);
+    // Another takes its place; a dynamic stays.
+    let both = marked(
+        &marked(
+            &rit,
+            1,
+            BarMark::Dynamic {
+                level: "p".into(),
+                beat: 1,
+            },
+            true,
+        ),
+        1,
+        gradual(Gradual::Accel, 1, None),
+        true,
+    );
+    assert!(
+        both.contains("accel 1..+0\n") && both.contains("dyn p\n") && !both.contains("rit"),
+        "{both}"
+    );
+    let back = marked(&both, 2, BarMark::ATempo { beat: 1 }, true);
+    assert_eq!(crate::bar_marks(&back, 2), [BarMark::ATempo { beat: 1 }], "{back}");
+    let off = marked(&back, 2, BarMark::ATempo { beat: 1 }, false);
+    assert!(!off.contains("a tempo"), "{off}");
+}
+
+#[test]
+fn a_bar_is_closed_with_a_double_line_and_let_go() {
+    use chart::{BarMark, Barline, Starts};
+    let at = |line| BarMark::Barline { line };
+    let double = marked(MARKED, 4, at(Barline::Double), true);
+    assert!(double.contains("Em | \\doubleBar D | C | G"), "{double}");
+    assert_eq!(crate::bar_marks(&double, 4), [at(Barline::Double)]);
+    // One line closes a bar; a break it starts with stays.
+    let page = marked(&double, 4, BarMark::Break { starts: Starts::Page }, true);
+    let last = marked(&page, 4, at(Barline::Final), true);
+    assert!(last.contains("\\finalBar") && !last.contains("\\doubleBar"), "{last}");
+    let let_go = marked(&last, 4, at(Barline::Final), false);
+    assert_eq!(crate::bar_marks(&let_go, 4), [BarMark::Break { starts: Starts::Page }], "{let_go}");
+    assert_eq!(marked(&let_go, 4, BarMark::Break { starts: Starts::Page }, false), MARKED);
 }

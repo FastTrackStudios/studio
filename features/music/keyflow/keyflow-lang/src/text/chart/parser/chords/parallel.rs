@@ -2,7 +2,7 @@
 //! splitting branches and merging their measures.
 
 use crate::text::chart::melody::Melody;
-use crate::text::chart::notations::RepeatMark;
+use crate::text::chart::notations::{BarlineStyle, RepeatMark};
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
@@ -143,6 +143,8 @@ impl<'a> ChartParser<'a> {
                 // in this line (the line parser's own `carried_measure` is
                 // the bar before the line), and then the line goes on.
                 let carried = self.carried_measure.clone();
+                let bars_before = Self::last_bars(&self.carried_bars, &measures);
+                let carried_bars = std::mem::replace(&mut self.carried_bars, bars_before);
                 if let Some(previous) = measures.last() {
                     self.carried_measure = Some(previous.clone());
                 }
@@ -157,10 +159,13 @@ impl<'a> ChartParser<'a> {
                     default_melody_octave,
                 );
                 self.carried_measure = carried;
+                self.carried_bars = carried_bars;
                 self.in_parallel_part = false;
-                if let Some(measure) = parsed?.into_iter().next() {
-                    measures.push(measure);
-                }
+                // One bar, or the bars of a sign that repeats several.
+                let mut read = parsed?;
+                let bars = read.iter().take_while(|bar| bar.simile_run.is_some()).count().max(1);
+                read.truncate(bars);
+                measures.append(&mut read);
             }
             // A tempo written in this bar was placed as if the line began here.
             for change in &mut self.tempo_changes[tempos_before..] {
@@ -241,13 +246,19 @@ impl<'a> ChartParser<'a> {
             i += 1;
         }
         pieces.push((false, line[start..].to_string()));
-        // Nothing but quoted notes: `^"Band In"`, `"quiet" ^"Build"`.
+        // Nothing but quoted notes, page breaks and barlines: `^"Band In"`,
+        // `"quiet" ^"Build"`, `\break \doubleBar`.
         let is_annotation = |t: &str| {
             let mut rest = t.trim();
             if rest.is_empty() {
                 return false;
             }
             while !rest.is_empty() {
+                let word = rest.split_whitespace().next().unwrap_or_default();
+                if crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some() {
+                    rest = rest[word.len()..].trim_start();
+                    continue;
+                }
                 rest = rest.strip_prefix('^').unwrap_or(rest);
                 let Some(body) = rest.strip_prefix('"') else {
                     return false;
@@ -351,6 +362,11 @@ impl<'a> ChartParser<'a> {
 
         if let Some(after) = meter_after {
             self.time_signature = after;
+            // The lanes were read in the block's own meter: a pickup is drawn in the one after it.
+            let after = after.map_or((4, 4), |meter| (meter.numerator as u8, meter.denominator as u8));
+            for measure in merged.iter_mut().filter(|measure| measure.pickup.is_some()) {
+                measure.pickup = Some(after);
+            }
         }
         Ok(merged)
     }
@@ -407,25 +423,28 @@ impl<'a> ChartParser<'a> {
 
         if let Some(after) = meter_after {
             self.time_signature = after;
+            // The lanes were read in the block's own meter: a pickup is drawn in the one after it.
+            let after = after.map_or((4, 4), |meter| (meter.numerator as u8, meter.denominator as u8));
+            merged.pickup = merged.pickup.map(|_| after);
         }
         Ok(merged)
     }
 
-    /// A one-bar meter (`<< !T3/4 C ; m{ … } >>`) opening a block of one bar
-    /// is every lane's: it is put in force, and the meter to go back to after
-    /// the block is returned.
+    /// A meter opening a block of one bar is every lane's: it is put in
+    /// force. Of a one-bar meter (`<< !T3/4 C ; m{ … } >>`), the meter to go
+    /// back to after the block is returned.
     fn one_bar_meter_over_block(&mut self, inner: &str) -> Option<Option<TimeSignature>> {
         if inner.contains('|') {
             return None;
         }
         let meter = crate::edit::commit::lead(inner)
             .split_whitespace()
-            .find_map(|word| word.strip_prefix("!T"))?;
-        let (numerator, denominator) = Self::parse_time_signature(meter)?;
-        Some(
-            self.time_signature
-                .replace(TimeSignature::new(numerator.into(), denominator.into())),
-        )
+            .find(|word| word.trim_start_matches('!').starts_with('T'))?;
+        let (numerator, denominator) = Self::parse_time_signature(meter.trim_start_matches(['!', 'T']))?;
+        let before = self
+            .time_signature
+            .replace(TimeSignature::new(numerator.into(), denominator.into()));
+        meter.starts_with('!').then_some(before)
     }
 
     fn merge_parallel_branch_measure(merged: &mut Measure, branch_measure: Measure) {
@@ -438,6 +457,7 @@ impl<'a> ChartParser<'a> {
         merged.dynamics.extend(branch_measure.dynamics);
         merged.classical_dynamics.extend(branch_measure.classical_dynamics);
         merged.hairpins.extend(branch_measure.hairpins);
+        merged.pace.extend(branch_measure.pace);
         merged.suspensions.extend(branch_measure.suspensions);
         chord_chart::chart::melody::add_voice(&mut merged.melodies, branch_measure.melodies);
         merged.repeat_count = merged.repeat_count.max(branch_measure.repeat_count);
@@ -445,6 +465,10 @@ impl<'a> ChartParser<'a> {
         // of its lanes is the bar's.
         merged.volta_start = merged.volta_start.take().or(branch_measure.volta_start);
         merged.starts = merged.starts.or(branch_measure.starts);
+        merged.pickup = merged.pickup.or(branch_measure.pickup);
+        if branch_measure.end_barline != BarlineStyle::Normal {
+            merged.end_barline = branch_measure.end_barline;
+        }
         if branch_measure.start_repeat != RepeatMark::None {
             merged.start_repeat = branch_measure.start_repeat;
         }
@@ -489,6 +513,7 @@ impl<'a> ChartParser<'a> {
         let mut split: Vec<Measure> = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         // What the lane opens with is its first bar's.
+        let closes = measure.end_barline;
         current.starts = measure.starts;
         current.volta_start = measure.volta_start;
         let mut current_notes = Vec::new();
@@ -518,6 +543,9 @@ impl<'a> ChartParser<'a> {
         if !current_notes.is_empty() {
             current.melodies.push(bar_of(current_notes));
             split.push(current);
+        }
+        if let Some(last) = split.last_mut() {
+            last.end_barline = closes;
         }
 
         split

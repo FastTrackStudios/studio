@@ -118,13 +118,25 @@ fn in_slashes(was: &str, chords: &ChordBar, beat: u32) -> Option<String> {
     Some(out.join(" "))
 }
 
+/// The marks written before a bar's block (`"Build" << C ; m{ … } >>`), and
+/// the block; none for a bar that is no block, or opens with one.
+fn before_block(cell: &str) -> Option<(&str, &str)> {
+    let marks = lead(cell);
+    let block = cell.trim_start()[marks.len()..].trim_start();
+    (!marks.is_empty() && block.starts_with("<<")).then_some((marks, block))
+}
+
 fn with_chords(cell: &str, chords: &str) -> String {
+    if let Some((marks, block)) = before_block(cell) {
+        return format!("{marks} {}", with_chords(block, chords));
+    }
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
         return match inner.find(';') {
             // The marks its chords open with (`\break`, `!T3/4`) stay.
             Some(at) => {
                 let marks = lead(&inner[..at]);
+                let chords = with_marks_inside(inner[..at].trim_start()[marks.len()..].trim_start(), chords);
                 let gap = if marks.is_empty() { "" } else { " " };
                 format!("<< {marks}{gap}{chords} ; {} >>", inner[at + 1..].trim())
             }
@@ -164,6 +176,9 @@ fn with_chords(cell: &str, chords: &str) -> String {
 fn with_melody(cell: &str, melody: &str) -> String {
     if let Some((a, b)) = melody_range(cell) {
         return format!("{}{melody}{}", &cell[..a], without_melodies(&cell[b..]));
+    }
+    if let Some((marks, block)) = before_block(cell) {
+        return format!("{marks} {}", with_melody(block, melody));
     }
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
@@ -212,6 +227,9 @@ pub(super) fn lanes(inner: &str) -> Vec<String> {
 fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
     if voice == 0 {
         return with_melody(cell, melody);
+    }
+    if let Some((marks, block)) = before_block(cell) {
+        return format!("{marks} {}", with_voice(block, voice, melody, filler));
     }
     let trimmed = cell.trim();
     let mut parts = match trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
@@ -374,7 +392,7 @@ fn bars_text_in(
                 own = if voice > 0 && !line.written {
                     super::voices::without_lane(&own, voice)
                 } else {
-                    with_voice(&own, voice, &line.to_melody(), &filler)
+                    with_voice(&own, voice, &line.to_melody_from(was, voice), &filler)
                 };
             }
         }
@@ -532,37 +550,61 @@ fn with_lead(own: &str, new: &str) -> String {
         return format!("<< {} ; {} >>", with_lead(chords, new).trim(), lanes.trim());
     }
     let lead = lead(own);
-    let new = with_tempo_marks(&own[own.len() - own.trim_start().len() + lead.len()..], new);
+    let new = with_marks_inside(&own[own.len() - own.trim_start().len() + lead.len()..], new);
     if lead.is_empty() || new.trim_start().starts_with(lead) {
         return new;
     }
     format!("{lead} {}", new.trim_start())
 }
 
-/// `new` with the tempo changes `own` writes inside the bar (`Am7_2 ->14
-/// Cm6/D_2`) put back before the same chords, when `new` has them and not
-/// the marks: one is placed before the first token of `new`, from where the
-/// last was placed, that is the chord `own` wrote after it.
-fn with_tempo_marks(own: &str, new: &str) -> String {
-    let own: Vec<&str> = own.split_whitespace().collect();
-    let marks: Vec<(&str, &str)> = own
-        .windows(2)
-        .filter(|pair| pair[0].starts_with("->"))
-        .map(|pair| (pair[0], pair[1]))
-        .collect();
-    if marks.is_empty() || marks.iter().all(|(mark, _)| new.contains(mark)) {
+/// `bar`'s words, a quoted one whole (`^"All in"`).
+fn words(bar: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = bar.trim_start();
+    while !rest.is_empty() {
+        let end = match rest.trim_start_matches(['^', '_']).strip_prefix('"') {
+            Some(quoted) => quoted.find('"').map(|close| rest.len() - quoted.len() + close + 1),
+            None => rest.find(char::is_whitespace),
+        };
+        let (word, after) = rest.split_at(end.unwrap_or(rest.len()));
+        out.push(word);
+        rest = after.trim_start();
+    }
+    out
+}
+
+/// `new` with the tempo changes and cues `own` writes inside the bar
+/// (`Am7_2 ->14 Cm6/D_2`, `A // "Push" B //`) put back where `new` doesn't
+/// have them: before the same chord, else the one as far along.
+fn with_marks_inside(own: &str, new: &str) -> String {
+    let is_mark = |word: &str| word.starts_with("->") || word.starts_with('@') || word.trim_start_matches(['^', '_']).starts_with('"');
+    // A slash holds the chord before it, and a command is on it.
+    let sounds = |word: &str| !is_mark(word) && !word.starts_with(['/', '\\']) && word != "~";
+    let symbol = |word: &str| word.split('_').next().unwrap_or(word).to_owned();
+    let mut chord = 0;
+    let mut marks: Vec<(&str, usize, Option<&str>)> = Vec::new();
+    let own = words(own);
+    for (at, word) in own.iter().enumerate() {
+        if is_mark(word) && !new.contains(word) {
+            marks.push((word, chord, own[at..].iter().find(|word| sounds(word)).copied()));
+        }
+        chord += usize::from(sounds(word));
+    }
+    if marks.is_empty() || own.iter().any(|word| word.starts_with("<<")) {
         return new.to_owned();
     }
-    let mut words: Vec<String> = new.split_whitespace().map(str::to_owned).collect();
+    let mut out: Vec<String> = words(new).into_iter().map(str::to_owned).collect();
+    let as_many = out.iter().filter(|word| sounds(word)).count() == chord;
     let mut from = 0;
-    for (mark, chord) in marks {
-        let symbol = |token: &str| token.split('_').next().unwrap_or(token).to_owned();
-        if let Some(at) = words.iter().skip(from).position(|word| symbol(word) == symbol(chord)) {
-            words.insert(from + at, mark.to_owned());
-            from += at + 2;
-        }
+    for (mark, nth, on) in marks {
+        let places: Vec<usize> = (0..out.len()).filter(|at| sounds(&out[*at])).collect();
+        let same = || (from..out.len()).find(|at| sounds(&out[*at]) && on.is_some_and(|on| symbol(on) == symbol(&out[*at])));
+        let there = if as_many { None } else { same() };
+        let at = there.or_else(|| places.get(nth).copied()).unwrap_or(out.len());
+        out.insert(at, mark.to_owned());
+        from = at + 1;
     }
-    words.join(" ")
+    out.join(" ")
 }
 
 /// The marks `bar` (a bar's text) opens with, before its first chord or
@@ -591,8 +633,8 @@ pub(crate) fn lead(bar: &str) -> &str {
             let key = matches!(letters.next(), Some('#' | 'b'))
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
-            let starts = crate::text::breaks::parse_break(word).is_some();
-            if !(word.starts_with("->") || meter || ending || key || starts) || word.is_empty() {
+            let starts = crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some();
+            if !(word.starts_with("->") || word == "pickup" || meter || ending || key || starts) || word.is_empty() {
                 break;
             }
             word.len()
@@ -617,18 +659,19 @@ fn placed(
         .map(|c| c.0)
         .collect();
     let all: Vec<usize> = cells.iter().map(|c| c.0).collect();
-    for &i in &edited {
-        let mut j = i + 1;
-        while j < measures.len() && !all.contains(&j) && is_simile(source, measures, j) {
+    let mut changed = edited;
+    for j in 0..measures.len() {
+        let repeats_changed = j.checked_sub(plays(measures[j])).is_some_and(|played| changed.contains(&played));
+        if repeats_changed && !all.contains(&j) && is_simile(source, measures, j) {
             let was = written_out(source, measures, j).ok_or_else(|| format!("Bar {} repeats a bar with no text of its own", j + 1))?;
             cells.push((j, was));
-            j += 1;
+            changed.push(j);
         }
     }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut done: Vec<usize> = Vec::new();
     let all: Vec<usize> = cells.iter().map(|c| c.0).collect();
-    for index in all {
+    for &index in &all {
         if done.contains(&index) {
             continue;
         }
@@ -647,7 +690,10 @@ fn placed(
                         .iter()
                         .find(|(j, _)| *j == i)
                         .map_or_else(|| own.clone(), |(_, t)| with_lead(&own, t));
-                    (i, s, e, text, own)
+                    // A bar under a sign for several has no text of its own:
+                    // written, even as what it played, the sign goes.
+                    let written = m.simile_run.is_some() && all.contains(&i);
+                    (i, s, e, text, if written { String::new() } else { own })
                 })
             })
             .collect();
@@ -728,7 +774,37 @@ fn placed(
             }
         }
     }
-    Ok(edits)
+    Ok(edits.into_iter().map(|edit| marks_inside(source, edit)).collect())
+}
+
+/// `edit` with the marks its bar opens with (`T3/4`, `#G`, `->84bpm`) taken
+/// into it, when it makes the bar a block: a block is a bar of its own, and
+/// its marks go in it (`<< T3/4 C ; m{ … } >>`).
+fn marks_inside(source: &str, (start, end, text): (usize, usize, String)) -> (usize, usize, String) {
+    // The marks in the bar's own text, unless they're only words over it.
+    let own = lead(&text);
+    if let Some(block) = text.trim_start()[own.len()..].trim_start().strip_prefix("<<")
+        && own
+            .split_whitespace()
+            .any(|word| word.starts_with(['T', '!', '#', 'b']) || word.starts_with("->"))
+    {
+        let block = block.trim_start();
+        let block = block.strip_prefix(own).unwrap_or(block).trim_start();
+        let text = format!("<< {own} {block}");
+        return (start, end, text);
+    }
+    let Some(block) = text.strip_prefix("<<") else {
+        return (start, end, text);
+    };
+    let line = line_of(source, start).0;
+    let from = source[line..start].rfind('|').map_or(line, |bar| line + bar + 1);
+    let before = &source[from..start];
+    let marks = before.trim();
+    if marks.is_empty() || lead(marks) != marks {
+        return (start, end, text);
+    }
+    let from = from + before.len() - before.trim_start().len();
+    (from, end, format!("<< {marks} {}", block.trim_start()))
 }
 
 /// The bars of a rest that was broken into (`r1 | C | r1 | r1`), with the
@@ -763,7 +839,13 @@ fn is_simile(source: &str, measures: &[&Measure], i: usize) -> bool {
 
 fn is_repeat_text(text: &str) -> bool {
     let t = text.trim();
-    t == "." || t.strip_prefix('%').is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+    t == "." || t.starts_with('%') && t.trim_start_matches('%').chars().all(|c| c.is_ascii_digit())
+}
+
+/// How many bars back the bar a sign's bar `m` plays is: one, or as many
+/// as its sign stands for.
+fn plays(m: &Measure) -> usize {
+    m.simile_run.map_or(1, |run| run.bars)
 }
 
 /// A bar's text as written alone: a `%3`'s bars are each `%`; a bar a
@@ -778,6 +860,9 @@ fn own_text(source: &str, measures: &[&Measure], prefixes: &[String], i: usize) 
         .any(|(j, m)| j != i && m.source_span.is_some_and(|s| s.start == a && s.start + s.len == b));
     if !shared {
         return Some(text.to_owned());
+    }
+    if measures[i].simile_run.is_some() {
+        return written_out(source, measures, i);
     }
     if is_repeat_text(text) {
         return Some("%".to_owned());
@@ -946,6 +1031,7 @@ fn same_in_run(m: &Measure, b: &Measure) -> bool {
     x.dynamics.clone_from(&b.dynamics);
     x.classical_dynamics.clone_from(&b.classical_dynamics);
     x.hairpins.clone_from(&b.hairpins);
+    x.pace.clone_from(&b.pace);
     x.repeat_count = b.repeat_count;
     x.start_repeat = b.start_repeat;
     x.end_repeat = b.end_repeat;
@@ -1028,12 +1114,16 @@ fn written_out(source: &str, measures: &[&Measure], i: usize) -> Option<String> 
     if !is_simile(source, measures, i) {
         return None;
     }
-    (0..i).rev().find_map(|k| {
+    let mut k = i;
+    loop {
+        k = k.checked_sub(plays(measures[k]))?;
         let (a, b) = span(measures, k).ok()?;
         let text = source[a..b].trim();
         // Its music: a cue written before the bar it repeats is that bar's.
-        (!is_repeat_text(text)).then(|| without_cues(text).to_owned())
-    })
+        if !is_repeat_text(text) {
+            return Some(without_cues(text).to_owned());
+        }
+    }
 }
 
 /// `text` without the cues written before its music (`"…"`, `^"…"`,
@@ -1115,6 +1205,7 @@ fn check(
         let written_out = a.simile && !b.simile && {
             let mut x = (*a).clone();
             x.simile = false;
+            x.simile_run = None;
             music_of(&x, false) == music_of(b, false)
         };
         // A bar that plays a written bar again follows it.
@@ -1185,6 +1276,7 @@ pub fn plays_again(copy: &Measure, src: &Measure) -> bool {
     c.dynamics.clone_from(&src.dynamics);
     c.classical_dynamics.clone_from(&src.classical_dynamics);
     c.hairpins.clone_from(&src.hairpins);
+    c.pace.clone_from(&src.pace);
     c.text_cues.clone_from(&src.text_cues);
     c.staff_text.clone_from(&src.staff_text);
     same_music(&c, src)
@@ -1216,8 +1308,8 @@ fn music_of(m: &Measure, places: bool) -> String {
     };
     use std::fmt::Write as _;
     let mut out = format!(
-        "{:?} simile={} repeat={} {:?} {:?} {:?} {:?} {:?}\n",
-        m.time_signature, m.simile, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start, m.starts
+        "{:?} simile={}{:?} repeat={} {:?} {:?} {:?} {:?} {:?}\n",
+        m.time_signature, m.simile, m.simile_run, m.repeat_count, m.start_repeat, m.end_repeat, m.end_barline, m.volta_start, m.starts
     );
     for c in &m.chords {
         let _ = writeln!(
@@ -1233,7 +1325,7 @@ fn music_of(m: &Measure, places: bool) -> String {
     for r in &m.rhythm_elements {
         let _ = match r {
             RhythmElement::Chord(c) => writeln!(out, "hit {} {:?} {}", c.full_symbol, c.duration, place(&c.position)),
-            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {}", r.duration, place(&r.position)),
+            RhythmElement::Rest(r) => writeln!(out, "rest {:?} {} {}", r.duration, place(&r.position), r.fermata),
             RhythmElement::Space(s) => writeln!(out, "space {:?}", s.duration),
         };
     }
@@ -1243,8 +1335,8 @@ fn music_of(m: &Measure, places: bool) -> String {
     }
     let _ = writeln!(
         out,
-        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-        m.text_cues, m.dynamics, m.classical_dynamics, m.hairpins, m.staff_text, m.figured_bass, m.suspensions
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        m.text_cues, m.dynamics, m.classical_dynamics, m.hairpins, m.pace, m.staff_text, m.figured_bass, m.suspensions
     );
     out
 }
@@ -1650,6 +1742,39 @@ mod tests {
         let out = input.apply(&mut score, Op::Letter('G'));
         let new = write_bars(text, &chart, &score, &out.changed).unwrap();
         assert!(new.contains("!T3/4 G"), "{new}");
+    }
+
+    /// A bar that opens with a new meter, key or tempo takes notes, and more
+    /// after them; the marks stay its own, and the bars after it as they were.
+    #[test]
+    fn a_bar_that_opens_with_marks_takes_notes() {
+        for (marks, section) in [("T3/4", "BR 2 bBb"), ("bBb T3/4", "BR 2"), ("->84bpm", "BR 2"), ("T3/4", "BR 2")] {
+            let mut text = format!("T - A\n#G 120bpm 4/4\n\nVS 2\nG\nC\n\n{section}\n{marks} Bb\nEb\n");
+            let before = parse_chart(&text).unwrap();
+            let meters = |chart: &Chart| measures(chart).iter().map(|bar| bar.time_signature).collect::<Vec<_>>();
+            for (tick, letter) in [(0_u32, 'D'), (1, 'F')] {
+                let chart = parse_chart(&text).unwrap();
+                let mut score = Score::from_text(&text, &chart);
+                let mut input = InputState {
+                    mode: Mode::NoteName,
+                    target: Target::Notes,
+                    ..InputState::default()
+                };
+                let tick = tick * crate::edit::TICKS_PER_WHOLE / 4;
+                input.apply(&mut score, Op::MoveTo(crate::edit::Pos { bar: 2, tick }));
+                input.apply(&mut score, Op::Duration(Value::Quarter));
+                let out = input.apply(&mut score, Op::Letter(letter));
+                text = write_bars(&text, &chart, &score, &out.changed).unwrap_or_else(|why| panic!("{marks} {letter}: {why}\n{text}"));
+            }
+            assert!(text.contains(&format!("<< {marks} Bb ; m{{ D")), "{text}");
+            let after = parse_chart(&text).unwrap();
+            assert_eq!(meters(&after), meters(&before), "{text}");
+            assert_eq!(after.key_changes.len(), before.key_changes.len(), "{text}");
+            assert_eq!(measures(&after)[2].melodies.len(), 1, "{text}");
+            // As the bar's own key has it, not the chart's opening one.
+            let sharp = !text.contains("bBb");
+            assert_eq!(text.contains("F#:"), sharp, "{text}");
+        }
     }
 
     #[test]
