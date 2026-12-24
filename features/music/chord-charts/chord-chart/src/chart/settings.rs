@@ -62,6 +62,9 @@ pub enum ChartSetting {
     Paper,
     /// What stands at the foot of every printed page; blank for nothing.
     Footer,
+    /// Whether a key or meter that changes on the next line is also printed
+    /// at the end of this one ([`ChartSettings::courtesy_signs`]).
+    CourtesySigns,
     /// Whose fretboard diagrams stand under the title: `guitar` or `ukulele`.
     Fretboards,
     /// Shapes of the chart's own, in place of those found
@@ -211,6 +214,12 @@ pub const DIRECTIVES: &[DirectiveSpec] = &[
         summary: "what stands at the foot of every printed page (\"\" for nothing)",
     },
     DirectiveSpec {
+        key: "courtesy_signs",
+        label: "Courtesy signs",
+        example: "\\courtesy_signs = false",
+        summary: "a key or meter that changes on the next line, also printed at the end of this one (on unless false)",
+    },
+    DirectiveSpec {
         key: "fretboards",
         label: "Fretboard diagrams",
         example: "\\fretboards = guitar",
@@ -263,6 +272,7 @@ impl ChartSetting {
             Self::BarsPerLine => "bars_per_line",
             Self::Paper => "paper",
             Self::Footer => "footer",
+            Self::CourtesySigns => "courtesy_signs",
             Self::Fretboards => "fretboards",
             Self::Frets => "frets",
         }
@@ -282,6 +292,7 @@ impl ChartSetting {
         Self::BarsPerLine,
         Self::Paper,
         Self::Footer,
+        Self::CourtesySigns,
         Self::Fretboards,
         Self::Frets,
     ];
@@ -437,6 +448,11 @@ impl ChartSettings {
                     return Err(format!("Invalid paper: '{value}'. Expected 'a4' or 'letter'"));
                 }
                 self.set(ChartSetting::Paper, SettingValue::String(paper));
+                Ok(())
+            }
+            "COURTESY_SIGNS" => {
+                let signs = Self::parse_bool(value)?;
+                self.set(ChartSetting::CourtesySigns, SettingValue::Bool(signs));
                 Ok(())
             }
             "FRETBOARDS" => {
@@ -646,6 +662,13 @@ impl ChartSettings {
         self.get_string(ChartSetting::Footer)
     }
 
+    /// Whether a key or meter that changes on the next line is also printed
+    /// at the end of this one: yes, unless `\courtesy_signs = false`.
+    #[must_use]
+    pub fn courtesy_signs(&self) -> bool {
+        !matches!(self.settings.get(&ChartSetting::CourtesySigns), Some(SettingValue::Bool(false)))
+    }
+
     /// The instrument whose fretboard diagrams it shows
     /// (`\fretboards = guitar`).
     #[must_use]
@@ -772,6 +795,7 @@ impl ChartSetting {
             ChartSetting::BarsPerLine => "BARS_PER_LINE",
             ChartSetting::Paper => "PAPER",
             ChartSetting::Footer => "FOOTER",
+            ChartSetting::CourtesySigns => "COURTESY_SIGNS",
             ChartSetting::Fretboards => "FRETBOARDS",
             ChartSetting::Frets => "FRETS",
         }

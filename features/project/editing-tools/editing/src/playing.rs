@@ -114,12 +114,16 @@ impl Playing {
 
     fn found(&self, at: f64, class: &ClassLabel) -> Option<Vec<(f64, &Item)>> {
         let order = self.order.get(class).unwrap_or(&self.any);
-        order.iter().find_map(|i| self.tracks[*i].playing(at))
+        let mut heard = order.iter().filter_map(|i| self.tracks[*i].playing(at)).peekable();
+        // Recorded, and played by none of them: its sound has gone.
+        heard.peek()?;
+        Some(heard.find(|found| !found.is_empty()).unwrap_or_default())
     }
 
     /// Every time the edit plays the moment recorded at `at` for `class`,
-    /// in order: on the class's first source with a recording there, else
-    /// any track of the group. With no lanes set up, where it was recorded.
+    /// in order: on the class's first source that plays it, else any track
+    /// of the group (taken out of one mic, the others still play it). With no
+    /// lanes set up, where it was recorded.
     #[must_use]
     pub fn plays_all(&self, at: f64, class: &ClassLabel) -> Vec<f64> {
         if self.tracks.is_empty() {

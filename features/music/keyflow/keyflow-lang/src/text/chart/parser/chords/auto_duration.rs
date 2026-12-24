@@ -229,6 +229,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                         && !t.starts_with('$')
                         && **t != "%"
+                        && !t.starts_with("%%")
                         && Command::parse_stop_token(t).is_none()
                 })
                 .count();
@@ -258,6 +259,7 @@ impl<'a> ChartParser<'a> {
                         && !t.starts_with("_\"")
                             && !t.starts_with('$')
                             && **t != "%"
+                        && !t.starts_with("%%")
                             && !t.contains('_')
                             && **t != "." // Dot repeats handle their own duration
                             && Command::parse_stop_token(t).is_none()
@@ -315,7 +317,7 @@ impl<'a> ChartParser<'a> {
                 // Check if this is a chord (not a command, cue, dot repeat, stop token,
                 // or `$name` melody-variable recall — those must round-trip unchanged).
                 let is_dot_repeat = *token == ".";
-                let is_measure_repeat = *token == "%";
+                let is_measure_repeat = *token == "%" || token.starts_with("%%");
                 let is_stop_token = Command::parse_stop_token(token).is_some();
                 // `^"…"` and `_"…"` are staff text, not chords. Appending a
                 // duration to one leaves `^"Back to top"_2`, which no longer
