@@ -65,6 +65,8 @@ pub struct Live {
     history: RefCell<History>,
     /// The tempo tapped, while one was.
     tapped: Cell<Option<f64>>,
+    /// The patch played before the one playing: its tail may still ring.
+    before: RefCell<Option<String>>,
 }
 
 impl Live {
@@ -83,7 +85,7 @@ impl Live {
     ) -> Live {
         let rate = rig.rate();
         let tuner = Tuner::start(Arc::downgrade(&rig), rate);
-        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner, history: RefCell::default(), tapped: Cell::default() }
+        Live { rig, document, files, footswitch, device, block, rate, profile, starter, autosaves: false, tuner, history: RefCell::default(), tapped: Cell::default(), before: RefCell::default() }
     }
 
     /// Taking over from `before`, the same rig made again: what was done on
@@ -385,10 +387,14 @@ impl Rig {
     /// profile's, its overrides laid on.
     #[must_use]
     pub fn shown(&self, block: &signal::Block) -> signal::Block {
+        self.shown_in(&self.profile.peek().playing_id(), block)
+    }
+
+    /// Block `block` of scene `scene`, as [`shown`](Self::shown).
+    fn shown_in(&self, scene: &str, block: &signal::Block) -> signal::Block {
         let mut shown = block.clone();
         if let Some(song) = self.song.peek().as_ref() {
-            let playing = self.profile.peek().playing_id();
-            if let Some(over) = song.overrides.for_scene(&playing).get(&block.id) {
+            if let Some(over) = song.overrides.for_scene(scene).get(&block.id) {
                 shown.params.extend(over.params.iter().map(|(k, v)| (k.clone(), *v)));
                 if let Some(bypass) = over.bypass {
                     shown.bypass = bypass;
@@ -516,21 +522,19 @@ impl Rig {
         match outcome {
             Ok(Outcome::Play(playing)) => {
                 let id = signal_performance::patch_id(&playing.stack.0, &playing.patch.0);
+                let was = self.live.rig.playing();
+                if was != id {
+                    self.live.before.replace(Some(was));
+                }
                 // Playing, not editing: the session's profile isn't changed.
                 if !self.live.rig.play(&id) {
                     tracing::warn!(%id, "the rig has no such patch");
                 }
+                self.keep_tapped();
                 return Some(playing);
             }
             Ok(Outcome::Toggle { block }) => self.set_bypass(&block, None),
-            Ok(Outcome::Tap) => {
-                let mut taps = self.taps;
-                let bpm = taps.write().tap(Instant::now());
-                if let Some(bpm) = bpm {
-                    profile.write().tempo_bpm = bpm;
-                    self.live.tapped.set(Some(bpm));
-                }
-            }
+            Ok(Outcome::Tap) => self.tap_tempo(),
             Ok(Outcome::Song) => match crate::tablet::song_now() {
                 Some(song) => song.next.call(()),
                 None => tracing::info!("a Song switch with no set open"),
@@ -541,6 +545,56 @@ impl Rig {
             Err(why) => tracing::warn!(%why, ?action, "refused"),
         }
         None
+    }
+
+    /// The tempo tapped once: from the second tap on, it's the tempo.
+    pub fn tap_tempo(&self) {
+        let mut taps = self.taps;
+        let bpm = taps.write().tap(Instant::now());
+        if let Some(bpm) = bpm {
+            self.play_at(bpm);
+        }
+    }
+
+    /// The tempo set to `bpm` while playing: the synced delays follow.
+    fn play_at(&self, bpm: f64) {
+        let mut profile = self.profile;
+        profile.write().tempo_bpm = bpm;
+        self.live.tapped.set(Some(bpm));
+        self.keep_tapped();
+    }
+
+    /// The tempo tapped, if one was, on the synced delays of the patch
+    /// playing: at a tap, and whenever the patch is another or is built again.
+    fn keep_tapped(&self) {
+        let Some(bpm) = self.live.tapped.get() else { return };
+        let profile = self.profile.peek();
+        let id = profile.playing_id();
+        for each in signal_cues::synced_times(&profile.playing_patch().chain, bpm) {
+            self.live.rig.set(&id, &each.block, each.parameter, each.ms);
+        }
+    }
+
+    /// Panic: whatever sounds is cut off, tails and all, and the rig plays
+    /// on as it was, with nothing ringing.
+    pub fn panic(&self) {
+        let ringing = [Some(self.live.rig.playing()), self.live.before.borrow().clone()];
+        let patches: Vec<(String, signal::Chain)> = follow::chains(&self.profile.peek())
+            .filter(|(id, _)| ringing.iter().flatten().any(|each| each == id))
+            .map(|(id, chain)| {
+                let mut chain = chain.clone();
+                for block in chain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+                    *block = self.shown_in(&id, block);
+                }
+                (id, chain)
+            })
+            .collect();
+        match self.live.rig.panic(&patches) {
+            Ok(()) => self.say("Silenced"),
+            Err(why) => self.say(format!("Panic: {why}")),
+        }
+        self.keep_tapped();
+        tracing::info!(patches = patches.len(), "panic");
     }
 
     /// Show the tuner (the instrument muted into the chain, its tails ringing
@@ -705,7 +759,11 @@ impl Rig {
     }
 
     /// `block` added to the playing patch, where one of its id goes in a rig.
-    pub fn add_block(&self, block: signal::Block) -> Option<String> {
+    /// A synced delay's times are its note's at the rig's tempo.
+    pub fn add_block(&self, mut block: signal::Block) -> Option<String> {
+        let alone = signal::Chain::serial("", vec![block.clone()]);
+        let times = signal_cues::synced_times(&alone, self.profile.peek().tempo_bpm);
+        block.params.extend(times.into_iter().map(|each| (each.parameter.to_owned(), each.ms)));
         let after = comes_after(&self.profile.peek().playing_patch().chain, &block.id);
         self.edit_blocks(BlockEdit::Add { block, after })
     }
@@ -1082,6 +1140,7 @@ impl Rig {
         if was != now && !self.live.rig.play(&now) {
             tracing::info!(%now, "signal: the patch plays once the rig reloads");
         }
+        self.keep_tapped();
     }
 
     /// The profile as it is now, edited in the session.
@@ -1477,6 +1536,38 @@ mod tests {
         assert_eq!(on_rig["mix"], saved["mix"], "heard as it's kept");
         assert_eq!(shown.stacks, guitar().stacks, "as it was");
         assert_eq!(document.profile(), Some(shown));
+    }
+
+    #[test]
+    fn a_tempo_tapped_reaches_the_synced_delays_and_stays_on_them() {
+        let (_, rig, shown) = after_on(guitar, |rig, _| {
+            rig.play_at(100.0);
+            let id = rig.add_block(signal_performance::blocks::starting("delay", "delay2", "DLY 2").expect("a delay")).expect("added");
+            let added = rig.profile.peek().blocks().into_iter().find(|block| block.id == id).expect("the delay");
+            assert_eq!(added.params["time_l"], 300.0, "an eighth at 100");
+            rig.panic();
+        });
+        let id = shown.playing_id();
+        let times = signal_cues::synced_times(&shown.playing_patch().chain, 100.0);
+        assert!(!times.is_empty());
+        for each in times {
+            assert_eq!(rig.told().values[&(id.clone(), each.block.clone())][each.parameter], each.ms, "{}", each.block);
+        }
+    }
+
+    #[test]
+    fn a_panic_builds_again_what_plays_and_what_played_before_it() {
+        let (_, rig, _) = after_on(guitar, |rig, _| {
+            rig.panic();
+            let stack = rig.profile.peek().stacks[1].id.clone();
+            rig.play_stack(&stack);
+            rig.play_stack(&stack.clone());
+            rig.panic();
+        });
+        let panics = rig.told().panics;
+        assert_eq!(panics[0], [guitar().playing_id()], "the one playing");
+        assert_eq!(panics[1].len(), 2, "and the one before it: {panics:?}");
+        assert!(panics[1].contains(&rig.told().playing));
     }
 
     #[test]

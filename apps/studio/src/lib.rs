@@ -40,6 +40,7 @@ pub mod tune;
 pub mod agent_devices;
 /// The Project Media Bay, the FX Bay and the Track Manager in a window (View menu).
 pub mod action_list;
+pub mod effects_not_running;
 pub mod your_tools;
 pub mod bays;
 pub mod faces;

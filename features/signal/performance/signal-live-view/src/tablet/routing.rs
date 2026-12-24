@@ -75,6 +75,7 @@ pub fn Routing() -> Element {
                 }
             });
         }
+        CanvasPick::Move(id, onto) => super::block_menu::drop_on(&picking, &id, &onto),
         CanvasPick::Clear => picking.select(None),
     };
     rsx! {
@@ -187,12 +188,28 @@ pub(super) fn place(
         };
         out[*m].1.push(live);
     }
+    for (_, cells) in &mut out {
+        in_chain_order(cells, &blocks);
+    }
     let home = layout.iter().position(|m| m.name == LOOSE).unwrap_or(layout.len().saturating_sub(1));
     if let Some((module, cells)) = out.get_mut(home) {
         let name = module.name.clone();
         cells.extend(loose.into_iter().map(|b| live(b, &name, "", "utility", &preset, &algorithm, limiter)));
     }
     out
+}
+
+/// A module's `cells` that a block fills, in the order the sound meets
+/// those blocks (a drive moved before another is drawn before it); the
+/// slots nothing plays stay where they are.
+fn in_chain_order(cells: &mut [Live], blocks: &[&Block]) {
+    let place = |cell: &Live| blocks.iter().position(|block| block.id == cell.id);
+    let filled: Vec<usize> = (0..cells.len()).filter(|&at| place(&cells[at]).is_some()).collect();
+    let mut played: Vec<Live> = filled.iter().map(|&at| cells[at].clone()).collect();
+    played.sort_by_key(|cell| place(cell));
+    for (at, cell) in filled.into_iter().zip(played) {
+        cells[at] = cell;
+    }
 }
 
 /// A block on its slot.
@@ -591,6 +608,18 @@ mod tests {
         assert!(!cell("slot:Motion/Rotary").lit);
         assert!(cell("slot:Drive/Drive 3").empty);
         assert!(cell("slot:Amp/Amp R").empty);
+    }
+
+    #[test]
+    fn a_modules_blocks_are_drawn_in_the_order_they_sound() {
+        let layout = signal_performance::layout::guitar();
+        let drives = |ids: [&str; 2]| -> Vec<String> {
+            let blocks = ids.map(|id| Block::signal(id, "saturation"));
+            let placed = place(&layout, &blocks, |_| None, |_| None);
+            placed.into_iter().find(|(module, _)| module.name == "Drive").expect("the drives").1.into_iter().map(|cell| cell.id).collect()
+        };
+        assert_eq!(drives(["drive-1", "drive-3"]), ["slot:Drive/Clean Boost", "drive-1", "slot:Drive/Drive 2", "drive-3"]);
+        assert_eq!(drives(["drive-3", "drive-1"]), ["slot:Drive/Clean Boost", "drive-3", "slot:Drive/Drive 2", "drive-1"], "the other way round");
     }
 
     #[test]
