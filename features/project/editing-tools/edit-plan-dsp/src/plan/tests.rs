@@ -584,3 +584,40 @@ fn a_stroke_on_its_written_note_is_never_the_one_moved_aside() {
         assert!((lands(&plan, &hits, "snare") - at(3, 2.0)).abs() < 0.001, "{early}");
     }
 }
+
+#[test]
+fn a_written_note_past_another_drums_stroke_pulls_nothing() {
+    // Two kicks and a snare from beat 3 on, each played this late, ms; the
+    // part has the second kick where the snare was played.
+    let lines = |late: [f64; 3], notes: Vec<Note>| {
+        let mut hits = Vec::new();
+        (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 3.25)).abs() > 0.45 * BEAT);
+        for (k, class) in ["Kick", "Kick", "Snare"].iter().enumerate() {
+            hits.push(hit(&format!("q{k}"), class, at(3, 3.0 + 0.25 * k as f64) + late[k] / 1000.0));
+        }
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), notes));
+        [0, 1, 2].map(|k| ((lands(&plan, &hits, &format!("q{k}")) - at(3, 3.0)) / BEAT * 4.0 * 100.0).round() / 100.0)
+    };
+    assert_eq!(lines([12.0, 22.0, -20.0], vec![note("Kick", at(3, 3.5))]), [0.0, 1.0, 2.0]);
+    // With the snare written after it, both were only early: the part wins.
+    let part = vec![note("Kick", at(3, 3.5)), note("Snare", at(3, 3.75))];
+    assert_eq!(lines([0.0, 40.0, 25.0], part), [0.0, 2.0, 3.0]);
+}
+
+#[test]
+fn a_flam_between_two_drums_is_not_spread_over_two_lines() {
+    // A kick 35 ms before a tom, the line before nearest the kick.
+    for early in [0.045, 0.050] {
+        let mut hits = Vec::new();
+        (1..=5).for_each(|bar| groove(bar, 0.0, &mut hits));
+        hits.retain(|h| (h.time - at(3, 2.5)).abs() > 0.45 * BEAT);
+        let tom = at(3, 2.5) - early + 0.030;
+        hits.extend([hit("kick", "Kick", tom - 0.035), hit("tom", "Tom 1", tom)]);
+        hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let plan = plan(&request(hits.clone(), Vec::new()));
+        let gap = lands(&plan, &hits, "tom") - lands(&plan, &hits, "kick");
+        assert!((gap - 0.035).abs() < 0.001, "{early}: {:.1} ms apart after", gap * 1000.0);
+    }
+}

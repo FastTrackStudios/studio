@@ -10,6 +10,9 @@
 //! - else they were one gesture, played loosely: the lesser rides the
 //!   leader as far from it as it was played.
 //!
+//! A flam between two drums (under [`FLAM_IN_STEPS`] of a sixteenth) sent a
+//! whole sixteenth apart is one gesture too.
+//!
 //! Either way it is a doubt: a person's to hear.
 
 use std::collections::BTreeMap;
@@ -24,8 +27,11 @@ use crate::preset::PlanPreset;
 const ROOM: f64 = 0.014;
 /// Played this much of a sixteenth apart, two strokes are two lines'.
 const APART_IN_STEPS: f64 = 0.55;
+/// Played nearer than this much of a sixteenth, two drums' strokes are a
+/// flam: not two lines', unless the part writes both.
+const FLAM_IN_STEPS: f64 = 0.45;
 /// Two strokes this close are one moment and move as one, s.
-const MOMENT: f64 = 0.015;
+pub(super) const MOMENT: f64 = 0.015;
 /// How often the strokes are gone through: a settled pair can meet its next.
 const ROUNDS: usize = 6;
 
@@ -93,11 +99,18 @@ impl Settling<'_> {
         let played = self.hits[b].time - self.hits[a].time;
         let lands = self.lands(b, fate, target) - self.lands(a, fate, target);
         let one_moment = played <= MOMENT;
-        if one_moment && (lands - played).abs() < 0.001 || !one_moment && lands >= ROOM.min(played) {
+        let both_lead = lead_a == a && lead_b == b && target[a].is_some() && target[b].is_some();
+        let sixteenth = self.sixteenth(self.hits[b].time);
+        let written = |i: usize| target[i].as_ref().is_some_and(|fit| fit.reason == Reason::Midi);
+        let spread = both_lead
+            && self.hits[a].class != self.hits[b].class
+            && played < FLAM_IN_STEPS * sixteenth
+            && lands > 0.9 * sixteenth
+            && !(written(a) && written(b));
+        if !spread && (one_moment && (lands - played).abs() < 0.001 || !one_moment && lands >= ROOM.min(played)) {
             return false;
         }
-        let both_lead = lead_a == a && lead_b == b && target[a].is_some() && target[b].is_some();
-        if both_lead && played >= APART_IN_STEPS * self.sixteenth(self.hits[b].time) {
+        if both_lead && played >= APART_IN_STEPS * sixteenth {
             let before = if k >= 2 { self.lands(order[k - 2], fate, target) } else { f64::NEG_INFINITY };
             let after = order.get(k + 1).map_or(f64::INFINITY, |n| self.lands(*n, fate, target));
             if let Some((moved, line)) = self.line_beside((a, b), (before, after), target) {

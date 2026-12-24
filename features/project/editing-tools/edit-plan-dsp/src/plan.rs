@@ -267,6 +267,24 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
                 by_class.entry(h.class.as_str()).or_default().push(i);
             }
         }
+        // Another drum's stroke is played there: a note past it is that
+        // stroke's place, not this one's. Unless that one has its own
+        // note further on, and both were only early.
+        let passes = |i: usize, note: f64| {
+            let from = hits[i].time - lean_at(hits[i].time);
+            hits.iter().enumerate().any(|(j, h)| {
+                let at = h.time - lean_at(h.time);
+                let between = (at - from) * (note - at) > 0.0 && (at - from).abs() > settle::MOMENT;
+                let on = |own: f64| if note > from { own > note + 0.002 } else { own < note - 0.002 };
+                matches!(fate[j], Fate::Lead)
+                    && h.class != hits[i].class
+                    && between
+                    && (note - at).abs() < (note - from).abs() / 2.0
+                    && !notes
+                        .get(h.class.as_str())
+                        .is_some_and(|own| own.iter().any(|n| (n - at).abs() <= NOTE_WINDOW && on(*n)))
+            })
+        };
         let mut solved = 0usize;
         for (class, idx) in by_class {
             let class_notes = notes.get(class).map_or(&[][..], Vec::as_slice);
@@ -279,6 +297,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
                 class_notes,
                 &triplet,
                 &lean_at,
+                &passes,
             );
             for (k, i) in idx.iter().enumerate() {
                 target[*i] = fit[k].clone();
@@ -1032,6 +1051,7 @@ fn fit_lines(
     notes: &[f64],
     triplet: &BTreeMap<i64, u32>,
     lean_at: &dyn Fn(f64) -> f64,
+    passes: &dyn Fn(usize, f64) -> bool,
 ) -> Vec<Option<Fit>> {
     let n = idx.len();
     if n == 0 {
@@ -1049,7 +1069,9 @@ fn fit_lines(
                 Fate::FillGrid(g) => Some(g),
                 _ => None,
             };
-            candidates(beats, c, grid, triplet, notes, request.settings.prefer)
+            let near = &notes[notes.partition_point(|n| *n < c - NOTE_WINDOW)..notes.partition_point(|n| *n <= c + NOTE_WINDOW)];
+            let its: Vec<f64> = near.iter().copied().filter(|n| !passes(i, *n)).collect();
+            candidates(beats, c, grid, triplet, &its, request.settings.prefer)
         })
         .collect();
     // A straight run: strokes about a 16th apart.
