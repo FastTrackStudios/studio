@@ -62,7 +62,7 @@ pub fn sing_with(parts: &[Part], size: f64) -> Sung {
             pulses.push(0.0);
             if let Some(sung) = sung {
                 now = sung;
-                let step = crate::to_hz(sung) / RATE;
+                let step = super::to_hz(sung) / RATE;
                 phase += step;
                 if phase >= 1.0 {
                     phase -= 1.0;

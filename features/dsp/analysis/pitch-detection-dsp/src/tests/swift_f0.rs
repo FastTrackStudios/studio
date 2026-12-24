@@ -58,11 +58,11 @@ fn a_long_take_comes_out_as_if_run_whole() {
     // Two windows and a bit: frames either side of a join agree with the
     // same audio met in the middle of a window.
     let one = glide(RATE);
-    let long: Vec<f32> = one.iter().cycle().take(HOP * 2100).copied().collect();
+    let long: Vec<f32> = one.iter().cycle().take(HOP * 600).copied().collect();
     let tracker = SwiftF0::new();
-    let (whole, late) = (tracker.track_16k(&long), tracker.track_16k(&long[HOP * 1500..]));
-    for frame in 1860..1890 {
-        let (a, b) = (whole[frame], late[frame - 1500]);
+    let (whole, late) = (tracker.track_16k(&long), tracker.track_16k(&long[HOP * 100..]));
+    for frame in 220..250 {
+        let (a, b) = (whole[frame], late[frame - 100]);
         assert!((a.confidence - b.confidence).abs() < 1e-3 && (a.confidence < 0.5 || (a.hz - b.hz).abs() < 0.05), "{frame}: {a:?} {b:?}");
     }
 }

@@ -11,4 +11,9 @@ kind = "library"
 
 [dependencies]
 pitch-detection-dsp.workspace = true
+realfft = "3.5"
 vocal-tuning.workspace = true
+
+[dev-dependencies]
+# examples/listening.rs and examples/rendering.rs read and write takes.
+hound.workspace = true

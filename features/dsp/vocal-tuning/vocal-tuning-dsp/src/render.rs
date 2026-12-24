@@ -7,43 +7,53 @@ use crate::sinc::{TAPS, between};
 const BEFORE: i64 = TAPS as i64 / 2 - 1;
 
 impl Plan {
-    /// What of the recording is read to play samples `from..to`: the first
-    /// sample and one past the last (they may lie outside the recording).
-    pub fn reads(&self, from: i64, to: i64) -> (i64, i64) {
-        let (mut low, mut high) = (i64::MAX, i64::MIN);
-        for copy in self.copies_in(from, to) {
-            low = low.min(from.max(copy.from as i64) - copy.shift);
-            high = high.max(to.min(copy.to as i64 + 1) - copy.shift);
-        }
-        for grain in self.grains_in(from, to) {
-            let (first, last) = ((from as f64).max(grain.at - grain.before), (to as f64).min(grain.at + grain.after));
-            low = low.min((grain.source + (first - grain.at) * grain.speed) as i64 - BEFORE - 1);
-            high = high.max((grain.source + (last - grain.at) * grain.speed) as i64 + TAPS as i64 - BEFORE + 1);
-        }
-        if low > high { (from, from) } else { (low, high) }
+    /// The first sample of the recording read to play sample `at`.
+    pub fn first_read(&self, at: i64) -> i64 {
+        let copies = self.copies_in(at, at + 1).map(|copy| at - copy.shift);
+        let grains = self.grains_in(at, at + 1).map(|grain| grain.reads(at, 1).0);
+        copies.chain(grains).min().unwrap_or(at)
     }
 
     /// Play samples `from..from + out.len()` of one channel into `out`,
-    /// over what was there. `recording` is that channel's samples from
-    /// `starts` on (all of it from 0, or at least what [`reads`](Self::reads)
-    /// says); outside it is silence.
+    /// over what was there. `recording` fills a slice with that channel's
+    /// samples from one on (silence outside it); it's asked for a piece at a
+    /// time, each no longer than `scratch` or than twice `out` and a few.
     ///
-    /// Real-time safe: no allocation, no waiting, and the same samples
-    /// however the take is cut into calls.
-    pub fn render(&self, from: i64, out: &mut [f32], recording: &[f32], starts: i64) {
+    /// Real-time safe if `recording` is: no allocation, no waiting, and the
+    /// same samples however the take is cut into calls.
+    pub fn render(&self, from: i64, out: &mut [f32], scratch: &mut [f32], mut recording: impl FnMut(i64, &mut [f32])) {
         out.fill(0.0);
         let to = from + out.len() as i64;
         for copy in self.copies_in(from, to) {
-            copy.add(from, out, recording, starts);
+            let Some((first, last)) = inside(copy.from, copy.to, from, out.len()) else { continue };
+            for (part, heard) in out[first..last].chunks_mut(scratch.len()).zip((from + first as i64..).step_by(scratch.len())) {
+                let samples = &mut scratch[..part.len()];
+                recording(heard - copy.shift, samples);
+                copy.add(heard, part, samples);
+            }
         }
         for grain in self.grains_in(from, to) {
-            self.add(grain, from, out, recording, starts);
+            let Some((first, last)) = inside(grain.at - grain.before, grain.at + grain.after, from, out.len()) else { continue };
+            let heard = from + first as i64;
+            let (starts, ends) = grain.reads(heard, last - first);
+            // A grain is a few periods: more than the scratch holds is no
+            // voice's.
+            let Some(samples) = scratch.get_mut(..(ends - starts) as usize) else { continue };
+            recording(starts, samples);
+            self.add(grain, heard, &mut out[first..last], samples, starts);
         }
         if !self.gains.is_empty() {
             for (n, x) in out.iter_mut().enumerate() {
                 *x *= self.level((from + n as i64) as f64);
             }
         }
+    }
+
+    /// The whole take, one channel of it, into a buffer of its own.
+    pub fn render_whole(&self, recording: &[f32]) -> Vec<f32> {
+        let mut out = vec![0.0; self.frames()];
+        self.render(0, &mut out, &mut vec![0.0; 1 << 15], |from, into| read_from(recording, from, into));
+        out
     }
 
     fn copies_in(&self, from: i64, to: i64) -> impl Iterator<Item = &Copy> {
@@ -65,26 +75,28 @@ impl Plan {
         a + (b - a) * (place - below as f64) as f32
     }
 
-    fn add(&self, grain: &Grain, from: i64, out: &mut [f32], recording: &[f32], starts: i64) {
-        let Some((first, last)) = inside(grain.at - grain.before, grain.at + grain.after, from, out.len()) else { return };
-        let start = (from + first as i64) as f64;
-        // Its place in the recording comes from the sample heard alone, so a
-        // block that starts elsewhere rounds it the same.
-        let place = |heard: f64| grain.source + (heard - grain.at) * grain.speed;
+    /// `out` is heard from `heard` on; `samples` are the recording's from
+    /// `starts`.
+    fn add(&self, grain: &Grain, heard: i64, out: &mut [f32], samples: &[f32], starts: i64) {
         // At its own speed every sample is read the same way past one, so
         // the weights are worked out once.
-        let steady = (grain.speed == 1.0).then(|| (split(place(grain.at.ceil())), (from + first as i64) - grain.at.ceil() as i64)).map(|((whole, aside), n)| (whole + n - starts, aside));
+        let steady = (grain.speed == 1.0).then(|| {
+            let mark = grain.at.ceil();
+            let (whole, aside) = split(grain.place(mark));
+            (whole + heard - mark as i64 - starts, aside)
+        });
         let still = steady.map(|(_, aside)| between(self.table, aside));
-        for (n, x) in out[first..last].iter_mut().enumerate() {
-            let away = start + n as f64 - grain.at;
+        for (n, x) in out.iter_mut().enumerate() {
+            let at = (heard + n as i64) as f64;
+            let away = at - grain.at;
             let rise = if away < 0.0 { away / grain.before } else { away / grain.after };
             let half = (rise * std::f64::consts::FRAC_PI_2).cos() as f32;
             let value = match (steady, &still) {
-                (Some((whole, aside)), _) if aside == 0.0 => sample(recording, whole + n as i64),
-                (Some((whole, _)), Some(weights)) => read(recording, whole + n as i64, weights),
+                (Some((whole, aside)), _) if aside == 0.0 => sample(samples, whole + n as i64),
+                (Some((whole, _)), Some(weights)) => read(samples, whole + n as i64, weights),
                 _ => {
-                    let (below, aside) = split(place(start + n as f64));
-                    read(recording, below - starts, &between(self.table, aside))
+                    let (below, aside) = split(grain.place(at));
+                    read(samples, below - starts, &between(self.table, aside))
                 }
             };
             *x += value * half * half;
@@ -92,13 +104,28 @@ impl Plan {
     }
 }
 
+impl Grain {
+    /// Where in the recording it reads what's heard at `at`. It comes from
+    /// the sample heard alone, so a block that starts elsewhere rounds it
+    /// the same.
+    fn place(&self, at: f64) -> f64 {
+        self.source + (at - self.at) * self.speed
+    }
+
+    /// The samples read for `count` heard from `heard`: the first, and one
+    /// past the last.
+    fn reads(&self, heard: i64, count: usize) -> (i64, i64) {
+        let last = heard + count as i64 - 1;
+        (self.place(heard as f64) as i64 - BEFORE - 2, self.place(last as f64) as i64 + TAPS as i64 - BEFORE + 2)
+    }
+}
+
 impl Copy {
-    fn add(&self, from: i64, out: &mut [f32], recording: &[f32], starts: i64) {
-        let Some((first, last)) = inside(self.from, self.to, from, out.len()) else { return };
-        for (n, x) in out[first..last].iter_mut().enumerate() {
-            let heard = from + (first + n) as i64;
-            let at = heard as f64;
-            let mut value = sample(recording, heard - self.shift - starts);
+    /// Add what's heard from `heard` on, `samples` being it.
+    fn add(&self, heard: i64, out: &mut [f32], samples: &[f32]) {
+        for (n, (x, sample)) in out.iter_mut().zip(samples).enumerate() {
+            let at = (heard + n as i64) as f64;
+            let mut value = *sample;
             for (away, fade) in [(at - self.from, self.fade.0), (self.to - at, self.fade.1)] {
                 if away < fade {
                     let part = (away / fade * std::f64::consts::FRAC_PI_2).sin() as f32;
@@ -107,6 +134,15 @@ impl Copy {
             }
             *x += value;
         }
+    }
+}
+
+/// `recording`'s samples from `from` on into `into`, silence outside it.
+pub fn read_from(recording: &[f32], from: i64, into: &mut [f32]) {
+    into.fill(0.0);
+    let (skip, first) = ((-from).max(0) as usize, from.max(0) as usize);
+    if let (Some(into), Some(samples)) = (into.get_mut(skip..), recording.get(first..)) {
+        into.iter_mut().zip(samples).for_each(|(into, sample)| *into = *sample);
     }
 }
 

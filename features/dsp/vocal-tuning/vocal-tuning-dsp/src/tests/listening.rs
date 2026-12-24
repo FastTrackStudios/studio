@@ -64,7 +64,7 @@ fn notes_are_what_was_sung() {
 
 #[test]
 fn a_notes_pitch_comes_apart_into_drift_and_vibrato() {
-    let sung = sing(&[REST, Part::Sing { pitch: 60.0, vibrato: 0.5, drift: 1.0, seconds: 2.0 }, REST]);
+    let sung = sing(&[REST, Part::Sing { pitch: 60.0, vibrato: 0.5, drift: 0.6, seconds: 2.0 }, REST]);
     let heard = Heard::listen(&sung.samples, RATE);
     let notes = heard.notes();
     assert_eq!(notes.len(), 1, "{notes:?}");
@@ -74,7 +74,7 @@ fn a_notes_pitch_comes_apart_into_drift_and_vibrato() {
     let middle = count / 4..count * 3 / 4;
     assert!((most(&shape.vibrato[middle.clone()]) - 0.5).abs() < 0.08, "vibrato {}", most(&shape.vibrato[middle]));
     let (early, late) = (shape.drift[count / 4], shape.drift[count * 3 / 4]);
-    assert!((early + 0.25).abs() < 0.12 && (late - 0.25).abs() < 0.12, "drift {early} to {late}");
+    assert!((early + 0.15).abs() < 0.06 && (late - 0.15).abs() < 0.06, "drift {early} to {late}");
 }
 
 #[test]

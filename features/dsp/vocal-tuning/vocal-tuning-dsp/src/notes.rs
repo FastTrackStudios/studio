@@ -15,14 +15,19 @@ use crate::listen::{CURVE_HOP, Heard};
 use crate::to_midi;
 
 /// What a note costs, in frames: a new pitch a semitone away is a note once
-/// it lasts this long.
-const HOLD_SECONDS: f64 = 0.08;
+/// it lasts this long. (Of 45 to 80 ms this and [`WOBBLE`] agreed best with
+/// the 40 singers of vocadito as marked by hand: `examples/listening.rs`.)
+const HOLD_SECONDS: f64 = 0.06;
+/// Nearer than this to its note, in semitones, a frame costs nothing:
+/// vibrato and drift aren't notes.
+const WOBBLE: f64 = 0.2;
 /// A frame further than this from its note, in semitones, costs no more.
 const FAR: f64 = 2.0;
 /// Frames either side that say whether a frame is a dip in loudness.
 const DIP_FRAMES: usize = 4;
-/// Drift is slower than this, vibrato faster, in Hz.
-const DRIFT_HZ: f64 = 3.0;
+/// Drift is what's left of the pitch averaged over this long: two cycles of
+/// a vibrato.
+const DRIFT_SECONDS: f64 = 0.36;
 /// The first and last of a note, in seconds, that are getting to it and
 /// leaving it, when it's long enough to say.
 const APPROACH: f64 = 0.04;
@@ -120,7 +125,7 @@ impl Heard {
                 if fresh < *cost {
                     (*cost, *began) = (fresh, n);
                 }
-                *cost += weight[n] * (pitch[n] - centre).abs().min(FAR) + own[n];
+                *cost += weight[n] * ((pitch[n] - centre).abs() - WOBBLE).clamp(0.0, FAR) + own[n];
                 if *cost < best.0 {
                     best = (*cost, *began);
                 }
@@ -190,26 +195,24 @@ pub fn shape(heard: &Heard, note: &Note) -> Shape {
     }
 }
 
-/// `values` without anything faster than [`DRIFT_HZ`]: run through one pole
-/// forward and back, twice, the ends mirrored so they aren't pulled in.
+/// `values` with the vibrato averaged out: each the mean of what's within
+/// half a [`DRIFT_SECONDS`], the nearest counting most (a Hann window, which
+/// passes nothing at all of 5.6 Hz), the ends mirrored so they aren't pulled
+/// in.
 fn slow(values: &[f64]) -> Vec<f64> {
-    let count = values.len();
-    let pad = ((0.25 / CURVE_HOP) as usize).min(count.saturating_sub(1));
-    let (start, end) = (values[0], values[count - 1]);
-    let mut line: Vec<f64> = (1..=pad).rev().map(|n| 2.0 * start - values[n]).chain(values.iter().copied()).chain((1..=pad).map(|n| 2.0 * end - values[count - 1 - n])).collect();
-    // Four passes of one pole: each is wider, so together they're 3 dB down
-    // at DRIFT_HZ.
-    let corner = DRIFT_HZ / (2f64.powf(0.25) - 1.0).sqrt();
-    let keep = (-core::f64::consts::TAU * corner * CURVE_HOP).exp();
-    for _ in 0..2 {
-        for _ in 0..2 {
-            let mut state = line[0];
-            for x in &mut line {
-                state = *x + (state - *x) * keep;
-                *x = state;
-            }
-            line.reverse();
-        }
-    }
-    line[pad..pad + count].to_vec()
+    let count = values.len() as i64;
+    let half = (DRIFT_SECONDS / CURVE_HOP / 2.0) as i64;
+    let at = |n: i64| -> f64 {
+        let last = count - 1;
+        // Mirrored through the end point, so a slope goes on.
+        let (end, mirrored) = match n {
+            n if n < 0 => (0, -n),
+            n if n > last => (last, 2 * last - n),
+            n => return values[n as usize],
+        };
+        2.0 * values[end as usize] - values[mirrored.clamp(0, last) as usize]
+    };
+    let window: Vec<f64> = (-half..=half).map(|k| 0.5 + 0.5 * (core::f64::consts::PI * k as f64 / (half + 1) as f64).cos()).collect();
+    let whole: f64 = window.iter().sum();
+    (0..count).map(|n| (-half..=half).zip(&window).map(|(k, weight)| at(n + k) * weight).sum::<f64>() / whole).collect()
 }

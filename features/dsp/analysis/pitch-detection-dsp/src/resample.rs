@@ -14,21 +14,60 @@ pub fn resample(samples: &[f32], from: f64, to: f64) -> Vec<f32> {
     }
     let cutoff = (to / from).min(1.0) * 0.95;
     let kernel = kernel();
-    let reach = CROSSINGS / cutoff;
+    let reach = (CROSSINGS / cutoff).ceil() as i64;
+    let taps = 2 * reach as usize + 1;
+    // The weights to read `aside` of the way past a sample.
+    let weights = |aside: f64| -> Vec<f32> { (0..taps).map(|tap| (look_up(&kernel, (tap as f64 - reach as f64 - aside).abs() * cutoff) * cutoff) as f32).collect() };
+    // Between whole rates only so many places past a sample come up (one for
+    // 48 to 16 kHz, 160 for 44.1), each worked out once.
+    let (step, places) = whole_ratio(from, to);
+    let known: Vec<Vec<f32>> = (0..places).map(|place| weights(place as f64 / places as f64)).collect();
+    let mut own = Vec::new();
     let count = (samples.len() as f64 * to / from).ceil() as usize;
     (0..count)
         .map(|n| {
-            let centre = n as f64 * from / to;
-            let first = (centre - reach).ceil().max(0.0) as usize;
-            let last = ((centre + reach).floor() as usize + 1).min(samples.len());
-            let sum: f64 = samples[first.min(last)..last]
-                .iter()
-                .enumerate()
-                .map(|(k, x)| f64::from(*x) * look_up(&kernel, ((first + k) as f64 - centre).abs() * cutoff))
-                .sum();
-            (sum * cutoff) as f32
+            let (below, weights) = if places > 0 {
+                let at = n as u64 * step;
+                ((at / places) as i64, &known[(at % places) as usize])
+            } else {
+                let at = n as f64 * from / to;
+                own = weights(at.fract());
+                (at as i64, &own)
+            };
+            let first = below - reach;
+            let skip = (-first).max(0) as usize;
+            let near = samples.get((first + skip as i64) as usize..).unwrap_or(&[]);
+            dot(near, &weights[skip.min(taps)..])
         })
         .collect()
+}
+
+/// `from / to` as whole numbers without a common factor, when they're
+/// whole rates with few enough places between samples; else zeros.
+fn whole_ratio(from: f64, to: f64) -> (u64, u64) {
+    if from.fract() != 0.0 || to.fract() != 0.0 {
+        return (0, 0);
+    }
+    let (from, to) = (from as u64, to as u64);
+    let (mut a, mut b) = (from, to);
+    while b > 0 {
+        (a, b) = (b, a % b);
+    }
+    if to / a <= 1024 { (from / a, to / a) } else { (0, 0) }
+}
+
+/// The sum of the two multiplied, as long as the shorter, eight at a time.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let count = a.len().min(b.len());
+    let (a, b) = (a[..count].chunks_exact(8), b[..count].chunks_exact(8));
+    let rest: f32 = a.remainder().iter().zip(b.remainder()).map(|(a, b)| a * b).sum();
+    let mut sums = [0.0f32; 8];
+    for (a, b) in a.zip(b) {
+        for k in 0..8 {
+            sums[k] += a[k] * b[k];
+        }
+    }
+    sums.iter().sum::<f32>() + rest
 }
 
 fn look_up(kernel: &[f64], crossings: f64) -> f64 {

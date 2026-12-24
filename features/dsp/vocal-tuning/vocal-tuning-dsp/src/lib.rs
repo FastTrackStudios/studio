@@ -27,6 +27,7 @@ mod sinc;
 pub use self::listen::{CURVE_HOP, Heard, Mark, Run};
 pub use self::notes::{Shape, shape};
 pub use self::plan::Plan;
+pub use self::render::read_from;
 
 /// MIDI note number of `hz`.
 pub fn to_midi(hz: f64) -> f64 {

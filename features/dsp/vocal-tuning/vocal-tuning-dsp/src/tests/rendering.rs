@@ -4,7 +4,7 @@ use vocal_tuning::{Note, NoteEdit, Tuning};
 
 use super::voice::{FORMANTS, Part, RATE, Sung, hold, sing, sing_with};
 use crate::measure::landed;
-use crate::{Heard, Plan};
+use crate::{Heard, Plan, read_from};
 
 const PHRASE: [Part; 7] = [
     Part::Rest { seconds: 0.2 },
@@ -47,9 +47,7 @@ impl Take {
 }
 
 fn render(plan: &Plan, recording: &[f32]) -> Vec<f32> {
-    let mut out = vec![0.0; plan.frames()];
-    plan.render(0, &mut out, recording, 0);
-    out
+    plan.render_whole(recording)
 }
 
 #[test]
@@ -199,10 +197,12 @@ fn any_block_and_any_part_of_the_recording_play_the_same() {
     for block in [1usize, 64, 511, 4096] {
         for from in [(0.2 * RATE) as usize, 40_001, 70_000] {
             let mut out = vec![0.0f32; block];
-            // Only what it says it reads.
-            let (low, high) = plan.reads(from as i64, (from + block) as i64);
-            let part = &take.sung.samples[low.max(0) as usize..(high as usize).min(take.sung.samples.len())];
-            plan.render(from as i64, &mut out, part, low.max(0));
+            let mut lowest = i64::MAX;
+            plan.render(from as i64, &mut out, &mut [0.0; 9000], |at, into| {
+                lowest = lowest.min(at);
+                read_from(&take.sung.samples, at, into);
+            });
+            assert!(plan.first_read(from as i64) - lowest <= 1200, "says it reads from {}, and does from {lowest}", plan.first_read(from as i64));
             assert!(out == whole[from..from + block], "{block} from {from}");
         }
     }

@@ -34,7 +34,8 @@ pub const VOICED: f32 = 0.5;
 /// windows that overlap by this much, and comes out as if run whole.
 const BEFORE: usize = 11;
 const AFTER: usize = 10;
-const WINDOW: usize = 1875;
+/// Short enough that a window's rows stay in the processor's cache.
+const WINDOW: usize = 235;
 /// A hop whose loudest sample is under this (-60 dB) is silence.
 const SILENCE: f32 = 1e-3;
 
@@ -87,14 +88,14 @@ impl SwiftF0 {
             return Vec::new();
         }
         let count = (audio.len() / HOP).max(1);
-        let mut frames = Vec::with_capacity(count);
-        for start in (0..count).step_by(WINDOW) {
+        let window = |start: usize| -> Vec<F0Frame> {
             let end = (start + WINDOW).min(count);
             let left = start.saturating_sub(BEFORE);
             let until = if end < count { ((end + AFTER) * HOP).min(audio.len()) } else { audio.len() };
-            let window = self.network.run(&audio[left * HOP..until]);
-            frames.extend(window.into_iter().skip(start - left).take(end - start));
-        }
+            self.network.run(&audio[left * HOP..until]).into_iter().skip(start - left).take(end - start).collect()
+        };
+        let starts: Vec<usize> = (0..count).step_by(WINDOW).collect();
+        let mut frames = in_order(&starts, window);
         for (frame, hop) in frames.iter_mut().zip(audio.chunks(HOP)) {
             if hop.iter().all(|x| x.abs() < SILENCE) {
                 frame.confidence = 0.0;
@@ -102,4 +103,24 @@ impl SwiftF0 {
         }
         frames
     }
+}
+
+/// `work` on each of `starts`, on as many threads as help, the answers
+/// joined in order.
+#[cfg(not(target_family = "wasm"))]
+fn in_order(starts: &[usize], work: impl Fn(usize) -> Vec<F0Frame> + Sync) -> Vec<F0Frame> {
+    /// Leave the rest of the machine to whoever is playing.
+    const MOST: usize = 4;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, MOST);
+    let share = starts.len().div_ceil(threads).max(1);
+    let work = &work;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = starts.chunks(share).map(|part| scope.spawn(move || part.iter().flat_map(|start| work(*start)).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|part| part.join().expect("the network doesn't panic")).collect()
+    })
+}
+
+#[cfg(target_family = "wasm")]
+fn in_order(starts: &[usize], work: impl Fn(usize) -> Vec<F0Frame>) -> Vec<F0Frame> {
+    starts.iter().flat_map(|start| work(*start)).collect()
 }
