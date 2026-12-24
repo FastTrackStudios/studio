@@ -30,6 +30,21 @@ impl Marking {
         let mut back = Vec::new();
         for action in actions {
             let applied = marks.apply(action).ok()?;
+            // A mark comes back under another id: the steps that rub it out follow it there.
+            let gone: Vec<u64> = match action {
+                AnnotationAction::Erase { id } => vec![*id],
+                AnnotationAction::Clear => marks.marks().iter().map(|mark| mark.id).collect(),
+                AnnotationAction::Draw { .. } => Vec::new(),
+            };
+            let steps = self.undo.iter_mut().chain(&mut self.redo).flatten().chain(&mut back);
+            for step in steps {
+                if let AnnotationAction::Erase { id } = step
+                    && let Some(at) = gone.iter().position(|was| was == id)
+                    && let Some(AnnotationAction::Draw { mark }) = applied.undo.get(at)
+                {
+                    *id = mark.id;
+                }
+            }
             marks = applied.annotations;
             back.splice(0..0, applied.undo);
         }
@@ -229,7 +244,13 @@ mod tests {
         assert_eq!(marking.marks.marks().len(), 2, "both back");
         assert!(marking.step(false) && marking.marks.marks().is_empty());
         assert!(marking.step(true) && marking.step(true));
-        assert_eq!(marking.marks.marks().len(), 1);
+        assert_eq!(marking.marks.marks().len(), 1, "the second's own step, though it came back as another");
+        assert!(marking.step(true) && marking.marks.marks().is_empty() && !marking.step(true));
+        for left in [1, 2, 0] {
+            assert!(marking.step(false));
+            assert_eq!(marking.marks.marks().len(), left, "each again, in turn");
+        }
+        assert!(marking.step(true) && marking.step(true));
         assert!(marking.act(draw(9)) && !marking.step(false), "a new step: nothing to do again");
     }
 }

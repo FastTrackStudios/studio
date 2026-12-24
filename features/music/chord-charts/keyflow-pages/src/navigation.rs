@@ -163,11 +163,12 @@ pub fn back(space: SpaceId) -> Option<Action> {
     (space == SpaceId::Chart).then_some(Action::Space(SpaceId::Home))
 }
 
-/// The top bar's actions: a chart's pen, Undo and Redo; Home has none.
+/// The top bar's actions (the shell's phone bar has room for two): a
+/// chart's Undo and Redo; Home has none.
 #[must_use]
 pub fn top_actions(space: SpaceId) -> &'static [Action] {
     match space {
-        SpaceId::Chart => &[Action::Annotate, Action::Undo, Action::Redo],
+        SpaceId::Chart => &[Action::Undo, Action::Redo],
         SpaceId::Home => &[],
     }
 }
@@ -261,6 +262,8 @@ pub const PREVIOUS: Icon = Icon(&["M19 20 9 12l10-8z", "M5 19V5"]);
 pub const NEXT: Icon = Icon(&["m5 4 10 8-10 8z", "M19 5v14"]);
 /// The top bar's Undo.
 pub const UNDO: Icon = Icon(&["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"]);
+/// The transport row's pen: the person's own marks.
+pub const PEN: Icon = Icon(&["M4 20l1.2-5L16.5 3.7a2 2 0 0 1 2.8 0l1 1a2 2 0 0 1 0 2.8L9 18.8z", "M14.5 5.7l3.8 3.8"]);
 /// The top bar's Redo.
 pub const REDO: Icon = Icon(&["m15 14 5-5-5-5", "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"]);
 
@@ -355,7 +358,7 @@ mod tests {
     fn the_top_bar_has_back_and_undo_on_a_chart_and_neither_on_home() {
         assert_eq!(back(SpaceId::Chart), Some(Action::Space(SpaceId::Home)));
         assert_eq!(back(SpaceId::Home), None);
-        assert_eq!(top_actions(SpaceId::Chart), [Action::Annotate, Action::Undo, Action::Redo]);
+        assert_eq!(top_actions(SpaceId::Chart), [Action::Undo, Action::Redo]);
         assert!(top_actions(SpaceId::Home).is_empty());
         assert!(top_actions(SpaceId::Chart).len() <= 2, "the shell's phone bar has room for two");
         assert_eq!(title(SpaceId::Home, "Steady Ground"), "Keyflow");

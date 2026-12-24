@@ -204,6 +204,7 @@ pub fn InkLayer(marks: Vec<Placed>, size: (f64, f64), pen: Option<Pen>, onmark: 
     rsx! {
         svg {
             "data-overlay": "ink",
+            "data-marks": "{marks.len()}",
             width: "{width}",
             height: "{height}",
             view_box: "0 0 {width} {height}",

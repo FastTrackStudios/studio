@@ -12056,6 +12056,7 @@ dependencies = [
  "dioxus",
  "dioxus-native",
  "fontique 0.12.0",
+ "futures-channel",
  "futures-util",
  "keyflow-desktop-assembly",
  "keyflow-pages",

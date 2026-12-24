@@ -1854,14 +1854,14 @@ mod annotating {
     fn a_line_drawn_over_a_bar_is_kept_rubbed_out_and_back_and_there_the_next_time() {
         let (mut window, keyflow) = window();
         let text = window.in_runtime(|| keyflow.chart.peek().text.clone());
-        let bar = window.find("[data-anchor='bar:1']").expect("the first bar");
+        let bar = window.find("[data-kind=bar][data-bar=1]").expect("the first bar");
         let line = ((bar.0 + 20.0, bar.1 + 10.0), (bar.0 + bar.2 - 20.0, bar.1 + 10.0));
         window.in_runtime(|| keyflow.run(Action::Annotate));
         window.settle(20.0);
         let kept = || KEPT.with(|kept| kept.borrow().marks().len());
         drag(&mut window, line.0, line.1);
         assert_eq!(kept(), 1, "drawn and kept");
-        assert!(window.find("[data-mark]").is_some(), "and on the page");
+        assert!(window.find("[data-marks=1]").is_some(), "and on the page");
         assert_eq!(window.in_runtime(|| keyflow.chart.peek().text.clone()), text, "the chart is as it was");
         // Rubbed out half way along it; Undo brings it back.
         window.in_runtime(|| { let mut pen = keyflow.pen; pen.set(Some(Pen { nib: Nib::Eraser, ..Pen::default() })); });
@@ -1877,6 +1877,6 @@ mod annotating {
         assert!(window.find("[data-ink-press]").is_none() && window.find("[data-pen-tools]").is_none());
         drop(window);
         let (window, _) = super::annotating::window();
-        assert!(window.find("[data-mark]").is_some(), "there when it's opened again");
+        assert!(window.find("[data-marks=1]").is_some(), "there when it's opened again");
     }
 }

@@ -213,6 +213,7 @@ fn Transport() -> Element {
                 TopButton { mark: "next", action: Action::NextSection, icon: navigation::NEXT, label: "Next section" }
             }
             div { style: "flex:1 1 0; display:flex; justify-content:flex-end;",
+                TopButton { mark: "pen", action: Action::Annotate, icon: navigation::PEN, label: Action::Annotate.label() }
                 TopButton { mark: "bars", action: Action::ChartOnly, icon: icons::MORE, label: "Show everything" }
             }
         }
