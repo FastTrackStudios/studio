@@ -95,7 +95,11 @@ pub(crate) fn is_tempo(word: &str) -> bool {
 /// named begins with what its header says instead.
 fn is_title(line: &str) -> bool {
     let line = line.trim();
-    !(is_key_line(line) || line.starts_with('\\') || line.to_lowercase().starts_with("transcribed by"))
+    // A key alone (`A`) is a title.
+    let says_more = |word: &str| word.starts_with('#') || word.ends_with("bpm") || word.contains('/');
+    !((is_key_line(line) && line.split_whitespace().any(says_more))
+        || line.starts_with('\\')
+        || line.to_lowercase().starts_with("transcribed by"))
 }
 
 /// Whether `line` is the header's line of key, tempo, meter and clef

@@ -4,6 +4,7 @@
 "keyflow-web-assembly" = "patch"
 "keyflow-drive" = "patch"
 "chart-editing" = "patch"
+"chart-document-text" = "patch"
 "notation-view" = "patch"
 "engraver" = "patch"
 ---

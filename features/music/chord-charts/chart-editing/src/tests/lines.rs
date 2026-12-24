@@ -819,6 +819,7 @@ fn a_page_setting_goes_over_the_count_in() {
 fn a_chart_nobody_has_named_is_named_above_what_it_begins_with() {
     let chart = "#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n";
     assert_eq!(crate::header_of(chart).title, "", "its key line is no title");
+    assert_eq!(crate::header_of("A\n#C 120bpm 4/4\n\nVS 1\nG\n").title, "A", "a letter alone is");
     let set = |text: &str, field, value: &str| {
         edited(
             text,
