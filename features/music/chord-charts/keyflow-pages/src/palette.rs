@@ -10,7 +10,7 @@
 use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
 use app_frame::song::NoteValue;
 use dioxus::prelude::*;
-use keyflow_lang::edit::InputState;
+use notation_view::PageState;
 use notation_view::gesture::Selected;
 
 use chart::{Articulation, BarMark, Navigation, Push, Swell};
@@ -274,22 +274,36 @@ pub fn marks_on(text: &str, bar: u32, beat: u32) -> Vec<BarMark> {
     marks
 }
 
-/// Whether `action`'s cell is lit: the next note's choices while notes are
-/// being entered, as the toolbar lights them; a mark the selected bar has
-/// (`marks`).
+/// Whether `action`'s button is lit, in the palette and the toolbar: what
+/// the notes selected have in common, the next note's choices while notes
+/// are being entered, a mark the selected bar has (`marks`).
 #[must_use]
-pub fn lit(action: Action, input: &InputState, marks: &[BarMark]) -> bool {
-    let entering = input.mode.is_input();
+pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
+    let input = &page.input;
     match action {
-        Action::Mark(mark) => mark.on(marks),
-        Action::Input(mode) => input.mode == mode.mode(),
-        Action::Note(value) => entering && input.duration.value == value,
-        Action::Dot => entering && input.duration.dots > 0,
-        Action::Rest => entering && input.rest,
-        Action::Triplet => entering && input.duration.triplet,
-        Action::Accidental(by) => entering && input.accidental == Some(by),
-        _ => false,
+        Action::Mark(mark) => return mark.on(marks),
+        Action::Input(mode) => return input.mode == mode.mode(),
+        _ => {}
     }
+    if input.mode.is_input() {
+        return match action {
+            Action::Note(value) => input.duration.value == value,
+            Action::Dot => input.duration.dots > 0,
+            Action::Rest => input.rest,
+            Action::Triplet => input.duration.triplet,
+            Action::Accidental(by) => input.accidental == Some(by),
+            _ => false,
+        };
+    }
+    page.notes.is_some_and(|notes| match action {
+        Action::Note(value) => notes.value == Some(value),
+        Action::Dot => notes.dotted,
+        Action::Rest => notes.rests,
+        Action::Triplet => notes.triplet,
+        Action::Tie => notes.tied,
+        Action::Accidental(by) => notes.accidental == Some(by),
+        _ => false,
+    })
 }
 
 /// The tooltip: the cell's name and its key, when it has one.
@@ -426,7 +440,7 @@ pub fn Palette() -> Element {
                             if open {
                                 div { style: "display:grid; grid-template-columns:repeat(auto-fill, minmax({side}px, 1fr)); gap:{gap}px;",
                                     for each in section.cells {
-                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state.input, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
+                                        CellFace { key: "{each.action.id()}", lit: lit(each.action, &state, &marked), dimmed: nothing && needs_selection(each.action), cell: each }
                                     }
                                 }
                             }

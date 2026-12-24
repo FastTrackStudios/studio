@@ -51,6 +51,7 @@ mod chart_view;
 mod contextual_notation;
 mod chordsheet_corpus;
 mod convert;
+mod edit_notes;
 mod edit_vault;
 mod chord_spellings;
 mod cue_notes;
