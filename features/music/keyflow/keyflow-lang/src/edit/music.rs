@@ -495,6 +495,8 @@ pub struct Event {
     pub slur_start: bool,
     /// A slur ends on it (`)`).
     pub slur_stop: bool,
+    /// A beam written by hand starts on it (`[`), and ends on it (`]`).
+    pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
 }
@@ -509,6 +511,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -522,6 +525,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -812,6 +816,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         })
         .collect()
@@ -890,6 +895,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         marks,
         slur_start: note.slur_start,
         slur_stop: note.slur_stop,
+        beam: (note.beam_start, note.beam_stop),
         above,
     })
 }
@@ -964,6 +970,8 @@ fn note_text(event: &Event) -> String {
     if event.slur_start {
         out.push('(');
     }
+    out.push_str(if event.beam.0 { "[" } else { "" });
+    out.push_str(if event.beam.1 { "]" } else { "" });
     out
 }
 
@@ -988,6 +996,7 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.tie_start = event.tie;
             n.slur_start = event.slur_start;
             n.slur_stop = event.slur_stop;
+            (n.beam_start, n.beam_stop) = event.beam;
             n
         }
     };

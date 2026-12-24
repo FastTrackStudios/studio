@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chord_chart::chart::melody::tuplets;
+use chord_chart::chart::melody::{beams, tuplets};
 use chord_chart::core::TupletRatio;
 
 use super::input::{Outcome, Pos, Score};
@@ -82,6 +82,9 @@ pub enum Change {
     /// A slur from the first to the last (a note alone, to the next), or
     /// the one there taken off (S).
     Slur,
+    /// One beam over those of a bar, a note alone left by itself; written
+    /// already, the meter's own again.
+    Beam,
 }
 
 /// An event's address: voice, bar, index in the bar.
@@ -362,6 +365,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Mark(mark) => mark_all(score, picks, mark),
         Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
+        Change::Beam => beam(score, picks),
     }
 }
 
@@ -418,6 +422,8 @@ pub struct Common {
     pub tied: bool,
     /// Under one slur, from the first to the last.
     pub slurred: bool,
+    /// Under one beam written by hand, from the first to the last.
+    pub beamed: bool,
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
@@ -458,6 +464,7 @@ pub fn common(score: &Score, picks: &[Pick]) -> Option<Common> {
         rests: all(|event| event.kind == EventKind::Rest),
         tied: sounding().next().is_some() && sounding().all(|event| event.tie),
         slurred: sounding().next().is_some_and(|event| event.slur_start) && sounding().last().is_some_and(|event| event.slur_stop),
+        beamed: sounding().next().is_some_and(|event| event.beam.0) && sounding().last().is_some_and(|event| event.beam.1),
         accidental: accidental.filter(|_| pitches.iter().all(|pitch| against(pitch) == accidental)),
         marks: sounding().map(|event| event.marks).reduce(|a, b| a & b).unwrap_or(0),
         over: [starts, ends],
@@ -679,6 +686,7 @@ fn parts(event: &Event, ticks: u32, first: bool, last: bool) -> Result<Vec<Event
                 marks: if starts { event.marks } else { 0 },
                 slur_start: starts && event.slur_start,
                 slur_stop: ends && event.slur_stop,
+                beam: (starts && event.beam.0, ends && event.beam.1),
                 ..*event
             }
         })
@@ -1004,6 +1012,33 @@ fn slur(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
     }
     if changed.is_empty() {
         return Err("A slur goes over notes: select some".to_owned());
+    }
+    Ok(Outcome::bars(changed.into_iter().collect()))
+}
+
+/// One beam over `picks` in each voice and bar, whatever the meter's is (one
+/// note: no beam); written by hand already, taken off.
+fn beam(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let short = |a: &Address| at(score, *a).pitch().is_some() && at(score, *a).duration.value.lilypond() >= 8;
+    let notes: Vec<Address> = addresses(score, picks).into_iter().filter(short).collect();
+    let mut changed = BTreeSet::new();
+    for line in notes.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        let (Some(&(voice, bar, first)), Some(&(_, _, last))) = (line.first(), line.last()) else { continue };
+        editable(score, voice, bar)?;
+        let events = &mut score.line_mut(voice)[bar].events;
+        let there = beams(events.iter().map(|event| event.beam));
+        for &(from, to) in there.iter().filter(|(from, to)| *from <= last && *to >= first) {
+            events[from].beam.0 = false;
+            events[to].beam.1 = false;
+        }
+        if !there.contains(&(first, last)) {
+            events[first].beam.0 = true;
+            events[last].beam.1 = true;
+        }
+        changed.insert(bar);
+    }
+    if changed.is_empty() {
+        return Err("A beam joins eighths and shorter: select some".to_owned());
     }
     Ok(Outcome::bars(changed.into_iter().collect()))
 }

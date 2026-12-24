@@ -54,6 +54,8 @@ pub fn Frame(
     // The effects' Pros and faces, for the FX row's editor.
     #[cfg(not(target_arch = "wasm32"))]
     effect_panel::window::use_faces_provider(|| face_library::standard(effect_schemas::all()));
+    #[cfg(not(target_arch = "wasm32"))]
+    use_context_provider(|| effect_panel::window::Accent(LIVE));
     let page = try_use_context::<crate::PageGround>();
     let mut mounted = use_signal(|| None::<std::rc::Rc<MountedData>>);
     use_drop(move || {
@@ -483,6 +485,7 @@ fn foot_title(label: &str) -> String {
     let command = match label {
         "Perform" => Command::Perform,
         "Build" => Command::Build,
+        "Stage" => Command::Stage,
         "Chart" => Command::Chart,
         "Routing" => Command::Routing,
         "Browser" => Command::Browser,
@@ -507,7 +510,7 @@ pub fn SetupButton(on: bool, onclick: EventHandler<MouseEvent>) -> Element {
 #[component]
 pub fn Group(children: Element) -> Element {
     rsx! {
-        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 5px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
+        div { style: "display: flex; align-items: stretch; gap: 2px; margin: 3px 4px; padding: 2px; border-radius: 10px; background: rgba(255,255,255,0.04);", {children} }
     }
 }
 
