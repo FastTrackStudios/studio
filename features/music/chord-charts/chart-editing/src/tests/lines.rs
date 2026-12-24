@@ -814,3 +814,31 @@ fn a_page_setting_goes_over_the_count_in() {
     let read = keyflow_lang::text::chart::read_chart(&made).expect("it reads");
     assert_eq!(read.settings.footer().as_deref(), Some("First draft"));
 }
+
+#[test]
+fn a_chart_nobody_has_named_is_named_above_what_it_begins_with() {
+    let chart = "#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n";
+    assert_eq!(crate::header_of(chart).title, "", "its key line is no title");
+    let set = |text: &str, field, value: &str| {
+        edited(
+            text,
+            ChartAction::SetHeader {
+                field,
+                value: value.into(),
+            },
+        )
+    };
+    assert_eq!(
+        set(chart, HeaderField::Title, "Blaze - The Band"),
+        format!("Blaze - The Band\n{chart}")
+    );
+    let bass = set(chart, HeaderField::Clef, "bass");
+    assert_eq!(bass, chart.replace("4/4", "4/4 bass"));
+    assert_eq!(crate::header_of(&bass).clef, "bass");
+    // Named after, what was set is kept.
+    let named = set(&bass, HeaderField::Title, "Blaze");
+    assert_eq!(
+        (named.as_str(), crate::header_of(&named).clef.as_str()),
+        (format!("Blaze\n{bass}").as_str(), "bass")
+    );
+}

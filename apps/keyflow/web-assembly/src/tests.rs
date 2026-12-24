@@ -127,14 +127,10 @@ mod account {
             session_text::to_text(song).contains("chart-sections"),
             "the chart is the typed document"
         );
-        assert!(first.text.starts_with("Untitled\n"));
+        assert!(first.text.starts_with("#C 120bpm 4/4\n"), "nobody has named it: {}", first.text);
         library.push(first);
         let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
-        // Named: filed under its name, or the nearest a folder can have.
-        let named = (place.0)(&library, "North/South").expect("placed");
-        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
-        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
     }
 
     const FIXTURES: &str = concat!(
