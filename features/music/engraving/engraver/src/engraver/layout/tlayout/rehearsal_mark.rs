@@ -367,7 +367,10 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     // Comment is rendered in a smaller font below the capsule, ALL CAPS, black text
     let mut total_height = capsule_height;
     if let Some(ref comment) = params.comment {
-        let comment_font_size = base_font_size * 0.75; // Slightly smaller than main text
+        // Slightly smaller than the label, and never wider than its capsule:
+        // the page's edge is just past it. Capitals run about 0.7 em.
+        let widest = capsule_width / (comment.chars().count().max(1) as f64 * 0.7);
+        let comment_font_size = (base_font_size * 0.75).min(widest);
         let comment_spacing = 4.0; // Gap between capsule and comment
         let comment_y = capsule_y + capsule_height + comment_spacing + comment_font_size * 0.75;
 

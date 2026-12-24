@@ -440,7 +440,7 @@ impl ChartLayoutEngine {
                                 section_start_dynamic_stack: section_start_dynamic_stack.clone(),
                                 chart_measurements: &chart_measurements,
                                 global_section_measure_offset,
-                                harmony_style: &harmony_style,
+                                harmony_style: harmony_style,
                                 text_metrics: &text_metrics,
                                 ctx: &ctx,
                             },

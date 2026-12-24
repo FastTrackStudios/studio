@@ -376,7 +376,9 @@ impl ChartLayoutEngine {
         root: &mut SceneNode,
     ) {
         let spatium = self.config.spatium;
-        let gap = spatium * 0.1;
+        // Text over the staff stands clear of the symbols it is stacked on;
+        // what hangs below may sit close under its notes.
+        let clearance = |above: bool| spatium * if above { 0.5 } else { 0.1 };
         for arc in line_arcs(&line.bars, span, carried, id_counter) {
             notation_renderer::add_scene_obstacles(&mut line.skyline, &arc, Affine::IDENTITY, true, true);
             line.draw(root, arc, "arc");
@@ -407,7 +409,7 @@ impl ChartLayoutEngine {
         }
 
         for (node, what) in std::mem::take(&mut line.over) {
-            if let Some(node) = notation_renderer::autoplace_node(&mut line.skyline, node, true, gap) {
+            if let Some(node) = notation_renderer::autoplace_node(&mut line.skyline, node, true, clearance(true)) {
                 line.draw(root, node, what);
             }
         }
@@ -415,9 +417,9 @@ impl ChartLayoutEngine {
         let hairpins = hairpins.into_iter().map(|(node, above)| (node, above, false));
         for (node, above, shrinks) in hairpins.chain(std::mem::take(&mut line.pending)) {
             let placed = if shrinks {
-                notation_renderer::autoplace_text_node(&mut line.skyline, node, above, gap, spatium * 4.0)
+                notation_renderer::autoplace_text_node(&mut line.skyline, node, above, clearance(above), spatium * 4.0)
             } else {
-                notation_renderer::autoplace_node(&mut line.skyline, node, above, gap)
+                notation_renderer::autoplace_node(&mut line.skyline, node, above, clearance(above))
             };
             if let Some(node) = placed {
                 line.draw(root, node, "notation");
