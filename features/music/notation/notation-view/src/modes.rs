@@ -285,6 +285,27 @@ mod tests {
 
     const NONE: Held = Held { shift: false, ctrl: false, alt: false };
 
+    /// Chords with no section named over them take notes, and one that
+    /// runs over the last barline adds the bar it needs.
+    #[test]
+    fn notes_go_on_a_chart_with_no_sections_and_past_its_end() {
+        let model = model("S\nC F\n\nBb C/E\n");
+        assert_eq!(model.score.bars.len(), 4);
+        let mut start = Input::default();
+        start.state.mode = Mode::NoteName;
+        start.state.target = Target::Notes;
+        start.state.cursor = Pos { bar: 3, tick: 0 };
+        start.state.duration = keyflow_lang::edit::music::Duration::new(keyflow_lang::edit::music::Value::Whole);
+        let (_, first) = keys(&model, start.clone(), &[("d", NONE)]);
+        let one = Model::read(&written(&first[0])).expect("reads");
+        assert_eq!(one.score.bars.len(), 4, "{}", one.text);
+        start.state.cursor = Pos { bar: 3, tick: 80_640 };
+        let (_, past) = keys(&one, start, &[("e", NONE)]);
+        let more = Model::read(&written(&past[0])).expect("reads");
+        assert_eq!(more.score.bars.len(), 5, "{}", more.text);
+        assert!(more.text.starts_with("S\nC F\n\n"), "{}", more.text);
+    }
+
     #[test]
     fn by_note_name_a_letter_enters_at_the_duration_and_moves_on() {
         let model = model(CHART);

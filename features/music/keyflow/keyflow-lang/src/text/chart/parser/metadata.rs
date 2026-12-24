@@ -229,6 +229,13 @@ impl<'a> ChartParser<'a> {
 
     /// Check if a line looks like metadata (contains tempo, time sig, or key)
     pub(super) fn looks_like_metadata_line(line: &str) -> bool {
+        // Chords have flats, sharps and slashes too (`C/E Bb F#m`, with no
+        // meter line over them): a line of them is music, unless it says a
+        // tempo or a meter.
+        let chords = line.trim_start().starts_with(|c: char| c == '|' || matches!(c, 'A'..='G')) && Self::looks_like_chord_content(line);
+        if chords && !line.contains("bpm") && !line.split_whitespace().any(|w| Self::parse_time_signature(w).is_some()) {
+            return false;
+        }
         line.contains("bpm") || line.contains('/') || line.contains('#') || line.contains('b')
     }
 
@@ -364,7 +371,8 @@ impl<'a> ChartParser<'a> {
         if parts.len() == 2 {
             let num = parts[0].parse::<u8>().ok()?;
             let den = parts[1].parse::<u8>().ok()?;
-            Some((num, den))
+            // `0/4`, half typed, is no meter.
+            (num > 0 && den > 0).then_some((num, den))
         } else {
             None
         }
@@ -516,6 +524,10 @@ impl<'a> ChartParser<'a> {
     /// Check if a line looks like chord content (starts with chord symbols or scale degrees)
     /// Examples: "C Am G D", "1 4 5 1", "Cmaj7/// Dm7///"
     pub(super) fn looks_like_chord_content(line: &str) -> bool {
+        // A line that opens with a barline is bars, never a subtitle.
+        if line.trim_start().starts_with('|') {
+            return true;
+        }
         let first_token = line.split_whitespace().next().unwrap_or("");
         // `A Thousand Years`, `Amazing Grace`, `5 Years Time`: a title opens
         // as a chord does, and a word in it says which it is.

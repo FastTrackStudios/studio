@@ -91,6 +91,14 @@ fn rig() -> Rig {
 tool_conformance::suite!(rig);
 
 #[test]
+fn a_press_on_a_slash_selects_its_beat() {
+    let slash = Anchor::new("note:2.0.960.0", "note", r(150.0, 0.0, 12.0, 40.0)).inside("bar:2").with("bar", Value::Num(2.0)).with("tick", Value::Num(960.0)).with("beat", Value::Num(3.0));
+    let mut geometry = geometry();
+    geometry.anchors.push(slash);
+    assert_eq!(gesture::picked(&geometry, &["note:2.0.960.0", "beat:2.960", "bar:2"]), Selected::Beat { bar: 2, beat: 3 });
+}
+
+#[test]
 fn a_press_selects_and_the_tool_keeps_the_input() {
     let context = shared();
     let mut tool = ChartTool::new(context.clone());
@@ -219,11 +227,23 @@ fn in_note_input_a_click_enters_the_shadow_and_a_right_click_takes_it_away() {
     let model = Model::read(text).expect("reads");
     assert_eq!(model.score.bars[1].events[1].pitch().map(|p| p.step()), Some(shadow.step));
     assert_eq!(context.borrow().input.state.selected, Some(shadow.at));
+    assert_eq!(context.borrow().editing.selected, Selected::Beat { bar: 2, beat: 3 }, "a mark goes on what was entered");
     // Taken away again.
     context.borrow_mut().model = Some(Rc::new(model));
     let Out::Commit(actions) = tool.input(&geometry, &pressed_with(at, Button::Right, tool::Held::default())) else { panic!("nothing taken away") };
     let [ChartAction::SetChartText { text }] = actions.as_slice() else { panic!("{actions:?}") };
     assert!(Model::read(text).expect("reads").score.bars[1].events.iter().all(|e| e.pitch().is_none()));
+}
+
+#[test]
+fn input_begun_on_an_empty_bar_keeps_the_length_chosen_and_on_a_note_takes_its_own() {
+    let model = Model::read("Song\n#C 120bpm 4/4\n\nVS 2\nm{ C:42 r2 }\nr1\n").expect("reads");
+    let on = |bar| {
+        let input = crate::picks::entering(&crate::modes::Input::default(), Some(&model), keyflow_lang::edit::Pick { bar, tick: 0, voice: 0, head: None });
+        input.state.duration.value
+    };
+    assert_eq!(on(1), keyflow_lang::edit::Value::Quarter);
+    assert_eq!(on(0), keyflow_lang::edit::Value::Half);
 }
 
 #[test]
