@@ -11,10 +11,10 @@
 use chart::{Articulation, ChartAction, ChartPage, ChartViewAction};
 use keyflow_lang::edit::music::{Event, MARKS};
 use keyflow_lang::edit::notes::{self, Change, Phrase, Pick};
-use keyflow_lang::edit::{Duration, EventKind, Outcome, Pos, Score, Target, Value};
+use keyflow_lang::edit::{Duration, EventKind, Mode, Outcome, Pos, Score, Target, Value};
 use tool::{Anchor, Geometry, Point, Rect};
 
-use crate::gesture::{Editing, Selected};
+use crate::gesture::{self, Editing, Selected};
 use crate::modes::{self, Model};
 use crate::tools::Context;
 
@@ -175,6 +175,44 @@ impl Context {
             (Some((from, to)), Some(model)) if from > 0 => only_notes(&model.score, notes::in_bars(&model.score, from as usize - 1, to as usize - 1)),
             _ => Vec::new(),
         };
+    }
+
+    /// `action` as a reach over the bars selected: one bar further, on to an
+    /// end of the chart, or all of it. The end that moves is the one away
+    /// from where the reach began, so going back past that goes on the other
+    /// way. False when it isn't one, or no bar is selected.
+    pub fn reach_bars(&mut self, action: ChartViewAction) -> bool {
+        use ChartViewAction as A;
+        let numbers = gesture::numbers(&self.page);
+        let (Some(&first), Some(&last)) = (numbers.first(), numbers.last()) else {
+            return false;
+        };
+        let (from, to) = match self.editing.selected {
+            _ if action == A::SelectWholeChart => (first, first),
+            Selected::Bar(bar) | Selected::Beat { bar, .. } => (bar, bar),
+            Selected::Bars { from, to } => (from, to),
+            _ => return false,
+        };
+        let pivot = self.bar_pivot.filter(|bar| [from, to].contains(bar)).unwrap_or(from);
+        let moving = if pivot == from { to } else { from };
+        let reached = match action {
+            A::ExtendChartSelection { by } | A::ExtendChartSelectionBar { by } => gesture::bar_from(&self.page, moving, by.signum()),
+            A::ExtendChartToFirst => first,
+            A::ExtendChartToLast | A::SelectWholeChart => last,
+            _ => return false,
+        };
+        self.input.state.mode = Mode::Normal;
+        self.editing = Editing {
+            selected: Selected::Bars {
+                from: pivot.min(reached),
+                to: pivot.max(reached),
+            },
+            typing: None,
+        };
+        self.bar_pivot = Some(pivot);
+        self.pick_bars();
+        self.said = None;
+        true
     }
 
     /// `pick` pressed: selected alone; with Shift, everything from the last
@@ -339,11 +377,16 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             return Some(None);
         }
         match action {
-            A::ExtendChartSelection { by } => {
+            A::ExtendChartSelection { .. } | A::ExtendChartSelectionBar { .. } | A::ExtendChartToFirst | A::ExtendChartToLast => {
                 // The end that moves is the one away from what was pressed.
                 let pivot = context.input.state.pivot.unwrap_or(first);
                 let moving = if last.pos() > pivot.pos() { last } else { first };
-                if let Some(to) = beside(score, moving, by >= 0) {
+                let to = match action {
+                    A::ExtendChartSelectionBar { by } => Some(bar_end(score, moving, by >= 0)),
+                    A::ExtendChartSelection { by } => beside(score, moving, by >= 0),
+                    _ => end(score, moving.voice, action == A::ExtendChartToFirst),
+                };
+                if let Some(to) = to {
                     let picks = only_notes(score, notes::between(score, pivot, to));
                     context.input.state.pivot = Some(pivot);
                     context.choose(picks);
@@ -433,6 +476,16 @@ fn bar_beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
         at = next;
     }
     found
+}
+
+/// The last note or rest of `pick`'s bar (its first, going back); from
+/// there, the next bar's.
+fn bar_end(score: &Score, pick: Pick, forward: bool) -> Pick {
+    let Some(next) = beside(score, pick, forward) else { return pick };
+    std::iter::successors(Some(next), |at| beside(score, *at, forward))
+        .take_while(|at| at.bar == next.bar)
+        .last()
+        .unwrap_or(next)
 }
 
 /// `voice`'s first note or rest, or its last.

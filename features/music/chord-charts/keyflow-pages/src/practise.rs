@@ -195,7 +195,7 @@ pub fn PractisePill(#[props(default)] tall: bool) -> Element {
                 "data-action": "{action.id()}",
                 "data-on": "{on}",
                 role: "button",
-                title: "{action.label()} ({action.key_here()})",
+                title: action.tip(&action.label()),
                 "aria-label": "{action.label()}",
                 style: "flex:none; width:{wide}px; height:{height - 6}px; border-radius:{(height - 6) / 2}px; display:flex; align-items:center; justify-content:center; background:{ground}; color:{ink}; cursor:pointer; touch-action:manipulation;",
                 onclick: move |_| keyflow.run(action),

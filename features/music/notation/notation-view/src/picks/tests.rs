@@ -270,6 +270,59 @@ fn the_arrows_go_note_by_note_and_change_the_one_selected() {
 }
 
 #[test]
+fn a_selection_reaches_by_the_bar_and_to_the_ends_of_the_chart() {
+    use ChartViewAction as A;
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "G:42 A:42", "B:41"]);
+    page.click("note:1.0.96.0", PLAIN);
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288"], "to the end of its bar");
+    page.run(A::ExtendChartSelectionBar { by: 1 });
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192"]);
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(page.picked(), ["1.0", "1.96"], "from where it began, the other way");
+    page.run(A::ExtendChartToLast);
+    assert_eq!(page.picked(), ["1.96", "1.192", "1.288", "2.0", "2.192", "3.0"]);
+}
+
+#[test]
+fn bars_selected_reach_either_way_from_where_they_began() {
+    use ChartViewAction as A;
+    let bar = "C:44 D:44 E:44 F:44";
+    let mut page = Page::new(&[bar; 5]);
+    let selected = |page: &Page| page.context.borrow().editing.selected;
+    let bars = |from, to| Selected::Bars { from, to };
+    {
+        let mut context = page.context.borrow_mut();
+        let bars = (1..=5)
+            .map(|number| chart::PageBar {
+                number,
+                ..chart::PageBar::default()
+            })
+            .collect();
+        context.page.sections = vec![chart::PageSection {
+            name: "Verse".into(),
+            bars,
+        }];
+        context.editing.selected = Selected::Bar(3);
+    }
+    page.run(A::ExtendChartSelection { by: -1 });
+    page.run(A::ExtendChartSelection { by: -1 });
+    assert_eq!(selected(&page), bars(1, 3), "further back, not in again");
+    for _ in 0..3 {
+        page.run(A::ExtendChartSelectionBar { by: 1 });
+    }
+    assert_eq!(selected(&page), bars(3, 4), "back past where it began, and on");
+    page.run(A::ExtendChartToFirst);
+    assert_eq!(selected(&page), bars(1, 3));
+    // All of it, from note input too: its notes there to be changed at once.
+    page.run(A::NoteInputByName);
+    page.run(A::SelectWholeChart);
+    assert_eq!((selected(&page), page.picked().len()), (bars(1, 5), 20));
+    assert_eq!(page.run(A::StepOctave { up: true }), 1);
+    assert_eq!(page.bar(5).matches('5').count(), 4, "{}", page.bar(5));
+}
+
+#[test]
 fn a_chord_s_length_changes_with_all_its_notes() {
     let mut page = Page::new(&["<C:4 E:4 G:4>4 r4 r2"]);
     page.click("note:1.0.0.1", PLAIN);

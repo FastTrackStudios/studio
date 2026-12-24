@@ -107,7 +107,7 @@ pub fn HandOutChoice() -> Element {
                 button {
                     key: "{words}",
                     "data-hand-out": "{action.id()}",
-                    title: "{action.label()} ({action.key_here()})",
+                    title: action.tip(&action.label()),
                     style: "height:{height}px; padding:0 12px; box-sizing:border-box; border-radius:8px; border:1px solid {RIM}; background:#1D1E22; color:{INK}; font-size:12px; font-weight:700; cursor:pointer;",
                     onclick: move |_| keyflow.run(action),
                     "{words}"
