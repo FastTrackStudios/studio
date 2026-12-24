@@ -197,6 +197,41 @@ fn after_in(key: &str, bar: &str, picks: &[Pick], what: Change) -> String {
 }
 
 #[test]
+fn x_turns_a_stem_from_how_it_is_drawn_and_back() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    for (from, to) in [("C:44 C:54", "C:44-down C:54-up"), ("C:44-down C:54-up", "C:44 C:54")] {
+        assert_eq!(
+            after_in("C", &bar(from), &[pick(0, 0), pick(0, 96)], Change::FlipStem),
+            format!("{to} r2")
+        );
+    }
+    assert!(
+        done(&chart("C", &[&bar("C:44 r4")]), &[pick(0, 96)], Change::FlipStem).is_err(),
+        "a rest has none"
+    );
+}
+
+#[test]
+fn x_turns_the_stems_under_one_beam_together() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    let flipped = |notes: &str, picks: &[Pick]| after_in("C", &bar(notes), picks, Change::FlipStem);
+    let all: Vec<Pick> = (0..4).map(|n| pick(0, 48 * n)).collect();
+    assert_eq!(
+        flipped("C:48 D:48 E:48 F:48", &all),
+        "C:48-down D:48 E:48 F:48 r2",
+        "one mark for the beam"
+    );
+    assert_eq!(flipped("C:48-down D:48 E:48 F:48", &all[2..3]), "C:48 D:48 E:48 F:48 r2");
+    // A C alone goes up, but the beam it is under goes down.
+    assert_eq!(flipped("C:48 A:58 A:58 A:58", &all[..1]), "C:48-up A:58 A:58 A:58 r2");
+    assert_eq!(
+        flipped("C:48[ D:48] C:58[ D:58]", &all),
+        "C:48-down[ D:48] C:58-up[ D:58] r2",
+        "beams written by hand"
+    );
+}
+
+#[test]
 fn a_tremolo_takes_a_stroke_more_each_time_then_none() {
     let bar = |mark: &str| format!("<< C ; m{{ C:44-x{mark} D:44 r2 }} >>");
     for (from, to) in [("", "-trem1"), ("-trem1", "-trem2"), ("-trem2", "-trem3"), ("-trem3", "")] {
