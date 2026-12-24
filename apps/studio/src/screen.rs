@@ -1821,7 +1821,7 @@ impl Screen {
                     .loop_range
                     .map(|range| (state.rate.seconds(range.start).0, state.rate.seconds(range.end).0)),
             };
-            let copied = matches!(command, Command::CopyItems | Command::CutItems)
+            let copied = matches!(command, key_bindings::Command::CopyItems | key_bindings::Command::CutItems)
                 .then(|| timeline_view_model::by_hand::held(&now))
                 .filter(|copied| !copied.is_empty());
             let asked = timeline_view_model::commands::resolve(command, &now);
