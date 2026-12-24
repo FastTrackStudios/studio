@@ -56,6 +56,7 @@ pub mod touch_bar;
 pub mod touch_edit;
 pub mod transposing;
 mod typing_line;
+mod unread;
 pub mod window;
 
 #[cfg(test)]
