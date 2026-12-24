@@ -342,6 +342,16 @@ pub struct Screen {
     /// When the meters are next read, and when they last were (ms).
     meter_pace: Rc<Cell<(mixer_view_model::meters::Pace, f64)>>,
     pub refused: Signal<Option<String>>,
+    /// What the last look for the song's missing files came to, until its
+    /// line is closed.
+    pub missing_media: Signal<Option<media_finding::Finding>>,
+    /// Which look that was (the engine numbers them).
+    media_look: Rc<Cell<u64>>,
+    /// What the open song is called: its folder's name, or the project
+    /// file's it was opened from. None until it has one.
+    pub song_name: Signal<Option<String>>,
+    /// The folder chooser, while it's open.
+    pub picking: Signal<Option<crate::folder_pick::Pick>>,
     pub renders: Rc<Renders>,
     meter: Rc<RefCell<FrameMeter>>,
     frames: Rc<Cell<u64>>,
@@ -594,6 +604,10 @@ impl Screen {
             meters: platform.hub.as_ref().map(|hub| hub.borrow().levels()),
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
+            missing_media: Signal::new(None),
+            media_look: Rc::default(),
+            song_name: Signal::new(None),
+            picking: Signal::new(None),
             renders: Rc::new(Renders::default()),
             meter: Rc::new(RefCell::new(FrameMeter::new(platform.kind, now * 1_000.0))),
             frames: Rc::new(Cell::new(0)),
@@ -971,6 +985,8 @@ impl Screen {
         let done = self.run_request(action);
         let mut refused = self.refused;
         match done {
+            // A person's first save of an imported song: asked where.
+            Err(actions::Refusal::ProjectFile(project_file::ProjectFileError::Untitled)) => self.choose_first_save(),
             Ok(_) => {
                 // Cleared, unless the action itself said something on the
                 // way (a theme that couldn't be found, drawn as it was).
@@ -1067,7 +1083,7 @@ impl Screen {
             && let Some(apart) = self.platform.studio.borrow().apart()
         {
             self.platform.studio.borrow().may(action.needs())?;
-            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, None);
+            self.engine_asks.borrow_mut().get_or_insert_with(|| EngineAsks::start(apart)).ask(action, AskedFor::Done);
             return Ok(None);
         }
         // An edge's thickness or how much of it shows: the workspace's,
@@ -1956,22 +1972,31 @@ impl Screen {
     /// it): an answer proposing a best comp is applied here as one step.
     fn ask_engine(&self, asks: Vec<timeline_view_model::editing_ui::EngineAsk>) {
         use timeline_view_model::editing_ui::EngineAsk;
+        self.ask_apart(
+            asks.into_iter()
+                .map(|ask| match ask {
+                    EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
+                    EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+                    EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
+                })
+                .collect(),
+        );
+    }
+
+    /// Each of `asks` run by the engine in order, on a thread of its own;
+    /// answered in [`take_engine_answers`](Self::take_engine_answers).
+    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) {
         let Some(apart) = self.platform.studio.borrow().apart() else {
             let mut refused = self.refused;
-            refused.set(Some("the engine isn't here to listen to the audio".into()));
+            refused.set(Some("the engine isn't here to do it".into()));
             return;
         };
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(|| EngineAsks::start(apart));
         let mut busy = self.engine_busy;
         *busy.write() += asks.len();
-        for ask in asks {
-            let (action, folder) = match ask {
-                EngineAsk::Editing(action) => (Action::Editing(action), None),
-                EngineAsk::Edit(request) => (Action::Edit(request), None),
-                EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
-            };
-            asking.ask(action, folder);
+        for (action, asked) in asks {
+            asking.ask(action, asked);
         }
     }
 
@@ -1996,27 +2021,104 @@ impl Screen {
             let left = busy.peek().saturating_sub(answers.len());
             busy.set(left);
         }
-        for (ran, folder) in answers {
+        for (ran, asked) in answers {
             if let Some(before) = ran.stepped_from {
                 self.platform.studio.borrow_mut().stepped_apart(before);
             }
-            match ran.answer {
-                Ok(Some(value)) => {
-                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
-                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+            match (ran.answer, asked) {
+                (Ok(Some(value)), AskedFor::BestComp(folder)) => {
+                    if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
                         let project = self.platform.studio.borrow().project();
                         if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
                             self.run(edit);
                         }
                     }
                 }
-                Ok(None) => {}
-                Err(why) => {
+                (Ok(Some(value)), AskedFor::MissingMedia) => {
+                    if let Ok(finding) = serde_json::from_value(value) {
+                        self.media_looked_for(finding);
+                    }
+                }
+                (Ok(_), _) => {}
+                (Err(why), _) => {
                     let mut refused = self.refused;
                     refused.set(Some(why.to_string()));
                 }
             }
             self.redraw();
+        }
+    }
+
+    /// What the engine came to looking for a song's media as it opened,
+    /// shown once.
+    fn take_media_finding(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let Some((look, finding)) = hub.borrow().engine().media_finding_after(self.media_look.get()) else { return };
+        self.media_look.set(look);
+        let mut shown = self.missing_media;
+        shown.set((!finding.is_empty()).then_some(finding));
+    }
+
+    /// The open song's name, as its tab shows it.
+    fn follow_song_name(&self) {
+        let Some(hub) = &self.platform.hub else { return };
+        let file = { let hub = hub.borrow(); hub.session_folder().or_else(|| hub.engine().imported_from()) };
+        // A folder may have a dot in its name; a project file ends in its kind.
+        let name = file.and_then(|file| if file.is_dir() { file.file_name().map(std::ffi::OsStr::to_owned) } else { file.file_stem().map(std::ffi::OsStr::to_owned) });
+        let name = name.map(|name| name.to_string_lossy().into_owned());
+        let mut shown = self.song_name;
+        if *shown.peek() != name {
+            shown.set(name);
+        }
+    }
+
+    /// The song's missing files looked for, in `folder` or beside the song,
+    /// off this thread: what is found is played as this window's own step
+    /// ([`media_looked_for`](Self::media_looked_for)), so it undoes here.
+    pub fn look_for_media(&self, folder: Option<&std::path::Path>) {
+        let folder = folder.map(|folder| folder.display().to_string());
+        self.ask_apart(vec![(Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }), AskedFor::MissingMedia)]);
+    }
+
+    /// The answer to [`look_for_media`](Self::look_for_media).
+    fn media_looked_for(&self, finding: media_finding::Finding) {
+        let actions = studio_engine::relinked(&self.platform.studio.borrow().project(), &finding.found);
+        if !actions.is_empty() {
+            self.run_actions(actions.into_iter().filter_map(named).collect());
+        }
+        let mut shown = self.missing_media;
+        shown.set((!finding.is_empty()).then_some(finding));
+    }
+
+    /// The folder the chooser starts in: the one over the song's, where the
+    /// songs beside it are; else where songs are kept; else the disk.
+    #[must_use]
+    pub fn folder_to_start_in(&self) -> std::path::PathBuf {
+        let hub = self.platform.hub.as_ref();
+        let song = hub.and_then(|hub| hub.borrow().engine().imported_from().and_then(|file| file.parent().map(std::path::Path::to_path_buf)).or_else(|| hub.borrow().session_folder()));
+        song.and_then(|folder| folder.parent().map(std::path::Path::to_path_buf))
+            .or_else(|| self.platform.home.as_ref().map(|home| home.home.songs.clone()))
+            .filter(|folder| folder.is_dir())
+            .unwrap_or_else(|| std::path::PathBuf::from("/"))
+    }
+
+    /// The song has no folder of its own yet: the chooser opened on where to
+    /// make one, called as the project file it came from.
+    fn choose_first_save(&self) {
+        let from = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().imported_from());
+        let name = from.as_deref().and_then(std::path::Path::file_stem).map_or_else(|| "Untitled".to_owned(), |stem| stem.to_string_lossy().into_owned());
+        let songs = self.platform.home.as_ref().map(|home| home.home.songs.clone()).filter(|songs| songs.is_dir());
+        let mut picking = self.picking;
+        picking.set(Some(crate::folder_pick::Pick { what: crate::folder_pick::For::FirstSave { name }, at: songs.unwrap_or_else(|| self.folder_to_start_in()) }));
+    }
+
+    /// The folder chosen, used for what it was chosen for.
+    pub fn folder_picked(&self, what: &crate::folder_pick::For, folder: &std::path::Path) {
+        match what {
+            crate::folder_pick::For::MissingMedia => self.look_for_media(Some(folder)),
+            crate::folder_pick::For::FirstSave { .. } => {
+                self.run_action(project_file::ProjectFileAction::SaveSession { to: Some(folder.display().to_string()) }.into());
+            }
         }
     }
 
@@ -2239,6 +2341,7 @@ impl Screen {
         }
         // One deferred action a frame, after the engine has had this frame's block.
         self.take_engine_answers();
+        self.take_media_finding();
         self.write_passes();
         let next = self.deferred.borrow_mut().pop_front();
         if let Some(action) = next {
@@ -2255,6 +2358,7 @@ impl Screen {
             self.platform.studio.borrow_mut().send_presence(now);
         }
         if frame.is_multiple_of(HEARTBEAT_FRAMES) {
+            self.follow_song_name();
             let _span = tracing::info_span!("ui.heartbeat").entered();
             self.platform.studio.borrow_mut().heartbeat(now);
             if let Some(hub) = &self.platform.hub {
@@ -2849,6 +2953,7 @@ pub fn App() -> Element {
                 }
             },
             SetlistBarHere {}
+            crate::missing_media::MissingMediaHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}
@@ -2869,6 +2974,8 @@ pub fn App() -> Element {
             StatusPanelHere {}
             // The Render window, over everything while it's open.
             crate::render_window::RenderHere {}
+            // A folder chosen (missing files, an imported song's first save).
+            crate::folder_pick::FolderPickHere {}
             // The title bar's menus (the clock's units, the tempo's note,
             // the timebase, the count-in's bars).
             crate::title_bar::TitleMenuHere {}
@@ -3815,25 +3922,36 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// What an engine ask comes back with, and the editing group it was for.
-type EngineAnswer = (crate::studio::RanApart, Option<track::TrackId>);
+/// What the window does with an engine's answer.
+#[derive(Debug, Clone, Copy)]
+enum AskedFor {
+    /// Nothing: the engine did it.
+    Done,
+    /// The best comp proposed is made, of this editing group.
+    BestComp(track::TrackId),
+    /// The files found are played from where they are.
+    MissingMedia,
+}
+
+/// What an engine ask comes back with, and what it was asked for.
+type EngineAnswer = (crate::studio::RanApart, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start(apart: crate::studio::Apart) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, folder) in asked {
+            for (action, wanted) in asked {
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((apart.run(action), folder));
+                let _ = answer.send((apart.run(action), wanted));
             }
         });
         if let Err(why) = started {
@@ -3842,9 +3960,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+    fn ask(&self, action: Action, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, folder));
+        let _ = self.asks.send((action, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {

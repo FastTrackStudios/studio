@@ -267,6 +267,7 @@ dependencies = [
  "lighting-item",
  "lights",
  "marker",
+ "media-finding",
  "media-streaming",
  "midi-device",
  "midi-editor",
@@ -13998,12 +13999,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "media-finding"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "media-store"
 version = "26.12.3"
 dependencies = [
  "hound",
  "media",
  "media-conformance",
+ "media-finding",
  "media-streaming",
  "rubato",
  "symphonia",
@@ -22650,6 +22661,7 @@ dependencies = [
  "marker",
  "media",
  "media-bay",
+ "media-finding",
  "midi-conventions",
  "midi-device",
  "midi-editor",
@@ -22991,6 +23003,7 @@ dependencies = [
  "marker",
  "media",
  "media-conformance",
+ "media-finding",
  "media-store",
  "media-streaming",
  "metronome",
