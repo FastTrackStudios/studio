@@ -112,7 +112,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('t', true, false) => Some(A::NoteInputViaSyntax),
         ('j' | 'J', false, false) => Some(A::RespellNote),
         ('y' | 'Y', false, false) => Some(A::SwitchNoteTarget),
-        ('3', true, false) => Some(A::ToggleTriplet),
+        ('2'..='9', true, false) => digit.map(|notes| A::MakeTuplet { notes }),
         ('1'..='4', true, true) => digit.map(|voice| A::SetVoice { voice }),
         ('0'..='9', false, true) => interval(c).map(|interval| A::AddInterval { interval }),
         ('1'..='7', false, false) => digit.map(|digit| A::ChartDigit { digit }),
@@ -192,7 +192,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::ChartDigit { digit } => Value::from_key(digit).map(Op::Duration),
         A::SetVoice { voice } => (1..=4).contains(&voice).then(|| Op::Voice(voice - 1)),
         A::AddInterval { interval } => Some(Op::Interval(interval)),
-        A::ToggleTriplet => Some(Op::Triplet),
+        A::MakeTuplet { notes } => (2..=9).contains(&notes).then_some(Op::Tuplet(notes)),
         A::ToggleDot => Some(Op::Dot),
         A::DoubleDuration => Some(Op::Double),
         A::HalveDuration => Some(Op::Halve),
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(op("0", NONE, Mode::NoteName), Some(Op::Rest));
         assert_eq!(op("t", NONE, Mode::NoteName), Some(Op::Tie));
         assert_eq!(op("-", NONE, Mode::NoteName), Some(Op::Accidental(-1)));
-        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Triplet));
+        assert_eq!(op("3", CTRL, Mode::NoteName), Some(Op::Tuplet(3)));
         assert_eq!(op("2", Held { shift: false, ctrl: true, alt: true }, Mode::NoteName), Some(Op::Voice(1)));
         assert_eq!(op("3", ALT, Mode::NoteName), Some(Op::Interval(3)));
     }

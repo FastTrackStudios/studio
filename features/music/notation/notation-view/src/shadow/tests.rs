@@ -1,9 +1,11 @@
-use keyflow_lang::edit::{InputState, Mode, Put, Target};
+use keyflow_lang::edit::{InputState, Mode, Put, TICKS_PER_WHOLE, Target};
 
 use super::*;
 use crate::engraving::{Room, engrave};
 use crate::gesture;
 
+/// A quarter.
+const BEAT: u32 = TICKS_PER_WHOLE / 4;
 const EMPTY: &str = "New Chart\n#C 120bpm 4/4\n\nVS 4\nr1\nr1\nr1\nr1\n";
 
 fn entering(value: Value) -> Input {
@@ -75,24 +77,24 @@ fn an_empty_bar_takes_a_note_on_each_beat_and_a_shorter_one_between() {
         seen
     };
     assert_eq!(ticks(Value::Whole), [0]);
-    assert_eq!(ticks(Value::Quarter), [0, 96, 192, 288]);
-    assert_eq!(ticks(Value::Eighth), [0, 48, 96, 144, 192, 240, 288, 336]);
+    assert_eq!(ticks(Value::Quarter), [0, 1, 2, 3].map(|beat| beat * BEAT));
+    assert_eq!(ticks(Value::Eighth), [0, 1, 2, 3, 4, 5, 6, 7].map(|half| half * BEAT / 2));
 }
 
 #[test]
 fn clicks_across_a_bar_write_its_notes_and_a_second_on_one_makes_a_chord() {
     let mut page = Page::of(EMPTY);
     let mut input = entering(Value::Quarter);
-    for tick in [0, 960] {
+    for tick in [0, 2 * BEAT] {
         // Where the beat is now: the engraving moves as notes are written.
         let bar = page.bar(1);
-        let x = places(&page.geometry, page.geometry.get("bar:1").expect("a bar"), 384, 96).into_iter().find(|(t, _)| t * 5 == tick).expect("a place").1;
+        let x = places(&page.geometry, &page.model.score, page.geometry.get("bar:1").expect("a bar"), 4 * BEAT, BEAT).into_iter().find(|(t, _)| *t == tick).expect("a place").1;
         page = page.clicked(&mut input, Point { x, y: bar.y }, Put::Add);
     }
     assert_eq!(input.state.target, Target::Notes);
     let events = |page: &Page| page.model.score.bars[0].events.iter().map(|e| (e.duration.ticks(), e.pitch().map(Pitch::name))).collect::<Vec<_>>();
     let written = events(&page);
-    assert_eq!(written[0], (96, Some("A3".to_owned())), "the top line in bass clef: {written:?}");
+    assert_eq!(written[0], (BEAT, Some("A3".to_owned())), "the top line in bass clef: {written:?}");
     let slot = page.geometry.get("beat:1.0").expect("the first beat").rect;
     let line = page.point(1, 0.0, 2).y;
     page = page.clicked(&mut input, Point { x: slot.x, y: line }, Put::Add);

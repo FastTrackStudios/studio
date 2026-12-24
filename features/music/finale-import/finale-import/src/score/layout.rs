@@ -503,6 +503,7 @@ fn duration_from_type(t: NoteTypeValue, dots: u8, tuplet: Option<(u8, u8)>) -> D
         _ => DurationKind::SixtyFourth,
     };
     Duration {
+        over: 0,
         kind,
         dots: dots.min(2),
         tuplet: tuplet.map(|(a, n)| TupletRatio {
@@ -536,7 +537,7 @@ fn duration_from_ticks(ticks: u32, divisions: u32) -> Duration {
             }
             let err = (value - quarters).abs();
             if err < best.0 {
-                best = (err, Duration { kind, dots, tuplet: None });
+                best = (err, Duration { dots, ..Duration::new(kind) });
             }
         }
     }

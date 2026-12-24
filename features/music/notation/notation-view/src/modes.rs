@@ -132,7 +132,7 @@ pub fn typed(model: &Model, input: &Input, key: &str) -> Option<Step> {
     (input.mode() == Mode::Syntax).then(|| syntax_key(model, input, key))
 }
 
-/// A press on the bar and tick (keyflow's 384 a whole) at `at`, in a note
+/// A press on the bar and tick (keyflow's) at `at`, in a note
 /// input mode: the cursor goes there. None in Normal mode.
 pub fn press(model: &Model, input: &Input, at: Pos) -> Option<Step> {
     input.mode().is_input().then(|| apply(model, input, Op::MoveTo(at)))
@@ -228,12 +228,20 @@ fn syntax_key(model: &Model, input: &Input, key: &str) -> Step {
 /// The input's place as the published geometry names it: the bar (from
 /// 1) and the tick (the engraver's 1920 a whole).
 pub fn place(at: Pos) -> (u32, i32) {
-    (at.bar as u32 + 1, i32::try_from(at.tick).unwrap_or(0) * 5)
+    (at.bar as u32 + 1, i32::try_from(at.tick / PER_ENGRAVED).unwrap_or(0))
 }
 
-/// A bar (from 1) and a tick (the engraver's) as the input's place.
-pub fn pos(bar: u32, tick: i32) -> Pos {
-    Pos { bar: bar.saturating_sub(1) as usize, tick: (tick.max(0) / 5) as u32 }
+/// Keyflow's ticks in one of the engraver's.
+const PER_ENGRAVED: u32 = keyflow_lang::edit::TICKS_PER_WHOLE / 1920;
+
+/// A bar (from 1) and a tick (the engraver's) as the input's place: where
+/// what `score` has there starts, which in a septuplet is between two of
+/// the engraver's.
+pub fn pos(score: &Score, bar: u32, tick: i32) -> Pos {
+    let (bar, from) = (bar.saturating_sub(1) as usize, tick.max(0).unsigned_abs() * PER_ENGRAVED);
+    let starts = (0..4).filter_map(|voice| score.voice_bars(voice).get(bar)).flat_map(|line| line.starts());
+    let tick = starts.filter(|start| (from..from + PER_ENGRAVED).contains(start)).min().unwrap_or(from);
+    Pos { bar, tick }
 }
 
 /// What the status line says in an input mode: the mode, what the next
@@ -287,7 +295,7 @@ mod tests {
         let bar = keyflow_lang::edit::ChordBar::from_measure(keyflow_lang::edit::bars(&after.chart)[0]);
         assert!(bar.events.iter().any(|e| matches!(&e.slot, keyflow_lang::edit::Slot::Chord(c) if c == "A")), "an A in bar 1: {text}");
         assert_eq!(input.state.cursor.bar, 0);
-        assert_eq!(input.state.cursor.tick, 192, "on by a half");
+        assert_eq!(input.state.cursor.tick, 80_640, "on by a half");
     }
 
     #[test]
@@ -354,10 +362,10 @@ mod tests {
         let model = model(CHART);
         let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
         // Bar 3 is one chord the whole bar: the cursor goes to it.
-        let step = press(&model, &noting, pos(3, 960)).expect("note input");
+        let step = press(&model, &noting, pos(&model.score, 3, 960)).expect("note input");
         assert_eq!(step.input.state.cursor, Pos { bar: 2, tick: 0 });
-        assert_eq!(place(Pos { bar: 2, tick: 192 }), (3, 960));
-        assert_eq!(pos(3, 960), Pos { bar: 2, tick: 192 });
-        assert_eq!(press(&model, &Input::default(), pos(3, 0)), None, "Normal mode's press selects");
+        assert_eq!(place(Pos { bar: 2, tick: 80_640 }), (3, 960));
+        assert_eq!(pos(&model.score, 3, 960), Pos { bar: 2, tick: 80_640 });
+        assert_eq!(press(&model, &Input::default(), pos(&model.score, 3, 0)), None, "Normal mode's press selects");
     }
 }

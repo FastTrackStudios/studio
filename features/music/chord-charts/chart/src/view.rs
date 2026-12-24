@@ -91,8 +91,11 @@ pub enum ChartViewAction {
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
-    /// Triplets on or off (Ctrl+3).
-    ToggleTriplet,
+    /// `notes` (2 to 9) in the time of the duration chosen, or of each note
+    /// selected (Ctrl+2 to 9).
+    MakeTuplet {
+        notes: u8,
+    },
     /// The duration dotted (.).
     ToggleDot,
     /// The note twice as long, or half (W, Q).

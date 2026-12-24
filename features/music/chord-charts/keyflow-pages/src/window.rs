@@ -102,8 +102,12 @@ pub fn KeyflowWindow(
     use_future(move || async move {
         let mut said: Option<String> = None;
         let mut playing = false;
+        let mut joined = crate::live::HeardAt::default();
         loop {
             futures_timer::Delay::new(std::time::Duration::from_millis(33)).await;
+            if keyflow.follow_joined(&mut joined) {
+                continue;
+            }
             let Some(player) = keyflow.player.peek().clone() else { continue };
             let mut playhead = keyflow.playhead;
             let mut note = keyflow.note;
@@ -298,7 +302,7 @@ impl Foot {
 
 /// The shell's keys in Keyflow: its defaults, but for Mod+K and Mod+1…9,
 /// which are the chart's (Ctrl+K retypes the chord in note input, Ctrl+3
-/// a triplet), and Mod+W and Mod+Tab, which are its open charts'
+/// makes a triplet), and Mod+W and Mod+Tab, which are its open charts'
 /// ([`crate::tabs`]). Keyflow has no shell tabs for them to go to, and
 /// the shell's search box found nothing in it.
 pub(crate) struct ShellKeys;
@@ -706,7 +710,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 29] = [
     ("1 – 7", "64th to whole"),
     ("0", "Rest"),
     (".", "Dotted"),
-    ("Ctrl+3", "Triplet"),
+    ("Ctrl+2 – 9", "Tuplet: that many notes in one's time"),
     ("Q / W", "Next value shorter / longer"),
     ("Shift+Q / Shift+W", "Shorter / longer by a dot"),
     ("T", "Tie"),

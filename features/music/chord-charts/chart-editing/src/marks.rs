@@ -4,7 +4,9 @@
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
 //!   this bar only), a break `\break` or `\pageBreak`;
 //! - around it: `|:` before it, `:|` (`:|x3`) after it;
-//! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3` (a bar sharing its line is put on a line
+//! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3`
+//!   (from beat 1 to the end of the third bar on), `hairpin > 3..+0:4` (beats 3 and 4)
+//!   (a bar sharing its line is put on a line
 //!   of its own first: a line break ends a bar, so the bars stay as they are);
 //! - in the place of its chords: `%`, the bar before it again.
 //!
@@ -38,7 +40,11 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
             let place = if *beat == 1 { String::new() } else { format!("@{beat}") };
             above(&|line| read_dynamic(line).is_some_and(|(_, at)| at == *beat), on.then(|| format!("{DYNAMIC}{level}{place}")))?
         }
-        BarMark::Hairpin { swell, bars: over } => {
+        BarMark::Hairpin { swell, bars: over, beat, until } => {
+            let beats = |bar: u32| bars.get(bar.wrapping_sub(1) as usize).map_or(u8::MAX, |measure| measure.time_signature.0);
+            if on && (*beat == 0 || *beat > beats(bar)) {
+                return Err(ChartRefusal::NoSuchBeat { bar, beat: (*beat).into() });
+            }
             let left = bars_left(chart, bar);
             if on && usize::from(*over) > left {
                 return Err(ChartRefusal::CannotEdit { bar, why: format!("a hairpin stays in its section, and there it has {left} bars to run") });
@@ -47,7 +53,10 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
                 Swell::Crescendo => "<",
                 Swell::Diminuendo => ">",
             };
-            above(&|line| line.starts_with(HAIRPIN), on.then(|| format!("{HAIRPIN}{sign} 1..+{}", over.saturating_sub(1))))?
+            let later = over.saturating_sub(1);
+            let whole = *until == 0 || *until >= beats(bar + u32::from(later));
+            let to = if whole { String::new() } else { format!(":{until}") };
+            above(&|line| hairpin_from(line) == Some(*beat), on.then(|| format!("{HAIRPIN}{sign} {beat}..+{later}{to}")))?
         }
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
@@ -102,6 +111,8 @@ pub fn bar_marks(text: &str, bar: u32) -> Vec<BarMark> {
             HairpinKind::Decrescendo => Swell::Diminuendo,
         },
         bars: u8::try_from(hairpin.end_measure_offset).unwrap_or(u8::MAX).saturating_add(1),
+        beat: hairpin.start_beat.max(1),
+        until: if hairpin.end_beat == u8::MAX { 0 } else { hairpin.end_beat },
     }));
     marks.extend(leading(&text[start..end]).into_iter().filter_map(|(_, token)| read_prefix(token)));
     if repeat_start_at(text, start).is_some() {
@@ -148,6 +159,12 @@ fn read_dynamic(line: &str) -> Option<(&str, u8)> {
         Some((level, beat)) => Some((level, beat.parse().ok()?)),
         None => Some((token, 1)),
     }
+}
+
+/// The beat the hairpin written on `line` starts on.
+fn hairpin_from(line: &str) -> Option<u8> {
+    let over = line.strip_prefix(HAIRPIN)?.split_whitespace().nth(1)?;
+    over.split("..").next()?.trim_start_matches('@').parse().ok()
 }
 
 /// Whether bar text `start` is the first on its line (its `|:` may be

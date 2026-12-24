@@ -171,17 +171,6 @@ impl<'a> ChartParser<'a> {
                 (line.trim(), None)
             };
 
-            // Check for "pre" or "post" special handling (based on marker part only)
-            let line_lower = marker_part.to_lowercase();
-            if line_lower == "pre" || line_lower.starts_with("pre ") {
-                idx = self.parse_pre_section(lines, idx)?;
-                continue;
-            }
-            if line_lower == "post" || line_lower.starts_with("post ") {
-                idx = self.parse_post_section(lines, idx)?;
-                continue;
-            }
-
             // Check for subsection prefix (^)
             let (is_subsection, section_marker) = if marker_part.starts_with('^') {
                 (true, marker_part.strip_prefix('^').unwrap_or(marker_part))
@@ -292,11 +281,6 @@ impl<'a> ChartParser<'a> {
                         (content_line.trim(), None)
                     };
                     if SectionType::parse_with_measure_count(marker_part).is_some() {
-                        break;
-                    }
-
-                    let line_lower = content_line.to_lowercase();
-                    if line_lower == "pre" || line_lower.starts_with("pre ") || line_lower == "post" || line_lower.starts_with("post ") {
                         break;
                     }
 
@@ -494,11 +478,6 @@ impl<'a> ChartParser<'a> {
                 (line.trim(), None)
             };
             if SectionType::parse_with_measure_count(marker_part).is_some() {
-                break;
-            }
-
-            let line_lower = line.to_lowercase();
-            if line_lower == "pre" || line_lower.starts_with("pre ") || line_lower == "post" || line_lower.starts_with("post ") {
                 break;
             }
 
@@ -749,45 +728,6 @@ impl<'a> ChartParser<'a> {
         }
 
         Ok(idx)
-    }
-
-    /// Parse "pre" section (pre-chorus, pre-verse, etc.)
-    pub(super) fn parse_pre_section(&mut self, lines: &[&str], start_idx: usize) -> Result<usize, String> {
-        let line = lines[start_idx];
-        let parts: Vec<&str> = line.split_whitespace().collect();
-
-        // Default to Pre-Chorus
-        let section_type = SectionType::Pre(Box::new(SectionType::Chorus));
-        let measure_count = self.pre_post_measure_count(&section_type, parts.get(1).copied());
-
-        self.parse_section_content(lines, start_idx, section_type, measure_count, false, None, None)
-    }
-
-    /// Resolve the bar count for a bare `pre`/`post` line, threading the
-    /// section-measure memory the same way the main marker path does: an
-    /// explicit count updates the memory; a missing count inherits the last
-    /// count seen for this exact section type (so a lone `PRE` after `PRE 2`
-    /// still gets 2 measures).
-    fn pre_post_measure_count(&mut self, section_type: &SectionType, count_token: Option<&str>) -> Option<usize> {
-        match count_token.and_then(|t| t.parse::<usize>().ok()) {
-            Some(count) => {
-                self.section_measure_memory.insert(section_type.clone(), count);
-                Some(count)
-            }
-            None => self.section_measure_memory.get(section_type).copied(),
-        }
-    }
-
-    /// Parse "post" section (post-chorus, post-verse, etc.)
-    pub(super) fn parse_post_section(&mut self, lines: &[&str], start_idx: usize) -> Result<usize, String> {
-        let line = lines[start_idx];
-        let parts: Vec<&str> = line.split_whitespace().collect();
-
-        // Default to Post-Chorus
-        let section_type = SectionType::Post(Box::new(SectionType::Chorus));
-        let measure_count = self.pre_post_measure_count(&section_type, parts.get(1).copied());
-
-        self.parse_section_content(lines, start_idx, section_type, measure_count, false, None, None)
     }
 }
 
