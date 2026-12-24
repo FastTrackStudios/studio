@@ -73,7 +73,7 @@ pub enum Edit {
         query: Box<EditQuery>,
     },
     Select(Vec<ItemId>),
-    /// Which lane each track plays, one undo step.
+    /// Which lane each track is heard on, for comparing: no undo step.
     Lanes(Vec<LaneAction>),
     /// Heard from `from`, playing; round to it again from `to` when `looped`.
     Audition {
