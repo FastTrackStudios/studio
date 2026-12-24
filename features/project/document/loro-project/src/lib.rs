@@ -1931,7 +1931,11 @@ fn write_judged(doc: &LoroDoc, before: &ProjectState, after: &ProjectState) -> L
             }
         }
     }
-    let was = if from_before { BTreeMap::new() } else { edit_judged_records(before) };
+    let was = if from_before {
+        BTreeMap::new()
+    } else {
+        edit_judged_records(before)
+    };
     write_records(&doc.get_map(EDIT_JUDGED), &was, &edit_judged_records(after))
 }
 

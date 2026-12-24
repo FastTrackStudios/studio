@@ -128,9 +128,13 @@ impl Engine {
                 to,
                 limit,
                 every_lane,
-            }) => Ok(answer(serde_json::to_value(
-                self.project.state().items_between(tracks, *from, *to, *limit, *every_lane),
-            ))),
+            }) => Ok(answer(serde_json::to_value(self.project.state().items_between(
+                tracks,
+                *from,
+                *to,
+                *limit,
+                *every_lane,
+            )))),
             Action::Read(ReadAction::GetTransport) => Ok(answer(serde_json::to_value(self.transport.state()))),
             Action::Read(ReadAction::ListActions) => Ok(answer(Ok(catalog()))),
             // Two mixes compared: a variant's, a snapshot's, or the mix as it stands.
@@ -349,7 +353,11 @@ impl Engine {
 /// The envelopes of the items an edit cuts (volume, pan, mute, pitch), on
 /// the items it makes of them: an envelope belongs to one item, so without
 /// this a slice would lose the ride it was recorded under.
-fn envelopes_carried(project: &ProjectState, song: &editing::Song, outcome: &EditOutcome) -> Result<Vec<ProjectAction>, editing::RequestError> {
+fn envelopes_carried(
+    project: &ProjectState,
+    song: &editing::Song,
+    outcome: &EditOutcome,
+) -> Result<Vec<ProjectAction>, editing::RequestError> {
     use automation::{AutomationAction, Envelope, EnvelopeId, EnvelopeTime, Span, Target, edits::take_span};
     type OfItem = fn(item::ItemId) -> Target;
     let on_items: Vec<(item::ItemId, OfItem, &Envelope)> = project
@@ -372,7 +380,13 @@ fn envelopes_carried(project: &ProjectState, song: &editing::Song, outcome: &Edi
     if on_items.is_empty() {
         return Ok(Vec::new());
     }
-    let mut next = project.automation.envelopes().iter().map(|envelope| envelope.id.0).max().unwrap_or(0);
+    let mut next = project
+        .automation
+        .envelopes()
+        .iter()
+        .map(|envelope| envelope.id.0)
+        .max()
+        .unwrap_or(0);
     let mut steps = Vec::new();
     for new in editing_engine::comps::carried(song, outcome)? {
         for (_, of, envelope) in on_items.iter().filter(|(id, ..)| *id == new.from) {

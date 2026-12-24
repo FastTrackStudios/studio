@@ -358,7 +358,9 @@ fn an_undo_or_a_save_waits_for_an_edit_being_worked_out() {
         window.settle();
         std::thread::park_timeout(std::time::Duration::from_millis(1));
     }
-    window.does(|screen| screen.run_request(HistoryAction::Undo.into())).expect("undone now");
+    window
+        .does(|screen| screen.run_request(HistoryAction::Undo.into()))
+        .expect("undone now");
 }
 
 #[test]

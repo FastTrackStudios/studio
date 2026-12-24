@@ -697,9 +697,7 @@ impl agent_socket::Host for Host {
         match ran {
             // Not the window's: the engine's (renders, listens, the set).
             Err(Refusal::Action(ActionError::NotServed { .. })) => self.engine.run(request),
-            Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => {
-                self.when_done(window, &request.action, answer)
-            }
+            Ok(answer) if matches!(request.action, actions::Action::AudioEditor(_)) => self.when_done(window, &request.action, answer),
             ran => ran,
         }
     }

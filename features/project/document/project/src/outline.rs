@@ -171,14 +171,10 @@ mod tests {
                 lane: comping::Lane::new(comping::LaneId(2), "Edit"),
                 at: None,
             },
-            comping::CompingAction::PlayLane {
-                lane: comping::LaneId(2),
-            },
+            comping::CompingAction::PlayLane { lane: comping::LaneId(2) },
         ] {
             let owner = Owner::Track(TrackId(1));
-            song = song
-                .apply_lanes(&crate::lanes::LaneAction { owner, action })
-                .expect("a lane");
+            song = song.apply_lanes(&crate::lanes::LaneAction { owner, action }).expect("a lane");
         }
         for item in [on(1, Some(1)), on(2, Some(2)), on(3, None)] {
             song = song.apply(&item::ItemAction::AddItem { item }.into()).expect("an item");

@@ -253,14 +253,18 @@ fn run_document(
         Action::Read(ReadAction::GetProject) => answer(serde_json::to_value(doc.state())),
         Action::Read(ReadAction::GetTracks) => answer(serde_json::to_value(doc.state().track_lines())),
         Action::Read(ReadAction::GetItems {
-                tracks,
-                from,
-                to,
-                limit,
-                every_lane,
-            }) => {
-            answer(serde_json::to_value(doc.state().items_between(tracks, *from, *to, *limit, *every_lane)))
-        }
+            tracks,
+            from,
+            to,
+            limit,
+            every_lane,
+        }) => answer(serde_json::to_value(doc.state().items_between(
+            tracks,
+            *from,
+            *to,
+            *limit,
+            *every_lane,
+        ))),
         Action::Read(ReadAction::ListActions) => answer(Ok(catalog())),
         Action::MixRead(query) => {
             let state = doc.state();

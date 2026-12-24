@@ -804,9 +804,9 @@ impl Studio {
                 to,
                 limit,
                 every_lane,
-            }) => {
-                answer(serde_json::to_value(self.project.state().items_between(&tracks, from, to, limit, every_lane)))
-            }
+            }) => answer(serde_json::to_value(
+                self.project.state().items_between(&tracks, from, to, limit, every_lane),
+            )),
             Action::Read(ReadAction::GetTransport) => answer(serde_json::to_value(self.transport.state())),
             Action::Read(ReadAction::GetSession) => answer(serde_json::to_value(self.host.session())),
             Action::Read(ReadAction::ListActions) => answer(Ok(studio_engine::catalog())),

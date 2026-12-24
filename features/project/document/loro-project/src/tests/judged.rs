@@ -14,10 +14,7 @@ fn kit(copy: &LoroProject) -> EditGroup {
 }
 
 fn gap(at: f64) -> Accepted {
-    Accepted {
-        kind: SpotKind::Gap,
-        at,
-    }
+    Accepted { kind: SpotKind::Gap, at }
 }
 
 fn accept(at: f64) -> ProjectAction {
