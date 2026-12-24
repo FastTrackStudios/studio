@@ -33,7 +33,9 @@ static SUNG: LazyLock<Arc<Decoded>> = LazyLock::new(|| {
     let samples = (0..72_000)
         .map(|n| {
             let level = ((n.min(72_000 - n) as f64 - 4_800.0) / 2_400.0).clamp(0.0, 1.0);
-            let sample = (1..12).map(|h| (TAU * 220.0 * f64::from(h) * f64::from(n) / f64::from(HZ)).sin() / f64::from(h)).sum::<f64>();
+            let sample = (1..12)
+                .map(|h| (TAU * 220.0 * f64::from(h) * f64::from(n) / f64::from(HZ)).sin() / f64::from(h))
+                .sum::<f64>();
             (0.2 * level * sample) as f32
         })
         .collect();
@@ -44,7 +46,12 @@ static SUNG: LazyLock<Arc<Decoded>> = LazyLock::new(|| {
 static TUNING: LazyLock<Tuning> = LazyLock::new(|| {
     let mut notes = Heard::listen(SUNG.channel(0), f64::from(HZ)).notes();
     assert_eq!(notes.len(), 1, "one note is sung");
-    notes.iter_mut().for_each(|note| note.edit = NoteEdit { shift: 1.5, ..NoteEdit::NONE });
+    notes.iter_mut().for_each(|note| {
+        note.edit = NoteEdit {
+            shift: 1.5,
+            ..NoteEdit::NONE
+        }
+    });
     // As it's kept with the item, to the digits written.
     Tuning::from_data(&Tuning { notes, bypass: false }.write_into(&item::KindData::new())).expect("its notes")
 });
@@ -64,13 +71,23 @@ fn item() -> Item {
 fn tuned(item: &Item, source: impl Into<Source>) -> Clip {
     let source = source.into();
     let mut clip = clip(item, RATE, |_| Some(source.clone())).expect("it plays");
-    clip.tuned = Some(Tuned { take: PLAN.clone(), room: Arc::new(Room::new()) });
+    clip.tuned = Some(Tuned {
+        take: PLAN.clone(),
+        room: Arc::new(Room::new()),
+    });
     clip
 }
 
 /// Blocks of `processor` from `from` until `until`, its left channel.
 fn play(processor: &mut dyn Processor, from: i64, until: i64, mut between: impl FnMut()) -> Vec<f32> {
-    let mut rig = Rig::new(&*processor, &Format { max_frames: BLOCK, channels: 2, events: 8 });
+    let mut rig = Rig::new(
+        &*processor,
+        &Format {
+            max_frames: BLOCK,
+            channels: 2,
+            events: 8,
+        },
+    );
     let mut block = Block::new(0, BLOCK, RATE);
     let mut heard = Vec::with_capacity((until - from) as usize + BLOCK as usize);
     let mut at = from;
@@ -124,10 +141,16 @@ impl Frames for File {
 
 #[test]
 fn a_tuned_take_plays_to_the_sample_what_it_renders_wherever_playing_starts() {
-    let (whole, part) = (heard_of(tuned(&item(), SUNG.clone()), 0, 72_000), heard_of(tuned(&item(), SUNG.clone()), 30_001, 40_000));
+    let (whole, part) = (
+        heard_of(tuned(&item(), SUNG.clone()), 0, 72_000),
+        heard_of(tuned(&item(), SUNG.clone()), 30_001, 40_000),
+    );
     assert_eq!(whole[..72_000], HEARD[..]);
     assert_eq!(part[..], HEARD[30_001..30_001 + part.len()]);
-    assert!(whole.iter().zip(SUNG.channel(0)).any(|(tuned, sung)| (tuned - sung).abs() > 0.05), "it isn't the recording");
+    assert!(
+        whole.iter().zip(SUNG.channel(0)).any(|(tuned, sung)| (tuned - sung).abs() > 0.05),
+        "it isn't the recording"
+    );
 }
 
 #[test]
@@ -173,13 +196,24 @@ fn a_rate_that_keeps_its_pitch_stretches_the_tuned_take() {
 
 #[test]
 fn a_streamed_take_plays_to_the_sample_what_a_decoded_one_does() {
-    let info = MediaInfo { source_rate: HZ, rate: HZ, channels: 1, frames: 72_000 };
-    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    let info = MediaInfo {
+        source_rate: HZ,
+        rate: HZ,
+        channels: 1,
+        frames: 72_000,
+    };
+    let shape = Shape {
+        head: 4_800,
+        ring: 24_000,
+        behind: 4_800,
+    };
     let window = Arc::new(Window::open(info, &mut File(SUNG.clone()), 0, shape));
     let mut scratch = Vec::new();
     let (controller, mut processor) = AudioItemPlayer::pair();
     controller.play([tuned(&item(), Source::Streamed(window.clone()))]);
-    let heard = play(&mut processor, 0, 72_000, || while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {});
+    let heard = play(&mut processor, 0, 72_000, || {
+        while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {}
+    });
     assert_eq!(window.underruns(), 0);
     assert_eq!(heard[..72_000], HEARD[..]);
 }
@@ -189,7 +223,10 @@ fn a_streamed_take_plays_to_the_sample_what_a_decoded_one_does() {
 #[test]
 fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
     let store = FakeMediaStore::new();
-    store.on_stream(|_, _, _| None).on_load_later(|_| media::Loading::Ready).on_audio(|_| Some(SUNG.clone()));
+    store
+        .on_stream(|_, _, _| None)
+        .on_load_later(|_| media::Loading::Ready)
+        .on_audio(|_| Some(SUNG.clone()));
     let (asked, tuner) = (Arc::new(AtomicUsize::new(0)), FakeTuner::new());
     tuner.on_take({
         let asked = asked.clone();
@@ -199,7 +236,12 @@ fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
             (asked.fetch_add(1, Ordering::Relaxed) > 0).then(|| PLAN.clone() as Arc<dyn vocal_tuning::TunedTake>)
         }
     });
-    let items = AudioItems { media: Arc::new(store), rate: RATE, keep_pitch: Default::default(), tuner: Arc::new(tuner) };
+    let items = AudioItems {
+        media: Arc::new(store),
+        rate: RATE,
+        keep_pitch: Default::default(),
+        tuner: Arc::new(tuner),
+    };
     let (mut processor, follower) = items.player();
     let (tempo, timebases) = (tempo_map::TempoMap::default(), timebase::Timebases::default());
     let song = item::Song::new(&tempo, &timebases);
@@ -214,7 +256,11 @@ fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
     assert_eq!(heard(&item)[..], HEARD[24_000..28_800]);
     assert_eq!(asked.load(Ordering::Relaxed), 2, "its notes are the same");
     // Heard as recorded again: nothing's asked at all.
-    item.data = Tuning { bypass: true, ..TUNING.clone() }.write_into(&item.data);
+    item.data = Tuning {
+        bypass: true,
+        ..TUNING.clone()
+    }
+    .write_into(&item.data);
     assert_eq!(heard(&item)[..], SUNG.channel(0)[24_000..28_800]);
     assert_eq!(asked.load(Ordering::Relaxed), 2);
 }

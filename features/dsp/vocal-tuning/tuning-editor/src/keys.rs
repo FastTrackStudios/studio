@@ -124,7 +124,11 @@ pub enum Does {
 }
 
 fn tune(actions: Vec<TuningAction>) -> Does {
-    if actions.is_empty() { Does::Nothing } else { Does::Act(Act::Tune(actions)) }
+    if actions.is_empty() {
+        Does::Nothing
+    } else {
+        Does::Act(Act::Tune(actions))
+    }
 }
 
 impl Scene {
@@ -160,8 +164,13 @@ impl Scene {
     }
 
     fn show(&self, blob: Option<Blob>) -> Does {
-        let (Some(blob), Some((camera, extent))) = (blob, self.looks()) else { return Does::Nothing };
-        Does::Show(Picked::from([blob.key]), camera.showing(blob.from, &extent).reaching(blob.note.pitch(), &extent))
+        let (Some(blob), Some((camera, extent))) = (blob, self.looks()) else {
+            return Does::Nothing;
+        };
+        Does::Show(
+            Picked::from([blob.key]),
+            camera.showing(blob.from, &extent).reaching(blob.note.pitch(), &extent),
+        )
     }
 }
 
@@ -169,7 +178,9 @@ impl Scene {
 /// `snap` as the editor's bar has them.
 #[must_use]
 pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: Snap) -> Does {
-    let Some((camera, extent)) = scene.looks() else { return Does::Nothing };
+    let Some((camera, extent)) = scene.looks() else {
+        return Does::Nothing;
+    };
     let (takes, picked) = (&scene.takes, &scene.picked);
     let middle = {
         let x = camera.x_of(playhead);
@@ -181,13 +192,26 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
         takes
             .iter()
             .filter(|take| take.tuning.is_some())
-            .map(|take| (take.item, picked.iter().filter(|key| key.item == take.item).map(|key| key.note).collect::<Vec<_>>()))
+            .map(|take| {
+                (
+                    take.item,
+                    picked
+                        .iter()
+                        .filter(|key| key.item == take.item)
+                        .map(|key| key.note)
+                        .collect::<Vec<_>>(),
+                )
+            })
             .filter(|(_, notes)| picked.is_empty() || !notes.is_empty())
             .collect()
     };
     let fine = |by: f64| {
         let first = scene.picked_blobs().next().map(|blob| blob.note);
-        tune(first.map(|note| gesture::pitched(takes, picked, &note, by, None)).unwrap_or_default())
+        tune(
+            first
+                .map(|note| gesture::pitched(takes, picked, &note, by, None))
+                .unwrap_or_default(),
+        )
     };
     match key {
         TuningKey::ZoomIn => look(camera.zoomed(1.4, middle, &extent)),
@@ -195,7 +219,9 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
         TuningKey::RowsTaller => look(camera.rows_zoomed(1.25, extent.height / 2.0, &extent)),
         TuningKey::RowsShorter => look(camera.rows_zoomed(0.8, extent.height / 2.0, &extent)),
         TuningKey::FitAll => look(Camera::on((extent.start, extent.end), (extent.low, extent.high), &extent)),
-        TuningKey::FitSelection => scene.picked_span().map_or(Does::Nothing, |(across, down)| look(Camera::on(across, down, &extent))),
+        TuningKey::FitSelection => scene
+            .picked_span()
+            .map_or(Does::Nothing, |(across, down)| look(Camera::on(across, down, &extent))),
         TuningKey::Up => tune(gesture::stepped(takes, picked, scale, true)),
         TuningKey::Down => tune(gesture::stepped(takes, picked, scale, false)),
         TuningKey::UpFine => fine(FINE),
@@ -205,9 +231,24 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
         TuningKey::NextDoubtful => scene.show(scene.beside(playhead, true, |blob| blob.doubt.is_some())),
         TuningKey::PickAll => Does::Act(Act::Pick(scene.blobs.iter().map(|blob| blob.key).collect())),
         TuningKey::PickNone => Does::Act(Act::Pick(Picked::new())),
-        TuningKey::Snap => tune(items().into_iter().map(|(id, notes)| TuningAction::SnapTunedNotes { id, notes, snap, doubtful: false }).collect()),
+        TuningKey::Snap => tune(
+            items()
+                .into_iter()
+                .map(|(id, notes)| TuningAction::SnapTunedNotes {
+                    id,
+                    notes,
+                    snap,
+                    doubtful: false,
+                })
+                .collect(),
+        ),
         TuningKey::PutBack if picked.is_empty() => Does::Nothing,
-        TuningKey::PutBack => tune(items().into_iter().map(|(id, notes)| TuningAction::ResetTunedNotes { id, notes }).collect()),
+        TuningKey::PutBack => tune(
+            items()
+                .into_iter()
+                .map(|(id, notes)| TuningAction::ResetTunedNotes { id, notes })
+                .collect(),
+        ),
         TuningKey::Split => tune(
             scene
                 .blobs
@@ -217,10 +258,21 @@ pub fn press(scene: &Scene, key: TuningKey, playhead: f64, scale: Scale, snap: S
                 .filter_map(|blob| gesture::cut(takes, blob, playhead))
                 .collect(),
         ),
-        TuningKey::Join => tune(items().into_iter().filter(|(_, notes)| notes.len() > 1).map(|(id, notes)| TuningAction::JoinTunedNotes { id, notes }).collect()),
-        TuningKey::Audition => scene.picked_span().map_or(Does::Nothing, |((from, to), _)| Does::Audition(from, to)),
+        TuningKey::Join => tune(
+            items()
+                .into_iter()
+                .filter(|(_, notes)| notes.len() > 1)
+                .map(|(id, notes)| TuningAction::JoinTunedNotes { id, notes })
+                .collect(),
+        ),
+        TuningKey::Audition => scene
+            .picked_span()
+            .map_or(Does::Nothing, |((from, to), _)| Does::Audition(from, to)),
         TuningKey::Compare => {
-            let tuned: Vec<_> = takes.iter().filter_map(|take| Some((take.item, take.tuning.as_ref()?.bypass))).collect();
+            let tuned: Vec<_> = takes
+                .iter()
+                .filter_map(|take| Some((take.item, take.tuning.as_ref()?.bypass)))
+                .collect();
             let bypass = tuned.iter().any(|(_, bypass)| !bypass);
             tune(tuned.into_iter().map(|(id, _)| TuningAction::BypassTuning { id, bypass }).collect())
         }

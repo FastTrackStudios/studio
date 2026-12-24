@@ -44,14 +44,23 @@ impl Heard {
         let mut notes: Vec<Note> = Vec::new();
         for cut in self.cuts() {
             let (from, to) = ((cut.first as f64 - 0.5) * FRAME_SECONDS, (cut.end as f64 - 0.5) * FRAME_SECONDS);
-            let Some((start, end)) = self.fit(from.max(0.0), to) else { continue };
+            let Some((start, end)) = self.fit(from.max(0.0), to) else {
+                continue;
+            };
             let start = notes.last().map_or(start, |before| start.max(before.end));
             if end - start < MIN_NOTE {
                 continue;
             }
             let Some(sung) = self.centre(start, end) else { continue };
             let id = NoteId(notes.len() as u32 + 1);
-            notes.push(Note { id, start, end, sung, confidence: self.confidence(start, end).clamp(0.0, 1.0), edit: NoteEdit::NONE });
+            notes.push(Note {
+                id,
+                start,
+                end,
+                sung,
+                confidence: self.confidence(start, end).clamp(0.0, 1.0),
+                edit: NoteEdit::NONE,
+            });
         }
         notes
     }
@@ -75,16 +84,29 @@ impl Heard {
     fn voiced_between(&self, from: f64, to: f64) -> Vec<f64> {
         let (first, last) = ((from / CURVE_HOP).ceil().max(0.0) as usize, (to / CURVE_HOP) as usize);
         let end = (last + 1).min(self.curve.len());
-        self.curve[first.min(end)..end].iter().filter(|pitch| !pitch.is_nan()).map(|pitch| f64::from(*pitch)).collect()
+        self.curve[first.min(end)..end]
+            .iter()
+            .filter(|pitch| !pitch.is_nan())
+            .map(|pitch| f64::from(*pitch))
+            .collect()
     }
 
     /// The cut's edges moved to where the voice itself starts or stops, when
     /// that's within a frame or two.
     fn fit(&self, from: f64, to: f64) -> Option<(f64, f64)> {
         let near = 2.0 * FRAME_SECONDS;
-        let spans: Vec<(f64, f64)> = self.runs.iter().map(|run| (run.span().0 / self.rate, run.span().1 / self.rate)).filter(|(a, b)| *b > from && *a < to).collect();
+        let spans: Vec<(f64, f64)> = self
+            .runs
+            .iter()
+            .map(|run| (run.span().0 / self.rate, run.span().1 / self.rate))
+            .filter(|(a, b)| *b > from && *a < to)
+            .collect();
         let (first, last) = (spans.first()?, spans.last()?);
-        let start = if (first.0 - from).abs() <= near || first.0 > from { first.0 } else { from };
+        let start = if (first.0 - from).abs() <= near || first.0 > from {
+            first.0
+        } else {
+            from
+        };
         let end = if (last.1 - to).abs() <= near || last.1 < to { last.1 } else { to };
         Some((start, end))
     }
@@ -92,9 +114,15 @@ impl Heard {
     fn cuts(&self) -> Vec<Cut> {
         let frames = &self.frames_16ms;
         let count = frames.len();
-        let pitch: Vec<f64> = frames.iter().enumerate().map(|(n, frame)| self.pitch_at(n as f64 * FRAME_SECONDS).unwrap_or(to_midi(f64::from(frame.hz)))).collect();
+        let pitch: Vec<f64> = frames
+            .iter()
+            .enumerate()
+            .map(|(n, frame)| self.pitch_at(n as f64 * FRAME_SECONDS).unwrap_or(to_midi(f64::from(frame.hz))))
+            .collect();
         let weight: Vec<f64> = frames.iter().map(|frame| f64::from(frame.confidence)).collect();
-        let level: Vec<f64> = (0..count).map(|n| f64::from(self.loudness[((n as f64 * FRAME_SECONDS / CURVE_HOP).round() as usize).min(self.loudness.len() - 1)])).collect();
+        let level: Vec<f64> = (0..count)
+            .map(|n| f64::from(self.loudness[((n as f64 * FRAME_SECONDS / CURVE_HOP).round() as usize).min(self.loudness.len() - 1)]))
+            .collect();
         let loudest = |from: usize, to: usize| level[from..to].iter().copied().fold(f64::MIN, f64::max);
         // What a frame costs a note whatever its pitch: being unsure, or a
         // dip (the same pitch sung again).
@@ -105,7 +133,10 @@ impl Heard {
                 -(sure / (1.0 - sure)).ln() + (around - level[n] - 3.0).max(0.0)
             })
             .collect();
-        let mut centres: Vec<f64> = (0..count).filter(|n| weight[*n] >= f64::from(VOICED)).map(|n| (pitch[n] * 20.0).round() / 20.0).collect();
+        let mut centres: Vec<f64> = (0..count)
+            .filter(|n| weight[*n] >= f64::from(VOICED))
+            .map(|n| (pitch[n] * 20.0).round() / 20.0)
+            .collect();
         centres.sort_by(f64::total_cmp);
         centres.dedup();
         if centres.is_empty() {
@@ -213,7 +244,11 @@ fn slow(values: &[f64]) -> Vec<f64> {
         };
         2.0 * values[end as usize] - values[mirrored.clamp(0, last) as usize]
     };
-    let window: Vec<f64> = (-half..=half).map(|k| 0.5 + 0.5 * (core::f64::consts::PI * k as f64 / (half + 1) as f64).cos()).collect();
+    let window: Vec<f64> = (-half..=half)
+        .map(|k| 0.5 + 0.5 * (core::f64::consts::PI * k as f64 / (half + 1) as f64).cos())
+        .collect();
     let whole: f64 = window.iter().sum();
-    (0..count).map(|n| (-half..=half).zip(&window).map(|(k, weight)| at(n + k) * weight).sum::<f64>() / whole).collect()
+    (0..count)
+        .map(|n| (-half..=half).zip(&window).map(|(k, weight)| at(n + k) * weight).sum::<f64>() / whole)
+        .collect()
 }

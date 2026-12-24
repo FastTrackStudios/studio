@@ -18,12 +18,25 @@ impl tool_conformance::Rig for Rig {
         // On the A3, and a semitone up.
         let at = Point { x: 150.0, y: 256.0 };
         vec![
-            Input::Press { at, mark: None, anchors: vec![NOTES.into()], held: Held::NONE, button: Button::Left, clicks: 1 },
-            Input::Move { at: Point { x: 150.0, y: 236.0 }, held: Held::NONE },
+            Input::Press {
+                at,
+                mark: None,
+                anchors: vec![NOTES.into()],
+                held: Held::NONE,
+                button: Button::Left,
+                clicks: 1,
+            },
+            Input::Move {
+                at: Point { x: 150.0, y: 236.0 },
+                held: Held::NONE,
+            },
         ]
     }
     fn finish(&self) -> Input {
-        Input::Release { at: Point { x: 150.0, y: 236.0 }, held: Held::NONE }
+        Input::Release {
+            at: Point { x: 150.0, y: 236.0 },
+            held: Held::NONE,
+        }
     }
 }
 

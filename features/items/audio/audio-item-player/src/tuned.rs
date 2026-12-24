@@ -75,7 +75,9 @@ impl Held {
     /// Hold content frames `from..until` of `raw` as `take` plays them.
     /// False if that's more than fits.
     pub fn fill(&mut self, take: &dyn TunedTake, raw: Raw<'_>, looped: bool, (from, until): (i64, i64)) -> bool {
-        let Some(count) = usize::try_from(until - from).ok().filter(|count| *count <= HELD) else { return false };
+        let Some(count) = usize::try_from(until - from).ok().filter(|count| *count <= HELD) else {
+            return false;
+        };
         (self.from, self.until) = (from, until);
         let frames = raw.frames();
         for (n, channel) in self.channels.iter_mut().enumerate().take(raw.channel_count()) {
@@ -151,12 +153,18 @@ impl Raw<'_> {
         match self {
             Raw::Resident(media) => {
                 let samples = media.channel(channel);
-                into.iter_mut().zip(first..).for_each(|(x, at)| *x = samples.get(at.rem_euclid(frames) as usize).copied().unwrap_or(0.0));
+                into.iter_mut()
+                    .zip(first..)
+                    .for_each(|(x, at)| *x = samples.get(at.rem_euclid(frames) as usize).copied().unwrap_or(0.0));
             }
             Raw::Window(window) => {
                 // Offline, a waiting window waits for its frames.
-                let Some(reading) = window.read_waiting(first as u64, last as u64) else { return window.missed() };
-                into.iter_mut().zip(first as u64..).for_each(|(x, at)| *x = reading.sample(at, channel));
+                let Some(reading) = window.read_waiting(first as u64, last as u64) else {
+                    return window.missed();
+                };
+                into.iter_mut()
+                    .zip(first as u64..)
+                    .for_each(|(x, at)| *x = reading.sample(at, channel));
                 if !reading.kept() {
                     window.missed();
                 }

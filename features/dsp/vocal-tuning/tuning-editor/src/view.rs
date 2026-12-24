@@ -20,8 +20,14 @@ pub enum TuningTool {
 }
 
 impl TuningTool {
-    pub const ALL: [TuningTool; 6] =
-        [TuningTool::Main, TuningTool::Vibrato, TuningTool::Drift, TuningTool::Formant, TuningTool::Gain, TuningTool::Split];
+    pub const ALL: [TuningTool; 6] = [
+        TuningTool::Main,
+        TuningTool::Vibrato,
+        TuningTool::Drift,
+        TuningTool::Formant,
+        TuningTool::Gain,
+        TuningTool::Split,
+    ];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -53,7 +59,14 @@ pub struct TuningView {
 
 impl Default for TuningView {
     fn default() -> Self {
-        TuningView { open: false, tool: TuningTool::Main, scale: None, snaps: true, strength: Snap::NATURAL.strength, follows: true }
+        TuningView {
+            open: false,
+            tool: TuningTool::Main,
+            scale: None,
+            snaps: true,
+            strength: Snap::NATURAL.strength,
+            follows: true,
+        }
     }
 }
 
@@ -62,7 +75,11 @@ impl TuningView {
     #[must_use]
     pub fn scale_for(&self, takes: &[Take]) -> Scale {
         self.scale.unwrap_or_else(|| {
-            let notes: Vec<_> = takes.iter().filter_map(|take| take.tuning.as_ref()).flat_map(|tuning| tuning.notes.iter().copied()).collect();
+            let notes: Vec<_> = takes
+                .iter()
+                .filter_map(|take| take.tuning.as_ref())
+                .flat_map(|tuning| tuning.notes.iter().copied())
+                .collect();
             best_scale(&notes).unwrap_or(Scale::CHROMATIC)
         })
     }
@@ -70,6 +87,9 @@ impl TuningView {
     /// What the Snap button asks, on `scale`.
     #[must_use]
     pub fn snap(&self, scale: Scale) -> Snap {
-        Snap { strength: self.strength, ..Snap::natural(scale) }
+        Snap {
+            strength: self.strength,
+            ..Snap::natural(scale)
+        }
     }
 }

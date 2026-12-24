@@ -95,8 +95,16 @@ pub struct Measured {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum TuningAnswer {
-    Notes { scale: Option<Scale>, bypass: bool, notes: Vec<Listed> },
-    Proposal { snap: Snap, notes: Vec<Proposed>, doubtful: Vec<NoteId> },
+    Notes {
+        scale: Option<Scale>,
+        bypass: bool,
+        notes: Vec<Listed>,
+    },
+    Proposal {
+        snap: Snap,
+        notes: Vec<Proposed>,
+        doubtful: Vec<NoteId>,
+    },
     Measured {
         notes: Vec<Measured>,
         /// The middle and the largest distance from what was asked, in cents.

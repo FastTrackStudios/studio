@@ -38,7 +38,11 @@ fn it_answers_what_the_original_answers() {
     ];
     for (n, (hz, confidence)) in original.into_iter().enumerate() {
         let frame = frames[n * 6];
-        assert!((frame.hz - hz).abs() < 0.02 && (frame.confidence - confidence).abs() < 0.002, "frame {}: {frame:?}, not {hz} at {confidence}", n * 6);
+        assert!(
+            (frame.hz - hz).abs() < 0.02 && (frame.confidence - confidence).abs() < 0.002,
+            "frame {}: {frame:?}, not {hz} at {confidence}",
+            n * 6
+        );
     }
 }
 
@@ -63,7 +67,10 @@ fn a_long_take_comes_out_as_if_run_whole() {
     let (whole, late) = (tracker.track_16k(&long), tracker.track_16k(&long[HOP * 100..]));
     for frame in 220..250 {
         let (a, b) = (whole[frame], late[frame - 100]);
-        assert!((a.confidence - b.confidence).abs() < 1e-3 && (a.confidence < 0.5 || (a.hz - b.hz).abs() < 0.05), "{frame}: {a:?} {b:?}");
+        assert!(
+            (a.confidence - b.confidence).abs() < 1e-3 && (a.confidence < 0.5 || (a.hz - b.hz).abs() < 0.05),
+            "{frame}: {a:?} {b:?}"
+        );
     }
 }
 

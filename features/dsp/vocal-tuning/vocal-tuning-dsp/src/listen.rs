@@ -65,7 +65,14 @@ impl Heard {
             draw(run, rate, &mut curve);
         }
         let loudness = loudness(samples, rate, points);
-        Heard { rate, frames: samples.len(), runs, curve, loudness, frames_16ms: frames }
+        Heard {
+            rate,
+            frames: samples.len(),
+            runs,
+            curve,
+            loudness,
+            frames_16ms: frames,
+        }
     }
 
     /// The same take, its frames counted at another rate (a recording heard
@@ -75,11 +82,21 @@ impl Heard {
         if scale == 1.0 {
             return self.clone();
         }
-        let moved = |mark: &Mark| Mark { at: mark.at * scale, period: mark.period * scale, ..*mark };
+        let moved = |mark: &Mark| Mark {
+            at: mark.at * scale,
+            period: mark.period * scale,
+            ..*mark
+        };
         Heard {
             rate,
             frames: (self.frames as f64 * scale).round() as usize,
-            runs: self.runs.iter().map(|run| Run { marks: run.marks.iter().map(moved).collect() }).collect(),
+            runs: self
+                .runs
+                .iter()
+                .map(|run| Run {
+                    marks: run.marks.iter().map(moved).collect(),
+                })
+                .collect(),
             ..self.clone()
         }
     }
@@ -128,7 +145,10 @@ fn draw(run: &Run, rate: f64, curve: &mut [f32]) {
     let marks = &run.marks;
     let pitch: Vec<f64> = (0..marks.len())
         .map(|n| {
-            let mut near: Vec<f64> = marks[n.saturating_sub(2)..(n + 3).min(marks.len())].iter().map(|mark| mark.period).collect();
+            let mut near: Vec<f64> = marks[n.saturating_sub(2)..(n + 3).min(marks.len())]
+                .iter()
+                .map(|mark| mark.period)
+                .collect();
             near.sort_by(f64::total_cmp);
             // The middle of five, or the mean of the middle three of them.
             let middle = if near.len() == 5 { &near[1..4] } else { &near[..] };

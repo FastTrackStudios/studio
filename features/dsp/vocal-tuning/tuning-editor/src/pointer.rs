@@ -121,7 +121,13 @@ enum Holding {
     Pan { from: Point, camera: Camera },
     /// The ruler.
     Seek,
-    Note { from: Point, blob: Blob, part: Part, picked: Picked, way: Way },
+    Note {
+        from: Point,
+        blob: Blob,
+        part: Part,
+        picked: Picked,
+        way: Way,
+    },
     /// Swept over nothing: the notes it touches, on top of those kept.
     Sweep { from: Point, kept: Picked },
     /// Done with on the press.
@@ -148,13 +154,21 @@ impl Hand {
 
 #[must_use]
 pub fn profile() -> Profile {
-    let pick = |over: &str, on: Trigger| Pick { over: over.into(), held: None, on, tool: HAND.into() };
+    let pick = |over: &str, on: Trigger| Pick {
+        over: over.into(),
+        held: None,
+        on,
+        tool: HAND.into(),
+    };
     Profile {
         name: "note editor".into(),
         picks: [HEAD, NOTES]
             .into_iter()
             .flat_map(|over| {
-                let middle = Trigger::Press { button: Button::Middle, clicks: None };
+                let middle = Trigger::Press {
+                    button: Button::Middle,
+                    clicks: None,
+                };
                 [Trigger::default(), middle, Trigger::Wheel].map(|on| pick(over, on))
             })
             .collect(),
@@ -164,8 +178,22 @@ pub fn profile() -> Profile {
 /// The two places a press lands in, in a box `width` by `height`.
 #[must_use]
 pub fn geometry(head: f64, (width, height): (f64, f64)) -> Geometry {
-    let at = |id: &str, y: f64, h: f64| Anchor::new(id, id, Rect { x: 0.0, y, w: width, h: h.max(0.0) });
-    Geometry { anchors: vec![at(HEAD, 0.0, head), at(NOTES, head, height - head)], ..Geometry::default() }
+    let at = |id: &str, y: f64, h: f64| {
+        Anchor::new(
+            id,
+            id,
+            Rect {
+                x: 0.0,
+                y,
+                w: width,
+                h: h.max(0.0),
+            },
+        )
+    };
+    Geometry {
+        anchors: vec![at(HEAD, 0.0, head), at(NOTES, head, height - head)],
+        ..Geometry::default()
+    }
 }
 
 /// The notes a press on `key` works on: all that are picked when it's one of
@@ -186,8 +214,21 @@ fn pressed(picked: &Picked, key: Key, more: bool) -> Picked {
 }
 
 /// The actions a drag of a note comes to now, and what the readout says.
-fn dragged(scene: &Scene, camera: &Camera, (from, to): (Point, Point), blob: &Blob, part: Part, picked: &Picked, way: Way, held: tool::Held) -> (Vec<TuningAction>, String) {
-    let drag = Drag { seconds: (to.x - from.x) / camera.zoom, semitones: (from.y - to.y) / camera.row, up: from.y - to.y };
+fn dragged(
+    scene: &Scene,
+    camera: &Camera,
+    (from, to): (Point, Point),
+    blob: &Blob,
+    part: Part,
+    picked: &Picked,
+    way: Way,
+    held: tool::Held,
+) -> (Vec<TuningAction>, String) {
+    let drag = Drag {
+        seconds: (to.x - from.x) / camera.zoom,
+        semitones: (from.y - to.y) / camera.row,
+        up: from.y - to.y,
+    };
     let actions = match (scene.tool, way) {
         (TuningTool::Main, Way::Pitch) => {
             let scale = scene.snaps.filter(|_| !(held.shift || held.alt));
@@ -231,21 +272,39 @@ impl Tool for Hand {
         };
         let head = scene.head;
         let time = |x: f64| camera.time_at(x).max(0.0);
-        let show = |act: Act, readout: Option<String>| Out::Preview { actions: vec![act], readout };
+        let show = |act: Act, readout: Option<String>| Out::Preview {
+            actions: vec![act],
+            readout,
+        };
         match input {
-            Input::Press { at, button: Button::Middle, .. } => {
+            Input::Press {
+                at,
+                button: Button::Middle,
+                ..
+            } => {
                 self.holding = Some(Holding::Pan { from: *at, camera });
                 Out::Cursor("grabbing".into())
             }
-            Input::Press { at, button: Button::Left, .. } if at.y < head => {
+            Input::Press {
+                at, button: Button::Left, ..
+            } if at.y < head => {
                 self.holding = Some(Holding::Seek);
                 show(Act::Seek(time(at.x)), None)
             }
-            Input::Press { at, button: Button::Left, held, clicks, .. } => {
+            Input::Press {
+                at,
+                button: Button::Left,
+                held,
+                clicks,
+                ..
+            } => {
                 let more = held.ctrl || held.meta;
                 let Some((blob, part)) = scene.at(at.x, at.y - head) else {
                     let kept = if more || held.shift { scene.picked.clone() } else { Picked::new() };
-                    self.holding = Some(Holding::Sweep { from: *at, kept: kept.clone() });
+                    self.holding = Some(Holding::Sweep {
+                        from: *at,
+                        kept: kept.clone(),
+                    });
                     return show(Act::Pick(kept), None);
                 };
                 if scene.tool == TuningTool::Split {
@@ -259,7 +318,13 @@ impl Tool for Hand {
                     let back = gesture::put_back(&scene.takes, &picked, scene.tool, part, &blob);
                     return Out::Commit(vec![Act::Pick(picked), Act::Tune(back)]);
                 }
-                self.holding = Some(Holding::Note { from: *at, blob, part, picked: picked.clone(), way: Way::Undecided });
+                self.holding = Some(Holding::Note {
+                    from: *at,
+                    blob,
+                    part,
+                    picked: picked.clone(),
+                    way: Way::Undecided,
+                });
                 show(Act::Pick(picked), Some(gesture::readout(scene.tool, &blob.note)))
             }
             Input::Press { .. } => Out::Nothing,
@@ -269,10 +334,24 @@ impl Tool for Hand {
                 Some(Holding::Sweep { from, kept }) => {
                     let mut picked = scene.within((from.x, from.y - head), (at.x, at.y - head));
                     picked.extend(kept.iter().copied());
-                    let swept = Rect { x: from.x.min(at.x), y: from.y.min(at.y), w: (at.x - from.x).abs(), h: (at.y - from.y).abs() };
-                    Out::Preview { actions: vec![Act::Sweep(swept), Act::Pick(picked)], readout: None }
+                    let swept = Rect {
+                        x: from.x.min(at.x),
+                        y: from.y.min(at.y),
+                        w: (at.x - from.x).abs(),
+                        h: (at.y - from.y).abs(),
+                    };
+                    Out::Preview {
+                        actions: vec![Act::Sweep(swept), Act::Pick(picked)],
+                        readout: None,
+                    }
                 }
-                Some(Holding::Note { from, blob, part, picked, way }) => {
+                Some(Holding::Note {
+                    from,
+                    blob,
+                    part,
+                    picked,
+                    way,
+                }) => {
                     let (across, down) = ((at.x - from.x).abs(), (at.y - from.y).abs());
                     if *way == Way::Undecided {
                         if across.max(down) < SLOP {
@@ -288,9 +367,15 @@ impl Tool for Hand {
             },
             Input::Release { at, held } => match self.holding.take() {
                 Some(Holding::Seek) => Out::Commit(vec![Act::Seek(time(at.x))]),
-                Some(Holding::Note { from, blob, part, picked, way }) if way != Way::Undecided => {
-                    Out::Commit(vec![Act::Tune(dragged(&scene, &camera, (from, *at), &blob, part, &picked, way, *held).0)])
-                }
+                Some(Holding::Note {
+                    from,
+                    blob,
+                    part,
+                    picked,
+                    way,
+                }) if way != Way::Undecided => Out::Commit(vec![Act::Tune(
+                    dragged(&scene, &camera, (from, *at), &blob, part, &picked, way, *held).0,
+                )]),
                 Some(Holding::Sweep { from, kept }) => {
                     let mut picked = Picked::new();
                     if (at.x - from.x).abs().max((at.y - from.y).abs()) >= SLOP {
@@ -302,9 +387,13 @@ impl Tool for Hand {
                 Some(_) => Out::Commit(Vec::new()),
                 None => Out::Nothing,
             },
-            Input::Wheel { at, lines, across, held } => {
-                Out::Commit(vec![Act::Look(wheeled(camera, &extent, (at.x, at.y - head), (*lines, *across), *held))])
-            }
+            Input::Wheel { at, lines, across, held } => Out::Commit(vec![Act::Look(wheeled(
+                camera,
+                &extent,
+                (at.x, at.y - head),
+                (*lines, *across),
+                *held,
+            ))]),
             Input::Hover { at, .. } => {
                 let over = (at.y >= head).then(|| scene.at(at.x, at.y - head)).flatten();
                 let cursor = match (over, scene.tool) {

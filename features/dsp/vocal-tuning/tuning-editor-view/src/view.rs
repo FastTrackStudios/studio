@@ -18,7 +18,9 @@ use theme::Look;
 use theme::pages::paint_of;
 use tool::{Anchor, Geometry, Point, Rect, Value as Said};
 use tool_host::host::{Effects, Host, Preview, Raw};
-use tuning_editor::{Act, Camera, Does, Extent, Hand, Picked, Scene, SceneRef, Sung, Take, TuningKey, TuningTool, TuningView, applied, blobs, gesture, range};
+use tuning_editor::{
+    Act, Camera, Does, Extent, Hand, Picked, Scene, SceneRef, Sung, Take, TuningKey, TuningTool, TuningView, applied, blobs, gesture, range,
+};
 use vocal_tuning::{Note, Scale, TuningAction};
 
 use crate::Edit;
@@ -45,8 +47,15 @@ struct Opened {
 }
 
 fn opened(project: &ProjectState, selected: &[ItemId], look: &Look) -> Option<Opened> {
-    let item = selected.iter().find_map(|id| project.items.get(*id).filter(|item| item.kind == audio_item::KIND))?;
-    let color = project.mixer.look(item.track).color.map(|rgb| theme::Color { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8, a: 255 });
+    let item = selected
+        .iter()
+        .find_map(|id| project.items.get(*id).filter(|item| item.kind == audio_item::KIND))?;
+    let color = project.mixer.look(item.track).color.map(|rgb| theme::Color {
+        r: (rgb >> 16) as u8,
+        g: (rgb >> 8) as u8,
+        b: rgb as u8,
+        a: 255,
+    });
     Some(Opened {
         name: project.tracks.get(item.track).map(|track| track.name.clone()).unwrap_or_default(),
         ink: paint_of(look.track(color)),
@@ -72,7 +81,9 @@ fn inks(look: &Look, voice: peniko::Color) -> Inks {
 
 /// Each take's curve as its notes ask for it.
 fn asked(take: &Take) -> Rc<Vec<f32>> {
-    let (Some(sung), Some(tuning)) = (&take.sung, &take.tuning) else { return Rc::default() };
+    let (Some(sung), Some(tuning)) = (&take.sung, &take.tuning) else {
+        return Rc::default();
+    };
     Rc::new(vocal_tuning_dsp::asked_curve(&sung.pitch, &tuning.notes))
 }
 
@@ -123,7 +134,13 @@ pub fn TuningEditor(
     let tempo = use_memo(move || Rc::new(project.read().tempo.clone()));
     let takes = use_memo(move || {
         let heard = heard.read();
-        Rc::new(items.read().iter().filter_map(|item| Take::of(item, |source| heard.get(source).cloned())).collect::<Vec<Take>>())
+        Rc::new(
+            items
+                .read()
+                .iter()
+                .filter_map(|item| Take::of(item, |source| heard.get(source).cloned()))
+                .collect::<Vec<Take>>(),
+        )
     });
     let curves = use_memo(move || takes.read().iter().map(asked).collect::<Vec<_>>());
     let scale: Memo<Scale> = use_memo(move || view.read().scale_for(&takes.read()));
@@ -143,7 +160,10 @@ pub fn TuningEditor(
     // The picked note as a held gesture has it.
     let mut turned_note = use_signal(|| None::<Note>);
     let host = use_hook(|| {
-        Rc::new(RefCell::new(Host::new(vec![Box::new(Hand::new(scene.clone())) as Box<dyn tool::Tool<Action = Act>>], tuning_editor::profile())))
+        Rc::new(RefCell::new(Host::new(
+            vec![Box::new(Hand::new(scene.clone())) as Box<dyn tool::Tool<Action = Act>>],
+            tuning_editor::profile(),
+        )))
     });
     let mut size = use_signal(|| (0.0f64, 0.0f64));
     let fitted = use_hook(|| Rc::new(RefCell::new(None::<Vec<ItemId>>)));
@@ -154,7 +174,15 @@ pub fn TuningEditor(
         use_callback(move |camera: Camera| {
             scene.borrow_mut().camera = Some(camera);
             aim.change(|held| *held = Some(camera));
-            strip.change(|held| *held = Some(audio_editor::Camera { from: camera.from, zoom: camera.zoom, top: 0.0, lane: STRIP - RULER, gain: 1.0 }));
+            strip.change(|held| {
+                *held = Some(audio_editor::Camera {
+                    from: camera.from,
+                    zoom: camera.zoom,
+                    top: 0.0,
+                    lane: STRIP - RULER,
+                    gain: 1.0,
+                })
+            });
         })
     };
 
@@ -172,7 +200,15 @@ pub fn TuningEditor(
                 }
                 None => (base.clone(), curves.peek().clone(), notes.peek().clone()),
             };
-            let next = Score { inks: inks(&look, ink), tempo: tempo.peek().clone(), scale: *scale.peek(), takes, asked, blobs, picked: picked.peek().clone() };
+            let next = Score {
+                inks: inks(&look, ink),
+                tempo: tempo.peek().clone(),
+                scale: *scale.peek(),
+                takes,
+                asked,
+                blobs,
+                picked: picked.peek().clone(),
+            };
             score.set(Some(Rc::new(next)));
         })
     };
@@ -189,7 +225,12 @@ pub fn TuningEditor(
             scene.head = STRIP;
             scene.takes = takes.clone();
             scene.blobs = notes.clone();
-            scene.picked = picked.read().iter().filter(|key| notes.iter().any(|blob| blob.key == **key)).copied().collect();
+            scene.picked = picked
+                .read()
+                .iter()
+                .filter(|key| notes.iter().any(|blob| blob.key == **key))
+                .copied()
+                .collect();
             let view = view.read();
             scene.tool = view.tool;
             scene.snaps = view.snaps.then(&*scale);
@@ -197,10 +238,19 @@ pub fn TuningEditor(
                 let across = |of: fn(&Take) -> f64, pick: fn(f64, f64) -> f64| takes.iter().map(of).reduce(pick).unwrap_or(0.0);
                 // A voice's middle octaves until its notes are known.
                 let (low, high) = range(&notes).unwrap_or((48.0, 72.0));
-                let extent = Extent { width, height: height - STRIP, start: across(|take| take.from, f64::min).min(0.0), end: across(|take| take.to, f64::max), low, high };
+                let extent = Extent {
+                    width,
+                    height: height - STRIP,
+                    start: across(|take| take.from, f64::min).min(0.0),
+                    end: across(|take| take.to, f64::max),
+                    low,
+                    high,
+                };
                 scene.extent = Some(extent);
                 let shown: Vec<ItemId> = takes.iter().map(|take| take.item).collect();
-                let kept = scene.camera.filter(|_| fitted.borrow().as_ref() == Some(&shown) && !notes.is_empty());
+                let kept = scene
+                    .camera
+                    .filter(|_| fitted.borrow().as_ref() == Some(&shown) && !notes.is_empty());
                 let camera = kept.map_or_else(|| opening(&takes, &notes, &selected.peek(), &extent), |camera| camera.held(&extent));
                 // Fitted again once there are notes to fit to.
                 *fitted.borrow_mut() = (!notes.is_empty()).then_some(shown);
@@ -270,7 +320,10 @@ pub fn TuningEditor(
                     .filter(|(id, tuning)| takes.iter().any(|take| take.item == *id && take.tuning.as_ref() != Some(tuning)))
                     .filter_map(|(id, tuning)| {
                         let item = items.iter().find(|item| item.id == id)?;
-                        Some(ItemAction::SetItemData { id, data: tuning.write_into(&item.data) })
+                        Some(ItemAction::SetItemData {
+                            id,
+                            data: tuning.write_into(&item.data),
+                        })
                     })
                     .collect();
                 if !edits.is_empty() {
@@ -378,7 +431,10 @@ pub fn TuningEditor(
         use_callback(move |key: TuningKey| {
             // Escape lets go of what's held before it lets go of the notes.
             if key == TuningKey::PickNone && holding.get() {
-                return feed(&Raw::Key { name: "Escape".into(), held: tool::Held::NONE });
+                return feed(&Raw::Key {
+                    name: "Escape".into(),
+                    held: tool::Held::NONE,
+                });
             }
             let (scale, snap) = (*scale.peek(), view.peek().snap(*scale.peek()));
             let done = tuning_editor::press(&scene.borrow(), key, f64::from(*playhead.peek()), scale, snap);
@@ -438,7 +494,11 @@ pub fn TuningEditor(
         move |value: Value, up: f64| -> Vec<TuningAction> {
             let scene = scene.borrow();
             let Value::Note(tool) = value else { return Vec::new() };
-            let first = scene.blobs.iter().find(|blob| scene.picked.first() == Some(&blob.key)).map(|blob| blob.note);
+            let first = scene
+                .blobs
+                .iter()
+                .find(|blob| scene.picked.first() == Some(&blob.key))
+                .map(|blob| blob.note);
             match (tool, first) {
                 (TuningTool::Main, Some(first)) => gesture::pitched(&scene.takes, &scene.picked, &first, up / TURN, None),
                 _ => gesture::valued(&scene.takes, &scene.picked, tool, up),
@@ -452,8 +512,15 @@ pub fn TuningEditor(
             let y = event.client_coordinates().y;
             if held.value == Value::Strength {
                 let now = *view.peek();
-                turning.set(Some(Turning { from: y, up: held.up + 1.0, ..held }));
-                execute.call(Edit::View(TuningView { strength: (now.strength + (held.from - y) / 150.0).clamp(0.0, 1.0), ..now }));
+                turning.set(Some(Turning {
+                    from: y,
+                    up: held.up + 1.0,
+                    ..held
+                }));
+                execute.call(Edit::View(TuningView {
+                    strength: (now.strength + (held.from - y) / 150.0).clamp(0.0, 1.0),
+                    ..now
+                }));
                 return;
             }
             // Shift turns it a tenth as far.
@@ -483,7 +550,9 @@ pub fn TuningEditor(
                 let actions = {
                     let scene = putting.borrow();
                     let first = scene.blobs.iter().find(|blob| scene.picked.first() == Some(&blob.key));
-                    first.map(|first| gesture::put_back(&scene.takes, &scene.picked, tool, gesture::Part::Body, first)).unwrap_or_default()
+                    first
+                        .map(|first| gesture::put_back(&scene.takes, &scene.picked, tool, gesture::Part::Body, first))
+                        .unwrap_or_default()
                 };
                 tune.call(actions);
             }),
@@ -492,7 +561,10 @@ pub fn TuningEditor(
     let shown_note = use_memo(move || {
         turned_note().or_else(|| {
             let (picked, notes) = (picked.read(), notes.read());
-            picked.iter().find_map(|key| notes.iter().find(|blob| blob.key == *key)).map(|blob| blob.note)
+            picked
+                .iter()
+                .find_map(|key| notes.iter().find(|blob| blob.key == *key))
+                .map(|blob| blob.note)
         })
     });
 
@@ -501,25 +573,35 @@ pub fn TuningEditor(
     let fingered = use_hook(|| Rc::new(Cell::new(None::<web_time::Instant>)));
     let mouse = {
         let (feed, corner, fingered) = (feed.clone(), corner, fingered.clone());
-        Rc::new(move |event: &MouseEvent, found: bool, raw: &dyn Fn(Point, tool::Held) -> Option<Raw>| {
-            if fingered.get().is_some_and(|at| at.elapsed() < ECHO) || turning.peek().is_some() {
-                return;
-            }
-            let (on, client) = (event.element_coordinates(), event.client_coordinates());
-            if found {
-                corner.set((client.x - on.x, client.y - on.y));
-            }
-            let (left, top) = corner.get();
-            if let Some(raw) = raw(Point { x: client.x - left, y: client.y - top }, held_of(event.modifiers())) {
-                feed(&raw);
-            }
-        })
+        Rc::new(
+            move |event: &MouseEvent, found: bool, raw: &dyn Fn(Point, tool::Held) -> Option<Raw>| {
+                if fingered.get().is_some_and(|at| at.elapsed() < ECHO) || turning.peek().is_some() {
+                    return;
+                }
+                let (on, client) = (event.element_coordinates(), event.client_coordinates());
+                if found {
+                    corner.set((client.x - on.x, client.y - on.y));
+                }
+                let (left, top) = corner.get();
+                if let Some(raw) = raw(
+                    Point {
+                        x: client.x - left,
+                        y: client.y - top,
+                    },
+                    held_of(event.modifiers()),
+                ) {
+                    feed(&raw);
+                }
+            },
+        )
     };
     let pressed = |clicks: u8| {
         let mouse = mouse.clone();
         move |event: MouseEvent| {
             let button = button_of(event.trigger_button());
-            mouse(&event, true, &|at, held| button.map(|button| Raw::Down { at, held, button, clicks }));
+            mouse(&event, true, &|at, held| {
+                button.map(|button| Raw::Down { at, held, button, clicks })
+            });
             // A double click comes after both have been let go.
             if clicks > 1 {
                 mouse(&event, true, &|at, held| Some(Raw::Up { at, held }));
@@ -533,7 +615,12 @@ pub fn TuningEditor(
             event.prevent_default();
             let on = event.element_coordinates();
             let (across, lines) = turned(event.delta());
-            feed(&Raw::Wheel { at: Point { x: on.x, y: on.y }, lines, across, held: held_of(event.modifiers()) });
+            feed(&Raw::Wheel {
+                at: Point { x: on.x, y: on.y },
+                lines,
+                across,
+                held: held_of(event.modifiers()),
+            });
         }
     };
     // A finger on a note is the pointer; anywhere else one pans, two pinch
@@ -548,12 +635,22 @@ pub fn TuningEditor(
                 Touched::Nothing => {}
                 Touched::Tap((x, y)) => {
                     let (at, held) = (Point { x, y }, tool::Held::NONE);
-                    feed(&Raw::Down { at, held, button: tool::Button::Left, clicks: 1 });
+                    feed(&Raw::Down {
+                        at,
+                        held,
+                        button: tool::Button::Left,
+                        clicks: 1,
+                    });
                     feed(&Raw::Up { at, held });
                 }
                 Touched::Pan(x, y) => turn.call(camera.scrolled(-x, -y, &extent)),
                 Touched::Pinch { across, down, at, by } => {
-                    turn.call(camera.zoomed(across, at.0, &extent).rows_zoomed(down, at.1 - STRIP, &extent).scrolled(-by.0, -by.1, &extent));
+                    turn.call(
+                        camera
+                            .zoomed(across, at.0, &extent)
+                            .rows_zoomed(down, at.1 - STRIP, &extent)
+                            .scrolled(-by.0, -by.1, &extent),
+                    );
                 }
             }
         })
@@ -571,7 +668,12 @@ pub fn TuningEditor(
             let (at, held) = (Point { x: on.x, y: on.y }, tool::Held::NONE);
             if phase == Phase::Down && noted.get().is_none() && on.y >= STRIP && scene.borrow().at(on.x, on.y - STRIP).is_some() {
                 noted.set(Some(id));
-                return feed(&Raw::Down { at, held, button: tool::Button::Left, clicks: 1 });
+                return feed(&Raw::Down {
+                    at,
+                    held,
+                    button: tool::Button::Left,
+                    clicks: 1,
+                });
             }
             if noted.get().is_some() {
                 // Another finger while a note is held does nothing.
@@ -585,7 +687,10 @@ pub fn TuningEditor(
                     Phase::Down => {}
                     Phase::Move => feed(&Raw::Move { at, held }),
                     Phase::Up => feed(&Raw::Up { at, held }),
-                    Phase::Gone => feed(&Raw::Key { name: "Escape".into(), held }),
+                    Phase::Gone => feed(&Raw::Key {
+                        name: "Escape".into(),
+                        held,
+                    }),
                 };
             }
             let asked = {
@@ -616,9 +721,18 @@ pub fn TuningEditor(
     };
     let now = *view.read();
     let set = move |view: TuningView| execute.call(Edit::View(view));
-    let unheard: Vec<ItemId> = takes.read().iter().filter(|take| take.tuning.is_none()).map(|take| take.item).collect();
+    let unheard: Vec<ItemId> = takes
+        .read()
+        .iter()
+        .filter(|take| take.tuning.is_none())
+        .map(|take| take.item)
+        .collect();
     let any = takes.read().iter().any(|take| take.tuning.is_some());
-    let bypassed = takes.read().iter().filter_map(|take| take.tuning.as_ref()).all(|tuning| tuning.bypass);
+    let bypassed = takes
+        .read()
+        .iter()
+        .filter_map(|take| take.tuning.as_ref())
+        .all(|tuning| tuning.bypass);
     let doubtful = notes.read().iter().filter(|blob| blob.doubt.is_some()).count();
     let some = !picked.read().is_empty();
     let find = {
@@ -793,7 +907,11 @@ fn strip_inks(look: &Look) -> audio_editor_canvas::Inks {
 fn opening(takes: &[Take], notes: &[tuning_editor::Blob], selected: &[ItemId], extent: &Extent) -> Camera {
     let take = takes.iter().find(|take| selected.contains(&take.item)).or_else(|| takes.first());
     let (from, to) = take.map_or((extent.start, extent.end), |take| (take.from, take.to));
-    let mine: Vec<_> = notes.iter().filter(|blob| take.is_some_and(|take| take.item == blob.key.item)).copied().collect();
+    let mine: Vec<_> = notes
+        .iter()
+        .filter(|blob| take.is_some_and(|take| take.item == blob.key.item))
+        .copied()
+        .collect();
     let from = mine.first().map_or(from, |blob| blob.from - 0.25);
     let to = to.min(from + 10.0);
     let near: Vec<_> = mine.into_iter().filter(|blob| blob.from < to).collect();
@@ -804,9 +922,18 @@ fn opening(takes: &[Take], notes: &[tuning_editor::Blob], selected: &[ItemId], e
 fn published(scene: &Scene, (width, height): (f64, f64)) -> Geometry {
     let mut geometry = tuning_editor::geometry(scene.head, (width, height));
     let Some((camera, _)) = scene.looks() else { return geometry };
-    for blob in scene.blobs.iter().filter(|blob| camera.x_of(blob.to) > 0.0 && camera.x_of(blob.from) < width) {
+    for blob in scene
+        .blobs
+        .iter()
+        .filter(|blob| camera.x_of(blob.to) > 0.0 && camera.x_of(blob.from) < width)
+    {
         let (x, end) = (camera.x_of(blob.from), camera.x_of(blob.to));
-        let rect = Rect { x, y: scene.head + camera.y_of(blob.note.pitch()) - camera.row / 2.0, w: end - x, h: camera.row };
+        let rect = Rect {
+            x,
+            y: scene.head + camera.y_of(blob.note.pitch()) - camera.row / 2.0,
+            w: end - x,
+            h: camera.row,
+        };
         geometry.anchors.push(
             Anchor::new(format!("tuned-note:{}:{}", blob.key.item.0, blob.key.note.0), "tuned-note", rect)
                 .inside(tuning_editor::NOTES)

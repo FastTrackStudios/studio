@@ -194,13 +194,17 @@ impl TuningAction {
             TuningAction::MoveTunedNotes { notes, semitones, .. } => {
                 edit(&mut next, notes, |note| {
                     let shift = note.edit.shift + semitones;
-                    within(shift, MAX_SHIFT).then_some(NoteEdit { shift, ..note.edit }).ok_or(TuningError::ShiftOutOfRange { semitones: shift })
+                    within(shift, MAX_SHIFT)
+                        .then_some(NoteEdit { shift, ..note.edit })
+                        .ok_or(TuningError::ShiftOutOfRange { semitones: shift })
                 })?;
             }
             TuningAction::SetTunedPitch { note, pitch, .. } => {
                 edit(&mut next, &[*note], |note| {
                     let shift = pitch - note.sung;
-                    within(shift, MAX_SHIFT).then_some(NoteEdit { shift, ..note.edit }).ok_or(TuningError::ShiftOutOfRange { semitones: shift })
+                    within(shift, MAX_SHIFT)
+                        .then_some(NoteEdit { shift, ..note.edit })
+                        .ok_or(TuningError::ShiftOutOfRange { semitones: shift })
                 })?;
             }
             TuningAction::SnapTunedNotes { notes, snap, doubtful, .. } => {
@@ -210,7 +214,11 @@ impl TuningAction {
                 let all = *doubtful || !notes.is_empty();
                 edit(&mut next, notes, |note| {
                     let proposed = snap.propose(note);
-                    Ok(if all || proposed.doubt.is_none() { proposed.edit } else { note.edit })
+                    Ok(if all || proposed.doubt.is_none() {
+                        proposed.edit
+                    } else {
+                        note.edit
+                    })
                 })?;
             }
             TuningAction::SetTunedDrift { notes, amount, .. } => {
@@ -246,7 +254,11 @@ impl TuningAction {
 
 fn audio(items: &Items, id: ItemId) -> Result<&item::Item, TuningError> {
     let item = items.get(id).ok_or(TuningError::NoSuchItem { id })?;
-    if item.kind == audio_item::KIND { Ok(item) } else { Err(TuningError::NotAudio { id }) }
+    if item.kind == audio_item::KIND {
+        Ok(item)
+    } else {
+        Err(TuningError::NotAudio { id })
+    }
 }
 
 /// The notes as a tuning, when they're ones a take could hold.
@@ -254,7 +266,10 @@ fn heard(notes: &[Note]) -> Result<Tuning, TuningError> {
     let mut notes = notes.to_vec();
     notes.sort_by(|a, b| a.start.total_cmp(&b.start));
     let apart = notes.windows(2).all(|pair| pair[1].start >= pair[0].end - 1e-6);
-    let named = notes.iter().enumerate().all(|(n, note)| notes[..n].iter().all(|before| before.id != note.id));
+    let named = notes
+        .iter()
+        .enumerate()
+        .all(|(n, note)| notes[..n].iter().all(|before| before.id != note.id));
     if notes.iter().all(Note::is_valid) && apart && named && !notes.is_empty() {
         Ok(Tuning { notes, bypass: false })
     } else {
@@ -263,7 +278,11 @@ fn heard(notes: &[Note]) -> Result<Tuning, TuningError> {
 }
 
 fn amount_in_range(amount: f64) -> Result<f64, TuningError> {
-    if (0.0..=MAX_AMOUNT).contains(&amount) { Ok(amount) } else { Err(TuningError::AmountOutOfRange { amount }) }
+    if (0.0..=MAX_AMOUNT).contains(&amount) {
+        Ok(amount)
+    } else {
+        Err(TuningError::AmountOutOfRange { amount })
+    }
 }
 
 /// Every one of `ids` (all of them when it's empty) asked for what `with`
@@ -281,7 +300,11 @@ fn edit(tuning: &mut Tuning, ids: &[NoteId], with: impl Fn(&Note) -> Result<Note
 }
 
 fn place_of(tuning: &Tuning, id: NoteId) -> Result<usize, TuningError> {
-    tuning.notes.iter().position(|note| note.id == id).ok_or(TuningError::NoSuchNote { note: id })
+    tuning
+        .notes
+        .iter()
+        .position(|note| note.id == id)
+        .ok_or(TuningError::NoSuchNote { note: id })
 }
 
 fn set_time(tuning: &mut Tuning, id: NoteId, start: f64, end: f64) -> Result<(), TuningError> {
@@ -345,7 +368,10 @@ fn join(tuning: &mut Tuning, ids: &[NoteId]) -> Result<(), TuningError> {
         end: end.end,
         sung: mean(|note| note.sung),
         confidence: mean(|note| note.confidence),
-        edit: NoteEdit { end: end.edit.end, ..tuning.notes[first].edit },
+        edit: NoteEdit {
+            end: end.edit.end,
+            ..tuning.notes[first].edit
+        },
         ..tuning.notes[first]
     };
     tuning.notes.splice(first..=last, [whole]);

@@ -9,10 +9,25 @@ use crate::{Note, NoteEdit, NoteId};
 
 pub(crate) fn encode(note: &Note) -> String {
     let mut text = String::new();
-    let NoteEdit { shift, drift, vibrato, formant, gain, start, end } = note.edit;
+    let NoteEdit {
+        shift,
+        drift,
+        vibrato,
+        formant,
+        gain,
+        start,
+        end,
+    } = note.edit;
     let none = NoteEdit::NONE;
     let write = || -> core::fmt::Result {
-        write!(text, "{} {} {} {}", short(note.start), short(note.end), short(note.sung), short(note.confidence))?;
+        write!(
+            text,
+            "{} {} {} {}",
+            short(note.start),
+            short(note.end),
+            short(note.sung),
+            short(note.confidence)
+        )?;
         for (name, value, unasked) in [
             ("shift", shift, none.shift),
             ("drift", drift, none.drift),
@@ -61,5 +76,12 @@ pub(crate) fn decode(id: NoteId, text: &str) -> Option<Note> {
             _ => {}
         }
     }
-    Some(Note { id, start, end, sung, confidence, edit })
+    Some(Note {
+        id,
+        start,
+        end,
+        sung,
+        confidence,
+        edit,
+    })
 }

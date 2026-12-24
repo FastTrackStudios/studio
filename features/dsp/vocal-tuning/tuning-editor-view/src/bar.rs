@@ -41,7 +41,13 @@ impl Value {
 }
 
 /// The five a note has, in the bar's order.
-pub const VALUES: [TuningTool; 5] = [TuningTool::Main, TuningTool::Vibrato, TuningTool::Drift, TuningTool::Formant, TuningTool::Gain];
+pub const VALUES: [TuningTool; 5] = [
+    TuningTool::Main,
+    TuningTool::Vibrato,
+    TuningTool::Drift,
+    TuningTool::Formant,
+    TuningTool::Gain,
+];
 
 /// A value being typed: the keyboard is its own until it's done.
 #[derive(Clone)]
@@ -54,11 +60,19 @@ struct Draft {
 
 impl Draft {
     fn over(text: String) -> Draft {
-        Draft { text, fresh: true, _keyboard: Rc::new(keyboard_focus::claim()) }
+        Draft {
+            text,
+            fresh: true,
+            _keyboard: Rc::new(keyboard_focus::claim()),
+        }
     }
 
     fn with(self, text: String) -> Draft {
-        Draft { text, fresh: false, ..self }
+        Draft {
+            text,
+            fresh: false,
+            ..self
+        }
     }
 }
 
@@ -163,7 +177,9 @@ fn rows(scale: Scale, own: bool) -> Vec<MenuRow> {
 }
 
 fn root_name(root: u8) -> String {
-    note_name(60 + i32::from(root)).trim_end_matches(|c: char| c.is_ascii_digit() || c == '-').to_owned()
+    note_name(60 + i32::from(root))
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '-')
+        .to_owned()
 }
 
 /// What a pick from [`rows`] comes to: none, the notes' own.
@@ -224,7 +240,12 @@ pub fn Tools(tool: TuningTool, ontool: EventHandler<TuningTool>) -> Element {
 /// The picked note's values. Several picked, they're the first's, and turn
 /// together.
 #[component]
-pub fn Values(note: ReadSignal<Option<Note>>, turning: Signal<Option<Turning>>, ontype: Callback<(TuningTool, String), bool>, onback: EventHandler<TuningTool>) -> Element {
+pub fn Values(
+    note: ReadSignal<Option<Note>>,
+    turning: Signal<Option<Turning>>,
+    ontype: Callback<(TuningTool, String), bool>,
+    onback: EventHandler<TuningTool>,
+) -> Element {
     let Some(note) = note() else { return rsx! {} };
     rsx! {
         for tool in VALUES {

@@ -28,7 +28,13 @@ impl Snap {
     /// What a singer isn't heard to have had done: most of the way there,
     /// what's near enough left alone, a little drift taken out, the vibrato
     /// kept whole.
-    pub const NATURAL: Snap = Snap { scale: Scale::CHROMATIC, strength: 0.8, within: 8.0, drift: 0.7, vibrato: 1.0 };
+    pub const NATURAL: Snap = Snap {
+        scale: Scale::CHROMATIC,
+        strength: 0.8,
+        within: 8.0,
+        drift: 0.7,
+        vibrato: 1.0,
+    };
 
     pub fn natural(scale: Scale) -> Snap {
         Snap { scale, ..Snap::NATURAL }
@@ -50,8 +56,20 @@ impl Snap {
         let shift = if near { 0.0 } else { short(-off / 100.0 * self.strength) };
         // The drift of a note left alone is left alone too.
         let drift = if near { 1.0 } else { self.drift };
-        let edit = NoteEdit { shift, drift, vibrato: self.vibrato, ..note.edit };
-        Proposed { note: note.id, sung: note.sung, place, off, edit, doubt: self.doubt(note, place, off) }
+        let edit = NoteEdit {
+            shift,
+            drift,
+            vibrato: self.vibrato,
+            ..note.edit
+        };
+        Proposed {
+            note: note.id,
+            sung: note.sung,
+            place,
+            off,
+            edit,
+            doubt: self.doubt(note, place, off),
+        }
     }
 
     /// Why a person should look at the note before it's moved.

@@ -10,14 +10,21 @@ fn a_note_is_where_its_item_plays_it() {
     held.rate = 2.0;
     let take = take(&held);
     let found = blobs(std::slice::from_ref(&take), &Snap::NATURAL);
-    assert_eq!(found.iter().map(|blob| (blob.key.note.0, blob.from, blob.to)).collect::<Vec<_>>(), [(1, 10.0, 10.25), (2, 10.25, 10.75), (3, 11.25, 11.5)]);
+    assert_eq!(
+        found.iter().map(|blob| (blob.key.note.0, blob.from, blob.to)).collect::<Vec<_>>(),
+        [(1, 10.0, 10.25), (2, 10.25, 10.75), (3, 11.25, 11.5)]
+    );
     assert_eq!((take.second_at(10.5), take.plays_at(2.5)), (2.5, 10.5));
 }
 
 #[test]
 fn a_stretched_and_a_reversed_item_find_their_notes_too() {
     let mut stretched = item(1, 10.0, 8.0, 0.0);
-    let mark = |position, source| StretchMarker { position, source, slope: 0.0 };
+    let mark = |position, source| StretchMarker {
+        position,
+        source,
+        slope: 0.0,
+    };
     stretched.stretch_markers = vec![mark(0.0, 0.0), mark(4.0, 2.0), mark(8.0, 8.0)];
     let mut reversed = item(2, 0.0, 6.0, 0.0);
     reversed.reversed = true;
@@ -33,10 +40,17 @@ fn a_stretched_and_a_reversed_item_find_their_notes_too() {
 
 #[test]
 fn a_curve_is_read_with_its_silences_and_its_level() {
-    let sung = Sung::from(&Curve { hop: 0.5, pitch: vec![0.0, 57.0, 58.0, 59.0], loudness: vec![-90.0, -20.0, -38.0, -20.0] });
+    let sung = Sung::from(&Curve {
+        hop: 0.5,
+        pitch: vec![0.0, 57.0, 58.0, 59.0],
+        loudness: vec![-90.0, -20.0, -38.0, -20.0],
+    });
     assert!(sung.pitch[0].is_nan());
     assert_eq!(sung.level, [0.0, 1.0, 0.5, 1.0]);
-    assert_eq!((sung.centre(0.5, 1.5), sung.centre(0.0, 0.2), sung.points(0.6, 9.0)), (Some(58.0), None, 2..4));
+    assert_eq!(
+        (sung.centre(0.5, 1.5), sung.centre(0.0, 0.2), sung.points(0.6, 9.0)),
+        (Some(58.0), None, 2..4)
+    );
 }
 
 #[test]

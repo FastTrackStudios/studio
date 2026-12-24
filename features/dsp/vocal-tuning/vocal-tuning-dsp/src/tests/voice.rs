@@ -13,15 +13,32 @@ pub const FORMANTS: [(f64, f64); 3] = [(700.0, 90.0), (1220.0, 110.0), (2600.0, 
 pub enum Part {
     /// A held pitch (MIDI), with vibrato (semitones either way at 5.5 Hz)
     /// and a drift from flat to sharp over its length (semitones).
-    Sing { pitch: f64, vibrato: f64, drift: f64, seconds: f64 },
+    Sing {
+        pitch: f64,
+        vibrato: f64,
+        drift: f64,
+        seconds: f64,
+    },
     /// From wherever the voice is to a pitch.
-    Glide { to: f64, seconds: f64 },
-    Hiss { seconds: f64 },
-    Rest { seconds: f64 },
+    Glide {
+        to: f64,
+        seconds: f64,
+    },
+    Hiss {
+        seconds: f64,
+    },
+    Rest {
+        seconds: f64,
+    },
 }
 
 pub fn hold(pitch: f64, seconds: f64) -> Part {
-    Part::Sing { pitch, vibrato: 0.0, drift: 0.0, seconds }
+    Part::Sing {
+        pitch,
+        vibrato: 0.0,
+        drift: 0.0,
+        seconds,
+    }
 }
 
 pub struct Sung {
@@ -51,7 +68,9 @@ pub fn sing_with(parts: &[Part], size: f64) -> Sung {
         for n in 0..count {
             let along = n as f64 / count as f64;
             let sung = match *part {
-                Part::Sing { pitch, vibrato, drift, .. } => Some(pitch + vibrato * (TAU * 5.5 * n as f64 / RATE).sin() + drift * (along - 0.5)),
+                Part::Sing { pitch, vibrato, drift, .. } => {
+                    Some(pitch + vibrato * (TAU * 5.5 * n as f64 / RATE).sin() + drift * (along - 0.5))
+                }
                 Part::Glide { to, .. } => Some(from + (to - from) * along),
                 Part::Hiss { .. } | Part::Rest { .. } => None,
             };

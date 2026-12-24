@@ -79,13 +79,33 @@ impl Plan {
     /// Work out how `heard` plays as `tuning` asks. Never on the audio
     /// thread.
     pub fn new(heard: &Heard, tuning: &Tuning) -> Plan {
-        let mut plan = Plan { copies: Vec::new(), grains: Vec::new(), reach: 0.0, gains: Vec::new(), gain_step: CURVE_HOP * heard.rate, table: sinc::table(), frames: heard.frames };
+        let mut plan = Plan {
+            copies: Vec::new(),
+            grains: Vec::new(),
+            reach: 0.0,
+            gains: Vec::new(),
+            gain_step: CURVE_HOP * heard.rate,
+            table: sinc::table(),
+            frames: heard.frames,
+        };
         if tuning.is_heard() {
-            Layout { heard, asked: Asked::new(heard, &tuning.notes), copying: 0.0, fade: 0.0, shift: 0 }.lay(&mut plan);
+            Layout {
+                heard,
+                asked: Asked::new(heard, &tuning.notes),
+                copying: 0.0,
+                fade: 0.0,
+                shift: 0,
+            }
+            .lay(&mut plan);
             plan.gains = gains(&tuning.notes, heard.frames, heard.rate);
             plan.reach = plan.grains.iter().map(|grain| grain.before.max(grain.after)).fold(0.0, f64::max);
         } else {
-            plan.copies.push(Copy { from: 0.0, to: heard.frames as f64, fade: (0.0, 0.0), shift: 0 });
+            plan.copies.push(Copy {
+                from: 0.0,
+                to: heard.frames as f64,
+                fade: (0.0, 0.0),
+                shift: 0,
+            });
         }
         plan
     }
@@ -127,7 +147,11 @@ struct Asked<'a> {
 
 impl<'a> Asked<'a> {
     fn new(heard: &Heard, notes: &'a [Note]) -> Asked<'a> {
-        Asked { notes, asks: asks(&heard.curve, notes), rate: heard.rate }
+        Asked {
+            notes,
+            asks: asks(&heard.curve, notes),
+            rate: heard.rate,
+        }
     }
 
     fn at(&self, sample: f64) -> Ask {
@@ -135,7 +159,10 @@ impl<'a> Asked<'a> {
         let below = (at as usize).min(self.asks.len() - 1);
         let (a, b) = (self.asks[below], self.asks[(below + 1).min(self.asks.len() - 1)]);
         let along = at - below as f64;
-        Ask { pitch: a.pitch + (b.pitch - a.pitch) * along, formant: a.formant + (b.formant - a.formant) * along }
+        Ask {
+            pitch: a.pitch + (b.pitch - a.pitch) * along,
+            formant: a.formant + (b.formant - a.formant) * along,
+        }
     }
 
     /// Where a sample of the recording is heard, by its note's edges: past
@@ -163,7 +190,9 @@ impl<'a> Asked<'a> {
     /// Whether anything's asked between two samples: a pitch, a formant, or
     /// another pace.
     fn leaves_alone(&self, from: f64, to: f64) -> bool {
-        self.at(from).is_nothing() && self.at(to).is_nothing() && ((self.heard_at(to) - self.heard_at(from)) - (to - from)).abs() < 1e-4 * (to - from)
+        self.at(from).is_nothing()
+            && self.at(to).is_nothing()
+            && ((self.heard_at(to) - self.heard_at(from)) - (to - from)).abs() < 1e-4 * (to - from)
     }
 }
 
@@ -173,7 +202,10 @@ fn asks(curve: &[f32], notes: &[Note]) -> Vec<Ask> {
     for (n, note) in notes.iter().enumerate() {
         let shape = shape(curve, note);
         let joined = |other: Option<&Note>, gap: f64| other.is_some() && gap < GLIDE;
-        let before = joined(n.checked_sub(1).map(|n| &notes[n]), n.checked_sub(1).map_or(f64::MAX, |n| note.start - notes[n].end));
+        let before = joined(
+            n.checked_sub(1).map(|n| &notes[n]),
+            n.checked_sub(1).map_or(f64::MAX, |n| note.start - notes[n].end),
+        );
         let after = joined(notes.get(n + 1), notes.get(n + 1).map_or(f64::MAX, |next| next.start - note.end));
         for (k, (drift, vibrato)) in shape.drift.iter().zip(&shape.vibrato).enumerate() {
             let at = (shape.first + k) as f64 * CURVE_HOP;
@@ -183,7 +215,10 @@ fn asks(curve: &[f32], notes: &[Note]) -> Vec<Ask> {
             let own = glide(before, at - note.start).min(glide(after, note.end - at));
             let drift = (note.edit.drift - 1.0) * f64::from(*drift);
             let vibrato = (note.edit.vibrato - 1.0) * f64::from(*vibrato);
-            asks[shape.first + k] = Ask { pitch: note.edit.shift + (drift + vibrato) * own, formant: note.edit.formant };
+            asks[shape.first + k] = Ask {
+                pitch: note.edit.shift + (drift + vibrato) * own,
+                formant: note.edit.formant,
+            };
         }
     }
     ease(&mut asks, curve, notes);
@@ -193,7 +228,11 @@ fn asks(curve: &[f32], notes: &[Note]) -> Vec<Ask> {
 /// A take's pitch curve ([`Heard::curve`]) as `notes` ask for it: what's
 /// heard once it's rendered, over the time it was sung.
 pub fn asked_curve(curve: &[f32], notes: &[Note]) -> Vec<f32> {
-    curve.iter().zip(asks(curve, notes)).map(|(pitch, ask)| pitch + ask.pitch as f32).collect()
+    curve
+        .iter()
+        .zip(asks(curve, notes))
+        .map(|(pitch, ask)| pitch + ask.pitch as f32)
+        .collect()
 }
 
 /// 0 to 1 as `x` goes 0 to 1, level at both ends.
@@ -220,7 +259,10 @@ fn ease(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
         let (a, b) = (asks[from], asks[to]);
         for (n, ask) in asks[from..=to].iter_mut().enumerate() {
             let along = smooth(n as f64 / (to - from) as f64);
-            *ask = Ask { pitch: a.pitch + (b.pitch - a.pitch) * along, formant: a.formant + (b.formant - a.formant) * along };
+            *ask = Ask {
+                pitch: a.pitch + (b.pitch - a.pitch) * along,
+                formant: a.formant + (b.formant - a.formant) * along,
+            };
         }
     }
     hold(asks, curve, notes);
@@ -234,7 +276,10 @@ fn hold(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
     let voiced = |n: usize| !curve[n].is_nan();
     let kept = |ask: Ask, away: usize| {
         let part = 1.0 - smooth(away as f64 * CURVE_HOP / TOUCHING - 1.0);
-        Ask { pitch: ask.pitch * part, formant: ask.formant * part }
+        Ask {
+            pitch: ask.pitch * part,
+            formant: ask.formant * part,
+        }
     };
     for (n, note) in notes.iter().enumerate() {
         let (first, last) = (point(note.start), point(note.end));
@@ -278,7 +323,12 @@ impl Layout<'_> {
         }
         self.pause(before, self.heard.frames as f64, 0, plan);
         let end = self.heard.frames as f64;
-        plan.copies.push(Copy { from: self.copying, to: end, fade: (self.fade, 0.0), shift: self.shift });
+        plan.copies.push(Copy {
+            from: self.copying,
+            to: end,
+            fade: (self.fade, 0.0),
+            shift: self.shift,
+        });
     }
 
     /// A pause of the recording from sample `from` to `to`, by whose end the
@@ -325,7 +375,12 @@ impl Layout<'_> {
     /// From `heard` on, play another copy, the two fading over `fade`.
     fn splice(&mut self, heard: f64, fade: f64, shift: i64, plan: &mut Plan) {
         let from = heard.max(self.copying + self.fade);
-        plan.copies.push(Copy { from: self.copying, to: from + fade, fade: (self.fade, fade), shift: self.shift });
+        plan.copies.push(Copy {
+            from: self.copying,
+            to: from + fade,
+            fade: (self.fade, fade),
+            shift: self.shift,
+        });
         (self.copying, self.fade, self.shift) = (from, fade, shift);
     }
 
@@ -362,11 +417,21 @@ impl Layout<'_> {
     fn edited(&mut self, marks: &[Mark], first: usize, last: usize, plan: &mut Plan) -> usize {
         let start = marks[first].at + self.shift as f64;
         let lead = (marks[first].period).min(start - self.copying - self.fade).max(1.0);
-        plan.copies.push(Copy { from: self.copying, to: start, fade: (self.fade, lead), shift: self.shift });
+        plan.copies.push(Copy {
+            from: self.copying,
+            to: start,
+            fade: (self.fade, lead),
+            shift: self.shift,
+        });
         // How far this stretch is from where the notes' edges say: under a
         // period, left from the last time grains met a copy.
         let end = self.asked.heard_at(marks[last].at);
-        let mut laid = Laid { at: start, mark: first, before: lead, follows_grain: false };
+        let mut laid = Laid {
+            at: start,
+            mark: first,
+            before: lead,
+            follows_grain: false,
+        };
         loop {
             let mark = &marks[laid.mark];
             let ask = self.asked.at(mark.at);
@@ -379,9 +444,20 @@ impl Layout<'_> {
                 return self.meet_copy(marks, laid, last, speed, plan);
             }
             let after = spacing.min(most);
-            plan.grains.push(Grain { at: laid.at, source: mark.at, before: laid.before.min(most), after, speed });
+            plan.grains.push(Grain {
+                at: laid.at,
+                source: mark.at,
+                before: laid.before.min(most),
+                after,
+                speed,
+            });
             let mark = self.nearest(marks, next, laid.mark, last);
-            laid = Laid { at: next, mark, before: spacing, follows_grain: true };
+            laid = Laid {
+                at: next,
+                mark,
+                before: spacing,
+                follows_grain: true,
+            };
         }
     }
 
@@ -395,10 +471,20 @@ impl Layout<'_> {
         // Up to half a sample to a whole one: the grain before reaches as
         // much further.
         let nudge = source + shift - laid.at;
-        if let Some(grain) = plan.grains.last_mut().filter(|grain| laid.follows_grain && grain.after == laid.before) {
+        if let Some(grain) = plan
+            .grains
+            .last_mut()
+            .filter(|grain| laid.follows_grain && grain.after == laid.before)
+        {
             grain.after += nudge;
         }
-        plan.grains.push(Grain { at: source + shift, source, before: (laid.before + nudge).min(after / speed), after, speed: 1.0 });
+        plan.grains.push(Grain {
+            at: source + shift,
+            source,
+            before: (laid.before + nudge).min(after / speed),
+            after,
+            speed: 1.0,
+        });
         (self.copying, self.fade, self.shift) = (source + shift, after, shift as i64);
         mark
     }

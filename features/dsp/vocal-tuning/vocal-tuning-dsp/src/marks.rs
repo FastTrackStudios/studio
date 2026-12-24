@@ -32,9 +32,19 @@ const FEWEST: usize = 4;
 pub(crate) fn runs(samples: &[f32], rate: f64, frames: &[F0Frame]) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for (first, last) in voiced(frames) {
-        let walk = Walk { samples, rate, frames, first, last };
+        let walk = Walk {
+            samples,
+            rate,
+            frames,
+            first,
+            last,
+        };
         let after = runs.last().map_or(0.0, |run: &Run| run.span().1);
-        let marks: Vec<Mark> = walk.marks().into_iter().filter(|mark| mark.at > after + 0.5 * mark.period).collect();
+        let marks: Vec<Mark> = walk
+            .marks()
+            .into_iter()
+            .filter(|mark| mark.at > after + 0.5 * mark.period)
+            .collect();
         if marks.len() >= FEWEST {
             runs.push(Run { marks });
         }
@@ -85,7 +95,10 @@ impl Walk<'_> {
         let hz = |n: usize| {
             let n = n.clamp(self.first, self.last);
             // A bridged frame's pitch is a guess: take the one before it.
-            let sure = (self.first..=n).rev().find(|n| self.frames[*n].confidence >= VOICED).unwrap_or(self.first);
+            let sure = (self.first..=n)
+                .rev()
+                .find(|n| self.frames[*n].confidence >= VOICED)
+                .unwrap_or(self.first);
             f64::from(self.frames[sure].hz)
         };
         let (a, b) = (hz(below), hz(below + 1));
@@ -148,7 +161,11 @@ impl Walk<'_> {
                 return;
             }
             if way < 0.0 {
-                marks.push(Mark { at: next, period: step, clarity });
+                marks.push(Mark {
+                    at: next,
+                    period: step,
+                    clarity,
+                });
             }
             at = next;
         }
@@ -179,7 +196,11 @@ impl Walk<'_> {
         let best = (1..scores.len() - 1).max_by(|a, b| scores[*a].total_cmp(&scores[*b]))?;
         let (before, peak, after) = (scores[best - 1], scores[best], scores[best + 1]);
         let bend = before - 2.0 * peak + after;
-        let aside = if bend < 0.0 { f64::from(0.5 * (before - after) / bend).clamp(-0.5, 0.5) } else { 0.0 };
+        let aside = if bend < 0.0 {
+            f64::from(0.5 * (before - after) / bend).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        };
         Some(((near - 1 + best as i64) as f64 + aside, peak))
     }
 }

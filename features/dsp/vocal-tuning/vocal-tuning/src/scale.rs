@@ -98,7 +98,10 @@ pub struct Scale {
 
 impl Scale {
     /// Every semitone.
-    pub const CHROMATIC: Scale = Scale { root: 0, kind: ScaleKind::Chromatic };
+    pub const CHROMATIC: Scale = Scale {
+        root: 0,
+        kind: ScaleKind::Chromatic,
+    };
 
     pub const fn new(root: u8, kind: ScaleKind) -> Scale {
         Scale { root: root % 12, kind }
@@ -141,7 +144,9 @@ pub fn best_scale(notes: &[crate::Note]) -> Option<Scale> {
         let inside: f64 = scale.kind.steps().iter().map(|step| at(*step)).sum();
         inside + 0.3 * at(0) + 0.2 * at(7) + 0.1 * at(third)
     };
-    let keys: Vec<Scale> = (0..12).flat_map(|root| [ScaleKind::Major, ScaleKind::Minor].map(|kind| Scale::new(root, kind))).collect();
+    let keys: Vec<Scale> = (0..12)
+        .flat_map(|root| [ScaleKind::Major, ScaleKind::Minor].map(|kind| Scale::new(root, kind)))
+        .collect();
     keys.into_iter().max_by(|a, b| fit(a).total_cmp(&fit(b)))
 }
 
@@ -179,7 +184,10 @@ impl FromStr for Scale {
             return Ok(Scale::CHROMATIC);
         }
         let letter = text.chars().next().ok_or_else(unknown)?;
-        let natural = NAMES.iter().position(|name| name.len() == 1 && name.starts_with(letter.to_ascii_uppercase())).ok_or_else(unknown)?;
+        let natural = NAMES
+            .iter()
+            .position(|name| name.len() == 1 && name.starts_with(letter.to_ascii_uppercase()))
+            .ok_or_else(unknown)?;
         let rest = &text[letter.len_utf8()..];
         let (root, rest) = match rest.strip_prefix(['#', '♯']) {
             Some(rest) => (natural + 1, rest),

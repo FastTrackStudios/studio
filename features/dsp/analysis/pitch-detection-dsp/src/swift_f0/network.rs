@@ -27,7 +27,12 @@ struct Rows {
 
 impl Rows {
     fn new(channels: usize, bands: usize, frames: usize) -> Self {
-        Self { channels, bands, frames, data: vec![0.0; channels * bands * frames] }
+        Self {
+            channels,
+            bands,
+            frames,
+            data: vec![0.0; channels * bands * frames],
+        }
     }
 
     fn row(&self, channel: usize, band: usize) -> &[f32] {
@@ -76,7 +81,9 @@ impl Conv {
                 out.fill(self.bias[channel]);
                 for from in 0..self.inputs {
                     for tap in 0..over_bands {
-                        let Some(at) = (band + tap * self.dilation).checked_sub(self.pad.0) else { continue };
+                        let Some(at) = (band + tap * self.dilation).checked_sub(self.pad.0) else {
+                            continue;
+                        };
                         if at >= input.bands {
                             continue;
                         }
@@ -165,7 +172,12 @@ struct Reader(core::slice::ChunksExact<'static, u8>);
 
 impl Reader {
     fn take(&mut self, count: usize) -> Vec<f32> {
-        let values: Vec<f32> = self.0.by_ref().take(count).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let values: Vec<f32> = self
+            .0
+            .by_ref()
+            .take(count)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect();
         assert_eq!(values.len(), count, "weights.bin is the size the network was written for");
         values
     }
@@ -180,13 +192,25 @@ impl Reader {
         let window = (0..size)
             .map(|n| (0.5 - 0.5 * (core::f64::consts::TAU * n as f64 / size as f64).cos()) as f32)
             .collect();
-        Spectrum { fft: planner.plan_fft_forward(size), window, bands }
+        Spectrum {
+            fft: planner.plan_fft_forward(size),
+            window,
+            bands,
+        }
     }
 
     fn conv(&mut self, (outputs, inputs): (usize, usize), taps: (usize, usize), dilation: usize) -> Conv {
         let weights = self.take(outputs * inputs * taps.0 * taps.1);
         let same = dilation * (taps.0 - 1) / 2;
-        Conv { outputs, inputs, taps, dilation, pad: (same, same), weights, bias: self.take(outputs) }
+        Conv {
+            outputs,
+            inputs,
+            taps,
+            dilation,
+            pad: (same, same),
+            weights,
+            bias: self.take(outputs),
+        }
     }
 }
 
@@ -212,7 +236,17 @@ impl Network {
         let sure = read.conv((1, 16), (1, 1), 1);
         let log_pitches = read.take(PITCHES).into_iter().map(|hz| f64::from(hz).ln()).collect();
         assert!(read.0.next().is_none(), "weights.bin holds nothing the network doesn't use");
-        Self { spectra, first, around, narrow: Conv { pad: (1, 0), ..narrow }, pitch, sure_view, sure_mix, sure, log_pitches }
+        Self {
+            spectra,
+            first,
+            around,
+            narrow: Conv { pad: (1, 0), ..narrow },
+            pitch,
+            sure_view,
+            sure_mix,
+            sure,
+            log_pitches,
+        }
     }
 
     /// A frame per hop of `audio` (at 16 kHz).
@@ -243,13 +277,18 @@ impl Network {
             let most = clues.row_mut(channel, 0);
             most.fill(f32::NEG_INFINITY);
             for band in 0..seen.bands {
-                most.iter_mut().zip(seen.row(channel, band)).for_each(|(most, x)| *most = most.max(*x));
+                most.iter_mut()
+                    .zip(seen.row(channel, band))
+                    .for_each(|(most, x)| *most = most.max(*x));
             }
         }
         clues.row_mut(4, 0).copy_from_slice(&level);
         let sure = self.sure.run(&self.sure_mix.run(&clues).relu());
         (0..frames)
-            .map(|t| F0Frame { hz: self.pitch_at(&choices, t), confidence: 1.0 / (1.0 + (-sure.row(0, 0)[t]).exp()) })
+            .map(|t| F0Frame {
+                hz: self.pitch_at(&choices, t),
+                confidence: 1.0 / (1.0 + (-sure.row(0, 0)[t]).exp()),
+            })
             .collect()
     }
 

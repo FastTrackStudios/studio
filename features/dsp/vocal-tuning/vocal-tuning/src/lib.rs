@@ -83,7 +83,15 @@ pub struct NoteEdit {
 }
 
 impl NoteEdit {
-    pub const NONE: NoteEdit = NoteEdit { shift: 0.0, drift: 1.0, vibrato: 1.0, formant: 0.0, gain: 0.0, start: 0.0, end: 0.0 };
+    pub const NONE: NoteEdit = NoteEdit {
+        shift: 0.0,
+        drift: 1.0,
+        vibrato: 1.0,
+        formant: 0.0,
+        gain: 0.0,
+        start: 0.0,
+        end: 0.0,
+    };
 
     /// Whether it leaves the note as sung.
     pub fn is_none(&self) -> bool {
@@ -133,7 +141,15 @@ impl Note {
     }
 
     fn is_valid(&self) -> bool {
-        let NoteEdit { shift, drift, vibrato, formant, gain, start, end } = self.edit;
+        let NoteEdit {
+            shift,
+            drift,
+            vibrato,
+            formant,
+            gain,
+            start,
+            end,
+        } = self.edit;
         let (plays_from, plays_to) = self.plays();
         self.start >= 0.0
             && self.end > self.start
@@ -185,7 +201,10 @@ impl Tuning {
             }
             fits
         });
-        Some(Tuning { notes, bypass: data.get(BYPASS) == Some(&KindValue::Flag(true)) })
+        Some(Tuning {
+            notes,
+            bypass: data.get(BYPASS) == Some(&KindValue::Flag(true)),
+        })
     }
 
     /// `data` with this tuning in place of the one it had, its other

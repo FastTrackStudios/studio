@@ -45,7 +45,13 @@ impl Camera {
         let row = (extent.height / (high - low + 3.0)).clamp(ROW.0, 40.0);
         let zoom = extent.width.max(1.0) / ((to - from).max(0.05) * 1.04);
         let middle = (low + high) / 2.0;
-        Camera { from: (from + to) / 2.0 - extent.width / zoom / 2.0, zoom, top: middle + extent.height / row / 2.0, row }.held(extent)
+        Camera {
+            from: (from + to) / 2.0 - extent.width / zoom / 2.0,
+            zoom,
+            top: middle + extent.height / row / 2.0,
+            row,
+        }
+        .held(extent)
     }
 
     #[must_use]
@@ -76,10 +82,18 @@ impl Camera {
         let row = self.row.clamp(ROW.0, ROW.1);
         let shown = extent.width / zoom;
         let (first, last) = (extent.start - shown * 0.05, extent.end - shown * 0.95);
-        let from = if last <= first { (first + last) / 2.0 } else { self.from.clamp(first, last) };
+        let from = if last <= first {
+            (first + last) / 2.0
+        } else {
+            self.from.clamp(first, last)
+        };
         let tall = extent.height / row;
         let (foot, head) = (extent.low - PAST + tall, extent.high + PAST);
-        let top = if foot >= head { (foot + head) / 2.0 } else { self.top.clamp(foot, head) };
+        let top = if foot >= head {
+            (foot + head) / 2.0
+        } else {
+            self.top.clamp(foot, head)
+        };
         Camera { from, zoom, top, row }
     }
 
@@ -87,20 +101,35 @@ impl Camera {
     #[must_use]
     pub fn zoomed(self, factor: f64, x: f64, extent: &Extent) -> Camera {
         let zoom = (self.zoom * factor).clamp(extent.least_zoom(), MAX_ZOOM);
-        Camera { from: self.time_at(x) - x / zoom, zoom, ..self }.held(extent)
+        Camera {
+            from: self.time_at(x) - x / zoom,
+            zoom,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Rows `factor` taller, the pitch at `y` staying there.
     #[must_use]
     pub fn rows_zoomed(self, factor: f64, y: f64, extent: &Extent) -> Camera {
         let row = (self.row * factor).clamp(ROW.0, ROW.1);
-        Camera { top: self.pitch_at(y) + y / row, row, ..self }.held(extent)
+        Camera {
+            top: self.pitch_at(y) + y / row,
+            row,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Moved by pixels: right and down positive.
     #[must_use]
     pub fn scrolled(self, across: f64, down: f64, extent: &Extent) -> Camera {
-        Camera { from: self.from + across / self.zoom, top: self.top - down / self.row, ..self }.held(extent)
+        Camera {
+            from: self.from + across / self.zoom,
+            top: self.top - down / self.row,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Moved only if `at` isn't comfortably in view, and then to put it a
@@ -111,7 +140,11 @@ impl Camera {
         if (extent.width * 0.05..=extent.width * 0.9).contains(&x) {
             return self;
         }
-        Camera { from: at - extent.width / self.zoom / 4.0, ..self }.held(extent)
+        Camera {
+            from: at - extent.width / self.zoom / 4.0,
+            ..self
+        }
+        .held(extent)
     }
 
     /// Moved only as far up or down as shows `pitch`.

@@ -107,7 +107,10 @@ fn grid(score: &Score, camera: &Camera, (width, height): (f64, f64), at: Affine,
         }
         for note in rows(camera, height) {
             let (top, foot) = row_of(camera, note);
-            add(if score.scale.has(note) { &mut inside } else { &mut outside }, Rect::new(x0, top, x1, foot));
+            add(
+                if score.scale.has(note) { &mut inside } else { &mut outside },
+                Rect::new(x0, top, x1, foot),
+            );
         }
     }
     for note in rows(camera, height) {
@@ -117,12 +120,21 @@ fn grid(score: &Score, camera: &Camera, (width, height): (f64, f64), at: Affine,
     fill(canvas, at, inks.outside, &outside);
     fill(canvas, at, inks.row, &inside);
     fill(canvas, at, inks.rule.multiply_alpha(0.5), &lines);
-    let looking = audio_editor::Camera { from: camera.from, zoom: camera.zoom, top: 0.0, lane: 1.0, gain: 1.0 };
+    let looking = audio_editor::Camera {
+        from: camera.from,
+        zoom: camera.zoom,
+        top: 0.0,
+        lane: 1.0,
+        gain: 1.0,
+    };
     let (mut bars, mut small) = (BezPath::new(), BezPath::new());
     for beat in beats(&score.tempo, &looking, width, 48.0) {
         let x = camera.x_of(beat.at).round();
         if (0.0..=width).contains(&x) {
-            add(if beat.bar.is_some() { &mut bars } else { &mut small }, Rect::new(x, 0.0, x + 1.0, height));
+            add(
+                if beat.bar.is_some() { &mut bars } else { &mut small },
+                Rect::new(x, 0.0, x + 1.0, height),
+            );
         }
     }
     fill(canvas, at, inks.rule, &small);
@@ -150,7 +162,12 @@ fn note(score: &Score, blob: &Blob, camera: &Camera, width: f64, at: Affine, can
     // No finer than half a pixel.
     let step = sung.map_or(1, |sung| ((0.5 / (sung.hop * camera.zoom)) as usize).max(1));
     let moments: Vec<(f64, usize)> = sung.map_or(Vec::new(), |sung| {
-        points.clone().step_by(step).map(|n| (x_of(n as f64 * sung.hop), n)).filter(|(x, _)| *x >= x0.max(0.0) - 2.0 && *x <= x1.min(width) + 2.0).collect()
+        points
+            .clone()
+            .step_by(step)
+            .map(|n| (x_of(n as f64 * sung.hop), n))
+            .filter(|(x, _)| *x >= x0.max(0.0) - 2.0 && *x <= x1.min(width) + 2.0)
+            .collect()
     });
 
     let half = |level: f64| (THIN + LOUD * level) * camera.row;
@@ -168,11 +185,26 @@ fn note(score: &Score, blob: &Blob, camera: &Camera, width: f64, at: Affine, can
             body.close_path();
         }
         // Until its curve is here, as loud as any.
-        _ => body = Rect::new(x0, middle - half(0.5), x1.max(x0 + 1.0), middle + half(0.5)).to_rounded_rect(3.0).to_path(0.1),
+        _ => {
+            body = Rect::new(x0, middle - half(0.5), x1.max(x0 + 1.0), middle + half(0.5))
+                .to_rounded_rect(3.0)
+                .to_path(0.1)
+        }
     }
     let doubtful = blob.doubt.is_some();
     let ink = if bypassed { inks.text_dim } else { inks.voice };
-    fill(canvas, at, ink.multiply_alpha(if picked { 0.95 } else if doubtful { 0.32 } else { 0.66 }), &body);
+    fill(
+        canvas,
+        at,
+        ink.multiply_alpha(if picked {
+            0.95
+        } else if doubtful {
+            0.32
+        } else {
+            0.66
+        }),
+        &body,
+    );
     if picked {
         line(canvas, at, 1.5, inks.text, &body);
     } else if doubtful {
@@ -199,7 +231,11 @@ fn note(score: &Score, blob: &Blob, camera: &Camera, width: f64, at: Affine, can
                 continue;
             }
             let point = (*x, camera.y_of(pitch.into()));
-            if begun { path.line_to(point) } else { path.move_to(point) }
+            if begun {
+                path.line_to(point)
+            } else {
+                path.move_to(point)
+            }
             begun = true;
         }
         line(canvas, at, 1.25, inks.text.multiply_alpha(if picked { 1.0 } else { 0.85 }), &path);
@@ -208,7 +244,14 @@ fn note(score: &Score, blob: &Blob, camera: &Camera, width: f64, at: Affine, can
     if x1 - x0 >= 40.0 && camera.row >= 11.0 {
         let color = if picked { inks.text } else { inks.text_dim };
         let top = middle - half(1.0) - 14.0;
-        theme::pages::text(canvas, at, (x0.max(0.0) + 2.0, top), 10.0, color, &tuning_editor::gesture::said(pitch));
+        theme::pages::text(
+            canvas,
+            at,
+            (x0.max(0.0) + 2.0, top),
+            10.0,
+            color,
+            &tuning_editor::gesture::said(pitch),
+        );
     }
 }
 
@@ -232,10 +275,25 @@ pub fn paint_keys(camera: &Camera, scale: Scale, inks: &Inks, (width, height): (
     fill(canvas, at, inks.rule.multiply_alpha(0.7), &lines);
     fill(canvas, at, inks.accent, &root);
     for note in rows(camera, height) {
-        let named = if camera.row >= 12.0 { scale.has(note) } else { note.rem_euclid(12) == 0 };
+        let named = if camera.row >= 12.0 {
+            scale.has(note)
+        } else {
+            note.rem_euclid(12) == 0
+        };
         if named {
-            let color = if note.rem_euclid(12) == i32::from(scale.root) { inks.text } else { inks.text_dim };
-            theme::pages::text(canvas, at, (width - 24.0, camera.y_of(f64::from(note)) - 6.5), 10.0, color, &note_name(note));
+            let color = if note.rem_euclid(12) == i32::from(scale.root) {
+                inks.text
+            } else {
+                inks.text_dim
+            };
+            theme::pages::text(
+                canvas,
+                at,
+                (width - 24.0, camera.y_of(f64::from(note)) - 6.5),
+                10.0,
+                color,
+                &note_name(note),
+            );
         }
     }
     canvas.pop();

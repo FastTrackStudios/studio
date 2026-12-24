@@ -25,20 +25,29 @@ impl Plan {
         out.fill(0.0);
         let to = from + out.len() as i64;
         for copy in self.copies_in(from, to) {
-            let Some((first, last)) = inside(copy.from, copy.to, from, out.len()) else { continue };
-            for (part, heard) in out[first..last].chunks_mut(scratch.len()).zip((from + first as i64..).step_by(scratch.len())) {
+            let Some((first, last)) = inside(copy.from, copy.to, from, out.len()) else {
+                continue;
+            };
+            for (part, heard) in out[first..last]
+                .chunks_mut(scratch.len())
+                .zip((from + first as i64..).step_by(scratch.len()))
+            {
                 let samples = &mut scratch[..part.len()];
                 recording(heard - copy.shift, samples);
                 copy.add(heard, part, samples);
             }
         }
         for grain in self.grains_in(from, to) {
-            let Some((first, last)) = inside(grain.at - grain.before, grain.at + grain.after, from, out.len()) else { continue };
+            let Some((first, last)) = inside(grain.at - grain.before, grain.at + grain.after, from, out.len()) else {
+                continue;
+            };
             let heard = from + first as i64;
             let (starts, ends) = grain.reads(heard, last - first);
             // A grain is a few periods: more than the scratch holds is no
             // voice's.
-            let Some(samples) = scratch.get_mut(..(ends - starts) as usize) else { continue };
+            let Some(samples) = scratch.get_mut(..(ends - starts) as usize) else {
+                continue;
+            };
             recording(starts, samples);
             self.add(grain, heard, &mut out[first..last], samples, starts);
         }
@@ -126,7 +135,10 @@ impl Grain {
     /// past the last.
     fn reads(&self, heard: i64, count: usize) -> (i64, i64) {
         let last = heard + count as i64 - 1;
-        (self.place(heard as f64) as i64 - BEFORE - 2, self.place(last as f64) as i64 + TAPS as i64 - BEFORE + 2)
+        (
+            self.place(heard as f64) as i64 - BEFORE - 2,
+            self.place(last as f64) as i64 + TAPS as i64 - BEFORE + 2,
+        )
     }
 }
 
@@ -181,6 +193,10 @@ fn read(recording: &[f32], below: i64, weights: &[f32; TAPS]) -> f32 {
     match usize::try_from(first).ok().and_then(|first| recording.get(first..first + TAPS)) {
         Some(near) => near.iter().zip(weights).map(|(x, weight)| x * weight).sum(),
         // At the edges of what there is.
-        None => weights.iter().enumerate().map(|(tap, weight)| sample(recording, first + tap as i64) * weight).sum(),
+        None => weights
+            .iter()
+            .enumerate()
+            .map(|(tap, weight)| sample(recording, first + tap as i64) * weight)
+            .sum(),
     }
 }

@@ -32,8 +32,16 @@ impl From<&Curve> for Sung {
         let loudest = curve.loudness.iter().copied().filter(|x| x.is_finite()).fold(f32::MIN, f32::max);
         Sung {
             hop: curve.hop,
-            pitch: curve.pitch.iter().map(|pitch| if *pitch > 0.0 { *pitch } else { f32::NAN }).collect(),
-            level: curve.loudness.iter().map(|x| ((x - loudest) / 36.0 + 1.0).clamp(0.0, 1.0)).collect(),
+            pitch: curve
+                .pitch
+                .iter()
+                .map(|pitch| if *pitch > 0.0 { *pitch } else { f32::NAN })
+                .collect(),
+            level: curve
+                .loudness
+                .iter()
+                .map(|x| ((x - loudest) / 36.0 + 1.0).clamp(0.0, 1.0))
+                .collect(),
         }
     }
 }
@@ -50,7 +58,11 @@ impl Sung {
     /// The middle pitch from one second to another; none where nothing's sung.
     #[must_use]
     pub fn centre(&self, from: f64, to: f64) -> Option<f64> {
-        let mut pitches: Vec<f32> = self.pitch[self.points(from, to)].iter().copied().filter(|pitch| !pitch.is_nan()).collect();
+        let mut pitches: Vec<f32> = self.pitch[self.points(from, to)]
+            .iter()
+            .copied()
+            .filter(|pitch| !pitch.is_nan())
+            .collect();
         pitches.sort_by(f32::total_cmp);
         pitches.get(pitches.len() / 2).map(|pitch| f64::from(*pitch))
     }
@@ -75,7 +87,9 @@ impl Take {
     /// `item`, when it's audio.
     #[must_use]
     pub fn of(item: &Item, sung: impl FnOnce(&MediaId) -> Option<Rc<Sung>>) -> Option<Take> {
-        let audio = (item.kind == audio_item::KIND).then(|| AudioItem::from_data(&item.data)).flatten()?;
+        let audio = (item.kind == audio_item::KIND)
+            .then(|| AudioItem::from_data(&item.data))
+            .flatten()?;
         Some(Take {
             item: item.id,
             from: item.position,
@@ -104,7 +118,11 @@ impl Take {
         let rising = self.warp.at(high) >= self.warp.at(low);
         for _ in 0..40 {
             let middle = (low + high) / 2.0;
-            if (self.warp.at(middle) < second) == rising { low = middle } else { high = middle }
+            if (self.warp.at(middle) < second) == rising {
+                low = middle
+            } else {
+                high = middle
+            }
         }
         self.from + (low + high) / 2.0
     }
@@ -146,7 +164,10 @@ pub fn blobs(takes: &[Take], snap: &Snap) -> Vec<Blob> {
         let shown = notes.filter(|note| take.shows(note)).map(|note| {
             let (from, to) = take.span(note);
             Blob {
-                key: Key { item: take.item, note: note.id },
+                key: Key {
+                    item: take.item,
+                    note: note.id,
+                },
                 take: n,
                 note: *note,
                 from: from.max(take.from),
@@ -163,7 +184,9 @@ pub fn blobs(takes: &[Take], snap: &Snap) -> Vec<Blob> {
 #[must_use]
 pub fn range(blobs: &[Blob]) -> Option<(f64, f64)> {
     let pitches = blobs.iter().flat_map(|blob| [blob.note.sung, blob.note.pitch()]);
-    pitches.fold(None, |held, pitch| Some(held.map_or((pitch, pitch), |(low, high): (f64, f64)| (low.min(pitch), high.max(pitch)))))
+    pitches.fold(None, |held, pitch| {
+        Some(held.map_or((pitch, pitch), |(low, high): (f64, f64)| (low.min(pitch), high.max(pitch))))
+    })
 }
 
 /// The takes `actions` change, as they come out; refused whole when one is.

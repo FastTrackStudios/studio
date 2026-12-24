@@ -66,7 +66,9 @@ fn parse(args: &[String]) -> Result<Ask, String> {
             "--vibrato" => ask.snap.vibrato = number(value()?)?,
             "--notes" => {
                 let ids = value()?.split(',').map(|id| id.trim().parse().map(NoteId));
-                ask.notes = ids.collect::<Result<_, _>>().map_err(|_| "--notes are their numbers: 3,4,9".to_owned())?;
+                ask.notes = ids
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| "--notes are their numbers: 3,4,9".to_owned())?;
             }
             "--all" => ask.all = true,
             "--json" => ask.json = true,
@@ -108,10 +110,16 @@ fn run(ask: &Ask) -> Result<i32, String> {
 /// The action a command on an item of the song is, and its arguments.
 fn on_item(ask: &Ask, words: &[&str]) -> Result<(&'static str, Value), String> {
     let id = |word: &str| word.parse::<u64>().map_err(|_| format!("{word} isn't an item's id"));
-    let snap = Snap { scale: ask.key.unwrap_or(Scale::CHROMATIC), ..ask.snap };
+    let snap = Snap {
+        scale: ask.key.unwrap_or(Scale::CHROMATIC),
+        ..ask.snap
+    };
     Ok(match words {
         ["analyse", first, more @ ..] => {
-            let items = std::iter::once(first).chain(more).map(|word| id(word)).collect::<Result<Vec<_>, _>>()?;
+            let items = std::iter::once(first)
+                .chain(more)
+                .map(|word| id(word))
+                .collect::<Result<Vec<_>, _>>()?;
             ("tuner.analyse_takes", json!({ "items": items }))
         }
         ["notes", item] => ("tuning_read.list_tuned_notes", json!({ "id": id(item)? })),
@@ -121,10 +129,16 @@ fn on_item(ask: &Ask, words: &[&str]) -> Result<(&'static str, Value), String> {
             if ask.key.is_none() {
                 return Err("say the song's key: --key \"A major\" (or --key chromatic)".into());
             }
-            ("tuning.snap_tuned_notes", json!({ "id": id(item)?, "notes": ask.notes, "snap": snap, "doubtful": ask.all }))
+            (
+                "tuning.snap_tuned_notes",
+                json!({ "id": id(item)?, "notes": ask.notes, "snap": snap, "doubtful": ask.all }),
+            )
         }
         ["measure", item] => ("tuning_read.measure_tuning", json!({ "id": id(item)? })),
-        ["render", item, out] => ("tuner.render_tuned_take", json!({ "id": id(item)?, "file": std::path::absolute(out).map_err(|why| why.to_string())? })),
+        ["render", item, out] => (
+            "tuner.render_tuned_take",
+            json!({ "id": id(item)?, "file": std::path::absolute(out).map_err(|why| why.to_string())? }),
+        ),
         ["bypass", item, on @ ("on" | "off")] => ("tuning.bypass_tuning", json!({ "id": id(item)?, "bypass": *on == "on" })),
         ["undo"] => ("history.undo", json!({})),
         _ => return Err("what to do, and with which item or file?".into()),
@@ -147,29 +161,46 @@ fn read(path: &Path) -> Result<Take, String> {
         hound::SampleFormat::Float => wav.samples::<f32>().collect::<Result<_, _>>().map_err(words)?,
         hound::SampleFormat::Int => {
             let full = (1i64 << (spec.bits_per_sample - 1)) as f32;
-            wav.samples::<i32>().map(|sample| sample.map(|sample| sample as f32 / full)).collect::<Result<_, _>>().map_err(words)?
+            wav.samples::<i32>()
+                .map(|sample| sample.map(|sample| sample as f32 / full))
+                .collect::<Result<_, _>>()
+                .map_err(words)?
         }
     };
     let count = usize::from(spec.channels);
-    let channels: Vec<Vec<f32>> = (0..count).map(|n| samples.iter().skip(n).step_by(count).copied().collect()).collect();
-    let voice: Vec<f32> = samples.chunks_exact(count).map(|frame| frame.iter().sum::<f32>() / count as f32).collect();
+    let channels: Vec<Vec<f32>> = (0..count)
+        .map(|n| samples.iter().skip(n).step_by(count).copied().collect())
+        .collect();
+    let voice: Vec<f32> = samples
+        .chunks_exact(count)
+        .map(|frame| frame.iter().sum::<f32>() / count as f32)
+        .collect();
     let heard = Heard::listen(&voice, f64::from(spec.sample_rate));
     let notes = heard.notes();
     if notes.is_empty() {
         return Err(format!("{}: nothing sung was heard in it", path.display()));
     }
-    Ok(Take { rate: spec.sample_rate, channels, heard, tuning: Tuning { notes, bypass: false } })
+    Ok(Take {
+        rate: spec.sample_rate,
+        channels,
+        heard,
+        tuning: Tuning { notes, bypass: false },
+    })
 }
 
 impl Ask {
     /// The snap asked for, on the scale said or the one `tuning` fits best.
     fn snap_for(&self, tuning: &Tuning) -> Snap {
-        Snap { scale: self.key.or_else(|| best_scale(&tuning.notes)).unwrap_or(Scale::CHROMATIC), ..self.snap }
+        Snap {
+            scale: self.key.or_else(|| best_scale(&tuning.notes)).unwrap_or(Scale::CHROMATIC),
+            ..self.snap
+        }
     }
 
     /// Whether what's proposed is to be done.
     fn takes(&self, proposed: &Proposed) -> bool {
-        (self.notes.is_empty() || self.notes.contains(&proposed.note)) && (self.all || proposed.doubt.is_none() || self.notes.contains(&proposed.note))
+        (self.notes.is_empty() || self.notes.contains(&proposed.note))
+            && (self.all || proposed.doubt.is_none() || self.notes.contains(&proposed.note))
     }
 }
 
@@ -178,7 +209,11 @@ fn print_file(ask: &Ask, what: &str, path: &Path) -> Result<(), String> {
     let snap = ask.snap_for(&take.tuning);
     let proposed = propose(&take.tuning.notes, &snap);
     if ask.json {
-        let answer = if what == "notes" { json!({ "scale": best_scale(&take.tuning.notes), "notes": take.tuning.notes }) } else { json!({ "snap": snap, "notes": proposed }) };
+        let answer = if what == "notes" {
+            json!({ "scale": best_scale(&take.tuning.notes), "notes": take.tuning.notes })
+        } else {
+            json!({ "snap": snap, "notes": proposed })
+        };
         println!("{answer}");
         return Ok(());
     }
@@ -189,7 +224,11 @@ fn print_file(ask: &Ask, what: &str, path: &Path) -> Result<(), String> {
 /// A line a note: when, what, how far off, how sure, and what's proposed.
 fn table(tuning: &Tuning, snap: &Snap, proposed: &[Proposed]) -> String {
     use std::fmt::Write as _;
-    let mut text = format!("{} notes, {}\n   #    start   length  note   cents  sure  moves\n", tuning.notes.len(), snap.scale);
+    let mut text = format!(
+        "{} notes, {}\n   #    start   length  note   cents  sure  moves\n",
+        tuning.notes.len(),
+        snap.scale
+    );
     for (note, proposed) in tuning.notes.iter().zip(proposed) {
         let doubt = match proposed.doubt {
             None => "",
@@ -227,10 +266,18 @@ fn render_file(ask: &Ask, path: &Path, out: &Path) -> Result<(), String> {
     let plan = Plan::new(&take.heard, &tuned);
     let channels: Vec<Vec<f32>> = take.channels.iter().map(|channel| plan.render_whole(channel)).collect();
     let words = |why: hound::Error| format!("{}: {why}", out.display());
-    let spec = hound::WavSpec { channels: channels.len() as u16, sample_rate: take.rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: channels.len() as u16,
+        sample_rate: take.rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut wav = hound::WavWriter::create(out, spec).map_err(words)?;
     for n in 0..channels[0].len() {
-        channels.iter().try_for_each(|channel| wav.write_sample(channel[n])).map_err(words)?;
+        channels
+            .iter()
+            .try_for_each(|channel| wav.write_sample(channel[n]))
+            .map_err(words)?;
     }
     wav.finalize().map_err(words)?;
     print!("{}", table(&take.tuning, &snap, &proposed));
@@ -289,21 +336,30 @@ mod tests {
     fn a_file_is_written_tuned_its_doubtful_notes_left_alone() {
         let folder = tempfile::tempdir().unwrap();
         let (take, out) = (folder.path().join("take.wav"), folder.path().join("tuned.wav"));
-        let spec = hound::WavSpec { channels: 1, sample_rate: 44_100, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 44_100,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
         let mut wav = hound::WavWriter::create(&take, spec).unwrap();
         // A3 30 cents sharp, then a B flat, which A major hasn't.
         for (pitch, count) in [(57.3, 40_000), (58.0, 40_000)] {
             for n in 0..count {
                 let t = f64::from(n) / 44_100.0 * std::f64::consts::TAU * vocal_tuning_dsp::to_hz(pitch);
                 let level = (f64::from(n.min(count - n)) / 1_500.0).min(1.0) * 1_500_000.0;
-                wav.write_sample((level * (1..10).map(|h| (t * f64::from(h)).sin() / f64::from(h)).sum::<f64>()) as i32).unwrap();
+                wav.write_sample((level * (1..10).map(|h| (t * f64::from(h)).sin() / f64::from(h)).sum::<f64>()) as i32)
+                    .unwrap();
             }
         }
         wav.finalize().unwrap();
         let text = format!("render|{}|{}|--key|A major|--strength|1", take.display(), out.display());
         assert_eq!(tune(&args(&text)), 0);
         let heard = read(&out).unwrap().tuning.notes;
-        assert!((heard[0].sung - 57.0).abs() < 0.03 && (heard[1].sung - 58.0).abs() < 0.03, "{heard:?}");
+        assert!(
+            (heard[0].sung - 57.0).abs() < 0.03 && (heard[1].sung - 58.0).abs() < 0.03,
+            "{heard:?}"
+        );
         assert_eq!(tune(&args(&text)), 2, "never over a file");
     }
 }

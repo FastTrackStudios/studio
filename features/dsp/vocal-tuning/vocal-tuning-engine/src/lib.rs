@@ -71,7 +71,10 @@ struct State {
 enum Known {
     Heard(Arc<Heard>),
     /// Tried then; the web has no clock here, and tries at every asking.
-    Unreadable { why: String, tried: Option<Instant> },
+    Unreadable {
+        why: String,
+        tried: Option<Instant>,
+    },
 }
 
 impl TakeTuner {
@@ -85,7 +88,14 @@ impl TakeTuner {
     }
 
     fn with(media: MediaStoreRef, jobs: Option<JobsRef>) -> TakeTuner {
-        let shared = Shared { media, jobs, state: Mutex::default(), changed: Condvar::new(), wakes: Mutex::default(), ended: AtomicU64::new(0) };
+        let shared = Shared {
+            media,
+            jobs,
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            wakes: Mutex::default(),
+            ended: AtomicU64::new(0),
+        };
         TakeTuner { shared: Arc::new(shared) }
     }
 
@@ -118,7 +128,10 @@ impl TakeTuner {
 
     fn analyse(&self, items: &Items, ids: &[ItemId], again: bool) -> Result<Vec<TuningAction>, TunerError> {
         // Every item is looked at before any is listened to.
-        let takes = ids.iter().map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning))).collect::<Result<Vec<_>, _>>()?;
+        let takes = ids
+            .iter()
+            .map(|id| take_of(items, *id).map(|(source, tuning)| (*id, source, tuning)))
+            .collect::<Result<Vec<_>, _>>()?;
         takes
             .into_iter()
             .filter(|(_, _, tuning)| again || tuning.is_none())
@@ -137,7 +150,10 @@ impl TakeTuner {
             true => recording.channels.iter().map(|channel| plan.render_whole(channel)).collect(),
             false => recording.channels.clone(),
         };
-        let tuned = Recording { rate: recording.rate, channels };
+        let tuned = Recording {
+            rate: recording.rate,
+            channels,
+        };
         Ok((recording, tuned))
     }
 
@@ -147,26 +163,45 @@ impl TakeTuner {
         let heard = Heard::listen(&after, f64::from(tuned.rate));
         let notes: Vec<Measured> = measure::landed(tuning, &heard)
             .iter()
-            .map(|landed| Measured { note: landed.note, asked: landed.asked, heard: landed.heard, off: landed.off() })
+            .map(|landed| Measured {
+                note: landed.note,
+                asked: landed.asked,
+                heard: landed.heard,
+                off: landed.off(),
+            })
             .collect();
         let mut off: Vec<f64> = notes.iter().map(|note| note.off.abs()).collect();
         off.sort_by(f64::total_cmp);
         let colour = measure::colour(&before, &after, f64::from(tuned.rate), |at| heard.pitch_at(at).is_some());
-        Ok(TuningAnswer::Measured { median: off.get(off.len() / 2).copied().unwrap_or(0.0), most: off.last().copied().unwrap_or(0.0), notes, colour })
+        Ok(TuningAnswer::Measured {
+            median: off.get(off.len() / 2).copied().unwrap_or(0.0),
+            most: off.last().copied().unwrap_or(0.0),
+            notes,
+            colour,
+        })
     }
 }
 
 /// What audio item `id` plays, and its tuning if it has been analysed.
 fn take_of(items: &Items, id: ItemId) -> Result<(MediaId, Option<Tuning>), TunerError> {
     let item = items.get(id).ok_or(TuningError::NoSuchItem { id })?;
-    let audio = (item.kind == audio_item::KIND).then(|| AudioItem::from_data(&item.data)).flatten().ok_or(TuningError::NotAudio { id })?;
+    let audio = (item.kind == audio_item::KIND)
+        .then(|| AudioItem::from_data(&item.data))
+        .flatten()
+        .ok_or(TuningError::NotAudio { id })?;
     Ok((audio.source, Tuning::from_data(&item.data)))
 }
 
 fn listed(note: &Note) -> Listed {
     let cents = |pitch: f64| (pitch - pitch.round()) * 100.0;
     let plays_at = note.pitch();
-    Listed { note: *note, name: note_name(note.sung.round() as i32), cents: cents(note.sung), plays_at, plays_cents: cents(plays_at) }
+    Listed {
+        note: *note,
+        name: note_name(note.sung.round() as i32),
+        cents: cents(note.sung),
+        plays_at,
+        plays_cents: cents(plays_at),
+    }
 }
 
 impl Tuner for TakeTuner {
@@ -188,7 +223,11 @@ impl Tuner for TakeTuner {
         match query {
             TuningQuery::ListTunedNotes { id } => {
                 let (_, tuning) = self.analysed(&items, id)?;
-                Ok(TuningAnswer::Notes { scale: best_scale(&tuning.notes), bypass: tuning.bypass, notes: tuning.notes.iter().map(listed).collect() })
+                Ok(TuningAnswer::Notes {
+                    scale: best_scale(&tuning.notes),
+                    bypass: tuning.bypass,
+                    notes: tuning.notes.iter().map(listed).collect(),
+                })
             }
             TuningQuery::ProposeTuning { id, snap } => {
                 let (_, tuning) = self.analysed(&items, id)?;
@@ -204,7 +243,11 @@ impl Tuner for TakeTuner {
             TuningQuery::GetSungCurve { id } => {
                 let heard = self.heard(&take_of(&items, id)?.0)?;
                 let pitch = heard.curve.iter().map(|pitch| if pitch.is_nan() { 0.0 } else { *pitch }).collect();
-                Ok(TuningAnswer::Curve(Curve { hop: CURVE_HOP, pitch, loudness: heard.loudness.clone() }))
+                Ok(TuningAnswer::Curve(Curve {
+                    hop: CURVE_HOP,
+                    pitch,
+                    loudness: heard.loudness.clone(),
+                }))
             }
         }
     }
@@ -212,7 +255,9 @@ impl Tuner for TakeTuner {
     fn take(&self, source: MediaId, tuning: Tuning, rate: u32) -> Option<Arc<dyn TunedTake>> {
         let mut state = self.shared.state();
         state.plans.retain(|(.., plan)| plan.strong_count() > 0);
-        let same = |(of, at, asked, plan): &(MediaId, u32, Tuning, Weak<Plan>)| (*of == source && *at == rate && *asked == tuning).then(|| plan.upgrade())?;
+        let same = |(of, at, asked, plan): &(MediaId, u32, Tuning, Weak<Plan>)| {
+            (*of == source && *at == rate && *asked == tuning).then(|| plan.upgrade())?
+        };
         if let Some(plan) = state.plans.iter().find_map(same) {
             return Some(plan);
         }
@@ -222,7 +267,9 @@ impl Tuner for TakeTuner {
         if !state.known.contains_key(&source) {
             state = self.shared.ask(&source, state);
         }
-        let Some(Known::Heard(heard)) = state.known.get(&source).cloned() else { return None };
+        let Some(Known::Heard(heard)) = state.known.get(&source).cloned() else {
+            return None;
+        };
         drop(state);
         let plan = Arc::new(Plan::new(&heard.at_rate(f64::from(rate)), &tuning));
         self.shared.state().plans.push((source, rate, tuning, Arc::downgrade(&plan)));
@@ -243,7 +290,11 @@ impl Tuner for TakeTuner {
 
     fn wait_heard(&self, most: Duration) -> bool {
         let state = self.shared.state();
-        let (state, _) = self.shared.changed.wait_timeout_while(state, most, |state| !state.waiting.is_empty()).unwrap_or_else(PoisonError::into_inner);
+        let (state, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(state, most, |state| !state.waiting.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
         state.waiting.is_empty()
     }
 
@@ -277,7 +328,11 @@ impl Shared {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let shared = self.clone();
-            if std::thread::Builder::new().name("vocal tuning".into()).spawn(move || shared.work()).is_ok() {
+            if std::thread::Builder::new()
+                .name("vocal tuning".into())
+                .spawn(move || shared.work())
+                .is_ok()
+            {
                 return state;
             }
         }
@@ -300,7 +355,10 @@ impl Shared {
                 Ok(heard) => Known::Heard(Arc::new(heard)),
                 Err(why) => {
                     tracing::warn!(source = source.0, why, "a take couldn't be heard: it plays as recorded");
-                    Known::Unreadable { why, tried: (!cfg!(target_arch = "wasm32")).then(Instant::now) }
+                    Known::Unreadable {
+                        why,
+                        tried: (!cfg!(target_arch = "wasm32")).then(Instant::now),
+                    }
                 }
             };
             let mut state = self.state();
@@ -318,7 +376,10 @@ impl Shared {
 
     #[tracing::instrument(skip(self), err)]
     fn hear(&self, source: &MediaId) -> Result<Heard, String> {
-        let job = self.jobs.as_ref().map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
+        let job = self
+            .jobs
+            .as_ref()
+            .map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
         let heard = Recording::read(&self.media, source).map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
         if let Some((jobs, id)) = job {
             jobs.finish(id);

@@ -30,7 +30,11 @@ pub fn landed(tuning: &Tuning, rendered: &Heard) -> Vec<Landed> {
         .iter()
         .filter_map(|note: &Note| {
             let (from, to) = note.plays();
-            Some(Landed { note: note.id, asked: note.pitch(), heard: rendered.centre(from, to)? })
+            Some(Landed {
+                note: note.id,
+                asked: note.pitch(),
+                heard: rendered.centre(from, to)?,
+            })
         })
         .collect()
 }
@@ -54,7 +58,11 @@ pub fn colour(a: &[f32], b: &[f32], rate: f64, counts: impl Fn(f64) -> bool) -> 
     let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(size);
     let edge = |band: usize| LOWEST * (HIGHEST / LOWEST).powf(band as f64 / BANDS as f64) * size as f64 / rate;
     let bands = |samples: &[f32]| -> Vec<f64> {
-        let mut time: Vec<f32> = samples.iter().enumerate().map(|(n, x)| x * (0.5 - 0.5 * (std::f32::consts::TAU * n as f32 / size as f32).cos())).collect();
+        let mut time: Vec<f32> = samples
+            .iter()
+            .enumerate()
+            .map(|(n, x)| x * (0.5 - 0.5 * (std::f32::consts::TAU * n as f32 / size as f32).cos()))
+            .collect();
         let mut bins = fft.make_output_vec();
         fft.process(&mut time, &mut bins).expect("the buffers are the plan's size");
         let levels: Vec<f64> = (0..BANDS)

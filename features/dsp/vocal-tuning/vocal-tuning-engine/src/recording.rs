@@ -30,14 +30,19 @@ impl Recording {
         if (channels[0].len() as u64) < frames.frames() {
             return Err(format!("only {} of its {} frames were read", channels[0].len(), frames.frames()));
         }
-        Ok(Recording { rate: frames.rate(), channels })
+        Ok(Recording {
+            rate: frames.rate(),
+            channels,
+        })
     }
 
     /// The voice in it: its channels' mean.
     pub fn voice(&self) -> Vec<f32> {
         match &self.channels[..] {
             [one] => one.clone(),
-            many => (0..many[0].len()).map(|n| many.iter().map(|channel| channel[n]).sum::<f32>() / many.len() as f32).collect(),
+            many => (0..many[0].len())
+                .map(|n| many.iter().map(|channel| channel[n]).sum::<f32>() / many.len() as f32)
+                .collect(),
         }
     }
 
@@ -45,11 +50,19 @@ impl Recording {
     /// there.
     pub fn write(&self, path: &str) -> Result<(), String> {
         let file = File::create_new(path).map_err(|why| why.to_string())?;
-        let spec = hound::WavSpec { channels: self.channels.len() as u16, sample_rate: self.rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let spec = hound::WavSpec {
+            channels: self.channels.len() as u16,
+            sample_rate: self.rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
         let words = |why: hound::Error| why.to_string();
         let mut wav = hound::WavWriter::new(BufWriter::new(file), spec).map_err(words)?;
         for n in 0..self.channels[0].len() {
-            self.channels.iter().try_for_each(|channel| wav.write_sample(channel[n])).map_err(words)?;
+            self.channels
+                .iter()
+                .try_for_each(|channel| wav.write_sample(channel[n]))
+                .map_err(words)?;
         }
         wav.finalize().map_err(words)
     }

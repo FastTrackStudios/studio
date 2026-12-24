@@ -1,6 +1,5 @@
 //! Mono audio at another rate, by a Kaiser-windowed sinc.
 
-
 /// Zero crossings either side of the kernel's centre.
 const CROSSINGS: f64 = 16.0;
 /// Kernel samples per zero crossing; between them it's interpolated.
@@ -17,7 +16,11 @@ pub fn resample(samples: &[f32], from: f64, to: f64) -> Vec<f32> {
     let reach = (CROSSINGS / cutoff).ceil() as i64;
     let taps = 2 * reach as usize + 1;
     // The weights to read `aside` of the way past a sample.
-    let weights = |aside: f64| -> Vec<f32> { (0..taps).map(|tap| (look_up(&kernel, (tap as f64 - reach as f64 - aside).abs() * cutoff) * cutoff) as f32).collect() };
+    let weights = |aside: f64| -> Vec<f32> {
+        (0..taps)
+            .map(|tap| (look_up(&kernel, (tap as f64 - reach as f64 - aside).abs() * cutoff) * cutoff) as f32)
+            .collect()
+    };
     // Between whole rates only so many places past a sample come up (one for
     // 48 to 16 kHz, 160 for 44.1), each worked out once.
     let (step, places) = whole_ratio(from, to);
@@ -73,7 +76,9 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 fn look_up(kernel: &[f64], crossings: f64) -> f64 {
     let at = crossings * STEPS as f64;
     let index = at as usize;
-    let Some(&[a, b]) = kernel.get(index..index + 2).and_then(|pair| pair.first_chunk::<2>()) else { return 0.0 };
+    let Some(&[a, b]) = kernel.get(index..index + 2).and_then(|pair| pair.first_chunk::<2>()) else {
+        return 0.0;
+    };
     a + (b - a) * (at - index as f64)
 }
 
@@ -83,7 +88,11 @@ fn kernel() -> Vec<f64> {
     (0..=CROSSINGS as usize * STEPS)
         .map(|n| {
             let x = n as f64 / STEPS as f64;
-            let sinc = if n == 0 { 1.0 } else { (core::f64::consts::PI * x).sin() / (core::f64::consts::PI * x) };
+            let sinc = if n == 0 {
+                1.0
+            } else {
+                (core::f64::consts::PI * x).sin() / (core::f64::consts::PI * x)
+            };
             let edge = 1.0 - (x / CROSSINGS).powi(2);
             sinc * bessel_i0(beta * edge.max(0.0).sqrt()) / bessel_i0(beta)
         })

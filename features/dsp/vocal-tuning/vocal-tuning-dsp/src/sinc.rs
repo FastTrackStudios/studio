@@ -21,7 +21,11 @@ fn weights(aside: f64) -> Weights {
     let half = TAPS as f64 / 2.0;
     let raw: [f64; TAPS] = std::array::from_fn(|tap| {
         let x = tap as f64 - (half - 1.0) - aside;
-        let sinc = if x == 0.0 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+        let sinc = if x == 0.0 {
+            1.0
+        } else {
+            (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+        };
         // Kaiser's window, near enough: a raised cosine to a power that
         // keeps the band flat to about 20 kHz at 48 kHz.
         let window = (std::f64::consts::FRAC_PI_2 * x / half).cos().max(0.0).powf(1.4);
