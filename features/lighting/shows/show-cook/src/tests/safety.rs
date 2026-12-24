@@ -132,6 +132,25 @@ fn a_panic_darkens_a_fixture_with_no_dimmer_whose_colour_is_an_intent() {
     assert_eq!(bytes(&mut lights(&items, &panicking()), 10), [0; 7]);
 }
 
+/// The outlet's own dark: every light, but the protected that stay lit.
+#[test]
+fn what_a_panic_makes_dark_leaves_a_protected_light() {
+    let dark = |rules: &SafetyRules| -> Vec<u16> {
+        let dark = crate::live_items::dark(&stage(), rules);
+        assert!(dark.iter().all(|(universe, _, byte)| (*universe, *byte) == (1, 0)));
+        dark.iter().map(|(_, channel, _)| *channel).collect()
+    };
+    assert_eq!(dark(&SafetyRules::default()), (0..7).collect::<Vec<_>>());
+    let mut rules = SafetyRules::default();
+    rules.protected.push(light_safety::Protected {
+        target: patch::Selection::Chans(vec![2]),
+        max_level: 1.0,
+        min_level: 0.5,
+        survives_blackout: true,
+    });
+    assert_eq!(dark(&rules), [0, 1, 2]);
+}
+
 #[test]
 fn a_panic_during_a_crossfade_back_to_the_show_is_dark_at_once() {
     let items = playing(1, white());
