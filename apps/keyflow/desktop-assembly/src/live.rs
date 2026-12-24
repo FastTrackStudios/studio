@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use architect::Traced;
@@ -106,7 +106,9 @@ pub fn live(path: &Path, folder: &Path, seed: impl FnOnce() -> Vec<ProjectAction
                 // What the file says, made on a copy of its own and taken in:
                 // the chart as it opened is no one's step to undo.
                 let opened = ProjectDocument::new(me.peer() ^ 0x5EED);
-                let change = opened.execute_all(&seed()).map_err(|why| format!("{} doesn't read as a song: {why}", path.display()))?;
+                let change = opened
+                    .execute_all(&seed())
+                    .map_err(|why| format!("{} doesn't read as a song: {why}", path.display()))?;
                 document.0.import_all(&[change]);
                 let id = hash(folder.as_os_str().as_encoded_bytes());
                 host.set_document(Some(id));

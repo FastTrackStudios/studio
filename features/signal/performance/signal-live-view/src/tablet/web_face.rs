@@ -56,7 +56,11 @@ fn base64(bytes: &[u8]) -> String {
     for chunk in bytes.chunks(3) {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
         for (k, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            out.push(if k <= chunk.len() { ALPHABET[(n >> shift) as usize & 63] as char } else { '=' });
+            out.push(if k <= chunk.len() {
+                ALPHABET[(n >> shift) as usize & 63] as char
+            } else {
+                '='
+            });
         }
     }
     out
@@ -67,7 +71,17 @@ type Open = Rc<RefCell<Option<(String, FaceSurface)>>>;
 
 /// The block's face, or its cards.
 #[component]
-pub(super) fn WebFace(block: String, kind: String, algorithm: Option<String>, name: String, capture: String, bands: bool, held: Vec<(String, f64)>, bypass: bool, parameters: Vec<Parameter>) -> Element {
+pub(super) fn WebFace(
+    block: String,
+    kind: String,
+    algorithm: Option<String>,
+    name: String,
+    capture: String,
+    bands: bool,
+    held: Vec<(String, f64)>,
+    bypass: bool,
+    parameters: Vec<Parameter>,
+) -> Element {
     let rig = use_context::<Rig>();
     let manifest = use_resource(|| fetched(format!("{FACES}faces.json")));
     let catalog = use_resource(|| fetched(format!("{FACES}rig-faces.catalog.json")));
@@ -81,15 +95,32 @@ pub(super) fn WebFace(block: String, kind: String, algorithm: Option<String>, na
     let mut ticks = use_signal(|| 0_u64);
 
     let doc: Option<Value> = manifest.read().clone().flatten().and_then(|text| serde_json::from_str(&text).ok());
-    let pick = Pick { algorithm: algorithm.as_deref(), name: &name, capture: &capture, bands };
+    let pick = Pick {
+        algorithm: algorithm.as_deref(),
+        name: &name,
+        capture: &capture,
+        bands,
+    };
     let face: Option<EditorFace> = doc.as_ref().and_then(|doc| choice::editor_face_in(doc, &kind, pick));
     let cards = || {
-        let values: Vec<(Parameter, f64)> = parameters.iter().map(|p| (p.clone(), held.iter().find(|(k, _)| *k == signal::parameter_key(&p.id)).map_or(p.default, |(_, v)| *v))).collect();
+        let values: Vec<(Parameter, f64)> = parameters
+            .iter()
+            .map(|p| {
+                (
+                    p.clone(),
+                    held.iter()
+                        .find(|(k, _)| *k == signal::parameter_key(&p.id))
+                        .map_or(p.default, |(_, v)| *v),
+                )
+            })
+            .collect();
         rsx! { Cards { block: block.clone(), parameters: values } }
     };
     let Some(face) = face else { return cards() };
     // The version that fills the box (the face's own until the box is known).
-    let want = choice::best_tier(&face.tiers, boxed()).cloned().or_else(|| face.tiers.first().cloned());
+    let want = choice::best_tier(&face.tiers, boxed())
+        .cloned()
+        .or_else(|| face.tiers.first().cloned());
     if *version.peek() != want {
         version.set(want.clone());
     }
@@ -99,8 +130,15 @@ pub(super) fn WebFace(block: String, kind: String, algorithm: Option<String>, na
     let shown_file = open.borrow().as_ref().map(|(file, _)| file.clone());
     if shown_file.as_deref() != Some(tier.face.as_str()) {
         if let (Some(text), Some(Some(catalog))) = (text, catalog.read().clone()) {
-            let this = EditorFace { face: tier.face.clone(), namespace: face.namespace.clone(), size: tier.size, tiers: face.tiers.clone() };
-            *open.borrow_mut() = FaceSurface::parse(this, &text, &catalog).ok().map(|surface| (tier.face.clone(), surface));
+            let this = EditorFace {
+                face: tier.face.clone(),
+                namespace: face.namespace.clone(),
+                size: tier.size,
+                tiers: face.tiers.clone(),
+            };
+            *open.borrow_mut() = FaceSurface::parse(this, &text, &catalog)
+                .ok()
+                .map(|surface| (tier.face.clone(), surface));
         }
     }
     let _ = ticks();
@@ -111,7 +149,10 @@ pub(super) fn WebFace(block: String, kind: String, algorithm: Option<String>, na
             let mut values = held.clone();
             values.push(("on".to_string(), if bypass { 0.0 } else { 1.0 }));
             surface.show(&values);
-            surface.png(2.0, now()).ok().map(|png| (w, h, format!("data:image/png;base64,{}", base64(&png))))
+            surface
+                .png(2.0, now())
+                .ok()
+                .map(|png| (w, h, format!("data:image/png;base64,{}", base64(&png))))
         })
     };
     let hand = {

@@ -31,8 +31,7 @@ pub fn context(ctx: &KeybindContext) -> Context {
 /// `name=value` (`command.step_track by=-1 extend=true`). Only plain
 /// values are said (true and false, numbers, words without spaces).
 #[must_use]
-pub
-fn said(call: &Call) -> String {
+pub fn said(call: &Call) -> String {
     use action_call::Value;
     let mut out = call.name.clone();
     for (name, value) in &call.args {
@@ -63,18 +62,17 @@ pub fn call_of(action: &str) -> Call {
             let value = match value {
                 "true" => Value::Bool(true),
                 "false" => Value::Bool(false),
-                _ => match (value.parse::<u64>(), value.parse::<i64>(), value.parse::<f64>()) {(Ok(n), _, _) => Value::Uint(n),
+                _ => match (value.parse::<u64>(), value.parse::<i64>(), value.parse::<f64>()) {
+                    (Ok(n), _, _) => Value::Uint(n),
                     (_, Ok(n), _) => Value::Int(n),
                     (_, _, Ok(x)) => Value::Float(x),
                     _ => Value::Text(value.to_owned()),
                 },
             };
-            (
-            name.to_owned(), value)
+            (name.to_owned(), value)
         })
         .collect();
-    Call { name, args
-    }
+    Call { name, args }
 }
 
 /// A profile named `name` from these definitions and trees, in file
@@ -88,7 +86,9 @@ pub fn profile(name: &str, bindings: &[KeybindDef], trees: &[WhichKeyTreeDef]) -
         labels: labels(trees),
     };
     let mut put = |binding: Binding| {
-        profile.bindings.retain(|held| !(held.keys == binding.keys && held.context == binding.context));
+        profile
+            .bindings
+            .retain(|held| !(held.keys == binding.keys && held.context == binding.context));
         profile.bindings.push(binding);
     };
     for def in bindings {
@@ -146,7 +146,10 @@ pub fn labels(trees: &[WhichKeyTreeDef]) -> Vec<Label> {
         for entry in entries {
             let Some(key) = Keys::parse(&entry.key) else { continue };
             let keys = Keys(at.0.iter().chain(&key.0).cloned().collect());
-            out.push(Label { keys: keys.clone(), label: entry.label.clone() });
+            out.push(Label {
+                keys: keys.clone(),
+                label: entry.label.clone(),
+            });
             if let Some(children) = &entry.children {
                 walk(&keys, children, out);
             }
@@ -155,7 +158,10 @@ pub fn labels(trees: &[WhichKeyTreeDef]) -> Vec<Label> {
     let mut out = Vec::new();
     for tree in trees {
         if let Some(prefix) = Keys::parse(&tree.prefix) {
-            out.push(Label { keys: prefix.clone(), label: tree.label.clone() });
+            out.push(Label {
+                keys: prefix.clone(),
+                label: tree.label.clone(),
+            });
             walk(&prefix, &tree.entries, &mut out);
         }
     }

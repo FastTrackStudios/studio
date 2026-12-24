@@ -59,8 +59,16 @@ pub fn copies(faces: &[Face]) -> Vec<Face> {
             if out.iter().any(|f| f.file == m.file) {
                 continue;
             }
-            let Some(source) = faces.iter().find(|f| f.plugin == *plugin && f.file == m.source) else { continue };
-            out.push(Face { file: m.file, plugin: PLUGIN, scene: source.scene.clone(), params: source.params.clone(), streams: source.streams.clone() });
+            let Some(source) = faces.iter().find(|f| f.plugin == *plugin && f.file == m.source) else {
+                continue;
+            };
+            out.push(Face {
+                file: m.file,
+                plugin: PLUGIN,
+                scene: source.scene.clone(),
+                params: source.params.clone(),
+                streams: source.streams.clone(),
+            });
         }
     }
     out

@@ -30,8 +30,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginMidiEvent, PluginNoteExpression,
-    PluginParamInfo,
+    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginMidiEvent, PluginNoteExpression, PluginParamInfo,
 };
 
 /// One pending parameter write from the UI thread, drained at the top of
@@ -380,11 +379,7 @@ pub fn scan_plugins(formats: &[PluginFormat], max_depth: usize) -> Vec<PluginEnt
             }
         }
     }
-    out.sort_by(|a, b| {
-        a.display_name
-            .to_lowercase()
-            .cmp(&b.display_name.to_lowercase())
-    });
+    out.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
     out
 }
 
@@ -401,17 +396,10 @@ fn walk_for(
     for entry in entries.flatten() {
         let path = entry.path();
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            let matches_fmt = matches!(
-                (fmt, ext),
-                (PluginFormat::Clap, "clap") | (PluginFormat::Vst3, "vst3")
-            );
+            let matches_fmt = matches!((fmt, ext), (PluginFormat::Clap, "clap") | (PluginFormat::Vst3, "vst3"));
             if matches_fmt {
                 if seen.insert(path.clone()) {
-                    let display_name = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("unknown")
-                        .to_string();
+                    let display_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("unknown").to_string();
                     out.push(PluginEntry {
                         display_name,
                         path,

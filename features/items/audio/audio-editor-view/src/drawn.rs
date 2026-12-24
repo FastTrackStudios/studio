@@ -131,7 +131,14 @@ pub fn classes(shown: &Shown, heard: impl IntoIterator<Item = ClassLabel>) -> Ve
 
 /// The lanes as drawn: each mic with what plays on it.
 #[must_use]
-pub fn lanes(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<Vec<Item>>], selected: &[item::ItemId], sounds: Option<&Sounds>) -> Vec<Lane> {
+pub fn lanes(
+    project: &ProjectState,
+    look: &Look,
+    shown: &Shown,
+    playing: &[Rc<Vec<Item>>],
+    selected: &[item::ItemId],
+    sounds: Option<&Sounds>,
+) -> Vec<Lane> {
     shown
         .mics
         .iter()
@@ -146,12 +153,18 @@ pub fn lanes(project: &ProjectState, look: &Look, shown: &Shown, playing: &[Rc<V
 
 /// `lanes` with each `(row, items gone, items there now)` of `changed`.
 #[must_use]
-pub fn redrawn(lanes: &[Lane], changed: &[(usize, Vec<item::ItemId>, Vec<Item>)], selected: &[item::ItemId], sounds: Option<&Sounds>) -> Vec<Lane> {
+pub fn redrawn(
+    lanes: &[Lane],
+    changed: &[(usize, Vec<item::ItemId>, Vec<Item>)],
+    selected: &[item::ItemId],
+    sounds: Option<&Sounds>,
+) -> Vec<Lane> {
     let mut out = lanes.to_vec();
     for (row, gone, now) in changed {
         let Some(lane) = out.get_mut(*row) else { continue };
         lane.pieces.retain(|piece| !gone.iter().any(|id| id.0 == piece.item));
-        lane.pieces.extend(now.iter().map(|item| piece(item, sounds, selected.contains(&item.id))));
+        lane.pieces
+            .extend(now.iter().map(|item| piece(item, sounds, selected.contains(&item.id))));
         lane.pieces.sort_by(|a, b| a.from.total_cmp(&b.from));
     }
     out

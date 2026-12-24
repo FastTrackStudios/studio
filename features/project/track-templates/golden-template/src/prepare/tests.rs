@@ -81,7 +81,13 @@ impl Session {
     }
 
     fn named(&self, path: &str) -> TrackId {
-        self.state.tracks.all().iter().find(|t| self.path(t.id) == path).unwrap_or_else(|| panic!("no {path}: {:#?}", self.outline())).id
+        self.state
+            .tracks
+            .all()
+            .iter()
+            .find(|t| self.path(t.id) == path)
+            .unwrap_or_else(|| panic!("no {path}: {:#?}", self.outline()))
+            .id
     }
 
     fn path(&self, id: TrackId) -> String {
@@ -103,7 +109,11 @@ impl Session {
 
     /// The blocks of `path`'s chain, every layer.
     fn blocks(&self, path: &str) -> Vec<signal::Block> {
-        self.state.effects.chain(Owner::Track(self.named(path))).map(|chain| chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect()).unwrap_or_default()
+        self.state
+            .effects
+            .chain(Owner::Track(self.named(path)))
+            .map(|chain| chain.lanes.iter().flat_map(|l| l.blocks.clone()).collect())
+            .unwrap_or_default()
     }
 
     fn sends(&self, path: &str) -> Vec<(String, Tap, u32)> {
@@ -137,32 +147,46 @@ fn a_multitrack_is_filed_routed_and_given_its_chains() {
     session.prepare();
     // Old Studio, its guide's tracks aside: Guide/Click (its Click Audio),
     // Bass/Bass, Keys/Keys, CLICK + GUIDE BUS, MIX BUS/INST BUS/{BASS,KEYS} BUS.
-    assert_eq!(session.outline(), [
-        "Guide",
-        "Guide/Click",
-        "Bass",
-        "Bass/Bass",
-        "Keys",
-        "Keys/Keys",
-        "CLICK + GUIDE BUS",
-        "MIX BUS",
-        "MIX BUS/INST BUS",
-        "MIX BUS/INST BUS/BASS BUS",
-        "MIX BUS/INST BUS/KEYS BUS",
-    ]);
+    assert_eq!(
+        session.outline(),
+        [
+            "Guide",
+            "Guide/Click",
+            "Bass",
+            "Bass/Bass",
+            "Keys",
+            "Keys/Keys",
+            "CLICK + GUIDE BUS",
+            "MIX BUS",
+            "MIX BUS/INST BUS",
+            "MIX BUS/INST BUS/BASS BUS",
+            "MIX BUS/INST BUS/KEYS BUS",
+        ]
+    );
     assert!(session.muted("Guide/Click"), "the file's own click");
     assert_eq!(session.sends("Bass"), [("MIX BUS/INST BUS/BASS BUS".into(), Tap::PostFader, 0)]);
     assert!(!session.state.routing.parent_send(session.named("Bass")));
     assert!(session.state.routing.parent_send(session.named("Bass/Bass")));
     assert_eq!(session.sends("Guide"), [("CLICK + GUIDE BUS".into(), Tap::PostFader, 0)]);
     assert_eq!(session.fx("Bass/Bass"), bypassed(&["FTS EQ", "FTS Comp", "FTS Saturate"]));
-    for path in ["Bass", "Keys", "MIX BUS", "MIX BUS/INST BUS", "MIX BUS/INST BUS/BASS BUS", "CLICK + GUIDE BUS"] {
+    for path in [
+        "Bass",
+        "Keys",
+        "MIX BUS",
+        "MIX BUS/INST BUS",
+        "MIX BUS/INST BUS/BASS BUS",
+        "CLICK + GUIDE BUS",
+    ] {
         assert_eq!(session.fx(path), bypassed(&["FTS EQ", "FTS Comp"]), "{path}");
     }
     assert_eq!(session.fx("Guide"), [], "the guide isn't mixed");
     assert_eq!(session.fx("Guide/Click"), []);
     assert_eq!(session.db("Bass/Bass"), 0.0, "nothing to stage: no DI, no drums");
-    let chain = session.state.effects.chain(Owner::Track(session.named("Bass/Bass"))).expect("its chain");
+    let chain = session
+        .state
+        .effects
+        .chain(Owner::Track(session.named("Bass/Bass")))
+        .expect("its chain");
     assert_eq!(chain.lanes.len(), 1, "a flat list is a chain of one layer");
     assert_eq!(chain.lanes[0].blocks[0].kind.processor().to_string(), "fts:eq");
 }
@@ -197,7 +221,11 @@ fn a_bass_di_is_staged_to_its_reference_level() {
     let audio = hits(0.5);
     let peaks = listen::take_peaks(&audio.source, RATE, 0.0, 16.0, 1024);
     let level = listen::level(&peaks, 1024.0 / 48_000.0, staging).expect("heard");
-    assert!((20.0 * gain.log10() - (-10.0 - level)).abs() < 1e-9, "-10 dBFS target: {}", prepared.notes.join("; "));
+    assert!(
+        (20.0 * gain.log10() - (-10.0 - level)).abs() < 1e-9,
+        "-10 dBFS target: {}",
+        prepared.notes.join("; ")
+    );
     let amp = session.state.items.on(session.named("Bass/Bass Amp")).next().expect("its item");
     assert_eq!(AudioItem::from_data(&amp.data).expect("audio").gain, 1.0, "an amp isn't staged");
 }
@@ -207,33 +235,36 @@ fn a_bass_di_is_staged_to_its_reference_level() {
 fn a_lead_vocal_gets_its_returns() {
     let mut session = Session::of(&[("Piano", None, Some(0.5)), ("Vox", None, Some(0.4))]);
     session.prepare();
-    assert_eq!(session.outline(), [
-        "Keys",
-        "Keys/Piano",
-        "Vocals",
-        "Vocals/Vox",
-        "Vocals/Vox FX",
-        "Vocals/Vox FX/Delay",
-        "Vocals/Vox FX/Delay/Slap",
-        "Vocals/Vox FX/Delay/Short",
-        "Vocals/Vox FX/Delay/Long",
-        "Vocals/Vox FX/Delay/Throw",
-        "Vocals/Vox FX/Verb",
-        "Vocals/Vox FX/Verb/Room",
-        "Vocals/Vox FX/Verb/Short",
-        "Vocals/Vox FX/Verb/Long",
-        "Vocals/Vox FX/Verb/Moment",
-        "Vocals/Vox FX/Verb/Throw",
-        "Vocals/Vox FX/Wide",
-        "Vocals/Vox FX/Pitch",
-        "Vocals/Vox FX/Pitch/Oct+",
-        "Vocals/Vox FX/Pitch/Oct-",
-        "MIX BUS",
-        "MIX BUS/INST BUS",
-        "MIX BUS/INST BUS/KEYS BUS",
-        "MIX BUS/VOX BUS",
-        "MIX BUS/VOX BUS/LEAD VOX BUS",
-    ]);
+    assert_eq!(
+        session.outline(),
+        [
+            "Keys",
+            "Keys/Piano",
+            "Vocals",
+            "Vocals/Vox",
+            "Vocals/Vox FX",
+            "Vocals/Vox FX/Delay",
+            "Vocals/Vox FX/Delay/Slap",
+            "Vocals/Vox FX/Delay/Short",
+            "Vocals/Vox FX/Delay/Long",
+            "Vocals/Vox FX/Delay/Throw",
+            "Vocals/Vox FX/Verb",
+            "Vocals/Vox FX/Verb/Room",
+            "Vocals/Vox FX/Verb/Short",
+            "Vocals/Vox FX/Verb/Long",
+            "Vocals/Vox FX/Verb/Moment",
+            "Vocals/Vox FX/Verb/Throw",
+            "Vocals/Vox FX/Wide",
+            "Vocals/Vox FX/Pitch",
+            "Vocals/Vox FX/Pitch/Oct+",
+            "Vocals/Vox FX/Pitch/Oct-",
+            "MIX BUS",
+            "MIX BUS/INST BUS",
+            "MIX BUS/INST BUS/KEYS BUS",
+            "MIX BUS/VOX BUS",
+            "MIX BUS/VOX BUS/LEAD VOX BUS",
+        ]
+    );
     // Old Studio's levels: Slap -6.7, Short -16.5, Long -28.6, Oct- -29.4 on;
     // the rest muted at -20.
     for (path, db, muted) in [
@@ -250,8 +281,15 @@ fn a_lead_vocal_gets_its_returns() {
     }
     assert_eq!(session.sends("Vocals/Vox").len(), 12, "the lead feeds every return");
     assert_eq!(session.fx("Vocals/Vox FX/Delay/Slap"), [("FTS Delay".to_string(), true)]);
-    assert_eq!(session.fx("Vocals/Vox FX/Wide"), [("FTS Unison".to_string(), true)], "the Unison is the rewrite's (its return muted, as the old engine's was)");
-    assert_eq!(session.sends("Vocals"), [("MIX BUS/VOX BUS/LEAD VOX BUS".into(), Tap::PostFader, 0)]);
+    assert_eq!(
+        session.fx("Vocals/Vox FX/Wide"),
+        [("FTS Unison".to_string(), true)],
+        "the Unison is the rewrite's (its return muted, as the old engine's was)"
+    );
+    assert_eq!(
+        session.sends("Vocals"),
+        [("MIX BUS/VOX BUS/LEAD VOX BUS".into(), Tap::PostFader, 0)]
+    );
 }
 
 fn drum_kit() -> Vec<(&'static str, Option<usize>, Option<f32>)> {
@@ -276,59 +314,65 @@ fn a_kit_becomes_the_golden_kit() {
     let mut session = Session::of(&drum_kit());
     let prepared = session.prepare();
     std::println!("{}", prepared.notes.join("\n"));
-    assert_eq!(session.outline(), [
-        "Guide",
-        "Guide/Click",
-        "Drums",
-        "Drums/Kick",
-        "Drums/Kick/Sum",
-        "Drums/Kick/Sum/In",
-        "Drums/Kick/Sum/Out",
-        "Drums/Kick/Sum/Trig",
-        "Drums/Kick/Sum/Sample",
-        "Drums/Kick/Sub",
-        "Drums/Kick/Verb",
-        "Drums/Kick/Verb/Room",
-        "Drums/Snare",
-        "Drums/Snare/Sum",
-        "Drums/Snare/Sum/Top",
-        "Drums/Snare/Sum/Bottom",
-        "Drums/Snare/Sum/Trig",
-        "Drums/Snare/Sum/Sample",
-        "Drums/Snare/Sum/Fund",
-        "Drums/Snare/Verb",
-        "Drums/Snare/Verb/Plate",
-        "Drums/Snare/Verb/Hall",
-        "Drums/Snare/Verb/Nonlin",
-        "Drums/OH",
-        "Drums/Process",
-        "Drums/Process/Compress",
-        "Drums/Process/Compress/Dry",
-        "Drums/Process/Compress/Tight",
-        "Drums/Process/Compress/Punch",
-        "Drums/Process/Compress/Smash",
-        "Drums/Process/Compress/Crunch",
-        "Drums/Process/FX",
-        "Drums/Process/FX/Room Sim",
-        "Drums/Process/FX/Verb",
-        "Drums/Process/FX/Verb/Wood Room",
-        "Drums/Process/FX/Verb/Music Club",
-        "Drums/Process/FX/Verb/Stadium",
-        "Drums/Process/FX/Verb/RMX 16",
-        "Drums/Process/FX/Verb/Nonlin",
-        "Drums/Process/FX/Verb/Brick Wall",
-        "CLICK + GUIDE BUS",
-        "MIX BUS",
-        "MIX BUS/INST BUS",
-        "MIX BUS/INST BUS/DRUM BUS",
-    ]);
+    assert_eq!(
+        session.outline(),
+        [
+            "Guide",
+            "Guide/Click",
+            "Drums",
+            "Drums/Kick",
+            "Drums/Kick/Sum",
+            "Drums/Kick/Sum/In",
+            "Drums/Kick/Sum/Out",
+            "Drums/Kick/Sum/Trig",
+            "Drums/Kick/Sum/Sample",
+            "Drums/Kick/Sub",
+            "Drums/Kick/Verb",
+            "Drums/Kick/Verb/Room",
+            "Drums/Snare",
+            "Drums/Snare/Sum",
+            "Drums/Snare/Sum/Top",
+            "Drums/Snare/Sum/Bottom",
+            "Drums/Snare/Sum/Trig",
+            "Drums/Snare/Sum/Sample",
+            "Drums/Snare/Sum/Fund",
+            "Drums/Snare/Verb",
+            "Drums/Snare/Verb/Plate",
+            "Drums/Snare/Verb/Hall",
+            "Drums/Snare/Verb/Nonlin",
+            "Drums/OH",
+            "Drums/Process",
+            "Drums/Process/Compress",
+            "Drums/Process/Compress/Dry",
+            "Drums/Process/Compress/Tight",
+            "Drums/Process/Compress/Punch",
+            "Drums/Process/Compress/Smash",
+            "Drums/Process/Compress/Crunch",
+            "Drums/Process/FX",
+            "Drums/Process/FX/Room Sim",
+            "Drums/Process/FX/Verb",
+            "Drums/Process/FX/Verb/Wood Room",
+            "Drums/Process/FX/Verb/Music Club",
+            "Drums/Process/FX/Verb/Stadium",
+            "Drums/Process/FX/Verb/RMX 16",
+            "Drums/Process/FX/Verb/Nonlin",
+            "Drums/Process/FX/Verb/Brick Wall",
+            "CLICK + GUIDE BUS",
+            "MIX BUS",
+            "MIX BUS/INST BUS",
+            "MIX BUS/INST BUS/DRUM BUS",
+        ]
+    );
     // The triggers key the pieces' gates and one-note tracks, pre-FX into 3/4.
-    assert_eq!(session.sends("Drums/Kick/Sum/Trig"), [
-        ("Drums/Kick".into(), Tap::PreFx, 2),
-        ("Drums/Kick/Sub".into(), Tap::PreFx, 2),
-    ]);
+    assert_eq!(
+        session.sends("Drums/Kick/Sum/Trig"),
+        [("Drums/Kick".into(), Tap::PreFx, 2), ("Drums/Kick/Sub".into(), Tap::PreFx, 2),]
+    );
     assert!(!session.muted("Drums/Kick/Sum/Trig"), "unmuted to key");
-    assert!(!session.state.routing.parent_send(session.named("Drums/Kick/Sum/Trig")), "and not heard");
+    assert!(
+        !session.state.routing.parent_send(session.named("Drums/Kick/Sum/Trig")),
+        "and not heard"
+    );
     assert_eq!(session.fx("Drums/Kick")[0].0, "FTS Gate");
     assert_eq!(session.fx("Drums/Kick/Sum/Trig"), [], "a trigger isn't mixed");
     // The returns: the kick's Room at -23, the snare's bank at -20, its
@@ -345,7 +389,14 @@ fn a_kit_becomes_the_golden_kit() {
         20.0 * AudioItem::from_data(&item.data).expect("audio").gain.log10()
     };
     let staging = &golden().mix.gain_staging;
-    let heard = |level: f32| listen::level(&listen::take_peaks(&hits(level).source, RATE, 0.0, 16.0, 1024), 1024.0 / 48_000.0, staging).expect("heard");
+    let heard = |level: f32| {
+        listen::level(
+            &listen::take_peaks(&hits(level).source, RATE, 0.0, 16.0, 1024),
+            1024.0 / 48_000.0,
+            staging,
+        )
+        .expect("heard")
+    };
     assert!((gain("Drums/Kick/Sum/In") - (0.0 - heard(0.5))).abs() < 1e-9);
     assert!((gain("Drums/Kick/Sum/Out") - (-6.2 - heard(0.4))).abs() < 1e-9);
     assert_eq!(gain("Drums/Kick/Sum/Trig"), 0.0, "a trigger isn't staged");
@@ -357,7 +408,12 @@ fn a_kit_becomes_the_golden_kit() {
 /// A mix with its stems: filed, never mixed (old `separation_alone`).
 #[test]
 fn a_record_and_its_stems_are_left_unmixed() {
-    let mut session = Session::of(&[("drums", None, Some(0.5)), ("bass", None, Some(0.5)), ("vocals", None, Some(0.5)), ("other", None, Some(0.5))]);
+    let mut session = Session::of(&[
+        ("drums", None, Some(0.5)),
+        ("bass", None, Some(0.5)),
+        ("vocals", None, Some(0.5)),
+        ("other", None, Some(0.5)),
+    ]);
     let prepared = session.prepare();
     assert!(prepared.notes.iter().any(|n| n.contains("left unmixed")));
     assert!(session.state.effects.chains().is_empty(), "no chains");
@@ -373,42 +429,87 @@ fn an_empty_project_is_left_empty() {
 fn items_without_audio_are_not_listened_to() {
     let mut session = Session::of(&[("Bass DI", None, None)]);
     let item = Item::new(ItemId(9), TrackId(1), "midi", 0.0, 4.0);
-    session.state = session.state.apply(&ProjectAction::Item(item::ItemAction::AddItem { item })).expect("an item");
+    session.state = session
+        .state
+        .apply(&ProjectAction::Item(item::ItemAction::AddItem { item }))
+        .expect("an item");
     let prepared = session.prepare();
-    assert!(prepared.notes.iter().any(|n| n.contains("silent, not staged")), "{:?}", prepared.notes);
+    assert!(
+        prepared.notes.iter().any(|n| n.contains("silent, not staged")),
+        "{:?}",
+        prepared.notes
+    );
 }
 
 /// multitrack-click's sections: Intro 0-4 s, Verse 1 4-12, Chorus 1 12-16.
 fn with_sections(mut session: Session) -> Session {
     for (id, start, end, name) in [(1, 0.0, 4.0, "Intro"), (2, 4.0, 12.0, "Verse 1"), (3, 12.0, 16.0, "Chorus 1")] {
         let region = marker::Region::new(marker::MarkId(id), start, end, name);
-        session.state = session.state.apply(&ProjectAction::Marker(marker::MarkerAction::AddRegion { region })).expect("a region");
+        session.state = session
+            .state
+            .apply(&ProjectAction::Marker(marker::MarkerAction::AddRegion { region }))
+            .expect("a region");
     }
     session
 }
 
 fn roles(session: &Session, path: &str) -> Vec<midi_conventions::Role> {
-    session.state.items.on(session.named(path)).filter_map(|item| midi_conventions::Role::of(&item.data)).collect()
+    session
+        .state
+        .items
+        .on(session.named(path))
+        .filter_map(|item| midi_conventions::Role::of(&item.data))
+        .collect()
 }
 
 #[test]
 fn a_song_with_sections_gets_its_guide_heard_beside_its_own_click() {
-    let mut session = with_sections(Session::of(&[("Click", None, Some(0.6)), ("Bass", None, Some(0.5)), ("Keys", None, Some(0.4))]));
+    let mut session = with_sections(Session::of(&[
+        ("Click", None, Some(0.6)),
+        ("Bass", None, Some(0.5)),
+        ("Keys", None, Some(0.4)),
+    ]));
     session.prepare();
     let outline = session.outline();
-    assert_eq!(outline[..6], ["Guide", "Guide/Click", "Guide/Shaker", "Guide/Count", "Guide/Guide", "Guide/Click Audio"], "{outline:#?}");
+    assert_eq!(
+        outline[..6],
+        [
+            "Guide",
+            "Guide/Click",
+            "Guide/Shaker",
+            "Guide/Count",
+            "Guide/Guide",
+            "Guide/Click Audio"
+        ],
+        "{outline:#?}"
+    );
     assert!(session.muted("Guide/Click Audio"), "the file's own click, kept beside it");
     for path in ["Guide/Click", "Guide/Count", "Guide/Guide"] {
         assert!(!session.muted(path), "{path} heard");
-        assert_eq!(session.blocks(path).iter().map(|b| b.name.clone()).collect::<Vec<_>>(), ["FTS Guide"], "{path}'s instrument");
+        assert_eq!(
+            session.blocks(path).iter().map(|b| b.name.clone()).collect::<Vec<_>>(),
+            ["FTS Guide"],
+            "{path}'s instrument"
+        );
     }
     assert!(session.blocks("Guide/Shaker").is_empty(), "a place for a shaker loop, empty");
     use midi_conventions::Role;
-    assert_eq!((roles(&session, "Guide/Click"), roles(&session, "Guide/Count"), roles(&session, "Guide/Guide")), (vec![Role::Click], vec![Role::Count], vec![Role::Guide]));
+    assert_eq!(
+        (
+            roles(&session, "Guide/Click"),
+            roles(&session, "Guide/Count"),
+            roles(&session, "Guide/Guide")
+        ),
+        (vec![Role::Click], vec![Role::Count], vec![Role::Guide])
+    );
     assert!((session.db("Guide") - crate::guide::FOLDER_DB).abs() < 1e-9, "the folder at -6 dB");
     let click = session.state.items.on(session.named("Guide/Click")).next().unwrap();
     assert_eq!((click.position, click.length), (0.0, 16.0), "the song's span");
-    assert_eq!(midi_item::MidiItem::of(click).unwrap().notes.len(), 32, "a beat every half second for 16 s");
+    assert_eq!(
+        midi_item::MidiItem::of(click).unwrap().notes.len(),
+        32,
+        "a beat every half second for 16 s"
+    );
 }
 
 #[test]
@@ -420,11 +521,27 @@ fn a_guide_prepared_again_is_left_as_it_is_and_regenerated_when_the_song_changes
     assert_eq!(session.state, once);
     // The chorus made a bar longer: the guide's items written again, only them.
     let chorus = session.state.marks.regions().iter().find(|r| r.name == "Chorus 1").unwrap().id;
-    let longer = ProjectAction::Marker(marker::MarkerAction::SetRegionBounds { id: chorus, start: 12.0, end: 18.0 });
+    let longer = ProjectAction::Marker(marker::MarkerAction::SetRegionBounds {
+        id: chorus,
+        start: 12.0,
+        end: 18.0,
+    });
     session.state = session.state.apply(&longer).expect("a longer chorus");
     let mut next = 9000;
-    let actions = crate::guide::regenerate(&session.state, &mut || { next += 1; next }, &golden(), &session.ears).expect("regenerated");
-    assert!(actions.iter().all(|a| matches!(a, ProjectAction::Item(_))), "items only: {actions:#?}");
+    let actions = crate::guide::regenerate(
+        &session.state,
+        &mut || {
+            next += 1;
+            next
+        },
+        &golden(),
+        &session.ears,
+    )
+    .expect("regenerated");
+    assert!(
+        actions.iter().all(|a| matches!(a, ProjectAction::Item(_))),
+        "items only: {actions:#?}"
+    );
     assert_eq!(actions.len(), 6, "three items out, three in");
     session.state = session.state.apply_all(&actions).unwrap();
     let click = session.state.items.on(session.named("Guide/Click")).next().unwrap();

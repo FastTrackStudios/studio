@@ -57,7 +57,11 @@ pub fn switch_set(at: &Where, set: SetlistId) -> Where {
             other => other.clone(),
         })
         .collect();
-    Where { stack, song: 0, ..at.clone() }
+    Where {
+        stack,
+        song: 0,
+        ..at.clone()
+    }
 }
 
 /// Signal's page for a tab of its view; none for the Overview's.

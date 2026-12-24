@@ -30,7 +30,10 @@ pub struct Part {
 /// name met again numbered from 2.
 #[must_use]
 pub fn parts(sections: &[Section]) -> Vec<Part> {
-    let mut sorted: Vec<&Section> = sections.iter().filter(|section| !section.name.trim().eq_ignore_ascii_case("END")).collect();
+    let mut sorted: Vec<&Section> = sections
+        .iter()
+        .filter(|section| !section.name.trim().eq_ignore_ascii_case("END"))
+        .collect();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut seen: Vec<(String, usize)> = Vec::new();
     sorted
@@ -48,7 +51,11 @@ pub fn parts(sections: &[Section]) -> Vec<Part> {
                 }
             };
             let name = if count == 1 { base } else { format!("{base} ({count})") };
-            Part { name, start: section.start, end: section.end }
+            Part {
+                name,
+                start: section.start,
+                end: section.end,
+            }
         })
         .collect()
 }
@@ -63,7 +70,10 @@ pub fn part_at(parts: &[Part], at: f64) -> Option<usize> {
 #[must_use]
 pub fn part_of(parts: &[Part], cue: &Cue) -> Option<usize> {
     let wanted = cue.section.trim();
-    parts.iter().position(|part| part.name == wanted).or_else(|| parts.iter().position(|part| part.name.eq_ignore_ascii_case(wanted)))
+    parts
+        .iter()
+        .position(|part| part.name == wanted)
+        .or_else(|| parts.iter().position(|part| part.name.eq_ignore_ascii_case(wanted)))
 }
 
 /// Each cue's part (`None`: its section isn't in the song), by the cue's
@@ -91,7 +101,13 @@ pub fn cue_at(cues: &[Cue], parts: &[Part], at: f64) -> Option<usize> {
         .filter(|(_, start)| *start <= at)
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(cue, _)| cue);
-    started.or_else(|| on.iter().enumerate().filter_map(|(cue, part)| part.map(|part| (cue, parts[part].start))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(cue, _)| cue))
+    started.or_else(|| {
+        on.iter()
+            .enumerate()
+            .filter_map(|(cue, part)| part.map(|part| (cue, parts[part].start)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(cue, _)| cue)
+    })
 }
 
 /// The lane of `cues` on `parts`: each placed cue an item over its part,
@@ -115,7 +131,12 @@ pub fn lane(cues: &[Cue], parts: &[Part], colour: &dyn Fn(&str) -> Option<u32>) 
             })
         })
         .collect();
-    Lane { name: LANE.into(), height: HEIGHT, colour: None, items }
+    Lane {
+        name: LANE.into(),
+        height: HEIGHT,
+        colour: None,
+        items,
+    }
 }
 
 /// A patch change of `patch` added on part `part`. Placed before the first
@@ -129,7 +150,14 @@ pub fn add(cues: &[Cue], parts: &[Part], part: usize, patch: &str) -> Option<Vec
     }
     let at = insertion(cues, parts, part);
     let mut next = cues.to_vec();
-    next.insert(at, Cue { section: named.name.clone(), patch: patch.trim().to_owned(), alternate: None });
+    next.insert(
+        at,
+        Cue {
+            section: named.name.clone(),
+            patch: patch.trim().to_owned(),
+            alternate: None,
+        },
+    );
     Some(next)
 }
 
@@ -163,11 +191,18 @@ pub fn edits(cues: &[Cue], parts: &[Part], gesture: &Gesture) -> Option<Vec<CueE
     match gesture {
         Gesture::Add { part, patch } => {
             add(cues, parts, *part, patch)?;
-            Some(vec![CueEdit::Add { at: insertion(cues, parts, *part), section: parts[*part].name.clone(), patch: patch.trim().to_owned() }])
+            Some(vec![CueEdit::Add {
+                at: insertion(cues, parts, *part),
+                section: parts[*part].name.clone(),
+                patch: patch.trim().to_owned(),
+            }])
         }
         Gesture::Patch { cue, patch } => {
             set_patch(cues, *cue, patch)?;
-            Some(vec![CueEdit::SetPatch { section: *cue, patch: patch.trim().to_owned() }])
+            Some(vec![CueEdit::SetPatch {
+                section: *cue,
+                patch: patch.trim().to_owned(),
+            }])
         }
         Gesture::Delete { cue } => {
             delete(cues, *cue)?;
@@ -176,7 +211,13 @@ pub fn edits(cues: &[Cue], parts: &[Part], gesture: &Gesture) -> Option<Vec<CueE
         Gesture::Move { cue, part } => {
             move_to(cues, parts, *cue, *part)?;
             let to = insertion(&delete(cues, *cue)?, parts, *part);
-            Some(vec![CueEdit::Rename { section: *cue, name: parts[*part].name.clone() }, CueEdit::Move { from: *cue, to }])
+            Some(vec![
+                CueEdit::Rename {
+                    section: *cue,
+                    name: parts[*part].name.clone(),
+                },
+                CueEdit::Move { from: *cue, to },
+            ])
         }
     }
 }
@@ -184,7 +225,13 @@ pub fn edits(cues: &[Cue], parts: &[Part], gesture: &Gesture) -> Option<Vec<CueE
 /// Cue `cue` taken out. Refused when there's no such cue.
 #[must_use]
 pub fn delete(cues: &[Cue], cue: usize) -> Option<Vec<Cue>> {
-    (cue < cues.len()).then(|| cues.iter().enumerate().filter(|(each, _)| *each != cue).map(|(_, cue)| cue.clone()).collect())
+    (cue < cues.len()).then(|| {
+        cues.iter()
+            .enumerate()
+            .filter(|(each, _)| *each != cue)
+            .map(|(_, cue)| cue.clone())
+            .collect()
+    })
 }
 
 /// Cue `cue` moved to part `part`, its patch kept. Refused when there's no

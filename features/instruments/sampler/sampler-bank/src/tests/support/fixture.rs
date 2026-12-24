@@ -33,30 +33,18 @@ fn write_sine_wav(path: &Path, frames: usize, freq: f64, amp: f32) {
 fn build_fixture(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(dir).expect("mkdir");
     write_sine_wav(&dir.join("sus.wav"), SR as usize, 220.0, 0.5);
-    let mut zones = String::from(
-        "    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n",
-    );
+    let mut zones = String::from("    { file sus.wav, key_min 0, key_max 127, root_key 60, articulation Sus }\n");
     for rr in 0..4u32 {
         for dirn in ["up", "down"] {
             let f = format!("leg_{dirn}_{rr}.wav");
-            write_sine_wav(
-                &dir.join(&f),
-                SR as usize,
-                40.0f64.mul_add(f64::from(rr), 300.0),
-                0.4,
-            );
+            write_sine_wav(&dir.join(&f), SR as usize, 40.0f64.mul_add(f64::from(rr), 300.0), 0.4);
             let _ = writeln!(
                 zones,
                 "    {{ file {f}, key_min 0, key_max 127, root_key 64, articulation Leg, direction {dirn}, rr_index {rr} }}"
             );
         }
         let f = format!("stac_{rr}.wav");
-        write_sine_wav(
-            &dir.join(&f),
-            SR as usize / 4,
-            60.0f64.mul_add(f64::from(rr), 500.0),
-            0.4,
-        );
+        write_sine_wav(&dir.join(&f), SR as usize / 4, 60.0f64.mul_add(f64::from(rr), 500.0), 0.4);
         let _ = writeln!(
             zones,
             "    {{ file {f}, key_min 0, key_max 127, root_key 60, articulation Stac, rr_index {rr} }}"
@@ -105,10 +93,7 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "signal-document-player-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("signal-document-player-{tag}-{}", std::process::id()));
         let spec = build_fixture(&dir);
         Self { dir, spec }
     }

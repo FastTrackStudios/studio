@@ -103,12 +103,16 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
 /// there (or not audio): it goes by itself.
 pub(crate) fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
     let at = source.position + (item.offset - source.offset) / source.rate;
-    let Some(leads) = guide.iter().find(|lead| lead.position <= at + GRAIN && at < lead.end()) else { return };
+    let Some(leads) = guide.iter().find(|lead| lead.position <= at + GRAIN && at < lead.end()) else {
+        return;
+    };
     // Both at one speed, or there is no one distance between them.
     if (leads.rate - source.rate).abs() > GRAIN {
         return;
     }
-    let (Some(mut audio), Some(lead)) = (AudioItem::from_data(&item.data), AudioItem::from_data(&leads.data)) else { return };
+    let (Some(mut audio), Some(lead)) = (AudioItem::from_data(&item.data), AudioItem::from_data(&leads.data)) else {
+        return;
+    };
     audio.guide = Some(audio_item::Guide {
         source: lead.source,
         later: leads.content_time(at) - item.offset,
@@ -123,7 +127,11 @@ pub(crate) fn keep_in_phase(item: &mut Item, source: &Item, guide: &[Item]) {
 pub fn fitted(fade_in: f64, fade_out: f64, length: f64) -> (Fade, Fade) {
     let (fade_in, fade_out) = (fade_in.max(0.0), fade_out.max(0.0));
     let total = fade_in + fade_out;
-    let scale = if total > length && total > 0.0 { length / total * (1.0 - 1e-12) } else { 1.0 };
+    let scale = if total > length && total > 0.0 {
+        length / total * (1.0 - 1e-12)
+    } else {
+        1.0
+    };
     (Fade::linear(fade_in * scale), Fade::linear(fade_out * scale))
 }
 
@@ -188,7 +196,11 @@ fn draw_out_tail(length: f64, offset: f64, to: f64, least: f64) -> Option<(f64, 
     let body = STRETCH_BODY.min(decay / 2.0);
     let tail = decay - body;
     let body_played = body / STRETCH_LEAST_RATE;
-    let farthest = if least > 0.0 { keep + body_played + tail / least } else { f64::INFINITY };
+    let farthest = if least > 0.0 {
+        keep + body_played + tail / least
+    } else {
+        f64::INFINITY
+    };
     let longer = to.min(farthest);
     if tail <= 0.0 || longer <= keep + body_played + tail {
         return None;

@@ -69,13 +69,17 @@ fn read_json<T: for<'de> Deserialize<'de>>(read: &light_show::show_file::ReadFil
     let shown = path.display().to_string();
     let Some(text) = read(path) else { return Ok(None) };
     let text = text.map_err(|why| StageError::Read { path: shown.clone(), why })?;
-    serde_json::from_str(&text).map(Some).map_err(|why| StageError::Parse { path: shown, why })
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|why| StageError::Parse { path: shown, why })
 }
 
 fn missing(path: &Path) -> StageError {
-    StageError::Read { path: path.display().to_string(), why: std::io::Error::from(std::io::ErrorKind::NotFound) }
+    StageError::Read {
+        path: path.display().to_string(),
+        why: std::io::Error::from(std::io::ErrorKind::NotFound),
+    }
 }
-
 
 /// A venue's `groups.json` entry: a label and channel ranges (`"1-48"`,
 /// or a number).
@@ -146,7 +150,12 @@ impl Stage {
     ///
     /// # Errors
     /// As [`Stage::from_venue_text`]; `fixtures.json` missing.
-    pub fn from_venue_read(dir: &Path, profile_text: &str, fixtures: &light_fixture::Library, read: &light_show::show_file::ReadFile<'_>) -> Result<Stage, StageError> {
+    pub fn from_venue_read(
+        dir: &Path,
+        profile_text: &str,
+        fixtures: &light_fixture::Library,
+        read: &light_show::show_file::ReadFile<'_>,
+    ) -> Result<Stage, StageError> {
         let records: Vec<VenueFixture> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
         let hung: Vec<Hung> = read_json(read, &dir.join("fixtures.json"))?.ok_or_else(|| missing(&dir.join("fixtures.json")))?;
         let groups: Vec<GroupRecord> = read_json(read, &dir.join("groups.json"))?.unwrap_or_default();
@@ -171,7 +180,10 @@ impl Stage {
                 .filter_map(|f| {
                     Some(FixtureInfo {
                         chan: f.chan?,
-                        placement: f.position.zip(f.quat).map(|(position, orientation)| Placement { position, orientation }),
+                        placement: f
+                            .position
+                            .zip(f.quat)
+                            .map(|(position, orientation)| Placement { position, orientation }),
                         manufacturer: f.manufacturer.unwrap_or_default(),
                         model: f.model.unwrap_or_default(),
                         tags: f.tags,
@@ -232,7 +244,10 @@ impl Stage {
         // The room's focus points over the library's, by name: a look's
         // `position: "Centre"` aims at the patch's Centre.
         for point in patch.focus_points() {
-            let preset = light_colour::FocusPointPreset { name: point.name.clone(), target: point.at };
+            let preset = light_colour::FocusPointPreset {
+                name: point.name.clone(),
+                target: point.at,
+            };
             match palettes.focus.iter_mut().find(|f| f.name == point.name) {
                 Some(was) => *was = preset,
                 None => palettes.focus.push(preset),
@@ -245,12 +260,19 @@ impl Stage {
             .palettes
             .iter()
             .filter_map(|p| match &p.body {
-                palette::Body::Position(position @ (palette::Position::Direction { .. } | palette::Position::PanTilt { .. })) => Some((p.name.clone(), *position)),
+                palette::Body::Position(position @ (palette::Position::Direction { .. } | palette::Position::PanTilt { .. })) => {
+                    Some((p.name.clone(), *position))
+                }
                 _ => None,
             })
             .collect();
         let trick_presets = light_show::contract::trick_presets_from_contract(&show.library).unwrap_or_default();
-        let scenes = show.library.scenes.iter().filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?))).collect();
+        let scenes = show
+            .library
+            .scenes
+            .iter()
+            .filter_map(|(name, json)| Some((name.clone(), serde_json::from_str(&json.0).ok()?)))
+            .collect();
         Stage {
             beams,
             trick_presets,
@@ -290,7 +312,11 @@ impl Stage {
     #[must_use]
     pub fn looks_named(&self, mut lighting: lighting_item::LightingItem) -> lighting_item::LightingItem {
         for clip in lighting.clips.values_mut() {
-            if let lighting_item::ClipContent::Preset { kind: lighting_item::PresetKind::Set, name, palettes } = &clip.content
+            if let lighting_item::ClipContent::Preset {
+                kind: lighting_item::PresetKind::Set,
+                name,
+                palettes,
+            } = &clip.content
                 && palettes.is_empty()
                 && !self.scenes.contains_key(name)
                 && self.profile.looks.contains_key(name)
@@ -322,7 +348,9 @@ impl Stage {
 
 /// A profile's named chains of tricks as trick presets of only their
 /// tricks.
-fn chains_as_presets(chains: &std::collections::BTreeMap<String, Vec<light_patch::tricks::Trick>>) -> std::collections::BTreeMap<String, light_show::library::TrickPreset> {
+fn chains_as_presets(
+    chains: &std::collections::BTreeMap<String, Vec<light_patch::tricks::Trick>>,
+) -> std::collections::BTreeMap<String, light_show::library::TrickPreset> {
     chains
         .iter()
         .map(|(name, tricks)| {
@@ -344,10 +372,7 @@ fn profile_splits(raw: &str) -> Vec<light_colour::ColorSplit> {
         #[serde(default)]
         splits: Vec<light_colour::ColorSplit>,
     }
-    serde_json::from_str::<Splits>(raw)
-        .ok()
-        .unwrap_or_default()
-        .splits
+    serde_json::from_str::<Splits>(raw).ok().unwrap_or_default().splits
 }
 
 /// Each focus role the venue binds, published under the profile's name
@@ -362,7 +387,10 @@ fn alias_focus(palettes: &mut Palettes, roles: &VenueProfile) {
         let Some(target) = palettes.focus.iter().find(|f| &f.name == own_name).map(|f| f.target) else {
             continue;
         };
-        palettes.focus.push(light_colour::FocusPointPreset { name: role.clone(), target });
+        palettes.focus.push(light_colour::FocusPointPreset {
+            name: role.clone(),
+            target,
+        });
     }
 }
 
@@ -408,7 +436,12 @@ pub fn venue_project_text(dir: &Path, profile_text: &str, documents: &light_fixt
 ///
 /// # Errors
 /// As [`venue_project_text`]; `fixtures.json` missing.
-pub fn venue_project_read(dir: &Path, profile_text: &str, documents: &light_fixture::Library, read: &light_show::show_file::ReadFile<'_>) -> Result<VenueProject, StageError> {
+pub fn venue_project_read(
+    dir: &Path,
+    profile_text: &str,
+    documents: &light_fixture::Library,
+    read: &light_show::show_file::ReadFile<'_>,
+) -> Result<VenueProject, StageError> {
     #[derive(Deserialize)]
     struct Extra {
         #[serde(default)]
@@ -434,14 +467,19 @@ pub fn venue_project_read(dir: &Path, profile_text: &str, documents: &light_fixt
     let not_carried = Vec::new();
     let mut unknown = Vec::new();
     for (((record, hung), extra), gap) in records.iter().zip(&hung).zip(&extra).zip(gaps) {
-        let (Some(chan), Some(address)) = (record.chan, record.address()) else { continue };
+        let (Some(chan), Some(address)) = (record.chan, record.address()) else {
+            continue;
+        };
         let (manufacturer, model) = if record.wired_as.is_empty() {
             (record.manufacturer.as_deref().unwrap_or(""), record.model.as_deref().unwrap_or(""))
         } else {
             ("", record.wired_as.as_str())
         };
         let chosen = |document: &light_fixture::FixtureType| document.modes.contains_key(&extra.mode).then_some(extra.mode.as_str());
-        let Some(mode) = documents.find(manufacturer, model).and_then(|document| Some((document, chosen(document).or_else(|| document.mode_for(model, gap))?))) else {
+        let Some(mode) = documents
+            .find(manufacturer, model)
+            .and_then(|document| Some((document, chosen(document).or_else(|| document.mode_for(model, gap))?)))
+        else {
             unknown.push((chan, manufacturer.to_string(), model.to_string()));
             continue;
         };
@@ -454,7 +492,10 @@ pub fn venue_project_read(dir: &Path, profile_text: &str, documents: &light_fixt
         addresses.extend(record.mirrors.iter().copied());
         fixtures.push(patch::Patched {
             addresses,
-            placement: hung.position.zip(hung.quat).map(|(position, orientation)| Placement { position, orientation }),
+            placement: hung
+                .position
+                .zip(hung.quat)
+                .map(|(position, orientation)| Placement { position, orientation }),
             label: extra.label.clone(),
             gel: extra.gel.clone(),
             tags: hung.tags.clone(),
@@ -472,10 +513,18 @@ pub fn venue_project_read(dir: &Path, profile_text: &str, documents: &light_fixt
         name: g.label,
         chans: chans_of(&g.channels),
     });
-    let focus = stage.palettes.focus.iter().map(|f| patch::FocusPoint { name: f.name.clone(), at: f.target });
-    let patch = patch::Patch::from_parts(dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), fixtures, groups, focus)
-        .set_bindings(&light_show::contract::bindings_to_contract(&stage.roles))
-        .map_err(|why| StageError::Binding(why.to_string()))?;
+    let focus = stage.palettes.focus.iter().map(|f| patch::FocusPoint {
+        name: f.name.clone(),
+        at: f.target,
+    });
+    let patch = patch::Patch::from_parts(
+        dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        fixtures,
+        groups,
+        focus,
+    )
+    .set_bindings(&light_show::contract::bindings_to_contract(&stage.roles))
+    .map_err(|why| StageError::Binding(why.to_string()))?;
     Ok(VenueProject {
         fixtures: library,
         patch,

@@ -49,7 +49,11 @@ pub fn record_input_label(input: Option<Input>) -> String {
 pub fn input_choices(names: &[String]) -> Vec<(String, Option<Input>)> {
     let channels = names.iter().enumerate().map(|(channel, name)| {
         let input = Input::Audio { channel: channel as u32 };
-        let shown = if name.trim().is_empty() { record_input_name(Some(input)) } else { name.clone() };
+        let shown = if name.trim().is_empty() {
+            record_input_name(Some(input))
+        } else {
+            name.clone()
+        };
         (shown, Some(input))
     });
     core::iter::once((record_input_name(None), None)).chain(channels).collect()

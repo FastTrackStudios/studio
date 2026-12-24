@@ -8,8 +8,8 @@
 //! effect; anything else (`run`, `windows`, `look`) goes to a fallback
 //! (the app's control socket).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use architect_surface::{Fault, Surface};
@@ -38,7 +38,12 @@ pub fn fault_json(fault: &Fault) -> Value {
 pub fn surface_answer(surface: Arc<dyn Surface>, access: Access, otherwise: Option<Answer>) -> Answer {
     Arc::new(move |request: &Value| {
         if request.get("ops").is_some() {
-            let ops: Vec<Value> = surface.ops().iter().filter(|op| access.allows(&effect_name(op))).map(|op| serde_json::to_value(op).unwrap_or(Value::Null)).collect();
+            let ops: Vec<Value> = surface
+                .ops()
+                .iter()
+                .filter(|op| access.allows(&effect_name(op)))
+                .map(|op| serde_json::to_value(op).unwrap_or(Value::Null))
+                .collect();
             return Ok(json!(ops));
         }
         if let Some(op) = request.get("op") {
@@ -56,7 +61,10 @@ pub fn surface_answer(surface: Arc<dyn Surface>, access: Access, otherwise: Opti
             }
             return match (group["begin"].as_str(), group["end"].as_str()) {
                 (Some(label), _) => surface.begin_group(label).map(|()| Value::Null).map_err(|fault| fault_json(&fault)),
-                (_, Some(label)) => surface.end_group(label, group["keep"].as_bool().unwrap_or(true)).map(|()| Value::Null).map_err(|fault| fault_json(&fault)),
+                (_, Some(label)) => surface
+                    .end_group(label, group["keep"].as_bool().unwrap_or(true))
+                    .map(|()| Value::Null)
+                    .map_err(|fault| fault_json(&fault)),
                 _ => Err(fault("bad_call", "a group is {begin: label} or {end: label, keep}")),
             };
         }
@@ -73,7 +81,10 @@ pub fn surface_answer(surface: Arc<dyn Surface>, access: Access, otherwise: Opti
 }
 
 fn effect_name(op: &architect_surface::Op) -> String {
-    serde_json::to_value(op.effect).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_else(|| "changes".into())
+    serde_json::to_value(op.effect)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "changes".into())
 }
 
 /// Linked to a relay: what [`run`] tells its caller as it goes.
@@ -101,11 +112,21 @@ pub fn run(url: &str, token: &str, device: Device, answer: Answer, open: Open, s
     }
 }
 
-fn once(url: &str, token: &str, device: &Device, answer: &Answer, open: &Open, stop: &AtomicBool, told: &impl Fn(Event)) -> Result<(), String> {
+fn once(
+    url: &str,
+    token: &str,
+    device: &Device,
+    answer: &Answer,
+    open: &Open,
+    stop: &AtomicBool,
+    told: &impl Fn(Event),
+) -> Result<(), String> {
     let mut device = device.clone();
     device.open = open();
     let (mut socket, registered) = dial(url, &register_frame(token, &device), Duration::from_secs(10))?;
-    told(Event::Registered { user: registered["registered"]["user"].as_str().unwrap_or_default().to_owned() });
+    told(Event::Registered {
+        user: registered["registered"]["user"].as_str().unwrap_or_default().to_owned(),
+    });
     set_timeout(&socket, Some(OPEN_EVERY));
     let mut shown = device.open.clone();
     while !stop.load(Ordering::Relaxed) {
@@ -116,7 +137,9 @@ fn once(url: &str, token: &str, device: &Device, answer: &Answer, open: &Open, s
         }
         let now = open();
         if now != shown {
-            socket.send(Message::text(json!({ "open": now }).to_string())).map_err(|why| why.to_string())?;
+            socket
+                .send(Message::text(json!({ "open": now }).to_string()))
+                .map_err(|why| why.to_string())?;
             shown = now;
         }
     }

@@ -63,9 +63,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::bank::SamplerBank;
 use crate::document::{MarkerKind, Schedule};
-use crate::document_rt::{
-    BlockTransport, RealtimeScheduler, Reconstructed, WARM_CHUNK, reconstruct_at,
-};
+use crate::document_rt::{BlockTransport, RealtimeScheduler, Reconstructed, WARM_CHUNK, reconstruct_at};
 
 /// One live MIDI event, at a frame of the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,12 +247,7 @@ impl DocumentPlayer {
     /// on a bank of its own; `None`: live input is dropped while the
     /// document plays). `max_block` sizes the live scratch.
     #[must_use]
-    pub fn new(
-        id: impl Into<String>,
-        doc: SamplerBank,
-        live: Option<SamplerBank>,
-        max_block: usize,
-    ) -> Self {
+    pub fn new(id: impl Into<String>, doc: SamplerBank, live: Option<SamplerBank>, max_block: usize) -> Self {
         let id = id.into();
         Self {
             scheduler: RealtimeScheduler::new(id.clone()),
@@ -543,10 +536,8 @@ impl DocumentPlayer {
         if self.incoming.is_some() && is(self.incoming.as_ref()) {
             return; // being built
         }
-        let playing_on = t.playing
-            && self.pending.is_none()
-            && self.scheduler.document_active()
-            && self.scheduler.expected_frame() == Some(t.pos_frame);
+        let playing_on =
+            t.playing && self.pending.is_none() && self.scheduler.document_active() && self.scheduler.expected_frame() == Some(t.pos_frame);
         if let (true, Some(new), Some(_)) = (playing_on, published, &self.worker) {
             let pos = t.pos_frame.max(0) as u64;
             if pos - new.reconstruction_start(pos) > self.policy.inline_max_frames {
@@ -590,10 +581,7 @@ impl DocumentPlayer {
             let mut bank = bank;
             std::mem::swap(&mut self.doc, &mut bank);
             self.scheduler.set_schedule(Some(Arc::clone(&sched)));
-            if self
-                .scheduler
-                .adopt(&mut self.doc, &done, &sched, t.pos_frame)
-            {
+            if self.scheduler.adopt(&mut self.doc, &done, &sched, t.pos_frame) {
                 self.adopted = Some(sched);
                 self.incoming = None;
                 self.pending = None;
@@ -631,7 +619,11 @@ impl DocumentPlayer {
         // The wrap of a loop whose start was asked for: taken as a cue.
         if self.pending.is_none() && self.loop_cue == Some(t.pos_frame) {
             self.loop_cue = None;
-            self.pending = Some(Pending { at: t.pos_frame, next: t.pos_frame, why: Why::Cue });
+            self.pending = Some(Pending {
+                at: t.pos_frame,
+                next: t.pos_frame,
+                why: Why::Cue,
+            });
         }
         if let Some(p) = self.pending.filter(|p| p.why == Why::Cue) {
             if p.next == t.pos_frame && self.scheduler.would_relocate(t) {
@@ -643,9 +635,7 @@ impl DocumentPlayer {
         }
         let jumped = self.pending.is_some_and(|p| p.next != t.pos_frame);
         if self.pending.is_none() || jumped {
-            if !self.scheduler.would_relocate(t)
-                || self.scheduler.replay_frames(t.pos_frame) <= self.policy.inline_max_frames
-            {
+            if !self.scheduler.would_relocate(t) || self.scheduler.replay_frames(t.pos_frame) <= self.policy.inline_max_frames {
                 self.pending = None;
                 return false;
             }
@@ -842,13 +832,7 @@ fn play_live(bank: &mut SamplerBank, id: &str, events: &[(u32, LiveEvent)], out:
 }
 
 /// [`play_live`] into `scratch`, added to `out`.
-fn add_rendered(
-    bank: &mut SamplerBank,
-    events: &[(u32, LiveEvent)],
-    id: &str,
-    scratch: &mut [f32],
-    out: &mut [f32],
-) {
+fn add_rendered(bank: &mut SamplerBank, events: &[(u32, LiveEvent)], id: &str, scratch: &mut [f32], out: &mut [f32]) {
     let Some(buf) = scratch.get_mut(..out.len()) else {
         return;
     };
@@ -872,7 +856,10 @@ fn schedule_has(schedule: &Schedule, frame: i64, matches: impl Fn(&crate::docume
     let from = u64::try_from(frame - SAME_FRAME).unwrap_or(0);
     let to = frame + SAME_FRAME;
     let first = schedule.markers.partition_point(|m| m.frame < from);
-    schedule.markers[first..].iter().take_while(|m| i64::try_from(m.frame).unwrap_or(i64::MAX) <= to).any(matches)
+    schedule.markers[first..]
+        .iter()
+        .take_while(|m| i64::try_from(m.frame).unwrap_or(i64::MAX) <= to)
+        .any(matches)
 }
 
 /// Whether a document note of `key` ends within [`SAME_FRAME`] of `frame`.
@@ -880,7 +867,10 @@ fn schedule_ends(schedule: &Schedule, frame: i64, key: u8) -> bool {
     let from = u64::try_from(frame - SAME_FRAME).unwrap_or(0);
     let to = frame + SAME_FRAME;
     let first = schedule.note_ends.partition_point(|(f, _)| *f < from);
-    schedule.note_ends[first..].iter().take_while(|(f, _)| i64::try_from(*f).unwrap_or(i64::MAX) <= to).any(|(_, k)| *k == key)
+    schedule.note_ends[first..]
+        .iter()
+        .take_while(|(f, _)| i64::try_from(*f).unwrap_or(i64::MAX) <= to)
+        .any(|(_, k)| *k == key)
 }
 
 /// Whether the document sets controller `cc` within [`SAME_FRAME`] of

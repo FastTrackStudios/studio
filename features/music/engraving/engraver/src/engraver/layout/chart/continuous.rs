@@ -1,10 +1,10 @@
 //! The continuous-scroll system loop: one tall page, systems stacked down
 //! it, with the same bars, symbols and annotations the paginated loop draws.
 
-use super::paginated::last_drawn_bar;
 use super::bar_body::{BarFrame, BarRun, Line};
-use super::spanners::{Carried, LineSpan};
+use super::paginated::last_drawn_bar;
 use super::section_plan::{MeterRun, SectionBreaking, system_prefix};
+use super::spanners::{Carried, LineSpan};
 use super::system_widths::SystemBars;
 use super::timeline::{BarOnTimeline, bar_beat_positions, chart_first_chord_is_pushed, count_in_measure_count};
 use super::vertical_spacing::{SystemOnPage, SystemRow, draws_above_staff, draws_below_staff, holds_a_fermata, only_slashes, opens_pushed};
@@ -154,8 +154,12 @@ impl ChartLayoutEngine {
                     content_width,
                 },
             );
-            let (melody_data_map, key_changes_in_section, section_folded, systems) =
-                (&plan.melody_data_map, &plan.key_changes_in_section, plan.section_folded, &plan.systems);
+            let (melody_data_map, key_changes_in_section, section_folded, systems) = (
+                &plan.melody_data_map,
+                &plan.key_changes_in_section,
+                plan.section_folded,
+                &plan.systems,
+            );
 
             for (sys_idx, measure_indices) in systems.iter().enumerate() {
                 // Reset chord tracking at line breaks (new systems)
@@ -181,30 +185,66 @@ impl ChartLayoutEngine {
                 } else if system_lyrics {
                     // Room for the lyric line under any cues; a phone's
                     // column keeps the cues' only when there are some.
-                    let cues = measure_indices.iter().any(|&idx| chart_section.measures().get(idx).is_some_and(|bar| draws_below_staff(std::slice::from_ref(bar))));
+                    let cues = measure_indices.iter().any(|&idx| {
+                        chart_section
+                            .measures()
+                            .get(idx)
+                            .is_some_and(|bar| draws_below_staff(std::slice::from_ref(bar)))
+                    });
                     self.config.spatium * if self.config.section_labels_over_staff && !cues { 5.5 } else { 8.0 }
                 } else {
                     self.config.spatium * 4.5
                 };
-                let system_measures: Vec<_> = measure_indices.iter().filter_map(|idx| chart_section.measures().get(*idx).cloned()).collect();
+                let system_measures: Vec<_> = measure_indices
+                    .iter()
+                    .filter_map(|idx| chart_section.measures().get(*idx).cloned())
+                    .collect();
                 let labelled = sys_idx == 0 && !chart_section.implicit && chart_section.section.section_type.should_show_header();
                 // A folded row's rule carries its name already.
                 let headed = labelled && self.config.section_labels_over_staff && !section_folded;
                 // The heading is over the first bar: only what that bar writes
                 // above its chords is in its way.
-                let ink_above = system_measures.first().is_some_and(|bar| draws_above_staff(std::slice::from_ref(bar)) || holds_a_fermata(bar));
+                let ink_above = system_measures
+                    .first()
+                    .is_some_and(|bar| draws_above_staff(std::slice::from_ref(bar)) || holds_a_fermata(bar));
                 // One chord-symbol baseline for the line, raised for any
                 // articulations on it. A tight column's lines leave no slack
                 // for that, so the line makes the room itself.
-                let system_artic_lift = chord_renderer::system_articulation_lift(system_measures.iter(), plan.pushed_into(measure_indices.last().copied()), self.config.spatium);
-                let fermata = if system_measures.iter().any(holds_a_fermata) { self.config.spatium } else { 0.0 };
-                let raised = if self.config.section_labels_over_staff { system_artic_lift + fermata } else { 0.0 };
-                let heading_lead = if headed { self.section_heading_lead(global_system_index == 0, ink_above) } else { 0.0 };
-                let system_height = heading_lead + raised + system_top_reserve + melody_extra_above + row_height + melody_extra_below + system_bottom_reserve;
+                let system_artic_lift = chord_renderer::system_articulation_lift(
+                    system_measures.iter(),
+                    plan.pushed_into(measure_indices.last().copied()),
+                    self.config.spatium,
+                );
+                let fermata = if system_measures.iter().any(holds_a_fermata) {
+                    self.config.spatium
+                } else {
+                    0.0
+                };
+                let raised = if self.config.section_labels_over_staff {
+                    system_artic_lift + fermata
+                } else {
+                    0.0
+                };
+                let heading_lead = if headed {
+                    self.section_heading_lead(global_system_index == 0, ink_above)
+                } else {
+                    0.0
+                };
+                let system_height = heading_lead
+                    + raised
+                    + system_top_reserve
+                    + melody_extra_above
+                    + row_height
+                    + melody_extra_below
+                    + system_bottom_reserve;
                 if let Some(page) = self.config.column_page_height {
                     // All of a line's own bars, and the next one's first: its push is drawn in this line.
-                    let next = measure_indices.last().and_then(|&last| chart_section.measures().get(last + 1)).or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
-                    let bare = !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
+                    let next = measure_indices
+                        .last()
+                        .and_then(|&last| chart_section.measures().get(last + 1))
+                        .or_else(|| chart.sections.get(section_idx + 1)?.measures().first());
+                    let bare =
+                        !section_folded && !system_lyrics && next.is_none_or(|bar| !opens_pushed(bar)) && only_slashes(&system_measures);
                     total_height = self.column_line_top(total_height, system_height, page, if bare { 3.0 } else { 1.0 });
                 }
                 let staff_y = total_height + heading_lead + raised + system_top_reserve + melody_extra_above;
@@ -402,8 +442,21 @@ impl ChartLayoutEngine {
                     }
                 }
 
-                let span = LineSpan { start_x: content_x + prefix_width, staff_y, spatium: self.config.spatium };
-                self.finish_line(&mut line, chart_section, span, system_lyrics, &mut carried, &text_metrics, &mut id_counter, &mut root);
+                let span = LineSpan {
+                    start_x: content_x + prefix_width,
+                    staff_y,
+                    spatium: self.config.spatium,
+                };
+                self.finish_line(
+                    &mut line,
+                    chart_section,
+                    span,
+                    system_lyrics,
+                    &mut carried,
+                    &text_metrics,
+                    &mut id_counter,
+                    &mut root,
+                );
 
                 let spacing = self.gap_after_system(&SystemOnPage {
                     chart,

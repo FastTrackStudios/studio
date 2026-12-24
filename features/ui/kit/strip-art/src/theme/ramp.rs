@@ -94,11 +94,7 @@ impl Ramp {
                     let ((l0, c0), (l1, c1)) = (pair[0], pair[1]);
                     if l <= l1 {
                         let span = l1 - l0;
-                        let t = if span.abs() < f32::EPSILON {
-                            0.0
-                        } else {
-                            (l - l0) / span
-                        };
+                        let t = if span.abs() < f32::EPSILON { 0.0 } else { (l - l0) / span };
                         return c0.mix(c1, t);
                     }
                 }
@@ -151,9 +147,5 @@ fn saturation(c: Color) -> f32 {
         return 0.0;
     }
     let l = (max + min) / 2.0;
-    if l > 0.5 {
-        d / (2.0 - max - min)
-    } else {
-        d / (max + min)
-    }
+    if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) }
 }

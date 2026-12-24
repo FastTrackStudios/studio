@@ -9,16 +9,16 @@ use std::{
     time::Duration,
 };
 
-use audio::Audio;
-use parameters::{Normalized, Parameter, ParameterId};
-use plugin_host::{Descriptor, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, State};
-use plugin_host_fake::FakeHost;
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     child::{self, Opened},
     region::{Region, Shape},
     wire::{self, Answer, Asked, Request},
 };
+use audio::Audio;
+use parameters::{Normalized, Parameter, ParameterId};
+use plugin_host::{Descriptor, InstanceAction, InstanceId, Lifecycle, PluginError, PluginHost, State};
+use plugin_host_fake::FakeHost;
 use processor::{Format, Rig};
 use serde::de::DeserializeOwned;
 use time::{Block, SampleRate};
@@ -109,13 +109,37 @@ fn the_engine_drives_the_child_s_instance_and_hears_its_sound() {
     };
     engine.ask::<()>(&Request::Execute { action: activate }).unwrap();
     let instance: plugin_host::Instance = engine.ask(&Request::Instance).unwrap();
-    assert!(matches!(instance.lifecycle, Lifecycle::Active { max_frames: FRAMES, .. }), "the engine's id is ignored");
+    assert!(
+        matches!(instance.lifecycle, Lifecycle::Active { max_frames: FRAMES, .. }),
+        "the engine's id is ignored"
+    );
 
     let path = std::env::temp_dir().join(format!("plugin-sandbox-child-{}", std::process::id()));
-    let region = Region::create(&path, Shape { channels: 2, max_frames: FRAMES }).unwrap();
-    let latency: u32 = engine.ask(&Request::Sound { region: path.clone(), rate: 48_000.0 }).unwrap();
+    let region = Region::create(
+        &path,
+        Shape {
+            channels: 2,
+            max_frames: FRAMES,
+        },
+    )
+    .unwrap();
+    let latency: u32 = engine
+        .ask(&Request::Sound {
+            region: path.clone(),
+            rate: 48_000.0,
+        })
+        .unwrap();
     let ports = plugin_audio::ports_for(&gain_descriptor().ports);
-    let mut sound = SandboxedProcessor::new(region, ports, Latencies { now: latency, most: latency }, Duration::from_secs(2), Arc::new(Watch::default()));
+    let mut sound = SandboxedProcessor::new(
+        region,
+        ports,
+        Latencies {
+            now: latency,
+            most: latency,
+        },
+        Duration::from_secs(2),
+        Arc::new(Watch::default()),
+    );
     let mut rig = Rig::new(
         &sound,
         &Format {
@@ -139,10 +163,15 @@ fn the_engine_drives_the_child_s_instance_and_hears_its_sound() {
 fn a_second_load_is_refused_and_an_unknown_parameter_comes_back_as_the_host_s_error() {
     let mut engine = Engine::start();
     engine.ask::<()>(&Request::Load { plugin: gain_descriptor() }).unwrap();
-    assert_eq!(engine.ask::<()>(&Request::Load { plugin: gain_descriptor() }), Err(PluginError::AlreadyActive));
+    assert_eq!(
+        engine.ask::<()>(&Request::Load { plugin: gain_descriptor() }),
+        Err(PluginError::AlreadyActive)
+    );
     let missing = ParameterId::Number(999);
     assert_eq!(
-        engine.ask::<Normalized>(&Request::Value { parameter: missing.clone() }),
+        engine.ask::<Normalized>(&Request::Value {
+            parameter: missing.clone()
+        }),
         Err(PluginError::NoSuchParameter { id: missing })
     );
     engine.close();
@@ -165,7 +194,15 @@ fn one_child_hosts_many_instances_of_its_plug_in_each_its_own() {
     assert_eq!(engine.ask_of::<Normalized>(ONE, &value).unwrap(), Normalized::new(0.25));
     assert_eq!(engine.ask_of::<Normalized>(two, &value).unwrap(), Normalized::new(0.75));
     engine.ask_of::<()>(ONE, &Request::Release).unwrap();
-    assert_eq!(engine.ask_of::<Normalized>(ONE, &value), Err(PluginError::NoSuchInstance { id: ONE }), "released");
-    assert_eq!(engine.ask_of::<Normalized>(two, &value).unwrap(), Normalized::new(0.75), "the other is untouched");
+    assert_eq!(
+        engine.ask_of::<Normalized>(ONE, &value),
+        Err(PluginError::NoSuchInstance { id: ONE }),
+        "released"
+    );
+    assert_eq!(
+        engine.ask_of::<Normalized>(two, &value).unwrap(),
+        Normalized::new(0.75),
+        "the other is untouched"
+    );
     engine.close();
 }

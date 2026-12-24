@@ -18,7 +18,10 @@ struct Saved {
 
 impl Saved {
     fn of(desk: &Desk) -> Saved {
-        Saved { looks: desk.looks.clone(), presets: desk.presets.clone() }
+        Saved {
+            looks: desk.looks.clone(),
+            presets: desk.presets.clone(),
+        }
     }
 
     fn is(&self, desk: &Desk) -> bool {
@@ -29,10 +32,23 @@ impl Saved {
     /// removed and put back in its place.
     fn steps_from(&self, desk: &Desk) -> Vec<DeskAction> {
         let stays = |look: &Look| self.looks.contains(look);
-        let mut steps: Vec<DeskAction> = desk.looks.iter().filter(|look| !stays(look)).map(|look| DeskAction::RemoveLook { look: look.id }).collect();
-        steps.extend(self.looks.iter().enumerate().filter(|(_, look)| !desk.looks.contains(look)).map(|(index, look)| DeskAction::AddLook { look: look.clone(), index }));
+        let mut steps: Vec<DeskAction> = desk
+            .looks
+            .iter()
+            .filter(|look| !stays(look))
+            .map(|look| DeskAction::RemoveLook { look: look.id })
+            .collect();
+        steps.extend(
+            self.looks
+                .iter()
+                .enumerate()
+                .filter(|(_, look)| !desk.looks.contains(look))
+                .map(|(index, look)| DeskAction::AddLook { look: look.clone(), index }),
+        );
         if self.presets != desk.presets {
-            steps.push(DeskAction::SetColourPresets { presets: self.presets.clone() });
+            steps.push(DeskAction::SetColourPresets {
+                presets: self.presets.clone(),
+            });
         }
         steps
     }
@@ -68,7 +84,11 @@ impl LookHistory {
     /// Whether an edit can be taken back, and one done again, on `desk`.
     #[must_use]
     pub fn can(&self, desk: &Desk) -> (bool, bool) {
-        let back = self.done.checked_sub(1).and_then(|n| self.edits.get(n)).is_some_and(|(_, after)| after.is(desk));
+        let back = self
+            .done
+            .checked_sub(1)
+            .and_then(|n| self.edits.get(n))
+            .is_some_and(|(_, after)| after.is(desk));
         let again = self.edits.get(self.done).is_some_and(|(before, _)| before.is(desk));
         (back, again)
     }
@@ -100,11 +120,16 @@ mod tests {
     use super::*;
 
     fn new_look(id: u32, name: &str) -> DeskAction {
-        DeskAction::AddLook { look: Look::new(LookId(id), name), index: usize::MAX }
+        DeskAction::AddLook {
+            look: Look::new(LookId(id), name),
+            index: usize::MAX,
+        }
     }
 
     fn with(desk: &Desk, steps: &[DeskAction]) -> Desk {
-        steps.iter().fold(desk.clone(), |desk, step| desk.apply(step).expect("the step is allowed"))
+        steps
+            .iter()
+            .fold(desk.clone(), |desk, step| desk.apply(step).expect("the step is allowed"))
     }
 
     fn edit(history: &mut LookHistory, desk: &Desk, action: &DeskAction) -> Desk {
@@ -128,8 +153,20 @@ mod tests {
     fn edits_go_back_one_by_one_presets_too() {
         let desk = with(&Desk::default(), &[new_look(1, "Warm"), new_look(2, "Cold")]);
         let mut history = LookHistory::default();
-        let named = edit(&mut history, &desk, &DeskAction::RenameLook { look: LookId(1), name: "Amber".to_owned() });
-        let preset = DeskAction::SetColourPresets { presets: vec![ColourPreset { name: "Fire".to_owned(), colours: Vec::new() }] };
+        let named = edit(
+            &mut history,
+            &desk,
+            &DeskAction::RenameLook {
+                look: LookId(1),
+                name: "Amber".to_owned(),
+            },
+        );
+        let preset = DeskAction::SetColourPresets {
+            presets: vec![ColourPreset {
+                name: "Fire".to_owned(),
+                colours: Vec::new(),
+            }],
+        };
         let coloured = edit(&mut history, &named, &preset);
         let steps = history.undo(&coloured);
         assert_eq!(with(&coloured, &steps), named);

@@ -26,7 +26,9 @@ pub struct InsertsHost {
 
 /// The presets kept, and none with no host.
 pub(super) fn presets() -> signal::Presets {
-    try_use_context::<InsertsHost>().map(|host| host.presets.read().clone()).unwrap_or_default()
+    try_use_context::<InsertsHost>()
+        .map(|host| host.presets.read().clone())
+        .unwrap_or_default()
 }
 
 /// A preset's name being typed: whose chain, which of its blocks (none: the
@@ -39,7 +41,14 @@ pub(super) struct Naming {
 }
 
 /// What a list over a chain asks for, done.
-pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, host: Option<InsertsHost>, mut open: Signal<Vec<BlockId>>, mut naming: Signal<Option<Naming>>) {
+pub(super) fn done(
+    ask: Ask,
+    owner: Owner,
+    execute: crate::controls::Execute,
+    host: Option<InsertsHost>,
+    mut open: Signal<Vec<BlockId>>,
+    mut naming: Signal<Option<Naming>>,
+) {
     match ask {
         Ask::Edit(edit) => run(execute, "inserts", edit),
         Ask::Added(block, edit) => {
@@ -65,7 +74,11 @@ pub(super) fn done(ask: Ask, owner: Owner, execute: crate::controls::Execute, ho
                 open.push(block);
             }
         }),
-        Ask::NamePreset(block) => naming.set(Some(Naming { owner, block, text: String::new() })),
+        Ask::NamePreset(block) => naming.set(Some(Naming {
+            owner,
+            block,
+            text: String::new(),
+        })),
     }
 }
 
@@ -105,7 +118,17 @@ pub(super) fn InsertRack(
         let x = index as f64 * width - at;
         x + width >= -room.0 && x <= 2.0 * room.0.max(width)
     };
-    let of = |owners: Vec<Owner>| Rack { columns: owners.into_iter().map(|owner| Column { owner, rows: mixer_view_model::fx_rows(&project, owner) }).collect(), width, open: open() };
+    let of = |owners: Vec<Owner>| Rack {
+        columns: owners
+            .into_iter()
+            .map(|owner| Column {
+                owner,
+                rows: mixer_view_model::fx_rows(&project, owner),
+            })
+            .collect(),
+        width,
+        open: open(),
+    };
     let rack = std::rc::Rc::new(of(owners));
     let height = rack.height().max(of(beside).height());
     let total = rack.columns.len() as f64 * width;

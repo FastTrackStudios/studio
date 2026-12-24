@@ -70,11 +70,32 @@ impl Spend {
     /// material. A browser keeps what the phone had (`Screen::Browser`).
     #[must_use]
     pub fn on(screen: Screen) -> Spend {
-        let lean = |preset| crate::app::RenderQuality { shadow_maps: 0, ssr: false, ssao: false, dof: false, ..crate::app::RenderQuality::preset(preset) };
+        let lean = |preset| crate::app::RenderQuality {
+            shadow_maps: 0,
+            ssr: false,
+            ssao: false,
+            dof: false,
+            ..crate::app::RenderQuality::preset(preset)
+        };
         match screen {
-            Screen::Desk => Spend { quality: crate::app::RenderQuality::live(), scale: 1.0, fps: 60 },
-            Screen::Phone => Spend { quality: lean(crate::app::Preset::Low), scale: 0.75, fps: 60 },
-            Screen::Browser => Spend { quality: crate::app::RenderQuality { taa: false, ..lean(crate::app::Preset::Potato) }, scale: 0.75, fps: 30 },
+            Screen::Desk => Spend {
+                quality: crate::app::RenderQuality::live(),
+                scale: 1.0,
+                fps: 60,
+            },
+            Screen::Phone => Spend {
+                quality: lean(crate::app::Preset::Low),
+                scale: 0.75,
+                fps: 60,
+            },
+            Screen::Browser => Spend {
+                quality: crate::app::RenderQuality {
+                    taa: false,
+                    ..lean(crate::app::Preset::Potato)
+                },
+                scale: 0.75,
+                fps: 30,
+            },
         }
     }
 
@@ -83,7 +104,12 @@ impl Spend {
     #[must_use]
     pub fn picture_size(&self, shown: (u32, u32)) -> (u32, u32) {
         let side = |pixels: u32| {
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "a screen's pixels, scaled by a share of one")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                clippy::cast_precision_loss,
+                reason = "a screen's pixels, scaled by a share of one"
+            )]
             let scaled = (pixels as f32 * self.scale.clamp(0.05, 1.0)) as u32;
             (scaled & !1).max(16)
         };
@@ -115,11 +141,7 @@ pub fn shadow_budget(candidates: &[ShadowCandidate], budget: usize) -> Vec<bool>
     ranked_budget(candidates, budget, |c| c.cuts_a_shaft && c.moves)
 }
 
-fn ranked_budget(
-    candidates: &[ShadowCandidate],
-    budget: usize,
-    eligible: impl Fn(&ShadowCandidate) -> bool,
-) -> Vec<bool> {
+fn ranked_budget(candidates: &[ShadowCandidate], budget: usize, eligible: impl Fn(&ShadowCandidate) -> bool) -> Vec<bool> {
     let mut ranked: Vec<(usize, f32)> = candidates
         .iter()
         .enumerate()
@@ -173,4 +195,3 @@ pub struct ShadowCandidate {
     /// moves, and is never missed.
     pub moves: bool,
 }
-

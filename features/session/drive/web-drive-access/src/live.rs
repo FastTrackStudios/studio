@@ -64,7 +64,11 @@ impl Live {
     /// Connected to `url`, signed in with `token`; its events told as they come.
     pub fn connect(url: String, token: Option<String>) -> Live {
         let (drive, mut events) = drive_client::Drive::connect_with(Some(url), token);
-        let live = Live { drive, subscribers: Rc::default(), listeners: Rc::default() };
+        let live = Live {
+            drive,
+            subscribers: Rc::default(),
+            listeners: Rc::default(),
+        };
         let telling = live.clone();
         wasm_bindgen_futures::spawn_local(async move {
             while let Some(event) = events.next().await {
@@ -81,10 +85,19 @@ impl Live {
     /// Someone in `doc` (an org's tree) said something of themselves, or left.
     fn hear(&self, doc: &str, peer: u64, json: Option<String>) {
         let Some(org) = doc.strip_suffix("/drive:files") else { return };
-        let numbers: Vec<u64> = self.listeners.borrow().each.iter().filter(|(_, each)| each.org.0 == org).map(|(number, _)| *number).collect();
+        let numbers: Vec<u64> = self
+            .listeners
+            .borrow()
+            .each
+            .iter()
+            .filter(|(_, each)| each.org.0 == org)
+            .map(|(number, _)| *number)
+            .collect();
         for number in numbers {
             // Taken out to call, put back after (unless dropped meanwhile).
-            let Some(mut each) = self.listeners.borrow_mut().each.remove(&number) else { continue };
+            let Some(mut each) = self.listeners.borrow_mut().each.remove(&number) else {
+                continue;
+            };
             (each.told)(crate::Heard { peer, json: json.clone() });
             self.listeners.borrow_mut().each.insert(number, each);
         }
@@ -135,7 +148,14 @@ impl Live {
                 let now = tree::files_in(&tree_doc, each.folder.as_str());
                 let changes: Vec<Change> = tree::changed(&each.last, &now)
                     .into_iter()
-                    .filter_map(|(path, hash)| Some(Change { org: each.org.clone(), path: DocPath::new(&path)?, gone: hash.is_none(), hash: hash.filter(|hash| !hash.is_empty()) }))
+                    .filter_map(|(path, hash)| {
+                        Some(Change {
+                            org: each.org.clone(),
+                            path: DocPath::new(&path)?,
+                            gone: hash.is_none(),
+                            hash: hash.filter(|hash| !hash.is_empty()),
+                        })
+                    })
                     .collect();
                 each.last = now;
                 let primed = std::mem::replace(&mut each.primed, self.drive.is_synced(doc));
@@ -146,7 +166,9 @@ impl Live {
         }
         for (number, changes) in told {
             // Taken out to call, put back after (unless dropped meanwhile).
-            let Some(mut each) = self.subscribers.borrow_mut().each.remove(&number) else { continue };
+            let Some(mut each) = self.subscribers.borrow_mut().each.remove(&number) else {
+                continue;
+            };
             for change in changes {
                 (each.told)(change);
             }
@@ -166,7 +188,16 @@ impl Live {
             let mut subscribers = self.subscribers.borrow_mut();
             subscribers.next += 1;
             let number = subscribers.next;
-            subscribers.each.insert(number, Subscriber { org: org.clone(), folder: folder.clone(), last, primed, told });
+            subscribers.each.insert(
+                number,
+                Subscriber {
+                    org: org.clone(),
+                    folder: folder.clone(),
+                    last,
+                    primed,
+                    told,
+                },
+            );
             number
         };
         let (subscribers, drive) = (Rc::downgrade(&self.subscribers), self.drive.clone());
@@ -191,7 +222,9 @@ impl Live {
         let mut waited = 0;
         while !self.drive.is_synced(doc_id) {
             if waited >= SYNC_WAIT_MS {
-                return Err(DriveError::Unreachable { why: format!("Drive's {doc_id} didn't arrive over /sync") });
+                return Err(DriveError::Unreachable {
+                    why: format!("Drive's {doc_id} didn't arrive over /sync"),
+                });
             }
             drive_client::sleep(50).await;
             waited += 50;
@@ -209,7 +242,10 @@ impl Live {
     pub async fn put(&self, org: &OrgId, path: &DocPath, size: u64, hash: &str, base: Option<&str>) -> Result<(), DriveError> {
         let (doc_id, doc) = self.synced(org).await?;
         let now = js_sys::Date::now() as i64;
-        tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|conflict| DriveError::Conflict { path: path.0.clone(), now: conflict.now })?;
+        tree::put_file(&doc, path.as_str(), size, hash, base, now).map_err(|conflict| DriveError::Conflict {
+            path: path.0.clone(),
+            now: conflict.now,
+        })?;
         self.drive.commit(&doc_id);
         // This page's own subscribers hear it as any device's change.
         self.tell(&doc_id);
@@ -219,6 +255,8 @@ impl Live {
     /// A file's hash in the tree as this page holds it (none: not there).
     pub async fn hash(&self, org: &OrgId, path: &DocPath) -> Result<Option<String>, DriveError> {
         let (_, doc) = self.synced(org).await?;
-        Ok(tree::resolve(&doc, path.as_str()).filter(|found| !found.dir).map(|found| found.hash))
+        Ok(tree::resolve(&doc, path.as_str())
+            .filter(|found| !found.dir)
+            .map(|found| found.hash))
     }
 }

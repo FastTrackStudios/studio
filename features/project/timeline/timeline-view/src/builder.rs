@@ -13,9 +13,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::prelude::dioxus_vdom::ScopeId;
 use ::theme::look::Look;
 use arrangement_canvas::{Run, Shown};
-use crate::prelude::dioxus_vdom::ScopeId;
 use project::ProjectState;
 use timeline::Timeline;
 use timeline_view_model::EnvelopeLaneView;
@@ -78,7 +78,11 @@ impl Builder {
         let thread = std::thread::Builder::new()
             .name("arrangement".into())
             .spawn(move || {
-                let (mut items, shown, mut revision) = (timeline_view_model::ItemsMemo::default(), std::cell::RefCell::new(ShownMemo::default()), 0u64);
+                let (mut items, shown, mut revision) = (
+                    timeline_view_model::ItemsMemo::default(),
+                    std::cell::RefCell::new(ShownMemo::default()),
+                    0u64,
+                );
                 loop {
                     let job = {
                         let (lock, ready) = &*asks;
@@ -101,7 +105,13 @@ impl Builder {
                 }
             })
             .ok();
-        Builder { waiting, made, retired, stop, thread }
+        Builder {
+            waiting,
+            made,
+            retired,
+            stop,
+            thread,
+        }
     }
 
     /// Ask for a build of `job` (replacing one not started yet).
@@ -137,9 +147,44 @@ fn build(job: &Job, revision: u64, items: &mut timeline_view_model::ItemsMemo, s
     let _span = tracing::info_span!("arrangement.build", items = job.project.items.all().len()).entered();
     let derived = Derived::of(&job.project, &job.timeline, &job.look, &job.tracks, &job.shut, revision, items);
     let (row_of, lane_height) = crate::canvas::row_index(&job.tracks, &job.plan, &job.envelopes, &job.takes);
-    let below = Below { takes: &job.takes, envelopes: &job.envelopes, lanes: &derived.lanes, roles: &derived.roles, hits: &derived.hits, fields: &derived.fields, tempo: derived.tempo, faces: &derived.faces, pictures: job.pictures.as_ref().zip(derived.show.as_ref()), concert: job.timeline.view.concert };
-    let waves = job.waves.as_ref().map(|(store, media, version)| (Stores { store, media: media.as_ref() }, *version));
-    let from = ItemsFrom { look: &job.look, tracks: &job.tracks, row_of: &row_of, lane_height: &lane_height, items: &derived.items, spans: &derived.spans, previews: &derived.previews, below: &below, waves, renders: None };
+    let below = Below {
+        takes: &job.takes,
+        envelopes: &job.envelopes,
+        lanes: &derived.lanes,
+        roles: &derived.roles,
+        hits: &derived.hits,
+        fields: &derived.fields,
+        tempo: derived.tempo,
+        faces: &derived.faces,
+        pictures: job.pictures.as_ref().zip(derived.show.as_ref()),
+        concert: job.timeline.view.concert,
+    };
+    let waves = job.waves.as_ref().map(|(store, media, version)| {
+        (
+            Stores {
+                store,
+                media: media.as_ref(),
+            },
+            *version,
+        )
+    });
+    let from = ItemsFrom {
+        look: &job.look,
+        tracks: &job.tracks,
+        row_of: &row_of,
+        lane_height: &lane_height,
+        items: &derived.items,
+        spans: &derived.spans,
+        previews: &derived.previews,
+        below: &below,
+        waves,
+        renders: None,
+    };
     let (drawn, runs) = crate::canvas::draw_items(&from, shown);
-    Built { asked: job.asked, derived, items: drawn, runs }
+    Built {
+        asked: job.asked,
+        derived,
+        items: drawn,
+        runs,
+    }
 }

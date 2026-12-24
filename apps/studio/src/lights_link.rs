@@ -40,7 +40,9 @@ impl LinkSettings {
         Some(LinkSettings {
             pass_file: folder.join("lights-link.pass"),
             off_file: folder.join("lights-link.off"),
-            port: env("STUDIO_LIGHTS_PORT").and_then(|p| p.parse().ok()).unwrap_or(studio_assembly::LIGHTS_PORT),
+            port: env("STUDIO_LIGHTS_PORT")
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(studio_assembly::LIGHTS_PORT),
             forced_off: env("STUDIO_LIGHTS_LINK").is_some_and(|on| on == "0"),
         })
     }
@@ -64,7 +66,13 @@ struct Slot {
 }
 
 // layout:allow(static) one host per process: every window's root asks the same slot, and the link outlives any one window
-static SLOT: Mutex<Slot> = Mutex::new(Slot { settings: None, link: None, owner: None, failed_at: None, why: None });
+static SLOT: Mutex<Slot> = Mutex::new(Slot {
+    settings: None,
+    link: None,
+    owner: None,
+    failed_at: None,
+    why: None,
+});
 
 fn slot() -> MutexGuard<'static, Slot> {
     SLOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -154,7 +162,10 @@ pub fn set_on(on: bool) -> std::io::Result<()> {
         if let Some(folder) = settings.off_file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(&settings.off_file, "The phone's lights link is off. Delete this file (or turn it on in Studio) to host it again.\n")?;
+        std::fs::write(
+            &settings.off_file,
+            "The phone's lights link is off. Delete this file (or turn it on in Studio) to host it again.\n",
+        )?;
         slot.close();
     }
     Ok(())
@@ -331,7 +342,7 @@ fn dot_colour(colour: &str) -> &'static str {
 pub fn ChipFace(chip: ReadSignal<Chip>, open: Signal<bool>) -> Element {
     let Some((words, colour)) = chip() else { return rsx! {} };
     let mut open = open;
-    let bg = if open() {"#26292f" } else {"transparent" };
+    let bg = if open() { "#26292f" } else { "transparent" };
     let ink = dot_colour(&colour);
     rsx! {
         div {

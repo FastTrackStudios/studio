@@ -449,7 +449,14 @@ impl ReverbAlgorithm for Chorale {
             let returned = self.amount * vowel * self.fb_damp_l.response(z).norm() * self.fb_dc_l.gain_at(hz, sr);
             returned * returned
         };
-        Some(pitched_tail::t60s(|hz| self.fdn_l.tank(hz, sr), &[Voice { speed: 2.0, power, delay: self.fdn_l.trip_s(sr) + VOICE_DELAY_S }]))
+        Some(pitched_tail::t60s(
+            |hz| self.fdn_l.tank(hz, sr),
+            &[Voice {
+                speed: 2.0,
+                power,
+                delay: self.fdn_l.trip_s(sr) + VOICE_DELAY_S,
+            }],
+        ))
     }
 
     fn set_params(&mut self, params: &AlgorithmParams) {

@@ -111,18 +111,12 @@ pub struct Stroke {
 impl Stroke {
     #[must_use]
     pub const fn new(width: f64) -> Self {
-        Self {
-            width,
-            round_cap: false,
-        }
+        Self { width, round_cap: false }
     }
 
     #[must_use]
     pub const fn round(width: f64) -> Self {
-        Self {
-            width,
-            round_cap: true,
-        }
+        Self { width, round_cap: true }
     }
 }
 
@@ -163,11 +157,7 @@ pub struct Drawing {
 impl Drawing {
     #[must_use]
     pub const fn new(w: f64, h: f64) -> Self {
-        Self {
-            w,
-            h,
-            ops: Vec::new(),
-        }
+        Self { w, h, ops: Vec::new() }
     }
 
     pub fn fill(&mut self, shape: Shape, brush: impl Into<Brush>) -> &mut Self {
@@ -180,15 +170,7 @@ impl Drawing {
         self
     }
 
-    pub fn text(
-        &mut self,
-        body: impl Into<String>,
-        x: f64,
-        baseline: f64,
-        size: f32,
-        color: Color,
-        align: Align,
-    ) -> &mut Self {
+    pub fn text(&mut self, body: impl Into<String>, x: f64, baseline: f64, size: f32, color: Color, align: Align) -> &mut Self {
         self.ops.push(Op::Text {
             body: body.into(),
             x,
@@ -253,13 +235,7 @@ pub mod tcp {
     /// bottom to a darker one at the top because this theme's hardware
     /// is lit from below. Drawn flat it reads as a printed circle.
     #[must_use]
-    pub fn volume_knob(
-        chrome: &Chrome,
-        lit: Color,
-        value: f64,
-        at: Interaction,
-        drawn_px: f64,
-    ) -> Drawing {
+    pub fn volume_knob(chrome: &Chrome, lit: Color, value: f64, at: Interaction, drawn_px: f64) -> Drawing {
         // 24, the height of the field it straddles. A knob shorter than
         // its box reads as sunk into it rather than seated on its edge.
         let (w, h) = (24.0_f64, 24.0_f64);
@@ -297,24 +273,8 @@ pub mod tcp {
                     centre: (cx, h.mul_add(0.055, cy)),
                     radius: rim * 1.23,
                     stops: vec![
-                        (
-                            0.90_f32,
-                            Color {
-                                r: 0,
-                                g: 0,
-                                b: 0,
-                                a: 38,
-                            },
-                        ),
-                        (
-                            1.0,
-                            Color {
-                                r: 0,
-                                g: 0,
-                                b: 0,
-                                a: 0,
-                            },
-                        ),
+                        (0.90_f32, Color { r: 0, g: 0, b: 0, a: 38 }),
+                        (1.0, Color { r: 0, g: 0, b: 0, a: 0 }),
                     ],
                 },
             );
@@ -455,12 +415,7 @@ pub mod tcp {
         // The shadow it casts.
         drawing.fill(
             rect(x0 + 1.0, bot - 1.0, x1 - x0 - 2.0, vh - bot - 1.0, vw * 0.1),
-            Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 51,
-            },
+            Color { r: 0, g: 0, b: 0, a: 51 },
         );
         // The border, drawn as a fill beneath the face so the face
         // cannot bleed past the frame.
@@ -469,11 +424,7 @@ pub mod tcp {
         let face = |from: f64, to: f64| Brush::Linear {
             from: (0.0, from),
             to: (0.0, to),
-            stops: vec![
-                (0.0, body.shade(0.06)),
-                (0.65, body.shade(-0.02)),
-                (1.0, body.shade(-0.32)),
-            ],
+            stops: vec![(0.0, body.shade(0.06)), (0.65, body.shade(-0.02)), (1.0, body.shade(-0.32))],
         };
         let (fx0, fy0) = (x0 + 1.0, top + 1.0);
         let (fx1, fy1) = (x1 - 1.0, bot - 1.0);
@@ -483,50 +434,29 @@ pub mod tcp {
             // ring shades as one moulded piece rather than as four
             // strips that each start over.
             let brush = face(fy0, fy1);
-            drawing.fill(
-                rect(fx0, fy0, fx1 - fx0, gy0 - fy0, vw * 0.13),
-                brush.clone(),
-            );
-            drawing.fill(
-                rect(fx0, gy1, fx1 - fx0, fy1 - gy1, vw * 0.13),
-                brush.clone(),
-            );
+            drawing.fill(rect(fx0, fy0, fx1 - fx0, gy0 - fy0, vw * 0.13), brush.clone());
+            drawing.fill(rect(fx0, gy1, fx1 - fx0, fy1 - gy1, vw * 0.13), brush.clone());
             drawing.fill(rect(fx0, gy0, gx0 - fx0, gy1 - gy0, 0.0), brush.clone());
             drawing.fill(rect(gx0 + gw, gy0, fx1 - (gx0 + gw), gy1 - gy0, 0.0), brush);
             // The pane's own rim, so it reads as set INTO the ring
             // rather than as a gap where the plastic ran out.
             for (rx, rw) in [(gx0 - 1.0, 1.0), (gx0 + gw, 1.0)] {
-                drawing.fill(
-                    rect(rx, gy0 - 1.0, rw, gy1 - gy0 + 2.0, 0.0),
-                    body.shade(-0.5),
-                );
+                drawing.fill(rect(rx, gy0 - 1.0, rw, gy1 - gy0 + 2.0, 0.0), body.shade(-0.5));
             }
             for (ry, rh) in [(gy0 - 1.0, 1.0), (gy1, 1.0)] {
                 drawing.fill(rect(gx0 - 1.0, ry, gw + 2.0, rh, 0.0), body.shade(-0.5));
             }
         } else {
-            drawing.fill(
-                rect(fx0, fy0, fx1 - fx0, fy1 - fy0, vw * 0.13),
-                face(top, bot),
-            );
+            drawing.fill(rect(fx0, fy0, fx1 - fx0, fy1 - fy0, vw * 0.13), face(top, bot));
         }
         // The lit bevel across the top — two rows, the brighter above.
-        drawing.fill(
-            rect(x0 + 2.0, top + 1.0, x1 - x0 - 4.0, 1.0, 0.0),
-            body.shade(0.28),
-        );
-        drawing.fill(
-            rect(x0 + 2.0, top + 2.0, x1 - x0 - 4.0, 1.0, 0.0),
-            body.shade(0.16),
-        );
+        drawing.fill(rect(x0 + 2.0, top + 1.0, x1 - x0 - 4.0, 1.0, 0.0), body.shade(0.28));
+        drawing.fill(rect(x0 + 2.0, top + 2.0, x1 - x0 - 4.0, 1.0, 0.0), body.shade(0.16));
         if !open {
             // The grip sits in a recess, so a ring of shadow runs round
             // it. Without it the panel looks stuck on the front rather
             // than set into the moulding.
-            drawing.fill(
-                rect(gx0 - 1.0, gy0 - 1.0, gw + 2.0, gy1 - gy0 + 2.0, vw * 0.09),
-                body.shade(-0.43),
-            );
+            drawing.fill(rect(gx0 - 1.0, gy0 - 1.0, gw + 2.0, gy1 - gy0 + 2.0, vw * 0.09), body.shade(-0.43));
             drawing.fill(
                 rect(gx0, gy0, gw, gy1 - gy0, vw * 0.055),
                 Brush::Linear {
@@ -551,11 +481,7 @@ pub mod tcp {
             } else {
                 grip.shade(0.12_f32.mul_add(step / 10.0, -0.52))
             };
-            let (nx, nw) = if seam {
-                (gx0, gw)
-            } else {
-                (gw.mul_add(0.27, gx0), gw * 0.46)
-            };
+            let (nx, nw) = if seam { (gx0, gw) } else { (gw.mul_add(0.27, gx0), gw * 0.46) };
             drawing.fill(rect(nx, y, nw, vh / 53.0, 0.0), ink_line);
         }
         drawing
@@ -579,15 +505,7 @@ pub mod tcp {
     /// side, or that one leg of a pair is dead — which are two of the
     /// things you look at a meter to catch.
     #[must_use]
-    pub fn fader_track(
-        chrome: &Chrome,
-        level: (f64, f64),
-        hold: (f64, f64),
-        clipped: bool,
-        zones: [Color; 3],
-        w: f64,
-        h: f64,
-    ) -> Drawing {
+    pub fn fader_track(chrome: &Chrome, level: (f64, f64), hold: (f64, f64), clipped: bool, zones: [Color; 3], w: f64, h: f64) -> Drawing {
         let groove = groove_w(w);
         let groove_x = (w - groove) / 2.0;
         let mut drawing = Drawing::new(w, h);
@@ -609,10 +527,7 @@ pub mod tcp {
                 // Square, not rounded: the top of the bar IS the
                 // reading, and a domed end puts its own apex a pixel or
                 // two above the level it is reporting.
-                drawing.fill(
-                    rect(at, h - 0.5 - lit, wide, lit, 0.0),
-                    level_brush(zones, h),
-                );
+                drawing.fill(rect(at, h - 0.5 - lit, wide, lit, 0.0), level_brush(zones, h));
             }
         }
         // The peak hold, one line per channel. The bar is an
@@ -625,10 +540,7 @@ pub mod tcp {
                 continue;
             }
             let y = span.mul_add(-value.clamp(0.0, 1.0), h - 0.5);
-            drawing.fill(
-                rect(at, (y - HOLD / 2.0).max(0.5), wide, HOLD, 0.0),
-                zone_at(zones, value),
-            );
+            drawing.fill(rect(at, (y - HOLD / 2.0).max(0.5), wide, HOLD, 0.0), zone_at(zones, value));
         }
         // The groove again, over the bars, so a full-scale signal does
         // not swallow the line the cap rides on.
@@ -642,10 +554,7 @@ pub mod tcp {
         // you look up. So it stays until it is cleared, across the
         // whole column so it cannot be mistaken for a channel's level.
         if clipped {
-            drawing.fill(
-                rect(groove_x, 0.5, groove, CLIP_H, CLIP_H / 3.0),
-                over(zones[2]),
-            );
+            drawing.fill(rect(groove_x, 0.5, groove, CLIP_H, CLIP_H / 3.0), over(zones[2]));
         }
         drawing
     }
@@ -701,10 +610,7 @@ pub mod tcp {
         let mut drawing = Drawing::new(w, h);
         let span = (h - 1.0).max(0.0);
         if let Some((at, wide, _)) = channels(groove_x, groove, (1.0, 1.0)).get(channel) {
-            drawing.fill(
-                rect(*at, h - 0.5 - span, *wide, span, 0.0),
-                level_brush(zones, h),
-            );
+            drawing.fill(rect(*at, h - 0.5 - span, *wide, span, 0.0), level_brush(zones, h));
         }
         drawing
     }
@@ -731,10 +637,7 @@ pub mod tcp {
         let groove = groove_w(w);
         let groove_x = (w - groove) / 2.0;
         let mut drawing = Drawing::new(w, h);
-        drawing.fill(
-            rect(groove_x, 0.5, groove, CLIP_H, CLIP_H / 3.0),
-            over(zones[2]),
-        );
+        drawing.fill(rect(groove_x, 0.5, groove, CLIP_H, CLIP_H / 3.0), over(zones[2]));
         drawing
     }
 
@@ -742,13 +645,7 @@ pub mod tcp {
     /// unlit, with where it lights (`level >= at`): for a host that shows
     /// one or the other by a value. The same marks, thinned the same way.
     #[must_use]
-    pub fn fader_scale_marks(
-        w: f64,
-        h: f64,
-        ink: Color,
-        zones: [Color; 3],
-        size: f32,
-    ) -> Vec<(f64, Drawing, Drawing)> {
+    pub fn fader_scale_marks(w: f64, h: f64, ink: Color, zones: [Color; 3], size: f32) -> Vec<(f64, Drawing, Drawing)> {
         let mut out = Vec::new();
         let mut last = f64::NEG_INFINITY;
         for db in FADER_MARKS {
@@ -831,10 +728,7 @@ pub mod tcp {
     /// about where the seam falls.
     fn channels(groove_x: f64, groove: f64, level: (f64, f64)) -> [(f64, f64, f64); 2] {
         let each = ((groove - SEAM) / 2.0).max(1.0);
-        [
-            (groove_x, each, level.0),
-            (divider_x(groove_x, groove) + SEAM, each, level.1),
-        ]
+        [(groove_x, each, level.0), (divider_x(groove_x, groove) + SEAM, each, level.1)]
     }
 
     fn divider_x(groove_x: f64, groove: f64) -> f64 {
@@ -859,14 +753,7 @@ pub mod tcp {
     ///
     /// Only the overlap, so the rest of the meter is not lit twice.
     #[must_use]
-    pub fn fader_through(
-        level: (f64, f64),
-        zones: [Color; 3],
-        w: f64,
-        h: f64,
-        cap_y: f64,
-        cap_h: f64,
-    ) -> Drawing {
+    pub fn fader_through(level: (f64, f64), zones: [Color; 3], w: f64, h: f64, cap_y: f64, cap_h: f64) -> Drawing {
         let groove = groove_w(w);
         let groove_x = (w - groove) / 2.0;
         let mut drawing = Drawing::new(w, h);
@@ -874,10 +761,7 @@ pub mod tcp {
         // level shows through the hole in the moulding and nowhere
         // else; painted over the ring as well it made a solid cap look
         // like a transparent one.
-        let (from, to) = (
-            cap_y + cap_h * CAP_PANE_Y0,
-            (cap_y + cap_h * CAP_PANE_Y1).min(h - 0.5),
-        );
+        let (from, to) = (cap_y + cap_h * CAP_PANE_Y0, (cap_y + cap_h * CAP_PANE_Y1).min(h - 0.5));
         // And the pane is narrower than the groove, so a channel is
         // clipped to it rather than running out past the ring.
         let cap_left = (w - cap_w(w)) / 2.0;
@@ -897,11 +781,7 @@ pub mod tcp {
                 Brush::Linear {
                     from: (0.0, h),
                     to: (0.0, 0.0),
-                    stops: vec![
-                        (0.0, seen(zones[0])),
-                        (0.75, seen(zones[1])),
-                        (1.0, seen(zones[2])),
-                    ],
+                    stops: vec![(0.0, seen(zones[0])), (0.75, seen(zones[1])), (1.0, seen(zones[2]))],
                 },
             );
         }
@@ -929,23 +809,14 @@ pub mod tcp {
     ) -> (Drawing, (f64, f64, f64, f64)) {
         let groove = groove_w(w);
         let groove_x = (w - groove) / 2.0;
-        let (from, to) = (
-            cap_y + cap_h * CAP_PANE_Y0,
-            (cap_y + cap_h * CAP_PANE_Y1).min(h - 0.5),
-        );
+        let (from, to) = (cap_y + cap_h * CAP_PANE_Y0, (cap_y + cap_h * CAP_PANE_Y1).min(h - 0.5));
         let cap_left = (w - cap_w(w)) / 2.0;
         let pane_x0 = cap_left + cap_w(w) * CAP_PANE_X;
         let pane_x1 = pane_x0 + cap_w(w) * CAP_PANE_W;
         let level = if channel == 0 { (1.0, 0.0) } else { (0.0, 1.0) };
         let drawing = fader_through(level, zones, w, h, cap_y, cap_h);
-        let (at, wide, _) = channels(groove_x, groove, level)
-            .get(channel)
-            .copied()
-            .unwrap_or((0.0, 0.0, 0.0));
-        (
-            drawing,
-            (from, to, at.max(pane_x0), (at + wide).min(pane_x1)),
-        )
+        let (at, wide, _) = channels(groove_x, groove, level).get(channel).copied().unwrap_or((0.0, 0.0, 0.0));
+        (drawing, (from, to, at.max(pane_x0), (at + wide).min(pane_x1)))
     }
 
     /// How much of the level survives the cap.
@@ -1023,8 +894,7 @@ pub mod tcp {
     /// marks and zones): the DAW's one definition, `level_scale`.
     #[allow(unused_imports)]
     use level_scale::{
-        FADER_BOTTOM_DB, FADER_MARKS, FADER_TOP_DB, METER_BOTTOM_DB, METER_TOP_DB, METER_ZONES,
-        fader_db, fader_norm, gain_norm, meter_norm,
+        FADER_BOTTOM_DB, FADER_MARKS, FADER_TOP_DB, METER_BOTTOM_DB, METER_TOP_DB, METER_ZONES, fader_db, fader_norm, gain_norm, meter_norm,
     };
 
     /// The dB scale beside the fader.
@@ -1052,14 +922,7 @@ pub mod tcp {
     /// `level` is the louder channel, because the question a lit number
     /// answers is "has anything reached this", not "have both".
     #[must_use]
-    pub fn fader_scale(
-        w: f64,
-        h: f64,
-        ink: Color,
-        zones: [Color; 3],
-        size: f32,
-        level: f64,
-    ) -> Drawing {
+    pub fn fader_scale(w: f64, h: f64, ink: Color, zones: [Color; 3], size: f32, level: f64) -> Drawing {
         let mut drawing = Drawing::new(w, h);
         // Top down, so a mark that will not fit is dropped rather than
         // drawn over the one above it — the scale thins out on a short
@@ -1181,14 +1044,7 @@ pub mod tcp {
         let (w, h) = (9.0, 7.0);
         let mut drawing = Drawing::new(w, h);
         drawing.fill(
-            Shape::Poly(vec![
-                (0.0, 0.0),
-                (4.0, 0.0),
-                (4.0, 2.0),
-                (9.0, 2.0),
-                (9.0, 7.0),
-                (0.0, 7.0),
-            ]),
+            Shape::Poly(vec![(0.0, 0.0), (4.0, 0.0), (4.0, 2.0), (9.0, 2.0), (9.0, 7.0), (0.0, 7.0)]),
             ink,
         );
         drawing
@@ -1223,10 +1079,7 @@ pub mod tcp {
         if filled > 0.5 {
             drawing.fill(rect(0.0, 3.0, filled, 2.0, 1.0), lit.with_alpha(140));
         }
-        drawing.fill(
-            rect((filled - 3.0).clamp(0.0, w - 6.0), 1.0, 6.0, 6.0, 3.0),
-            chrome.hardware_mark,
-        );
+        drawing.fill(rect((filled - 3.0).clamp(0.0, w - 6.0), 1.0, 6.0, 6.0, 3.0), chrome.hardware_mark);
         drawing
     }
 
@@ -1249,24 +1102,15 @@ pub mod tcp {
         let span = w - 4.0;
         let mut drawing = Drawing::new(w, h);
         drawing.fill(rect(0.0, 3.0, w, 2.0, 1.0), chrome.surface_sunken);
-        drawing.fill(
-            rect(w / 2.0 - 0.5, 1.0, 1.0, 6.0, 0.0),
-            chrome.hardware_edge,
-        );
+        drawing.fill(rect(w / 2.0 - 0.5, 1.0, 1.0, 6.0, 0.0), chrome.hardware_edge);
         let to = (span / 2.0).mul_add(position, w / 2.0);
-        let (from, to) = if to < w / 2.0 {
-            (to, w / 2.0)
-        } else {
-            (w / 2.0, to)
-        };
+        let (from, to) = if to < w / 2.0 { (to, w / 2.0) } else { (w / 2.0, to) };
         if (to - from) > 0.5 {
             drawing.fill(rect(from, 3.0, to - from, 2.0, 1.0), ink.with_alpha(140));
         }
         drawing.fill(
             rect(
-                (span / 2.0)
-                    .mul_add(position, w / 2.0 - 3.0)
-                    .clamp(0.0, w - 6.0),
+                (span / 2.0).mul_add(position, w / 2.0 - 3.0).clamp(0.0, w - 6.0),
                 1.0,
                 6.0,
                 6.0,
@@ -1343,10 +1187,7 @@ pub mod tcp {
         // same way the volume knob's does — at rest `ink_in` hands back
         // the hardware grey this used to state outright, so nothing
         // moves until a hand is on it.
-        drawing.fill(
-            circle(cx, cy, face_r),
-            ink_in(chrome, None, at, true, 0.35).face,
-        );
+        drawing.fill(circle(cx, cy, face_r), ink_in(chrome, None, at, true, 0.35).face);
         // The pointer, as a rotated quad rather than a rotation applied
         // to the whole drawing: the canvas replays these under a
         // transform that may scale the axes differently, and a rotation
@@ -1372,13 +1213,7 @@ pub mod tcp {
 
     /// A gutter button — mute or solo — lit in its own colour.
     #[must_use]
-    pub fn gutter_button(
-        chrome: &Chrome,
-        label: &str,
-        on: bool,
-        lit: Color,
-        at: Interaction,
-    ) -> Drawing {
+    pub fn gutter_button(chrome: &Chrome, label: &str, on: bool, lit: Color, at: Interaction) -> Drawing {
         gutter_button_sized(chrome, label, on, lit, at, (21.0, 20.0))
     }
 
@@ -1386,34 +1221,16 @@ pub mod tcp {
     /// it has. The letter grows with it, from the measured button's 10 at
     /// 20 high.
     #[must_use]
-    pub fn gutter_button_sized(
-        chrome: &Chrome,
-        label: &str,
-        on: bool,
-        lit: Color,
-        at: Interaction,
-        (w, h): (f64, f64),
-    ) -> Drawing {
+    pub fn gutter_button_sized(chrome: &Chrome, label: &str, on: bool, lit: Color, at: Interaction, (w, h): (f64, f64)) -> Drawing {
         let ink = ink_in(chrome, on.then_some(lit), at, false, 0.25);
         let mut drawing = Drawing::new(w, h);
         let radius = (h * 0.15).max(3.0);
         drawing.fill(rect(0.0, 0.0, w, h, radius), ink.face);
-        drawing.stroke(
-            rect(0.5, 0.5, w - 1.0, h - 1.0, radius),
-            ink.border,
-            Stroke::new(1.0),
-        );
+        drawing.stroke(rect(0.5, 0.5, w - 1.0, h - 1.0, radius), ink.border, Stroke::new(1.0));
         let size = (h * 0.5).max(10.0);
         #[expect(clippy::cast_possible_truncation, reason = "a type size")]
         let points = size as f32;
-        drawing.text(
-            label,
-            w / 2.0,
-            h / 2.0 + size * 0.35,
-            points,
-            ink.text,
-            Align::Centre,
-        );
+        drawing.text(label, w / 2.0, h / 2.0 + size * 0.35, points, ink.text, Align::Centre);
         drawing
     }
 
@@ -1431,13 +1248,7 @@ pub mod tcp {
     /// "sometimes" has to look like neither of the other two or it is
     /// just a dimmer ON.
     #[must_use]
-    pub fn monitor(
-        chrome: &Chrome,
-        mode: Monitoring,
-        lit: Color,
-        at: Interaction,
-        facing: Facing,
-    ) -> Drawing {
+    pub fn monitor(chrome: &Chrome, mode: Monitoring, lit: Color, at: Interaction, facing: Facing) -> Drawing {
         let (w, h) = (21.0_f64, 20.0_f64);
         // Mirrored top to bottom when the glyph sits OVER the arm: the
         // arcs open towards the ring they belong to, so the two read
@@ -1465,9 +1276,7 @@ pub mod tcp {
         // rather than lighting a face that is not there.
         let hovered = at != Interaction::Normal;
         let mut drawing = Drawing::new(w, h);
-        let dim = chrome
-            .hardware_mark
-            .shade(if hovered { -0.1 } else { -0.33 });
+        let dim = chrome.hardware_mark.shade(if hovered { -0.1 } else { -0.33 });
         let on = |part_lit: bool| if part_lit { lit } else { dim };
         let _ = chrome;
         let cx = w / 2.0;
@@ -1485,10 +1294,7 @@ pub mod tcp {
             on(mode != Monitoring::Off),
         );
         let (arc_x, arc_y) = place(cx, flip(h * 0.42));
-        for (index, (radius, thickness)) in [(w * 0.24, 2.0_f64), (w * 0.37, 2.2_f64)]
-            .into_iter()
-            .enumerate()
-        {
+        for (index, (radius, thickness)) in [(w * 0.24, 2.0_f64), (w * 0.37, 2.2_f64)].into_iter().enumerate() {
             // The outer arc is the one that means "through": the dome
             // alone is the tape-style mode.
             let through = match mode {
@@ -1638,19 +1444,9 @@ pub mod tcp {
     pub const ROUTING_CELL_V: (f64, f64) = (23.0, 32.0);
     pub const ROUTING_INSET_V: f64 = 1.0;
 
-    pub fn routing(
-        chrome: &Chrome,
-        axis: Axis,
-        state: Routing,
-        ink: RouteInk,
-        at: Interaction,
-    ) -> Drawing {
+    pub fn routing(chrome: &Chrome, axis: Axis, state: Routing, ink: RouteInk, at: Interaction) -> Drawing {
         let horizontal = axis == Axis::Horizontal;
-        let (vw, vh) = if horizontal {
-            (28.0, 22.0)
-        } else {
-            (23.0, 32.0)
-        };
+        let (vw, vh) = if horizontal { (28.0, 22.0) } else { (23.0, 32.0) };
         let plate = ink_in(chrome, None, at, true, 0.35);
 
         // The panel does not fill its cell, and the inset differs by
@@ -1674,12 +1470,7 @@ pub mod tcp {
         // opaque made the track buttons sit on the strip instead of in
         // it.
         let face = if horizontal {
-            Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 89,
-            }
+            Color { r: 0, g: 0, b: 0, a: 89 }
         } else {
             plate.face.shade(0.04)
         };
@@ -1694,13 +1485,7 @@ pub mod tcp {
         drawing.stroke(plate_rect, plate.border, Stroke::new(edge));
         // The lip along the top.
         drawing.fill(
-            rect(
-                vw.mul_add(0.08, box_x),
-                box_y + edge,
-                vw.mul_add(-0.16, box_w),
-                vh * 0.04,
-                0.0,
-            ),
+            rect(vw.mul_add(0.08, box_x), box_y + edge, vw.mul_add(-0.16, box_w), vh * 0.04, 0.0),
             Color {
                 r: 255,
                 g: 255,
@@ -1738,18 +1523,10 @@ pub mod tcp {
         } else {
             ([6.0, 13.0, 20.0], vh / 32.0)
         };
-        let cross = if horizontal {
-            (vh - bar_h) / 2.0
-        } else {
-            (vw - bar_w) / 2.0
-        };
+        let cross = if horizontal { (vh - bar_h) / 2.0 } else { (vw - bar_w) / 2.0 };
         for (at_lane, lit) in starts.into_iter().zip(lanes) {
             let along = at_lane * cell;
-            let (x, y) = if horizontal {
-                (along, cross)
-            } else {
-                (cross, along)
-            };
+            let (x, y) = if horizontal { (along, cross) } else { (cross, along) };
             drawing.fill(rect(x, y, bar_w, bar_h, bar_w.min(bar_h) / 2.0), lit);
         }
         drawing
@@ -1802,13 +1579,7 @@ pub mod tcp {
     /// bypass toggle keeps its traced 16 at the right end; the labelled
     /// half takes the rest, with "FX" centred in it.
     #[must_use]
-    pub fn fx_pill_wide(
-        chrome: &Chrome,
-        lit: Lit,
-        chain: Chain,
-        at: Interaction,
-        w: f64,
-    ) -> Drawing {
+    pub fn fx_pill_wide(chrome: &Chrome, lit: Lit, chain: Chain, at: Interaction, w: f64) -> Drawing {
         let (w, h) = (w.max(36.0), 22.0);
         let split = w - 16.0;
         let plate = ink_in(chrome, None, at, true, 0.35);
@@ -1816,25 +1587,14 @@ pub mod tcp {
         let radius = h * 0.12;
 
         let mut drawing = Drawing::new(w, h);
-        drawing.fill(
-            rect(0.0, body_y, w, body_h, radius),
-            Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 89,
-            },
-        );
+        drawing.fill(rect(0.0, body_y, w, body_h, radius), Color { r: 0, g: 0, b: 0, a: 89 });
         drawing.stroke(
             rect(0.5, body_y + 0.5, w - 1.0, body_h - 1.0, radius),
             plate.border,
             Stroke::new(1.0),
         );
         // The seam between the halves.
-        drawing.fill(
-            rect(split, body_y + 2.0, 1.0, body_h - 4.0, 0.0),
-            plate.border,
-        );
+        drawing.fill(rect(split, body_y + 2.0, 1.0, body_h - 4.0, 0.0), plate.border);
 
         // The lamp: a vertical capsule, measured straight off
         // `track_fxon_h` and `track_fxoff_h` in the installed ReaperTips
@@ -1849,16 +1609,7 @@ pub mod tcp {
             // the slot still has to read as a slot.
             Chain::Empty => chrome.hardware_mark.shade(-0.45),
         };
-        drawing.fill(
-            rect(
-                split + (w - split) / 2.0 - 2.0,
-                (h - 10.0) / 2.0,
-                4.0,
-                10.0,
-                2.0,
-            ),
-            lamp,
-        );
+        drawing.fill(rect(split + (w - split) / 2.0 - 2.0, (h - 10.0) / 2.0, 4.0, 10.0, 2.0), lamp);
 
         // Neutral letters, printed on the scrim rather than lit: the
         // source is #c1 at 0.61 empty and #eb at 0.87 active, and the
@@ -1868,14 +1619,7 @@ pub mod tcp {
             Chain::Active => (chrome.hardware_mark.shade(0.78), 0.87),
             Chain::Bypassed => (lit.bypass, 1.0),
         };
-        drawing.text(
-            "FX",
-            split / 2.0,
-            h / 2.0 + 3.5,
-            10.5,
-            alpha(ink, ink_alpha),
-            Align::Centre,
-        );
+        drawing.text("FX", split / 2.0, h / 2.0 + 3.5, 10.5, alpha(ink, ink_alpha), Align::Centre);
         drawing
     }
 
@@ -1894,15 +1638,7 @@ pub mod tcp {
         let radius = h * 0.12;
 
         let mut drawing = Drawing::new(w, h);
-        drawing.fill(
-            rect(0.0, body_y, w, body_h, radius),
-            Color {
-                r: 0,
-                g: 0,
-                b: 0,
-                a: 89,
-            },
-        );
+        drawing.fill(rect(0.0, body_y, w, body_h, radius), Color { r: 0, g: 0, b: 0, a: 89 });
         drawing.stroke(
             rect(0.5, body_y + 0.5, w - 1.0, body_h - 1.0, radius),
             plate.border,
@@ -1937,11 +1673,7 @@ pub mod tcp {
         let ink = ink_in(chrome, None, at, false, 0.25);
         let mut drawing = Drawing::new(w, h);
         drawing.fill(rect(0.0, 0.0, w, h, 2.0), ink.face);
-        drawing.stroke(
-            rect(0.5, 0.5, w - 1.0, h - 1.0, 2.0),
-            ink.border,
-            Stroke::new(1.0),
-        );
+        drawing.stroke(rect(0.5, 0.5, w - 1.0, h - 1.0, 2.0), ink.border, Stroke::new(1.0));
         // A rising ramp with a handle at each end, which is what an
         // automation lane looks like at this size.
         drawing.stroke(
@@ -2013,14 +1745,7 @@ pub mod tcp {
     /// … 255, 102, so the outer edge stands at 2.60 and the radius is
     /// 7.45 — not the 8 that reading the first lit column gives.
     #[must_use]
-    pub fn record_arm(
-        chrome: &Chrome,
-        lit: Color,
-        armed: bool,
-        at: Interaction,
-        arm: Arm,
-        behind: Color,
-    ) -> Drawing {
+    pub fn record_arm(chrome: &Chrome, lit: Color, armed: bool, at: Interaction, arm: Arm, behind: Color) -> Drawing {
         let housing = arm == Arm::Mixer;
         let (vw, vh) = if housing { (36.0, 24.0) } else { (20.0, 20.0) };
         // Traced in EDGE coordinates, not pixel indices: the mixer's ring
@@ -2028,11 +1753,7 @@ pub mod tcp {
         // 17.5, and rows 5..19 centre it on 12.5. Reading the indices
         // directly gives 17 and 12 and puts the control half a pixel up
         // and to the left.
-        let (cx, cy) = if housing {
-            (17.5, 12.5)
-        } else {
-            (vw / 2.0, vh / 2.0)
-        };
+        let (cx, cy) = if housing { (17.5, 12.5) } else { (vw / 2.0, vh / 2.0) };
         let (outer, inner) = if housing { (7.45, 3.67) } else { (7.40, 3.38) };
 
         let ring = if armed { lit } else { chrome.hardware_mark };
@@ -2098,19 +1819,11 @@ pub mod tcp {
     fn rotate(x: f64, y: f64, deg: f64, cx: f64, cy: f64) -> (f64, f64) {
         let angle = deg.to_radians();
         let (sin, cos) = (angle.sin(), angle.cos());
-        (
-            y.mul_add(-sin, x.mul_add(cos, cx)),
-            y.mul_add(cos, x.mul_add(sin, cy)),
-        )
+        (y.mul_add(-sin, x.mul_add(cos, cx)), y.mul_add(cos, x.mul_add(sin, cy)))
     }
 
     const fn circle(cx: f64, cy: f64, r: f64) -> Shape {
-        Shape::Ellipse {
-            cx,
-            cy,
-            rx: r,
-            ry: r,
-        }
+        Shape::Ellipse { cx, cy, rx: r, ry: r }
     }
 
     const fn rect(x: f64, y: f64, width: f64, height: f64, radius: f64) -> Shape {

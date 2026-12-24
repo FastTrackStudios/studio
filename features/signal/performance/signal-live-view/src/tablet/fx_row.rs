@@ -159,13 +159,22 @@ pub fn FxRow(
     let parameters = rig.live.rig.parameters_of(&block).unwrap_or_default();
     let editor = face_editor(&rig, &block, &parameters);
     // What the block holds, for a script to read (`data-fx-values`).
-    let shown = block.params.iter().map(|(key, value)| format!("{key}={value:.3}")).collect::<Vec<_>>().join(";");
+    let shown = block
+        .params
+        .iter()
+        .map(|(key, value)| format!("{key}={value:.3}"))
+        .collect::<Vec<_>>()
+        .join(";");
     let flip = rig.clone();
     let id = block.id.clone();
     let names: Vec<(String, String)> = parameters.iter().map(|p| (signal::parameter_key(&p.id), p.name.clone())).collect();
     let marked = !super::song_scope::marks(&rig, &block.id).is_empty();
     let folded = folds(main_width) || upright(main_width, window_h);
-    let side = if main_width > 0.0 { side_w_folded(main_width, folded) } else { FX_SIDE_W };
+    let side = if main_width > 0.0 {
+        side_w_folded(main_width, folded)
+    } else {
+        FX_SIDE_W
+    };
     let row_h = fx_h(main_width, window_h);
     // A song on: its scope picker and marks share the side, so the ON
     // button and the gaps give them room.
@@ -278,7 +287,9 @@ fn face_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Op
 #[cfg(not(target_arch = "wasm32"))]
 fn packaged_editor(rig: &Rig, block: &signal::Block, parameters: &[Parameter]) -> Option<Element> {
     let faces = try_consume_context::<effect_panel::window::Faces>()?;
-    let signal::BlockKind::Signal(effect) = &block.kind else { return None };
+    let signal::BlockKind::Signal(effect) = &block.kind else {
+        return None;
+    };
     faces.library.read().ok()?.pro(effect)?;
     // Everything the block holds (Signal's parameter list for a kind can be
     // a subset: the profile isn't on it), its listed parameters' defaults
@@ -330,19 +341,37 @@ impl Picked {
         let kind = super::routing::kind(block);
         // The parameter holding the block's algorithm (the drum trigger's
         // detector, the EQ's model; every other kind's profile).
-        let chosen = block.params.get(match kind.as_str() {
-            "drum-trigger" => "algorithm",
-            "eq" => "model",
-            _ => "profile",
-        }).copied();
+        let chosen = block
+            .params
+            .get(match kind.as_str() {
+                "drum-trigger" => "algorithm",
+                "eq" => "model",
+                _ => "profile",
+            })
+            .copied();
         let machine = super::face_binding::machine(&kind, block.algorithm.as_deref(), chosen);
-        let capture = block.state.as_deref().and_then(|path| path.rsplit(['/', '\\']).next()).unwrap_or_default().to_owned();
-        Self { kind, machine, capture, bands: block.params.keys().any(|key| key.starts_with("freq_")) }
+        let capture = block
+            .state
+            .as_deref()
+            .and_then(|path| path.rsplit(['/', '\\']).next())
+            .unwrap_or_default()
+            .to_owned();
+        Self {
+            kind,
+            machine,
+            capture,
+            bands: block.params.keys().any(|key| key.starts_with("freq_")),
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn pick<'a>(&'a self, name: &'a str) -> block_faces::choice::Pick<'a> {
-        block_faces::choice::Pick { algorithm: self.machine.as_deref(), name, capture: &self.capture, bands: self.bands }
+        block_faces::choice::Pick {
+            algorithm: self.machine.as_deref(),
+            name,
+            capture: &self.capture,
+            bands: self.bands,
+        }
     }
 }
 
@@ -372,8 +401,15 @@ pub(super) fn Cards(block: String, parameters: Vec<(Parameter, f64)>) -> Element
 /// the value the block holds (else its default): the face's More side.
 #[cfg(not(target_arch = "wasm32"))]
 fn unreached(namespace: &str, parameters: &[Parameter], held: &std::collections::BTreeMap<String, f64>) -> Vec<(Parameter, f64)> {
-    let params: Vec<(String, f64)> = parameters.iter().map(|p| signal::parameter_key(&p.id)).map(|key| (key.clone(), held.get(&key).copied().unwrap_or_default())).collect();
-    let reached: std::collections::BTreeSet<String> = super::face_binding::bindings(namespace, &params).into_iter().map(|(_, key)| key).collect();
+    let params: Vec<(String, f64)> = parameters
+        .iter()
+        .map(|p| signal::parameter_key(&p.id))
+        .map(|key| (key.clone(), held.get(&key).copied().unwrap_or_default()))
+        .collect();
+    let reached: std::collections::BTreeSet<String> = super::face_binding::bindings(namespace, &params)
+        .into_iter()
+        .map(|(_, key)| key)
+        .collect();
     parameters
         .iter()
         .filter_map(|p| {
@@ -502,9 +538,17 @@ mod box_tests {
 
     #[test]
     fn the_face_has_the_row_less_its_panel_line_and_padding() {
-        assert_eq!(face_box(834.0), (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0), "an iPad held flat, the sidebar out");
+        assert_eq!(
+            face_box(834.0),
+            (834.0 - 220.0 - 16.0, 254.0 - 1.0 - 16.0),
+            "an iPad held flat, the sidebar out"
+        );
         assert_eq!(face_box(600.0), (600.0 - 160.0 - 16.0, 237.0), "narrow: the narrow panel");
-        assert_eq!(face_box(474.0), (474.0 - 16.0, 191.0), "an iPad upright, the sidebar out: folded, the whole width");
+        assert_eq!(
+            face_box(474.0),
+            (474.0 - 16.0, 191.0),
+            "an iPad upright, the sidebar out: folded, the whole width"
+        );
         assert_eq!(face_box(390.0), (374.0, 191.0), "an iPhone upright: the faces' 374 × ≥190");
         assert_eq!(face_box(844.0).0, 844.0 - 220.0 - 16.0, "an iPhone on its side keeps the panel");
         assert!(!folds(0.0), "not measured: the wide panel");
@@ -548,8 +592,18 @@ mod tests {
         let rest = unreached("dly", &delay::parameters(), &held);
         let keys: Vec<String> = rest.iter().map(|(p, _)| signal::parameter_key(&p.id)).collect();
         assert!(keys.contains(&"time_r".to_string()) && keys.contains(&"wow".to_string()));
-        assert!(!keys.contains(&"time_l".to_string()) && !keys.contains(&"mix".to_string()), "the face's own are on the face");
-        assert_eq!(rest.iter().find(|(p, _)| signal::parameter_key(&p.id) == "tone").map(|(_, v)| *v), Some(0.8), "the block's value");
-        assert!(unreached("nowhere", &delay::parameters(), &held).len() == delay::parameters().len(), "no face: every one");
+        assert!(
+            !keys.contains(&"time_l".to_string()) && !keys.contains(&"mix".to_string()),
+            "the face's own are on the face"
+        );
+        assert_eq!(
+            rest.iter().find(|(p, _)| signal::parameter_key(&p.id) == "tone").map(|(_, v)| *v),
+            Some(0.8),
+            "the block's value"
+        );
+        assert!(
+            unreached("nowhere", &delay::parameters(), &held).len() == delay::parameters().len(),
+            "no face: every one"
+        );
     }
 }

@@ -42,7 +42,9 @@ impl Hand {
     /// A finger moved to `x`, `y`: one finger orbits; with two, their
     /// middle's travel pans and their spread's change pinches.
     pub fn moved(&mut self, id: i32, x: f32, y: f32) -> Vec<CameraInput> {
-        let Some(index) = self.fingers.iter().position(|(had, _, _)| *had == id) else { return Vec::new() };
+        let Some(index) = self.fingers.iter().position(|(had, _, _)| *had == id) else {
+            return Vec::new();
+        };
         let before = self.fingers.clone();
         self.fingers[index] = (id, x, y);
         if let Some((from_x, from_y, moved)) = &mut self.press
@@ -61,7 +63,10 @@ impl Hand {
                 let (mb, ma) = (middle(b0, b1), middle(a0, a1));
                 let mut out = Vec::new();
                 if ma != mb {
-                    out.push(CameraInput::Pan { dx: ma.0 - mb.0, dy: ma.1 - mb.1 });
+                    out.push(CameraInput::Pan {
+                        dx: ma.0 - mb.0,
+                        dy: ma.1 - mb.1,
+                    });
                 }
                 let (sb, sa) = (spread(b0, b1), spread(a0, a1));
                 if sb > 1.0 && (sa - sb).abs() > f32::EPSILON {
@@ -81,13 +86,17 @@ impl Hand {
         if !self.fingers.is_empty() {
             return Vec::new();
         }
-        let Some((x, y, moved)) = self.press.take() else { return Vec::new() };
+        let Some((x, y, moved)) = self.press.take() else {
+            return Vec::new();
+        };
         if moved {
             self.tapped = None;
             return Vec::new();
         }
         match self.tapped.take() {
-            Some((then, tx, ty)) if now.duration_since(then) <= Duration::from_secs_f32(DOUBLE_CLICK_SECS) && (x - tx).hypot(y - ty) <= DOUBLE_TAP_REACH => {
+            Some((then, tx, ty))
+                if now.duration_since(then) <= Duration::from_secs_f32(DOUBLE_CLICK_SECS) && (x - tx).hypot(y - ty) <= DOUBLE_TAP_REACH =>
+            {
                 vec![CameraInput::Back]
             }
             _ => {
@@ -127,14 +136,35 @@ mod tests {
         // the spread back where it was.
         let mut out = hand.moved(1, 110.0, 100.0);
         out.extend(hand.moved(2, 210.0, 100.0));
-        let panned: f32 = out.iter().map(|input| if let CameraInput::Pan { dx, .. } = input { *dx } else { 0.0 }).sum();
-        let pinched: f32 = out.iter().map(|input| if let CameraInput::Pinch { by } = input { (1.0 + by).ln() } else { 0.0 }).sum();
+        let panned: f32 = out
+            .iter()
+            .map(|input| if let CameraInput::Pan { dx, .. } = input { *dx } else { 0.0 })
+            .sum();
+        let pinched: f32 = out
+            .iter()
+            .map(|input| {
+                if let CameraInput::Pinch { by } = input {
+                    (1.0 + by).ln()
+                } else {
+                    0.0
+                }
+            })
+            .sum();
         assert!((panned - 10.0).abs() < 1e-4, "{out:?}");
         assert!(pinched.abs() < 1e-4, "{out:?}");
         // Spread from 100 to 150 around the same middle: closer.
         let mut out = hand.moved(1, 85.0, 100.0);
         out.extend(hand.moved(2, 235.0, 100.0));
-        let pinched: f32 = out.iter().map(|input| if let CameraInput::Pinch { by } = input { (1.0 + by).ln() } else { 0.0 }).sum();
+        let pinched: f32 = out
+            .iter()
+            .map(|input| {
+                if let CameraInput::Pinch { by } = input {
+                    (1.0 + by).ln()
+                } else {
+                    0.0
+                }
+            })
+            .sum();
         assert!((pinched - 1.5_f32.ln()).abs() < 1e-4, "{out:?}");
     }
 

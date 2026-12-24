@@ -119,7 +119,12 @@ mod tests {
 
     #[test]
     fn it_is_written_in_the_meter_s_beat_and_reads_back() {
-        for (bpm, meter, text) in [(108.0, (6, 8), "4.=72bpm"), (145.5, (12, 8), "4.=97bpm"), (108.0, (4, 4), "108bpm"), (92.5, (3, 8), "92.5bpm")] {
+        for (bpm, meter, text) in [
+            (108.0, (6, 8), "4.=72bpm"),
+            (145.5, (12, 8), "4.=97bpm"),
+            (108.0, (4, 4), "108bpm"),
+            (92.5, (3, 8), "92.5bpm"),
+        ] {
             assert_eq!(Tempo::from_bpm(bpm).to_text(meter), text);
             assert_eq!(Tempo::parse_text(text), Some(Tempo::from_bpm(bpm)));
         }

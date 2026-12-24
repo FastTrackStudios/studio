@@ -117,7 +117,10 @@ pub fn shown_all(before: &[(StripId, Levels)], read: &[(StripId, Levels)], secon
                 Some((same, last)) if same == id => Some(last),
                 _ => before.iter().find(|(other, _)| other == id).map(|(_, last)| last),
             };
-            (*id, last.map_or_else(|| shown(&Levels::default(), now, seconds), |last| shown(last, now, seconds)))
+            (
+                *id,
+                last.map_or_else(|| shown(&Levels::default(), now, seconds), |last| shown(last, now, seconds)),
+            )
         })
         .collect()
 }

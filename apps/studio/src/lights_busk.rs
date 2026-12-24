@@ -80,7 +80,11 @@ fn library(screen: &Screen) -> Vec<(String, String)> {
                 .filter(|each| each.get("alias").is_none_or(serde_json::Value::is_null))
                 .filter_map(|each| {
                     // The file's own Ignition tags (kind, weight, tags), else its family's words.
-                    let own: Vec<&str> = each.get("tags").and_then(|t| t.as_array()).map(|t| t.iter().filter_map(|w| w.as_str()).collect()).unwrap_or_default();
+                    let own: Vec<&str> = each
+                        .get("tags")
+                        .and_then(|t| t.as_array())
+                        .map(|t| t.iter().filter_map(|w| w.as_str()).collect())
+                        .unwrap_or_default();
                     let family = || each.get("family").and_then(|f| f.as_str()).unwrap_or_default().to_lowercase();
                     let words = if own.is_empty() { family() } else { own.join(" ") };
                     Some((each.get("name")?.as_str()?.to_owned(), words))
@@ -103,9 +107,21 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
         .map(|look| PhoneLook {
             id: look.id.0,
             name: look.name.clone(),
-            steps: show.look_steps(look).into_iter().map(|step| Step { id: step.id, name: step.name, at: step.at }).collect(),
+            steps: show
+                .look_steps(look)
+                .into_iter()
+                .map(|step| Step {
+                    id: step.id,
+                    name: step.name,
+                    at: step.at,
+                })
+                .collect(),
             recorded: look.cells.iter().map(|cell| (cell.energy, focus_from(cell.focus))).collect(),
-            fx: look.fx.iter().filter_map(|o| Some((kind_back(o.kind)?, o.include.clone(), o.exclude.clone()))).collect(),
+            fx: look
+                .fx
+                .iter()
+                .filter_map(|o| Some((kind_back(o.kind)?, o.include.clone(), o.exclude.clone())))
+                .collect(),
         })
         .collect();
     desk.live_fx = FxKind::ALL.iter().map(|kind| (*kind, show.fx_palette(kind_of(*kind)))).collect();
@@ -113,7 +129,11 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
         .into_iter()
         .map(|(name, family)| {
             let own = show.tags_of_effect(&name);
-            let tags = if own.is_empty() { family.split_whitespace().map(str::to_owned).collect() } else { own.to_vec() };
+            let tags = if own.is_empty() {
+                family.split_whitespace().map(str::to_owned).collect()
+            } else {
+                own.to_vec()
+            };
             (name, tags)
         })
         .collect();
@@ -130,12 +150,23 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
             _ => None,
         })
         .collect();
-    let swatch = |name: &str| desk.colours.iter().find(|(n, _)| n == name).map_or_else(|| "#26262c".to_owned(), |(_, c)| c.clone());
+    let swatch = |name: &str| {
+        desk.colours
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or_else(|| "#26262c".to_owned(), |(_, c)| c.clone())
+    };
     desk.own_presets = !show.presets.is_empty();
     desk.presets = if show.presets.is_empty() {
         presets_from(&desk.colours)
     } else {
-        show.presets.iter().map(|p| ColourPreset { name: p.name.clone(), colours: p.colours.iter().map(|c| (c.clone(), swatch(c))).collect() }).collect()
+        show.presets
+            .iter()
+            .map(|p| ColourPreset {
+                name: p.name.clone(),
+                colours: p.colours.iter().map(|c| (c.clone(), swatch(c))).collect(),
+            })
+            .collect()
     };
     let points = focus_points(palettes);
     desk.stage = stage_points(show, &points);
@@ -144,7 +175,9 @@ pub fn fill(screen: &Screen, desk: &mut PhoneDesk) {
     desk.library_looks = launcher_model::library_looks::listed(ignition_library::Library::shared());
     // The person's generic live actions over the factory's (a file that
     // doesn't read is left out: the factory's plays).
-    desk.user_actions = dirs::data_dir().map(|data| ignition_library::actions::read_user_folder(&ignition_library::actions::user_folder(&data)).0).unwrap_or_default();
+    desk.user_actions = dirs::data_dir()
+        .map(|data| ignition_library::actions::read_user_folder(&ignition_library::actions::user_folder(&data)).0)
+        .unwrap_or_default();
     desk.plan.clone_from(&show.plan);
     desk.cues.clone_from(&show.cues);
 }
@@ -160,7 +193,13 @@ pub fn role_bindings(screen: &Screen) -> std::collections::BTreeMap<String, Vec<
     }
     let project = screen.project.read();
     let rig = show_import::pairing::rig(&project);
-    rig.patch.bindings().roles.iter().map(|(role, selection)| (role.clone(), groups(selection))).filter(|(_, g)| !g.is_empty()).collect()
+    rig.patch
+        .bindings()
+        .roles
+        .iter()
+        .map(|(role, selection)| (role.clone(), groups(selection)))
+        .filter(|(_, g)| !g.is_empty())
+        .collect()
 }
 
 /// A library look on the desk and playing (`LightAsk::FromLibrary`): seeded
@@ -179,7 +218,11 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
         return;
     }
     let seeded = library_look_on_desk(screen, id);
-    if let Some(preset) = seeded.as_ref().and_then(|s| s.preset.as_deref()).and_then(|p| library.presets.get(p)) {
+    if let Some(preset) = seeded
+        .as_ref()
+        .and_then(|s| s.preset.as_deref())
+        .and_then(|p| library.presets.get(p))
+    {
         library_preset(screen, preset);
     }
     let focus = seeded.as_ref().map_or(busk.peek().focus, |s| s.focus);
@@ -188,8 +231,14 @@ fn from_library(screen: &Screen, mut busk: Signal<Busk>, id: &str) {
         let bpm = busk.peek().bpm;
         busk.write().planner.manual(at, bpm);
     }
-    let mut drives = busk.write().press(BuskPress::Change { change: Change::Look(Some(look.name.clone())), at });
-    drives.extend(busk.write().press(BuskPress::Change { change: Change::Focus(focus), at }));
+    let mut drives = busk.write().press(BuskPress::Change {
+        change: Change::Look(Some(look.name.clone())),
+        at,
+    });
+    drives.extend(busk.write().press(BuskPress::Change {
+        change: Change::Focus(focus),
+        at,
+    }));
     let state = busk.peek().clone();
     drive(screen, &state, drives);
 }
@@ -214,15 +263,29 @@ pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
     // No fixtures to play: none paired (a session can name a venue whose
     // rig it never took in; `venue_of` reads the name).
     if show_import::pairing::rig(project).patch.fixtures().next().is_none() {
-        steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue { venue: crate::stage_pane::REALTIME_VENUE.to_owned(), profile: None }));
+        steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue {
+            venue: crate::stage_pane::REALTIME_VENUE.to_owned(),
+            profile: None,
+        }));
     }
     let palettes = &project.show.palettes;
     if palettes.scheme.is_none() {
         if palettes.scheme_named(DEFAULT_SCHEME).is_none() {
-            let slots = [("Primary", "Deep Blue"), ("Accent", "Amber")].into_iter().map(|(slot, colour)| (slot.to_owned(), colour.to_owned())).collect();
-            steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: DEFAULT_SCHEME.to_owned(), slots, meta: palette::Meta::default() } }));
+            let slots = [("Primary", "Deep Blue"), ("Accent", "Amber")]
+                .into_iter()
+                .map(|(slot, colour)| (slot.to_owned(), colour.to_owned()))
+                .collect();
+            steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme {
+                scheme: palette::Scheme {
+                    name: DEFAULT_SCHEME.to_owned(),
+                    slots,
+                    meta: palette::Meta::default(),
+                },
+            }));
         }
-        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(DEFAULT_SCHEME.to_owned()) }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme {
+            scheme: Some(DEFAULT_SCHEME.to_owned()),
+        }));
     }
     if project.show.desk.columns.is_empty() {
         steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
@@ -234,8 +297,12 @@ pub fn default_steps(project: &project::ProjectState) -> Vec<actions::Action> {
     if !project.items.all().iter().any(|item| item.kind == lighting_item::KIND) {
         let track = track::TrackId(project.tracks.all().iter().map(|t| t.id.0).max().map_or(1, |most| most + 1));
         let item = item::ItemId(project.items.all().iter().map(|i| i.id.0).max().map_or(1, |most| most + 1));
-        steps.push(actions::Action::Track(track::TrackAction::AddTrack { track: track::Track::new(track, "Lights") }));
-        steps.push(actions::Action::Item(item::ItemAction::AddItem { item: item::Item::new(item, track, lighting_item::KIND, 0.0, LIGHTS_SPAN) }));
+        steps.push(actions::Action::Track(track::TrackAction::AddTrack {
+            track: track::Track::new(track, "Lights"),
+        }));
+        steps.push(actions::Action::Item(item::ItemAction::AddItem {
+            item: item::Item::new(item, track, lighting_item::KIND, 0.0, LIGHTS_SPAN),
+        }));
     }
     steps
 }
@@ -250,10 +317,29 @@ fn switch_venue(screen: &Screen, busk: Signal<Busk>, venue: &str) {
     let project = screen.project.peek().clone();
     let library = ignition_library::Library::shared();
     let playing = busk.peek().look.clone();
-    let look = playing.as_deref().and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())).unwrap_or_else(|| DEFAULT_LOOK.to_owned());
-    let mut steps: Vec<actions::Action> = project.show.desk.looks.iter().map(|one| actions::Action::Desk(DeskAction::RemoveLook { look: one.id })).collect();
-    steps.extend(project.show.desk.columns.iter().map(|column| actions::Action::Desk(DeskAction::RemoveColumn { id: column.id })));
-    steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue { venue: venue.to_owned(), profile: None }));
+    let look = playing
+        .as_deref()
+        .and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone()))
+        .unwrap_or_else(|| DEFAULT_LOOK.to_owned());
+    let mut steps: Vec<actions::Action> = project
+        .show
+        .desk
+        .looks
+        .iter()
+        .map(|one| actions::Action::Desk(DeskAction::RemoveLook { look: one.id }))
+        .collect();
+    steps.extend(
+        project
+            .show
+            .desk
+            .columns
+            .iter()
+            .map(|column| actions::Action::Desk(DeskAction::RemoveColumn { id: column.id })),
+    );
+    steps.push(actions::Action::PatchImport(patch::PatchImport::ImportVenue {
+        venue: venue.to_owned(),
+        profile: None,
+    }));
     steps.push(actions::Action::DeskConvert(playback::DeskConvert::DeskFromRig));
     // The front layer was worked out for the old desk's columns.
     LAYER.with_borrow_mut(|kept| *kept = None);
@@ -311,7 +397,10 @@ pub fn realtime_defaults(screen: &Screen, busk: Signal<Busk>) {
         if !screen.project.peek().show.desk.columns.is_empty() {
             let library = ignition_library::Library::shared();
             let named = busk.peek().look.clone();
-            let look = named.as_deref().and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())).unwrap_or_else(|| DEFAULT_LOOK.to_owned());
+            let look = named
+                .as_deref()
+                .and_then(|name| library.looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone()))
+                .unwrap_or_else(|| DEFAULT_LOOK.to_owned());
             let mut busk = busk;
             busk.write().look = None;
             from_library(&screen, busk, &look);
@@ -388,7 +477,14 @@ fn add_look(screen: &Screen, seeded: &launcher_model::library_looks::Seeded) {
             columns: cell
                 .columns
                 .iter()
-                .map(|c| playback::CellColumn { column: ColumnId(c.column), live: vec![EntryId(c.entry)], params: playback::Params { level: c.level.unwrap_or(1.0), ..playback::Params::default() } })
+                .map(|c| playback::CellColumn {
+                    column: ColumnId(c.column),
+                    live: vec![EntryId(c.entry)],
+                    params: playback::Params {
+                        level: c.level.unwrap_or(1.0),
+                        ..playback::Params::default()
+                    },
+                })
                 .collect(),
         })
         .collect();
@@ -396,8 +492,24 @@ fn add_look(screen: &Screen, seeded: &launcher_model::library_looks::Seeded) {
         id: LookId(id),
         name: seeded.name.clone(),
         cells,
-        fx: seeded.fx.iter().map(|(kind, include, exclude)| playback::FxOverride { kind: kind_of(*kind), include: include.clone(), exclude: exclude.clone() }).collect(),
-        steps: seeded.steps.iter().map(|s| playback::EnergyStep { id: s.id, name: s.name.clone(), at: s.at }).collect(),
+        fx: seeded
+            .fx
+            .iter()
+            .map(|(kind, include, exclude)| playback::FxOverride {
+                kind: kind_of(*kind),
+                include: include.clone(),
+                exclude: exclude.clone(),
+            })
+            .collect(),
+        steps: seeded
+            .steps
+            .iter()
+            .map(|s| playback::EnergyStep {
+                id: s.id,
+                name: s.name.clone(),
+                at: s.at,
+            })
+            .collect(),
     };
     screen.run_action(actions::Action::Desk(DeskAction::AddLook { look, index: usize::MAX }));
 }
@@ -409,22 +521,47 @@ fn library_preset(screen: &Screen, preset: &ignition_library::Preset) {
     use launcher_model::library_looks::scheme_slot;
     let project = screen.project.peek().clone();
     let palettes = &project.show.palettes;
-    let Some(base) = palettes.scheme.as_deref().and_then(|name| palettes.scheme_named(name)).or_else(|| palettes.schemes.first()) else { return };
+    let Some(base) = palettes
+        .scheme
+        .as_deref()
+        .and_then(|name| palettes.scheme_named(name))
+        .or_else(|| palettes.schemes.first())
+    else {
+        return;
+    };
     let mut steps = Vec::new();
     if palettes.scheme_named(LIVE_SCHEME).is_none() {
-        steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: LIVE_SCHEME.to_owned(), slots: base.slots.clone(), meta: base.meta.clone() } }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme {
+            scheme: palette::Scheme {
+                name: LIVE_SCHEME.to_owned(),
+                slots: base.slots.clone(),
+                meta: base.meta.clone(),
+            },
+        }));
     }
-    let named = ["back", "accent", "front", "hit"].iter().any(|slot| base.slots.contains_key(scheme_slot(slot)));
+    let named = ["back", "accent", "front", "hit"]
+        .iter()
+        .any(|slot| base.slots.contains_key(scheme_slot(slot)));
     let order: Vec<&String> = base.slots.keys().collect();
     for (n, slot) in ["back", "accent", "front", "hit"].iter().enumerate() {
         let Some(colour) = preset.slots.get(*slot) else { continue };
-        let target = if named { base.slots.contains_key(scheme_slot(slot)).then(|| scheme_slot(slot).to_owned()) } else { order.get(n).map(|s| (*s).clone()) };
+        let target = if named {
+            base.slots.contains_key(scheme_slot(slot)).then(|| scheme_slot(slot).to_owned())
+        } else {
+            order.get(n).map(|s| (*s).clone())
+        };
         if let Some(target) = target {
-            steps.push(actions::Action::Palette(palette::PaletteAction::SetSchemeSlot { scheme: LIVE_SCHEME.to_owned(), slot: target, colour: Some(colour.clone()) }));
+            steps.push(actions::Action::Palette(palette::PaletteAction::SetSchemeSlot {
+                scheme: LIVE_SCHEME.to_owned(),
+                slot: target,
+                colour: Some(colour.clone()),
+            }));
         }
     }
     if palettes.scheme.as_deref() != Some(LIVE_SCHEME) {
-        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(LIVE_SCHEME.to_owned()) }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme {
+            scheme: Some(LIVE_SCHEME.to_owned()),
+        }));
     }
     screen.run_actions(steps);
 }
@@ -440,7 +577,9 @@ fn focus_points(palettes: &palette::Palettes) -> Vec<(String, patch::Vec3)> {
         .palettes
         .iter()
         .filter_map(|p| match &p.body {
-            palette::Body::Position(palette::Position::FocusPoint { x, y, z }) => Some((p.name.clone(), patch::Vec3 { x: *x, y: *y, z: *z })),
+            palette::Body::Position(palette::Position::FocusPoint { x, y, z }) => {
+                Some((p.name.clone(), patch::Vec3 { x: *x, y: *y, z: *z }))
+            }
             _ => None,
         })
         .collect()
@@ -450,12 +589,18 @@ fn focus_points(palettes: &palette::Palettes) -> Vec<(String, patch::Vec3)> {
 fn stage_points(desk: &playback::Desk, points: &[(String, patch::Vec3)]) -> Vec<StagePoint> {
     let mut out: Vec<StagePoint> = Vec::new();
     for entry in desk.columns.iter().flat_map(|column| &column.entries) {
-        let playback::Content::Palette { palette } = &entry.content else { continue };
+        let playback::Content::Palette { palette } = &entry.content else {
+            continue;
+        };
         if palette.kind != palette::PaletteKind::Position || out.iter().any(|each| each.name == entry.name) {
             continue;
         }
         if let Some((_, at)) = points.iter().find(|(name, _)| *name == palette.name) {
-            out.push(StagePoint { name: entry.name.clone(), across: at.x as f32, down: at.y as f32 });
+            out.push(StagePoint {
+                name: entry.name.clone(),
+                across: at.x as f32,
+                down: at.y as f32,
+            });
         }
     }
     out
@@ -466,9 +611,16 @@ fn stage_points(desk: &playback::Desk, points: &[(String, patch::Vec3)]) -> Vec<
 fn add_colour_entries(screen: &Screen, name: &str, css: &str, columns: &[u32]) {
     let project = screen.project.peek().clone();
     let mut steps = Vec::new();
-    if show_import::pairing::rig(&project).show.palettes.get(palette::PaletteKind::Colour, name).is_none() {
+    if show_import::pairing::rig(&project)
+        .show
+        .palettes
+        .get(palette::PaletteKind::Colour, name)
+        .is_none()
+    {
         let Some(colour) = colour_of(css) else { return };
-        steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette { palette: palette::Palette::new(name, palette::Body::Colour(colour)) }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette {
+            palette: palette::Palette::new(name, palette::Body::Colour(colour)),
+        }));
     }
     for column in columns.iter().filter_map(|id| project.show.desk.column(ColumnId(*id))) {
         if column.entries.iter().any(|entry| entry.name == name) {
@@ -478,12 +630,21 @@ fn add_colour_entries(screen: &Screen, name: &str, css: &str, columns: &[u32]) {
         let entry = playback::Entry {
             id: EntryId(id),
             name: name.to_owned(),
-            content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Colour, name: name.to_owned() } },
+            content: playback::Content::Palette {
+                palette: palette::PaletteRef {
+                    kind: palette::PaletteKind::Colour,
+                    name: name.to_owned(),
+                },
+            },
             mode: playback::Mode::Latch,
             releases_all: false,
             tags: Vec::new(),
         };
-        steps.push(actions::Action::Desk(DeskAction::AddDeskEntry { column: column.id, entry, index: usize::MAX }));
+        steps.push(actions::Action::Desk(DeskAction::AddDeskEntry {
+            column: column.id,
+            entry,
+            index: usize::MAX,
+        }));
     }
     if !steps.is_empty() {
         screen.run_actions(steps);
@@ -515,20 +676,34 @@ fn put_looks(screen: &Screen, steps: Vec<DeskAction>) {
 fn lead_groups(screen: &Screen, desk: &PhoneDesk, leads: &[String]) -> Vec<usize> {
     let project = screen.project.read();
     let rig = show_import::pairing::rig(&project);
-    let points: Vec<patch::Vec3> = focus_points(&rig.show.palettes).into_iter().filter(|(name, _)| leads.contains(name)).map(|(_, at)| at).collect();
+    let points: Vec<patch::Vec3> = focus_points(&rig.show.palettes)
+        .into_iter()
+        .filter(|(name, _)| leads.contains(name))
+        .map(|(_, at)| at)
+        .collect();
     if points.is_empty() {
         return Vec::new();
     }
     let groups = rig.patch.groups();
     (0..desk.groups.len())
         .filter(|n| {
-            let Some(group) = groups.iter().find(|g| g.name == desk.groups[*n].name) else { return false };
+            let Some(group) = groups.iter().find(|g| g.name == desk.groups[*n].name) else {
+                return false;
+            };
             let placed: Vec<(u32, patch::Vec3, patch::Quat, f32)> = group
                 .chans
                 .iter()
-                .filter_map(|chan| rig.patch.get(*chan).and_then(|p| p.placement.as_ref().map(|at| (*chan, at.position, at.orientation, BEAM_HALF_ANGLE))))
+                .filter_map(|chan| {
+                    rig.patch
+                        .get(*chan)
+                        .and_then(|p| p.placement.as_ref().map(|at| (*chan, at.position, at.orientation, BEAM_HALF_ANGLE)))
+                })
                 .collect();
-            let lit = points.iter().map(|point| light_patch::focus::covering(&placed, *point).len()).max().unwrap_or(0);
+            let lit = points
+                .iter()
+                .map(|point| light_patch::focus::covering(&placed, *point).len())
+                .max()
+                .unwrap_or(0);
             !placed.is_empty() && lit * 2 >= placed.len()
         })
         .collect()
@@ -548,16 +723,27 @@ fn run_fx(screen: &Screen, runs: Vec<FxRun>) {
             FxRun::Press(one) => press(screen, one),
             FxRun::Add { column, effect } => {
                 if let Some(id) = add_effect_entry(screen, column, &effect) {
-                    let _ = screen.run_playback(PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(id) });
+                    let _ = screen.run_playback(PlaybackAction::SelectEntry {
+                        column: ColumnId(column),
+                        entry: EntryId(id),
+                    });
                 }
             }
             // A one-shot the column has no entry for: flashed by name, the
             // desk (and the song) unchanged, the show not built again.
             FxRun::AddFlashed { column, effect } => {
-                let _ = screen.run_playback(PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: true });
+                let _ = screen.run_playback(PlaybackAction::FlashEffect {
+                    column: ColumnId(column),
+                    effect,
+                    down: true,
+                });
             }
             FxRun::FlashEffectOff { column, effect } => {
-                let _ = screen.run_playback(PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: false });
+                let _ = screen.run_playback(PlaybackAction::FlashEffect {
+                    column: ColumnId(column),
+                    effect,
+                    down: false,
+                });
             }
         }
     }
@@ -570,11 +756,21 @@ fn add_effect_entry(screen: &Screen, column: u32, effect: &str) -> Option<u32> {
     let effect = effect.to_owned();
     let project = screen.project.peek().clone();
     let palettes = &project.show.palettes;
-    let found = palettes.palettes.iter().find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect)).map(|p| p.name.clone());
+    let found = palettes
+        .palettes
+        .iter()
+        .find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect))
+        .map(|p| p.name.clone());
     let mut steps = Vec::new();
     let name = found.unwrap_or_else(|| {
         steps.push(actions::Action::Palette(palette::PaletteAction::AddPalette {
-            palette: palette::Palette::new(effect.clone(), palette::Body::Fx(palette::Fx { effect: effect.clone(), ..palette::Fx::default() })),
+            palette: palette::Palette::new(
+                effect.clone(),
+                palette::Body::Fx(palette::Fx {
+                    effect: effect.clone(),
+                    ..palette::Fx::default()
+                }),
+            ),
         }));
         effect.clone()
     });
@@ -582,13 +778,26 @@ fn add_effect_entry(screen: &Screen, column: u32, effect: &str) -> Option<u32> {
     let id = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
     let entry = playback::Entry {
         id: EntryId(id),
-        name: if into.entries.iter().any(|e| e.name == effect) { format!("{effect} {id}") } else { effect.clone() },
-        content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Fx, name } },
+        name: if into.entries.iter().any(|e| e.name == effect) {
+            format!("{effect} {id}")
+        } else {
+            effect.clone()
+        },
+        content: playback::Content::Palette {
+            palette: palette::PaletteRef {
+                kind: palette::PaletteKind::Fx,
+                name,
+            },
+        },
         mode: playback::Mode::Latch,
         releases_all: false,
         tags: Vec::new(),
     };
-    steps.push(actions::Action::Desk(DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX }));
+    steps.push(actions::Action::Desk(DeskAction::AddDeskEntry {
+        column: ColumnId(column),
+        entry,
+        index: usize::MAX,
+    }));
     screen.run_actions(steps);
     Some(id)
 }
@@ -620,7 +829,11 @@ pub fn drive(screen: &Screen, busk: &Busk, drives: Vec<Drive>) {
 /// The column a desk press plays on, when it plays on one.
 fn pressed_column(press: &DeskPress) -> Option<u32> {
     match press {
-        DeskPress::Select { column, .. } | DeskPress::Flash { column, .. } | DeskPress::Release { column } | DeskPress::Lock { column, .. } | DeskPress::Param { column, .. } => Some(*column),
+        DeskPress::Select { column, .. }
+        | DeskPress::Flash { column, .. }
+        | DeskPress::Release { column }
+        | DeskPress::Lock { column, .. }
+        | DeskPress::Param { column, .. } => Some(*column),
         _ => None,
     }
 }
@@ -651,7 +864,9 @@ fn played_out(drives: Vec<Drive>, now: std::time::Instant) -> (Vec<Drive>, Vec<(
     let kept = drives
         .into_iter()
         .filter(|drive| {
-            let (Drive::Hit { item, down } | Drive::Fill { item, down }) = drive else { return true };
+            let (Drive::Hit { item, down } | Drive::Fill { item, down }) = drive else {
+                return true;
+            };
             let key = format!("{item:?}");
             DOWN.with_borrow_mut(|downs| {
                 if *down {
@@ -727,7 +942,13 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
         match one {
             Drive::Hold { hold, fade } => match look_id(screen, hold.name()) {
                 Some(look) => {
-                    let _ = screen.run_playback(PlaybackAction::RecallLook { look, energy: busk.energy, focus: busk.focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() });
+                    let _ = screen.run_playback(PlaybackAction::RecallLook {
+                        look,
+                        energy: busk.energy,
+                        focus: busk.focus,
+                        fade: (fade > 0.0).then_some(fade),
+                        keep: Vec::new(),
+                    });
                 }
                 None => desk().hold_presses(hold, fade).into_iter().for_each(|one| press(screen, one)),
             },
@@ -741,7 +962,13 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 let key = (look.clone(), focus.to_bits(), busk.leads.clone());
                 let kept = LAYER.with_borrow(|kept| kept.as_ref().filter(|(was, _)| *was == key).map(|(_, presses)| presses.clone()));
                 let keep: Vec<ColumnId> = kept.iter().flatten().filter_map(pressed_column).map(ColumnId).collect();
-                let recall = PlaybackAction::RecallLook { look: id, energy, focus, fade: (fade > 0.0).then_some(fade), keep };
+                let recall = PlaybackAction::RecallLook {
+                    look: id,
+                    energy,
+                    focus,
+                    fade: (fade > 0.0).then_some(fade),
+                    keep,
+                };
                 if screen.run_playback(recall.clone()).is_err() {
                     // A look just added to the desk reaches the engine's
                     // playback a moment after (refused "there's no look"
@@ -758,12 +985,17 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 }
                 if kept.is_none() {
                     let desk = desk();
-                    let own = desk.look_named(&look).is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
+                    let own = desk
+                        .look_named(&look)
+                        .is_some_and(|l| l.recorded.iter().any(|(_, f)| *f == Focus::nearest(focus)));
                     let presses: Vec<DeskPress> = if own {
                         Vec::new()
                     } else {
                         let leads = lead_groups(screen, desk, &busk.leads);
-                        desk.focus_layer(focus, &leads).into_iter().chain(desk.lead_aim(&busk.leads)).collect()
+                        desk.focus_layer(focus, &leads)
+                            .into_iter()
+                            .chain(desk.lead_aim(&busk.leads))
+                            .collect()
                     };
                     LAYER.with_borrow_mut(|kept| *kept = Some((key, presses.clone())));
                     presses.into_iter().for_each(|one| press(screen, one));
@@ -789,9 +1021,13 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                         if added {
                             let mut now = crate::launcher::phone_desk(screen);
                             fill(screen, &mut now);
-                            now.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+                            now.strength_presses_on(&item, level, &groups)
+                                .into_iter()
+                                .for_each(|one| press(screen, one));
                         } else {
-                            desk.strength_presses_on(&item, level, &groups).into_iter().for_each(|one| press(screen, one));
+                            desk.strength_presses_on(&item, level, &groups)
+                                .into_iter()
+                                .for_each(|one| press(screen, one));
                         }
                     }
                     None => {
@@ -806,7 +1042,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 if strength <= 0.0 {
                     run_fx(screen, desk.item_presses(&item, true));
                 }
-                desk.strength_presses(&item, strength).into_iter().for_each(|one| press(screen, one));
+                desk.strength_presses(&item, strength)
+                    .into_iter()
+                    .for_each(|one| press(screen, one));
             }
             Drive::BuildEnd { item } => run_fx(screen, desk().item_presses(&item, false)),
             Drive::Freeze(level) => {
@@ -822,7 +1060,11 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
                 desk.lead_aim(&leads).into_iter().for_each(|one| press(screen, one));
             }
             Drive::Masters(m) => {
-                let _ = screen.run_playback(PlaybackAction::SetMasters { intensity: Some(m.intensity), fx_size: Some(m.fx_size), fx_speed: Some(m.fx_speed) });
+                let _ = screen.run_playback(PlaybackAction::SetMasters {
+                    intensity: Some(m.intensity),
+                    fx_size: Some(m.fx_size),
+                    fx_speed: Some(m.fx_speed),
+                });
             }
             // The stage view's: the launcher reads the busk's view (Blind
             // takes the stage off the route). An audition has no preview
@@ -847,7 +1089,9 @@ fn drive_with(screen: &Screen, busk: &Busk, drives: Vec<Drive>, shape: Option<&(
 /// column the hands have live locked, so no cue of the song's takes one
 /// back and nothing lets it go but its release (`ReleaseAll`).
 fn lock_held(screen: &Screen) {
-    let locks = screen.desk_live().locks_for(&screen.project.peek().show.desk, playback::SongCues::Off);
+    let locks = screen
+        .desk_live()
+        .locks_for(&screen.project.peek().show.desk, playback::SongCues::Off);
     for lock in locks {
         let _ = screen.run_playback(lock);
     }
@@ -898,10 +1142,19 @@ fn talking(screen: &Screen, busk: &Busk, desk: &PhoneDesk, on: bool) {
     let Some(look) = overlay(library) else { return };
     let roles = launcher_model::library_looks::role_groups(library, &role_bindings(screen));
     let on_point: Vec<String> = point(&desk.points, &busk.leads)
-        .map(|at| lead_groups(screen, desk, &[at]).into_iter().filter_map(|n| desk.groups.get(n).map(|g| g.name.clone())).collect())
+        .map(|at| {
+            lead_groups(screen, desk, &[at])
+                .into_iter()
+                .filter_map(|n| desk.groups.get(n).map(|g| g.name.clone()))
+                .collect()
+        })
         .unwrap_or_default();
     let lit = layer(desk, look, &roles, &on_point);
-    let out = if on { presses(desk, &lit, library.presets.get(&look.default_preset)) } else { released(desk, &lit) };
+    let out = if on {
+        presses(desk, &lit, library.presets.get(&look.default_preset))
+    } else {
+        released(desk, &lit)
+    };
     out.into_iter().for_each(|one| press(screen, one));
 }
 
@@ -909,20 +1162,36 @@ fn talking(screen: &Screen, busk: &Busk, desk: &PhoneDesk, on: bool) {
 /// in the second, and on: written into the `Live` scheme (the song's own
 /// slots' names, its own colours kept), which plays.
 fn colour_preset(screen: &Screen, desk: &PhoneDesk, preset: usize, colour: usize) {
-    let Some(preset) = desk.presets.get(preset).filter(|p| !p.colours.is_empty()) else { return };
+    let Some(preset) = desk.presets.get(preset).filter(|p| !p.colours.is_empty()) else {
+        return;
+    };
     let project = screen.project.peek().clone();
     let palettes = &project.show.palettes;
-    let Some(base) = palettes.scheme.as_deref().and_then(|name| palettes.scheme_named(name)) else { return };
+    let Some(base) = palettes.scheme.as_deref().and_then(|name| palettes.scheme_named(name)) else {
+        return;
+    };
     let mut steps = Vec::new();
     if palettes.scheme_named(LIVE_SCHEME).is_none() {
-        steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme { scheme: palette::Scheme { name: LIVE_SCHEME.to_owned(), slots: base.slots.clone(), meta: base.meta.clone() } }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::AddScheme {
+            scheme: palette::Scheme {
+                name: LIVE_SCHEME.to_owned(),
+                slots: base.slots.clone(),
+                meta: base.meta.clone(),
+            },
+        }));
     }
     for (k, slot) in base.slots.keys().enumerate() {
         let (name, _) = &preset.colours[(colour + k) % preset.colours.len()];
-        steps.push(actions::Action::Palette(palette::PaletteAction::SetSchemeSlot { scheme: LIVE_SCHEME.to_owned(), slot: slot.clone(), colour: Some(name.clone()) }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetSchemeSlot {
+            scheme: LIVE_SCHEME.to_owned(),
+            slot: slot.clone(),
+            colour: Some(name.clone()),
+        }));
     }
     if palettes.scheme.as_deref() != Some(LIVE_SCHEME) {
-        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme { scheme: Some(LIVE_SCHEME.to_owned()) }));
+        steps.push(actions::Action::Palette(palette::PaletteAction::SetScheme {
+            scheme: Some(LIVE_SCHEME.to_owned()),
+        }));
     }
     screen.run_actions(steps);
 }
@@ -942,7 +1211,15 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
         LightAsk::Fx(runs) => run_fx(screen, runs),
         LightAsk::Tags { item, tags } => tag(screen, item, tags),
         LightAsk::KindTags { kind, tags } => screen.run_action(actions::Action::Desk(DeskAction::SetLiveFx { kind: kind_of(kind), tags })),
-        LightAsk::Presets(all) => edit_looks(screen, DeskAction::SetColourPresets { presets: all.into_iter().map(|(name, colours)| playback::ColourPreset { name, colours }).collect() }),
+        LightAsk::Presets(all) => edit_looks(
+            screen,
+            DeskAction::SetColourPresets {
+                presets: all
+                    .into_iter()
+                    .map(|(name, colours)| playback::ColourPreset { name, colours })
+                    .collect(),
+            },
+        ),
         LightAsk::Gel { name, css, columns } => add_colour_entries(screen, &name, &css, &columns),
         LightAsk::Undo => {
             let steps = screen.look_history.borrow_mut().undo(&screen.project.peek().show.desk);
@@ -962,8 +1239,23 @@ pub fn ask(screen: &Screen, mut busk: Signal<Busk>, open: Option<Callback<Tab>>,
                 if matches!(asked, LightAsk::Reroll) {
                     now.planner.reroll(&looks, playing.as_deref(), energy, roll)
                 } else {
-                    let (hits, builds, fills) = (desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy), desk.choices_at(FxKind::Build, playing.as_deref(), now.energy), desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy));
-                    let heard = Heard { now: launcher_view::now_ms(), beat: now.beat, bpm: now.bpm, section: None, look: playing.as_deref(), energy, looks: &looks, hits: &hits, builds: &builds, fills: &fills };
+                    let (hits, builds, fills) = (
+                        desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy),
+                        desk.choices_at(FxKind::Build, playing.as_deref(), now.energy),
+                        desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy),
+                    );
+                    let heard = Heard {
+                        now: launcher_view::now_ms(),
+                        beat: now.beat,
+                        bpm: now.bpm,
+                        section: None,
+                        look: playing.as_deref(),
+                        energy,
+                        looks: &looks,
+                        hits: &hits,
+                        builds: &builds,
+                        fills: &fills,
+                    };
                     now.planner.fire(&heard, roll)
                 }
             };
@@ -989,7 +1281,10 @@ fn act(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<Act>) {
             Act::Fire { look, energy } => Some(BuskPress::Land(vec![Change::Look(Some(look)), Change::Energy(energy)])),
             Act::Hit(item) => {
                 drives.extend(busk.write().press(BuskPress::Hit { item: Some(item), at }));
-                Some(BuskPress::Hit { item: None, at: at + 250.0 })
+                Some(BuskPress::Hit {
+                    item: None,
+                    at: at + 250.0,
+                })
             }
             Act::Build { item, bars } => {
                 busk.write().press(BuskPress::BuildLength(Some(bars)));
@@ -1013,14 +1308,48 @@ fn look_press(screen: &Screen, asked: LookPress) {
     let action = match asked {
         LookPress::New(name) => {
             let id = desk.looks.iter().map(|l| l.id.0).max().map_or(1, |most| most + 1);
-            DeskAction::AddLook { look: playback::Look::new(LookId(id), name), index: usize::MAX }
+            DeskAction::AddLook {
+                look: playback::Look::new(LookId(id), name),
+                index: usize::MAX,
+            }
         }
-        LookPress::Record { look, step, focus } => DeskAction::RecordLookCell { look: LookId(look), cell: playback::LookCell { energy: step, focus: focus_of(focus), columns: screen.desk_live().record(desk) } },
-        LookPress::Clear { look, step, focus } => DeskAction::ClearLookCell { look: LookId(look), energy: step, focus: focus_of(focus) },
+        LookPress::Record { look, step, focus } => DeskAction::RecordLookCell {
+            look: LookId(look),
+            cell: playback::LookCell {
+                energy: step,
+                focus: focus_of(focus),
+                columns: screen.desk_live().record(desk),
+            },
+        },
+        LookPress::Clear { look, step, focus } => DeskAction::ClearLookCell {
+            look: LookId(look),
+            energy: step,
+            focus: focus_of(focus),
+        },
         LookPress::Rename { look, name } => DeskAction::RenameLook { look: LookId(look), name },
         LookPress::Delete { look } => DeskAction::RemoveLook { look: LookId(look) },
-        LookPress::Steps { look, steps } => DeskAction::SetLookSteps { look: LookId(look), steps: steps.into_iter().map(|s| playback::EnergyStep { id: s.id, name: s.name, at: s.at }).collect() },
-        LookPress::Fx { look, kind, include, exclude } => DeskAction::SetLookFx { look: LookId(look), kind: kind_of(kind), include, exclude },
+        LookPress::Steps { look, steps } => DeskAction::SetLookSteps {
+            look: LookId(look),
+            steps: steps
+                .into_iter()
+                .map(|s| playback::EnergyStep {
+                    id: s.id,
+                    name: s.name,
+                    at: s.at,
+                })
+                .collect(),
+        },
+        LookPress::Fx {
+            look,
+            kind,
+            include,
+            exclude,
+        } => DeskAction::SetLookFx {
+            look: LookId(look),
+            kind: kind_of(kind),
+            include,
+            exclude,
+        },
     };
     edit_looks(screen, action);
 }
@@ -1036,7 +1365,15 @@ fn tag(screen: &Screen, item: FxItem, tags: Vec<String>) {
                 .columns
                 .iter()
                 .filter_map(|column| column.entries.iter().find(|e| e.name == name).map(|e| (column.id, e)))
-                .map(|(column, entry)| actions::Action::Desk(DeskAction::SetDeskEntry { column, entry: playback::Entry { tags: tags.clone(), ..entry.clone() } }))
+                .map(|(column, entry)| {
+                    actions::Action::Desk(DeskAction::SetDeskEntry {
+                        column,
+                        entry: playback::Entry {
+                            tags: tags.clone(),
+                            ..entry.clone()
+                        },
+                    })
+                })
                 .collect();
             screen.run_actions(steps);
         }
@@ -1057,7 +1394,11 @@ fn section_at(screen: &Screen) -> Option<i64> {
 
 /// Whether the busk has anything that runs on time.
 fn ticking(busk: &Busk) -> bool {
-    busk.auto || busk.build.as_ref().is_some_and(|b| b.running()) || busk.groove.is_some() || !busk.due.is_empty() || busk.pending_at.is_some()
+    busk.auto
+        || busk.build.as_ref().is_some_and(|b| b.running())
+        || busk.groove.is_some()
+        || !busk.due.is_empty()
+        || busk.pending_at.is_some()
 }
 
 /// What's live on the show's desk, as the engine last said: read again
@@ -1104,7 +1445,10 @@ pub struct IgnitionShown(pub Signal<bool>, pub Signal<Busk>);
 /// ([`use_shown`]).
 pub fn use_window_ignition(screen: Screen) -> Signal<Busk> {
     let shown = use_signal(|| false);
-    #[expect(clippy::redundant_closure, reason = "a Signal is read by calling it, but is not a closure the memo takes")]
+    #[expect(
+        clippy::redundant_closure,
+        reason = "a Signal is read by calling it, but is not a closure the memo takes"
+    )]
     let showing = use_memo(move || shown());
     let busk = use_ignition(screen, showing);
     use_context_provider(|| IgnitionShown(shown, busk));
@@ -1150,7 +1494,10 @@ fn use_desk(screen: Screen, shown: Memo<bool>, live: Signal<playback::Live>) -> 
     use_memo(move || {
         let filled = filled()?;
         let columns = crate::launcher::desk_of(&screen.project.read(), &live.read());
-        Some(PhoneDesk { groups: columns.groups, ..filled })
+        Some(PhoneDesk {
+            groups: columns.groups,
+            ..filled
+        })
     })
 }
 
@@ -1260,9 +1607,24 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
                         let mut planner = now.planner.clone();
                         let looks: Vec<String> = desk.looks.iter().map(|l| l.name.clone()).collect();
                         let playing = now.look.clone();
-                        let (hits, builds, fills) = (desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy), desk.choices_at(FxKind::Build, playing.as_deref(), now.energy), desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy));
+                        let (hits, builds, fills) = (
+                            desk.choices_at(FxKind::Hit, playing.as_deref(), now.energy),
+                            desk.choices_at(FxKind::Build, playing.as_deref(), now.energy),
+                            desk.choices_at(FxKind::Fill, playing.as_deref(), now.energy),
+                        );
                         let section = section_at(&screen);
-                        let heard = Heard { now: at, beat: now.beat, bpm: now.bpm, section, look: playing.as_deref(), energy: now.energy, looks: &looks, hits: &hits, builds: &builds, fills: &fills };
+                        let heard = Heard {
+                            now: at,
+                            beat: now.beat,
+                            bpm: now.bpm,
+                            section,
+                            look: playing.as_deref(),
+                            energy: now.energy,
+                            looks: &looks,
+                            hits: &hits,
+                            builds: &builds,
+                            fills: &fills,
+                        };
                         let roll = (at / 997.0).fract();
                         let acts = planner.tick(&heard, roll);
                         let changed = planner != now.planner;
@@ -1282,7 +1644,6 @@ fn use_clock(screen: Screen, busk: Signal<Busk>, desk: Memo<Option<PhoneDesk>>, 
     });
 }
 
-
 /// Where the song is, for the plan: its beat and bar at the playhead, the
 /// meter, its sections (regions) in beats and bars. None when the
 /// transport isn't playing.
@@ -1297,18 +1658,32 @@ fn plan_clock(screen: &Screen) -> Option<launcher_model::plan_player::Clock> {
     let at = |s: f64| {
         let place = tempo.bar_at(time::Seconds(s));
         let bpb = f64::from(tempo.signature_at(time::Seconds(s)).numerator.max(1));
-        (tempo.beats_at(time::Seconds(s)).0, f64::from(place.bar) + (f64::from(place.beat - 1) + place.fraction) / bpb)
+        (
+            tempo.beats_at(time::Seconds(s)).0,
+            f64::from(place.bar) + (f64::from(place.beat - 1) + place.fraction) / bpb,
+        )
     };
     let (beat, bar) = at(seconds);
     let sections = song_base::sections(&project.marks)
         .iter()
         .map(|region| {
             let ((start, start_bar), (end, end_bar)) = (at(region.start), at(region.end));
-            Section { name: region.name.clone(), start, end, start_bar, end_bar }
+            Section {
+                name: region.name.clone(),
+                start,
+                end,
+                start_bar,
+                end_bar,
+            }
         })
         .collect();
     let beats_per_bar = f64::from(tempo.signature_at(time::Seconds(seconds)).numerator.max(1));
-    Some(Clock { beat, bar, beats_per_bar, sections })
+    Some(Clock {
+        beat,
+        bar,
+        beats_per_bar,
+        sections,
+    })
 }
 
 /// AUTO's Plan mode, one tick: the song's plan (made again when the
@@ -1358,15 +1733,28 @@ fn plan_acts(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<launcher_model::
                     library_preset(screen, &chosen);
                 }
             }
-            PlanAct::Action { action, fx, strength, target, .. } => {
+            PlanAct::Action {
+                action,
+                fx,
+                strength,
+                target,
+                ..
+            } => {
                 let mut desk = crate::launcher::phone_desk(screen);
                 fill(screen, &mut desk);
                 let now = busk.peek().clone();
                 // The FX the plan pins: by name, or those carrying its tags.
                 let pinned = fx.as_ref().and_then(|fx| match &fx.name {
-                    Some(name) => Some(vec![launcher_model::live_fx::Tagged { item: FxItem::Effect(name.clone()), tags: Vec::new() }]),
+                    Some(name) => Some(vec![launcher_model::live_fx::Tagged {
+                        item: FxItem::Effect(name.clone()),
+                        tags: Vec::new(),
+                    }]),
                     None => {
-                        let tagged: Vec<_> = desk.candidates().into_iter().filter(|c| c.tags.iter().any(|t| fx.tags.contains(t))).collect();
+                        let tagged: Vec<_> = desk
+                            .candidates()
+                            .into_iter()
+                            .filter(|c| c.tags.iter().any(|t| fx.tags.contains(t)))
+                            .collect();
                         (!tagged.is_empty()).then_some(tagged)
                     }
                 });
@@ -1374,11 +1762,25 @@ fn plan_acts(screen: &Screen, mut busk: Signal<Busk>, acts: Vec<launcher_model::
                 if target.is_some() || strength.is_some() {
                     let roles = role_groups(library, &role_bindings(screen));
                     let reach: Vec<&str> = match target {
-                        Some(t) if t.roles.iter().any(|r| r == "all") => library.roles.iter().map(|r| r.id.as_str()).filter(|r| !t.except.iter().any(|e| e == r) && *r != "house").collect(),
-                        Some(t) => t.roles.iter().map(String::as_str).filter(|r| !t.except.iter().any(|e| e == r)).collect(),
+                        Some(t) if t.roles.iter().any(|r| r == "all") => library
+                            .roles
+                            .iter()
+                            .map(|r| r.id.as_str())
+                            .filter(|r| !t.except.iter().any(|e| e == r) && *r != "house")
+                            .collect(),
+                        Some(t) => t
+                            .roles
+                            .iter()
+                            .map(String::as_str)
+                            .filter(|r| !t.except.iter().any(|e| e == r))
+                            .collect(),
                         None => hit_roles(now.energy, launcher_model::busk::Focus::nearest(now.focus)),
                     };
-                    let level = strength.unwrap_or_else(|| library.look_named(now.look.as_deref().unwrap_or_default()).map_or(1.0, |(_, l)| strength_at(l, now.energy)));
+                    let level = strength.unwrap_or_else(|| {
+                        library
+                            .look_named(now.look.as_deref().unwrap_or_default())
+                            .map_or(1.0, |(_, l)| strength_at(l, now.energy))
+                    });
                     shape = Some((hit_groups(&roles, &reach), level));
                 }
             }

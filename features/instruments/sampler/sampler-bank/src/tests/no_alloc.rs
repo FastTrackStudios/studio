@@ -48,8 +48,8 @@ use std::{
     time::Duration,
 };
 
-use fixture::{Fixture, ID, song};
 use crate::{BlockTransport, DocumentPlayer, Input, LiveEvent, Played, Schedule, SeekPolicy, TrackDocument};
+use fixture::{Fixture, ID, song};
 
 // ── an allocator that samples the call sites on the watched thread ──────
 
@@ -121,11 +121,19 @@ fn ours(trace: &str) -> String {
         .lines()
         .map(str::trim)
         .filter(|line| line.contains("::") && !line.starts_with("at "))
-        .filter(|line| ["sampler_bank", "sampler_dsp", "sample_stream", "amp_sim"].iter().any(|name| line.contains(name)))
+        .filter(|line| {
+            ["sampler_bank", "sampler_dsp", "sample_stream", "amp_sim"]
+                .iter()
+                .any(|name| line.contains(name))
+        })
         .map(|line| line.split_once(": ").map_or(line, |(_, frame)| frame))
         .take(5)
         .collect();
-    if frames.is_empty() { "(no frame of the sampler's)".to_owned() } else { frames.join(" <- ") }
+    if frames.is_empty() {
+        "(no frame of the sampler's)".to_owned()
+    } else {
+        frames.join(" <- ")
+    }
 }
 
 /// Stops watching when dropped, even by a panic.
@@ -170,7 +178,10 @@ const WORKER: SeekPolicy = SeekPolicy {
 };
 
 /// Short replays inline (bit-exact at the seek block), long ones deferred.
-const MIXED: SeekPolicy = SeekPolicy { inline_max_frames: 4_800, ..WORKER };
+const MIXED: SeekPolicy = SeekPolicy {
+    inline_max_frames: 4_800,
+    ..WORKER
+};
 
 /// What the blocks of a run were.
 #[derive(Debug, Default, Clone, Copy)]
@@ -238,8 +249,20 @@ struct Mode {
     unclaimed: bool,
 }
 
-const TRACK: Mode = Mode { input: Input::Track, playing: true, events: false, pace: false, unclaimed: false };
-const LIVE: Mode = Mode { input: Input::Live, playing: true, events: true, pace: false, unclaimed: false };
+const TRACK: Mode = Mode {
+    input: Input::Track,
+    playing: true,
+    events: false,
+    pace: false,
+    unclaimed: false,
+};
+const LIVE: Mode = Mode {
+    input: Input::Live,
+    playing: true,
+    events: true,
+    pace: false,
+    unclaimed: false,
+};
 
 /// A running FNV-1a digest of every sample a test rendered: the proof that
 /// making the engine allocation-free left its output bit for bit as it was
@@ -262,7 +285,11 @@ impl Digest {
     fn record(self, name: &str) {
         let Some(path) = std::env::var_os("NO_ALLOC_DIGEST") else { return };
         use std::io::Write as _;
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("the digest file opens");
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .expect("the digest file opens");
         writeln!(f, "{name} {:016x}", self.0).expect("the digest is written");
     }
 }
@@ -305,12 +332,26 @@ impl Host {
     fn play(&mut self, player: &mut DocumentPlayer, published: Published<'_>, mode: Mode, blocks: usize) -> Tally {
         let mut tally = Tally::default();
         for _ in 0..blocks {
-            let t = BlockTransport { playing: mode.playing, pos_frame: self.pos, tempo_bpm: Some(120.0) };
-            let events: &[(u32, LiveEvent)] = if mode.events { &self.events[self.next % self.events.len()] } else { &[] };
+            let t = BlockTransport {
+                playing: mode.playing,
+                pos_frame: self.pos,
+                tempo_bpm: Some(120.0),
+            };
+            let events: &[(u32, LiveEvent)] = if mode.events {
+                &self.events[self.next % self.events.len()]
+            } else {
+                &[]
+            };
             self.next += 1;
             // The instance's live version, set each block as a plug-in
             // does when its setting changes (allocating nothing).
-            player.set_live_version(!self.next.is_multiple_of(7), sampler_dsp::LiveOverride { transition_ms: Some(60), legato_interval_max: Some(3) });
+            player.set_live_version(
+                !self.next.is_multiple_of(7),
+                sampler_dsp::LiveOverride {
+                    transition_ms: Some(60),
+                    legato_interval_max: Some(3),
+                },
+            );
             tally.add(if mode.unclaimed {
                 player.process_unclaimed(published.now(), &t, events, &[], &mut self.out)
             } else {
@@ -416,13 +457,35 @@ fn live_input_beside_the_document_allocates_nothing() {
     let (beside, dropped, unmarked, stopped) = guarded("live input beside the document", || {
         let beside = host.play(&mut player, published, LIVE, 800);
         host.seek(0);
-        let dropped = host.play(&mut player, published, Mode { input: Input::Track, events: true, ..TRACK }, 200);
-        let unmarked = host.play(&mut player, published, Mode { input: Input::Track, unclaimed: true, ..LIVE }, 300);
+        let dropped = host.play(
+            &mut player,
+            published,
+            Mode {
+                input: Input::Track,
+                events: true,
+                ..TRACK
+            },
+            200,
+        );
+        let unmarked = host.play(
+            &mut player,
+            published,
+            Mode {
+                input: Input::Track,
+                unclaimed: true,
+                ..LIVE
+            },
+            300,
+        );
         let stopped = host.play(&mut player, published, Mode { playing: false, ..LIVE }, 300);
         (beside, dropped, unmarked, stopped)
     });
     let (beside, dropped, unmarked, stopped) = (beside, dropped, unmarked, stopped);
-    assert_eq!((beside.document, dropped.document, unmarked.document), (800, 200, 300), "the document played under it: {beside:?} {dropped:?} {unmarked:?}");
+    assert_eq!(
+        (beside.document, dropped.document, unmarked.document),
+        (800, 200, 300),
+        "the document played under it: {beside:?} {dropped:?} {unmarked:?}"
+    );
     assert_eq!(stopped.live, 300, "a stopped transport plays the events live: {stopped:?}");
     host.digest.record("live_input_beside_the_document_allocates_nothing");
 }
@@ -450,7 +513,8 @@ fn a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing() {
         tally
     });
     assert_eq!(swaps.document, 1_200, "{swaps:?}");
-    host.digest.record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (inline)");
+    host.digest
+        .record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (inline)");
 
     // On the worker: the old schedule plays on until the new one is built a lead ahead.
     let mut worker = player(&fx, true, Some(MIXED));
@@ -468,7 +532,8 @@ fn a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing() {
         worker.scheduler().schedule().is_some_and(|playing| Arc::ptr_eq(playing, &after)),
         "the edit came in on the worker: {swapped:?}"
     );
-    host.digest.record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (worker)");
+    host.digest
+        .record("a_new_schedule_swapped_in_at_a_block_boundary_allocates_nothing (worker)");
 }
 
 /// A seek whose replay is run inline, at the seek block, from where the
@@ -570,19 +635,45 @@ fn the_document_player_allocates_nothing_through_prefires_live_input_edits_and_b
                     tally = tally.then(host.until_it_comes_in(&mut player, published, LIVE, 5_000));
                     tally = tally.then(host.play(&mut player, published, Mode { pace: true, ..LIVE }, 100));
                 }
-                tally = tally.then(host.play(&mut player, published, Mode { playing: false, pace: true, ..LIVE }, 20));
+                tally = tally.then(host.play(
+                    &mut player,
+                    published,
+                    Mode {
+                        playing: false,
+                        pace: true,
+                        ..LIVE
+                    },
+                    20,
+                ));
                 // Cued: stopped where the replay is long while it's built,
                 // then played from there.
                 host.seek(30_000);
-                tally = tally.then(host.play(&mut player, published, Mode { playing: false, pace: true, ..LIVE }, 60));
+                tally = tally.then(host.play(
+                    &mut player,
+                    published,
+                    Mode {
+                        playing: false,
+                        pace: true,
+                        ..LIVE
+                    },
+                    60,
+                ));
                 tally = tally.then(host.play(&mut player, published, Mode { pace: true, ..LIVE }, 100));
             }
             tally
         })
     });
-    assert!(tally.document > 0 && tally.live > 0 && tally.reconstructing > 0, "every kind of block: {tally:?}");
-    assert!(flips.load(Ordering::Relaxed) >= 3, "{} schedules published meanwhile", flips.load(Ordering::Relaxed));
-    host.digest.record("the_document_player_allocates_nothing_through_prefires_live_input_edits_and_both_kinds_of_seek");
+    assert!(
+        tally.document > 0 && tally.live > 0 && tally.reconstructing > 0,
+        "every kind of block: {tally:?}"
+    );
+    assert!(
+        flips.load(Ordering::Relaxed) >= 3,
+        "{} schedules published meanwhile",
+        flips.load(Ordering::Relaxed)
+    );
+    host.digest
+        .record("the_document_player_allocates_nothing_through_prefires_live_input_edits_and_both_kinds_of_seek");
 }
 
 /// The bank as `sampler-engine`'s processor plays it, on a library with
