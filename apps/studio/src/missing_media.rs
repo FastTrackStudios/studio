@@ -32,7 +32,8 @@ pub fn MissingMediaHere() -> Element {
     let screen: Screen = use_context();
     let mut told = screen.missing_media;
     let mut listing = use_signal(|| false);
-    let now = told();
+    // As it stands: undone, what was found is missing again.
+    let now = use_memo(move || told.read().as_ref().map(|finding| finding.standing(audio_item::sources(screen.project.read().items.all()))))();
     let Some((says, finding)) = now.as_ref().and_then(|finding| Some((says(finding)?, finding))) else {
         return rsx! {};
     };

@@ -37,16 +37,7 @@ impl Engine {
     /// The sources of the open song that aren't here, nor a proxy of them.
     fn missing_media(&self) -> BTreeSet<String> {
         let state = self.project.state();
-        let sources: BTreeSet<&str> = state
-            .items
-            .all()
-            .iter()
-            .flat_map(|item| std::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data)))
-            .filter_map(|data| match data.get(audio_item::SOURCE) {
-                Some(item::KindValue::Text(source)) if !source.is_empty() => Some(source.as_str()),
-                _ => None,
-            })
-            .collect();
+        let sources: BTreeSet<&str> = audio_item::sources(state.items.all()).filter(|source| !source.is_empty()).collect();
         sources
             .into_iter()
             .filter(|source| self.media.availability(media::MediaId((*source).to_owned())) == media::Availability::Offline)

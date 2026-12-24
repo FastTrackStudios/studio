@@ -184,6 +184,16 @@ pub enum AudioItemError {
     ManyItems,
 }
 
+/// The paths of the media `items` name, their own and their takes', by any
+/// kind that names its media as an audio item does ([`SOURCE`]).
+pub fn sources<'a>(items: impl IntoIterator<Item = &'a Item>) -> impl Iterator<Item = &'a str> {
+    let data = |item: &'a Item| core::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data));
+    items.into_iter().flat_map(data).filter_map(|data| match data.get(SOURCE) {
+        Some(KindValue::Text(source)) => Some(source.as_str()),
+        _ => None,
+    })
+}
+
 /// `items`, each source `change` gives another for playing that instead:
 /// their own and their takes', whatever kind names its media as an audio
 /// item does ([`SOURCE`]).

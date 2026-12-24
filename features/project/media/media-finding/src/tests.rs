@@ -75,3 +75,15 @@ fn what_is_found_and_what_is_not_are_both_said() {
     assert_eq!(finding.missing, ["Media/gone.wav"]);
     assert!(!finding.is_empty() && Finding::default().is_empty());
 }
+
+#[test]
+fn what_was_found_and_undone_is_missing_again() {
+    let finding = Finding {
+        found: ["/a/1.wav", "/a/2.wav"].map(|from| Found { from: from.into(), to: from.replace("/a", "/b") }).into(),
+        missing: ["/a/3.wav".into()].into(),
+    };
+    assert_eq!(finding.standing(["/b/1.wav", "/b/2.wav", "/a/3.wav"]), finding);
+    let undone = finding.standing(["/a/1.wav", "/b/2.wav", "/a/3.wav"]);
+    assert_eq!(undone.found, finding.found[1..]);
+    assert_eq!(undone.missing, ["/a/1.wav", "/a/3.wav"]);
+}

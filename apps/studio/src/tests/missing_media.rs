@@ -122,6 +122,7 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
     window.does(|screen| screen.run_named("history.undo"));
     window.settle();
     assert_eq!(source(&mut window), "/gone/Media/Kick.wav");
+    assert!(window.html().contains(">1 missing file<"), "undone, it is missing again");
 
     window.does(|screen| screen.run_named("project_file.save_session"));
     window.settle();

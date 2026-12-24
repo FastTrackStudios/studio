@@ -62,6 +62,16 @@ impl Finding {
     pub fn is_empty(&self) -> bool {
         self.found.is_empty() && self.missing.is_empty()
     }
+
+    /// This as it stands in a song that names `sources`: a file found whose
+    /// old path is named again (its finding was undone) is missing.
+    #[must_use]
+    pub fn standing<'a>(&self, sources: impl IntoIterator<Item = &'a str>) -> Finding {
+        let named: alloc::collections::BTreeSet<&str> = sources.into_iter().collect();
+        let (undone, found): (Vec<Found>, Vec<Found>) = self.found.iter().cloned().partition(|found| named.contains(found.from.as_str()));
+        let missing = undone.into_iter().map(|undone| undone.from).chain(self.missing.iter().cloned()).collect();
+        Finding { found, missing }
+    }
 }
 
 /// What can be asked.
