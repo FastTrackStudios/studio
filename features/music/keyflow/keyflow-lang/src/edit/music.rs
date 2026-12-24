@@ -1,7 +1,7 @@
 //! The values a note-input edit is made of: durations, pitches, and a
 //! bar's notes.
 
-use chord_chart::chart::melody::{MelodyNote, OctaveModifier, TupletText, tuplets};
+use chord_chart::chart::melody::{MelodyNote, OctaveModifier, TupletText, grace_pitches, tuplets};
 use chord_chart::chart::types::Measure;
 use chord_chart::core::TupletRatio;
 
@@ -488,8 +488,9 @@ pub enum EventKind {
 
 /// The articulations a melody note can carry, by name, as the melody
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
-/// `tremolo1` to `tremolo3` are its strokes: a note has one at most.
-pub const MARKS: [&str; 12] = [
+/// `tremolo1` to `tremolo3` are its strokes: a note has one at most. So it
+/// has of [`GRACES`].
+pub const MARKS: [&str; 15] = [
     "staccato",
     "accent",
     "tenuto",
@@ -502,7 +503,14 @@ pub const MARKS: [&str; 12] = [
     "tremolo1",
     "tremolo2",
     "tremolo3",
+    "flam",
+    "drag",
+    "grace",
 ];
+
+/// The marks that are small notes before a note: one on its pitch, two, or
+/// those of [`Event::grace`].
+pub const GRACES: [&str; 3] = ["flam", "drag", "grace"];
 
 /// The most notes a chord of notes holds.
 pub const CHORD: usize = 8;
@@ -526,6 +534,8 @@ pub struct Event {
     pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
+    /// The grace notes before it, when its marks have `grace`.
+    pub grace: [Option<Pitch>; 2],
 }
 
 impl Event {
@@ -540,6 +550,7 @@ impl Event {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         }
     }
 
@@ -554,6 +565,7 @@ impl Event {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         }
     }
 
@@ -849,6 +861,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             slur_stop: false,
             beam: (false, false),
             above: [None; STACKED],
+            grace: [None; 2],
         })
         .collect()
 }
@@ -885,16 +898,23 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         tuplet: note.tuplet,
     };
     let mut marks = 0u16;
+    let mut grace = [None; 2];
     for name in &note.articulations {
+        let graces = grace_pitches(name);
+        for (slot, (pitch, octave)) in grace.iter_mut().zip(graces.iter().flatten()) {
+            *slot = Some(pitch_of(pitch, Some(*octave))?);
+        }
+        let name = if graces.is_some() { "grace" } else { name.as_str() };
         let bit = MARKS
             .iter()
-            .position(|m| m == name)
+            .position(|m| *m == name)
             .ok_or_else(|| format!("its `{name}` mark is not one note input keeps yet"))?;
         marks |= 1 << bit;
     }
     if note.pitch == "/" {
         return Ok(Event {
             marks,
+            grace,
             kind: EventKind::Slash,
             ..Event::rest(duration)
         });
@@ -902,6 +922,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
     if note.is_rest() || note.pitch == "s" {
         return Ok(Event {
             marks,
+            grace,
             ..Event::rest(duration)
         });
     }
@@ -932,6 +953,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         slur_stop: note.slur_stop,
         beam: (note.beam_start, note.beam_stop),
         above,
+        grace,
     })
 }
 
@@ -966,9 +988,15 @@ fn pitch_text(p: Pitch) -> String {
     format!("{}{accidental}:{}", p.letter, p.octave.max(0))
 }
 
-/// How a mark is written after a note.
+/// `event`'s grace notes as its mark names them: `B3.C#4`.
+fn grace_text(event: &Event) -> String {
+    let names: Vec<String> = event.grace.iter().flatten().map(|p| pitch_text(*p).replace(':', "")).collect();
+    names.join(".")
+}
+
+/// How a mark is written after a note; `-grace:` with its pitches after it.
 const MARK_TEXT: [&str; MARKS.len()] = [
-    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3",
+    "-.", "->", "--", "-^", "-!", "-fall", "-fermata", "-x", "-ghost", "-trem1", "-trem2", "-trem3", "-flam", "-drag", "-grace:",
 ];
 
 /// `event` as Keyflow writes it in a melody: a note (`F#:44.~-.`), a rest,
@@ -999,6 +1027,9 @@ fn note_text(event: &Event) -> String {
     for (i, m) in MARK_TEXT.iter().enumerate() {
         if event.marks & (1 << i) != 0 {
             out.push_str(m);
+            if MARKS[i] == "grace" {
+                out.push_str(&grace_text(event));
+            }
         }
     }
     if event.slur_stop {
@@ -1043,7 +1074,10 @@ fn melody_note(event: &Event) -> MelodyNote {
         .iter()
         .enumerate()
         .filter(|(i, _)| event.marks & (1 << i) != 0)
-        .map(|(_, m)| (*m).to_owned())
+        .map(|(_, m)| match *m {
+            "grace" => format!("grace:{}", grace_text(event)),
+            m => m.to_owned(),
+        })
         .collect();
     note
 }

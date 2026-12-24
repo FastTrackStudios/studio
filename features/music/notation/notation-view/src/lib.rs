@@ -571,9 +571,13 @@ pub fn EngravedPage(
     let running = tools.clone();
     let runner = use_hook(|| Rc::new(RefCell::new(None::<RunAction>)));
     let serving: RunAction = Rc::new(move |action| {
-        let commit = tools::run(&mut running.context.borrow_mut(), action);
+        let commit = {
+            let mut context = running.context.borrow_mut();
+            let edit = tools::run(&mut context, action);
+            edit.into_iter().chain(context.more.drain(..)).collect()
+        };
         let mut apply = apply;
-        apply(commit.into_iter().collect());
+        apply(commit);
     });
     // What an app's own panel selects with: the selection set, and what the
     // tools draw read again.
