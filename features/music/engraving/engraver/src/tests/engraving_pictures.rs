@@ -145,10 +145,35 @@ fn eighths_beam_by_the_meters_groups() {
         0.45,
         "Meters - Test\n#C 96bpm 12/8 treble\n\nVS 6\n\
          << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 D:48 E:48 F:48 } >>\n\
-         T9/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 } >>\n\
-         T7/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 } >>\n\
-         T5/8 | << C ; m{ E:48 F:48 G:48 A:48 G:48 } >>\n\
-         T3/8 | << C ; m{ E:48 F:48 G:48 } >>\n\
-         T6/8 | << C ; m{ E:48 F:416 G:416 A:48 G:48 F:44 } >>\n",
+         T9/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 C:48 }\n\
+         T7/8 C m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 }\n\
+         T5/8 C m{ E:48 F:48 G:48 A:48 G:48 }\n\
+         T3/8 C m{ E:48 F:48 G:48 }\n\
+         T6/8 C m{ E:48 F:416 G:416 A:48 G:48 F:44 }\n",
+    );
+}
+
+/// A beam written by hand (`[` to `]`) replaces the meter's own; `[]` is a
+/// note by itself, with its flag.
+#[test]
+fn beams_go_where_they_are_written() {
+    picture(
+        "beams-by-hand",
+        0.3,
+        "Beams - Test\n#C 96bpm 4/4\n\nVS 3\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:48 F:48 E:48 D:48 } >>\n\
+         << F ; m{ E:48[ F:48 G:48] A:48[ G:48 F:48] E:48[ D:48] } >>\n\
+         << G ; m{ G:48[] A:48 G:416[ F:416 E:416 D:416] C:42 } >>\n",
+    );
+}
+
+/// The plain beats of a bar a push spills into are slashes, however the bar
+/// is written, and the pushed chord stands over the eighth it comes in on.
+#[test]
+fn a_push_spills_into_plain_beats() {
+    picture(
+        "push-spills",
+        0.55,
+        "Spills - Test\n#C 96bpm 4/4\n\nVS 12\nA | >'G | C | 'F\nA //// | >'G //// | C //// | 'F ////\nA D | 'G | C_2 E_4 F_4 | 'F\n",
     );
 }

@@ -161,6 +161,8 @@ pub struct MeasureBuilder {
     /// at every beat/pulse boundary); `JazzHalfBar` and `FullBar` widen the
     /// pulse windows — see [`TimeSignature::beam_pulses`].
     beam_grouping: BeamGroupingMode,
+    /// The beams written by hand: the first and last note of each.
+    beams: Vec<(usize, usize)>,
     /// Stem direction for notes whose weight sits exactly on the middle
     /// line: `false` (default) stems them up — the lead-sheet convention the
     /// chart pipeline uses; `true` stems them down, the engraving rule
@@ -213,6 +215,7 @@ impl MeasureBuilder {
             note_pitches: Vec::new(),
             note_pitch_stacks: Vec::new(),
             beam_grouping: BeamGroupingMode::default(),
+            beams: Vec::new(),
             middle_line_stem_down: false,
             stem_override: None,
             rest_line: 0,
@@ -253,6 +256,13 @@ impl MeasureBuilder {
     #[must_use]
     pub fn beam_grouping(mut self, mode: BeamGroupingMode) -> Self {
         self.beam_grouping = mode;
+        self
+    }
+
+    /// Set the beams written by hand (the first and last note of each),
+    /// drawn in place of the meter's own.
+    pub fn beams(mut self, beams: Vec<(usize, usize)>) -> Self {
+        self.beams = beams;
         self
     }
 
@@ -1217,7 +1227,7 @@ impl MeasureBuilder {
         if self.beam_grouping == BeamGroupingMode::HalfBarEighths {
             groups = merge_half_bar_eighths(groups, ts);
         }
-        groups
+        if self.beams.is_empty() { groups } else { by_hand(groups, &self.beams, &self.rest_positions) }
     }
 
     /// Build the final scene from computed segment positions.
@@ -1780,6 +1790,31 @@ fn draw_staff_lines(x: f64, y: f64, width: f64, spatium: f64) -> Vec<PaintComman
     commands
 }
 
+/// `groups` with each beam of `beams` (its first and last note) one group,
+/// and nothing beside it joined to it. A rest or a note with no flag in it
+/// still breaks it.
+fn by_hand(groups: Vec<BeamGroup>, beams: &[(usize, usize)], rests: &[bool]) -> Vec<BeamGroup> {
+    let beam_of = |note: usize| beams.iter().position(|&(first, last)| (first..=last).contains(&note));
+    let mut out: Vec<BeamGroup> = Vec::with_capacity(groups.len());
+    let mut note = 0;
+    let mut joins = false;
+    for group in groups {
+        for (nth, duration) in group.notes.into_iter().enumerate() {
+            let beam = beam_of(note);
+            let flagged = duration.needs_flag() && !rests.get(note).copied().unwrap_or(false);
+            let before = note.checked_sub(1).and_then(beam_of);
+            let with = if beam.is_some() { beam == before && joins && flagged } else { nth > 0 && before.is_none() };
+            match out.last_mut().filter(|_| with) {
+                Some(last) => last.notes.push(duration),
+                None => out.push(BeamGroup { notes: vec![duration] }),
+            }
+            joins = flagged;
+            note += 1;
+        }
+    }
+    out
+}
+
 /// In 4/4, two adjacent beats of plain eighths in the same half bar
 /// (beats 1–2 or 3–4) become one beam of four. A group qualifies only when
 /// it is exactly one full beat of two undotted eighths, so rests, sixteenths
@@ -2107,6 +2142,23 @@ mod tests {
         assert_eq!(sizes(6, 16, Duration::Sixteenth), [3, 3]);
         assert_eq!(sizes(5, 4, Duration::Eighth), [2, 2, 2, 2, 2]);
         assert_eq!(sizes(4, 4, Duration::Eighth), [4, 4]);
+    }
+
+    #[test]
+    fn a_beam_by_hand_replaces_the_meter_s() {
+        use RhythmEntry::{Note, Rest};
+        let sizes = |entries: Vec<RhythmEntry>, beams: &[(usize, usize)]| -> Vec<usize> {
+            let builder = MeasureBuilder::new().time_signature(4, 4).beam_grouping(BeamGroupingMode::HalfBarEighths).entries(entries).beams(beams.to_vec());
+            builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
+        };
+        let eighths = || vec![Note(Duration::Eighth); 8];
+        assert_eq!(sizes(eighths(), &[]), [4, 4]);
+        assert_eq!(sizes(eighths(), &[(0, 2), (3, 5), (6, 7)]), [3, 3, 2], "three and three and two");
+        assert_eq!(sizes(eighths(), &[(0, 0)]), [1, 3, 4], "one alone; the rest of its beam stays");
+        assert_eq!(sizes(eighths(), &[(2, 5)]), [2, 4, 2]);
+        let mut rest = eighths();
+        rest[1] = Rest(Duration::Eighth);
+        assert_eq!(sizes(rest, &[(0, 3)]), [1, 1, 2, 4], "a rest still breaks it");
     }
 
     #[test]
