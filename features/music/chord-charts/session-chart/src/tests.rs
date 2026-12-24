@@ -541,6 +541,12 @@ fn a_songs_bars_keep_their_marks_through_the_typed_chart() {
         ),
         (2, BarMark::Break { starts: Starts::Line }),
         (5, BarMark::Break { starts: Starts::Page }),
+        (
+            4,
+            BarMark::Barline {
+                line: chart::Barline::Double,
+            },
+        ),
     ];
     for (bar, mark) in &marks {
         let actions = edit(

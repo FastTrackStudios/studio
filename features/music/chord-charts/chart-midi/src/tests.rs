@@ -222,6 +222,7 @@ fn a_long_rest_comes_back_as_one() {
             "C\nG\n\\break R1*2\n\\pageBreak G",
             "^\"D.S. al Coda\" R1*8",
             "R1*2\nr1\nC",
+            "\\doubleBar C\n\\dashedBar R1*3\n\\finalBar G",
             "->90 R1*2\nT2/4 R1*3\nC",
         ] {
             let text = format!(

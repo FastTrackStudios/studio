@@ -591,7 +591,7 @@ pub(crate) fn lead(bar: &str) -> &str {
             let key = matches!(letters.next(), Some('#' | 'b'))
                 && matches!(letters.next(), Some('A'..='G'))
                 && matches!(letters.as_str().trim_end_matches('m'), "" | "#" | "b");
-            let starts = crate::text::breaks::parse_break(word).is_some();
+            let starts = crate::text::breaks::parse_break(word).is_some() || crate::text::barlines::parse_barline(word).is_some();
             if !(word.starts_with("->") || meter || ending || key || starts) || word.is_empty() {
                 break;
             }

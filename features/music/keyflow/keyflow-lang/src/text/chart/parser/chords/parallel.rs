@@ -2,7 +2,7 @@
 //! splitting branches and merging their measures.
 
 use crate::text::chart::melody::Melody;
-use crate::text::chart::notations::RepeatMark;
+use crate::text::chart::notations::{BarlineStyle, RepeatMark};
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
@@ -442,6 +442,9 @@ impl<'a> ChartParser<'a> {
         // of its lanes is the bar's.
         merged.volta_start = merged.volta_start.take().or(branch_measure.volta_start);
         merged.starts = merged.starts.or(branch_measure.starts);
+        if branch_measure.end_barline != BarlineStyle::Normal {
+            merged.end_barline = branch_measure.end_barline;
+        }
         if branch_measure.start_repeat != RepeatMark::None {
             merged.start_repeat = branch_measure.start_repeat;
         }
@@ -486,6 +489,7 @@ impl<'a> ChartParser<'a> {
         let mut split: Vec<Measure> = Vec::new();
         let mut current = Self::fresh_measure(time_sig);
         // What the lane opens with is its first bar's.
+        let closes = measure.end_barline;
         current.starts = measure.starts;
         current.volta_start = measure.volta_start;
         let mut current_notes = Vec::new();
@@ -515,6 +519,9 @@ impl<'a> ChartParser<'a> {
         if !current_notes.is_empty() {
             current.melodies.push(bar_of(current_notes));
             split.push(current);
+        }
+        if let Some(last) = split.last_mut() {
+            last.end_barline = closes;
         }
 
         split

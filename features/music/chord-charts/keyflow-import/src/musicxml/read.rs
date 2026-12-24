@@ -42,6 +42,8 @@ pub(super) struct Bar {
     pub ending: Option<Vec<u8>>,
     pub ending_stops: bool,
     pub starts: Option<&'static str>,
+    /// The line that closes it, as a chart writes it, if not a plain one.
+    pub line: Option<&'static str>,
     pub simile: bool,
     /// The bars of the long rest that starts here.
     pub long_rest: usize,
@@ -591,6 +593,14 @@ impl Reader {
     }
 
     fn barline(&mut self, node: Node, bar: &mut Bar) {
+        if node.attribute("location") != Some("left") {
+            bar.line = match text_in(node, "bar-style") {
+                Some("light-light") => Some("\\doubleBar"),
+                Some("light-heavy" | "heavy-heavy") => Some("\\finalBar"),
+                Some("dashed" | "dotted") => Some("\\dashedBar"),
+                _ => None,
+            };
+        }
         for child in node.children().filter(Node::is_element) {
             match (child.tag_name().name(), child.attribute("direction").or(child.attribute("type"))) {
                 ("repeat", Some("forward")) => bar.forward = true,

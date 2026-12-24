@@ -15,11 +15,12 @@
 //! Whatever is written, the bars must be the bars they were: an edit that
 //! would add or lose one is refused.
 
-use chart::{BarMark, ChartRefusal, Gradual, Navigation, Starts, Swell};
+use chart::{BarMark, Barline, ChartRefusal, Gradual, Navigation, Starts, Swell};
 use chord_chart::Chart;
 use chord_chart::chart::notations::HairpinKind;
-use chord_chart::chart::{GradualKind, LayoutBreak, Measure, Melody, Pace};
+use chord_chart::chart::{BarlineStyle, GradualKind, LayoutBreak, Measure, Melody, Pace};
 use chord_chart::time::Tempo;
+use keyflow_lang::text::barlines;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
 
@@ -98,7 +99,12 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         BarMark::RepeatBar => repeat_bar(text, chart, bar, on)?,
         BarMark::RepeatStart => repeat_start(text, start, on),
         BarMark::RepeatEnd { times } => repeat_end(text, end, on.then_some(*times)),
-        BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } => {
+        BarMark::Tempo { .. }
+        | BarMark::Meter { .. }
+        | BarMark::Ending { .. }
+        | BarMark::Navigation { .. }
+        | BarMark::Barline { .. }
+        | BarMark::Break { .. } => {
             let meter = bars
                 .get(bar.wrapping_sub(1) as usize)
                 .map_or((4, 4), |measure| measure.time_signature);
@@ -552,6 +558,14 @@ fn is_key_token(word: &str) -> bool {
     matches!(chars.next(), Some('#' | 'b')) && chart::is_key(chars.as_str())
 }
 
+const fn style(line: Barline) -> BarlineStyle {
+    match line {
+        Barline::Double => BarlineStyle::LightLight,
+        Barline::Final => BarlineStyle::LightHeavy,
+        Barline::Dashed => BarlineStyle::Dashed,
+    }
+}
+
 /// The mark a bar's leading token writes, if it's one of those written
 /// in the bar's text.
 fn read_prefix(token: &str) -> Option<BarMark> {
@@ -567,6 +581,12 @@ fn read_prefix(token: &str) -> Option<BarMark> {
             LayoutBreak::Page => Starts::Page,
         };
         return Some(BarMark::Break { starts });
+    }
+    if let Some(line) = barlines::parse_barline(token) {
+        return Barline::ALL
+            .into_iter()
+            .find(|kind| style(*kind) == line)
+            .map(|line| BarMark::Barline { line });
     }
     if let Some(words) = token.strip_prefix("^\"").and_then(|t| t.strip_suffix('"')) {
         return Navigation::from_words(words).map(|sign| BarMark::Navigation { sign });
@@ -594,6 +614,7 @@ fn token(mark: &BarMark, meter: (u8, u8)) -> String {
         BarMark::Navigation { sign } => format!("^\"{}\"", sign.words()),
         BarMark::Break { starts: Starts::Line } => breaks::written(LayoutBreak::Line).to_owned(),
         BarMark::Break { starts: Starts::Page } => breaks::written(LayoutBreak::Page).to_owned(),
+        BarMark::Barline { line } => barlines::written(style(*line)).unwrap_or_default().to_owned(),
         BarMark::Tempo { bpm } if Tempo::counts_dotted_quarters(meter) => format!("->4.={bpm}"),
         BarMark::Tempo { bpm } => format!("->{bpm}"),
         BarMark::Meter {

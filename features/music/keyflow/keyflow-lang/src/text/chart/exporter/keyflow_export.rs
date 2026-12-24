@@ -64,6 +64,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             out.push('\n');
         }
 
+        let mut number = 0;
         for (row_idx, row) in rows(&measures).into_iter().enumerate() {
             if row_idx > 0 {
                 out.push_str("    ");
@@ -76,6 +77,7 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
             let mut pending_close = false;
             let mut pending_passes: Option<usize> = None;
             for measure in row {
+                number += 1;
                 // A long rest is written once, by its first bar.
                 if measure.rest_run.is_some_and(|run| !run.is_first()) {
                     pending_close = matches!(measure.end_repeat, RepeatMark::Backward);
@@ -94,6 +96,12 @@ pub fn chart_to_keyflow(chart: &Chart) -> String {
                     }
                     (false, true) => out.push_str("|: "),
                     (false, false) => out.push_str("| "),
+                }
+                // The line that closes it, or a long rest's last bar.
+                let last = number - 1 + measure.rest_run.map_or(0, |run| run.bars - 1);
+                if let Some(line) = measures.get(last).and_then(|bar| crate::text::barlines::written(bar.end_barline)) {
+                    out.push_str(line);
+                    out.push(' ');
                 }
                 out.push_str(&measure_to_keyflow(measure, section_chord_length.as_ref()));
                 out.push(' ');

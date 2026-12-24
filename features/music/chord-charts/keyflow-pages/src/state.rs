@@ -841,6 +841,7 @@ impl Keyflow {
                 | BarMark::Ending { .. }
                 | BarMark::Navigation { .. }
                 | BarMark::Break { .. }
+                | BarMark::Barline { .. }
                 | BarMark::Hairpin { .. }
                 | BarMark::Gradual { .. }
                 | BarMark::ATempo { .. } => {}

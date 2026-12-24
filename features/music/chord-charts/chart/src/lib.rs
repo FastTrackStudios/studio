@@ -389,6 +389,8 @@ pub enum BarMark {
     Navigation { sign: Navigation },
     /// The bar starts a line or a page of the chart, whatever fits before it.
     Break { starts: Starts },
+    /// The bar is closed with this line instead of a plain one.
+    Barline { line: Barline },
     /// Louder or softer little by little, from beat `beat` of this bar to
     /// the end of beat `until` (0: the bar's end) of the last of `bars`
     /// bars, all in its section.
@@ -465,6 +467,21 @@ impl Gradual {
 pub enum Starts {
     Line,
     Page,
+}
+
+/// How a [`BarMark::Barline`] closes its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Barline {
+    /// Two thin lines: a part of the song ends.
+    Double,
+    /// A thin and a thick one: the music ends.
+    Final,
+    Dashed,
+}
+
+impl Barline {
+    pub const ALL: [Barline; 3] = [Barline::Double, Barline::Final, Barline::Dashed];
 }
 
 /// The road signs of a chart: where the band jumps, and where it lands.
@@ -835,6 +852,7 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
         | BarMark::Break { .. }
+        | BarMark::Barline { .. }
         | BarMark::Hairpin { .. }
         | BarMark::Gradual { .. }
         | BarMark::ATempo { .. }
