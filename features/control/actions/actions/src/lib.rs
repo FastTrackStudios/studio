@@ -1670,6 +1670,7 @@ actions! {
         ToggleTenuto "toggle_tenuto" Changes,
         ToggleNoteMark "toggle_note_mark" Changes,
         AddGraceNote "add_grace_note" Changes,
+        FlipStem "flip_stem" Changes,
         ToggleRepitch "toggle_repitch" Changes,
         MakeTuplet "make_tuplet" Changes,
         ToggleDot "toggle_dot" Changes,

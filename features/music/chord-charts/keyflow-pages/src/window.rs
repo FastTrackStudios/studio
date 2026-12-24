@@ -755,7 +755,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 40] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -771,6 +771,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
     ("/", "Notes to slashes and back"),
     ("T", "Tie"),
     ("S", "Slur over the notes selected"),
+    ("X", "Flip the stem"),
     ("Shift+R", "Repeat the note"),
     ("- / = / +", "Flat, natural, sharp"),
     ("J", "Respell: F♯ or G♭"),

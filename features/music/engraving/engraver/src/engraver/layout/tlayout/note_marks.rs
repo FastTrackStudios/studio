@@ -1,10 +1,12 @@
 //! The marks a note makes room for: a tremolo's strokes, which its stem is
 //! lengthened for, and a ghost note's parentheses, which its accidental
-//! stands clear of. Lengths are in spaces, from the middle of the head.
+//! stands clear of; and the way its stem was turned by hand. Lengths are in
+//! spaces, from the middle of the head.
 
 use kurbo::Point;
 use peniko::Color;
 
+use super::chord::StemDirection;
 use crate::engraver::scene::paint::PaintCommand;
 
 /// How long a stem is with nothing on it.
@@ -25,6 +27,8 @@ pub struct NoteMarks {
     pub strokes: u8,
     /// In parentheses.
     pub ghost: bool,
+    /// The way its stem goes, by hand.
+    pub stem: Option<StemDirection>,
 }
 
 impl NoteMarks {
@@ -38,6 +42,8 @@ impl NoteMarks {
                 "tremolo2" => marks.strokes = 2,
                 "tremolo3" => marks.strokes = 3,
                 "ghost" => marks.ghost = true,
+                "stem-up" => marks.stem = Some(StemDirection::Up),
+                "stem-down" => marks.stem = Some(StemDirection::Down),
                 _ => {}
             }
         }

@@ -78,6 +78,8 @@ pub enum Change {
     Mark(u8),
     /// Given a grace note a step below each, or rid of it when all have one.
     Grace,
+    /// Their stems turned the other way, or back (X); one beam's, together.
+    FlipStem,
     /// A tremolo of one stroke through the stem more than they all have:
     /// one, two, three, then none.
     Tremolo,
@@ -410,6 +412,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
         Change::Grace => grace(score, picks),
+        Change::FlipStem => super::stems::flip(score, picks),
         Change::Tremolo => tremolo(score, picks),
         Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
@@ -480,7 +483,7 @@ pub struct Common {
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
-    pub marks: u16,
+    pub marks: u32,
     /// The bar and beat the first of them starts in, and the last ends in,
     /// from 1.
     pub over: [(u32, u8); 2],
@@ -1373,7 +1376,7 @@ fn divide(score: &mut Score, picks: &[Pick], notes: u8) -> Result<Outcome, Strin
 
 /// Where the notes picked are, rests left out; an error when all are rests,
 /// which take no `mark`.
-fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address>, String> {
+pub(super) fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address>, String> {
     let notes: Vec<Address> = addresses(score, picks)
         .into_iter()
         .filter(|a| at(score, *a).pitch().is_some())
@@ -1388,12 +1391,12 @@ fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address
 /// or rid of it after three.
 fn tremolo(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
     let notes = marked_notes(score, picks, "tremolo")?;
-    let strokes: Vec<u16> = ["tremolo1", "tremolo2", "tremolo3"]
+    let strokes: Vec<u32> = ["tremolo1", "tremolo2", "tremolo3"]
         .iter()
         .filter_map(|name| MARKS.iter().position(|mark| mark == name))
         .map(|i| 1 << i)
         .collect();
-    let every = strokes.iter().fold(0u16, |all, bit| all | bit);
+    let every = strokes.iter().fold(0u32, |all, bit| all | bit);
     let had = notes.iter().map(|a| at(score, *a).marks).reduce(|a, b| a & b).unwrap_or(0);
     let next = match strokes.iter().rposition(|bit| had & bit != 0) {
         Some(i) => strokes.get(i + 1).copied().unwrap_or(0),
@@ -1409,8 +1412,8 @@ fn tremolo(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
 }
 
 /// The bits of the marks called `names` ([`MARKS`]).
-fn bits(names: &[&str]) -> u16 {
-    let of = |name: &&str| MARKS.iter().position(|mark| mark == name).map_or(0, |i| 1_u16 << i);
+pub(super) fn bits(names: &[&str]) -> u32 {
+    let of = |name: &&str| MARKS.iter().position(|mark| mark == name).map_or(0, |i| 1_u32 << i);
     names.iter().map(of).fold(0, |all, bit| all | bit)
 }
 
@@ -1447,7 +1450,7 @@ fn grace(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
 fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
     let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
     let notes = marked_notes(score, picks, name)?;
-    let bit = 1u16 << mark;
+    let bit = 1u32 << mark;
     let instead = if GRACES.contains(name) { bits(&GRACES) } else { 0 };
     let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
     for (voice, bar, i) in &notes {
