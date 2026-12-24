@@ -34,17 +34,18 @@ mod abi;
 #[path = "../../desktop-assembly/src/chain.rs"]
 mod chain;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use audio_item_player::{AudioItemPlayer, AudioItemPlayerController};
-use chain::{Chain, MAX_FRAMES, PIANO, Peaks, Strikes};
+use chain::{Chain, MAX_FRAMES, PIANO, Peaks, STRUCK_VELOCITY, Strikes};
 use item::Song;
 use keyflow_playback::{Follow, Recording};
 use media::Decoded;
 use midi_item_player::{MidiItemPlayer, MidiItemPlayerController};
 use sampler_bank::SamplerBank;
+use sampler_dsp::engine::NoteSamples;
 use sampler_engine::{Sampler, SamplerController};
 use time::{Block, SampleRate, Seconds};
 use timebase::Timebases;
@@ -56,23 +57,18 @@ pub use chain::Mix;
 /// Where the piano's bytes are put in the sampler's registry.
 const PACK_KEY: &str = "keyflow-piano";
 
-/// The piano's keys, and the velocities to try on each: a pack's layers sit
-/// between them, so a step of 8 reaches every layer.
-const KEYS: std::ops::RangeInclusive<u8> = 21..=108;
-const VELOCITY_STEP: usize = 8;
+/// The keys charts and chords sound, held at the loudness of music with no
+/// dynamic written once the chart's own notes are: what is struck, or added
+/// while it plays, is then there already.
+const OFTEN: std::ops::RangeInclusive<u8> = 36..=84;
 
-/// Decode every sample a key of the piano can sound, so none is left to a
-/// decoder that isn't here. Bytes of sound held.
-fn warm(bank: &mut SamplerBank) -> usize {
-    let mut bytes = 0;
-    for note in KEYS {
-        for velocity in (1..=127u8).step_by(VELOCITY_STEP) {
-            bytes += bank.warm_note_samples(PIANO, note, velocity).bytes;
-        }
-        bytes += bank.warm_note_samples(PIANO, note, 127).bytes;
-    }
-    bytes
-}
+/// The most the piano may hold decoded, over many songs: past it, what the
+/// chart followed doesn't play is let go.
+const MOST_HELD: usize = 60_000_000;
+
+/// How long a struck note may ring before anything is decoded again, seconds:
+/// decoding holds the worklet's thread.
+const RINGS_FOR: u64 = 2;
 
 /// Why the engine refused something the page asked.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -155,7 +151,15 @@ pub struct KeyflowEngine {
     followed: Option<Follow>,
     played: Vec<Recording>,
     piano: PianoIs,
-    piano_bytes: usize,
+    /// The piano's samples, decoded as notes are known.
+    samples: Option<NoteSamples>,
+    /// The notes the followed chart plays, each a key and a velocity.
+    notes: BTreeSet<(u8, u8)>,
+    /// The keys of [`OFTEN`] still to be looked at.
+    often: std::ops::RangeInclusive<u8>,
+    decoded: usize,
+    /// The frame from which what was struck last has rung out.
+    quiet_from: u64,
     clock: u64,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -198,42 +202,82 @@ impl KeyflowEngine {
             followed: None,
             played: Vec::new(),
             piano: PianoIs::Waiting,
-            piano_bytes: 0,
+            samples: None,
+            notes: BTreeSet::new(),
+            often: OFTEN,
+            decoded: 0,
+            quiet_from: 0,
             clock: 0,
             left: vec![0.0; MAX_FRAMES as usize],
             right: vec![0.0; MAX_FRAMES as usize],
         })
     }
 
-    /// The piano: a `.signalpack`'s bytes, decoded now and handed to the
-    /// sampler at its next block.
+    /// The piano: a `.signalpack`'s bytes, handed to the sampler at its next
+    /// block. They stay compressed, 14 MB; decoded whole they are 300, which
+    /// closes the page on a phone, so only the samples the chart's notes play
+    /// are, as they come ([`follow`](Self::follow), [`strike`](Self::strike),
+    /// [`decode_ahead`](Self::decode_ahead)).
     ///
     /// # Errors
     ///
-    /// The bytes aren't a pack, or its samples don't decode.
-    pub fn install_piano(&mut self, pack: Vec<u8>) -> Result<(), Refused> {
+    /// The bytes aren't a pack.
+    pub fn install_piano(&mut self, mut pack: Vec<u8>) -> Result<(), Refused> {
+        chain::in_tune(&mut pack);
         let failed = |why: String| Refused::Piano { why };
         let installed = sampler_dsp::pack_registry::install(PACK_KEY, pack).map_err(|why| failed(why.to_string()));
         let loaded = installed.and_then(|()| {
             let mut bank = SamplerBank::new(self.rate.hz());
-            bank.load_pack(PIANO, Path::new(PACK_KEY)).map_err(|why| failed(why.to_string()))?;
-            let preloaded = bank.preload_instrument(PIANO).map_err(|why| failed(why.to_string()))?;
-            // In a browser `preload_instrument` takes a few zones only (the page's
-            // decoder workers do the rest, in Studio); here no worker is, so every
-            // key's samples are decoded now, whole, where the worklet reads them.
-            self.piano_bytes = preloaded.bytes + warm(&mut bank);
+            bank.open_pack(PIANO, Path::new(PACK_KEY)).map_err(|why| failed(why.to_string()))?;
             // Every MIDI channel plays it (a pack loaded isn't the default by itself).
             bank.set_default_instrument(PIANO);
+            self.samples = Some(
+                bank.note_samples(PIANO)
+                    .ok_or_else(|| failed("its keys name no samples".to_owned()))?,
+            );
+            self.often = OFTEN;
             self.sampler.play(bank).map_err(|_busy| failed("the sampler was busy".to_owned()))
         });
         self.piano = if loaded.is_ok() { PianoIs::Loaded } else { PianoIs::Failed };
+        self.decode_the_charts_notes();
         loaded
     }
 
-    /// How much decoded sound the piano holds, bytes (what the page's memory pays for it).
+    /// How much decoded sound the piano holds, bytes.
     #[must_use]
     pub fn piano_bytes(&self) -> usize {
-        self.piano_bytes
+        self.samples.as_ref().map_or(0, NoteSamples::bytes)
+    }
+
+    /// How many samples the last [`follow`](Self::follow) or
+    /// [`install_piano`](Self::install_piano) decoded: the thread was held
+    /// some milliseconds for each.
+    #[must_use]
+    pub fn decoded(&self) -> usize {
+        self.decoded
+    }
+
+    /// Every sample the followed chart's notes play, decoded.
+    fn decode_the_charts_notes(&mut self) {
+        let Some(samples) = &self.samples else { return };
+        self.decoded = self.notes.iter().map(|&(note, velocity)| samples.warm(note, velocity).loaded).sum();
+        if samples.bytes() > MOST_HELD {
+            samples.keep_only(self.notes.iter().copied());
+            self.often = OFTEN;
+        }
+    }
+
+    /// One more sample of the keys often played decoded, while nothing sounds
+    /// that it could hold up. Whether there may be more to do.
+    pub fn decode_ahead(&mut self) -> bool {
+        if self.transport.state().playing || self.clock < self.quiet_from {
+            return true;
+        }
+        let Some(samples) = &self.samples else { return true };
+        if self.followed.is_none() || samples.bytes() > MOST_HELD {
+            return false;
+        }
+        self.often.any(|note| samples.warm(note, STRUCK_VELOCITY).loaded > 0)
     }
 
     /// Play `follow` from now on (the chart changed): the notes under the
@@ -243,11 +287,11 @@ impl KeyflowEngine {
     /// megabytes, and a page is left open over many songs.
     pub fn follow(&mut self, follow: Follow) -> Vec<String> {
         let timebases = Timebases::default();
-        self.items.play(midi_item_player::schedule(
-            &[&follow.item],
-            &Song::new(&follow.tempo, &timebases),
-            self.rate,
-        ));
+        let schedule = midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate);
+        self.notes = schedule.notes.iter().map(|note| (note.pitch, note.velocity)).collect();
+        // Before they are played: a note whose sample isn't in is silent.
+        self.decode_the_charts_notes();
+        self.items.play(schedule);
         chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
         if follow.click {
             self.metronome.only_between(None);
@@ -367,7 +411,16 @@ impl KeyflowEngine {
 
     /// `pitches` heard for a moment, beside the chart; nothing comes of it
     /// while the chart plays.
-    pub fn strike(&self, pitches: &[u8]) {
+    pub fn strike(&mut self, pitches: &[u8]) {
+        if self.transport.state().playing {
+            return;
+        }
+        if let Some(samples) = &self.samples {
+            for pitch in pitches {
+                let _ = samples.warm(*pitch, STRUCK_VELOCITY);
+            }
+        }
+        self.quiet_from = self.clock + RINGS_FOR * u64::from(self.rate.hz());
         self.strikes.strike(pitches);
     }
 

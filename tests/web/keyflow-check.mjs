@@ -35,7 +35,9 @@
 // desktop) opens it, says "The piano is loading" meanwhile, and then the
 // engine's own meter hears the piano (real samples, from the AudioWorklet),
 // its playhead moves and the transport shows it; Stop stops it and the meter
-// goes quiet. The chart's count-in is clicked first. The time from the press to the first sound is printed.
+// goes quiet. The chart's count-in is clicked first.
+// Keys of the piano are struck one by one and the pitch of what comes out of
+// the page is measured, at 44100 and 48000 Hz (`keyflow-pitch.mjs`). The time from the press to the first sound is printed.
 //
 // Screenshots go to the shots folder.
 //
@@ -61,6 +63,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { browser, check, results, serve } from "./hub-check.mjs";
+import { pitches } from "./keyflow-pitch.mjs";
 
 const root = process.argv[2];
 const shots = process.argv[3] ?? join(tmpdir(), "keyflow-web-shots");
@@ -761,6 +764,11 @@ async function plays(origin, size) {
       await evaluate(`globalThis.keyflowEngine.levels(true)`);
       check(at("a chord symbol is pressed, stopped"), await press('[data-kind="chord"][data-bar="1"]'));
       check(at("the chord pressed is heard, and nothing plays"), (await until(`globalThis.keyflowEngine.levels().piano > 0.01`, 3000)) && (await evaluate(`globalThis.keyflowEngine.position() === null`)), JSON.stringify((await engineState(evaluate))?.levels));
+    }
+    // The pitch of what comes out, at the rates a phone or a computer runs at.
+    for (const rate of phone ? [48000] : [44100, 48000]) {
+      const out = await evaluate(`(${pitches})({ rate: ${rate}, keys: [38, 48, 57, 59, 60, 61, 64, 67, 72] }).catch((why) => ({ why: String(why) }))`);
+      check(at(`each key of the piano sounds its own pitch at ${rate} Hz`), out?.rate === rate && out.heard.every(({ off, loud }) => Math.abs(off ?? 9) <= 0.3 && loud > 0.001), JSON.stringify(out));
     }
     // Again: it plays on, with no second start.
     check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
