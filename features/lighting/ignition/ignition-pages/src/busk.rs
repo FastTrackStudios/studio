@@ -467,7 +467,7 @@ fn Energy(here: Here) -> Element {
                 }
                 div { class: "gn-steps",
                     for (n , (name , at)) in steps.0.iter().cloned().enumerate() {
-                        button { key: "{n}", class: if on == Some(n) { "on" } else { "" }, style: "bottom:{at * 100.0:.1}%;", "data-console-energy": "{name}", onclick: move |_| here.change(Change::Energy(at)), "{name}" }
+                        button { key: "{n}", class: if on == Some(n) { "on" } else { "" }, style: "bottom:{at * 100.0:.1}%;", "data-console-energy": "{name}", onclick: move |_| here.change(Change::Energy(at)), span { "{name}" } }
                     }
                 }
             }

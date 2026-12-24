@@ -13,6 +13,7 @@ kind = "library"
 comp.workspace = true
 effect-chains.workspace = true
 parameters.workspace = true
+pitch-correction.workspace = true
 plugin-host.workspace = true
 processor.workspace = true
 project-graph.workspace = true

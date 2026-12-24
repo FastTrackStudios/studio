@@ -8,8 +8,9 @@ use std::fmt::Write as _;
 
 use people::{Org, OrgId, PersonKey, SeatId};
 use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Published, Recurrence,
-    Setlist, SetlistId, Slot, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Hears, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, PresetRef,
+    Published, Recurrence, SeatRig, Setlist, SetlistId, ShowChoice, Slot, SlotItem, SongPlan, Takes, TimeOfDay, Tracks, Transition,
+    VenueId, VenueRef, Words,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -356,6 +357,7 @@ fn entry_text(entry: &Entry) -> String {
             key: entry_key,
             tempo,
             part,
+            plan,
         } => {
             fields.push(format!("song {}", text(&song.0)));
             if !title.is_empty() {
@@ -377,6 +379,7 @@ fn entry_text(entry: &Entry) -> String {
                 fields.push(format!("from {}", number(part.start)));
                 fields.push(format!("to {}", number(part.end)));
             }
+            plan_text(&mut fields, plan);
         }
         Piece::Section { name } => fields.push(format!("section {}", quoted(name))),
         Piece::Item { item: kind, title, length } => {
@@ -397,6 +400,59 @@ fn entry_text(entry: &Entry) -> String {
         fields.push(format!("notes {}", quoted(notes)));
     }
     format!("{{{}}}", fields.join(", "))
+}
+
+/// This date's choices for a song, each at its default left out: `click
+/// false, tracks ("Keys" "BGVs"), rigs ({seat guitar, library user, preset
+/// "Chains/Lead"}), show busk, words none, capo 2, count-in 1`.
+fn plan_text(fields: &mut Vec<String>, plan: &SongPlan) {
+    let SongPlan {
+        hears: Hears { click, guide, tracks },
+        rigs,
+        show,
+        words,
+        capo,
+        count_in,
+        reference,
+    } = plan;
+    if !click {
+        fields.push("click false".into());
+    }
+    if !guide {
+        fields.push("guide false".into());
+    }
+    match tracks {
+        Tracks::All => {}
+        Tracks::None => fields.push("tracks none".into()),
+        Tracks::Only { groups } => fields.push(format!("tracks {}", list(&groups.iter().map(|g| quoted(g)).collect::<Vec<_>>()))),
+    }
+    if !rigs.is_empty() {
+        let rig = |SeatRig { seat, preset }: &SeatRig| {
+            let (library, path) = (text(&preset.library), quoted(preset.path.as_str()));
+            format!("{{seat {}, library {library}, preset {path}}}", text(&seat.0))
+        };
+        fields.push(format!("rigs {}", list(&rigs.iter().map(rig).collect::<Vec<_>>())));
+    }
+    match show {
+        ShowChoice::FromSong => {}
+        ShowChoice::None => fields.push("show none".into()),
+        ShowChoice::Generated => fields.push("show generated".into()),
+        ShowChoice::Busk => fields.push("show busk".into()),
+    }
+    match words {
+        Words::Lyrics => {}
+        Words::None => fields.push("words none".into()),
+        Words::LyricsAndTitles => fields.push("words lyrics-and-titles".into()),
+    }
+    if *capo != 0 {
+        fields.push(format!("capo {capo}"));
+    }
+    if let Some(bars) = count_in {
+        fields.push(format!("count-in {bars}"));
+    }
+    if !reference.is_empty() {
+        fields.push(format!("reference {}", quoted(reference)));
+    }
 }
 
 fn holder_text(holder: &Holder) -> String {
@@ -999,6 +1055,7 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
                 }
                 (Some(only), None) | (None, Some(only)) => return Err(reader.expected(only, "a part as both `from` and `to`")),
             },
+            plan: read_plan(reader, &mut fields)?,
         }
     } else if let Some(section) = fields.take("section") {
         Piece::Section {
@@ -1032,6 +1089,64 @@ fn read_entry(reader: &Reader<'_>, value: &Value) -> Result<Entry> {
         colour,
         transition,
     })
+}
+
+/// What [`plan_text`] writes; each field not there is at its default.
+fn read_plan(reader: &Reader<'_>, fields: &mut Fields<'_>) -> Result<SongPlan> {
+    let mut plan = SongPlan::default();
+    if let Some(v) = fields.take("click") {
+        plan.hears.click = reader.flag(v, "true or false")?;
+    }
+    if let Some(v) = fields.take("guide") {
+        plan.hears.guide = reader.flag(v, "true or false")?;
+    }
+    if let Some(v) = fields.take("tracks") {
+        const WHAT: &str = "the tracks that play (all, none, or a list of names)";
+        plan.hears.tracks = match reader.scalar(v, WHAT) {
+            Ok(("all", _)) => Tracks::All,
+            Ok(("none", _)) => Tracks::None,
+            Ok(_) => return Err(reader.expected(v, WHAT)),
+            Err(_) => Tracks::Only { groups: reader.texts(v)? },
+        };
+    }
+    if let Some(v) = fields.take("rigs") {
+        for one in reader.sequence(v, "a list of rigs")? {
+            let mut rig = reader.fields(one, "a rig ({seat guitar, library user, preset \"Chains/Lead\"})")?;
+            let seat = SeatId(reader.text(reader.required(&mut rig, "seat")?)?);
+            let library = reader.text(reader.required(&mut rig, "library")?)?;
+            let path = reader.path(reader.required(&mut rig, "preset")?)?;
+            reader.finish(rig)?;
+            plan.rigs.push(SeatRig {
+                seat,
+                preset: PresetRef { library, path },
+            });
+        }
+    }
+    if let Some(v) = fields.take("show") {
+        const WHAT: &str = "its lights (song, generated, busk, none)";
+        plan.show = match reader.scalar(v, WHAT)?.0 {
+            "song" => ShowChoice::FromSong,
+            "generated" => ShowChoice::Generated,
+            "busk" => ShowChoice::Busk,
+            "none" => ShowChoice::None,
+            _ => return Err(reader.expected(v, WHAT)),
+        };
+    }
+    if let Some(v) = fields.take("words") {
+        const WHAT: &str = "what's projected (lyrics, lyrics-and-titles, none)";
+        plan.words = match reader.scalar(v, WHAT)?.0 {
+            "lyrics" => Words::Lyrics,
+            "lyrics-and-titles" => Words::LyricsAndTitles,
+            "none" => Words::None,
+            _ => return Err(reader.expected(v, WHAT)),
+        };
+    }
+    if let Some(v) = fields.take("capo") {
+        plan.capo = reader.whole(v, "a fret")?;
+    }
+    plan.count_in = fields.take("count-in").map(|v| reader.whole(v, "a number of bars")).transpose()?;
+    plan.reference = fields.take("reference").map(|v| reader.text(v)).transpose()?.unwrap_or_default();
+    Ok(plan)
 }
 
 impl Reader<'_> {

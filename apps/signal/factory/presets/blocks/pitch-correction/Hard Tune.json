@@ -1,0 +1,9 @@
+{
+  "params": {
+    "amount": 1.0,
+    "humanise": 0.0,
+    "speed": 0.0,
+    "vibrato": 0.0
+  },
+  "bypass": false
+}

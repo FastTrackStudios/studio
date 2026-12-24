@@ -6,7 +6,7 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 
 | | Action | `session tune` |
 |---|---|---|
-| Hear the take: its notes written down, nothing moved | `tuner.analyse_takes {items, again?}` | `analyse 12` |
+| Hear takes: their notes written down, nothing moved; the ones with nothing sung come back in `silent` | `tuner.analyse_takes {items, again?}` | `analyse 12` |
 | Each note: name, cents off, how sure (0 to 1) | `tuning_read.list_tuned_notes {id}` | `notes 12` |
 | What a tuning would do, and the doubtful notes | `tuning_read.propose_tuning {id, snap?}` | `propose 12 --key "A major"` |
 | Snap to a scale by a strength; doubtful notes stay unless named or `doubtful` | `tuning.snap_tuned_notes {id, notes?, snap, doubtful?}` | `apply 12 --key "A major" --strength 0.8` |
@@ -21,12 +21,14 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 
 ## On screen
 
-Select a vocal's audio item, open the editor panel and press **Notes**. The first time, **Find the notes** listens to the take (about a second for a minute of it). A comped voice is one line: every item on the track is shown.
+Select a vocal's audio item, open the editor panel and press **Notes**. The first time, **Find the notes** listens to the take (about a second for a minute of it; what it heard is kept beside the peaks, so not again). A comped voice is one line: every item on the track is shown.
 
 - Each note is a blob at the pitch it plays, with the pitch curve through it; an outline is left where it was sung. Notes to check are marked, and Tab goes to the next.
 - Drag a note up or down for pitch (Shift: free of the scale), its middle sideways for time, its edges for length. With the other tools (1 to 6: pitch, vibrato, drift, formant, gain, split) a drag up or down sets that amount.
 - Double-click puts back what the tool in hand edits. Alt+double-click a value to type it.
-- Snap (S) uses the scale and strength in the bar: on the notes picked, or on all but the doubtful ones. P plays the notes picked, B compares with the recording.
+- Snap (S) uses the scale and strength in the bar: on the notes picked, or on all but the doubtful ones. Time (Q) takes the same notes' starts to the arrangement's grid, as far as Timing says.
+- The scale is the song's own key, or without one the key the notes fit best: look at it before a Snap, and pick another where it's wrong.
+- P plays the notes picked, B compares with the recording.
 - The keys are the `tuning` context of the keymap, so they can be changed.
 
 ## Times, defaults and doubt
@@ -40,3 +42,13 @@ A note is **doubtful** when the listener wasn't sure of its pitch, it was sung n
 A program can't hear whether it sounds right. Measure, list what moved, and have a person listen.
 
 How it's heard and played, with the measurements: [`features/dsp/vocal-tuning/README.md`](../../features/dsp/vocal-tuning/README.md).
+
+## Live: the pitch correction effect
+
+`pitch-correction` tunes a voice as it's sung or played back, on a track in Session or in a Signal rig. It's an effect like any other: add it with `effects.add_block`, set it with `effects.set_block_parameter`, automate any of its parameters, save it as a preset (Signal has five to start from).
+
+- **Where to go:** `key` and `scale`; `note-c` to `note-b` put one note on or off whatever the key says; `target` takes the notes from the key, from MIDI held on the track (any octave, the key while none is held), or from the song's chords (the key, bent by the chord: over A major in C, C♯ for C).
+- **How:** `speed` (0 ms is the hard-tuned sound, with `vibrato` at 0), `humanise` (long notes slower), `vibrato` (how much of the singer's stays), `amount`, `formant`, `mix`.
+- **`latency`:** Playback is exact, a few milliseconds late by `voice`, and the graph makes up for it. Live is half a millisecond late, the correction following a period behind.
+
+A Signal rig passes its blocks no MIDI and no song, so there the notes are always the key's.

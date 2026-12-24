@@ -13,6 +13,7 @@
 //!   [`TuningRemote`].
 
 mod bar;
+mod grid;
 mod paint;
 mod remote;
 #[cfg(test)]

@@ -112,6 +112,88 @@ fn a_chord_keeps_its_notes_marks_and_slur_when_its_length_changes() {
 }
 
 #[test]
+fn a_drum_note_s_marks_are_written_back_as_they_were() {
+    let line = "C:44->-x-trem2 <C:4 E:4 G:4>8-x-ghost( D:48-ghost) E:416t-trem1 F:416t-trem3 G:416t-x r8 r4";
+    assert_eq!(shown(&score(&chart("C", &[&format!("<< C ; m{{ {line} }} >>")])).bars[0]), line);
+}
+
+#[test]
+fn grace_notes_are_written_back_as_they_were() {
+    let line = "C:44-x-flam <C:4 E:4 G:4>8.-grace:B3( D:416-drag) E:44-grace:F#4.D4 r8 /8-flam";
+    assert_eq!(shown(&score(&chart("C", &[&format!("<< C ; m{{ {line} }} >>")])).bars[0]), line);
+}
+
+#[test]
+fn a_grace_note_goes_on_a_step_below_and_off() {
+    let bar = |notes: &str| format!("<< C ; m{{ {notes} r2 }} >>");
+    let two = [pick(0, 0), pick(0, 96)];
+    let on = "C:44-x-grace:B3 G:44-grace:F#4 r2";
+    assert_eq!(
+        after_in("G", &bar("C:44-x G:44-flam"), &two, Change::Grace),
+        on,
+        "in the key, in a flam's place"
+    );
+    assert_eq!(
+        after_in("G", &bar("C:44-x-grace:B3 G:44-grace:F#4"), &two, Change::Grace),
+        "C:44-x G:44 r2"
+    );
+    let mixed = bar("C:44-grace:A3 G:44");
+    assert_eq!(
+        after_in("G", &mixed, &two, Change::Grace),
+        "C:44-grace:A3 G:44-grace:F#4 r2",
+        "one there stays"
+    );
+    let flam = crate::edit::music::MARKS.iter().position(|mark| *mark == "flam").unwrap();
+    let flam = Change::Mark(u8::try_from(flam).unwrap());
+    assert_eq!(
+        after_in("G", &mixed, &two, flam),
+        "C:44-flam G:44-flam r2",
+        "a flam in a grace note's place"
+    );
+}
+
+#[test]
+fn a_note_s_grace_notes_move_and_are_copied_with_it() {
+    let bar = "<< C ; m{ D:44-grace:C4.C#4 r4 r2 } >>";
+    let one = [pick(0, 0)];
+    assert_eq!(
+        after_in("C", bar, &one, Change::Steps(1)),
+        "E:44-grace:D4.D4 r4 r2",
+        "a step, in the key"
+    );
+    assert_eq!(after_in("C", bar, &one, Change::Octave(true)), "D:54-grace:C5.C#5 r4 r2");
+    let up = after_in("C", "<< C ; m{ D:44-grace:C4 r4 r2 } >>", &one, Change::Semitone(true));
+    assert_eq!(up, "D#:44-grace:C#4 r4 r2");
+    let mut score = score(&chart("C", &[bar]));
+    let copied = copy(&score, &one).unwrap();
+    let out = paste(&mut score, &mut one.to_vec(), 0, pick(0, 192).pos(), &copied);
+    assert_eq!(out.refused, None);
+    assert_eq!(shown(&score.bars[0]), "D:44-grace:C4.C#4 r4 D:44-grace:C4.C#4 r4");
+}
+
+/// The first bar after `change` to `picks` in a chart of `bar` in `key`.
+fn after_in(key: &str, bar: &str, picks: &[Pick], what: Change) -> String {
+    let (text, _) = done(&chart(key, &[bar]), picks, what).unwrap();
+    shown(&score(&text).bars[0])
+}
+
+#[test]
+fn a_tremolo_takes_a_stroke_more_each_time_then_none() {
+    let bar = |mark: &str| format!("<< C ; m{{ C:44-x{mark} D:44 r2 }} >>");
+    for (from, to) in [("", "-trem1"), ("-trem1", "-trem2"), ("-trem2", "-trem3"), ("-trem3", "")] {
+        assert_eq!(
+            after(&[&bar(from)], &[pick(0, 0)], Change::Tremolo),
+            [format!("C:44-x{to} D:44 r2")]
+        );
+    }
+    assert_eq!(
+        after(&[&bar("-trem2")], &[pick(0, 0), pick(0, 96)], Change::Tremolo),
+        ["C:44-x-trem1 D:44-trem1 r2"],
+        "two that differ begin together"
+    );
+}
+
+#[test]
 fn lengths_chosen_for_several_go_first_to_last() {
     let all = [pick(0, 0), pick(0, 96), pick(0, 192), pick(0, 288)];
     assert_eq!(
