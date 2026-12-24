@@ -445,6 +445,12 @@ fn TextPanel() -> Element {
     use_effect(move || {
         let selected = keyflow.page.read().selected;
         let text = keyflow.chart.read().text.clone();
+        // While someone types here the caret is theirs: the page picks
+        // another bar as the bars change under it, and selecting that here
+        // would put the next letter over it. It follows once they leave.
+        if *keyflow.text_focused.read() {
+            return;
+        }
         // The page answering the caret: the caret stays where it was put.
         if keyflow.text_picked.peek().contains(&selected) {
             return;
@@ -865,7 +871,7 @@ fn Status() -> Element {
     } else {
         format!("{errors} errors")
     };
-    let error_ink = if errors.starts_with('0') { "" } else { "color:#FD7273;" };
+    let error_ink = if errors.starts_with('0') { "inherit" } else { "#FD7273" };
     rsx! {
         div { "data-keyflow-status": "", style: "display:flex; align-items:center; gap:14px; width:100%; min-width:0; color:{DIM}; white-space:nowrap; overflow:hidden;",
             span { style: "color:{ACCENT_TEXT}; font-weight:700;", "{mode}" }
@@ -874,7 +880,8 @@ fn Status() -> Element {
                 span { "data-joined": "{joined}", style: "color:{FAINT};", "With {joined}" }
             }
             crate::notes::SaveMark {}
-            span { style: "{error_ink}", "{errors}" }
+            // Always written: a colour left out would stay as it was.
+            span { style: "color:{error_ink};", "{errors}" }
             span { style: "color:{FAINT};", "? for keys" }
         }
     }

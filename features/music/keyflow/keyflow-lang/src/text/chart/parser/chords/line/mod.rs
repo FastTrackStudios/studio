@@ -809,10 +809,8 @@ impl<'a> ChartParser<'a> {
                         // Auto-created measure, not by separator
                     }
                 }
-                Err(_e) => {
-                    // Skip unparseable tokens silently
-                    // (might be a formatting token or invalid chord)
-                }
+                // No music: left off the page, and said so (`ide::analyze`).
+                Err(_) => self.skipped.push(token_str.to_string()),
             }
         }
 

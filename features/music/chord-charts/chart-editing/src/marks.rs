@@ -4,7 +4,9 @@
 //!   over it `^"D.S. al Coda"`, a tempo `->120`, a meter `T3/4` (`!T3/4`
 //!   this bar only), a break `\break` or `\pageBreak`. In a bar of notes
 //!   (`<< C ; m{ … } >>`) they open its chords: `<< \break C ; m{ … } >>`;
-//! - around it: `|:` before it, `:|` (`:|x3`) after it;
+//! - around it: `|:` before it, `:|` (`:|x3`) after it. They are barlines,
+//!   and between barlines is one bar: a line of bars written without any
+//!   (`C G D Em`) gets them all first;
 //! - a line before it: `dyn mf`, `dyn f@3` (from beat 3), `hairpin < 1..+3`
 //!   (from beat 1 to the end of the third bar on), `hairpin > 3..+0:4` (beats 3 and 4)
 //!   `rit 1..+1`, `accel 3..+0 ->120`, `a tempo`
@@ -13,13 +15,13 @@
 //! - in the place of its chords: `%`, the bar before it again.
 //!
 //! Whatever is written, the bars must be the bars they were: an edit that
-//! would add or lose one is refused.
+//! would add or lose one, or put other chords in one, is refused.
 
 use chart::{BarMark, Barline, ChartRefusal, Feel, Gradual, Navigation, Starts, Swell};
-use chord_chart::Chart;
 use chord_chart::chart::notations::HairpinKind;
 use chord_chart::chart::{BarlineStyle, GradualKind, LayoutBreak, Measure, Melody, Pace};
 use chord_chart::time::Tempo;
+use chord_chart::{Chart, ChordRhythm};
 use keyflow_lang::text::barlines;
 use keyflow_lang::text::breaks::{self, parse_break};
 use keyflow_lang::text::chart::read_chart;
@@ -31,6 +33,14 @@ use crate::page::drawn_bars;
 pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, on: bool) -> Result<String, ChartRefusal> {
     let bars = drawn_bars(chart);
     let (start, end) = span(text, chart, bar)?;
+    let repeats = matches!(mark, BarMark::RepeatStart | BarMark::RepeatEnd { .. });
+    if on
+        && repeats
+        && let Some(text) = barred(text, &bars, start)
+    {
+        let chart = read_chart(&text).map_err(ChartRefusal::does_not_read)?;
+        return set_bar_mark(&text, &chart, bar, mark, on);
+    }
     let above =
         |old: &dyn Fn(&str) -> bool, new: Option<String>| line_above(text, start, old, new).ok_or_else(|| on_a_line_of_its_own(bar));
     if let BarMark::Meter {
@@ -114,7 +124,9 @@ pub(crate) fn set_bar_mark(text: &str, chart: &Chart, bar: u32, mark: &BarMark, 
         }
     };
     let after = read_chart(&edited).map_err(ChartRefusal::does_not_read)?;
-    if drawn_bars(&after).len() != bars.len() {
+    let after_bars = drawn_bars(&after);
+    let moved = repeats && bars.iter().zip(&after_bars).any(|(was, is)| plays(was) != plays(is));
+    if after_bars.len() != bars.len() || moved {
         return Err(ChartRefusal::CannotEdit {
             bar,
             why: "written there, it would change how the bars are counted".to_owned(),
@@ -387,6 +399,52 @@ fn played_again(line: &str) -> bool {
         && last
             .strip_prefix('x')
             .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// `text` with barlines between the bars of the line that holds byte `at`,
+/// when it is written without any and has several (`C G D Em`). Alone
+/// between barlines a chord is held, a whole note: one that was played in
+/// slashes is written in them (`C ////`).
+fn barred(text: &str, bars: &[&Measure], at: usize) -> Option<String> {
+    let from = line_start(text, at);
+    let to = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    if text[from..to].contains('|') {
+        return None;
+    }
+    let mut spans: Vec<_> = bars
+        .iter()
+        .filter_map(|measure| Some((measure.source_span.as_ref()?, *measure)))
+        .map(|(span, measure)| (span.start, span.start + span.len, measure))
+        .filter(|(start, end, _)| *start >= from && *end <= to)
+        .collect();
+    spans.dedup_by_key(|(start, end, _)| (*start, *end));
+    let between: Vec<_> = spans.windows(2).map(|two| (two[0].1, two[1].0)).collect();
+    if between.is_empty() || !between.iter().all(|&(a, b)| a <= b && text[a..b].trim().is_empty()) {
+        return None;
+    }
+    let mut barred = text.to_owned();
+    for (n, &(start, end, measure)) in spans.iter().enumerate().rev() {
+        if let Some((a, b)) = between.get(n) {
+            barred.replace_range(*a..*b, " | ");
+        }
+        let (beats, unit) = measure.time_signature;
+        let bare = !text[start..end].contains(char::is_whitespace)
+            && matches!(measure.chords.as_slice(), [only] if only.rhythm == ChordRhythm::Default);
+        if beats == unit && bare && !measure.simile {
+            barred.insert_str(end, &format!(" {}", "/".repeat(beats.into())));
+        }
+    }
+    Some(barred)
+}
+
+/// What a bar plays, whatever signs stand round it.
+fn plays(measure: &Measure) -> String {
+    let mut bare = measure.clone();
+    bare.start_repeat = Default::default();
+    bare.end_repeat = Default::default();
+    bare.end_barline = Default::default();
+    bare.repeat_count = 1;
+    keyflow_lang::edit::commit::music(&bare)
 }
 
 /// Where a `|:` right before bar text `start` is (its byte range, with the

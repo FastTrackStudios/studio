@@ -224,6 +224,7 @@ impl<'a> ChartParser<'a> {
                 // counted from the line's start; shifted below to the
                 // section's count, which is what a reader of the chart means.
                 let tempo_changes_before = self.tempo_changes.len();
+                self.skipped.clear();
                 let mut line_measures = self.parse_chord_line_with_default_chord_length(
                     line,
                     section_type,
@@ -232,6 +233,14 @@ impl<'a> ChartParser<'a> {
                     section_melody_duration.clone(),
                     section_melody_octave,
                 )?;
+
+                if !self.skipped.is_empty() {
+                    let words = std::mem::take(&mut self.skipped);
+                    self.unread.push(super::super::super::Unread {
+                        line: line.to_owned(),
+                        words,
+                    });
+                }
 
                 // If we have pending cues, attach them to the first new measure
                 if !pending_cues.is_empty() && !line_measures.is_empty() {
