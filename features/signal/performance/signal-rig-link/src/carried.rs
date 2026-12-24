@@ -143,6 +143,7 @@ impl RigServer {
             Command::Bypass { patch, block, bypass } => drop(rig.bypass(&patch, &block, bypass)),
             Command::Mute(muted) => rig.mute_input(muted),
             Command::Replace { id, chain } => drop(rig.replace_patch(&id, &chain)),
+            Command::Panic { patches } => drop(rig.panic(&patches)),
             Command::State => {
                 return Some(FromRig::State(RigState { patches: rig.patches(), playing: rig.playing(), peak: rig.take_peak(), blocks: 0 }));
             }

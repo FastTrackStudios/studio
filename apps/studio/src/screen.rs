@@ -356,6 +356,8 @@ pub struct Screen {
     /// What the last look for the song's missing files came to, until its
     /// line is closed.
     pub missing_media: Signal<Option<media_finding::Finding>>,
+    /// The song's effects that aren't running, as the engine last said.
+    pub effects_not_running: Signal<Vec<crate::effects_not_running::NotRunning>>,
     /// Which look that was (the engine numbers them).
     media_look: Rc<Cell<u64>>,
     /// What the open song is called: its folder's name, or the project
@@ -623,6 +625,7 @@ impl Screen {
             meter_pace: Rc::new(Cell::new((mixer_view_model::meters::Pace::default(), now))),
             refused: Signal::new(None),
             missing_media: Signal::new(None),
+            effects_not_running: Signal::new(Vec::new()),
             media_look: Rc::default(),
             song_name: Signal::new(None),
             picking: Signal::new(None),
@@ -2178,6 +2181,16 @@ impl Screen {
         shown.set((!finding.is_empty()).then_some(finding));
     }
 
+    /// Which of the song's effects the engine can't run.
+    fn follow_effects(&self) {
+        let Some(slots) = self.platform.hub.as_ref().and_then(|hub| hub.borrow().engine().not_running()) else { return };
+        let now = crate::effects_not_running::of_the_song(&self.project.peek(), &slots);
+        let mut shown = self.effects_not_running;
+        if *shown.peek() != now {
+            shown.set(now);
+        }
+    }
+
     /// The open song's name, as its tab shows it.
     fn follow_song_name(&self) {
         let Some(hub) = &self.platform.hub else { return };
@@ -2454,6 +2467,7 @@ impl Screen {
         }
         if frame % MEDIA_EVERY_FRAMES == 1 {
             self.follow_media();
+            self.follow_effects();
         }
         if now - self.theme_looked.get() >= THEME_EVERY_MS {
             self.theme_looked.set(now);
@@ -3084,6 +3098,7 @@ pub fn App() -> Element {
             },
             SetlistBarHere {}
             crate::missing_media::MissingMediaHere {}
+            crate::effects_not_running::EffectsNotRunningHere {}
             div { style: "flex:1 1 0; min-height:0; display:flex; position:relative;",
                 if shows_place_rail(crate::launch::product(), screen.platform.home.is_some()) {
                     crate::launcher::PlaceRailHere {}

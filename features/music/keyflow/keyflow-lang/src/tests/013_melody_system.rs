@@ -316,3 +316,18 @@ Cmaj7/// m{ C_4 E_4 G_4 C'_4 } Dm7///
     assert!(syntax.contains("m{"));
     assert!(syntax.contains("}"));
 }
+
+/// A melody opens in the clef its notes sit in, unless one is named; a chart
+/// of slashes stays in the bass.
+#[test]
+fn a_melody_names_its_clef_by_its_notes() {
+    use chord_chart::chart::ChartClef;
+    let clef = |header: &str, bars: &str| crate::parse(format!("Tune - Test\n#C 96bpm 4/4{header}\n\nVS 2\n{bars}\n").as_str()).expect("the chart parses").clef();
+    let high = "<< C ; m{ C:44 E:44 G:42 } >>\n<< G ; m{ B:34 D:44 G:42 } >>";
+    let low = "<< C ; m{ C:34 E:34 G:32 } >>\n<< G ; m{ G:22 D:42 } >>";
+    assert_eq!(clef("", high), ChartClef::Treble);
+    assert_eq!(clef("", low), ChartClef::Bass);
+    assert_eq!(clef("", "C //// G ////"), ChartClef::Bass);
+    assert_eq!(clef(" bass", high), ChartClef::Bass);
+    assert_eq!(clef(" alto", low), ChartClef::Alto);
+}
