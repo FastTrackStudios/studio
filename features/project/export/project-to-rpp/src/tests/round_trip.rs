@@ -815,3 +815,35 @@ fn an_automation_item_on_an_effects_envelope_is_written_with_it() {
     assert_eq!(second.automation, first.automation, "the same envelope:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`): a Key
+/// track sending only into a 4-channel Bus's channels 3 and 4; on Bus,
+/// Pro-C 3 (VST3) on its own pins, its sidechain on, so keyed by channels
+/// 3 and 4, then Pro-Q 4 (CLAP) whose first input pin reads channels 1
+/// and 3. The chain is written: the track's `NCHAN`, each plug-in on the
+/// pins REAPER gave it (the VST3's in its header, the CLAP's moved ones
+/// in its `<IN_PINS>`), the key with them, and it reads back as it was.
+#[test]
+fn a_keyed_chain_on_a_wide_track_is_written_on_its_pins() {
+    use effect_chains::Owner;
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-keyed-chain.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let bus = first.tracks.all()[1].id;
+    let chain = first.effects.chain(Owner::Track(bus)).expect("Bus's chain");
+    assert_eq!((chain.inputs, chain.outputs), (4, 4), "Bus carries four channels");
+    let blocks: Vec<_> = chain.lanes.iter().flat_map(|lane| &lane.blocks).collect();
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert_eq!(blocks[0].key.as_deref(), Some("sidechain:3-4"), "Pro-C is keyed by channels 3 and 4");
+    assert!(blocks.iter().all(|block| block.pins.is_some()), "each on its pins: {blocks:#?}");
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::Effects { .. })), "every effect is written: {said:?}");
+    let text = &written.text;
+    assert!(text.contains("    NCHAN 4\n"), "{text}");
+    assert!(text.contains("        <IN_PINS\n          PIN 0 0 2\n          PIN 4\n"), "the CLAP's moved pins:\n{text}");
+
+    let second = read(text);
+    assert_eq!(second.effects, first.effects, "the same chain, pins and key:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

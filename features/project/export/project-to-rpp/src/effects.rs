@@ -36,10 +36,18 @@
 //! from REAPER's header). Either one's automation items are its
 //! `POOLEDENVINST` lines, as on a track's envelope.
 //!
+//! **On a track wider than a pair** (REAPER's `NCHAN`, which the import
+//! reads as its chains' width), each VST and CLAP is on the pins REAPER
+//! gave it: a VST's every pin in its header, a CLAP's moved ones in its
+//! `<IN_PINS>` and `<OUT_PINS>` blocks (`PIN 0 0 2`: pin 0 on channels 1
+//! and 3). A block's key (a sidechain on channels 3 and up) is those pins,
+//! as the import reads it: written with them. A key with no pins is
+//! refused (the Studio EQ keyed as a Pro-Q's band was).
+//!
 //! Not yet, each listed: a chain holding anything else (Studio's own
 //! blocks, a VST2 played as its VST3), a slot set other than through its
 //! state (a parameter value, a wet below full), a chain that isn't a plain
-//! list (pins, keys, lanes), an item's chain, an input chain switched off
+//! list (lanes, a key with no pins), an item's chain, an input chain switched off
 //! as one, a JS slider's envelope made here (no range read with it: the
 //! slider's is the script's), and a slot's own bypass envelope.
 
@@ -88,11 +96,11 @@ fn vst3_payload(component: &[u8], controller: &[u8]) -> Vec<u8> {
 
 /// REAPER's chunk around a VST's own bytes (a VST3's [`vst3_payload`], a
 /// VST2's chunk), as base64 lines (`rpp`'s `plugin_state` reads it back),
-/// for a plug-in on a stereo pair:
+/// for a plug-in on `pins` (none: on a stereo pair):
 ///
 /// - a header of its own: a plug-in id (0: REAPER goes by the class id),
-///   the magic `0xfeed5eee`, the input pins and their channel masks (1, 2),
-///   the output pins (1, 2), the payload's size, then `1` and four zero
+///   the magic `0xfeed5eee`, the input pins and their channel masks (1, 2
+///   on a pair), the output pins (1, 2), the payload's size, then `1` and four zero
 ///   bytes more;
 /// - the payload;
 /// - a trailer of its own: six zero bytes (an empty program name).
@@ -101,13 +109,16 @@ fn vst3_payload(component: &[u8], controller: &[u8]) -> Vec<u8> {
 /// them: a Pro-Q 4's chunk REAPER saved re-encodes so line for line. (A
 /// VST2's header REAPER wrote has other bytes in the last eight and the
 /// trailer; with these, ReaEQ plays alike.)
-fn vst_chunk(payload: &[u8]) -> Vec<String> {
+fn vst_chunk(payload: &[u8], pins: Option<&signal::Pins>) -> Vec<String> {
+    let stereo = [(0, 1), (1, 2)];
+    let (inputs, outputs) = pins.map_or((&stereo[..], &stereo[..]), |pins| (&pins.inputs[..], &pins.outputs[..]));
     let mut header = Vec::with_capacity(64);
     header.extend_from_slice(&0u32.to_le_bytes());
     header.extend_from_slice(&0xfeed_5eee_u32.to_le_bytes());
-    for pins in [[1u64, 2], [1, 2]] {
-        header.extend_from_slice(&2u32.to_le_bytes());
-        for mask in pins {
+    for pins in [inputs, outputs] {
+        let masks = pin_masks(pins);
+        header.extend_from_slice(&u32::try_from(masks.len()).unwrap_or(u32::MAX).to_le_bytes());
+        for mask in masks {
             header.extend_from_slice(&mask.to_le_bytes());
         }
     }
@@ -119,8 +130,38 @@ fn vst_chunk(payload: &[u8]) -> Vec<String> {
     all
 }
 
+/// Every pin's channel mask, by pin number (a pin not named: on none), as
+/// a VST's header lists them.
+fn pin_masks(pins: &[(u32, u64)]) -> Vec<u64> {
+    let count = pins.iter().map(|(pin, _)| *pin as usize + 1).max().unwrap_or(0);
+    let mut masks = vec![0; count];
+    for (pin, mask) in pins {
+        masks[*pin as usize] = *mask;
+    }
+    masks
+}
+
+/// A CLAP's pins moved off their own channel, as its `<IN_PINS>` and
+/// `<OUT_PINS>` blocks: `PIN 4 2 3`, pin 4 on channels 3 and 4 (counted
+/// from 0); `PIN 2`, on none.
+fn clap_pins(pins: &signal::Pins) -> String {
+    let mut text = String::new();
+    for (name, pins) in [("IN_PINS", &pins.inputs), ("OUT_PINS", &pins.outputs)] {
+        if pins.is_empty() {
+            continue;
+        }
+        let _ = writeln!(text, "        <{name}");
+        for (pin, mask) in pins {
+            let channels: String = (0..64).filter(|channel| mask & (1 << channel) != 0).map(|channel| format!(" {channel}")).collect();
+            let _ = writeln!(text, "          PIN {pin}{channels}");
+        }
+        text.push_str("        >\n");
+    }
+    text
+}
+
 /// A VST3 slot's block: its header naming it by class id, its state.
-fn vst3_block(slot: &Slot, class: &str) -> Option<String> {
+fn vst3_block(slot: &Slot, class: &str, pins: Option<&signal::Pins>) -> Option<String> {
     if class.len() != 32 || !class.chars().all(|c| c.is_ascii_hexdigit()) || slot.name.contains('"') {
         return None;
     }
@@ -133,7 +174,7 @@ fn vst3_block(slot: &Slot, class: &str) -> Option<String> {
         format!("VST3: {}", slot.name)
     };
     let mut text = format!("      <VST \"{name}\" \"\" 0 \"\" 0{{{}}} \"\"\n", class.to_ascii_uppercase());
-    for line in vst_chunk(&vst3_payload(component, controller)) {
+    for line in vst_chunk(&vst3_payload(component, controller), pins) {
         let _ = writeln!(text, "        {line}");
     }
     text.push_str("      >\n");
@@ -159,13 +200,13 @@ fn state_bytes(slot: &Slot) -> Option<Vec<u8>> {
 }
 
 /// A VST2 slot's block: its header naming its file, its chunk.
-fn vst2_block(slot: &Slot, file: &str) -> Option<String> {
+fn vst2_block(slot: &Slot, file: &str, pins: Option<&signal::Pins>) -> Option<String> {
     if file.is_empty() || file.contains('"') {
         return None;
     }
     let name = header_name(slot, "VST")?;
     let mut text = format!("      <VST \"{name}\" \"{file}\" 0 \"\"\n");
-    for line in vst_chunk(&state_bytes(slot)?) {
+    for line in vst_chunk(&state_bytes(slot)?, pins) {
         let _ = writeln!(text, "        {line}");
     }
     text.push_str("      >\n");
@@ -173,12 +214,12 @@ fn vst2_block(slot: &Slot, file: &str) -> Option<String> {
 }
 
 /// A CLAP slot's block: its header naming its id, its stream.
-fn clap_block(slot: &Slot, id: &str) -> Option<String> {
+fn clap_block(slot: &Slot, id: &str, pins: Option<&signal::Pins>) -> Option<String> {
     if id.is_empty() || id.contains(['"', ' ']) {
         return None;
     }
     let name = header_name(slot, "CLAP")?;
-    let mut text = format!("      <CLAP \"{name}\" {id} \"\"\n        <STATE\n");
+    let mut text = format!("      <CLAP \"{name}\" {id} \"\"\n{}        <STATE\n", pins.map(clap_pins).unwrap_or_default());
     for line in lines(&state_bytes(slot)?) {
         let _ = writeln!(text, "          {line}");
     }
@@ -248,22 +289,24 @@ fn parameter_envelopes(project: &ProjectState, slot: &Slot, instances: &mut i32)
 pub(crate) fn parameter_written(project: &ProjectState, envelope: &Envelope) -> bool {
     project.effects.chains().iter().any(|owned| {
         matches!(written_chain(project, owned.owner), Some(Ok(_)))
-            && effect_chains::slots::slots_of(&owned.chain).is_ok_and(|slots| slots.iter().any(|slot| parameter_of(slot, envelope).is_some()))
+            && pinned_slots(&owned.chain).is_ok_and(|(slots, _)| slots.iter().any(|slot| parameter_of(slot, envelope).is_some()))
     })
 }
 
 /// Slot `slot`'s block, if it's one this writes, set only through its
 /// state, with its parameters' envelopes.
-fn block(project: &ProjectState, slot: &Slot, instances: &mut i32) -> Option<String> {
+fn block(project: &ProjectState, slot: &Slot, pins: Option<&signal::Pins>, instances: &mut i32) -> Option<String> {
     if slot.wet != 1.0 || !slot.params.is_empty() {
         return None;
     }
     let effect = slot.effect.0.as_str();
     let (format, id) = effect.split_once(':')?;
     let plugin = match format {
-        "vst3" => Some(vst3_block(slot, id)),
-        "vst" => Some(vst2_block(slot, id)),
-        "clap" => Some(clap_block(slot, id)),
+        "vst3" => Some(vst3_block(slot, id, pins)),
+        "vst" => Some(vst2_block(slot, id, pins)),
+        "clap" => Some(clap_block(slot, id, pins)),
+        // The import keeps no pins for these: none to write.
+        _ if pins.is_some() => return None,
         "au" | "auv3" => Some(au_block(slot, id)),
         _ => None,
     };
@@ -298,6 +341,22 @@ fn block(project: &ProjectState, slot: &Slot, instances: &mut i32) -> Option<Str
     Some(text)
 }
 
+/// A chain's slots and each one's pins: a block keyed through its pins (a
+/// sidechain on the track's channels 3 and up, as the import reads one) is
+/// that plug-in on those pins, its key with them. A key with no pins is
+/// refused, as everything else a slot can't hold.
+fn pinned_slots(chain: &signal::Chain) -> Result<(Vec<Slot>, Vec<Option<signal::Pins>>), effect_chains::slots::MappingError> {
+    let mut plain = chain.clone();
+    let mut pins = Vec::new();
+    for block in plain.lanes.iter_mut().flat_map(|lane| &mut lane.blocks) {
+        if block.pins.is_some() {
+            block.key = None;
+        }
+        pins.push(block.pins.take());
+    }
+    Ok((effect_chains::slots::slots_of(&plain)?, pins))
+}
+
 /// `owner`'s chain played as it would be with its own switch on, and its
 /// slots' blocks, if it has one and every slot of it is written; `None`
 /// for no chain, the slots it can't write otherwise.
@@ -309,17 +368,28 @@ fn slots_written(project: &ProjectState, owner: Owner, instances: &mut i32) -> O
         bypass: false,
         ..chain.clone()
     };
-    let Ok(slots) = effect_chains::slots::slots_of(&playing) else {
+    let Ok((slots, pins)) = pinned_slots(&playing) else {
         return Some(Err(chain.lanes.iter().map(|lane| lane.blocks.len()).sum::<usize>().max(1)));
     };
     if slots.is_empty() {
         return None;
     }
-    let blocks: Option<Vec<String>> = slots.iter().map(|slot| block(project, slot, instances)).collect();
+    let blocks: Option<Vec<String>> = slots.iter().zip(&pins).map(|(slot, pins)| block(project, slot, pins.as_ref(), instances)).collect();
     let Some(blocks) = blocks else {
         return Some(Err(slots.len()));
     };
     Some(Ok((chain.bypass, blocks.concat())))
+}
+
+/// How many channels track `track` carries, when more than a pair: its
+/// chains run over them (the import reads REAPER's `NCHAN` as their width).
+pub(crate) fn channels(project: &ProjectState, track: TrackId) -> Option<u16> {
+    [Owner::Track(track), Owner::Input(track)]
+        .into_iter()
+        .filter_map(|owner| project.effects.chain(owner))
+        .map(|chain| chain.inputs.max(chain.outputs))
+        .max()
+        .filter(|channels| *channels > 2)
 }
 
 /// The chain header REAPER opens each `<FXCHAIN>`-like block with.

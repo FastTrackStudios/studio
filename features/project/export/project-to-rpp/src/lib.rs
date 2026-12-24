@@ -387,6 +387,9 @@ fn write_track(
         text.push_str("    IPHASE 1\n");
     }
     let _ = writeln!(text, "    ISBUS {folder}");
+    if let Some(channels) = effects::channels(project, track.id) {
+        let _ = writeln!(text, "    NCHAN {channels}");
+    }
     let parent_send = !project.routing.parent_send_off().contains(&track.id);
     let _ = writeln!(text, "    MAINSEND {} {}", u8::from(parent_send), strip.parent_offset);
     let plain = Strip {
