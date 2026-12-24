@@ -1,14 +1,19 @@
 //! What an edit keeps goes with its items: a tempo change that moves the
 //! items keeping their beats moves the hits found in them, the fills and
-//! what a hand decided, or the next cut would be made of the old song.
+//! what a hand decided, or the next cut would be made of the old song; and
+//! a comp's areas, or it would play other stretches of its takes.
 
-use alloc::vec::Vec;
+use alloc::{collections::BTreeMap, vec::Vec};
 
+use comping::LaneId;
 use editing::{Editing, GroupTrack, Moment};
 use item::Items;
 use track::TrackId;
 
-use crate::ProjectState;
+use crate::{
+    ProjectState,
+    lanes::{Compings, Owner},
+};
 
 /// Where the items of one lane went, in time order.
 struct Went(Vec<Move>);
@@ -22,7 +27,7 @@ struct Move {
 }
 
 impl Went {
-    fn of(before: &Items, after: &Items, track: TrackId, lane: comping::LaneId) -> Went {
+    fn of(before: &Items, after: &Items, track: TrackId, lane: LaneId) -> Went {
         let mut moves: Vec<Move> = before
             .on(track)
             .filter(|item| item.lane == Some(lane))
@@ -52,6 +57,29 @@ impl Went {
 }
 
 impl ProjectState {
+    /// The tracks' comps, their areas moved as the items under them were
+    /// from `before`.
+    pub(crate) fn comps_moved(&self, before: &Items) -> Compings {
+        let mut moved = self.compings.clone();
+        if self.items.shares(before) {
+            return moved;
+        }
+        for owned in self.compings.all().iter().filter(|owned| !owned.comping.comps().is_empty()) {
+            let Owner::Track(track) = owned.owner else { continue };
+            let went: BTreeMap<LaneId, Went> = owned
+                .comping
+                .lanes()
+                .iter()
+                .map(|lane| (lane.id, Went::of(before, &self.items, track, lane.id)))
+                .collect();
+            let comping = owned.comping.retimed(|lane, at| went.get(&lane).map_or(at, |went| went.to(at)));
+            if comping != owned.comping {
+                moved.set(owned.owner, comping);
+            }
+        }
+        moved
+    }
+
     /// The edit groups, moved as their items were from `before`: by one
     /// track that has items on both lanes, as they are cut and moved as one.
     pub(crate) fn edits_moved(&self, before: &Items) -> Editing {

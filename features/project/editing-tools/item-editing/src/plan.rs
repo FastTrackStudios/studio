@@ -225,7 +225,7 @@ fn paste(project: &ProjectState, to: &mut Edited, items: &[Item], at: f64, track
         let lane = if track == item.track && has_lane(project, item) {
             item.lane
         } else {
-            playing_lane(project, track)
+            playing_lane(project, track, item.position + by)
         };
         let group = item.group.map(|group| *groups.entry(group).or_insert_with(|| to.fresh_group()));
         let id = to.fresh();
@@ -254,12 +254,18 @@ fn has_lane(project: &ProjectState, item: &Item) -> bool {
     })
 }
 
-/// The lane that plays on a track, for what's put there: none without lanes.
-fn playing_lane(project: &ProjectState, track: TrackId) -> Option<comping::LaneId> {
+/// The lane that plays on a track at `at`, for what's put there: a comp's
+/// is its area's there, else its nearest's; none without lanes.
+fn playing_lane(project: &ProjectState, track: TrackId, at: f64) -> Option<comping::LaneId> {
     let comping = project.compings.get(Owner::Track(track))?;
+    let away = |area: &comping::Area| (area.start - at).max(at - area.end).max(0.0);
+    let comped = || {
+        let areas = &comping.active_comp()?.areas;
+        areas.iter().min_by(|a, b| away(a).total_cmp(&away(b))).map(|area| area.lane)
+    };
     match comping.active() {
         Some(Choice::Lane(lane)) => Some(lane),
-        _ => comping.lanes().first().map(|lane| lane.id),
+        _ => comped().or_else(|| comping.lanes().first().map(|lane| lane.id)),
     }
 }
 

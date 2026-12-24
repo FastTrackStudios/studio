@@ -424,7 +424,10 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
     let done = bench
         .recorder
         .stop(StopContext {
-            compensation: Compensation::default(),
+            compensation: Compensation {
+                input_frames: 480,
+                ..Compensation::default()
+            },
             policy: LanePolicy::LowestFree,
             lanes: &|_| Comping::default(),
             items: &|_| vec![imported.clone()],
@@ -447,6 +450,11 @@ fn a_punch_over_an_imported_recording_plays_inside_it_and_not_on_top_of_it() {
     });
     let heard: Vec<LaneId> = after.segments().iter().map(|part| part.lane).collect();
     assert_eq!(heard, [LaneId(501), LaneId(502), LaneId(501)]);
+    // The file ends 480 frames (the round trip) before the item: what was
+    // there is back by then.
+    let end = seconds(48_000 + 40 * i64::from(BLOCK) - 480);
+    let back = after.segments()[2];
+    assert!(back.start + back.fade_in / 2.0 <= end, "{back:?}, the recording ends at {end}");
     assert_eq!(items_of(&done), [Some(LaneId(502))]);
     assert!(done.actions.iter().any(|action| matches!(
         action,

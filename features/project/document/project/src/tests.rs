@@ -1289,7 +1289,23 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
         ..Event::new(EventId::new("e1"), ClassLabel::new("A"), 2.02)
     }];
     actions.push(EditingAction::AddEditGroup { group }.into());
+    // And a comp of the two: the slice up to 2.5 s, then the recording.
+    let id = comping::CompId(1);
+    let area = |start, end, lane| CompingAction::AddCompArea {
+        comp: id,
+        area: comping::Area::new(start, end, lane),
+    };
+    let comp = [
+        CompingAction::CreateComp { id, name: "Best".into() },
+        area(1.98, 2.5, edit),
+        area(2.5, 3.0, source),
+    ];
+    actions.extend(comp.map(|action| ProjectAction::Lanes(lanes::LaneAction { owner, action })));
     let project = timed().apply_all(&actions).unwrap();
+    let areas = |project: &ProjectState| -> Vec<(f64, f64)> {
+        let comping = project.compings.get(owner).unwrap();
+        comping.comps()[0].areas.iter().map(|area| (area.start, area.end)).collect()
+    };
     let heard = |project: &ProjectState| {
         let event = &project.editing.groups()[0].events[0];
         (event.at, event.placed.unwrap())
@@ -1298,6 +1314,13 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
     // Both items play at half speed, from twice as late.
     let (at, placed) = heard(&slower);
     assert!((at - 4.04).abs() < 1e-9 && (placed - 4.0).abs() < 1e-9, "{at}, {placed}");
+    let [(from, cut), (on, till)] = areas(&slower)[..] else { panic!() };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(
+        near(from, 3.96) && near(cut, 5.0) && cut == on && near(till, 6.0),
+        "{:?}",
+        areas(&slower)
+    );
     let (at, placed) = heard(&slower.apply(&TempoAction::SetSongTempo { bpm: 120.0 }.into()).unwrap());
     assert!((at - 2.02).abs() < 1e-9 && (placed - 2.0).abs() < 1e-9, "{at}, {placed}");
     // One whose items keep their time stays.
@@ -1312,6 +1335,7 @@ fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
         .unwrap();
     let still = still.apply(&TempoAction::SetSongTempo { bpm: 60.0 }.into()).unwrap();
     assert_eq!(heard(&still), (2.02, 2.0));
+    assert_eq!(areas(&still), [(1.98, 2.5), (2.5, 3.0)]);
 }
 
 #[test]

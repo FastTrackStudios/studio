@@ -57,7 +57,7 @@ use track::TrackId;
 mod punch;
 mod recorder;
 
-pub use self::punch::{Laned, PUNCH_CROSSFADE, Recorded, laned, plays_after};
+pub use self::punch::{Laned, PUNCH_CROSSFADE, Recorded, laned, new_comp_name, plays_after};
 pub use self::recorder::{Recorder, RecorderAction, RecorderContext, RecorderStep, recorder_action_schema};
 
 /// What recording does with time.

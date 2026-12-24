@@ -96,7 +96,8 @@ pub fn pieces_by_take(item: &Item, takes: &Comping) -> Vec<(LaneId, Item)> {
             (segment.fade_in, segment.fade_out)
         };
         let scale = 1.0 / item.rate;
-        pieces.extend(cut(&as_take, start, end, first * scale, last * scale));
+        let piece = cut(&as_take, start, end, first * scale, last * scale);
+        pieces.extend(piece.map(|piece| (segment.lane, piece)));
     }
     pieces
 }
@@ -125,6 +126,22 @@ pub fn pieces<'i, 'c>(
                 _ => pieces.push(piece),
             }
         }
+    }
+    pieces
+}
+
+/// [`pieces`] for a kind with nothing to cross over (notes): cut at each
+/// area's own edge, so none is heard from both sides of one.
+pub fn pieces_uncrossed<'i, 'c>(
+    items: impl IntoIterator<Item = &'i Item>,
+    lanes: Option<&Comping>,
+    takes: impl Fn(ItemId) -> Option<&'c Comping>,
+) -> Vec<Item> {
+    let lanes = lanes.map(Comping::uncrossed);
+    let mut pieces = Vec::new();
+    for item in items {
+        let takes = takes(item.id).map(Comping::uncrossed);
+        pieces.extend(self::pieces([item], lanes.as_ref(), |_| takes.as_ref()));
     }
     pieces
 }

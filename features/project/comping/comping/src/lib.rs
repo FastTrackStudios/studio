@@ -323,6 +323,38 @@ impl Comping {
             .unwrap_or_default()
     }
 
+    /// The same with no area fading into the next.
+    pub fn uncrossed(&self) -> Comping {
+        let mut hard = self.clone();
+        for area in hard.comps.iter_mut().flat_map(|comp| &mut comp.areas) {
+            (area.fade_in, area.fade_out) = (0.0, 0.0);
+        }
+        hard
+    }
+
+    /// Every comp's areas where `to` says the times of their lanes are now.
+    /// An edge two areas share stays one, where the later one's lane has it;
+    /// one left with no length goes.
+    pub fn retimed(&self, to: impl Fn(LaneId, f64) -> f64) -> Comping {
+        let mut moved = self.clone();
+        for comp in &mut moved.comps {
+            let starts: Vec<f64> = comp.areas.iter().map(|area| to(area.lane, area.start)).collect();
+            let was = comp.areas.clone();
+            for (n, area) in comp.areas.iter_mut().enumerate() {
+                let end = to(area.lane, area.end);
+                area.start = starts[n];
+                area.end = match was.get(n + 1) {
+                    Some(next) if next.start == was[n].end => starts[n + 1],
+                    Some(_) => end.min(starts[n + 1]),
+                    None => end,
+                };
+                *area = area.fitted();
+            }
+            comp.areas.retain(|area| check_span(area.start, area.end).is_ok());
+        }
+        moved
+    }
+
     /// Whether any comp takes from `lane`.
     pub fn uses(&self, lane: LaneId) -> bool {
         self.comps.iter().any(|comp| comp.areas.iter().any(|area| area.lane == lane))

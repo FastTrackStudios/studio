@@ -381,6 +381,7 @@ impl ProjectState {
                 // Items that keep their beats move with them.
                 next.pin_items(Some(&self.tempo));
                 next.editing = next.edits_moved(&self.items);
+                next.compings = next.comps_moved(&self.items);
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,

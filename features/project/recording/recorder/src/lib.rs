@@ -484,6 +484,7 @@ impl Recorder {
         let mut actions = Vec::new();
         // Each track's passes on their lanes, and what was on it before them.
         let mut recorded: BTreeMap<TrackId, (Vec<Item>, Vec<Recorded>)> = BTreeMap::new();
+        let lasts: f64 = passes.iter().map(|pass| pass.end - pass.start).sum();
         let spans: Vec<(f64, f64)> = passes.iter().map(|pass| (pass.start, pass.end)).collect();
         for take in &takes {
             let comping = lanes.entry(take.track).or_insert_with(|| (context.lanes)(take.track));
@@ -496,12 +497,12 @@ impl Recorder {
                     }
                     actions.push(TakeAction::Lanes { track: take.track, action });
                 }
-                for action in laned.items {
-                    if let ItemAction::SetItemLane { id, lane } = &action {
-                        on_track.iter_mut().filter(|item| item.id == *id).for_each(|item| item.lane = *lane);
+                for item in on_track.iter_mut() {
+                    if let Ok(at) = laned.moved.binary_search_by_key(&item.id, |(id, _)| *id) {
+                        item.lane = Some(laned.moved[at].1);
                     }
-                    actions.push(TakeAction::Item(action));
                 }
+                actions.extend(laned.items.into_iter().map(TakeAction::Item));
                 (on_track.clone(), Vec::new())
             });
             let (kind, data) = match media.get(&take.track) {
@@ -536,10 +537,18 @@ impl Recorder {
                     item.ruler = timebase::Ruler::Project;
                 }
                 if let Some(lane) = item.lane {
+                    // The file ends with the recording, and what is heard of
+                    // it is later by the round trip: the last pass is that
+                    // much shorter than its item.
+                    let written = if kind == audio_item::KIND {
+                        lasts - take.offset
+                    } else {
+                        take.length
+                    };
                     on_lanes.push(Recorded {
                         lane,
                         start: take.position,
-                        end: take.position + take.length,
+                        end: take.position + take.length.min(written),
                     });
                 }
                 on_track.push(item.clone());
@@ -548,13 +557,14 @@ impl Recorder {
         }
         // What sounds: the last pass, as a tape machine plays the newest
         // take, and around it what played before.
+        let name = recording::new_comp_name(lanes.values());
         for (track, (before, on_lanes)) in recorded {
             let crossfade = if media.contains_key(&track) {
                 recording::PUNCH_CROSSFADE
             } else {
                 0.0
             };
-            let plays = recording::plays_after(&lanes[&track], &before, &on_lanes, crossfade, &mut *context.next_comp);
+            let plays = recording::plays_after(&lanes[&track], &before, &on_lanes, crossfade, &name, &mut *context.next_comp);
             actions.extend(plays.into_iter().map(|action| TakeAction::Lanes { track, action }));
         }
         Done {

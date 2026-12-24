@@ -189,6 +189,7 @@ pub fn write(project: &ProjectState) -> Written {
         text.push_str(&chain);
     }
     let depths = depths(tracks);
+    let rides = envelopes::item_chunks(project);
     for (n, track) in tracks.iter().enumerate() {
         let place = Place::Track {
             track: n + 1,
@@ -205,7 +206,18 @@ pub fn write(project: &ProjectState) -> Written {
         if next.is_some_and(|next| next.parent.is_some_and(|parent| !open.contains(&parent))) {
             notes.add(&place, What::FolderOrder);
         }
-        write_track(project, n, track, next, &depths, &mut text, &place, &mut notes, &mut instances);
+        write_track(
+            project,
+            &rides,
+            n,
+            track,
+            next,
+            &depths,
+            &mut text,
+            &place,
+            &mut notes,
+            &mut instances,
+        );
     }
     text.push_str(">\n");
     Written {
@@ -373,6 +385,7 @@ fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes)
         notes.add(&place, What::Effects { count: effects });
     }
     // What a track's own envelopes aren't (`envelopes::chunk_of`).
+    let rides = lanes::Rides::of(kept);
     let unwritten = kept
         .automation
         .envelopes()
@@ -381,7 +394,7 @@ fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes)
             sends::chunk_of(kept, envelope).is_none()
                 && envelopes::master_chunk_of(envelope).is_none()
                 && !effects::parameter_written(kept, envelope)
-                && !lanes::take_ride_written(kept, envelope)
+                && !rides.written_as_the_items(kept, envelope)
                 && !envelopes::item_chunk_of(envelope).is_some_and(|(item, _)| item_written(kept, item))
                 && !kept
                     .tracks
@@ -437,6 +450,7 @@ fn project_notes(kept: &ProjectState, project: &ProjectState, notes: &mut Notes)
 )]
 fn write_track(
     project: &ProjectState,
+    rides: &envelopes::ItemChunks<'_>,
     n: usize,
     track: &Track,
     next: Option<&Track>,
@@ -548,7 +562,7 @@ fn write_track(
     }
     text.push_str(&lanes::areas(project, track.id));
     for item in project.items.all().iter().filter(|item| item.track == track.id) {
-        write_item(item, project, n, text, notes, instances);
+        write_item(item, project, rides, n, text, notes, instances);
     }
     text.push_str("  >\n");
 }
@@ -559,14 +573,18 @@ fn fade(fade: &Fade) -> String {
 
 /// Whether item `id` is written: an audio item on a track.
 fn item_written(project: &ProjectState, id: item::ItemId) -> bool {
-    project
-        .items
-        .all()
-        .iter()
-        .any(|item| item.id == id && AudioItem::from_data(&item.data).is_some())
+    project.items.get(id).is_some_and(|item| AudioItem::from_data(&item.data).is_some())
 }
 
-fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, notes: &mut Notes, instances: &mut i32) {
+fn write_item(
+    item: &Item,
+    project: &ProjectState,
+    rides: &envelopes::ItemChunks<'_>,
+    n: usize,
+    text: &mut String,
+    notes: &mut Notes,
+    instances: &mut i32,
+) {
     let place = Place::Item {
         track: n + 1,
         at: item.position,
@@ -622,12 +640,8 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
     let _ = writeln!(text, "      <SOURCE WAVE\n        FILE {}\n      >", quoted(source));
     // Its envelopes, its playing take's in REAPER, timed from its start.
     let bpm = project.tempo.tempo_at(time::Seconds(0.0));
-    for envelope in project.automation.envelopes() {
-        if let Some((of, name)) = envelopes::item_chunk_of(envelope)
-            && of == item.id
-        {
-            text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
-        }
+    for (name, envelope) in rides.get(&item.id).into_iter().flatten() {
+        text.push_str(&envelopes::chunk(project, envelope, name, instances, bpm, "      "));
     }
     text.push_str("    >\n");
     let unusual = item.reversed
