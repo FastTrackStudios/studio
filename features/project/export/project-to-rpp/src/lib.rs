@@ -115,6 +115,8 @@ pub enum What {
     Lanes,
     /// Groups and VCAs (`GROUP_FLAGS`).
     Groups { count: usize },
+    /// What an edited kit or part keeps: its hits, its fills, its settings.
+    Edits { hits: usize },
     /// An item of a kind other than audio (MIDI, video, a cue…).
     Kind { kind: String },
     /// An item's takes beyond the one playing.
@@ -143,8 +145,10 @@ impl Notes {
 
 /// The project as a REAPER project's text, and what it can't hold.
 pub fn write(project: &ProjectState) -> Written {
-    let project = &*envelopes::in_seconds(project);
     let mut notes = Notes::default();
+    takes_notes(project, &mut notes);
+    let project = &*envelopes::in_seconds(project);
+    let project = &*lanes::laid_out(project);
     let mut text = String::from("<REAPER_PROJECT 0.1 \"7.0/studio\" 0\n  SAMPLERATE 48000 0 0\n");
     // The mixer's pan law and mode. REAPER reads a pan mode only with its
     // law's flags (`PANLAWFLAGS`), which the import doesn't keep: 3, what
@@ -343,6 +347,22 @@ fn marks(project: &ProjectState, text: &mut String) {
     }
 }
 
+/// The items with more takes than what plays, which is all that is written.
+fn takes_notes(project: &ProjectState, notes: &mut Notes) {
+    for (n, track) in project.tracks.all().iter().enumerate() {
+        for item in project.items.on(track.id).filter(|item| item.kind == audio_item::KIND) {
+            let comped = project.compings.get(project::lanes::Owner::Item(item.id)).is_some();
+            if !item.takes.is_empty() || comped {
+                let place = Place::Item {
+                    track: n + 1,
+                    at: item.position,
+                };
+                notes.add(&place, What::Takes { count: item.takes.len() });
+            }
+        }
+    }
+}
+
 /// What the project as a whole holds that isn't written.
 fn project_notes(project: &ProjectState, notes: &mut Notes) {
     let place = Place::Project;
@@ -401,6 +421,10 @@ fn project_notes(project: &ProjectState, notes: &mut Notes) {
     let groups = project.groups.all().count();
     if groups > 0 {
         notes.add(&place, What::Groups { count: groups });
+    }
+    let hits = project.editing.groups().iter().map(|group| group.events.len()).sum();
+    if !project.editing.groups().is_empty() {
+        notes.add(&place, What::Edits { hits });
     }
 }
 
@@ -603,10 +627,6 @@ fn write_item(item: &Item, project: &ProjectState, n: usize, text: &mut String, 
         }
     }
     text.push_str("    >\n");
-    let comping = project.compings.get(project::lanes::Owner::Item(item.id));
-    if !item.takes.is_empty() || comping.is_some() {
-        notes.add(&place, What::Takes { count: item.takes.len() });
-    }
     let unusual = item.reversed
         || audio.channels != ChannelMode::Normal
         || item.timebase.is_some_and(|timebase| beat(timebase).is_none())
@@ -644,6 +664,7 @@ impl std::fmt::Display for What {
             ),
             What::Lanes => write!(f, "fixed lanes and comps"),
             What::Groups { count } => write!(f, "{count} groups"),
+            What::Edits { hits } => write!(f, "the hits found ({hits}) and fills an edit is made from"),
             What::Kind { kind } => write!(f, "a {kind} item: only audio items are written"),
             What::Takes { count } => write!(f, "its takes ({count} besides the one playing)"),
             What::ItemSettings => write!(

@@ -61,7 +61,7 @@ pub use parts::media_finding::relinked;
 pub(crate) use parts::midi::MidiHost;
 pub use parts::mix::SilentPlugin;
 pub(crate) use parts::mix::{Live, Mix, wire};
-pub use parts::project::WorkedOut;
+pub use parts::project::{WorkedOut, worked_out};
 pub(crate) use parts::recording::RECORD_HEADROOM;
 pub use parts::render::RenderError;
 pub use parts::session::{Me, Open, OpenError, SessionHost, SessionOpened, window_host};
