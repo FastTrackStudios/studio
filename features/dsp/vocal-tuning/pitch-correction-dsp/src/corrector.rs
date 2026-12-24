@@ -43,7 +43,11 @@ impl Settings {
     /// How long until what goes in comes out, in samples.
     pub fn latency(&self, rate: f64) -> u32 {
         let least = AHEAD as u32 + 8;
-        if self.low_latency { least } else { (rate / self.lowest.max(LOWEST)).ceil() as u32 + least }
+        if self.low_latency {
+            least
+        } else {
+            (rate / self.lowest.max(LOWEST)).ceil() as u32 + least
+        }
     }
 }
 
@@ -170,7 +174,9 @@ impl Corrector {
             let seconds = self.since_look as f64 / self.rate;
             self.since_look = 0;
             self.period = look.map(|look| look.period);
-            self.bent = self.period.map(|period| self.retune.hear(self.rate / period, seconds, &self.settings.aim));
+            self.bent = self
+                .period
+                .map(|period| self.retune.hear(self.rate / period, seconds, &self.settings.aim));
             if self.bent.is_none() {
                 self.retune.rest();
             }
@@ -190,9 +196,19 @@ impl Corrector {
             Playing::Input => {
                 if let Some(period) = self.period.filter(|period| self.on_peak(t, *period)) {
                     // The input itself is the first period.
-                    let first = Grain { at: t, source: t, before: period, after: period, speed: 1.0 };
+                    let first = Grain {
+                        at: t,
+                        source: t,
+                        before: period,
+                        after: period,
+                        speed: 1.0,
+                    };
                     let (after, next) = self.next(&first, period);
-                    self.playing = Playing::Entering { grain: next, from: t, fade: after };
+                    self.playing = Playing::Entering {
+                        grain: next,
+                        from: t,
+                        fade: after,
+                    };
                 }
             }
             Playing::Entering { grain, .. } if t >= grain.at => self.playing = self.follow(grain),
@@ -216,7 +232,11 @@ impl Corrector {
                 let there = self.in_step(grain.source, period, grain.at + period, grain.at + period * 0.5);
                 let fade = (there - grain.at).max(period * 0.5);
                 grain.after = fade;
-                Playing::Leaving { grain, from: grain.at, fade }
+                Playing::Leaving {
+                    grain,
+                    from: grain.at,
+                    fade,
+                }
             }
         }
     }
@@ -237,7 +257,16 @@ impl Corrector {
         // voice stays in step with itself.
         let lean = self.lean(source, period).min(latest - source);
         let (at, spacing) = (at + lean / speed, spacing + lean / speed);
-        (spacing.min(most), Grain { at, source: source + lean, before: spacing.min(most), after: most, speed })
+        (
+            spacing.min(most),
+            Grain {
+                at,
+                source: source + lean,
+                before: spacing.min(most),
+                after: most,
+                speed,
+            },
+        )
     }
 
     /// How far a period read around `source` leans to the voice's peak.
@@ -322,7 +351,11 @@ impl Corrector {
         let at = t as f64;
         let grain = |grain: &Grain| {
             let level = grain.level(at);
-            if level == 0.0 { 0.0 } else { level * input.between(grain.source + (at - grain.at) * grain.speed, self.now) }
+            if level == 0.0 {
+                0.0
+            } else {
+                level * input.between(grain.source + (at - grain.at) * grain.speed, self.now)
+            }
         };
         let rise = |from: f64, fade: f64| {
             let half = (((at - from) / fade).clamp(0.0, 1.0) * std::f64::consts::FRAC_PI_2).sin() as f32;
@@ -346,7 +379,11 @@ struct History {
 
 impl History {
     fn new(length: usize) -> History {
-        History { samples: vec![0.0; length * 2], length, at: 0 }
+        History {
+            samples: vec![0.0; length * 2],
+            length,
+            at: 0,
+        }
     }
 
     fn clear(&mut self) {
@@ -377,6 +414,10 @@ impl History {
         let below = place.floor();
         let first = below as i64 - (TAPS as i64 / 2 - 1);
         let weights = between(table(), place - below);
-        self.slice(first, first + TAPS as i64, now).iter().zip(&weights).map(|(x, weight)| x * weight).sum()
+        self.slice(first, first + TAPS as i64, now)
+            .iter()
+            .zip(&weights)
+            .map(|(x, weight)| x * weight)
+            .sum()
     }
 }

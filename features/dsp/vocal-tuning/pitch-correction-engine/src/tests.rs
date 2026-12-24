@@ -38,7 +38,16 @@ impl Bench {
                 events: 8,
             },
         );
-        (control, Bench { processor, rig, now: 0, midi: Vec::with_capacity(8), place: None })
+        (
+            control,
+            Bench {
+                processor,
+                rig,
+                now: 0,
+                midi: Vec::with_capacity(8),
+                place: None,
+            },
+        )
     }
 
     fn sing(&mut self, hz: f64, blocks: usize) -> Vec<f32> {
@@ -176,8 +185,15 @@ fn notes_held_on_midi_are_where_it_goes_and_the_key_when_none_is() {
 fn the_songs_chord_bends_the_key_while_it_lasts() {
     let (control, mut bench) = Bench::new();
     control.set_all([at("speed", 0.0), at("scale", 1.0), at("target", 2.0)]);
-    let a = pitch_correction::Chord { root: 9, notes: Notes(1 << 9 | 1 << 1 | 1 << 4) };
-    assert!(control.set_chords(vec![ChordSpan { start: 1.0, end: 2.0, chord: a }]));
+    let a = pitch_correction::Chord {
+        root: 9,
+        notes: Notes(1 << 9 | 1 << 1 | 1 << 4),
+    };
+    assert!(control.set_chords(vec![ChordSpan {
+        start: 1.0,
+        end: 2.0,
+        chord: a
+    }]));
     let song = |seconds: f64| TimelineEvent {
         position: time::Samples((seconds * f64::from(RATE)) as i64),
         playing: true,

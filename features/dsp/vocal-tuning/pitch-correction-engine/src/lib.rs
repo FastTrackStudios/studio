@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use architect::rt::{self, Collector, GiveBack};
 use audio::Audio;
-use parameters::{Normalized, Parameter};
 use midi::{Midi, MidiEvent};
+use parameters::{Normalized, Parameter};
 use pitch_correction::{COUNT, ChordSpan, Notes, SWITCHES, Target, VOICES};
 use pitch_correction_dsp::{Aim, Corrector, LOWEST, Settings};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -144,10 +144,10 @@ impl Heard {
             ("note_aimed", now(meant, -1.0)),
             ("pitch_pull", now(pull, 0.0)),
         ]
-            .map(|(name, values)| (name.to_owned(), values))
-            .into_iter()
-            .chain(keys)
-            .collect()
+        .map(|(name, values)| (name.to_owned(), values))
+        .into_iter()
+        .chain(keys)
+        .collect()
     }
 }
 
@@ -313,7 +313,12 @@ impl PitchCorrectionProcessor {
         match self.wanted.target {
             Target::Key => key,
             Target::Midi => {
-                let held = self.keys.iter().enumerate().filter(|(_, held)| **held > 0).fold(0, |set, (note, _)| set | 1 << (note % 12));
+                let held = self
+                    .keys
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, held)| **held > 0)
+                    .fold(0, |set, (note, _)| set | 1 << (note % 12));
                 if held == 0 { key } else { Notes(held) }
             }
             Target::Chords => self.chord().map_or(key, |span| key.over(span.chord)),
@@ -388,7 +393,11 @@ impl Processor for PitchCorrectionProcessor {
             self.returns.give(std::mem::replace(&mut self.song, chords));
         }
         let mut keys = inputs.get::<Midi>(1).map_or(&[][..], |events| events.as_slice()).iter().peekable();
-        let mut places = inputs.get::<Timeline>(2).map_or(&[][..], |events| events.as_slice()).iter().peekable();
+        let mut places = inputs
+            .get::<Timeline>(2)
+            .map_or(&[][..], |events| events.as_slice())
+            .iter()
+            .peekable();
         let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
             return;
         };

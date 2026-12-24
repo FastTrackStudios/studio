@@ -70,7 +70,12 @@ pub fn parameters() -> Vec<Parameter> {
         percent("mix", "Mix", 1.0),
         Parameter::new("output", "Output", Unit::Decibels, -24.0, 24.0, 0.0),
     ];
-    all.extend(SWITCH_IDS.iter().zip(KEYS).map(|(id, name)| Parameter::choice(*id, name, &["Key", "On", "Off"])));
+    all.extend(
+        SWITCH_IDS
+            .iter()
+            .zip(KEYS)
+            .map(|(id, name)| Parameter::choice(*id, name, &["Key", "On", "Off"])),
+    );
     all
 }
 
@@ -122,27 +127,34 @@ impl Notes {
         let root = chord.root % 12;
         let has = |interval: u8| chord.notes.has((root + interval) % 12);
         let fifth = has(7);
-        (0..12).filter(|&interval| has(interval) && !self.has((root + interval) % 12)).fold(Notes(self.0 | chord.notes.0), |set, interval| {
-            let instead = match interval {
-                // A diminished chord's root is a raised note, another's a lowered one.
-                0 if has(6) && !fifth => 11,
-                0 => 1,
-                1 => 2,
-                2 => 1,
-                3 => 4,
-                4 => 3,
-                5 => 6,
-                6 if fifth => 5,
-                6 => 7,
-                7 => 6,
-                8 if fifth => 9,
-                8 => 7,
-                9 => 8,
-                10 => 11,
-                _ => 10,
-            };
-            if has(instead) { set } else { Notes(set.0 & !(1 << ((root + instead) % 12))) }
-        })
+        (0..12).filter(|&interval| has(interval) && !self.has((root + interval) % 12)).fold(
+            Notes(self.0 | chord.notes.0),
+            |set, interval| {
+                let instead = match interval {
+                    // A diminished chord's root is a raised note, another's a lowered one.
+                    0 if has(6) && !fifth => 11,
+                    0 => 1,
+                    1 => 2,
+                    2 => 1,
+                    3 => 4,
+                    4 => 3,
+                    5 => 6,
+                    6 if fifth => 5,
+                    6 => 7,
+                    7 => 6,
+                    8 if fifth => 9,
+                    8 => 7,
+                    9 => 8,
+                    10 => 11,
+                    _ => 10,
+                };
+                if has(instead) {
+                    set
+                } else {
+                    Notes(set.0 & !(1 << ((root + instead) % 12)))
+                }
+            },
+        )
     }
 
     #[must_use]

@@ -145,11 +145,20 @@ fn face_to_pro_and_back() {
 #[test]
 fn the_pitch_correctors_page_shows_the_note_sung_and_the_keys() {
     let library = library();
-    let mut block = Block { held: Held::new(), face: None };
+    let mut block = Block {
+        held: Held::new(),
+        face: None,
+    };
     let mut pro = PanelSurface::new(Arc::clone(view::shown(&library, "pitch-correction", None).expect("its page")));
     pro.show(&block.held);
     let wave = |size: f64| (0..240).map(|n| (f64::from(n) / 13.0).sin() * 8.0 + size).collect::<Vec<_>>();
-    for (feed, values) in [("pitch_sung", wave(28.0)), ("pitch_played", wave(0.0)), ("note_sung", vec![57.28]), ("note_aimed", vec![57.0]), ("pitch_pull", vec![-28.0])] {
+    for (feed, values) in [
+        ("pitch_sung", wave(28.0)),
+        ("pitch_played", wave(0.0)),
+        ("note_sung", vec![57.28]),
+        ("note_aimed", vec![57.0]),
+        ("pitch_pull", vec![-28.0]),
+    ] {
         pro.feed(feed, &values, 0.0);
     }
     for key in 0..12 {

@@ -60,7 +60,14 @@ pub struct Retune {
 
 impl Default for Retune {
     fn default() -> Retune {
-        Retune { note: None, held: 0.0, by: 0.0, around: 0.0, places: [0.0; TURN], heard: 0 }
+        Retune {
+            note: None,
+            held: 0.0,
+            by: 0.0,
+            around: 0.0,
+            places: [0.0; TURN],
+            heard: 0,
+        }
     }
 }
 
@@ -92,11 +99,18 @@ impl Retune {
         let judged = if self.around > SETTLED { middle } else { sung };
         let Some(near) = nearest(judged, &aim.notes) else {
             self.rest();
-            return Bent { sung, note: sung.round() as i32, by: 0.0 };
+            return Bent {
+                sung,
+                note: sung.round() as i32,
+                by: 0.0,
+            };
         };
         let away = |note: i32| (judged - f64::from(note)).abs();
         let allowed = |note: i32| aim.notes[note.rem_euclid(12) as usize];
-        let note = self.note.filter(|&note| allowed(note) && away(note) < away(near) + STAYS).unwrap_or(near);
+        let note = self
+            .note
+            .filter(|&note| allowed(note) && away(note) < away(near) + STAYS)
+            .unwrap_or(near);
         self.held = if self.note == Some(note) { self.held + seconds } else { 0.0 };
         self.note = Some(note);
         let slower = aim.humanise * SLOWEST * ((self.held - HELD) / HELD).clamp(0.0, 1.0);

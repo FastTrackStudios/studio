@@ -438,7 +438,13 @@ pub fn pitch_correction() -> Schema {
         version: PITCH_CORRECTION_VERSION,
         parameters: pitch_correction::parameters(),
         algorithm: None,
-        feeds: LEVEL_FEEDS.iter().copied().chain(["pitch_sung", "pitch_played", "pitch_note", "note_sung", "note_aimed", "pitch_pull"]).map(str::to_string).chain((0..12).map(|key| format!("pitch_key_{key}"))).collect(),
+        feeds: LEVEL_FEEDS
+            .iter()
+            .copied()
+            .chain(["pitch_sung", "pitch_played", "pitch_note", "note_sung", "note_aimed", "pitch_pull"])
+            .map(str::to_string)
+            .chain((0..12).map(|key| format!("pitch_key_{key}")))
+            .collect(),
     }
 }
 

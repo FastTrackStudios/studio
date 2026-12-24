@@ -1033,8 +1033,15 @@ impl Mix {
                 .into_iter()
                 .filter_map(|chord| {
                     let (root, notes) = chart_reader::chord_pitches(&chord.name, project.key.key_at(chord.start))?;
-                    let chord_notes = pitch_correction::Chord { root, notes: pitch_correction::Notes(notes) };
-                    Some(pitch_correction::ChordSpan { start: chord.start, end: chord.end, chord: chord_notes })
+                    let chord_notes = pitch_correction::Chord {
+                        root,
+                        notes: pitch_correction::Notes(notes),
+                    };
+                    Some(pitch_correction::ChordSpan {
+                        start: chord.start,
+                        end: chord.end,
+                        chord: chord_notes,
+                    })
                 })
                 .collect();
             self.chords = Some((from, spans));

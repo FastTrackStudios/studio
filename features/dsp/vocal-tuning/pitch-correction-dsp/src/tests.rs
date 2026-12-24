@@ -119,14 +119,32 @@ fn at_once_flattens_a_vibrato_and_slowly_leaves_it() {
 fn a_vibrato_is_kept_while_its_note_is_put_right() {
     let sung = sing(&[
         Part::Rest { seconds: 0.1 },
-        Part::Sing { pitch: 57.35, vibrato: 0.3, drift: 0.0, seconds: 1.4 },
+        Part::Sing {
+            pitch: 57.35,
+            vibrato: 0.3,
+            drift: 0.0,
+            seconds: 1.4,
+        },
         Part::Rest { seconds: 0.1 },
     ]);
-    let kept = Settings { aim: Aim { vibrato: 1.0, ..AT_ONCE.aim }, ..AT_ONCE };
+    let kept = Settings {
+        aim: Aim {
+            vibrato: 1.0,
+            ..AT_ONCE.aim
+        },
+        ..AT_ONCE
+    };
     let out = corrected(kept, &sung);
-    let places: Vec<f64> = (0..45).map(|n| (pitch(&out, 0.55 + 0.02 * f64::from(n), 57.0) - 57.0) * 100.0).collect();
-    let (low, high) = places.iter().fold((f64::MAX, f64::MIN), |(low, high), &at| (low.min(at), high.max(at)));
-    assert!((48.0..66.0).contains(&(high - low)), "{low:.0} to {high:.0} cents: the singer's 60 wide");
+    let places: Vec<f64> = (0..45)
+        .map(|n| (pitch(&out, 0.55 + 0.02 * f64::from(n), 57.0) - 57.0) * 100.0)
+        .collect();
+    let (low, high) = places
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(low, high), &at| (low.min(at), high.max(at)));
+    assert!(
+        (48.0..66.0).contains(&(high - low)),
+        "{low:.0} to {high:.0} cents: the singer's 60 wide"
+    );
     assert!((high + low).abs() / 2.0 < 5.0, "{low:.0} to {high:.0} cents: about the note");
 }
 

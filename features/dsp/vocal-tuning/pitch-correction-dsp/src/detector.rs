@@ -145,7 +145,10 @@ impl Detector {
         let lag = kept.or_else(|| peaks().find(|&lag| self.likeness[lag] > highest * NEAR_HIGHEST))?;
         let (aside, alike) = summit(self.likeness[lag - 1], self.likeness[lag], self.likeness[lag + 1]);
         let look = self.exactly((lag as f64 + aside) * self.step as f64);
-        Some(Look { alike: look.alike.max(alike), ..look })
+        Some(Look {
+            alike: look.alike.max(alike),
+            ..look
+        })
     }
 
     /// The period to a small part of a sample, from about what it is.
@@ -169,7 +172,10 @@ impl Detector {
             }
         }
         let (aside, alike) = summit(like(best.0 - 1), best.1, like(best.0 + 1));
-        Look { period: best.0 as f64 + aside, alike }
+        Look {
+            period: best.0 as f64 + aside,
+            alike,
+        }
     }
 }
 
@@ -204,7 +210,11 @@ fn low_pass(step: usize) -> Vec<f32> {
     let raw: Vec<f64> = (0..length)
         .map(|n| {
             let x = n as f64 - half;
-            let sinc = if x == 0.0 { 2.0 * cut } else { (2.0 * std::f64::consts::PI * cut * x).sin() / (std::f64::consts::PI * x) };
+            let sinc = if x == 0.0 {
+                2.0 * cut
+            } else {
+                (2.0 * std::f64::consts::PI * cut * x).sin() / (std::f64::consts::PI * x)
+            };
             sinc * (0.5 + 0.5 * (std::f64::consts::PI * x / (half + 1.0)).cos())
         })
         .collect();
@@ -221,7 +231,11 @@ struct Ring {
 
 impl Ring {
     fn new(length: usize) -> Ring {
-        Ring { samples: vec![0.0; length * 2], length, at: 0 }
+        Ring {
+            samples: vec![0.0; length * 2],
+            length,
+            at: 0,
+        }
     }
 
     fn clear(&mut self) {

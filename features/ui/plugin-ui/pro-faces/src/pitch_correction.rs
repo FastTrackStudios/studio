@@ -16,8 +16,18 @@ const H: f64 = 630.0;
 const POWER: &str = "tune/on";
 /// Whether each note is on, C first.
 const KEY_FEEDS: [&str; 12] = [
-    "pitch_key_0", "pitch_key_1", "pitch_key_2", "pitch_key_3", "pitch_key_4", "pitch_key_5", "pitch_key_6", "pitch_key_7", "pitch_key_8",
-    "pitch_key_9", "pitch_key_10", "pitch_key_11",
+    "pitch_key_0",
+    "pitch_key_1",
+    "pitch_key_2",
+    "pitch_key_3",
+    "pitch_key_4",
+    "pitch_key_5",
+    "pitch_key_6",
+    "pitch_key_7",
+    "pitch_key_8",
+    "pitch_key_9",
+    "pitch_key_10",
+    "pitch_key_11",
 ];
 /// Cents either side of the note the trace shows.
 const REACH: f64 = 100.0;
@@ -76,7 +86,17 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
     let shown = [
         ("SUNG", "sung-note", AMBER, note()),
         ("GOES TO", "aimed-note", ACCENT, note()),
-        ("MOVED", "pull", TEXT, ValueFormat { decimals: Some(0), unit: Some(" ct".into()), sign: true, ..ValueFormat::default() }),
+        (
+            "MOVED",
+            "pull",
+            TEXT,
+            ValueFormat {
+                decimals: Some(0),
+                unit: Some(" ct".into()),
+                sign: true,
+                ..ValueFormat::default()
+            },
+        ),
     ];
     for (at, (legend, stream, color, format)) in shown.into_iter().enumerate() {
         reading(b, now, legend, stream, color, format, 28.0 + 53.0 * at as f64);
@@ -143,15 +163,23 @@ fn keys(b: &mut Builder<'_>, sheet: &mut Sheet, parent: NodeId, (x, y, w, h): (f
         let mut lit = draw::rect("lit", 1.0, 1.0, each - 6.0, h - 2.0, draw::solid(&format!("{ACCENT}90")));
         lit.corner_radii = CornerRadii::uniform(4.0);
         let lit = b.add(on, draw::stroked(lit, ACCENT, 1.5));
-        let control = Control::new(ControlKind::Readout).bound(Binding::stream(format!("{NS}/key-{at}"))).slot(SlotRole::Glow, lit.0);
+        let control = Control::new(ControlKind::Readout)
+            .bound(Binding::stream(format!("{NS}/key-{at}")))
+            .slot(SlotRole::Glow, lit.0);
         b.controls.insert(on, control);
     }
     for (at, switch) in switches.iter().enumerate() {
         let id = pitch_correction::SWITCH_IDS[at];
         sheet.take(id);
         let press = b.add(row, draw::frame(id, at as f64 * each + 2.0, 0.0, each - 4.0, h));
-        b.add(press, draw::text("name", &switch.name, 0.0, 16.0, each - 4.0, 22.0, TEXT, TextAlign::Center));
-        let value = b.add(press, draw::text("value", "", 0.0, h - 24.0, each - 4.0, 10.0, DIM, TextAlign::Center));
+        b.add(
+            press,
+            draw::text("name", &switch.name, 0.0, 16.0, each - 4.0, 22.0, TEXT, TextAlign::Center),
+        );
+        let value = b.add(
+            press,
+            draw::text("value", "", 0.0, h - 24.0, each - 4.0, 10.0, DIM, TextAlign::Center),
+        );
         let control = Control::new(ControlKind::Button { mode: ButtonMode::Cycle })
             .bound(Binding::param(sheet.address(id)))
             .slot(SlotRole::Value, value.0);
