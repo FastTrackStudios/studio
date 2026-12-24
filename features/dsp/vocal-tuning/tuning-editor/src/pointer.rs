@@ -218,8 +218,7 @@ fn dragged(
     scene: &Scene,
     camera: &Camera,
     (from, to): (Point, Point),
-    blob: &Blob,
-    part: Part,
+    (blob, part): (&Blob, Part),
     picked: &Picked,
     way: Way,
     held: tool::Held,
@@ -360,7 +359,7 @@ impl Tool for Hand {
                         let time = scene.tool == TuningTool::Main && (*part != Part::Body || across > down);
                         *way = if time { Way::Time } else { Way::Pitch };
                     }
-                    let (actions, said) = dragged(&scene, &camera, (*from, *at), blob, *part, picked, *way, *held);
+                    let (actions, said) = dragged(&scene, &camera, (*from, *at), (blob, *part), picked, *way, *held);
                     show(Act::Tune(actions), Some(said))
                 }
                 Some(Holding::Spent) | None => Out::Nothing,
@@ -374,7 +373,7 @@ impl Tool for Hand {
                     picked,
                     way,
                 }) if way != Way::Undecided => Out::Commit(vec![Act::Tune(
-                    dragged(&scene, &camera, (from, *at), &blob, part, &picked, way, *held).0,
+                    dragged(&scene, &camera, (from, *at), (&blob, part), &picked, way, *held).0,
                 )]),
                 Some(Holding::Sweep { from, kept }) => {
                     let mut picked = Picked::new();

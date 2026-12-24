@@ -87,8 +87,11 @@ fn asked(take: &Take) -> Rc<Vec<f32>> {
     Rc::new(vocal_tuning_dsp::asked_curve(&sung.pitch, &tuning.notes))
 }
 
+/// Each take's curve, as it's asked to be sung.
+type Curves = Vec<Rc<Vec<f32>>>;
+
 /// `takes` with `actions` done to them, and the curves of those changed.
-fn with(takes: &[Take], curves: &[Rc<Vec<f32>>], actions: &[TuningAction]) -> Option<(Vec<Take>, Vec<Rc<Vec<f32>>>)> {
+fn with(takes: &[Take], curves: &[Rc<Vec<f32>>], actions: &[TuningAction]) -> Option<(Vec<Take>, Curves)> {
     let changed = applied(takes, actions).ok()?;
     let (mut takes, mut curves) = (takes.to_vec(), curves.to_vec());
     for (id, tuning) in changed {
