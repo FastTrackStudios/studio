@@ -97,6 +97,24 @@ impl Heard {
         midi_item::MidiItem::of(&self.item).is_some_and(|notes| notes.notes.values().any(|note| note.channel >= chart_midi::MELODY_CHANNEL))
     }
 
+    /// A song with nothing in it: what a chart that says nothing yet plays.
+    #[must_use]
+    pub fn nothing() -> Heard {
+        Heard {
+            song: Arc::default(),
+            folder: PathBuf::new(),
+            ends: 0.0,
+            speed: 1.0,
+            plays: Plays::All,
+            item: midi_item::MidiItem::new().item(item::ItemId(0), track::TrackId(0), 0.0, 0.0),
+            tempo: tempo_map::TempoMap::default(),
+            references: Vec::new(),
+            count_in: None,
+            click: false,
+            looped: None,
+        }
+    }
+
     /// Whether anything but the chart plays: the piano has something to be
     /// level with.
     #[must_use]
@@ -148,7 +166,7 @@ pub fn heard(chart: &OpenChart) -> Result<Heard, String> {
     let notation = midi_item::MidiItem::of(item).ok_or("the chart's item isn't MIDI")?;
     let voiced = chart_midi::piano::piano(&notation);
     let (song, ends, references) = match &chart.song {
-        Some(song) => (song.clone(), song.end(), song_references(song, &folder)),
+        Some(song) => ((**song).clone(), song.end(), song_references(song, &folder)),
         None => {
             let recording = media_reference(chart, &folder);
             let song = with_recording(&project, recording.as_ref());

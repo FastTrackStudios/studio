@@ -252,12 +252,13 @@ fn the_count_in_clicks_its_beats_and_stops_for_bar_one() {
     let peaks = engine.report().peaks;
     assert!(peaks.click > 0.4 && peaks.piano == 0.0 && peaks.reference == 0.0, "{peaks:?}");
 
-    // The recording alone is the recording: no click in it.
+    // The piano muted, it's still counted in.
     engine.stop();
     engine.mix(0.0);
     engine.play(0.0);
-    let out = engine.render_interleaved(u64::from(RATE) * 2, QUANTUM);
-    assert!(out.iter().all(|s| s.abs() < 1e-6), "the recording's end of the mix has no click");
+    engine.render_interleaved(u64::from(RATE) * 2, QUANTUM);
+    let peaks = engine.report().peaks;
+    assert!(peaks.click > 0.4 && peaks.piano == 0.0, "the click is its own: {peaks:?}");
 
     // A chart with no count-in has no click.
     let plain = OpenChart::new("Plain", "Plain - Test\n#C 120bpm 4/4\n\nVS 2\nC\nF\n");

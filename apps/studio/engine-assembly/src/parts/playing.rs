@@ -32,15 +32,22 @@ impl Engine {
         if self.session_folder().is_some() {
             return Err(NotPlayed::SessionOpen);
         }
-        let changes = session_text::changes(&self.project.state(), project);
+        let mut now = self.project.state();
         let folder = media.to_string_lossy();
         let moved = {
-            let now = self.media_folder.lock().unwrap_or_else(PoisonError::into_inner);
-            *now != folder && !(folder.is_empty() && *now == ".")
+            let last = self.media_folder.lock().unwrap_or_else(PoisonError::into_inner);
+            *last != folder && !(folder.is_empty() && *last == ".")
         };
         if moved {
+            // The last song's items go first: a recording of the same name
+            // in the next song's folder is another one, opened again.
+            let mut bare = now.clone();
+            bare.items = Default::default();
+            self.project.execute_all(session_text::changes(&now, &bare))?;
             self.media_in(media);
+            now = self.project.state();
         }
+        let changes = session_text::changes(&now, project);
         if !changes.is_empty() {
             self.project.execute_all(changes)?;
         }
@@ -56,11 +63,7 @@ impl Engine {
     /// The metronome, when it's on, only on the beats from `span`'s start to
     /// its end (a count-in's), or on every beat.
     pub fn click_only_between(&self, span: Option<(time::Seconds, time::Seconds)>) {
-        self.mix
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .metronome
-            .only_between(span);
+        self.mix.lock().unwrap_or_else(PoisonError::into_inner).metronome.only_between(span);
     }
 
     /// Whether played slower or faster the recordings keep their pitch

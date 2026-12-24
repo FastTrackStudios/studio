@@ -3,11 +3,11 @@
 //! own, and only heard: the chart, its song and anyone joined to it never
 //! change.
 //!
-//! The player is told a song already practised ([`Heard::practised`]): its
-//! tempos, items and recordings placed as they come at that speed, so every
-//! player plays it with nothing of its own to do. The window goes on
-//! counting in the song's own seconds, and only what goes to the player and
-//! comes from it is in the player's ([`Practice::to_player`]).
+//! The player is told the song and how it's practised
+//! ([`Heard::practised`]), everything in the song's own seconds: an engine
+//! that plays at another speed itself is only told it. The browser's can't,
+//! and is given the song placed as it comes at that speed
+//! ([`Heard::retimed`]).
 
 use app_frame::look::{DIM, INK, PILL, RIM};
 use chart::ChartPage;
@@ -310,7 +310,6 @@ mod tests {
         assert_eq!((0..40).fold(now, |at, _| at.stepped(-1)).speed, SLOWEST);
         assert_eq!((0..40).fold(now, |at, _| at.stepped(1)).speed, FASTEST);
         assert_eq!(now.at(f64::NAN).speed, 1.0);
-
     }
 
     #[test]

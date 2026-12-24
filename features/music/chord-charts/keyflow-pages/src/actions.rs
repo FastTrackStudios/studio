@@ -984,8 +984,8 @@ impl Action {
             | Action::CopyChords
             | Action::Frets => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
-            Action::Mix(step) if step > 0 => "[",
-            Action::Mix(_) => "]",
+            Action::Mix(step) if step > 0 => "]",
+            Action::Mix(_) => "[",
             Action::Speed(step) if step > 0 => "Ctrl+Alt+=",
             Action::Speed(_) => "Ctrl+Alt+-",
             Action::Loop => "Ctrl+Alt+L",

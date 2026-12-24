@@ -143,6 +143,8 @@ pub struct Keyflow {
     pub practices: Signal<std::collections::HashMap<String, Practice>>,
     /// Whether the chart has a reference recording to mix with.
     pub has_reference: Signal<bool>,
+    /// Where the song the player has ends, seconds.
+    ends: Signal<f64>,
     /// Whether the chart has a melody to play beside its chords.
     pub has_melody: Signal<bool>,
     /// The tempo the palette's tempo change writes, beats a minute.
@@ -356,6 +358,7 @@ impl Keyflow {
             practising: Signal::default(),
             practices: Signal::default(),
             has_reference: Signal::new(false),
+            ends: Signal::new(f64::INFINITY),
             has_melody: Signal::new(false),
             section_bars: Signal::new(8),
             clipboard: Signal::new(None),
@@ -1113,6 +1116,8 @@ impl Keyflow {
             .unwrap_or(*self.resume.peek());
         let from = self.practice_now().starting(&self.last_page.peek(), from);
         self.tell_player();
+        // Where it ended, it's over: from the top again.
+        let from = if from >= *self.ends.peek() { 0.0 } else { from };
         player.0.play(from);
         let (mut playhead, mut note) = (self.playhead, self.note);
         playhead.set(from);
@@ -1182,6 +1187,8 @@ impl Keyflow {
                 if *has_melody.peek() != heard.has_melody() {
                     has_melody.set(heard.has_melody());
                 }
+                let mut ends = self.ends;
+                ends.set(heard.ends);
                 let practice = self.practice_now();
                 let at = self.playhead.peek().max(*self.resume.peek());
                 let looped = practice
@@ -1189,7 +1196,14 @@ impl Keyflow {
                     .and_then(|bars| crate::practise::span(&self.last_page.peek(), bars, at));
                 player.0.follow(&heard.practised(practice, looped));
             }
-            Err(why) => tracing::debug!(%why, "keyflow: nothing to hear"),
+            Err(why) => {
+                tracing::debug!(%why, "keyflow: nothing to hear");
+                // Playing, it plays on as it last read; stopped, Play never
+                // plays another chart's song.
+                if *self.playhead.peek() < 0.0 {
+                    player.0.follow(&crate::playback::Heard::nothing());
+                }
+            }
         }
     }
 

@@ -937,11 +937,13 @@ mod window {
         struck: std::cell::RefCell<Vec<Vec<u8>>>,
         playing: std::cell::Cell<bool>,
         moved: std::cell::Cell<u32>,
+        from: std::cell::Cell<f64>,
     }
 
     impl crate::playback::Playback for Told {
         fn follow(&self, _: &crate::playback::Heard) {}
-        fn play(&self, _: f64) {
+        fn play(&self, from: f64) {
+            self.from.set(from);
             self.playing.set(true);
             self.moved.set(self.moved.get() + 1);
         }
@@ -1031,6 +1033,18 @@ mod window {
         window.in_runtime(|| state().run(crate::actions::Action::Stop));
         click(&mut window, "[data-kind=note][data-bar=1]", &mut at);
         assert_eq!(struck(), [[61]], "stopped: heard again");
+
+        for (resume, from) in [(2.0, 2.0), (1_000.0, 0.0)] {
+            window.in_runtime(|| {
+                let mut at = state().resume;
+                at.set(resume);
+                let mut page = state().page;
+                page.write().selected = notation_view::gesture::Selected::Nothing;
+                state().run(crate::actions::Action::Play);
+                state().run(crate::actions::Action::Stop);
+            });
+            assert_eq!(told.from.get(), from, "on from where it stopped, from the top where it ended");
+        }
     }
 
     /// The menu opened by its state: `Headless` has no right button to press.

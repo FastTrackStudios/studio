@@ -3,6 +3,7 @@
 //! on a thread of its own, so the window never waits for it; it is handed
 //! the song as a value and opens no session, so nothing is saved.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -11,6 +12,9 @@ use std::time::{Duration, Instant};
 use keyflow_pages::playback::{Heard, Playback};
 use midi_device::{MidiDevice as _, MidiDeviceAction};
 use midi_ports::{Clock, MidiPorts};
+use mixer::MixerAction;
+use project::{ProjectAction, ProjectState};
+use studio_assembly::effects::Loading;
 use studio_engine::{ChartPiano, Config, Engine, Output};
 use time::Seconds;
 use transport::{Transport as _, TransportAction, TransportRef};
@@ -41,7 +45,10 @@ struct Shared {
     transport: OnceLock<TransportRef>,
     /// Asked to play from here, and not playing yet.
     wanted: Mutex<Option<f64>>,
+    /// Why nothing sounds, when the computer is why.
     silent: Mutex<Option<String>>,
+    /// Why the piano doesn't, yet or at all.
+    piano: Mutex<Option<String>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -93,7 +100,7 @@ fn playing() -> Config {
         inputs: 0,
         dmx: studio_engine::DmxOutput::Off,
         prepare_set: false,
-        peaks: false,
+        keep_beside_media: false,
         ..Config::default()
     }
 }
@@ -123,7 +130,7 @@ impl Playback for EnginePlayer {
     }
 
     fn silent(&self) -> Option<String> {
-        lock(&self.shared.silent).clone()
+        lock(&self.shared.silent).clone().or_else(|| lock(&self.shared.piano).clone())
     }
 
     fn level(&self, piano: f32) {
@@ -141,11 +148,27 @@ fn seconds_at(transport: &TransportRef) -> f64 {
     seconds
 }
 
+/// Says how the loading of the piano `pack` goes, for the window to show.
+fn tell_piano(pack: &Path, shared: &Arc<Shared>) -> studio_assembly::effects::TellLoading {
+    let (pack, shared) = (pack.to_owned(), shared.clone());
+    Arc::new(move |instrument, how| {
+        if instrument != pack {
+            return;
+        }
+        *lock(&shared.piano) = match how {
+            Loading::Started => Some("The piano is loading".to_owned()),
+            Loading::Done => None,
+            Loading::Failed(why) => Some(format!("The piano didn't load: {why}")),
+        };
+    })
+}
+
 /// The engine started, on the null device where there's no sound card: the
 /// page follows all the same.
-fn start(config: Config, shared: &Shared) -> Option<Engine> {
+fn start(config: Config, pack: &Path, shared: &Arc<Shared>) -> Option<Engine> {
     let made = |config| {
-        let engine = studio_engine::start_with_effects(config, studio_assembly::built_in_effects())?;
+        let effects = studio_assembly::built_in_effects_telling(tell_piano(pack, shared));
+        let engine = studio_engine::start_with_effects(config, effects)?;
         for part in studio_assembly::engine_parts() {
             engine.register(part);
         }
@@ -166,20 +189,65 @@ fn start(config: Config, shared: &Shared) -> Option<Engine> {
 }
 
 /// The engine's thread: what the window asks, in order, until it's gone.
-fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Shared) {
+fn run(config: Config, pack: &Path, asked: &Receiver<Ask>, shared: &Arc<Shared>) {
     if !pack.is_file() {
-        *lock(&shared.silent) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
+        *lock(&shared.piano) = Some(format!("No piano: put the Salamander Grand pack at {}", pack.display()));
     }
-    let Some(engine) = start(config, shared) else { return };
+    let Some(engine) = start(config, pack, shared) else {
+        // Nothing plays here: said (`silent`), and never shown as playing.
+        while asked.recv().is_ok() {
+            *lock(&shared.wanted) = None;
+        }
+        return;
+    };
     let _ = shared.transport.set(engine.transport.clone());
     let mut desk = Desk::new(engine, pack);
     loop {
         match asked.recv_timeout(desk.due()) {
-            Ok(ask) => desk.answer(ask, asked, shared),
+            Ok(ask) => desk.answer(ask, shared),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         desk.look();
+    }
+}
+
+/// `song` with no track of its own listening to the keyboard: the notes
+/// struck are the piano's, and nothing is recorded here.
+fn played_only(song: &ProjectState) -> Cow<'_, ProjectState> {
+    let armed = song.mixer.strips().filter(|(_, strip)| strip.armed);
+    let disarm: Vec<ProjectAction> = armed.map(|(id, _)| MixerAction::SetRecordArm { id, armed: false }.into()).collect();
+    match song.apply_all(&disarm) {
+        Ok(song) if !disarm.is_empty() => Cow::Owned(song),
+        _ => Cow::Borrowed(song),
+    }
+}
+
+/// Whether `song` is mixed with plug-ins of others' making.
+fn has_plugins(song: &ProjectState) -> bool {
+    let layers = song.effects.chains().iter().flat_map(|owned| &owned.chain.lanes);
+    layers
+        .flat_map(|layer| &layer.blocks)
+        .any(|block| matches!(block.kind, signal::BlockKind::Plugin(_)))
+}
+
+/// Where this computer's plug-ins are, as every app of the family looks.
+fn plugin_folders() -> Vec<PathBuf> {
+    let platform = studio_config::Platform {
+        config_dir: dirs::config_dir(),
+        data_dir: dirs::data_dir(),
+        home_dir: dirs::home_dir(),
+    };
+    let read = |file: &Path| match std::fs::read_to_string(file) {
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
+    };
+    match studio_config::load(&|name| std::env::var(name).ok(), &platform, &read) {
+        Ok(config) => config.plugin_folders,
+        Err(why) => {
+            tracing::warn!(%why, "keyflow: the plug-in folders couldn't be read");
+            Vec::new()
+        }
     }
 }
 
@@ -194,6 +262,8 @@ struct Desk {
     until: Instant,
     /// Where the song ends, unless it goes round.
     ends: Option<f64>,
+    /// Whether plug-ins are hosted: from the first song that has any.
+    hosting: bool,
     reported: Instant,
 }
 
@@ -209,16 +279,20 @@ impl Desk {
         }
         // Slower or faster, the recordings keep their pitch.
         engine.keep_pitch(true);
+        let piano = ChartPiano {
+            keyboard: true,
+            ..ChartPiano::new(pack.to_string_lossy())
+        };
+        // Loaded from the start: a first chart is written with it sounding.
+        engine.play_chart(Some(piano.clone()));
         Desk {
             engine,
             keys,
-            piano: ChartPiano {
-                keyboard: true,
-                ..ChartPiano::new(pack.to_string_lossy())
-            },
+            piano,
             struck: Vec::new(),
             until: Instant::now(),
             ends: None,
+            hosting: false,
             reported: Instant::now(),
         }
     }
@@ -239,16 +313,20 @@ impl Desk {
         }
     }
 
-    fn answer(&mut self, ask: Ask, _asked: &Receiver<Ask>, shared: &Shared) {
+    fn answer(&mut self, ask: Ask, shared: &Shared) {
         match ask {
             Ask::Follow(heard) => self.follow(&heard),
             Ask::Play(from) => {
-                self.let_go();
-                self.told(TransportAction::Seek { seconds: from });
-                self.told(TransportAction::Play);
-                // Playing from the block that takes it, a few milliseconds on.
+                // Stopped, or sent elsewhere, before it came to this.
+                if *lock(&shared.wanted) != Some(from) {
+                    return;
+                }
+                self.play(from);
+                // There from the block that takes it, a few milliseconds on.
+                let transport = &self.engine.transport;
+                let there = || transport.state().playing && (from..from + 1.0).contains(&(seconds_at(transport) + 1e-3));
                 let asked = Instant::now();
-                while !self.engine.transport.state().playing && asked.elapsed() < Duration::from_millis(500) {
+                while !there() && asked.elapsed() < Duration::from_millis(500) {
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 let mut wanted = lock(&shared.wanted);
@@ -258,32 +336,51 @@ impl Desk {
                 }
             }
             Ask::Stop => self.told(TransportAction::Stop),
-            Ask::Level(level) => {
-                self.piano.gain = f64::from(level.clamp(0.0, 1.0));
-                self.piano.muted = level <= 0.0;
-                self.engine.play_chart(Some(self.piano.clone()));
-            }
+            Ask::Level(level) => self.level(level),
             Ask::Strike(pitches) => self.strike(pitches),
         }
     }
 
+    fn play(&mut self, from: f64) {
+        self.let_go();
+        self.told(TransportAction::Seek { seconds: from });
+        self.told(TransportAction::Play);
+    }
+
+    fn level(&mut self, level: f32) {
+        self.piano.gain = f64::from(level.clamp(0.0, 1.0));
+        self.piano.muted = level <= 0.0;
+        self.engine.play_chart(Some(self.piano.clone()));
+    }
+
     fn follow(&mut self, heard: &Heard) {
-        if let Err(why) = self.engine.play_project(&heard.song, &heard.folder) {
+        // The plug-ins its mix is made with, looked for when a song has some.
+        if !self.hosting && has_plugins(&heard.song) {
+            self.hosting = true;
+            self.engine.host_plugins(plugin_folders());
+        }
+        if let Err(why) = self.engine.play_project(&played_only(&heard.song), &heard.folder) {
             tracing::warn!(%why, "keyflow: the song isn't played");
             return;
         }
         self.piano.plays = heard.plays;
         self.engine.play_chart(Some(self.piano.clone()));
         self.told(TransportAction::SetPlayRate { rate: heard.speed });
-        self.engine
-            .click_only_between(heard.count_in.filter(|_| !heard.click).map(|(from, to)| (Seconds(from), Seconds(to))));
+        self.engine.click_only_between(
+            heard
+                .count_in
+                .filter(|_| !heard.click)
+                .map(|(from, to)| (Seconds(from), Seconds(to))),
+        );
         // The song's own click counts it in; pressed, the metronome clicks too.
         let counts = heard.count_in.is_some() && !self.engine.song_has_a_click();
         self.told(TransportAction::SetMetronome { on: heard.click || counts });
         if let Some((start, end)) = heard.looped {
             self.told(TransportAction::SetLoopRange { start, end });
         }
-        self.told(TransportAction::SetLooping { on: heard.looped.is_some() });
+        self.told(TransportAction::SetLooping {
+            on: heard.looped.is_some(),
+        });
         self.ends = heard.looped.is_none().then_some(heard.ends);
     }
 
@@ -327,7 +424,10 @@ impl Desk {
             self.let_go();
         }
         let transport = &self.engine.transport;
-        if self.ends.is_some_and(|ends| transport.state().playing && seconds_at(transport) >= ends + RING_OUT) {
+        if self
+            .ends
+            .is_some_and(|ends| transport.state().playing && seconds_at(transport) >= ends + RING_OUT)
+        {
             self.told(TransportAction::Stop);
         }
         if self.reported.elapsed() >= REPORT {
@@ -336,3 +436,6 @@ impl Desk {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
