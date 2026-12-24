@@ -3,7 +3,6 @@ mod agent_do;
 mod app;
 mod audio_editor;
 mod bays;
-mod big_song;
 mod chart_keys;
 mod common;
 mod dock_actions;
