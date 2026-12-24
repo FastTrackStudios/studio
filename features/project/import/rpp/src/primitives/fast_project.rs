@@ -150,9 +150,12 @@ fn requires_structured_tokens(block_name: &str) -> bool {
     )
 }
 
+/// A line to pass over: empty, or a `#` or `;` comment (neither is in
+/// base64's alphabet). Not `//`: a plug-in state's base64 line may start
+/// with it (an Ozone 12's did, and its state was lost).
 #[inline]
 fn is_skippable_trimmed(line: &str) -> bool {
-    line.is_empty() || line.starts_with("//") || line.starts_with('#') || line.starts_with(';')
+    line.is_empty() || line.starts_with('#') || line.starts_with(';')
 }
 
 fn parse_single_block_lines(lines: &[&str], base_line_no: usize) -> Result<RppBlock, String> {
