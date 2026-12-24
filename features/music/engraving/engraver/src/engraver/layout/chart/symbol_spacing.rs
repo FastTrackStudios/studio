@@ -125,7 +125,8 @@ pub fn chord_onset_beat(measure: &Measure, chord_idx: usize, time_signature: (u8
                     if elem_idx == 0
                         && let Some((true, amount)) = c.push_pull
                     {
-                        beats += amount.to_beats();
+                        // Quarter notes, in this meter's beats.
+                        beats += amount.to_beats() * f64::from(ts.denominator) / 4.0;
                     }
                     seen_chords += 1;
                 }

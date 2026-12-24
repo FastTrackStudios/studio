@@ -139,9 +139,7 @@ impl<'a> ChartParser<'a> {
 
             for (measure_idx, measure) in section.measures().iter().enumerate() {
                 for (chord_idx, chord) in measure.chords.iter().enumerate() {
-                    if let Some((is_push, amount)) = chord.push_pull {
-                        let _adjustment = Self::push_pull_to_duration(amount);
-
+                    if let Some((is_push, _)) = chord.push_pull {
                         // Check if this is the first chord overall
                         let is_first = measure_idx == 0 && chord_idx == 0;
 
@@ -221,7 +219,7 @@ impl<'a> ChartParser<'a> {
             let mut i = 0;
             while i < all_chords.len() {
                 if let Some((is_push, amount)) = all_chords[i].push_pull {
-                    let adjustment = Self::push_pull_to_duration(amount);
+                    let adjustment = Self::push_pull_to_duration(amount, time_sig);
 
                     if let (true, Some(rest)) = (is_push, rest_before[i]) {
                         // After a rest: the rest gives the time, the chord before keeps its own.
@@ -285,10 +283,11 @@ impl<'a> ChartParser<'a> {
         }
     }
 
-    /// Convert push/pull amount to beat adjustment
-    pub(super) fn push_pull_to_duration(amount: PushPullAmount) -> f64 {
-        // Use the new to_beats method which handles triplets and tuplets
-        amount.to_beats()
+    /// A push or pull's length in beats of `meter`: a note value, the same in
+    /// every meter (`'` is an eighth, half a beat of 4/4 and one of 7/8).
+    pub(super) fn push_pull_to_duration(amount: PushPullAmount, meter: TimeSignature) -> f64 {
+        // `to_beats` counts quarter notes; it handles triplets and tuplets.
+        amount.to_beats() * f64::from(meter.denominator) / 4.0
     }
 
     /// Calculate absolute positions for all elements in the chart
@@ -318,7 +317,7 @@ impl<'a> ChartParser<'a> {
                         RhythmElement::Chord(chord) => {
                             // Calculate position adjustment for push/pull
                             let position_adjustment = if let Some((is_push, amount)) = chord.push_pull {
-                                let adjustment_beats = Self::push_pull_to_duration(amount);
+                                let adjustment_beats = Self::push_pull_to_duration(amount, current_time_sig);
                                 if is_push { -adjustment_beats } else { adjustment_beats }
                             } else {
                                 0.0

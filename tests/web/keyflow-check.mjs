@@ -1124,6 +1124,10 @@ async function editing(root, node, put, elsewhere) {
     const refused = await phone.evaluate(`document.querySelector("[data-phone-said]")?.textContent ?? ""`);
     console.log(`  meter 7/8 on the fixture song: ${(await field("meter")) === "7/8" ? "taken" : `refused: ${refused}`}`);
     await phone.shot("meter-7-8");
+    // Kept before the page is closed: what comes after edits the song in this meter, every run.
+    const inSeven = (await field("meter")) === "7/8";
+    await nowait(2500);
+    check(at("the last meter typed is kept"), !inSeven || (await stored(node, SONG)).includes("7/8"));
   } finally {
     check(at("phone: the console has no errors"), phone.errors.length === 0, phone.errors.slice(0, 5).join(" | "));
     await phone.close();

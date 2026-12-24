@@ -167,6 +167,25 @@ fn a_downbeat_pushed_over_the_barline_comes_back() {
     }
 }
 
+/// Where each chord sounds, in quarter notes: a pushed one its note value
+/// early, the others on their beats, in every meter.
+#[test]
+fn a_pushed_chord_sounds_its_note_value_early() {
+    let starts = |meter: &str, line: &str| {
+        let chart = parse(&format!("Song - Band\n#C 90bpm {meter}\n\nVS 2\n{line}\n"));
+        let midi = write(&chart, &written_bars(&chart));
+        let mut starts: Vec<f64> = midi.notes.values().map(|note| note.start as f64 / 960.0).collect();
+        starts.sort_by(f64::total_cmp);
+        starts.dedup();
+        starts
+    };
+    assert_eq!(starts("4/4", "C // 'D // | F // G //"), [0.0, 1.5, 4.0, 6.0]);
+    assert_eq!(starts("4/4", "C // D // | 'F // G //"), [0.0, 2.0, 3.5, 6.0]);
+    assert_eq!(starts("4/4", "C // D // | ''F // ''G //"), [0.0, 2.0, 3.75, 5.75]);
+    assert_eq!(starts("6/8", "C_4. 'D_4. | 'F_4. G_4."), [0.0, 1.0, 2.5, 4.5]);
+    assert_eq!(starts("7/8", "C_2 D_4. | 'F_2 G_4."), [0.0, 2.0, 3.0, 5.5]);
+}
+
 #[test]
 fn a_second_verse_comes_back_as_its_own_lane() {
     let lanes = "[lyrics 1]\n@1 First I went @2 down the @3 ri- ver\n@4 bank\n[lyrics 2]\n@1 Then I came @2:3 back with the @3 rain\n";
