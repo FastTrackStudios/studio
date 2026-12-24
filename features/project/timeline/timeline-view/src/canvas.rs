@@ -415,7 +415,7 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     item.offset.as_seconds().to_bits(),
                     item.rate.to_bits(),
                     item.fade_in.to_bits(),
-                    item.fade_out.to_bits(),
+                    item.level.key(),
                     item.lane.map(|lane| lane.0),
                     item.warp.as_ref().map(|warp| key_of(format!("{warp:?}"))),
                 ),
@@ -504,11 +504,14 @@ pub(crate) fn draw_items(from: &ItemsFrom<'_>, memo: &std::cell::RefCell<ShownMe
                     if let Some(renders) = &renders {
                         renders.waveforms.set(renders.waveforms.get() + 1);
                     }
-                    wave = Some(Arc::new(timeline_lanes::waveform::PeaksWave {
-                        peaks,
-                        warp: item.plays(),
-                        length: item.length.as_seconds(),
-                    }));
+                    wave = Some(crate::levelled::levelled(
+                        Arc::new(timeline_lanes::waveform::PeaksWave {
+                            peaks,
+                            warp: item.plays(),
+                            length: item.length.as_seconds(),
+                        }),
+                        item.level,
+                    ));
                     (None, version)
                 }
                 None => (None, 0),
@@ -835,11 +838,14 @@ fn folded_wave(
             continue;
         };
         let role = roles.get(&*item.track_guid).copied().unwrap_or(LaneRole::Other);
-        let wave: Arc<dyn arrangement_canvas::Wave> = Arc::new(timeline_lanes::waveform::PeaksWave {
-            peaks,
-            warp: item.plays(),
-            length: item.length.as_seconds(),
-        });
+        let wave = crate::levelled::levelled(
+            Arc::new(timeline_lanes::waveform::PeaksWave {
+                peaks,
+                warp: item.plays(),
+                length: item.length.as_seconds(),
+            }),
+            item.level,
+        );
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {
             Some((_, members)) => members.push((at, wave)),

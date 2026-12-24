@@ -364,6 +364,8 @@ fn notes_carried_sideways_by_touch_go_to_another_place() {
         let by = |x, y| Point { x, y };
         held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
         assert!(held.goes_to(&geometry).is_some());
+        let drawn = held.shadow(&context, &geometry, by(0.0, 0.0), 1.0).expect("drawn");
+        assert_eq!((drawn.at.bar, drawn.top), (1, 100.0), "drawn where it goes");
         held.lifted(&mut context, None)
     };
     let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {
@@ -682,10 +684,25 @@ fn flams_drags_and_grace_notes_take_each_other_s_place_on_the_notes_selected() {
 }
 
 #[test]
-fn a_fall_and_a_staccatissimo_go_on_a_note_and_off() {
+fn x_flips_the_stems_of_the_notes_selected_and_back() {
+    let mut page = Page::new(&["C:44 D:44-x E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    for written in ["C:44-down D:44-x-down", "C:44 D:44-x"] {
+        assert_eq!(page.run(ChartViewAction::FlipStem), 1);
+        assert_eq!(page.model().score.bars[0].to_melody(), format!("m{{ {written} E:44 F:44 }}"));
+    }
+}
+
+#[test]
+fn a_fall_a_staccatissimo_and_let_ring_go_on_a_note_and_off() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
     page.click("note:1.0.96.0", PLAIN);
-    for (mark, written) in [(NoteMark::Fall, "D:44-fall"), (NoteMark::Staccatissimo, "D:44-!")] {
+    for (mark, written) in [
+        (NoteMark::Fall, "D:44-fall"),
+        (NoteMark::Staccatissimo, "D:44-!"),
+        (NoteMark::LetRing, "D:44-lv"),
+    ] {
         for on in [true, false] {
             assert_eq!(page.run(ChartViewAction::ToggleNoteMark { mark }), 1);
             let line = page.model().score.bars[0].to_melody();
@@ -716,13 +733,14 @@ fn ctrl_delete_on_notes_that_fill_several_bars_removes_them_all() {
     page.read(&text);
     page.click("note:2.0.0.0", PLAIN);
     page.click("note:3.0.192.0", SHIFT);
-    let removed = |bar: u32| ChartAction::RemoveBar { bar };
     {
         let mut context = page.context.borrow_mut();
-        assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), Some(removed(3)));
-        assert_eq!(std::mem::take(&mut context.more), [removed(2)]);
+        assert_eq!(
+            tools::run(&mut context, ChartViewAction::ChartRemoveBar),
+            Some(ChartAction::RemoveBars { from: 2, to: 3 })
+        );
         assert_eq!(context.editing.selected, Selected::Bar(2));
-        // Every bar of a section can't go: none does.
+        // Every bar of the chart can't go: none does.
         context.editing.selected = Selected::Bars { from: 1, to: 4 };
         assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), None);
         assert!(context.more.is_empty() && context.said.is_some());

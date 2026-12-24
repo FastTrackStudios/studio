@@ -84,6 +84,17 @@ impl fmt::Display for What {
                 write!(f, "slot {slot} takes its external detector from track {source} on channels 3/4")
             }
             What::EqKeyUnmapped { slot } => write!(f, "slot {slot} uses an external detector with no mapped sidechain input"),
+            What::StockEffect {
+                slot,
+                name,
+                kept: Some(reason),
+                ..
+            } => write!(f, "slot {slot}, \"{name}\", stays REAPER's own, which nothing here plays: {reason}"),
+            What::StockEffect { slot, name, near, .. } => write!(
+                f,
+                "slot {slot}, \"{name}\", plays as Studio's own, near REAPER's: {}",
+                near.as_deref().unwrap_or("alike")
+            ),
             What::ProQ4 { slot, kept: None } => write!(f, "slot {slot} uses Studio EQ in place of Pro-Q 4"),
             What::ProQ4 { slot, kept: Some(reason) } => write!(f, "slot {slot} keeps Pro-Q 4 because {reason}"),
         }

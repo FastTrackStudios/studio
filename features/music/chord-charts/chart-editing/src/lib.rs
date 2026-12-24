@@ -17,16 +17,27 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
+mod bars;
+mod chords_copied;
+mod clef;
+mod leave_out;
 mod lines;
 mod marks;
 mod page;
+mod part;
 mod snippet;
+mod syllables;
 mod text;
 mod transpose;
 
-pub use lines::{Header, header_of, retitled};
+pub use bars::{bars_put, section_again};
+pub use chords_copied::{Chords, chords_in, chords_over};
+pub use clef::section_clef;
+pub use leave_out::leaving_out;
+pub use lines::{Header, header_of, retitled, setting_of};
 pub use marks::bar_marks;
 pub use page::{opening_of, page_of};
+pub use part::{Part, part_of};
 pub use snippet::{bars_text, snippet_of};
 pub use text::{articulations_at, edit_text, long_rest_at, reads, rests_over};
 pub use transpose::transpose;
@@ -184,6 +195,8 @@ impl Relays {
         match action {
             ChartAction::AddBar { .. }
             | ChartAction::RemoveBar { .. }
+            | ChartAction::InsertBars { .. }
+            | ChartAction::RemoveBars { .. }
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. } => Relays { sections: true, key: true },
             ChartAction::SetKey { .. } => Relays {
@@ -200,6 +213,7 @@ impl Relays {
             | ChartAction::CarryOver { .. }
             | ChartAction::SetPush { .. }
             | ChartAction::SetLyric { .. }
+            | ChartAction::SetSyllables { .. }
             | ChartAction::SetBarMark { .. }
             | ChartAction::SetCue { .. }
             | ChartAction::SetArticulation { .. }

@@ -277,6 +277,48 @@ fn grace_notes_are_small_and_stand_before_their_note() {
     assert_eq!(count_glyphs(&result.scene, '\u{E262}'), 2, "their sharps");
 }
 
+/// How far down the page each `glyph` under `node` is.
+fn glyphs_down(node: &SceneNode, parent: Affine, glyph: char) -> Vec<f64> {
+    let place = parent * node.transform;
+    let own = node.commands.iter().filter_map(|command| match command {
+        PaintCommand::Glyph { codepoint, position, .. } if *codepoint == glyph => Some((place * *position).y),
+        // A tuplet's number is written, not a glyph of its own.
+        PaintCommand::Text { text, position, .. } if text.chars().eq([glyph]) => Some((place * *position).y),
+        _ => None,
+    });
+    let under = node.children.iter().flat_map(|child| glyphs_down(child, place, glyph));
+    own.chain(under).collect()
+}
+
+#[test]
+fn a_stem_turned_by_hand_is_on_the_other_side() {
+    let bar = |notes: &str| render(&format!("Stems\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{{ {notes} }} >>\n")).scene;
+    // The flags of an eighth, stem up and stem down.
+    let flags = |notes: &str| ['\u{E240}', '\u{E241}'].map(|flag| count_glyphs(&bar(notes), flag));
+    assert_eq!(flags("E:48 r8 r4 r2"), [1, 0]);
+    assert_eq!(flags("E:48-down r8 r4 r2"), [0, 1]);
+    assert_eq!(flags("E:58 r8 r4 r2"), [0, 1]);
+    assert_eq!(flags("E:58-up r8 r4 r2"), [1, 0]);
+    // Under one beam all go as the one turned, and the triplet's number with them.
+    let number_above = |notes: &str| {
+        let scene = bar(notes);
+        let head = glyphs_down(&scene, Affine::IDENTITY, '\u{E0A4}')[0];
+        glyphs_down(&scene, Affine::IDENTITY, '\u{E883}')[0] < head
+    };
+    assert!(number_above("E:48t E:48t E:48t r4 r2"));
+    assert!(!number_above("E:48t E:48t-down E:48t r4 r2"));
+}
+
+#[test]
+fn a_note_left_to_ring_has_a_tie_into_nothing() {
+    let rings = |notes: &str| {
+        let result = render(&format!("Kit\n#C 90bpm 4/4\n\nVS 1\n<< C ; m{{ {notes} }} >>\n"));
+        result.scene.find_by_element_type("let_ring").len()
+    };
+    assert_eq!(rings("C:54-x-lv C:54 r2"), 1);
+    assert_eq!(rings("C:54-x C:54 r2"), 0);
+}
+
 #[test]
 fn a_key_change_at_a_line_start_cancels_the_old_key() {
     // Sleigh Ride: B major, then a verse in C.
@@ -800,4 +842,17 @@ fn an_accidental_lasts_to_the_barline_so_a_later_plain_note_gets_its_natural() {
     let repeat = render("TC\nbF 93bpm 4/4\n\nVS 1\n<< Ebmaj9_4 Ebmaj9_4 Ebmaj9_2 ; m{ Eb:34 Eb:34 Eb:32 } >>\n");
     // Two flats: the key signature's B♭ and the first E♭ — not one per E♭.
     assert_eq!(count_glyphs(&repeat.scene, '\u{E260}'), 2, "the flat prints once per bar");
+}
+
+/// Repeat signs leave a bar of one chord the slashes it has without them.
+#[test]
+fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
+    let slashes = |bars: &str| {
+        let result = render(&format!("TC\nbF 93bpm 4/4\n\nVS 2\n{bars}\n"));
+        count_glyphs(&result.scene, '\u{E101}')
+    };
+    let plain = slashes("F\nC");
+    assert!(plain > 0);
+    assert_eq!(slashes("|: F\nC :|"), plain);
+    assert!(slashes("F_1\nC") < plain, "a length written is a hold");
 }

@@ -266,18 +266,20 @@ pub(crate) struct Live {
 }
 
 impl Live {
-    /// What a track's input takes: `device` is the n-th MIDI input the
-    /// computer lists (REAPER's device number) or the virtual keyboard,
-    /// none every input; one that isn't open takes nothing.
-    pub(crate) fn route(&self, strip: &mixer::Strip) -> midi_ports::live::Route {
-        let (device, channel) = match strip.input {
+    /// What a track's input takes: the MIDI port it keeps (`mixer::MidiPort`),
+    /// or where it keeps none the n-th input the computer lists (REAPER's
+    /// device number); the virtual keyboard; none every input. One that
+    /// isn't there, or isn't open, takes nothing.
+    pub(crate) fn route(&self, mixer: &mixer::Mixer, track: TrackId) -> midi_ports::live::Route {
+        let (device, channel) = match mixer.strip(track).input {
             Some(mixer::Input::Midi { device, channel }) => (device, channel),
             _ => (None, None),
         };
+        let port = mixer.ports(track).input.as_ref();
         let slot = device.map(|n| {
             self.ports
                 .as_ref()
-                .and_then(|ports| crate::parts::midi::input_slot(ports, n))
+                .and_then(|ports| crate::parts::midi::input_slot(ports, n, port))
                 .unwrap_or(usize::MAX)
         });
         midi_ports::live::Route { slot, channel }
@@ -299,7 +301,7 @@ impl Live {
 
     pub(crate) fn tap(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::live::LiveInput> {
         let strip = project.mixer.strip(track);
-        let route = self.route(&strip);
+        let route = self.route(&project.mixer, track);
         let (tap, node, hearing) = self.control.tap(route, Live::heard(&strip, self.recording))?;
         self.taps.insert(track, (tap, route, hearing));
         Some(node)
@@ -311,30 +313,26 @@ impl Live {
         }
     }
 
-    /// Where a track's MIDI goes out: `device` is the n-th MIDI output the
-    /// computer lists (REAPER's device number); one that isn't open,
-    /// nowhere.
-    pub(crate) fn sending(&self, strip: &mixer::Strip) -> midi_ports::track_out::Sending {
+    /// Where a track's MIDI goes out: the port it keeps, or where it keeps
+    /// none the n-th output the computer lists (REAPER's device number);
+    /// one that isn't there, or isn't open, nowhere.
+    pub(crate) fn sending(&self, mixer: &mixer::Mixer, track: TrackId) -> midi_ports::track_out::Sending {
         use midi_ports::track_out::Sending;
-        let Some(mixer::MidiOutput { device, channel }) = strip.midi_output else {
+        let Some(mixer::MidiOutput { device, channel }) = mixer.strip(track).midi_output else {
             return Sending::default();
         };
         let slot = self.ports.as_ref().and_then(|ports| {
-            let listed = ports.listed();
-            let port = listed
-                .ports
-                .iter()
-                .filter(|port| port.direction == midi_device::Direction::Output)
-                .nth(usize::from(device))?
-                .id
-                .clone();
-            ports.output_slot(&port).and_then(|slot| u16::try_from(slot).ok())
+            let listed = crate::parts::midi::listed_ports(&ports.listed());
+            let port = listed.output(device, mixer.ports(track).output.as_ref())?;
+            ports
+                .output_slot(&midi_device::PortId(port.id.clone()))
+                .and_then(|slot| u16::try_from(slot).ok())
         });
         Sending { slot, channel }
     }
 
     pub(crate) fn out(&mut self, track: TrackId, project: &ProjectState) -> Option<midi_ports::track_out::TrackOut> {
-        let sending = self.sending(&project.mixer.strip(track));
+        let sending = self.sending(&project.mixer, track);
         let (out, to) = self.control.out()?;
         let (node, tell) = midi_ports::track_out::track_out(to, sending);
         self.outs.insert(track, (out, sending, tell));
@@ -352,7 +350,7 @@ impl Live {
     pub(crate) fn follow(&mut self, project: &ProjectState) {
         let outs: Vec<TrackId> = self.outs.keys().copied().collect();
         for track in outs {
-            let sending = self.sending(&project.mixer.strip(track));
+            let sending = self.sending(&project.mixer, track);
             let Some((_, held, tell)) = self.outs.get_mut(&track) else {
                 continue;
             };
@@ -363,7 +361,7 @@ impl Live {
         let tracks: Vec<TrackId> = self.taps.keys().copied().collect();
         for track in tracks {
             let strip = project.mixer.strip(track);
-            let route = self.route(&strip);
+            let route = self.route(&project.mixer, track);
             let Some((tap, held, hearing)) = self.taps.get_mut(&track) else {
                 continue;
             };
@@ -726,9 +724,6 @@ impl Mix {
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
         self.lights.set_on_stop(project.safety.on_stop);
-        // A fixture under test obeys panic and strobes off too (held
-        // above the show, it skips the show's clamp).
-        self.lights.set_safety(project.safety.panic, project.safety.strobe.enabled);
         // A setlist's song coming in: its players swapped in, ready.
         if let Some(coming) = self.coming.take() {
             self.swap_players(coming);
@@ -962,6 +957,7 @@ impl Mix {
             let stage = self.lighting.get().stage.clone();
             let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
             self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
+            self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

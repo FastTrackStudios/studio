@@ -35,6 +35,9 @@ use crate::text::sections::{MeasureExpression, SectionType};
 use crate::text::time::TimeSignatureExt;
 use chord_chart::syntax::comment_start;
 
+/// The most bars a section's heading can ask for.
+const MOST_SECTION_BARS: usize = 1000;
+
 impl<'a> ChartParser<'a> {
     /// The text's lines, trimmed, without their comments.
     ///
@@ -79,7 +82,8 @@ impl<'a> ChartParser<'a> {
         expr: &MeasureExpression,
     ) -> Option<usize> {
         let memory = self.section_measure_memory.get(section_type).copied();
-        let resolved = expr.resolve(memory);
+        // More bars than any song has is a number still being typed.
+        let resolved = expr.resolve(memory).map(|count| count.min(MOST_SECTION_BARS));
 
         // Only update memory for absolute expressions (not relative +N or -N)
         if let Some(count) = resolved
@@ -1111,6 +1115,15 @@ cmaj7 dm7 #G gmaj7 am7
         // Verify chords - should have 4 chords (key change token is skipped)
         let measures = &chart.sections[0].measures();
         assert_eq!(measures.len(), 4);
+    }
+
+    /// Bars are counted, not beats: a bar of three before it moves no key.
+    #[test]
+    fn a_key_change_after_a_change_of_meter_is_in_its_own_bar() {
+        let bars = "C | F | G | C\nC | F | T3/4 G\n#A T4/4 A\nD | T2/4 #E E";
+        let chart = parse_chart(&format!("Song\n\n120bpm 4/4 #C\n\nvs\n{bars}\n")).expect("it reads");
+        let at: Vec<i32> = chart.key_changes.iter().map(|key| key.position.total_duration.measure).collect();
+        assert_eq!(at, [7, 9]);
     }
 
     /// A key change on the *second* line of a multi-line section must be

@@ -15,7 +15,7 @@ use mixer::Levels;
 use mixer_view_model::Strip as Track;
 use mixer_view_model::gesture::{self, Feel};
 use mixer_view_model::hit::{self, Control, Drag, Press};
-use mixer_view_model::input::record_input_name;
+use mixer_view_model::input::input_text;
 
 use crate::controls::{Held, commit, run, use_execute, use_live_track, use_track_store};
 use crate::core::sensitivity::DragSensitivity;
@@ -100,7 +100,7 @@ pub(crate) fn strip_values(look: &Look, track: &Track, height: f32, levels: Leve
         .flag("track.folder", track.is_folder)
         .flag("track.collapsed", false)
         .num("track.depth", f64::from(track.depth))
-        .text("track.input", &record_input_name(track.record_input))
+        .text("track.input", &input_text(track))
         .color("track.ground", look.mixer.strip)
         .flag("track.has_edge", track.selected)
         .color("track.edge", look.tcp.selected)
@@ -438,6 +438,21 @@ mod tests {
         };
         assert!(drawn(800.0).contains("Input 3"), "tall: its input named");
         assert!(!drawn(300.0).contains("Input 3"), "short: no room for the input field");
+    }
+
+    #[test]
+    fn a_strip_says_on_itself_that_its_keyboard_isn_t_there() {
+        let look = ::theme::Look::fts();
+        let mut track = Track::new(track::TrackId(1), 0, "Keys");
+        track.record_input = Some(mixer::Input::Midi {
+            device: Some(0),
+            channel: None,
+        });
+        track.input_port = Some(mixer::MidiPort::new("in:Keystation 61", "Keystation 61"));
+        let says = |track: &Track| strip_values(&look, track, 800.0, Levels::default(), None).key();
+        assert!(says(&track).contains("\"Keystation 61\""), "by its name");
+        track.input_missing = true;
+        assert!(says(&track).contains("\"Missing: Keystation 61\""));
     }
 
     #[test]

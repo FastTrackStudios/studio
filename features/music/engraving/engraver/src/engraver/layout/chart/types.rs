@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::engraver::layout::orchestrator::{PageLayout, PageMargins};
-use crate::engraver::layout::tlayout::Accidental;
+use crate::engraver::layout::tlayout::{Accidental, NoteMarks, StemDirection};
 use crate::engraver::model::{DurationKind, NoteHead};
 use crate::engraver::model::{Octave, Pitch, PitchClass};
 use crate::engraver::notation::{Duration, TupletRatio};
@@ -33,6 +33,20 @@ pub enum LayoutMode {
 }
 
 impl LayoutMode {
+    /// A page of A4 or Letter as one of the other, where the chart names its
+    /// paper; any other size is left as it is.
+    #[must_use]
+    pub(super) fn on_paper(&self, paper: Option<&str>) -> Self {
+        let standard = [Self::paginated_a4(), Self::paginated_letter()]
+            .iter()
+            .any(|sheet| matches!(self, Self::Paginated { page_width, .. } if (sheet.page_width() - page_width).abs() < 1.0));
+        match paper {
+            Some("a4") if standard => Self::paginated_a4(),
+            Some("letter") if standard => Self::paginated_letter(),
+            _ => self.clone(),
+        }
+    }
+
     /// Create a paginated layout for a standard paper size.
     ///
     /// Dimensions are in points (72pt = 1 inch).
@@ -1014,9 +1028,11 @@ pub fn melody_note_extent(melody_data: &MeasureMelodyData, spatium: f64, clef: c
             // The ink, not just the notehead: below the middle line the stem
             // goes up, three and a half spaces (seven lines) past the head,
             // and a beam sits on its tip. Whole notes have no stem.
-            let stem_up = line < 0 && seg.beats < 4.0;
-            let top = if stem_up { line + 8 } else { line };
-            let bottom = if !stem_up && line >= 0 && seg.beats < 4.0 { line - 8 } else { line };
+            let by_hand = NoteMarks::named(&seg.articulations).stem;
+            let stem_up = by_hand.map_or(line < 0, |stem| stem == StemDirection::Up);
+            let stemmed = seg.beats < 4.0;
+            let top = if stemmed && stem_up { line + 8 } else { line };
+            let bottom = if stemmed && !stem_up { line - 8 } else { line };
             max_line = max_line.max(top);
             min_line = min_line.min(bottom);
         }

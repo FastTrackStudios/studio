@@ -160,6 +160,7 @@ fn the_record_button_records_the_armed_track_and_both_people_get_the_take() {
         screen.run_action(actions::Action::from(mixer::MixerAction::SetInput {
             id: TrackId(1),
             input: Some(mixer::Input::Audio { channel: 0 }),
+            port: None,
         }))
     });
     let strip = mixer_view_model::strips(&cody.borrow().project(), None)
@@ -213,4 +214,105 @@ fn the_bars_arm_button_arms_the_selected_tracks() {
     assert!(room.engine.project.state().mixer.strip(TrackId(1)).armed, "and the engine's");
     window.does(|screen| screen.toggle_arm_selected());
     assert!(!window.screen.studio().borrow().project().mixer.strip(TrackId(1)).armed);
+}
+
+/// A computer with these MIDI ports and no recorder.
+struct Ports(mixer::ListedPorts);
+
+impl crate::studio::Recording for Ports {
+    fn run(&self, _: recording::RecorderAction, _: session::Author) -> Result<Option<serde_json::Value>, recording::RecordingError> {
+        unreachable!("nothing records here")
+    }
+    fn recording(&self) -> bool {
+        false
+    }
+    fn set_mode(&self, _: recording::RecordMode) -> Result<(), actions::Refusal> {
+        Ok(())
+    }
+    fn serve(&self, _: actions::Request) -> Result<Option<serde_json::Value>, actions::Refusal> {
+        Ok(None)
+    }
+    fn input_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn input_devices(&self) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+    fn midi_ports(&self, _: bool) -> Option<mixer::ListedPorts> {
+        Some(self.0.clone())
+    }
+}
+
+/// The Keys track's row, drawn as elements over what the window knows of
+/// the MIDI ports (the arrangement paints the same row on its canvas).
+#[component]
+fn KeysRow() -> Element {
+    let screen = use_hook(|| crate::screen::Screen::of(&consume_context()));
+    crate::screen::use_input_sources(&screen);
+    let project = screen.studio().borrow().project().clone();
+    rsx! { timeline_view::TrackPanel { project, execute: |_| Ok(()) } }
+}
+
+/// A track's row names its keyboard, and says so when it isn't on this
+/// computer (#1633); one picked by its number alone (an agent's
+/// `mixer.set_input`) is kept as the keyboard listed there.
+#[test]
+fn a_track_s_row_says_its_keyboard_is_missing() {
+    let port = |name: &str| mixer::MidiPort::new(format!("in:{name}"), name);
+    let numbered = |port| mixer::MixerAction::SetInput {
+        id: TrackId(1),
+        input: Some(mixer::Input::Midi {
+            device: Some(0),
+            channel: None,
+        }),
+        port,
+    };
+    let joined = |listed: &[&str]| {
+        let engine = engine();
+        let song = ProjectState::from_parts([Track::new(TrackId(1), "Keys")], []);
+        engine.project.execute_all(song.building_actions()).expect("the song builds");
+        engine
+            .project
+            .execute(numbered(Some(port("Keystation"))).into())
+            .expect("its input");
+        // An armed row shows its input.
+        engine
+            .project
+            .execute(
+                mixer::MixerAction::SetRecordArm {
+                    id: TrackId(1),
+                    armed: true,
+                }
+                .into(),
+            )
+            .expect("arms");
+        let mut room = Room::new(engine, 0);
+        let cody = room.join(1, "Cody");
+        let inputs = listed.iter().map(|name| port(name)).collect();
+        cody.borrow_mut().set_recorder(std::sync::Arc::new(Ports(mixer::ListedPorts {
+            inputs,
+            outputs: Vec::new(),
+        })));
+        room.pump();
+        (room, cody)
+    };
+    let row = |listed: &[&str]| {
+        let (room, cody) = joined(listed);
+        let mut dom = VirtualDom::new(KeysRow).with_root_context(common::platform(cody, Some(room.hub.clone()), "Session"));
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let there = row(&["Launchpad", "Keystation"]);
+    assert!(
+        there.contains("title=\"Keystation\""),
+        "named, though another is listed first: {there}"
+    );
+    let gone = row(&["Launchpad"]);
+    assert!(gone.contains("title=\"Missing: Keystation\""), "said on its row: {gone}");
+
+    let (room, cody) = joined(&["Launchpad"]);
+    let mut window = Window::open_on(cody, Some(room.hub.clone()), "Session");
+    window.does(|screen| screen.run_action(numbered(None).into()));
+    let kept = window.screen.studio().borrow().project().mixer.ports(TrackId(1)).input.clone();
+    assert_eq!(kept, Some(port("Launchpad")));
 }

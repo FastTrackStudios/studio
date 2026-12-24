@@ -77,7 +77,7 @@ const sizes = [
 const sized = (name) => sizes.find((size) => size.name === name);
 // The shell's own phone form (app-shell's PHONE_BELOW) and a phone turned.
 const isPhone = (w, h) => w < 600 || (h < 560 && w < 1000);
-const TOUCH = 40;
+const TOUCH = 44;
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function walk(origin, size) {
@@ -390,7 +390,7 @@ async function walk(origin, size) {
           const modes = await rect('[data-phone="input-modes"]');
           check(at("Palette: the input mode (Text, Note, Duration) is in its sheet"), !!modes && modes.y >= sheet.y - 1 && modes.bottom <= sheet.bottom + 1 && (await evaluate(`document.querySelectorAll('[data-phone="input"]').length`)) === 3);
           const inputs = await evaluate(`[...document.querySelectorAll('[data-phone="input"]')].map((e) => { const r = e.getBoundingClientRect(); return { w: r.width, h: r.height }; })`);
-          check(at(`Palette: the input modes are ${TOUCH - 6} px at least`), inputs.every((r) => r.w >= TOUCH && r.h >= TOUCH - 6.5), JSON.stringify(inputs));
+          check(at(`Palette: the input modes are ${TOUCH} px at least`), inputs.every((r) => r.w >= TOUCH - 0.5 && r.h >= TOUCH - 0.5), JSON.stringify(inputs));
         }
         if (name === "Info") {
           check(at("Info: tempo, meter and key are in it"), (await present('[data-song="tempo"]')) && (await present('[data-song="meter"]')) && (await present('[data-song="key"]')));
@@ -632,6 +632,34 @@ const engineState = (evaluate) =>
 const soundFetched = (evaluate) => evaluate(`performance.getEntriesByType("resource").filter((r) => /\\/engine\\/|keyflow-web-engine|signalpack/.test(r.name)).map((r) => new URL(r.name).pathname).join(",")`);
 
 // Play pressed as a person does it at `size`, and what comes of it, `heard` named by the meter.
+// A fault in the app, as a browser reports one: early on the page starts again
+// by itself, once; the next one it says so, and its button starts it again.
+async function stops(origin) {
+  const { page, close } = await browser();
+  const at = (what) => `a fault: ${what}`;
+  const evaluate = async (expression) => (await page("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+  const until = async (expression, ms = 40000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (await evaluate(`!!(${expression})`)) return true;
+    return false;
+  };
+  const opened = `document.querySelector("[data-keyflow-window]") && !window.__before`;
+  // A module whose one function is `unreachable`, called where nothing catches it.
+  const fault = `window.__before = true; WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,5,1,1,97,0,0,10,5,1,3,0,0,11])).then(({ instance }) => setTimeout(() => instance.exports.a())); 1`;
+  try {
+    await page("Page.navigate", { url: origin });
+    check(at("the window opens"), await until(opened));
+    await evaluate(fault);
+    check(at("in its first seconds the page starts again by itself"), await until(opened));
+    await evaluate(fault);
+    const said = `document.querySelector("#keyflow-stopped button")`;
+    check(at("the next one is said, with a button"), await until(said, 5000));
+    await evaluate(`${said}?.click()`);
+    check(at("and the button starts it again"), await until(opened));
+  } finally {
+    await close();
+  }
+}
+
 async function plays(origin, size) {
   const { page, errors, close } = await browser();
   const at = (what) => `${size.name}: playback: ${what}`;
@@ -678,6 +706,15 @@ async function plays(origin, size) {
 
     // The press.
     const started = Date.now();
+    // A chord pressed on the page is heard only once the sound is open: it opens and fetches nothing.
+    if (!phone) {
+      check(at("a chord symbol is pressed before the first Play"), await press('[data-kind="chord"][data-bar="1"]'));
+      await wait(500);
+      check(at("a chord pressed before the first Play fetches nothing of the sound"), (await soundFetched(evaluate)) === "" && (await engineState(evaluate)) === null);
+      // As it opened: a bar selected is where Play would start.
+      await page("Page.navigate", { url: `${origin}/?fixture` });
+      check(at("the chart is engraved again"), await until(`document.querySelector("[data-anchor]")`, 40000));
+    }
     check(at("Play is pressed"), await press(playButton));
     let loading = false;
     let sounded = null;
@@ -719,6 +756,12 @@ async function plays(origin, size) {
     // A meter that is still being read: it reports every few blocks, whether or not it plays.
     check(at("the engine's meter reports on, stopped"), ((await engineState(evaluate))?.levels.reports ?? 0) > heard);
     await shot("stopped");
+    if (!phone) {
+      await wait(2000);
+      await evaluate(`globalThis.keyflowEngine.levels(true)`);
+      check(at("a chord symbol is pressed, stopped"), await press('[data-kind="chord"][data-bar="1"]'));
+      check(at("the chord pressed is heard, and nothing plays"), (await until(`globalThis.keyflowEngine.levels().piano > 0.01`, 3000)) && (await evaluate(`globalThis.keyflowEngine.position() === null`)), JSON.stringify((await engineState(evaluate))?.levels));
+    }
     // Again: it plays on, with no second start.
     check(at("Play again plays at once, with the engine already open"), await press(playButton) && (await until(`globalThis.keyflowEngine.position() !== null`, 3000)));
     await press(stopButton);
@@ -1585,11 +1628,18 @@ async function signedOut(root, node) {
     check(at("the page opens"), await ben.open());
     check(at("it opens on Home, not on an example chart"), await ben.until(`document.querySelector('[data-keyflow-window="home"]')`));
     check(at("Home has the Sign in banner"), await ben.until(`document.querySelector("[data-library-banner]")?.textContent.includes("Sign in")`));
-    await ben.click('[data-action="chart.import"]');
-    check(at("Import says that signing in keeps charts"), await ben.until(`document.querySelector("[data-import-report=blocked]")?.textContent.includes("Sign in to import charts")`));
-    check(at("and offers to sign in"), await ben.evaluate(`!!document.querySelector('[data-action="import.offer"]')`));
-    check(at("with one Sign in button, not two"), await ben.evaluate(`!document.querySelector("[data-library-banner]")`));
-    await ben.shot("import-signed-out");
+    check(at("Import takes a file with nobody signed in"), await ben.evaluate(`!!document.querySelector('[data-action="chart.import"] input[type=file], input[data-action="chart.import"]')`));
+    await ben.shot("signed-out");
+    // A chart made with nobody signed in is there after a reload, the page asking nothing before it goes.
+    await ben.click('[data-library-chart="Paper Boats"]');
+    check(at("an example opens"), await ben.until(ben.engraved, 30000));
+    const was = await ben.firstChord();
+    await ben.edit("Am");
+    check(at("a change to it is saved in this browser"), await ben.saved());
+    const mine = await ben.firstChord();
+    check(at("opened again"), (await ben.open()) && (await ben.until(`document.querySelector('[data-library-chart="Paper Boats"]')`)));
+    await ben.click('[data-library-chart="Paper Boats"]');
+    check(at("the change is still there"), (await ben.until(ben.engraved, 30000)) && mine !== was && (await ben.firstChord()) === mine, `${was} -> ${mine} -> ${await ben.firstChord()}`);
     await ben.page("Page.navigate", { url: `${site.origin}/?fixture` });
     check(at("?fixture still opens on a chart"), await ben.until(ben.engraved, 40000));
     check(at("the console has no errors"), ben.errors.length === 0, ben.errors.slice(0, 5).join(" | "));
@@ -1677,7 +1727,7 @@ const server = root.startsWith("http") ? null : await serve(root);
 const origin = server ? `http://127.0.0.1:${server.address().port}` : root;
 // Each width in a browser of its own, side by side.
 const only = process.env.ONLY?.split(",");
-// PARTS=walks,marks,account,editing,recording,imports,signed-out,no-network: only these, so that
+// PARTS=walks,marks,stops,account,editing,recording,imports,signed-out,no-network: only these, so that
 // two runs, each with a node of its own (keyflow-drive.sh's port), share the time.
 const parts = process.env.PARTS?.split(",");
 const part = (name) => !parts || parts.includes(name);
@@ -1686,6 +1736,7 @@ await Promise.all(sizes.filter((size) => part("walks") && (!only || only.include
 await Promise.all(["phone", "desktop"].filter((name) => part("walks") && (!only || only.includes(name))).map((name) => plays(origin, sized(name)).catch((why) => check(`${name}: playback went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
 // Writing on a chart, the same.
 await Promise.all(["phone", "landscape", "desktop"].filter((name) => part("marks") && (!only || only.includes(name))).map((name) => marks(origin, sized(name)).catch((why) => check(`${name}: writing on a chart went through`, false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")))));
+if (part("stops")) await stops(origin).catch((why) => check("a fault: the check went through", false, String(why?.stack ?? why).split("\n").slice(0, 3).join(" | ")));
 server?.close();
 if (process.env.DRIVE_NODE) {
   const put = (process.env.DRIVE_PUT ?? "").split(" ").filter(Boolean);

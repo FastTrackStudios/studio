@@ -76,9 +76,28 @@ fn said(what: &str, count: usize, how: &str) -> String {
 #[must_use]
 pub fn export(chart: &Chart, format: Format) -> Exported {
     match format {
-        Format::MusicXml => musicxml::export(chart),
+        Format::MusicXml => musicxml::export(chart, None),
         Format::Midi => midi_file::export(chart),
     }
+}
+
+/// How a transposing instrument's part is written: above what it sounds, in
+/// letters and semitones (negative: under it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transposed {
+    pub steps: i32,
+    pub semitones: i32,
+}
+
+/// The part `text` of a transposing instrument as MusicXML: as it's read,
+/// and sounding as `written` says.
+///
+/// # Errors
+///
+/// The text doesn't read as a chart: the parser's own words.
+pub fn part_as_musicxml(text: &str, written: Transposed) -> Result<Exported, String> {
+    let (chart, _) = keyflow_lang::text::chart::parse_document(text).map_err(|why| why.to_string())?;
+    Ok(musicxml::export(&chart, Some(written)))
 }
 
 /// The chart `text` (Keyflow's own) as a file of `format`.

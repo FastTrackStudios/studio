@@ -4,7 +4,9 @@
 //! `None` now, and REAPER's raw code (`RecordInput::Raw`) is gone (the
 //! contract refuses an input it can't name).
 
-use mixer::Input;
+use mixer::{Input, ListedPorts, MidiPort};
+
+use crate::Strip;
 
 /// The input's name in the strip's dropdown: `No input`, `Input 3`,
 /// `Input 3/4` (a stereo pair), `MIDI 2 ch 10`. Audio channels count from 0; MIDI channels are 1 to 16.
@@ -21,6 +23,50 @@ pub fn record_input_name(input: Option<Input>) -> String {
             (None, Some(c)) => format!("MIDI all ch {c}"),
             (None, None) => "MIDI".to_string(),
         },
+    }
+}
+
+/// [`record_input_name`], a MIDI device by the name of the port the track
+/// keeps rather than its number: `Keystation 61`, `Keystation 61 ch 10`.
+pub fn input_name(input: Option<Input>, port: Option<&MidiPort>) -> String {
+    match (mixer::input_device(input), port, input) {
+        (
+            Some(_),
+            Some(port),
+            Some(Input::Midi {
+                channel: Some(channel), ..
+            }),
+        ) => format!("{} ch {channel}", port.called()),
+        (Some(_), Some(port), _) => port.called().to_string(),
+        _ => record_input_name(input),
+    }
+}
+
+/// What a strip's input field says: its input ([`input_name`]), and what
+/// of its MIDI isn't there, first, where a narrow field still shows it:
+/// `Missing: Keystation 61`, `Missing out: Synth · Input 3`.
+pub fn input_text(strip: &Strip) -> String {
+    let name = input_name(strip.record_input, strip.input_port.as_ref());
+    let input = if strip.input_missing { format!("Missing: {name}") } else { name };
+    match strip.midi_output.filter(|_| strip.output_missing) {
+        Some(output) => {
+            let port = strip
+                .output_port
+                .as_ref()
+                .map_or_else(|| format!("MIDI {}", output.device), |port| port.called().to_string());
+            format!("Missing out: {port} · {input}")
+        }
+        None => input,
+    }
+}
+
+/// `strips`, each told whether its MIDI input and output are among the
+/// computer's ports, `listed`; none missing where nobody knows the ports
+/// (`None`: a window with no engine, the ports not open yet).
+pub fn mark_missing(strips: &mut [Strip], listed: Option<&ListedPorts>) {
+    for strip in strips {
+        strip.input_missing = listed.is_some_and(|listed| listed.misses_input(strip.record_input, strip.input_port.as_ref()));
+        strip.output_missing = listed.is_some_and(|listed| listed.misses_output(strip.midi_output, strip.output_port.as_ref()));
     }
 }
 

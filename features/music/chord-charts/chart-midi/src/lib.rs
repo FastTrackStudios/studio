@@ -127,12 +127,19 @@ pub fn written_bars(chart: &Chart) -> Vec<PlacedBar> {
 use chord_chart::chart::settings::{ChartSetting, SettingValue};
 
 /// The settings a chart can write as `\name = value`.
-pub const SETTINGS: [ChartSetting; 5] = [
+pub const SETTINGS: [ChartSetting; 12] = [
     ChartSetting::SmartRepeats,
     ChartSetting::AutoRhythmSlashes,
     ChartSetting::PushAltersRhythm,
     ChartSetting::ChordMemory,
     ChartSetting::RepeatChordSymbols,
+    ChartSetting::RepeatBarSigns,
+    ChartSetting::StaffSize,
+    ChartSetting::BarsPerLine,
+    ChartSetting::Paper,
+    ChartSetting::Footer,
+    ChartSetting::Fretboards,
+    ChartSetting::Frets,
 ];
 
 fn ticks(quarters: f64) -> i64 {
@@ -282,6 +289,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         ("transcriber", &meta.transcriber),
         ("composer", &meta.composer),
         ("writer", &meta.writer),
+        ("part", &meta.part_name),
     ] {
         if let Some(value) = value {
             add(&mut item, 0, custom(names::META, [field, value.as_str()]));
@@ -479,6 +487,24 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
         }
     }
     item
+}
+
+/// The notes the piano plays for the chord written `quarters` from the
+/// barline of a chart's bar (the bar `index` of its section `section`), voiced
+/// as playback voices it there the first time through. Empty: no chord is
+/// written there.
+#[must_use]
+pub fn chord_heard(chart: &Chart, section: usize, index: usize, quarters: f64) -> Vec<u8> {
+    let bars = written_bars(chart);
+    let Some(k) = bars.iter().position(|bar| (bar.section, bar.index) == (section, index)) else {
+        return Vec::new();
+    };
+    let elements = chart.sections[section].measures()[index].rhythm_elements.iter();
+    let start = elements
+        .zip(sounds(chart, &bars, k))
+        .find(|(element, sounds)| matches!(element, RhythmElement::Chord(_)) && (sounds.written - quarters).abs() < 0.01)
+        .map(|(_, sounds)| (ticks(bars[k].at) + ticks(sounds.start)).max(0));
+    start.map_or_else(Vec::new, |start| piano::chord_at(&write(chart, &bars), start))
 }
 
 /// Where a chord or rest is in its bar, in quarter notes from the barline.
@@ -1256,11 +1282,17 @@ fn text(
     if let Some(subtitle) = field("subtitle") {
         let _ = writeln!(out, "\\subtitle \"{subtitle}\"");
     }
+    if let Some(part) = field("part") {
+        let _ = writeln!(out, "\\part \"{part}\"");
+    }
     for (name, value) in settings() {
         match name {
             "clef" => {}
             "downbeat" | "swing" | "media" | "push" => {
                 let _ = writeln!(out, "\\{name} {value}");
+            }
+            "footer" | "frets" => {
+                let _ = writeln!(out, "\\{name} = \"{value}\"");
             }
             _ => {
                 let _ = writeln!(out, "\\{name} = {value}");

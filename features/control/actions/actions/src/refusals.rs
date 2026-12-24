@@ -160,6 +160,7 @@ contracts! {
     Patch: "read.get_project";
     Show: "read.get_project";
     Edit: "read.get_project";
+    Arrange: "read.get_items" "read.get_tracks";
     Project: "read.get_project";
     Timeline: "read.get_project";
     AudioItem: "read.get_project";
@@ -336,6 +337,13 @@ reasons! {
         NotServed: NotYet;
         Failed: Media Cancelled;
         => inside: Editing;
+    }
+    item_editing::ArrangeError {
+        NotFound: NoSuchItem NoSuchTrack;
+        Refused: NothingThere OutOfRange NothingToDo;
+        NotServed: Listens;
+        Failed: Media;
+        => inside: Item;
     }
     project::ProjectRefusal {
         NotFound: NoTrackForItem NoSuchTarget NoTrackForMode NoSuchOwner NoSuchLane;

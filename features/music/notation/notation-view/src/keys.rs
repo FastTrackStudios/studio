@@ -82,6 +82,7 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
         ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
         ("Insert", false, false, false) => Some(A::InsertBar),
+        ("Insert", false, false, true) => Some(A::InsertBarBefore),
         ("Enter", false, false, false) => Some(A::RenameSection),
         _ => None,
     }
@@ -121,6 +122,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+A, C and E are others.
         ('A'..='G', true, false) => Some(A::InsertNote { letter: c }),
         ('s', false, false) => Some(A::ToggleSlur),
+        ('x' | 'X', false, false) => Some(A::FlipStem),
         ('S', false, false) => Some(A::ToggleChordMark {
             articulation: Articulation::Staccato,
         }),
@@ -181,7 +183,9 @@ pub fn is_typing(held: Held) -> bool {
 /// else None (the keymap's).
 #[must_use]
 pub fn field_key(name: &str, held: Held) -> Option<&str> {
-    if is_typing(held) {
+    if is_typing(held) && held.shift && matches!(name, " " | "Tab") {
+        Some(if name == "Tab" { BACK_A_BAR } else { BACK })
+    } else if is_typing(held) {
         Some(name)
     } else if held.ctrl && !held.alt && name.eq_ignore_ascii_case("a") {
         Some(SELECT_ALL)
@@ -190,8 +194,18 @@ pub fn field_key(name: &str, held: Held) -> Option<&str> {
     }
 }
 
+/// Text pasted into a field: this, then the text, given as a key.
+pub const PASTED: &str = "Paste:";
+
 /// Ctrl+A in a field: what's typed selected, so the next key replaces it.
 pub const SELECT_ALL: &str = "SelectAll";
+
+/// Shift+Space in a field: the place before this one (a chord's beat, a
+/// syllable); a space where words are typed.
+pub const BACK: &str = "Back";
+
+/// Shift+Tab in a field: the bar before this one.
+pub const BACK_A_BAR: &str = "BackABar";
 
 /// What `action` is in the note input modes, in `mode`; None when it isn't
 /// theirs there (Normal mode's own: the selection's). Into and out of the
@@ -252,6 +266,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
         | A::AddGraceNote
+        | A::FlipStem
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
         | A::TypeChord
@@ -264,6 +279,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ExtendToNextNote
         | A::TogglePush { .. }
         | A::InsertBar
+        | A::InsertBarBefore
         | A::RenameSection => None,
     }
 }
@@ -414,7 +430,8 @@ mod tests {
         assert_eq!(action_for("k", CTRL), Some(A::TypeChord));
         assert_eq!(action_for("Insert", NONE), Some(A::InsertBar));
         assert_eq!(action_for("Delete", CTRL), Some(A::ChartRemoveBar));
-        assert_eq!(action_for("x", NONE), None, "not the chart's: the window's");
+        assert_eq!(action_for("x", NONE), Some(A::FlipStem));
+        assert_eq!(action_for("z", NONE), None, "not the chart's: the window's");
         assert!(is_typing(NONE) && is_typing(SHIFT));
         assert!(!is_typing(CTRL), "Ctrl+T leaves the syntax mode: the keymap's");
         assert!(!is_typing(ALT));

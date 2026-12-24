@@ -12,6 +12,9 @@ kind = "library"
 [dependencies]
 curve.workspace = true
 eq.workspace = true
+# What ReaComp and ReaVerbate are converted to.
+comp.workspace = true
+reverb.workspace = true
 # The reader every importer shares: what a `.RPP` holds, typed.
 rpp.workspace = true
 # The contracts the project is opened onto.
@@ -43,5 +46,7 @@ signal.workspace = true
 
 [dev-dependencies]
 eq-dsp.workspace = true
+# The level its EQ after the tail adds back, held to the import's.
+reverb-dsp.workspace = true
 hound.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }

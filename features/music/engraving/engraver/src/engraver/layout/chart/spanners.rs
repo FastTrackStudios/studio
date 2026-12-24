@@ -44,8 +44,10 @@ pub struct SlurEnd {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OpenArcs {
     pub ties: Vec<OpenTie>,
-    pub slur_in: Option<SlurEnd>,
-    pub slur_out: Option<SlurEnd>,
+    /// The ends of slurs from bars before, the innermost first.
+    pub slurs_in: Vec<SlurEnd>,
+    /// The starts of slurs into bars after, the outermost first.
+    pub slurs_out: Vec<SlurEnd>,
     /// Every note of the bar, for a slur that passes right over it.
     pub notes: Vec<Rect>,
     /// The left edge of the bar's first head; none when it opens on a rest.
@@ -107,7 +109,7 @@ pub(super) struct LineSpan {
 pub(super) struct Carried {
     ties: Vec<OpenTie>,
     /// Its height, once it has left the line it started on.
-    slur: Option<f64>,
+    slurs: Vec<f64>,
 }
 
 /// Every tie and slur of the line that crosses a barline or a line break.
@@ -180,10 +182,11 @@ fn line_ties(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counter
 fn line_slurs(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counter: &mut u64, nodes: &mut Vec<SceneNode>) {
     let sp = line.spatium;
     let config = SlurTieConfig::default();
-    // The open slur: where it starts, and what it has passed over.
-    let mut open: Option<(Option<Point>, f64, Vec<Rect>)> = carried.slur.take().map(|y| (None, y, Vec::new()));
+    // The open slurs, the outermost first: where each starts, and what it has
+    // passed over.
+    let mut open: Vec<(Option<Point>, f64, Vec<Rect>)> = carried.slurs.drain(..).map(|y| (None, y, Vec::new())).collect();
     let at = |bar: &LaidBar, rects: &[Rect]| -> Vec<Rect> { rects.iter().map(|r| *r + kurbo::Vec2::new(bar.x, 0.0)).collect() };
-    let mut draw = |from: Point, to: Point, under: &[Rect]| {
+    let mut draw = |from: Point, to: Point, under: &[Rect]| -> Rect {
         let obstacles: Vec<SlurObstacle> = under.iter().map(|r| SlurObstacle::note(*r)).collect();
         let layout = layout_slur_with_obstacles(
             &endpoint(from.x, from.y),
@@ -194,29 +197,37 @@ fn line_slurs(bars: &[LaidBar], line: LineSpan, carried: &mut Carried, id_counte
             sp,
             &config,
         );
+        let ink = layout.bbox;
         nodes.push(curve(layout, ElementType::Slur, "melody_slur", id_counter));
+        ink
     };
     for bar in bars {
-        if let Some((start, _, mut under)) = open.take() {
-            if let Some(end) = &bar.arcs.slur_in {
-                under.extend(at(bar, &end.under));
-                let to = Point::new(bar.x + end.x, end.y);
-                let from = start.unwrap_or_else(|| Point::new((line.start_x - 0.5 * sp).min(to.x - 2.0 * sp), end.y));
-                draw(from, to, &under);
-            } else if bar.arcs.slur_out.is_none() {
-                under.extend(at(bar, &bar.arcs.notes));
-                let y = start.map_or(0.0, |p| p.y);
-                open = Some((start, y, under));
+        for end in &bar.arcs.slurs_in {
+            let Some((start, _, mut under)) = open.pop() else { break };
+            under.extend(at(bar, &end.under));
+            let to = Point::new(bar.x + end.x, end.y);
+            let from = start.unwrap_or_else(|| Point::new((line.start_x - 0.5 * sp).min(to.x - 2.0 * sp), end.y));
+            let ink = draw(from, to, &under);
+            // The slur around it goes over it.
+            if let Some((_, _, under)) = open.last_mut() {
+                under.push(ink);
             }
         }
-        if let Some(begin) = &bar.arcs.slur_out {
-            open = Some((Some(Point::new(bar.x + begin.x, begin.y)), begin.y, at(bar, &begin.under)));
+        for (_, _, under) in &mut open {
+            under.extend(at(bar, &bar.arcs.notes));
+        }
+        for begin in &bar.arcs.slurs_out {
+            open.push((Some(Point::new(bar.x + begin.x, begin.y)), begin.y, at(bar, &begin.under)));
         }
     }
-    if let (Some((start, y, under)), Some(last)) = (open, bars.last()) {
+    let Some(last) = bars.last() else { return };
+    carried.slurs = open.iter().map(|(_, y, _)| *y).collect();
+    while let Some((start, y, under)) = open.pop() {
         let from = start.unwrap_or_else(|| Point::new(line.start_x - 0.5 * sp, y));
-        draw(from, Point::new(last.x + last.width - 0.2 * sp, y), &under);
-        carried.slur = Some(y);
+        let ink = draw(from, Point::new(last.x + last.width - 0.2 * sp, y), &under);
+        if let Some((_, _, under)) = open.last_mut() {
+            under.push(ink);
+        }
     }
 }
 
@@ -307,5 +318,9 @@ fn wedge(hairpin: &Hairpin, bars_in: usize, bars: &[LaidBar], line: LineSpan, id
         vec![stroke_line(-a, -b), stroke_line(a, b)],
     );
     node.set_element_type("hairpin");
+    node.metadata
+        .insert(super::select::mark_keys::BEAT.to_string(), hairpin.start_beat.max(1).to_string());
+    node.metadata
+        .insert(super::select::mark_keys::BARS_IN.to_string(), bars_in.to_string());
     Some(node)
 }
