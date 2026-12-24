@@ -8,7 +8,7 @@ use signal_performance::Template;
 
 use crate::host::{HostRef, RigCard};
 use crate::open_rigs::OpenRigs;
-use crate::window::GROUNDS;
+use crate::window::{Answer, GROUNDS, use_answers};
 
 const ACCENT: Accent = Accent::SIGNAL;
 /// What a finger presses, points.
@@ -67,6 +67,13 @@ enum Said {
     Refused(String),
 }
 
+/// What has the keyboard.
+#[derive(Clone, PartialEq)]
+enum On {
+    Search,
+    Tile(String),
+}
+
 /// The tiles' shared state.
 #[derive(Clone, Copy, PartialEq)]
 struct Tiles {
@@ -74,6 +81,7 @@ struct Tiles {
     menu: Signal<Option<String>>,
     /// The tile being renamed.
     renaming: Signal<Option<String>>,
+    keyboard: Signal<Option<On>>,
     open: Callback<String>,
     act: Callback<(Does, String)>,
     rename: Callback<(String, String)>,
@@ -119,9 +127,25 @@ pub(crate) fn Home(host: HostRef, open: ReadSignal<OpenRigs>, onopen: Callback<S
             cards.set(host.0.library());
         }
     });
-    let tiles = Tiles { menu, renaming, open: onopen, act, rename };
+    let mut keyboard = use_signal(|| None::<On>);
+    let tiles = Tiles { menu, renaming, keyboard, open: onopen, act, rename };
     let (recent, all) = listed(&cards.read(), &query.read());
     let first = all.first().map(|card| card.name.clone());
+    use_answers(use_callback({
+        let first = first.clone();
+        move |answer| match (answer, keyboard()) {
+            (Answer::Escape, _) if menu.peek().is_some() => menu.set(None),
+            (Answer::Escape, Some(On::Search)) => query.set(String::new()),
+            (Answer::Enter, Some(On::Search)) => {
+                if let Some(first) = first.clone() {
+                    onopen.call(first);
+                }
+            }
+            (Answer::Rename, Some(On::Tile(name))) => act.call((Does::Rename, name)),
+            (Answer::Delete, Some(On::Tile(name))) => act.call((Does::Delete, name)),
+            _ => {}
+        }
+    }));
     let empty = if cards.read().is_empty() { "No rigs yet".to_owned() } else { format!("No rig is called “{}”", query.read().trim()) };
     let none = all.is_empty();
     let searching = !query.read().trim().is_empty();
@@ -144,15 +168,8 @@ pub(crate) fn Home(host: HostRef, open: ReadSignal<OpenRigs>, onopen: Callback<S
                             // 16 px, or Safari zooms the page to the field.
                             style: "flex:0 1 280px; min-width:0; height:{TOUCH}px; box-sizing:border-box; padding:0 14px; border-radius:10px; border:1px solid {RIM}; background:{GROUNDS.seam}; color:inherit; font-size:16px; outline:none;",
                             oninput: move |event| query.set(event.value()),
-                            onkeydown: move |event| match event.key() {
-                                Key::Named(NamedKey::Enter) => {
-                                    if let Some(first) = first.clone() {
-                                        onopen.call(first);
-                                    }
-                                }
-                                Key::Named(NamedKey::Escape) => query.set(String::new()),
-                                _ => {}
-                            },
+                            onfocus: move |_| keyboard.set(Some(On::Search)),
+                            onblur: move |_| keyboard.set(None),
                         }
                         button {
                             "data-home-new": "",
@@ -238,7 +255,7 @@ fn Row(name: &'static str, cards: Vec<RigCard>, open: ReadSignal<OpenRigs>, tile
 /// One rig: open when pressed; its menu from the dots or a right click.
 #[component]
 fn Tile(row: &'static str, card: RigCard, open: ReadSignal<OpenRigs>, tiles: Tiles) -> Element {
-    let Tiles { mut menu, mut renaming, open: onopen, act, rename } = tiles;
+    let Tiles { mut menu, mut renaming, mut keyboard, open: onopen, act, rename } = tiles;
     let name = card.name.clone();
     // A rig is in two rows: its menu is one tile's.
     let id = format!("{row}/{name}");
@@ -249,7 +266,7 @@ fn Tile(row: &'static str, card: RigCard, open: ReadSignal<OpenRigs>, tiles: Til
     };
     let (rim, say) = match state {
         Some((true, _)) => (ACCENT.ink, "Playing"),
-        Some((false, _)) => ("#4b4f58", "Open"),
+        Some((false, _)) => (DIM, "Open"),
         None => (RIM, ""),
     };
     let unsaved = state.is_some_and(|(_, unsaved)| unsaved);
@@ -276,14 +293,11 @@ fn Tile(row: &'static str, card: RigCard, open: ReadSignal<OpenRigs>, tiles: Til
                             menu.set(Some(id.clone()));
                         }
                     },
-                    onkeydown: {
+                    onfocus: {
                         let name = name.clone();
-                        move |event: KeyboardEvent| match event.key() {
-                            Key::Named(NamedKey::F2) => act.call((Does::Rename, name.clone())),
-                            Key::Named(NamedKey::Delete | NamedKey::Backspace) => act.call((Does::Delete, name.clone())),
-                            _ => {}
-                        }
+                        move |_| keyboard.set(Some(On::Tile(name.clone())))
                     },
+                    onblur: move |_| keyboard.set(None),
                     span { style: "max-width:100%; font-size:17px; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;", "{name}" }
                     span { style: "max-width:100%; display:flex; align-items:center; gap:8px; font-size:12px; color:{DIM}; white-space:nowrap;",
                         if !say.is_empty() {
@@ -346,13 +360,22 @@ fn RenameField(name: String, rename: Callback<(String, String)>, onleave: EventH
     let mut typed = use_signal(|| name.clone());
     let mut done = use_signal(|| false);
     let was = name.clone();
-    let mut keep = move || {
+    let keep = move || {
         if !done() {
             done.set(true);
             rename.call((was.clone(), typed()));
         }
     };
     let mut left = keep.clone();
+    let mut entered = keep.clone();
+    use_answers(use_callback(move |answer| match answer {
+        Answer::Enter => entered(),
+        Answer::Escape => {
+            done.set(true);
+            onleave.call(());
+        }
+        _ => {}
+    }));
     rsx! {
         input {
             "data-rig-rename": "{name}",
@@ -366,17 +389,6 @@ fn RenameField(name: String, rename: Callback<(String, String)>, onleave: EventH
                 let _ = event.set_focus(true).await;
             },
             oninput: move |event| typed.set(event.value()),
-            onkeydown: move |event| {
-                event.stop_propagation();
-                match event.key() {
-                    Key::Named(NamedKey::Enter) => keep(),
-                    Key::Named(NamedKey::Escape) => {
-                        done.set(true);
-                        onleave.call(());
-                    }
-                    _ => {}
-                }
-            },
             onblur: move |_| left(),
         }
     }

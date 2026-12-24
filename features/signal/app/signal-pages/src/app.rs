@@ -87,6 +87,7 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             });
         }
     });
+    let answers = use_context_provider(|| crate::window::Answers(Signal::new(Vec::new())));
     let mut above = use_context_provider(|| signal_live_view::StripAbove(Signal::new(0.0))).0;
     let mut choosing = use_signal(|| false);
     let mut at = use_signal(|| {
@@ -562,6 +563,11 @@ pub fn SignalApp(host: HostRef, width: f64) -> Element {
             onmounted: move |event: MountedEvent| ground.set(Some(event.data())),
             onkeydown: move |event: KeyboardEvent| {
                 let held = event.modifiers();
+                // The New rig window's keys are its own.
+                if !(held.ctrl() || held.meta() || held.alt()) || naming.peek().is_some() {
+                    answers.hear(&event.key().to_string());
+                    return;
+                }
                 let ask_now = asked(&event.key().to_string(), held.ctrl() || held.meta(), held.shift(), held.alt(), &tabs.peek(), *on_home.peek());
                 if let Some(now) = ask_now {
                     event.prevent_default();

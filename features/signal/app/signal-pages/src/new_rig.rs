@@ -5,6 +5,8 @@ use app_frame::look::{Accent, DIM, INK, RED, RIM};
 use dioxus::prelude::*;
 use signal_performance::{Template, free_name};
 
+use crate::window::{Answer, use_answers};
+
 const ACCENT: Accent = Accent::SIGNAL;
 
 /// The smallest thing a finger is asked to press, px.
@@ -45,6 +47,11 @@ pub fn NewRigWindow(#[props(default)] from: Template, taken: Vec<String>, onmake
             Err(why) => refused.set(Some(why)),
         }
     });
+    use_answers(use_callback(move |answer| match answer {
+        Answer::Enter => make.call(()),
+        Answer::Escape => onclose.call(()),
+        _ => {}
+    }));
     let button = format!("height:{TOUCH}px; padding:0 20px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer;");
     let label = format!("font-size:12px; font-weight:600; color:{DIM}; margin:14px 0 6px;");
     rsx! {
@@ -58,15 +65,6 @@ pub fn NewRigWindow(#[props(default)] from: Template, taken: Vec<String>, onmake
                 aria_label: "New rig",
                 style: "width:100%; max-width:480px; max-height:100%; overflow-y:auto; box-sizing:border-box; padding:18px; border-radius:16px; background:#1D1E22; border:1px solid {RIM}; color:{INK};",
                 onclick: move |event| event.stop_propagation(),
-                // The window's keys are its own, never the page's.
-                onkeydown: move |event| {
-                    event.stop_propagation();
-                    match event.key() {
-                        Key::Named(NamedKey::Enter) => make.call(()),
-                        Key::Named(NamedKey::Escape) => onclose.call(()),
-                        _ => {}
-                    }
-                },
                 div { style: "font-size:17px; font-weight:700; margin-bottom:12px;", "New rig" }
                 input {
                     "data-new-rig-name": "",

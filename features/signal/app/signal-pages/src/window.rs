@@ -38,6 +38,57 @@ pub(crate) struct Strip {
     pub ask: Callback<TabAsk>,
 }
 
+/// A plain key the field, window or tile that has the keyboard answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    Enter,
+    Escape,
+    Rename,
+    Delete,
+}
+
+impl Answer {
+    pub fn of(key: &str) -> Option<Answer> {
+        match key {
+            "Enter" => Some(Answer::Enter),
+            "Escape" => Some(Answer::Escape),
+            "F2" => Some(Answer::Rename),
+            "Delete" | "Backspace" => Some(Answer::Delete),
+            _ => None,
+        }
+    }
+}
+
+/// Who answers the plain keys: the last to come up, by its scope.
+#[derive(Clone, Copy)]
+pub(crate) struct Answers(pub Signal<Vec<(ScopeId, Callback<Answer>)>>);
+
+impl Answers {
+    pub fn hear(self, key: &str) {
+        let last = self.0.peek().last().map(|(_, answer)| *answer);
+        if let (Some(answer), Some(key)) = (last, Answer::of(key)) {
+            answer.call(key);
+        }
+    }
+}
+
+/// `answer` hears the plain keys while this is on screen, unless what came
+/// up after it does.
+pub(crate) fn use_answers(answer: Callback<Answer>) {
+    let answers = use_hook(try_consume_context::<Answers>);
+    let me = use_hook(dioxus::core::current_scope_id);
+    use_hook(|| {
+        if let Some(Answers(mut all)) = answers {
+            all.write().push((me, answer));
+        }
+    });
+    use_drop(move || {
+        if let Some(Answers(mut all)) = answers {
+            all.write().retain(|(scope, _)| *scope != me);
+        }
+    });
+}
+
 /// What a key asks of the tabs: Mod+1 to 8 the tab of that number, Mod+9
 /// the last, Mod+0 Home, Ctrl+Tab the next (with Shift, the one before),
 /// Mod+W closes the one on, Mod+T is a new rig; as a browser's.
@@ -199,5 +250,12 @@ mod tests {
         assert_eq!(asked("w", true, false, false, &rigs, false), Some(TabAsk::Close(ids[2])));
         assert_eq!(asked("w", true, false, false, &rigs, true), None);
         assert_eq!(asked("t", true, false, false, &rigs, true), Some(TabAsk::New));
+    }
+
+    #[test]
+    fn a_plain_key_is_answered_and_typing_isnt() {
+        assert_eq!(Answer::of("Enter"), Some(Answer::Enter));
+        assert_eq!(Answer::of("F2"), Some(Answer::Rename));
+        assert_eq!((Answer::of("a"), Answer::of("Tab")), (None, None));
     }
 }
