@@ -6,7 +6,7 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 
 | | Action | `session tune` |
 |---|---|---|
-| Hear the take: its notes written down, nothing moved | `tuner.analyse_takes {items, again?}` | `analyse 12` |
+| Hear takes: their notes written down, nothing moved; the ones with nothing sung come back in `silent` | `tuner.analyse_takes {items, again?}` | `analyse 12` |
 | Each note: name, cents off, how sure (0 to 1) | `tuning_read.list_tuned_notes {id}` | `notes 12` |
 | What a tuning would do, and the doubtful notes | `tuning_read.propose_tuning {id, snap?}` | `propose 12 --key "A major"` |
 | Snap to a scale by a strength; doubtful notes stay unless named or `doubtful` | `tuning.snap_tuned_notes {id, notes?, snap, doubtful?}` | `apply 12 --key "A major" --strength 0.8` |
@@ -21,12 +21,14 @@ The same operations by name (`session do`, MCP) and as `session tune`:
 
 ## On screen
 
-Select a vocal's audio item, open the editor panel and press **Notes**. The first time, **Find the notes** listens to the take (about a second for a minute of it). A comped voice is one line: every item on the track is shown.
+Select a vocal's audio item, open the editor panel and press **Notes**. The first time, **Find the notes** listens to the take (about a second for a minute of it; what it heard is kept beside the peaks, so not again). A comped voice is one line: every item on the track is shown.
 
 - Each note is a blob at the pitch it plays, with the pitch curve through it; an outline is left where it was sung. Notes to check are marked, and Tab goes to the next.
 - Drag a note up or down for pitch (Shift: free of the scale), its middle sideways for time, its edges for length. With the other tools (1 to 6: pitch, vibrato, drift, formant, gain, split) a drag up or down sets that amount.
 - Double-click puts back what the tool in hand edits. Alt+double-click a value to type it.
-- Snap (S) uses the scale and strength in the bar: on the notes picked, or on all but the doubtful ones. P plays the notes picked, B compares with the recording.
+- Snap (S) uses the scale and strength in the bar: on the notes picked, or on all but the doubtful ones. Time (Q) takes the same notes' starts to the arrangement's grid, as far as Timing says.
+- The scale is the song's own key, or without one the key the notes fit best: look at it before a Snap, and pick another where it's wrong.
+- P plays the notes picked, B compares with the recording.
 - The keys are the `tuning` context of the keymap, so they can be changed.
 
 ## Times, defaults and doubt

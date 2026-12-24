@@ -56,6 +56,7 @@ fn score(count: u32, edit: NoteEdit) -> Score {
     Score {
         inks: inks(),
         tempo: Rc::new(TempoMap::constant(120.0, TimeSignature::new(4, 4))),
+        grid: None,
         scale: Scale::CHROMATIC,
         takes: Rc::new(vec![take]),
         asked: vec![asked],

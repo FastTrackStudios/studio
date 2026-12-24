@@ -519,7 +519,7 @@ struct StageTiming {
     base: ClassTable,
     /// A selection's own class timing, looked up before `base`.
     // r[impl cues.timing-overrides]
-    overrides: HashMap<ChanId, ClassTable>,
+    overrides: HashMap<ChanId, std::sync::Arc<ClassTable>>,
     /// A fan across the cue's fixtures: `(extra delay, fade override)`.
     // r[impl cues.fan]
     per_chan: HashMap<ChanId, (f32, Option<f32>)>,
@@ -532,8 +532,11 @@ struct StageTiming {
     /// one cue routinely share a fixture and differ on what they set —
     /// the colour part and the position part of the same mover.
     // r[impl cues.recipe.timing]
+    ///
+    /// One table for every key the part covers, shared: a cue covers
+    /// thousands, and a set keeps every song's stages.
     // r[impl cues.parts-are-recipes]
-    per_recipe: HashMap<(ChanId, Attribute), ClassTable>,
+    per_recipe: HashMap<(ChanId, Attribute), std::sync::Arc<ClassTable>>,
     /// When the last of the above has arrived.
     span: f32,
 }
@@ -601,13 +604,13 @@ impl StageTiming {
             .overrides
             .values()
             .chain(self.per_recipe.values())
-            .map(ClassTable::longest)
+            .map(|table| table.longest())
             .fold(self.base.longest(), f32::max);
         let fanned = self
             .per_chan
             .iter()
             .map(|(chan, (extra, fade))| {
-                let table = self.overrides.get(chan).unwrap_or(&self.base);
+                let table = self.overrides.get(chan).map_or(&self.base, |own| own);
                 let longest = fade.map_or(table.longest(), |f| table.class.iter().map(|(d, _)| d + f).fold(f, f32::max));
                 extra + longest
             })
@@ -657,7 +660,7 @@ impl StageTiming {
         self.overrides
             .get(&key.0)
             .or_else(|| self.per_recipe.get(key))
-            .unwrap_or(&self.base)
+            .map_or(&self.base, |own| own)
     }
 }
 
@@ -1461,7 +1464,7 @@ impl CuePlayer {
         // fixture several name takes the last.
         // r[impl cues.timing-overrides]
         for over in &cue.timing_overrides {
-            let table = ClassTable::new(&over.timing, cue.fade_secs, spb);
+            let table = std::sync::Arc::new(ClassTable::new(&over.timing, cue.fade_secs, spb));
             for chan in crate::selection::resolve_with(&over.selection, show.groups, show.rig, show.roles) {
                 timing.overrides.insert(chan, table.clone());
             }
@@ -1520,7 +1523,9 @@ impl CuePlayer {
             // r[impl cues.recipe.timing]
             // r[impl cues.recipe.timing-precedence]
             // r[impl cues.parts-are-recipes]
-            let part_table = recipe.cue_timing.map(|t| ClassTable::new(&t, cue.fade_secs, spb));
+            let part_table = recipe
+                .cue_timing
+                .map(|t| std::sync::Arc::new(ClassTable::new(&t, cue.fade_secs, spb)));
             for emit in expansion.emits {
                 let key = (emit.value.chan, emit.value.attr);
                 if let Some(table) = &part_table {

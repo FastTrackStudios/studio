@@ -86,7 +86,13 @@ pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
             ),
             (noted, Row::page("Swap with copied", V::ChartSwap, "notes.swap", "Ctrl+Shift+X")),
         ],
-        vec![(one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete"))],
+        vec![
+            (one_bar || noted, Row::page("Delete", V::ChartDelete, "notes.delete", "Delete")),
+            (
+                alone,
+                Row::page("Delete and close up", V::ChartRemoveBar, "notes.close-up", "Ctrl+Delete"),
+            ),
+        ],
         vec![
             (pitched, Row::window("Tie", Action::Tie)),
             (pitched, Row::window("Slur", Action::Slur)),
@@ -104,12 +110,25 @@ pub fn rows(page: &PageState) -> Vec<Vec<Row>> {
         ],
         vec![
             (in_a_bar, Row::window("Add a bar after", Action::AddBar)),
-            (one_bar, Row::window("Remove the bar", Action::RemoveBar)),
+            // On notes that key closes up what is left of their bar.
+            (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
         ],
-        vec![(
-            true,
-            Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
-        )],
+        vec![
+            (
+                true,
+                Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
+            ),
+            (alone, Row::page("Select similar", V::SelectSimilar, "notes.select-similar", "")),
+            (
+                alone,
+                Row::page(
+                    "Select similar in these bars",
+                    V::SelectSimilarInRange,
+                    "notes.select-similar-in-range",
+                    "",
+                ),
+            ),
+        ],
     ];
     let fitting = |group: Vec<(bool, Row)>| group.into_iter().filter_map(|(fits, row)| fits.then_some(row)).collect::<Vec<_>>();
     groups.into_iter().map(fitting).filter(|group| !group.is_empty()).collect()

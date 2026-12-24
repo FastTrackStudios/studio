@@ -741,7 +741,7 @@ fn LibraryRow(entry: Entry) -> Element {
 /// The keys the page reads while notes are entered or one is selected, as
 /// MuseScore has them: each line's keys, then what they do. The rest are
 /// [`Action`]s, with keys of their own.
-pub(crate) const NOTE_KEYS: [(&str, &str); 36] = [
+pub(crate) const NOTE_KEYS: [(&str, &str); 39] = [
     ("N", "Note input: a letter is a note"),
     ("M", "Note input by duration: a digit writes"),
     ("A – G", "The note (H is B)"),
@@ -753,6 +753,8 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 36] = [
     ("Ctrl+2 – 9", "Tuplet: that many notes in one's time"),
     ("Q / W", "Next value shorter / longer"),
     ("Shift+Q / Shift+W", "Shorter / longer by a dot"),
+    ("Alt+W", "Extend to the next note"),
+    ("/", "Notes to slashes and back"),
     ("T", "Tie"),
     ("S", "Slur over the notes selected"),
     ("Shift+R", "Repeat the note"),
@@ -763,7 +765,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 36] = [
     ("Alt+Shift+↑ / ↓", "Step up / down in the key"),
     ("Alt+1 – 9, 0", "Add the interval above (0: tenth)"),
     ("Alt+Shift+2 – 9, 0", "Add the interval below"),
-    ("Ctrl+Alt+1 – 4", "Voice"),
+    ("Ctrl+Alt+1 – 4", "Voice (notes selected: moved to it)"),
     ("Ctrl+Shift+I", "Re-pitch: letters keep the rhythm"),
     // A browser closes its window on Ctrl+Shift+W: not offered there.
     if cfg!(target_arch = "wasm32") {
@@ -779,6 +781,7 @@ pub(crate) const NOTE_KEYS: [(&str, &str); 36] = [
     ("Ctrl+Shift+← / →", "Extend it by a bar"),
     ("Ctrl+Shift+Home / End", "Extend it to the start / end"),
     ("Ctrl+A", "Select the whole chart"),
+    ("Ctrl+Alt+A", "Select all of the chord"),
     ("Ctrl+Home / Ctrl+End", "First / last bar"),
     ("Delete", "Take the note out"),
     ("Insert", "Insert a bar"),

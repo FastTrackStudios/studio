@@ -76,6 +76,9 @@ pub enum Change {
     Delete,
     /// Given an articulation ([`MARKS`]), or rid of it when all have it.
     Mark(u8),
+    /// A tremolo of one stroke through the stem more than they all have:
+    /// one, two, three, then none.
+    Tremolo,
     /// Each made this many notes in its time, the first it and the others
     /// rests (Ctrl+2–9).
     Tuplet(u8),
@@ -85,6 +88,16 @@ pub enum Change {
     /// One beam over those of a bar, a note alone left by itself; written
     /// already, the meter's own again.
     Beam,
+    /// Rhythmic slashes as long, or slashes made notes (/).
+    Slashes,
+    /// Their bars' values split with ties where the meter groups its beats.
+    Regroup,
+    /// Held through the rests after them, up to the next note (Alt+W).
+    Extend,
+    /// Moved to this voice, 0 to 3, where they are (Ctrl+Alt+1–4).
+    Voice(u8),
+    /// Voices 1 and 2 exchanged in their bars.
+    ExchangeVoices,
 }
 
 /// An event's address: voice, bar, index in the bar.
@@ -394,9 +407,15 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Tie => tie(score, picks),
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
+        Change::Tremolo => tremolo(score, picks),
         Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
         Change::Beam => beam(score, picks),
+        Change::Slashes => super::slashes::toggle(score, picks),
+        Change::Regroup => super::regroup::regroup(score, picks),
+        Change::Extend => super::regroup::extend(score, picks),
+        Change::Voice(voice) => super::voices::move_to(score, picks, voice),
+        Change::ExchangeVoices => super::voices::exchange(score, picks),
     }
 }
 
@@ -458,7 +477,7 @@ pub struct Common {
     /// The accidental they all have against the key signature.
     pub accidental: Option<i8>,
     /// The articulations all have ([`MARKS`], a bit each).
-    pub marks: u8,
+    pub marks: u16,
     /// The bar and beat the first of them starts in, and the last ends in,
     /// from 1.
     pub over: [(u32, u8); 2],
@@ -1245,7 +1264,7 @@ fn tie(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
 }
 
 /// The events picked made rests, a note of a chord taken out of it.
-fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
+pub(super) fn delete(score: &mut Score, picks: &mut [Pick]) -> Result<Outcome, String> {
     let mut changed = silence_tuplets(score, picks);
     for address in addresses(score, picks) {
         let (voice, bar, i) = address;
@@ -1348,17 +1367,48 @@ fn divide(score: &mut Score, picks: &[Pick], notes: u8) -> Result<Outcome, Strin
     Ok(Outcome::bars(changed.into_iter().collect()))
 }
 
-/// The notes picked given articulation `mark`, or rid of it.
-fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
-    let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
+/// Where the notes picked are, rests left out; an error when all are rests,
+/// which take no `mark`.
+fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address>, String> {
     let notes: Vec<Address> = addresses(score, picks)
         .into_iter()
         .filter(|a| at(score, *a).pitch().is_some())
         .collect();
     if notes.is_empty() {
-        return Err(format!("A rest takes no {name}"));
+        return Err(format!("A rest takes no {mark}"));
     }
-    let bit = 1 << mark;
+    Ok(notes)
+}
+
+/// The notes picked given a tremolo of one stroke more than they all have,
+/// or rid of it after three.
+fn tremolo(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let notes = marked_notes(score, picks, "tremolo")?;
+    let strokes: Vec<u16> = ["tremolo1", "tremolo2", "tremolo3"]
+        .iter()
+        .filter_map(|name| MARKS.iter().position(|mark| mark == name))
+        .map(|i| 1 << i)
+        .collect();
+    let every = strokes.iter().fold(0u16, |all, bit| all | bit);
+    let had = notes.iter().map(|a| at(score, *a).marks).reduce(|a, b| a & b).unwrap_or(0);
+    let next = match strokes.iter().rposition(|bit| had & bit != 0) {
+        Some(i) => strokes.get(i + 1).copied().unwrap_or(0),
+        None => strokes[0],
+    };
+    for (voice, bar, i) in &notes {
+        let event = &mut score.line_mut(*voice)[*bar].events[*i];
+        event.marks = (event.marks & !every) | next;
+    }
+    Ok(Outcome::bars(
+        notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect(),
+    ))
+}
+
+/// The notes picked given articulation `mark`, or rid of it.
+fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
+    let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
+    let notes = marked_notes(score, picks, name)?;
+    let bit = 1u16 << mark;
     let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
     for (voice, bar, i) in &notes {
         let event = &mut score.line_mut(*voice)[*bar].events[*i];

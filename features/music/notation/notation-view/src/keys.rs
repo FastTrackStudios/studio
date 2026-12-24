@@ -34,6 +34,10 @@ pub struct Held {
 pub fn named<'a>(key: &'a str, code: &str, held: Held) -> Cow<'a, str> {
     match code.strip_prefix("Digit") {
         Some(digit) if held.alt => Cow::Owned(digit.to_owned()),
+        // ⌘⌥A types `å` on a Mac, Option+W `∑`: the letter by its place.
+        None if held.alt && (held.ctrl || !held.shift) && !key.is_ascii() && code.starts_with("Key") => {
+            Cow::Owned(code[3..].to_ascii_lowercase())
+        }
         _ => Cow::Borrowed(key),
     }
 }
@@ -106,6 +110,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('I', true, false) => Some(A::ToggleRepitch),
         ('r' | 'R', false, false) => Some(A::RepeatNote),
         ('a', true, false) => Some(A::SelectWholeChart),
+        ('a', true, true) => Some(A::SelectWholeChord),
         ('c', true, false) => Some(A::ChartCopy),
         ('x', true, false) => Some(A::ChartCut),
         ('v', true, false) => Some(A::ChartPaste),
@@ -135,6 +140,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('0', false, false) => Some(A::EnterRest),
         ('.', false, false) => Some(A::ToggleDot),
         ('w', false, false) => Some(A::DoubleDuration),
+        ('w', false, true) => Some(A::ExtendToNextNote),
         ('W', false, false) => Some(A::LengthenNote),
         ('q', false, false) => Some(A::HalveDuration),
         ('Q', false, false) => Some(A::ShortenNote),
@@ -231,6 +237,10 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         A::EnterPitch { note, add } => (note <= 127).then_some(Op::Midi { note, add }),
         // Normal mode's, whatever the mode: the selection's.
         A::SelectWholeChart
+        | A::SelectWholeChord
+        | A::SelectSimilar
+        | A::SelectSimilarInRange
+        | A::ExchangeVoices
         | A::ChartCopy
         | A::ChartCut
         | A::ChartPaste
@@ -240,6 +250,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleSlur
         | A::ToggleBeam
         | A::ToggleTenuto
+        | A::ToggleNoteMark { .. }
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
         | A::TypeChord
@@ -248,6 +259,8 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::TypeCue
         | A::ToggleChordMark { .. }
         | A::ToggleSpelling
+        | A::RegroupRhythms
+        | A::ExtendToNextNote
         | A::TogglePush { .. }
         | A::InsertBar
         | A::RenameSection => None,
