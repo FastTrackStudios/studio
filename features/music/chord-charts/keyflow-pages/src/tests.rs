@@ -426,6 +426,41 @@ mod window {
     }
 
     #[test]
+    fn the_text_keeps_the_keyboard_while_its_bars_change() {
+        let mut window = window();
+        let mut at = 0.0;
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("the window told its state");
+        let settle = |window: &mut Headless, at: &mut f64| {
+            for _ in 0..4 {
+                *at += 50.0;
+                window.settle(*at);
+            }
+        };
+        click(&mut window, "[data-kind=beat][data-bar=3]", &mut at);
+        settle(&mut window, &mut at);
+        let picked = window.in_runtime(|| keyflow.page.peek().selected);
+        assert_ne!(picked, notation_view::gesture::Selected::Nothing);
+        // In the text now, and typed in: another bar comes to be selected on the page, unpressed.
+        window.in_runtime(|| {
+            let mut text = keyflow.text_focused;
+            text.set(true);
+            keyflow.change(|chart| chart.type_text(super::CHART.replace("G C", "G Am")));
+        });
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(keyflow.press("ArrowLeft", false, false, false)));
+        settle(&mut window, &mut at);
+        window.in_runtime(|| {
+            assert_ne!(keyflow.page.peek().selected, picked, "the page selected something else");
+            assert!(*keyflow.text_focused.peek(), "the keyboard is the text's");
+            assert!(!keyflow.key_down("End", true, false, false), "Ctrl+End is the text's");
+        });
+        // The page pressed: its own again.
+        click(&mut window, "[data-kind=beat][data-bar=1]", &mut at);
+        settle(&mut window, &mut at);
+        window.in_runtime(|| assert!(!*keyflow.text_focused.peek(), "the page's again"));
+    }
+
+    #[test]
     fn a_toolbar_press_lights_its_mode() {
         let mut window = window();
         let mut at = 0.0;
