@@ -640,13 +640,14 @@ struct AsCut {
 impl AsCut {
     fn of(song: &Song, group: &EditGroup) -> Option<AsCut> {
         let tracks = cut_tracks(group);
-        let (track, lanes) = guide(&tracks).or(tracks.first())?;
-        let on = |lane| song.on_lane(track.track, Some(lane));
-        Some(AsCut {
-            slices: on(lanes.edit),
-            whole: on(lanes.source),
-            guide: on(lanes.source),
-        })
+        let on = |track: &GroupTrack, lane| song.on_lane(track.track, Some(lane));
+        // Any mic with something on its lanes says it for all.
+        let (slices, whole) = tracks
+            .iter()
+            .map(|(track, lanes)| (on(track, lanes.edit), on(track, lanes.source)))
+            .find(|(slices, whole)| !slices.is_empty() && !whole.is_empty())?;
+        let guide = guide(&tracks).map_or_else(|| whole.clone(), |(track, lanes)| on(track, lanes.source));
+        Some(AsCut { slices, whole, guide })
     }
 }
 

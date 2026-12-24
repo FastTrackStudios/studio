@@ -1211,6 +1211,7 @@ fn a_tempo_change_moves_a_beats_item_and_not_a_time_one() {
 
 #[test]
 fn a_tempo_change_moves_what_an_edit_keeps_with_its_items() {
+    use comping::{CompingAction, LaneId};
     use editing::{ClassLabel, EditGroup, EditGroupId, EditLanes, EditingAction, Event, EventId, GroupTrack, Preset};
     let (source, edit) = (LaneId(1), LaneId(2));
     let owner = lanes::Owner::Track(TrackId(1));

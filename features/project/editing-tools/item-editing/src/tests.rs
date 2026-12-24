@@ -1,4 +1,8 @@
-use alloc::{string::ToString, vec, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 
 use audio_item::AudioItem;
 use comping::{CompingAction, Lane, LaneId};
@@ -438,6 +442,19 @@ fn automation_closes_up_with_its_track_and_markers_only_with_the_whole_song() {
     assert_eq!((last(&wide, 0), wide.marks.markers()[0].at), (5.0, 6.0));
 }
 
+#[test]
+fn what_ends_where_a_stretch_starts_stays() {
+    let project = with([piece(1, AMP, 0.0, 2.0005, 0.0), piece(2, AMP, 2.0005, 2.0, 5.0)]);
+    let bar = On {
+        tracks: vec![AMP],
+        from: Some(2.0),
+        to: Some(3.0),
+        ..On::default()
+    };
+    let (cut, _) = after(&project, &R::RemoveItems { on: bar, close: true });
+    assert_eq!(places(&cut), [(1, 0.0, 2.0005, 0.0), (1, 2.0, 1.0005, 5.9995)]);
+}
+
 // ── an edited kit ───────────────────────────────────────────────────────
 
 mod kits {
@@ -650,5 +667,86 @@ mod kits {
         let (cut, _) = after(&before, &R::RemoveItems { on: bar, close: false });
         assert_eq!(cut.editing, before.editing);
         assert_eq!(lane(&cut, AMP, SOURCE), lane(&before, AMP, SOURCE));
+    }
+
+    fn bars(from: f64, to: f64) -> R {
+        let on = On {
+            tracks: vec![AMP, DI],
+            from: Some(from),
+            to: Some(to),
+            ..On::default()
+        };
+        R::RemoveItems { on, close: true }
+    }
+
+    /// `project` after `change` to its items.
+    fn but(project: &ProjectState, change: &[ItemAction]) -> ProjectState {
+        let change: Vec<ProjectAction> = change.iter().cloned().map(Into::into).collect();
+        project.apply_all(&change).unwrap()
+    }
+
+    #[test]
+    fn a_count_in_taken_off_the_front_leaves_the_first_hit_whole() {
+        // The third hit is recorded 15 ms before its line: there is no room
+        // for that before the song's start, and it is kept all the same.
+        let (cut, _) = after(&kit(), &bars(0.0, 3.0));
+        same(&hits(&cut), &[("e2", 0.0), ("e3", 1.0), ("e4", 2.0), ("e5", 3.0)]);
+        assert!(close(cut.editing.group(KIT).unwrap().events[0].at, 0.004));
+    }
+
+    #[test]
+    fn slices_pasted_elsewhere_are_closed_up_without_the_recording() {
+        // The last two slices, put where the second and third were.
+        let before = kit();
+        let mut moved = Vec::new();
+        for track in [AMP, DI] {
+            let slices = lane(&before, track, EDIT);
+            moved.extend([1, 2].map(|n| ItemAction::RemoveItem { id: slices[n].id }));
+            moved.extend([4, 5].map(|n| ItemAction::MoveItem {
+                id: slices[n].id,
+                track,
+                position: slices[n].position - 3.0,
+            }));
+        }
+        let before = but(&before, &moved);
+        let (cut, _) = after(&before, &bars(2.0, 4.0));
+        assert_eq!(cut.editing, before.editing);
+        assert_eq!(lane(&cut, AMP, SOURCE), lane(&before, AMP, SOURCE));
+        let slices = lane(&cut, AMP, EDIT);
+        assert_eq!(slices.len(), 3, "the first, the 4 ms of the next before the line, what came after");
+        assert!(close(slices[0].position, 0.996) && close(slices[2].position, 2.0));
+    }
+
+    #[test]
+    fn slices_closed_up_take_a_mic_with_nothing_there_along() {
+        let before = kit();
+        let quiet = lane(&before, DI, EDIT)[1].id;
+        let before = but(&before, &[ItemAction::RemoveItem { id: quiet }]);
+        let second = lane(&before, AMP, EDIT)[1].id.0;
+        let request = R::RemoveItems {
+            on: on(&[second]),
+            close: true,
+        };
+        let (cut, _) = after(&before, &request);
+        same(&hits(&cut), &[("e0", 1.0), ("e2", 2.0), ("e3", 3.0), ("e4", 4.0), ("e5", 5.0)]);
+    }
+
+    #[test]
+    fn a_locked_recording_keeps_its_kits_time() {
+        let before = kit();
+        let id = lane(&before, AMP, SOURCE)[0].id;
+        let held = but(&before, &[ItemAction::SetItemLock { id, locked: true }]);
+        let insert = R::InsertTime {
+            at: 3.0,
+            seconds: 2.0,
+            tracks: vec![],
+        };
+        for request in [insert, bars(2.0, 4.0)] {
+            let refused = plan(&held, &request);
+            assert!(
+                matches!(&refused, Err(ArrangeError::NothingToDo { why }) if why.contains("Amp")),
+                "{refused:?}"
+            );
+        }
     }
 }

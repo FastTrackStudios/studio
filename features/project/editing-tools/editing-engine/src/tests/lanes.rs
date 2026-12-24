@@ -245,3 +245,28 @@ fn a_mic_that_joins_an_edited_kit_is_cut_as_the_kit_is() {
         .collect();
     assert_eq!(lengths, [10.0, 9.0]);
 }
+
+#[test]
+fn a_mic_that_joins_a_kit_not_cut_yet_is_whole_though_it_rings_on() {
+    let lanes = EditLanes {
+        source: LaneId(1),
+        edit: LaneId(2),
+    };
+    let (laned, _) = set_up(&song(item(), None), &BTreeMap::new(), false);
+    let kit = laned.group(GROUP).unwrap().tracks[0].clone();
+    assert_eq!(kit.lanes, Some(lanes));
+    // From 1 s before the kit to 3 s after it.
+    let room = Item {
+        offset: 4.0,
+        data: data("room.wav"),
+        ..Item::new(ItemId(50), TrackId(2), "audio", 1.0, 14.0)
+    };
+    let mut joined = laned.clone();
+    joined.items = Items::from_items(laned.items.all().iter().cloned().chain([room]));
+    joined.tracks = Tracks::from_tracks([Track::new(TRACK, "Kick In"), Track::new(TrackId(2), "Room")]);
+    let tracks = vec![kit, GroupTrack::new(TrackId(2), [])];
+    joined.editing = laned.editing.apply(&EditingAction::SetGroupTracks { id: GROUP, tracks }).unwrap();
+    let (after, _) = set_up(&joined, &BTreeMap::new(), false);
+    let mic = &after.group(GROUP).unwrap().tracks[1];
+    assert_eq!(shape(&after.edit_items(mic)), [(1.0, 15.0, 4.0, "room.wav")]);
+}

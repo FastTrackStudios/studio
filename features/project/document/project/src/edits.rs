@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use editing::{Editing, Moment};
+use editing::{Editing, GroupTrack, Moment};
 use item::Items;
 use track::TrackId;
 
@@ -53,16 +53,20 @@ impl Went {
 
 impl ProjectState {
     /// The edit groups, moved as their items were from `before`: by one
-    /// track that has its lanes, as they are cut and moved as one.
+    /// track that has items on both lanes, as they are cut and moved as one.
     pub(crate) fn edits_moved(&self, before: &Items) -> Editing {
         if self.items.shares(before) {
             return self.editing.clone();
         }
         Editing::from_groups(self.editing.groups().iter().map(|group| {
-            let Some((track, lanes)) = group.tracks.iter().find_map(|member| Some((member.track, member.lanes?))) else {
+            let went = |member: &GroupTrack| {
+                let lanes = member.lanes?;
+                Some([lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, member.track, lane)))
+            };
+            let laid_out = |[source, edit]: &[Went; 2]| !source.0.is_empty() && !edit.0.is_empty();
+            let Some([recorded, played]) = group.tracks.iter().filter_map(went).find(laid_out) else {
                 return group.clone();
             };
-            let [recorded, played] = [lanes.source, lanes.edit].map(|lane| Went::of(before, &self.items, track, lane));
             group.retimed(|at| Moment::At(recorded.to(at)), |at| Moment::At(played.to(at)))
         }))
     }

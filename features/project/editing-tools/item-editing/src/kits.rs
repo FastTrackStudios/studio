@@ -5,9 +5,9 @@
 //! and what a hand decided about them go along; or the next cut would put
 //! the old song back.
 
-use alloc::{vec, vec::Vec};
+use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
-use editing::{EditGroup, EditGroupId, EditLanes, EditingAction, Moment, service::SOURCE};
+use editing::{EditGroup, EditGroupId, EditingAction, Moment, service::SOURCE};
 use item::{Item, ItemError, ItemId};
 use project::{ProjectAction, ProjectState};
 use track::TrackId;
@@ -25,63 +25,150 @@ pub struct Seam {
     pub recorded: f64,
 }
 
-impl Seam {
-    fn both(at: f64) -> Seam {
-        Seam { played: at, recorded: at }
-    }
-}
-
-/// A stretch of a group's lanes that goes, and how much later things come
-/// that much earlier.
+/// A stretch of a group's lanes that goes, and how much earlier what is
+/// after it comes on each.
 #[derive(Debug, Clone, Copy)]
 pub struct Gone {
     from: Seam,
     until: Seam,
-    seconds: f64,
+    played: f64,
+    recorded: f64,
+}
+
+/// How far a place on the edit lane may be from where it was recorded, s,
+/// and the two still be one moment of the song: a hit is moved by less, a
+/// slice pasted somewhere else by more.
+const ONE_MOMENT: f64 = 0.5;
+
+/// A group whose edit lane follows its source lane, with one track's items
+/// on both, by time: a group is cut as one, so one track says it for all.
+pub struct Kit<'a> {
+    pub group: &'a EditGroup,
+    slices: Vec<&'a Item>,
+    whole: Vec<&'a Item>,
 }
 
 /// The edit groups all of whose tracks are in `tracks`.
-pub fn whole<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Iterator<Item = &'a EditGroup> + 'a {
+pub fn whole<'a>(project: &'a ProjectState, tracks: &'a [TrackId]) -> impl Iterator<Item = Kit<'a>> + 'a {
     project
         .editing
         .groups()
         .iter()
         .filter(|group| !group.tracks.is_empty() && group.tracks.iter().all(|member| tracks.contains(&member.track)))
+        .map(|group| Kit::of(project, group))
 }
 
-fn lanes_of(group: &EditGroup, track: TrackId) -> Option<EditLanes> {
-    group.tracks.iter().find(|member| member.track == track)?.lanes
+/// `tracks` and every track of the groups that `items` are of: their items
+/// go together, those of a mic with nothing there too.
+pub fn with_groups(project: &ProjectState, tracks: &[TrackId], items: &[Item]) -> Vec<TrackId> {
+    let groups = project.editing.groups().iter();
+    let reached = groups.filter(|group| items.iter().any(|item| is_on(group, item)));
+    let members = reached.flat_map(|group| group.tracks.iter().map(|member| member.track));
+    let all: BTreeSet<TrackId> = tracks.iter().copied().chain(members).collect();
+    all.into_iter().collect()
 }
 
 /// Whether `item` is on its group's edit lane (`Some(true)`), or on its
 /// source lane.
 fn on_edit(group: &EditGroup, item: &Item) -> Option<bool> {
-    let lanes = lanes_of(group, item.track)?;
     let lane = item.lane?;
+    let lanes = group.tracks.iter().find(|member| member.track == item.track)?.lanes?;
     (lane == lanes.edit).then_some(true).or((lane == lanes.source).then_some(false))
 }
 
-/// Where the song's `at` is on the lanes of `group`: on the edit lane where
-/// the slice whose hit is there starts, on the source lane the same place of
-/// the recording. A group is cut as one, so one track says it for all.
-pub fn seam(project: &ProjectState, group: &EditGroup, at: f64) -> Seam {
-    let read = |member: &editing::GroupTrack| {
-        let lanes = member.lanes?;
-        let on = |lane| project.items.on(member.track).filter(move |item| item.lane == Some(lane));
-        let slice = on(lanes.edit)
-            .filter(|slice| slice.position <= at + SHORTEST && slice.end() > at)
-            .max_by(|a, b| a.position.total_cmp(&b.position))?;
-        let played = if slice.position >= at - LEAD { slice.position } else { at };
-        let content = slice.content_time(played);
-        let recorded = on(lanes.source)
+/// Whether `item` is on either lane of `group`.
+pub fn is_on(group: &EditGroup, item: &Item) -> bool {
+    on_edit(group, item).is_some()
+}
+
+/// Whether `item` is on the edit lane of `group`.
+fn is_edited(group: &EditGroup, item: &Item) -> bool {
+    on_edit(group, item) == Some(true)
+}
+
+impl<'a> Kit<'a> {
+    fn of(project: &'a ProjectState, group: &'a EditGroup) -> Kit<'a> {
+        let lanes_of = |member: &editing::GroupTrack| {
+            let lanes = member.lanes?;
+            let on = |lane| {
+                let mut items: Vec<&Item> = project.items.on(member.track).filter(|item| item.lane == Some(lane)).collect();
+                items.sort_by(|a, b| a.position.total_cmp(&b.position));
+                items
+            };
+            Some((on(lanes.edit), on(lanes.source)))
+        };
+        let (slices, whole) = group
+            .tracks
+            .iter()
+            .filter_map(lanes_of)
+            .find(|(slices, whole)| !slices.is_empty() && !whole.is_empty())
+            .unwrap_or_default();
+        Kit { group, slices, whole }
+    }
+
+    /// Where the song's `at` is on its lanes: on the edit lane where the
+    /// slice whose hit is there starts, on the source lane the same place
+    /// of the recording. In a silence, as far before what comes next. None
+    /// where what plays there isn't what was recorded there.
+    pub fn seam(&self, at: f64) -> Option<Seam> {
+        let there = self
+            .slices
+            .iter()
+            .rev()
+            .find(|slice| slice.position <= at + SHORTEST && slice.end() > at);
+        let (played, recorded) = match there.or_else(|| self.slices.iter().find(|slice| slice.position > at)) {
+            Some(slice) if slice.position >= at - LEAD => {
+                let played = slice.position.min(at);
+                (played, self.recorded(slice, slice.position)? - (slice.position - played))
+            }
+            Some(slice) => (at, self.recorded(slice, at)?),
+            None => (at, at),
+        };
+        Some(Seam {
+            played,
+            recorded: recorded.max(0.0),
+        })
+    }
+
+    /// Where what `slice` plays at `at` was recorded, if near.
+    fn recorded(&self, slice: &Item, at: f64) -> Option<f64> {
+        let content = slice.content_time(at);
+        self.whole
+            .iter()
             .filter(|whole| whole.data.get(SOURCE) == slice.data.get(SOURCE))
             .map(|whole| (whole, whole.timeline_time(content)))
             .filter(|(whole, there)| *there >= whole.position - SHORTEST && *there <= whole.end() + SHORTEST)
             .map(|(_, there)| there)
-            .min_by(|a, b| (a - played).abs().total_cmp(&(b - played).abs()))?;
-        Some(Seam { played, recorded })
-    };
-    group.tracks.iter().find_map(read).unwrap_or(Seam::both(at))
+            .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
+            .filter(|there| (there - at).abs() < ONE_MOMENT)
+    }
+
+    /// `from` to `until` taken out of its lanes. A stretch that was asked
+    /// for closes by its own length, one that is only what slices covered
+    /// by theirs.
+    pub fn gone(&self, (from, until): (f64, f64), asked: bool) -> Option<Gone> {
+        let (from_seam, until_seam) = (self.seam(from)?, self.seam(until)?);
+        let played = if asked {
+            until - from
+        } else {
+            (until_seam.played - from_seam.played).max(0.0)
+        };
+        Some(Gone {
+            from: from_seam,
+            until: until_seam,
+            played,
+            // From the song's start there is no room for what was recorded
+            // before its line: the recording is then as much later.
+            recorded: played.min(until_seam.recorded),
+        })
+    }
+
+    /// The name of its first item that is locked and reaches past `at`.
+    pub fn locked(&self, project: &ProjectState, at: f64) -> Option<String> {
+        let held = |item: &&Item| item.locked && item.end() > at && is_on(self.group, item);
+        let item = project.items.all().iter().find(held)?;
+        project.tracks.get(item.track).map(|track| track.name.clone())
+    }
 }
 
 /// Where `at` is for `item`, in a group of `seams` or in none.
@@ -104,39 +191,20 @@ pub fn fades_over(seams: &[(&EditGroup, Seam)], item: &Item, at: f64) -> bool {
 }
 
 impl Gone {
-    /// `from` to `until` taken out of the lanes of `group`. A stretch that
-    /// was asked for closes by its own length, one that is only what slices
-    /// covered by theirs.
-    pub fn of(project: &ProjectState, group: &EditGroup, (from, until): (f64, f64), asked: bool) -> Gone {
-        let (from_seam, until_seam) = (seam(project, group, from), seam(project, group, until));
-        Gone {
-            from: from_seam,
-            until: until_seam,
-            seconds: if asked {
-                until - from
-            } else {
-                (until_seam.played - from_seam.played).max(0.0)
-            },
-        }
-    }
-
-    fn span(&self, played: bool) -> (f64, f64) {
-        if played {
-            (self.from.played, self.until.played)
+    /// The stretch on the edit lane (`edit`) or the source lane, and how
+    /// much earlier what is after it there comes.
+    fn on(&self, edit: bool) -> (f64, f64, f64) {
+        if edit {
+            (self.from.played, self.until.played, self.played)
         } else {
-            (self.from.recorded, self.until.recorded)
+            (self.from.recorded, self.until.recorded, self.recorded)
         }
     }
-}
 
-/// Whether `item` is on either lane of `group`.
-pub fn is_on(group: &EditGroup, item: &Item) -> bool {
-    on_edit(group, item).is_some()
-}
-
-/// Whether `item` is on the edit lane of `group`.
-pub fn is_edited(group: &EditGroup, item: &Item) -> bool {
-    on_edit(group, item) == Some(true)
+    /// The stretch as it plays.
+    pub fn span(&self) -> (f64, f64) {
+        (self.from.played, self.until.played)
+    }
 }
 
 /// `item`, on a lane of `group`, cut at the ends of every stretch of `gone`
@@ -148,15 +216,18 @@ pub fn cut_out(to: &mut Edited, group: &EditGroup, item: &Item, gone: &[Gone]) -
     let edited = is_edited(group, item);
     let mut out = Vec::new();
     let mut piece = item.id;
-    for stretch in gone {
-        let (from, until) = stretch.span(edited);
-        let Some(now) = to.item(piece) else { break };
-        if now.end() <= from + SHORTEST || now.position >= until - SHORTEST || (edited && only_fades(&now, from)) {
+    let over = |from: f64, until: f64| item.end() > from + SHORTEST && item.position < until - SHORTEST;
+    for (from, until, _) in gone
+        .iter()
+        .map(|stretch| stretch.on(edited))
+        .filter(|(from, until, _)| over(*from, *until))
+    {
+        if edited && only_fades(item, from) {
             continue;
         }
         let inside = to.split(piece, from)?.unwrap_or(piece);
         out.push(inside);
-        if edited && only_fades(&now, until) {
+        if edited && only_fades(item, until) {
             break;
         }
         match to.split(inside, until)? {
@@ -170,8 +241,10 @@ pub fn cut_out(to: &mut Edited, group: &EditGroup, item: &Item, gone: &[Gone]) -
 /// How much earlier `item`, on a lane of `group`, comes once `gone` is.
 pub fn earlier(group: &EditGroup, gone: &[Gone], item: &Item) -> f64 {
     let edited = is_edited(group, item);
-    let before = |gone: &&Gone| item.position >= gone.span(edited).1 - SHORTEST;
-    gone.iter().filter(before).map(|gone| gone.seconds).sum()
+    let lane = gone.iter().map(|gone| gone.on(edited));
+    lane.filter(|(_, until, _)| item.position >= until - SHORTEST)
+        .map(|(_, _, seconds)| seconds)
+        .sum()
 }
 
 /// Every group of `changed` in place of the one it was. All are taken out
@@ -201,15 +274,14 @@ pub fn closed(project: &ProjectState, gone: &[(&EditGroup, Vec<Gone>)]) -> Vec<P
         .map(|(group, gone)| {
             let to = |at: f64, played: bool| {
                 let mut by = 0.0;
-                for stretch in gone {
-                    let (from, until) = stretch.span(played);
+                for (from, until, seconds) in gone.iter().map(|stretch| stretch.on(played)) {
                     if at >= until - SHORTEST {
-                        by += stretch.seconds;
+                        by += seconds;
                     } else if at >= from - SHORTEST {
                         return Moment::Gone(from - by);
                     }
                 }
-                Moment::At(at - by)
+                Moment::At((at - by).max(0.0))
             };
             (group.id, group.retimed(|at| to(at, false), |at| to(at, true)))
         })
