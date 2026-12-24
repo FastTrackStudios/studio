@@ -116,6 +116,43 @@ impl Key {
     }
 }
 
+impl Key {
+    /// The chords a song in this key most often borrows, as the chart
+    /// writes them (`numbers`: by degree), the likeliest first: major's flat
+    /// seventh, major two and three, minor four, flat six; minor's major
+    /// five and four, flat two, and its own major.
+    #[must_use]
+    pub fn borrowed(self, numbers: bool) -> Vec<String> {
+        // The degree (from 0), what it is lowered or raised by from the
+        // scale's own, and the quality.
+        let borrowed: [(usize, i8, &str); 5] = if self.minor {
+            [(4, 0, ""), (3, 0, ""), (1, -1, ""), (0, 0, ""), (6, 0, "7")]
+        } else {
+            [(6, -1, ""), (1, 0, ""), (3, 0, "m"), (2, 0, ""), (5, -1, "")]
+        };
+        let roots = if numbers { self.numbered() } else { self.chords() };
+        borrowed
+            .into_iter()
+            .map(|(degree, by, quality)| {
+                let root: String = roots[degree]
+                    .0
+                    .chars()
+                    .enumerate()
+                    .take_while(|(n, c)| matches!(c, '#' | 'b') || (*n == 0 && c.is_ascii_alphanumeric()) || c.is_ascii_digit())
+                    .map(|(_, c)| c)
+                    .collect();
+                let root = match (by, root.contains('#')) {
+                    (0, _) => root,
+                    (_, true) => root.replacen('#', "", 1),
+                    (_, false) if numbers => format!("b{root}"),
+                    (_, false) => format!("{root}b"),
+                };
+                format!("{root}{quality}")
+            })
+            .collect()
+    }
+}
+
 /// A chord name as the page shows it: ♯ and ♭ for # and b after the letter.
 #[must_use]
 pub fn shown(chord: &str) -> String {
