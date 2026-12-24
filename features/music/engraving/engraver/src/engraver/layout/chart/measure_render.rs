@@ -88,9 +88,11 @@ impl ChartLayoutEngine {
                 let is_triplet_push = chord
                     .push_pull
                     .as_ref()
-                    .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet);
-                // Only count as internal if we've accumulated some beats (not at beat 0)
-                if is_triplet_push && cumulative_beats > 0 {
+                    .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet);
+                // Only count as internal if we've accumulated some beats (not at beat 0):
+                // a pull is always in its own bar.
+                let is_pull = matches!(chord.push_pull, Some((false, _)));
+                if is_triplet_push && (cumulative_beats > 0 || is_pull) {
                     found_internal = true;
                     break;
                 }

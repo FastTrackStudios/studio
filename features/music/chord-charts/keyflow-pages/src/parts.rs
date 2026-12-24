@@ -699,7 +699,7 @@ fn Inspector() -> Element {
                 let beat_ticks = bar.beat_ticks().max(1);
                 rows.extend(bar.slots.iter().filter_map(|slot| match &slot.kind {
                     chart::SlotKind::Chord { symbol, pushed } => {
-                        let push = pushed.map_or_else(String::new, |by| format!(", pushed {}", by.name()));
+                        let push = pushed.map_or_else(String::new, |by| format!(", {}", by.said()));
                         Some(("Chord", format!("{} on beat {}{push}", shown(symbol), slot.at / beat_ticks + 1)))
                     }
                     chart::SlotKind::Rest => Some(("Rest", format!("beat {}", slot.at / beat_ticks + 1))),

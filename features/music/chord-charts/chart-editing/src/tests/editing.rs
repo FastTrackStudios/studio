@@ -23,7 +23,7 @@ fn page_after(action: &ChartAction) -> ChartPage {
     page_of(&edited, &tempo(), "Morning Lantern").unwrap_or_else(|why| panic!("{action:?} made a chart that doesn't read: {why}\n{edited}"))
 }
 
-/// Each bar's chord line, as `C@1 D'@3 r@3`: symbol, push mark, beat.
+/// Each bar's chord line, as `C@1 D'@3 r@3`: symbol, push mark (`,` a pull's), beat.
 fn line(page: &ChartPage, bar: u32) -> String {
     let bar = page.bar(bar).expect("the bar");
     let beat = bar.beat_ticks() as f64;
@@ -32,7 +32,10 @@ fn line(page: &ChartPage, bar: u32) -> String {
         .filter_map(|slot| {
             let at = slot.at as f64 / beat + 1.0;
             match &slot.kind {
-                SlotKind::Chord { symbol, pushed } => Some(format!("{symbol}{}@{at}", "'".repeat(pushed.map_or(0, Push::quotes)))),
+                SlotKind::Chord { symbol, pushed } => {
+                    let marks = pushed.map_or(String::new(), |by| if by.is_late() { "," } else { "'" }.repeat(by.quotes()));
+                    Some(format!("{symbol}{marks}@{at}"))
+                }
                 SlotKind::Rest => Some(format!("r@{at}")),
                 SlotKind::Hold => None,
             }
@@ -129,6 +132,29 @@ fn a_downbeat_is_pushed_over_the_barline_and_back() {
     let early = edit_text(song, &ChartAction::SetPush { bar: 2, beat: 1, pushed: true, by: Push::Eighth }).expect("pushed");
     let edited = edit_text(&early, &ChartAction::SetChord { bar: 1, beat: 3, chord: "Bm".into() }).expect("bar 1 takes a chord");
     assert_eq!((line(&page(&edited), 1), line(&page(&edited), 2)), ("G@1 Bm@3".into(), "C'@1".into()), "{edited}");
+}
+
+#[test]
+fn a_chord_is_pulled_changed_and_put_back_wherever_it_is_written() {
+    let page = |text: &str| page_of(text, &tempo(), "Lantern Pulls").expect("it reads");
+    for song in [
+        "Lantern Pulls\n120bpm 4/4 #G\n\nVS 3\nG // D // | C | C // r2\n\nCH 2\nC | G\n",
+        "Lantern Pulls\n120bpm 4/4 #G\n\nVS 3\nG_2 D_2 | C | C_2 r2\n\nCH 2\nC | G\n",
+    ] {
+        let lines = |text: &str| (1..=5).map(|bar| line(&page(text), bar)).collect::<Vec<_>>();
+        // Within a bar, its first chord, before a rest, a section's first, the chart's first and last.
+        for (bar, beat) in [(1, 3), (2, 1), (3, 1), (4, 1), (1, 1), (5, 1)] {
+            let mut text = song.to_owned();
+            for (pushed, by, mark) in [(true, Push::LateEighth, ","), (true, Push::LateSixteenth, ",,"), (true, Push::Eighth, "'"), (true, Push::LateEighth, ","), (false, Push::LateEighth, "")] {
+                let action = ChartAction::SetPush { bar, beat, pushed, by };
+                text = edit_text(&text, &action).unwrap_or_else(|why| panic!("{action:?}: {why}\n{text}"));
+                let mut wanted = lines(song);
+                let at = bar as usize - 1;
+                wanted[at] = wanted[at].replacen(&format!("@{beat}"), &format!("{mark}@{beat}"), 1);
+                assert_eq!(lines(&text), wanted, "{action:?}: {text}");
+            }
+        }
+    }
 }
 
 #[test]
