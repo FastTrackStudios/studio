@@ -28,6 +28,8 @@ pub struct Told {
     pub values: BTreeMap<(String, String), BTreeMap<String, f64>>,
     pub bypassed: BTreeMap<(String, String), bool>,
     pub muted: bool,
+    /// The patches each panic built again.
+    pub panics: Vec<Vec<String>>,
     /// Not heard, beside the others open on its device.
     pub silent: bool,
     /// What the instrument "played", for the tuner.
@@ -144,6 +146,11 @@ impl LiveRig for FakeRig {
             told.bypassed.insert((id.to_owned(), block.id.clone()), block.bypass);
         }
         Ok(())
+    }
+
+    fn panic(&self, patches: &[(String, Chain)]) -> Result<(), RigError> {
+        lock(&self.told).panics.push(patches.iter().map(|(id, _)| id.clone()).collect());
+        patches.iter().map(|(id, chain)| self.replace_patch(id, chain)).fold(Ok(()), Result::and)
     }
 
     /// Every block has a made-up `level` (−24 to 24 dB) and an `on` switch.
