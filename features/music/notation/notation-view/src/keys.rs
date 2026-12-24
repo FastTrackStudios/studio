@@ -154,6 +154,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         ('k' | 'K', false, false) => Some(A::TypeKeyChange),
         ('l', true, false) => Some(A::TypeWords),
         ('e', true, false) => Some(A::TypeCue),
+        ('d', true, false) => Some(A::TypeDynamic),
         ('\'', false, false) => Some(A::TogglePush { by: Push::Eighth }),
         ('"', false, false) => Some(A::TogglePush { by: Push::Sixteenth }),
         ('/', false, false) => Some(A::ToggleSpelling),
@@ -273,6 +274,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::TypeKeyChange
         | A::TypeWords
         | A::TypeCue
+        | A::TypeDynamic
         | A::ToggleChordMark { .. }
         | A::ToggleSpelling
         | A::RegroupRhythms

@@ -1680,11 +1680,11 @@ fn divide(score: &mut Score, picks: &[Pick], notes: u8) -> Result<Outcome, Strin
 }
 
 /// Where the notes picked are, rests left out; an error when all are rests,
-/// which take no `mark`.
+/// which take no `mark` but a fermata.
 pub(super) fn marked_notes(score: &Score, picks: &[Pick], mark: &str) -> Result<Vec<Address>, String> {
     let notes: Vec<Address> = addresses(score, picks)
         .into_iter()
-        .filter(|a| at(score, *a).pitch().is_some())
+        .filter(|a| at(score, *a).pitch().is_some() || (mark == "fermata" && at(score, *a).kind == EventKind::Rest))
         .collect();
     if notes.is_empty() {
         return Err(format!("A rest takes no {mark}"));
