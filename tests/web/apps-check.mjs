@@ -180,7 +180,8 @@ async function browser() {
   await page("Runtime.enable");
   await page("Log.enable");
   const close = async () => {
-    try { await send("Browser.close"); } catch {}
+    // Chrome may be gone before it answers.
+    await Promise.race([send("Browser.close").catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]);
     socket.close();
     await new Promise((ok) => { if (chrome.exitCode !== null) ok(); else chrome.once("exit", ok); setTimeout(ok, 3000); });
     if (chrome.exitCode === null) chrome.kill("SIGKILL");
