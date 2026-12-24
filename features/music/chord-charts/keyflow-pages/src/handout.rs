@@ -1,9 +1,11 @@
 //! A chart kept again under another name, and the chart out of the window: printed (a browser's print dialog saves it
-//! as a PDF too), or saved as a `.kf`, a MusicXML or a MIDI file. What the window shows is what's
+//! as a PDF too; on a computer it is a PDF, opened to print), or saved as a `.kf`, a MusicXML or a MIDI file. What the window shows is what's
 //! printed, a B♭ part when it is shown for one; the file is the chart as
 //! written. The app says how each is done ([`HandOut`]): a window only
 //! makes the pages.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 
 use app_frame::look::{FAINT, INK, RIM};
@@ -14,12 +16,41 @@ use notation_view::engraving::{Room, engrave};
 use crate::actions::Action;
 use crate::state::Keyflow;
 
-/// What takes the chart out of the window (the app's).
+/// What takes the chart out of the window (the app's). Each starts at once
+/// and answers how it went when it's over: a dialog can stay open for long.
+/// `beside` is where the open chart is kept, a file's path (empty: nowhere).
 pub trait HandOut {
     /// Print `pages`, each a whole A4 page as SVG, as `title`.
-    fn print(&self, title: &str, pages: Vec<String>);
+    fn print(&self, title: &str, pages: Vec<String>, beside: &str) -> Handing;
     /// Save `bytes` as a file called `name`, of the media type `kind`.
-    fn save(&self, name: &str, kind: &str, bytes: &[u8]);
+    fn save(&self, name: &str, kind: &str, bytes: &[u8], beside: &str) -> Handing;
+}
+
+/// The chart on its way out, and how it went.
+pub type Handing = Pin<Box<dyn Future<Output = Handed>>>;
+
+/// How handing the chart out went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Handed {
+    /// Handed over (to the browser), which says the rest itself.
+    Over,
+    /// Done, and what to say of it: where the file is.
+    Done(String),
+    /// Not done, and why.
+    Not(String),
+}
+
+impl Handed {
+    /// What the window says of it, `lost` being what the file couldn't hold.
+    fn said(self, lost: &[String]) -> Option<String> {
+        let done = match self {
+            Handed::Not(why) => return Some(why),
+            Handed::Over if lost.is_empty() => return None,
+            Handed::Over => "Saved".to_owned(),
+            Handed::Done(words) => words,
+        };
+        Some(if lost.is_empty() { done } else { format!("{done}. Not in the file: {}", lost.join("; ")) })
+    }
 }
 
 /// A [`HandOut`] handed to the window: equal to itself only.
@@ -53,37 +84,45 @@ pub fn file_name(title: &str, extension: &str) -> String {
 }
 
 impl Keyflow {
-    /// The chart printed, or saved as a file; why not, if so.
+    /// The chart printed, or saved as a file; why it can't be, if so. How it
+    /// went is said when it's over.
     pub(crate) fn hand_out(self, action: Action) -> Option<String> {
         let Some(HandsOut(out)) = self.supply.peek().as_ref().and_then(|supply| supply.hand_out.clone()) else {
-            return Some("Printing and saving a file are in Keyflow on the web for now".to_owned());
+            return Some("This window can't print or save a file".to_owned());
         };
         let chart = self.chart.peek();
-        if action == Action::SaveFile {
-            out.save(&file_name(&chart.title, "kf"), "text/plain;charset=utf-8", chart.text.as_bytes());
-            return None;
-        }
-        if let Action::SaveAs(format) = action {
-            return match keyflow_export::export_text(&chart.text, format) {
-                Ok(file) => {
-                    out.save(&file_name(&chart.title, format.extension()), format.media_type(), &file.bytes);
-                    (!file.losses.is_empty()).then(|| format!("Saved. Not in the file: {}", file.losses.join("; ")))
-                }
-                Err(why) => Some(format!("Not saved: {why}")),
-            };
-        }
-        let shown = *self.shown_for.peek();
-        let pages = match shown.of(&chart) {
-            Some(read) => read.and_then(|(text, _)| paper(&text)),
-            None => paper(&chart.text),
-        };
-        match pages {
-            Ok(pages) => {
-                out.print(&shown.titled(&chart.title), pages);
-                None
+        let (handing, lost) = match action {
+            Action::SaveFile => {
+                let name = file_name(&chart.title, "kf");
+                (out.save(&name, "text/plain;charset=utf-8", chart.text.as_bytes(), &chart.from), Vec::new())
             }
-            Err(why) => Some(format!("Not printed: {why}")),
-        }
+            Action::SaveAs(format) => match keyflow_export::export_text(&chart.text, format) {
+                Ok(file) => {
+                    let name = file_name(&chart.title, format.extension());
+                    (out.save(&name, format.media_type(), &file.bytes, &chart.from), file.losses)
+                }
+                Err(why) => return Some(format!("Not saved: {why}")),
+            },
+            _ => {
+                let shown = *self.shown_for.peek();
+                let pages = match shown.of(&chart) {
+                    Some(read) => read.and_then(|(text, _)| paper(&text)),
+                    None => paper(&chart.text),
+                };
+                match pages {
+                    Ok(pages) => (out.print(&shown.titled(&chart.title), pages, &chart.from), Vec::new()),
+                    Err(why) => return Some(format!("Not printed: {why}")),
+                }
+            }
+        };
+        // Not the button's own task: the panel it's on may close first.
+        dioxus::core::spawn_forever(async move {
+            if let Some(words) = handing.await.said(&lost) {
+                let mut said = self.said;
+                said.set(Some(words));
+            }
+        });
+        None
     }
 }
 
@@ -119,7 +158,7 @@ pub fn HandOutChoice() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_name, paper};
+    use super::{Handed, file_name, paper};
 
     #[test]
     fn a_chart_is_whole_pages_with_no_font_to_find() {
@@ -137,5 +176,14 @@ mod tests {
         assert_eq!(file_name("Harbor Lights", "kf"), "Harbor Lights.kf");
         assert_eq!(file_name("AC/DC: Who?", "musicxml"), "AC DC Who.musicxml");
         assert_eq!(file_name(" .. ", "mid"), "Chart.mid");
+    }
+
+    #[test]
+    fn what_the_file_couldnt_hold_is_said_once_its_saved() {
+        let lost = ["the lyrics".to_owned()];
+        assert_eq!(Handed::Over.said(&[]), None);
+        assert_eq!(Handed::Over.said(&lost).as_deref(), Some("Saved. Not in the file: the lyrics"));
+        assert_eq!(Handed::Done("Saved as a.mid".to_owned()).said(&lost).as_deref(), Some("Saved as a.mid. Not in the file: the lyrics"));
+        assert_eq!(Handed::Not("Not saved: no room".to_owned()).said(&lost).as_deref(), Some("Not saved: no room"));
     }
 }

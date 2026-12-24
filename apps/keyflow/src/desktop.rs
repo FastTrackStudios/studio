@@ -27,6 +27,7 @@ use std::process::ExitCode;
 use dioxus::prelude::*;
 use keyflow_pages::chart::OpenChart;
 use keyflow_pages::playback::Player;
+use keyflow_pages::handout::HandsOut;
 use keyflow_pages::state::Entry;
 use keyflow_pages::supply::Supply;
 use keyflow_pages::window::KeyflowWindow;
@@ -258,7 +259,8 @@ fn window() -> Element {
             std::thread::spawn(move || tell.send(crate::marks::keep(&chart, &who, &mine)));
             Box::pin(async move { told.await.unwrap_or_else(|_| Err("the writing stopped".to_owned())) })
         }));
-        Supply { marks: Some(marks), folder, ..Default::default() }
+        let hand_out = HandsOut(std::rc::Rc::new(keyflow_desktop_assembly::paper::Files));
+        Supply { marks: Some(marks), folder, hand_out: Some(hand_out), ..Default::default() }
     });
     rsx! {
         KeyflowWindow { title: "Keyflow", library, open, saved, player, opener, supply, ready: move |keyflow| state.set(Some(keyflow)) }

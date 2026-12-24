@@ -19,10 +19,12 @@
 //! [`piano`] makes it; it's Keyflow's [`Playback`].
 //!
 //! And each chart's shared document ([`live`]): its copy and session host
-//! on the user's own carrier, hosted or joined.
+//! on the user's own carrier, hosted or joined. And the chart as a file or
+//! on paper ([`paper`]).
 
 mod chain;
 pub mod live;
+pub mod paper;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
