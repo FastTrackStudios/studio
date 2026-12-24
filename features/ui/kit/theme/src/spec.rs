@@ -1339,7 +1339,13 @@ pub const PARTS: &[Part] = &[
         &[],
         &[],
     ),
-    drawn("notation.typing", "a chord symbol being typed, over its beat", &["typed", "replaced"], &[], &[]),
+    drawn(
+        "notation.typing",
+        "a chord symbol being typed, over its beat",
+        &["typed", "replaced"],
+        &[],
+        &[],
+    ),
     drawn(
         "notation.playing",
         "the bar playing on the engraved page (a Music Stand following the song)",

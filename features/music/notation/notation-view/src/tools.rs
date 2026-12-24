@@ -433,7 +433,10 @@ impl Tool for ChartTool {
                         w: width,
                         h: 26.0,
                     },
-                    vec![("typed".into(), Value::Text(typed.into())), ("replaced".into(), Value::Flag(replaced))],
+                    vec![
+                        ("typed".into(), Value::Text(typed.into())),
+                        ("replaced".into(), Value::Flag(replaced)),
+                    ],
                 ));
             }
         }

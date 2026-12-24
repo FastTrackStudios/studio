@@ -178,7 +178,10 @@ pub const GESTURES: &[(&str, &str)] = &[
     ("extend the selection", "Shift → / ←"),
     ("type a chord", "a chord's letter with a beat picked, then Enter (or Ctrl+K)"),
     ("chords along the beats", "Space while typing a chord: put it, the next beat"),
-    ("a chord on the next bar", "Tab while typing a chord: put it, the next bar (past the last, one more)"),
+    (
+        "a chord on the next bar",
+        "Tab while typing a chord: put it, the next bar (past the last, one more)",
+    ),
     ("drop what's typed", "Escape while typing"),
     ("a key change", "K with a bar picked, type, Enter"),
     ("words", "Ctrl+L with a bar picked, type, Enter"),
@@ -693,13 +696,15 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
             action: put(),
         },
         // Nothing typed on the last bar: one more after it.
-        ("Tab", Entry::Chord, Selected::Beat { bar, .. }) if bar_from(page, bar, 1) == bar && (typed.selected || text.is_empty()) => Outcome {
-            editing: Editing {
-                selected: Selected::Beat { bar: bar + 1, beat: 1 },
-                typing: Typing::new(Entry::Chord, ""),
-            },
-            action: Some(ChartAction::AddBar { after: bar }),
-        },
+        ("Tab", Entry::Chord, Selected::Beat { bar, .. }) if bar_from(page, bar, 1) == bar && (typed.selected || text.is_empty()) => {
+            Outcome {
+                editing: Editing {
+                    selected: Selected::Beat { bar: bar + 1, beat: 1 },
+                    typing: Typing::new(Entry::Chord, ""),
+                },
+                action: Some(ChartAction::AddBar { after: bar }),
+            }
+        }
         (" " | "Tab", Entry::Chord, Selected::Beat { bar, beat }) => {
             let to = match key {
                 " " => beat_from(page, bar, beat, 1),
