@@ -42,7 +42,7 @@ pub use part::{Part, part_of};
 pub use snippet::{bars_text, snippet_of};
 pub use spelled::{Spelled, spelled};
 pub use text::{articulations_at, edit_text, long_rest_at, reads, rests_over};
-pub use transpose::transpose;
+pub use transpose::{key_at, transpose};
 
 use chart::{ChartAction, ChartPage, ChartRefusal};
 use item::{Item, ItemAction, ItemId};
@@ -202,6 +202,10 @@ impl Relays {
             | ChartAction::NameSection { .. }
             | ChartAction::MoveSection { .. } => Relays { sections: true, key: true },
             ChartAction::SetKey { .. } => Relays {
+                sections: false,
+                key: true,
+            },
+            ChartAction::TransposeChart { .. } | ChartAction::TransposeChartTo { .. } => Relays {
                 sections: false,
                 key: true,
             },

@@ -171,6 +171,7 @@ impl<'a> ChartParser<'a> {
                 starts: st.current_measure.starts.take(),
                 volta_start: st.current_measure.volta_start.take(),
                 start_repeat: std::mem::take(&mut st.current_measure.start_repeat),
+                end_barline: std::mem::take(&mut st.current_measure.end_barline),
                 ..repeated.clone()
             };
             st.measures

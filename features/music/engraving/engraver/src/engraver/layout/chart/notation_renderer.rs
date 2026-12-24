@@ -366,7 +366,7 @@ fn road_sign(sign: RoadSign, words: &str, frame: &MeasureFrame<'_>, baseline: f6
 
 /// How wide `words` are in the cues' face, of its size (its metrics are
 /// Helvetica's; the layout's own are the chord face's, which is narrower).
-fn cue_width(words: &str) -> f64 {
+pub(super) fn cue_width(words: &str) -> f64 {
     let of = |letter: char| match letter {
         'i' | 'j' | 'l' => 0.222,
         ' ' | '.' | ',' | 'f' | 't' | 'I' => 0.278,
@@ -928,6 +928,14 @@ pub(super) fn command_collision_rect(cmd: &PaintCommand) -> Option<Rect> {
 /// Estimate a shape for a SceneNode based on its paint commands. Unlike a
 /// single bbox, this preserves separate text/frame/line rectangles so unrelated
 /// vertical slices can tuck past each other like MuseScore shapes.
+/// The box round everything `node` and its children print.
+pub(crate) fn ink_box(node: &SceneNode) -> Option<Rect> {
+    let own = node.commands.iter().filter_map(command_collision_rect);
+    let children = node.children.iter().filter_map(ink_box);
+    let all = own.chain(children).reduce(|a, b| a.union(b))?;
+    Some(node.transform.transform_rect_bbox(all))
+}
+
 fn estimate_node_shape(node: &crate::engraver::scene::node::SceneNode) -> Option<Shape> {
     let mut elements = Vec::new();
     for cmd in &node.commands {
@@ -950,7 +958,7 @@ fn estimate_node_shape(node: &crate::engraver::scene::node::SceneNode) -> Option
 /// autoplace pass to push an element out of the skyline without rebuilding
 /// it. Affects Text / Glyph / Line / Rect / Circle / Ellipse / Fill /
 /// Stroke.
-fn shift_node_xy(node: &mut crate::engraver::scene::node::SceneNode, dx: f64, dy: f64) {
+pub(super) fn shift_node_xy(node: &mut crate::engraver::scene::node::SceneNode, dx: f64, dy: f64) {
     use crate::engraver::scene::paint::PaintCommand;
     for cmd in node.commands.iter_mut() {
         match cmd {

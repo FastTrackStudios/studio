@@ -43,7 +43,7 @@ pub fn spelled(text: &str, so: Spelled) -> Result<String, ChartRefusal> {
         bar: 1,
         why: why.to_owned(),
     };
-    let keys = Keys::of(text, &chart, 0);
+    let keys = Keys::of(text, &chart, 0, None);
     if !keys.opens(text, &chart) {
         return Err(refused("give the chart a key first: a number is a chord's place in it"));
     }
