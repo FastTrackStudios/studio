@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::engraver::layout::orchestrator::{PageLayout, PageMargins};
-use crate::engraver::layout::tlayout::Accidental;
+use crate::engraver::layout::tlayout::{Accidental, NoteMarks, StemDirection};
 use crate::engraver::model::{DurationKind, NoteHead};
 use crate::engraver::model::{Octave, Pitch, PitchClass};
 use crate::engraver::notation::{Duration, TupletRatio};
@@ -1028,9 +1028,11 @@ pub fn melody_note_extent(melody_data: &MeasureMelodyData, spatium: f64, clef: c
             // The ink, not just the notehead: below the middle line the stem
             // goes up, three and a half spaces (seven lines) past the head,
             // and a beam sits on its tip. Whole notes have no stem.
-            let stem_up = line < 0 && seg.beats < 4.0;
-            let top = if stem_up { line + 8 } else { line };
-            let bottom = if !stem_up && line >= 0 && seg.beats < 4.0 { line - 8 } else { line };
+            let by_hand = NoteMarks::named(&seg.articulations).stem;
+            let stem_up = by_hand.map_or(line < 0, |stem| stem == StemDirection::Up);
+            let stemmed = seg.beats < 4.0;
+            let top = if stemmed && stem_up { line + 8 } else { line };
+            let bottom = if stemmed && !stem_up { line - 8 } else { line };
             max_line = max_line.max(top);
             min_line = min_line.min(bottom);
         }

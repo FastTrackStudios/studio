@@ -79,6 +79,7 @@ pub struct Piano {
     references: AudioItemPlayerController,
     metronome: metronome::MetronomeController,
     mix: Arc<Mix>,
+    strikes: Arc<chain::Strikes>,
     /// The recordings decoded, by file: each read once.
     decoded: Arc<Mutex<HashMap<PathBuf, Arc<Decoded>>>>,
     /// The references last followed: a recording is decoded again only
@@ -111,6 +112,7 @@ pub fn piano(pack: &Path) -> Piano {
         metronome_processor,
         mix.clone(),
     );
+    let strikes = chain.strikes();
     let (card, chain) = match open(chain, rate) {
         Ok(card) => (Some(card), None),
         Err((why, chain)) => {
@@ -130,6 +132,7 @@ pub fn piano(pack: &Path) -> Piano {
         references,
         metronome,
         mix,
+        strikes,
         decoded: Arc::default(),
         followed: Mutex::default(),
         rate,
@@ -335,6 +338,10 @@ impl Playback for Piano {
             let Seconds(seconds) = self.rate.seconds(state.position_at(self.transport.now()));
             seconds
         })
+    }
+
+    fn strike(&self, pitches: &[u8]) {
+        self.strikes.strike(pitches);
     }
 
     fn silent(&self) -> Option<String> {

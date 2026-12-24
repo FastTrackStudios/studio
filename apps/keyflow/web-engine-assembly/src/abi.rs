@@ -18,6 +18,8 @@
 //!   `media_write(channel, at, count)`, the inbox holding `count` `f32`s;
 //!   `media_end()`; 0 if each went well, else 1 and why in the outbox;
 //! - `play(seconds)`, `stop()`, `mix(piano)`;
+//! - `strike()`, the inbox holding the pitches (a byte each) to be heard for a
+//!   moment;
 //! - `render(frames)`, then `left()` and `right()`: where the block's
 //!   samples are;
 //! - `report()`: a pointer to [`Report::numbers`](crate::Report::numbers).
@@ -145,6 +147,11 @@ pub extern "C" fn stop() {
 #[unsafe(no_mangle)]
 pub extern "C" fn mix(piano: f32) {
     with(|engine| engine.mix(piano));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn strike() {
+    INBOX.with_borrow(|inbox| with(|engine| engine.strike(inbox)));
 }
 
 #[unsafe(no_mangle)]

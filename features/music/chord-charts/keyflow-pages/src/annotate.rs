@@ -176,7 +176,7 @@ pub fn PenTools(#[props(default)] stacked: bool) -> Element {
     // Every mark gone is a press twice.
     let mut sure = use_signal(|| false);
     let mut set = keyflow.pen;
-    const SIDE: u32 = 40;
+    const SIDE: u32 = 44;
     let button = |mark: &'static str, label: &'static str, on: bool, glyph: &'static str, press: EventHandler<()>| {
         let (ink, ground) = if on { ("#ffffff", ACCENT) } else { (INK, "transparent") };
         rsx! {
@@ -223,7 +223,7 @@ pub fn PenTools(#[props(default)] stacked: bool) -> Element {
                     }
                 }
                 // Narrower than all of them in a row, the rest are a row of their own.
-                if keyflow.viewport.read().is_none_or(|(width, _)| width >= 520.0) {
+                if keyflow.viewport.read().is_none_or(|(width, _)| width >= 540.0) {
                     {line}
                 }
                 {button("undo", "Undo", false, "M6 3L3 6l3 3M3 6h7a4 4 0 0 1 0 8H7", EventHandler::new(move |()| keyflow.step_marks(true)))}
