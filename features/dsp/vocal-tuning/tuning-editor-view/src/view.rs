@@ -22,7 +22,7 @@ use tuning_editor::{
     Act, Camera, Does, Extent, Hand, Picked, Scene, SceneRef, Sung, Take, ToGrid, TuningKey, TuningTool, TuningView, applied, blobs,
     gesture, range,
 };
-use vocal_tuning::{Note, Scale, TuningAction};
+use vocal_tuning::{Note, Scale, ScaleKind, TuningAction};
 
 use crate::Edit;
 use crate::bar::{self, BAR, Field, ScaleChoice, Tools, Turning, Value, Values};
@@ -149,7 +149,16 @@ pub fn TuningEditor(
         )
     });
     let curves = use_memo(move || takes.read().iter().map(asked).collect::<Vec<_>>());
-    let scale: Memo<Scale> = use_memo(move || view.read().scale_for(&takes.read()));
+    // The song's key where the voice's first item is.
+    let song = use_memo(move || {
+        let at = items.read().first().map_or(0.0, |item| item.position);
+        project
+            .read()
+            .key
+            .key_at(at)
+            .map(|key| Scale::new(key.root, if key.minor { ScaleKind::Minor } else { ScaleKind::Major }))
+    });
+    let scale: Memo<Scale> = use_memo(move || view.read().scale_for(&takes.read(), song()));
     let notes = use_memo(move || Rc::new(blobs(&takes.read(), &view.read().snap(scale()))));
     let mut picked = use_signal(Picked::new);
 
@@ -804,7 +813,7 @@ pub fn TuningEditor(
                 Gap {}
                 if any {
                     Tools { tool: now.tool, ontool: move |tool| set(TuningView { tool, ..now }) }
-                    ScaleChoice { scale: scale(), own: now.scale.is_none(), onscale: move |scale| set(TuningView { scale, ..now }) }
+                    ScaleChoice { scale: scale(), own: now.scale.is_none(), song: song().is_some(), onscale: move |scale| set(TuningView { scale, ..now }) }
                     Press { name: "Drag to the scale", icon: MAGNET, on: now.snaps, onpress: move |()| set(TuningView { snaps: !now.snaps, ..now }) }
                     Field {
                         value: Value::Strength,

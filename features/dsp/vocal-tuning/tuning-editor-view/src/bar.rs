@@ -188,9 +188,10 @@ pub fn Field(
     }
 }
 
-/// The scale's menu: the notes' own, then a key, then a kind.
-fn rows(scale: Scale, own: bool) -> Vec<MenuRow> {
-    let mut rows = vec![MenuRow::item("The notes' own", own), MenuRow::Separator];
+/// The scale's menu: the song's or the notes' own, then a key, then a kind.
+fn rows(scale: Scale, own: bool, song: bool) -> Vec<MenuRow> {
+    let known = if song { "The song's key" } else { "The notes' own" };
+    let mut rows = vec![MenuRow::item(known, own), MenuRow::Separator];
     rows.extend((0..12).map(|root| MenuRow::item(root_name(root), !own && scale.root == root)));
     rows.push(MenuRow::Separator);
     rows.extend(ScaleKind::ALL.map(|kind| MenuRow::item(kind.name(), !own && scale.kind == kind)));
@@ -214,7 +215,7 @@ fn chosen(row: usize, scale: Scale) -> Option<Scale> {
 
 /// The scale, and the menu that changes it.
 #[component]
-pub fn ScaleChoice(scale: Scale, own: bool, onscale: EventHandler<Option<Scale>>) -> Element {
+pub fn ScaleChoice(scale: Scale, own: bool, song: bool, onscale: EventHandler<Option<Scale>>) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
     let mut open = use_signal(|| false);
@@ -235,7 +236,7 @@ pub fn ScaleChoice(scale: Scale, own: bool, onscale: EventHandler<Option<Scale>>
             }
             if open() {
                 Menu {
-                    rows: rows(scale, own),
+                    rows: rows(scale, own, song),
                     left: 0.0,
                     top: 32.0,
                     width: 190.0,
@@ -308,7 +309,7 @@ mod tests {
     #[test]
     fn the_scales_menu_picks_a_key_a_kind_or_the_notes_own() {
         let minor = Scale::new(9, ScaleKind::Minor);
-        let rows = rows(minor, false);
+        let rows = rows(minor, false, false);
         let labelled = |row: usize| match &rows[row] {
             MenuRow::Item { label, checked, .. } => (label.clone(), *checked),
             other => panic!("{other:?}"),
