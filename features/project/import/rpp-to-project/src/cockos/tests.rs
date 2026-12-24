@@ -172,11 +172,16 @@ fn a_threshold_past_the_compressors_moves_its_detector_and_auto_makeup_is_added(
 #[test]
 fn a_state_reaper_refuses_is_its_defaults() {
     let mut near = Vec::new();
+    let same = |refused: Values, new: Values| {
+        assert_eq!(refused.len(), new.len());
+        // REAPER's own are 32-bit.
+        self::near(&refused.into_iter().collect(), &new.iter().map(|(key, value)| (key.as_str(), *value)).collect::<Vec<_>>());
+    };
     for refused in [&[][..], &[1; 80]] {
-        assert_eq!(compressor(refused, &mut near), compressor(&bytes(NEW_COMP), &mut near), "ReaComp");
-        assert_eq!(
-            reverberation(refused, &mut near).unwrap().len(),
-            reverberation(&bytes(NEW_VERB), &mut near).unwrap().len()
+        same(compressor(refused, &mut near).unwrap(), compressor(&bytes(NEW_COMP), &mut near).unwrap());
+        same(
+            reverberation(refused, &mut near).unwrap(),
+            reverberation(&bytes(NEW_VERB), &mut near).unwrap(),
         );
     }
     // As the old builder wrote one: its size where REAPER doesn't look.
