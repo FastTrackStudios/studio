@@ -15,7 +15,7 @@
 
 use chart::ChartAction;
 use keyflow_lang::edit::commit::{splice_syntax, write_bars};
-use keyflow_lang::edit::{InputState, Mode, Op, Pos, Score, Target};
+use keyflow_lang::edit::{InputState, Mode, Op, Pos, Put, Score, Target};
 
 use chart::ChartViewAction;
 
@@ -132,10 +132,16 @@ pub fn typed(model: &Model, input: &Input, key: &str) -> Option<Step> {
     (input.mode() == Mode::Syntax).then(|| syntax_key(model, input, key))
 }
 
-/// A press on the bar and tick (keyflow's 384 a whole) at `at`, in a note
+/// A press on the bar and tick (keyflow's) at `at`, in a note
 /// input mode: the cursor goes there. None in Normal mode.
 pub fn press(model: &Model, input: &Input, at: Pos) -> Option<Step> {
     input.mode().is_input().then(|| apply(model, input, Op::MoveTo(at)))
+}
+
+/// A click on the staff in note input: the note on staff step `step` put at
+/// `at`, or taken away ([`InputState::put`]).
+pub fn put(model: &Model, input: &Input, at: Pos, step: i32, how: Put) -> Step {
+    edit(model, input, |state, score| state.put(score, at, step, how))
 }
 
 /// `op` applied: the state moved, and the bars it changed written into the
@@ -146,22 +152,48 @@ pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
 
 /// The input's state changed by `change`, and the bars it changed written
 /// into the text as one action.
-fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
-    let mut state = input.state.clone();
-    let mut score = model.score.clone();
-    let outcome = change(&mut state, &mut score);
+///
+/// One that runs off the end of the chart gets the bars it needs added
+/// there, as MuseScore adds them, in the same edit.
+pub(crate) fn edit(model: &Model, input: &Input, change: impl Fn(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
+    let bars = model.score.bars.len();
+    let mut longer: Option<Model> = None;
+    let (state, score, outcome) = loop {
+        let model = longer.as_ref().unwrap_or(model);
+        let mut state = input.state.clone();
+        let mut score = model.score.clone();
+        let outcome = change(&mut state, &mut score);
+        if outcome.short
+            && score.bars.len() < bars + MOST_ADDED
+            && let Some(more) = a_bar_longer(model)
+        {
+            longer = Some(more);
+            continue;
+        }
+        break (state, score, outcome);
+    };
+    let model = longer.as_ref().unwrap_or(model);
     let typed = if state.mode == Mode::Syntax { input.typed.clone() } else { String::new() };
-    if let Some(why) = outcome.refused {
-        return Step { input: Input { state, typed }, action: None, said: Some(why) };
-    }
+    // Entered in part (cut at the last barline): written, and why told.
+    let said = outcome.refused.or(outcome.note);
     if outcome.changed.is_empty() {
-        return Step { input: Input { state, typed }, action: None, said: outcome.note };
+        return Step { input: Input { state, typed }, action: None, said };
     }
     match write_bars(&model.text, &model.chart, &score, &outcome.changed) {
-        Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said: outcome.note },
+        Ok(text) => Step { input: Input { state, typed }, action: Some(ChartAction::SetChartText { text }), said },
         // Nothing written: the state stays where it was.
         Err(why) => Step { input: input.clone(), action: None, said: Some(why) },
     }
+}
+
+/// The most bars an entry adds at the end: a whole note in the shortest
+/// meters.
+const MOST_ADDED: usize = 8;
+
+/// `model`'s chart with an empty bar after its last, when one can be added.
+fn a_bar_longer(model: &Model) -> Option<Model> {
+    let (text, _) = splice_syntax(&model.text, &model.chart, model.score.bars.len(), "r1").ok()?;
+    Model::read(&text).ok()
 }
 
 /// A key in the syntax mode: typed text gathers at the cursor; Enter
@@ -196,12 +228,20 @@ fn syntax_key(model: &Model, input: &Input, key: &str) -> Step {
 /// The input's place as the published geometry names it: the bar (from
 /// 1) and the tick (the engraver's 1920 a whole).
 pub fn place(at: Pos) -> (u32, i32) {
-    (at.bar as u32 + 1, i32::try_from(at.tick).unwrap_or(0) * 5)
+    (at.bar as u32 + 1, i32::try_from(at.tick / PER_ENGRAVED).unwrap_or(0))
 }
 
-/// A bar (from 1) and a tick (the engraver's) as the input's place.
-pub fn pos(bar: u32, tick: i32) -> Pos {
-    Pos { bar: bar.saturating_sub(1) as usize, tick: (tick.max(0) / 5) as u32 }
+/// Keyflow's ticks in one of the engraver's.
+const PER_ENGRAVED: u32 = keyflow_lang::edit::TICKS_PER_WHOLE / 1920;
+
+/// A bar (from 1) and a tick (the engraver's) as the input's place: where
+/// what `score` has there starts, which in a septuplet is between two of
+/// the engraver's.
+pub fn pos(score: &Score, bar: u32, tick: i32) -> Pos {
+    let (bar, from) = (bar.saturating_sub(1) as usize, tick.max(0).unsigned_abs() * PER_ENGRAVED);
+    let starts = (0..4).filter_map(|voice| score.voice_bars(voice).get(bar)).flat_map(|line| line.starts());
+    let tick = starts.filter(|start| (from..from + PER_ENGRAVED).contains(start)).min().unwrap_or(from);
+    Pos { bar, tick }
 }
 
 /// What the status line says in an input mode: the mode, what the next
@@ -255,7 +295,7 @@ mod tests {
         let bar = keyflow_lang::edit::ChordBar::from_measure(keyflow_lang::edit::bars(&after.chart)[0]);
         assert!(bar.events.iter().any(|e| matches!(&e.slot, keyflow_lang::edit::Slot::Chord(c) if c == "A")), "an A in bar 1: {text}");
         assert_eq!(input.state.cursor.bar, 0);
-        assert_eq!(input.state.cursor.tick, 192, "on by a half");
+        assert_eq!(input.state.cursor.tick, 80_640, "on by a half");
     }
 
     #[test]
@@ -322,10 +362,10 @@ mod tests {
         let model = model(CHART);
         let noting = Input { state: InputState { mode: Mode::NoteName, ..InputState::default() }, typed: String::new() };
         // Bar 3 is one chord the whole bar: the cursor goes to it.
-        let step = press(&model, &noting, pos(3, 960)).expect("note input");
+        let step = press(&model, &noting, pos(&model.score, 3, 960)).expect("note input");
         assert_eq!(step.input.state.cursor, Pos { bar: 2, tick: 0 });
-        assert_eq!(place(Pos { bar: 2, tick: 192 }), (3, 960));
-        assert_eq!(pos(3, 960), Pos { bar: 2, tick: 192 });
-        assert_eq!(press(&model, &Input::default(), pos(3, 0)), None, "Normal mode's press selects");
+        assert_eq!(place(Pos { bar: 2, tick: 80_640 }), (3, 960));
+        assert_eq!(pos(&model.score, 3, 960), Pos { bar: 2, tick: 80_640 });
+        assert_eq!(press(&model, &Input::default(), pos(&model.score, 3, 0)), None, "Normal mode's press selects");
     }
 }

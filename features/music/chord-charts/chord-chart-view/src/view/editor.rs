@@ -20,7 +20,7 @@ use dioxus::prelude::*;
 use editor_view::editor_state::{
     Changes, EditorState, HoverSource, Keymap, Selection, TransactionSpec, commands,
 };
-use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, dispatch_spec};
+use editor_view::{DecorationSource, EDITOR_CSS, Editor, TransactionEvent, WordAt, dispatch_spec};
 use futures_util::StreamExt;
 
 use super::control::{self, Command, Control};
@@ -114,6 +114,10 @@ pub fn KeyflowEditor(
     /// native, where it takes focus as it mounts.
     #[props(default)]
     focused: Option<Signal<bool>>,
+    /// Escape pressed with nothing in the editor to close and Vim off: the
+    /// host may take the keyboard back.
+    #[props(default)]
+    on_leave: Option<EventHandler<()>>,
 ) -> Element {
     let own = use_signal(|| EditorState::new(initial));
     let state = state.unwrap_or(own);
@@ -247,6 +251,12 @@ pub fn KeyflowEditor(
                 if clipboard || !(command || held.alt()) {
                     event.stop_propagation();
                 }
+                // A popup the editor closed with it has kept its default.
+                if event.key().to_string() == "Escape" && !vim_on && event.default_action_enabled()
+                    && let Some(leave) = on_leave
+                {
+                    leave.call(());
+                }
             },
             div {
                 class: "kf-code-editor-pane",
@@ -266,6 +276,8 @@ pub fn KeyflowEditor(
                         // The page beside it moves its caret too, and keeps
                         // the keys when it does.
                         takes_focus: false,
+                        // A chart is drawn as it's written.
+                        text_mouse: chord_at as WordAt,
                     }
                 }
             }
@@ -299,6 +311,16 @@ pub fn KeyflowEditor(
     }
 }
 
+/// The word round `at` (a chord with all its marks is one: spaces and bar
+/// lines end it), or nothing at `at` between two spaces.
+fn chord_at(text: &str, at: usize) -> std::ops::Range<usize> {
+    let ends = |c: char| c.is_whitespace() || c == '|';
+    let at = at.min(text.len());
+    let start = text[..at].rfind(ends).map_or(0, |space| space + text[space..].chars().next().map_or(1, char::len_utf8));
+    let end = text[at..].find(ends).map_or(text.len(), |space| at + space);
+    start..end
+}
+
 /// The bindings a chart buffer gets: select all, and Enter, Backspace and
 /// Delete as plain text does them. A chart isn't Markdown: no bold, list,
 /// heading or link keys (a host's own Ctrl keys, the palette's, the
@@ -315,4 +337,21 @@ fn chart_keymap() -> Keymap {
         })
         .with("Backspace", |s: &_| commands::delete_backward(s))
         .with("Delete", |s: &_| commands::delete_forward(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chord_at;
+
+    #[test]
+    fn a_word_is_a_chord_with_its_marks() {
+        let text = "VS 4\n| 'F#m7/A . | é7";
+        let chord = text.find("'F").expect("the chord");
+        for at in [chord, chord + 3, chord + 7] {
+            assert_eq!(&text[chord_at(text, at)], "'F#m7/A", "from {at}");
+        }
+        assert_eq!(&text[chord_at(text, text.len())], "é7");
+        assert_eq!(&text[chord_at(text, 0)], "VS");
+        assert!(chord_at("a  b", 2).is_empty());
+    }
 }

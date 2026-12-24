@@ -32,7 +32,7 @@ impl<'a> ChartParser<'a> {
 
                 if measures.is_empty() {
                     // Empty phrase, can't calculate
-                    return Err("Cannot use x^ with empty phrase".to_string());
+                    return Err("`x^` has nothing before it to repeat".to_string());
                 }
 
                 // Calculate total beats in the phrase
@@ -65,9 +65,9 @@ impl<'a> ChartParser<'a> {
                     remembered
                 } else {
                     return Err(format!(
-                        "Cannot use x^ without explicit section measure count \
-                         (no prior {:?} section to infer from). Add a count: e.g. 'VS 16'",
-                        section_type
+                        "`x^` fills the section, but {} doesn't say how many bars it has: put the number in its heading, as in `{} 16`",
+                        section_type.full_name(),
+                        section_type.abbreviation()
                     ));
                 };
 
@@ -81,16 +81,16 @@ impl<'a> ChartParser<'a> {
                 let repeat_count_rounded = repeat_count_f.round();
                 if (repeat_count_f - repeat_count_rounded).abs() > 0.001 {
                     return Err(format!(
-                        "Cannot use x^: section length ({} measures = {} beats) is not evenly divisible by phrase length ({} beats). Would need {} repeats.",
-                        section_measures, section_beats, phrase_beats, repeat_count_f
+                        "`x^` can't fill {}: {phrase_beats} beats don't go evenly into its {section_measures} bars ({section_beats} beats)",
+                        section_type.full_name()
                     ));
                 }
 
                 let repeat_count_int = repeat_count_rounded as usize;
                 if repeat_count_int == 0 {
                     return Err(format!(
-                        "Cannot use x^: phrase length ({} beats) is longer than section length ({} measures = {} beats)",
-                        phrase_beats, section_measures, section_beats
+                        "`x^` can't fill {}: what it repeats is {phrase_beats} beats, longer than its {section_measures} bars ({section_beats} beats)",
+                        section_type.full_name()
                     ));
                 }
 

@@ -588,7 +588,9 @@ mod net {
     use wasm_bindgen_futures::JsFuture;
 
     fn unreachable(why: wasm_bindgen::JsValue) -> DriveError {
-        DriveError::Unreachable { why: why.as_string().unwrap_or_else(|| format!("{why:?}")) }
+        // An error's message alone: printed whole it is a stack trace, on someone's phone.
+        let said = why.as_string().or_else(|| why.dyn_ref::<js_sys::Error>().map(|error| String::from(error.message())));
+        DriveError::Unreachable { why: said.unwrap_or_else(|| format!("{why:?}")) }
     }
 
     /// How long Drive has to start answering a read, to take an upload, and to

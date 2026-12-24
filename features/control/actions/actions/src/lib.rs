@@ -374,6 +374,7 @@ impl Action {
             | Action::Room(_)
             | Action::Listen(_)
             | Action::Streaming(_)
+            | Action::MediaFinding(_)
             | Action::PluginQuery(_)
             | Action::Workspace(_)
             | Action::Dock(_)
@@ -699,6 +700,9 @@ pub enum Refusal {
     Listen(render::ListenError),
     #[error(transparent)]
     Streaming(media_streaming::StreamingError),
+    /// Looking for missing media's: no such folder.
+    #[error(transparent)]
+    MediaFinding(media_finding::Refused),
     #[error(transparent)]
     VideoCapture(video_decoder::writer::CaptureError),
     #[error(transparent)]
@@ -815,6 +819,7 @@ from_errors!(
     Room(room::RoomError),
     Listen(render::ListenError),
     Streaming(media_streaming::StreamingError),
+    MediaFinding(media_finding::Refused),
     VideoCapture(video_decoder::writer::CaptureError),
     PluginQuery(plugin_host::ReloadError),
     Workspace(workspace::WorkspaceError),
@@ -969,6 +974,7 @@ const fn needs_const(contract: &str) -> Option<Permission> {
         "project_history",
         "history",
         "audio_item",
+        "media_finding",
         "midi_item",
         "chart",
         "video_item",
@@ -1334,6 +1340,7 @@ actions! {
         SetDetectSettings "set_detect_settings" Changes,
         SetNoteMap "set_note_map" Changes,
         SetPlan "set_plan" Changes,
+        AcceptPlaces "accept_places" Changes,
         AddEvent "add_event" Changes,
         RemoveEditEvents "remove_edit_events" Destroys,
         MoveEvent "move_event" Changes,
@@ -1422,6 +1429,7 @@ actions! {
         Gang "gang" Changes,
     }
     Edit("edit", editing::EditRequest, editing::EditRequest) {
+        SetUpKit "set_up_kit" Changes,
         SetUpLanes "set_up_lanes" Changes,
         MarkKinds "mark_kinds" Changes,
         Detect "detect" Changes,
@@ -1436,6 +1444,7 @@ actions! {
         Stretch "stretch" Changes,
         Delete "delete" Destroys,
         RemoveSpan "remove_span" Destroys,
+        FillGaps "fill_gaps" Changes,
         Level "level" Changes,
         FindZones "find_zones" Changes,
         GridFromNotes "grid_from_notes" Changes,
@@ -1462,6 +1471,8 @@ actions! {
         ChangeList "change_list" Reads,
         Scope "scope" Reads,
         WrittenNotes "written_notes" Reads,
+        Judge "judge" Reads,
+        Preview "preview" Reads,
     }
     History("history", project::HistoryAction, project::HistoryAction) {
         Undo "undo" Changes,
@@ -1539,12 +1550,20 @@ actions! {
         ChartToLast "chart_to_last" Changes,
         StepPitch "step_pitch" Changes,
         StepOctave "step_octave" Changes,
+        StepDiatonic "step_diatonic" Changes,
         StepQuality "step_quality" Changes,
         RespellNote "respell_note" Changes,
         ChartDigit "chart_digit" Changes,
         SetVoice "set_voice" Changes,
         AddInterval "add_interval" Changes,
-        ToggleTriplet "toggle_triplet" Changes,
+        RepeatNote "repeat_note" Changes,
+        ChartCopy "chart_copy" Changes,
+        ChartCut "chart_cut" Changes,
+        ChartPaste "chart_paste" Changes,
+        ToggleSlur "toggle_slur" Changes,
+        ToggleTenuto "toggle_tenuto" Changes,
+        ToggleRepitch "toggle_repitch" Changes,
+        MakeTuplet "make_tuplet" Changes,
         ToggleDot "toggle_dot" Changes,
         DoubleDuration "double_duration" Changes,
         HalveDuration "halve_duration" Changes,
@@ -1860,7 +1879,9 @@ actions! {
     LightSafety("light_safety", light_safety::SafetyAction, light_safety::SafetyAction) {
         SetStrobe "set_strobe" Changes,
         SetProtected "set_protected" Changes,
+        SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2099,6 +2120,10 @@ actions! {
         LoadMultitracks "load_multitracks" Changes,
         PrepareForSharing "prepare_for_sharing" Changes,
     }
+    // A song's missing media looked for, beside it or in a folder.
+    MediaFinding("media_finding", media_finding::MediaFindingAction, media_finding::MediaFindingAction) {
+        FindMissing "find_missing" Changes,
+    }
     PluginQuery("plugin_query", plugin_host::PluginQuery, plugin_host::PluginQuery) {
         ListEffects "list_effects" Reads,
         ListEffectParameters "list_effect_parameters" Reads,
@@ -2228,6 +2253,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,

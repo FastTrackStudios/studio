@@ -124,10 +124,6 @@ pub struct ChordRenderContext<'a> {
     /// Maps (rhythm_index, chord_symbol) for chords from next measure pushing back.
     /// Used to place spillback chords at correct triplet positions.
     pub spillback_positions: &'a [(usize, String)],
-    /// Per-rhythm-entry notehead stack bounds `(min_line, max_line)`.
-    /// Used to lift chord symbols just enough to clear the music at the
-    /// same beat position.
-    pub note_line_stacks: &'a [Option<(i32, i32)>],
 }
 
 /// Result of chord symbol rendering.
@@ -407,7 +403,8 @@ fn create_accent_marker(segment_x: f64, chord_y: f64, spatium: f64, above_stacca
 /// The marks a chord carries on its attack — accent, marcato, staccato —
 /// over the slash it is played on. Drawn whether or not the chord's symbol
 /// prints: `>X_4 >X_4 r2` names X once and accents both attacks.
-fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderContext<'_>, id_counter: &mut u64) -> Vec<SceneNode> {
+/// `at_its_push`: `chord_x` is where the chord is played, ahead of its beat.
+fn articulation_markers(chord: &ChordInstance, chord_x: f64, at_its_push: bool, ctx: &ChordRenderContext<'_>, id_counter: &mut u64) -> Vec<SceneNode> {
     let has = |wanted: fn(&Command) -> bool| chord.commands.iter().any(wanted);
     let staccato = has(|c| matches!(c, Command::Staccato));
     let y = ctx.chord_y + ctx.articulation_lift;
@@ -417,10 +414,16 @@ fn articulation_markers(chord: &ChordInstance, chord_x: f64, ctx: &ChordRenderCo
         *id_counter += 1;
         id
     };
-    if has(|c| matches!(c, Command::Accent)) {
+    // A marcato is already an accent, and a stronger one: `>` with it says
+    // nothing more, and the two marks share one place.
+    let marcato = has(|c| matches!(c, Command::Marcato));
+    // An accent on the push (`>'G`) is where the chord is played. One pushed
+    // out of its bar has it there (`render_spillback_chords`).
+    let on_push = has(|c| matches!(c, Command::AccentOnPush)) && at_its_push;
+    if (on_push || has(|c| matches!(c, Command::Accent))) && !marcato {
         nodes.push(create_accent_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
-    if has(|c| matches!(c, Command::Marcato)) {
+    if marcato {
         nodes.push(create_marcato_marker(chord_x, y, ctx.spatium, staccato, next_id()));
     }
     if staccato {
@@ -703,9 +706,11 @@ const VERTICAL_BASS_LIFT_ROOTS: f64 = 0.65;
 
 /// How far a system's chord symbols rise to clear the articulation marks
 /// between them and the staff: the most any chord on the line needs, so the
-/// line keeps one baseline.
+/// line keeps one baseline. `pushed_in` are the chords the bars after push
+/// into these: an accent on one is on this line.
 #[must_use]
-pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measure>, spatium: f64) -> f64 {
+pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measure>, pushed_in: &[PushSpillback], spatium: f64) -> f64 {
+    let pushed = if pushed_in.iter().any(|chord| chord.has_accent) { spatium * ARTICULATION_CLEARANCE_SPATIUMS } else { 0.0 };
     measures
         .into_iter()
         .flat_map(|m| m.chords.iter())
@@ -721,7 +726,7 @@ pub fn system_articulation_lift<'m>(measures: impl IntoIterator<Item = &'m Measu
                 (false, false) => 0.0,
             }
         })
-        .fold(0.0, f64::max)
+        .fold(pushed, f64::max)
 }
 
 /// Determine if a chord should be skipped (is a space/rest placeholder).
@@ -906,62 +911,6 @@ pub fn should_hide_chord(
     previous_symbol == Some(current_symbol)
 }
 
-fn chord_lift_for_note_stack(note_stack: Option<(i32, i32)>, spatium: f64) -> f64 {
-    let Some((_, max_line)) = note_stack else {
-        return 0.0;
-    };
-
-    // Top staff line is +4. Notes above it need ledger space; notes within
-    // the staff still get a graded lift so ascending melodies visibly nudge
-    // chord symbols upward without returning to the old oversized offsets.
-    let staff_lift = (max_line + 4).max(0) as f64 * spatium * 0.025;
-    let ledger_lift = (max_line - 4).max(0) as f64 * spatium * 0.12;
-    staff_lift + ledger_lift
-}
-
-fn normalize_chord_lifts(lifts: &[f64]) -> f64 {
-    if lifts.len() < 2 || lifts.iter().any(|lift| *lift <= 0.0) {
-        return 0.0;
-    }
-
-    lifts.iter().copied().fold(f64::INFINITY, f64::min)
-}
-
-fn chord_lift_bias_for_measure(ctx: &ChordRenderContext<'_>, measure: &Measure, is_boundary: bool) -> f64 {
-    let lifts = measure
-        .chords
-        .iter()
-        .enumerate()
-        .filter_map(|(chord_idx, chord)| {
-            if is_placeholder_chord(&chord.full_symbol) {
-                return None;
-            }
-
-            let is_first_real = is_first_real_chord(&measure.chords, chord_idx);
-            if chord.push_pull.as_ref().is_some_and(|(is_push, _)| *is_push) && is_first_real && !is_boundary {
-                return None;
-            }
-
-            let segment_idx = calculate_segment_index(
-                measure,
-                chord_idx,
-                chord,
-                ctx.segment_positions,
-                ctx.internal_push_positions,
-                is_first_real,
-                is_boundary,
-                ctx.time_signature,
-            );
-            Some(chord_lift_for_note_stack(
-                ctx.note_line_stacks.get(segment_idx).copied().flatten(),
-                ctx.spatium,
-            ))
-        })
-        .collect::<Vec<_>>();
-
-    normalize_chord_lifts(&lifts)
-}
-
 fn chord_local_onset_beat(measure: &Measure, chord_idx: usize, time_signature: (u8, u8)) -> f64 {
     super::symbol_spacing::chord_onset_beat(measure, chord_idx, time_signature)
 }
@@ -1044,7 +993,6 @@ pub fn render_chord_symbols(
     let bar_changes = bar_has_chord_changes(measure);
     let is_hits = ctx.section_name.eq_ignore_ascii_case("hits");
     let mut hits_chord_shown = false;
-    let note_lift_bias = chord_lift_bias_for_measure(ctx, measure, is_boundary);
 
     if ctx.measure_idx == 0 {
         tracing::debug!(
@@ -1127,7 +1075,9 @@ pub fn render_chord_symbols(
             // against the chord's *written* beat would reject a push (its
             // anticipation sits before that beat) and fall back to the
             // written beat, printing the symbol past its note.
-            let chord_x = if has_precomputed_position && segment_idx < ctx.segment_positions.len() {
+            // A chord pushed out of the bar is named over beat 1 here, whatever
+            // silence stands before it for the push.
+            let chord_x = if (has_precomputed_position || is_pushed_at_boundary) && segment_idx < ctx.segment_positions.len() {
                 ctx.measure_x + segment_x
             } else {
                 chord_render_x(ctx, segment_idx, segment_x, local_beat)
@@ -1137,14 +1087,15 @@ pub fn render_chord_symbols(
 
         let has_fermata = chord.commands.iter().any(|c| matches!(c, Command::Fermata));
 
-        // In Hits sections: show chord name only for the first chord, then just accents/staccatos
-        let skip_chord_name = is_hits && hits_chord_shown;
+        // In Hits sections: a chord is named once, then its accents and
+        // staccatos say the rest. Another chord is named: it is what's hit.
+        let skip_chord_name = is_hits && hits_chord_shown && last_chord_symbol.as_deref() == Some(current_symbol.as_str());
 
         if skip_chord_name {
             // Hits: skip chord name but still render articulation markers
             last_chord_symbol = Some(current_symbol.clone());
 
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             // Stop signs in Hits: use a synthetic bounds around the beat position
             let synth_bounds = Rect::new(chord_x, ctx.chord_y - ctx.spatium * 1.5, chord_x + ctx.spatium * 2.0, ctx.chord_y);
             for cmd in &chord.commands {
@@ -1176,7 +1127,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1188,7 +1139,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1202,7 +1153,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
         same_bar_symbol = Some(current_symbol.clone());
@@ -1223,7 +1174,7 @@ pub fn render_chord_symbols(
                 nodes.push(create_fermata_marker(hidden_fermata_bounds, ctx.spatium, id_counter));
                 id_counter += 1;
             }
-            nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+            nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
             continue;
         }
 
@@ -1250,8 +1201,6 @@ pub fn render_chord_symbols(
             );
         }
 
-        let note_lift =
-            (chord_lift_for_note_stack(ctx.note_line_stacks.get(segment_idx).copied().flatten(), ctx.spatium) - note_lift_bias).max(0.0);
         // Every symbol in a system shares one baseline; room for
         // articulations is made by raising the whole line's
         // (`articulation_lift`), not one symbol.
@@ -1279,14 +1228,12 @@ pub fn render_chord_symbols(
             chord_idx,
             symbol = current_symbol,
             beat_x = chord_x,
-            note_lift,
-            note_lift_bias,
             vertical_bass_lift,
             "[chord-placement] anchor adjustment"
         );
         params.position = kurbo::Point::new(
             chord_x + chord_x_offset,
-            ctx.chord_y + chord_y_offset - vertical_bass_lift - note_lift,
+            ctx.chord_y + chord_y_offset - vertical_bass_lift,
         );
         params.id = id_counter;
         id_counter += 1;
@@ -1339,9 +1286,10 @@ pub fn render_chord_symbols(
 
         nodes.push(chord_node);
 
-        // Add apostrophe marker for pushed/pulled chords when push_alters_rhythm=false
-        if !ctx.push_alters_rhythm
-            && let Some((is_push, _amount)) = &chord.push_pull
+        // Add apostrophe marker for pushed/pulled chords when push_alters_rhythm=false,
+        // and for a pull the bar's written note values leave no place for.
+        if let Some((is_push, _amount)) = &chord.push_pull
+            && (!ctx.push_alters_rhythm || (!is_push && !has_precomputed_position))
         {
             let marker_node = create_push_marker(*is_push, layout_data.bounds, ctx.chord_y, ctx.spatium, id_counter);
             id_counter += 1;
@@ -1350,7 +1298,7 @@ pub fn render_chord_symbols(
 
         // Accent, marcato and staccato on the attack. (AccentOnPush accents
         // are rendered on the spillback chord instead.)
-        nodes.extend(articulation_markers(chord, chord_x, ctx, &mut id_counter));
+        nodes.extend(articulation_markers(chord, chord_x, has_precomputed_position, ctx, &mut id_counter));
 
         // Fermata: over the chord symbol, the hold read before the chord is.
         if has_fermata {
@@ -1471,7 +1419,14 @@ fn fold_crowded_slash_chords(
 
     let pad = ctx.spatium * super::symbol_spacing::COLLISION_PADDING_SPATIUMS;
     let comfort = ctx.spatium * SLASH_COMFORT_SPATIUMS;
-    let bar_end = ctx.measure_x + ctx.measure_width;
+    // The bar's last symbol has room up to the barline, or to the chord the
+    // next bar pushes into this one.
+    let bar_end = ctx
+        .spillback_positions
+        .iter()
+        .filter_map(|(segment, _)| ctx.segment_positions.get(*segment))
+        .map(|x| ctx.measure_x + x - ctx.min_chord_symbol_gap)
+        .fold(ctx.measure_x + ctx.measure_width, f64::min);
     let mut stacks = vec![0.0; chord_bounds_info.len()];
     for i in 0..chord_bounds_info.len() {
         let Some(params) = stackable.get(i).and_then(Option::as_ref) else {
@@ -1743,74 +1698,6 @@ mod tests {
     }
 
     #[test]
-    fn chord_lift_increases_with_ascending_note_stack() {
-        let spatium = 5.0;
-        let first = chord_lift_for_note_stack(Some((-5, 6)), spatium);
-        let second = chord_lift_for_note_stack(Some((-4, 8)), spatium);
-        let third = chord_lift_for_note_stack(Some((-3, 10)), spatium);
-        let fourth = chord_lift_for_note_stack(Some((-2, 12)), spatium);
-
-        assert!(second > first, "second chord should lift above first");
-        assert!(third > second, "third chord should lift above second");
-        assert!(fourth > third, "fourth chord should lift above third");
-
-        let minimum_visible_step = spatium * 0.25;
-        assert!(
-            second - first >= minimum_visible_step,
-            "second chord lift should be visibly higher than first; got delta {}",
-            second - first
-        );
-        assert!(
-            third - second >= minimum_visible_step,
-            "third chord lift should be visibly higher than second; got delta {}",
-            third - second
-        );
-        assert!(
-            fourth - third >= minimum_visible_step,
-            "fourth chord lift should be visibly higher than third; got delta {}",
-            fourth - third
-        );
-        assert!(
-            fourth - first >= spatium * 0.8,
-            "ascending LOTF chord run should have a visible total staircase; got spread {}",
-            fourth - first
-        );
-        assert!(fourth < spatium * 1.4, "note-driven chord lift should stay subtle; got {fourth}");
-    }
-
-    #[test]
-    fn chord_lift_normalization_keeps_first_ascending_chord_low() {
-        let spatium = 5.0;
-        let raw_lifts = [
-            chord_lift_for_note_stack(Some((-5, 6)), spatium),
-            chord_lift_for_note_stack(Some((-4, 8)), spatium),
-            chord_lift_for_note_stack(Some((-3, 10)), spatium),
-            chord_lift_for_note_stack(Some((-2, 12)), spatium),
-        ];
-
-        let bias = normalize_chord_lifts(&raw_lifts);
-        let normalized = raw_lifts.map(|lift| (lift - bias).max(0.0));
-
-        assert_eq!(
-            normalized[0], 0.0,
-            "first chord in an ascending run should remain at the default height"
-        );
-        assert!(
-            normalized[1] < raw_lifts[1],
-            "second chord should be stair-stepped relative to the run, not globally raised"
-        );
-        assert!(
-            normalized[1] > normalized[0] && normalized[2] > normalized[1] && normalized[3] > normalized[2],
-            "normalized lifts should preserve the ascending staircase"
-        );
-        assert!(
-            normalized[3] - normalized[0] >= spatium * 0.8,
-            "normalized staircase should remain visible; got spread {}",
-            normalized[3] - normalized[0]
-        );
-    }
-
-    #[test]
     fn lotf_measure_7_chords_use_musical_beat_positions() {
         let segment_positions = vec![0.0, 120.0];
         let measure = Measure {
@@ -1871,7 +1758,6 @@ mod tests {
             prev_bar_held_one_chord: false,
             measure_measurements: None,
             spillback_positions: &[],
-            note_line_stacks: &[],
         };
 
         // Beat 1 → local onset 0; beat 4 in 6/8 → local onset 3 (half the bar).

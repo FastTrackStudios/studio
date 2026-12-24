@@ -7,6 +7,7 @@
 //! timeline and in the recording) back into one, with its slowest and
 //! fastest span rate, so the old expectations read as they were.
 
+use audio_item::AudioItem;
 use comping::LaneId;
 use editing::render::{Joins, Piece, TrackLanes};
 use item::{Item, ItemAction, ItemId, Items, KindData, KindValue};
@@ -92,6 +93,7 @@ fn lanes(source: Vec<Item>) -> TrackLanes {
         edit_lane: LaneId(1),
         edit: Vec::new(),
         source,
+        guide: Vec::new(),
     }
 }
 
@@ -134,8 +136,32 @@ fn a_fill_is_rendered_as_the_algorithm_says_on_every_mic() {
     assert!(near(drawn.position - kick.position, 1.079 - 0.995));
     assert!(near(drawn.offset, 0.995 + (1.079 - 0.995)));
     assert!(near(drawn.rate, (1.295 - 1.079) / (1.349 - 1.079)));
+    // The recording plays on 5 ms into the stretch, the two crossfaded: a
+    // stretch starting bare is a click.
+    assert!(near(kick.end() - drawn.position, 0.005), "{kick:?}");
+    assert!(near(kick.fade_out.seconds, 0.005) && near(drawn.fade_in.seconds, 0.005));
     // The old fades: the kick's out and the snare's in, each 4 ms.
     assert!(near(drawn.fade_out.seconds, 0.004) && near(snare.fade_in.seconds, 0.004));
+}
+
+#[test]
+fn a_drawn_copy_keeps_in_phase_with_the_guide_playing_beside_it() {
+    // The mic's file starts 1 s into the song's, the overheads' at 1.5 s.
+    let mut lanes = lanes(vec![slice(1, "tom.wav", (0.0, 3.0, 1.0))]);
+    lanes.guide = vec![slice_on(TrackId(9), 2, "over.wav", (0.0, 3.0, 1.5))];
+    let piece = Piece {
+        start: 1.0,
+        end: 1.3,
+        shift: 0.0,
+        drawn_to: Some(1.35),
+        drawn_from: Some(1.08),
+        crossfade: None,
+    };
+    let items = places(&lanes.source, &render(&lanes, &[piece], (1.0, 1.35), Joins::default(), &mut ids()));
+    let guides: Vec<Option<audio_item::Guide>> = items.iter().map(|i| AudioItem::from_data(&i.data).expect("audio").guide).collect();
+    let [None, Some(guide)] = guides.as_slice() else { panic!("only the drawn part: {guides:?}") };
+    assert_eq!(guide.source.0, "over.wav");
+    assert!(near(guide.later, 0.5), "{guide:?}");
 }
 
 /// One item a render placed, as the old engine wrote it: where, how long,
@@ -156,12 +182,19 @@ fn rendered(items: &[Item]) -> Vec<Rendered> {
     let mut out: Vec<Rendered> = Vec::new();
     let mut last: Option<&Item> = None;
     for item in items {
+        // One copy's spans sound together for the crossfade between them.
+        let over = last.map_or(0.0, |l| (l.end() - item.position).max(0.0));
         let content = item.length * item.rate;
-        let joins_last = last.is_some_and(|l| near(l.end(), item.position) && near(l.offset + l.length * l.rate, item.offset) && l.data == item.data);
+        let joins_last = last.is_some_and(|l| {
+            near(over, if over > 0.0 { item.fade_in.seconds } else { 0.0 })
+                && item.position <= l.end() + 1e-9
+                && near(l.offset + (item.position - l.position) * l.rate, item.offset)
+                && l.data == item.data
+        });
         match out.last_mut() {
             Some(r) if joins_last => {
-                r.length += item.length;
-                r.natural += content;
+                r.length += item.length - over;
+                r.natural += content - over * last.map_or(1.0, |l| l.rate);
                 r.slowest = r.slowest.min(item.rate);
                 r.fastest = r.fastest.max(item.rate);
             }
@@ -378,6 +411,7 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
             edit_lane: LaneId(2),
             edit: edit.clone(),
             source: source.clone(),
+            guide: Vec::new(),
         };
         let actions = render(&lanes, &pieces, (0.0, 2.0), Joins::default(), &mut ids());
         let start: Vec<Item> = source.into_iter().chain(edit).collect();
@@ -397,4 +431,98 @@ fn two_click_tracks_of_a_group_are_cut_alike_with_no_class_or_name_in_sight() {
     assert!(a.iter().any(|(at, _, offset, _)| near(*at, 0.615) && near(*offset, 1.5 + 0.595)));
     assert!(a.iter().any(|(at, _, _, _)| near(*at, 2.0)));
     assert!(a.iter().any(|(_, _, _, rate)| *rate < 1.0));
+}
+
+#[test]
+fn a_mic_already_in_many_items_is_cut_into_items_its_rule_takes() {
+    // Items end to end, some shorter than two crossfades, as a sampler's
+    // trigger track is left; the pieces' edges fall on, and just beside,
+    // their joins.
+    let (mut at, mut source) = (0.0, Vec::new());
+    for k in 0..40_u32 {
+        let length = 0.007 + 0.013 * f64::from(k % 7) + 0.000_1 * f64::from(k * k % 11) / 3.0;
+        source.push(slice(u64::from(k) + 1, "t1.wav", (at, length, at)));
+        at += length;
+    }
+    let lanes = lanes(source.clone());
+    let edges: Vec<f64> = (0..20).map(|k| source[2 * k].position + if k % 3 == 0 { 1e-13 } else { 0.0 }).chain([at]).collect();
+    let pieces: Vec<Piece> = edges
+        .windows(2)
+        .map(|w| Piece { start: w[0], end: w[1], shift: 0.0, drawn_to: None, drawn_from: None, crossfade: None })
+        .collect();
+    for crossfade in [0.003, 0.004, 0.010, 0.017] {
+        for action in render(&lanes, &pieces, (0.0, at), Joins { crossfade }, &mut ids()) {
+            let ItemAction::AddItem { item } = action else { continue };
+            assert!(item.is_valid(), "{item:?}");
+            assert!(item.length > 1e-6, "a sliver: {item:?}");
+        }
+    }
+}
+
+/// Two mics cut at 2 and 4 s, the first the overheads.
+fn cut_kit() -> Vec<Vec<Item>> {
+    [(1, 10, "oh.wav"), (2, 20, "kick.wav")]
+        .iter()
+        .map(|(track, id, file)| [(0.0, 2.0), (2.0, 2.0), (4.0, 6.0)].iter().zip(0..).map(|((at, length), n)| slice_on(TrackId(*track), id + n, file, (*at, *length, at + 1.0))).collect())
+        .collect()
+}
+
+/// Both mics' gaps filled: `(from, to, the recording heard at from, rate)`
+/// of each slice, the same on both.
+fn filled_kit(kit: &[Vec<Item>]) -> (Vec<(f64, f64, f64, f64)>, Vec<Vec<Item>>) {
+    use crate::seams::{filled, gaps};
+    let mics: Vec<&[Item]> = kit.iter().map(Vec::as_slice).collect();
+    let mut next = 100;
+    let mut new_id = || {
+        next += 1;
+        ItemId(next)
+    };
+    let actions = filled(&mics, &[0.5, 1.4, 4.2], &gaps(&mics, (0.0, 10.0)), 0, &mut new_id);
+    let all = applied(&kit.concat(), &actions);
+    let on: Vec<Vec<Item>> = [1, 2]
+        .iter()
+        .map(|track| {
+            let mut on: Vec<Item> = all.on(TrackId(*track)).cloned().collect();
+            on.sort_by(|a, b| a.position.total_cmp(&b.position));
+            on
+        })
+        .collect();
+    let round = |it: f64| (it * 1e6).round() / 1e6;
+    let shape = |items: &[Item]| items.iter().map(|i| (round(i.position), round(i.end()), round(i.offset), round(i.rate))).collect::<Vec<_>>();
+    assert_eq!(shape(&on[0]), shape(&on[1]), "every mic alike");
+    (shape(&on[0]), on)
+}
+
+#[test]
+fn a_gap_is_reached_back_over_or_rung_over_or_played_on_and_no_hit_moves() {
+    let from = |start: f64| {
+        let mut kit = cut_kit();
+        for items in &mut kit {
+            let late = start - items[1].position;
+            items[1].position += late;
+            items[1].offset += late;
+            items[1].length -= late;
+        }
+        kit
+    };
+    assert_eq!(filled_kit(&from(2.05)).0[..2], [(0.0, 2.004, 1.0, 1.0), (2.0, 4.0, 3.0, 1.0)]);
+
+    // Only what rings after the last hit is drawn out: none before it moves.
+    let (shape, on) = filled_kit(&from(2.4));
+    assert_eq!(shape.len(), 4);
+    assert_eq!((shape[0].1, shape[0].3), (1.434, 1.0), "{shape:?}");
+    assert!((shape[1].0, shape[1].1) == (1.43, 2.404) && shape[1].3 > 0.5 && shape[1].3 < 1.0, "{shape:?}");
+    // And drawn out on every mic by the phases of the first.
+    for mic in &on {
+        let drawn = audio_item::AudioItem::from_data(&mic[1].data).expect("audio");
+        let guide = drawn.guide.expect("kept in phase");
+        assert_eq!((guide.source.0.as_str(), guide.later), ("oh.wav", 0.0));
+        assert!(mic[1].preserve_pitch);
+    }
+
+    // The middle one gone: too long to draw a ring over, so the first plays
+    // on as it was recorded.
+    let mut gone = cut_kit();
+    gone.iter_mut().for_each(|items| drop(items.remove(1)));
+    assert_eq!(filled_kit(&gone).0, [(0.0, 4.004, 1.0, 1.0), (4.0, 10.0, 5.0, 1.0)]);
 }

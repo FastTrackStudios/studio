@@ -102,7 +102,12 @@ impl Keyflow {
         match Command::read(line)? {
             Command::Do(name) => {
                 let action = Action::named(&name).ok_or_else(|| format!("no action {name} (`actions` lists them)"))?;
-                self.run(action);
+                // No one is there to be asked for its name.
+                if action == Action::NewChart {
+                    self.new_chart(crate::naming::UNNAMED)?;
+                } else {
+                    self.run(action);
+                }
                 self.reply()
             }
             Command::Key { name, ctrl, alt, shift } => {
@@ -132,13 +137,16 @@ impl Keyflow {
                     .map(|other| format!("\nsomeone {}: {:?}, caret {:?}", other.name, other.chart.selected, other.chart.caret))
                     .collect();
                 Ok(format!(
-                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}{others}",
+                    "space {}\nmode {:?}\nselected {:?}\nhovered {:?}\nstatus {}\nrevision {}\nplayhead {:.2} {:?}{others}",
                     self.space().id(),
                     page.input.mode,
                     page.selected,
                     page.hovered,
                     page.status,
-                    self.chart.peek().revision
+                    self.chart.peek().revision,
+                    // Seconds, -1 stopped; whose it is.
+                    *self.playhead.peek(),
+                    *self.follows.peek(),
                 ))
             }
             Command::Text => Ok(self.chart.peek().text.clone()),

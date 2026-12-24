@@ -67,6 +67,7 @@ pub fn live(entry: &Entry) -> Option<Live> {
         clock: Arc::new(now_ms),
         saves: true,
         joined: None,
+        open_already: false,
         keep: Arc::new(()),
     })
 }

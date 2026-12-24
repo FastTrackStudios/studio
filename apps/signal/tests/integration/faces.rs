@@ -73,6 +73,7 @@ fn into_the_rig_at(root: &Path, size: (u32, u32)) -> Run {
 }
 
 /// Taps the routing grid, point by point, until the FX row is on block `id`.
+/// An empty slot tapped on the way is filled: undone, and the grid back.
 fn pick(run: &mut Run, id: &str) {
     let (x, y, w, h) = run.window.find("object[data-rev]").or_else(|| run.window.find("[data-rev]")).expect("the routing grid");
     let wanted = format!("[data-fx-block={id}]");
@@ -92,6 +93,13 @@ fn pick(run: &mut Run, id: &str) {
                 if run.has(&wanted) {
                     return;
                 }
+            }
+            let now = run.now();
+            assert!(run.window.press("cmd+z", now));
+            if !run.has("object[data-rev]") {
+                run.tap("[data-foot=routing]");
+                run.until("the grid again", Duration::from_secs(10), |run| run.has("object[data-rev]"));
+                let _ = run.window.pixels();
             }
             at_x += 24.0;
         }

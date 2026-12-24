@@ -486,18 +486,18 @@ pub fn written_chords(text: &str, tempo: Option<&TempoMap>) -> Result<Vec<TimedC
     let mut sounding = false;
     for bar in &played {
         let Some(measure) = drawn.get(bar.bar) else { continue };
-        let line = ChordBar::from_measure(measure);
+        let (line, written) = (ChordBar::from_measure(measure), keyflow_lang::edit::chords::written(measure));
         if line.locked.is_some() {
             // Not one after another: the bar's chords share it evenly.
-            let each = (bar.end - bar.start) / measure.chords.len().max(1) as f64;
-            for (n, chord) in measure.chords.iter().enumerate() {
+            let each = (bar.end - bar.start) / written.len().max(1) as f64;
+            for (n, chord) in written.iter().enumerate() {
                 let start = bar.start + each * n as f64;
                 out.push(TimedChord { name: chord.full_symbol.clone(), start, end: start + each });
             }
-            sounding = !measure.chords.is_empty();
+            sounding = !written.is_empty();
             continue;
         }
-        let mut names = measure.chords.iter().map(|chord| chord.full_symbol.clone());
+        let mut names = written.iter().map(|chord| chord.full_symbol.clone());
         let mut tick = 0;
         for event in &line.events {
             let (from, to) = (tick, tick + event.duration.ticks());

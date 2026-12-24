@@ -76,7 +76,6 @@ pub fn FxPresetBar() -> Element {
     // The block's name, short: an amp's is its unit, not its capture (the
     // chip says that), and none runs under the dock's switches.
     let tag_words = short(label.split(" · ").next().unwrap_or(&label), 18);
-    let tag = format!("min-width: 0; flex-shrink: 2; overflow: hidden; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: {INK_2}; white-space: nowrap;");
     let chip = format!("height: {HIT}px; min-width: 0; flex-shrink: 1; max-width: 300px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: none; border-radius: {R}; background: {FILL_ON}; color: {INK}; font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; cursor: default;");
     let arrow = format!("width: {HIT}px; height: {HIT}px; display: flex; align-items: center; justify-content: center; border: none; border-radius: {R}; background: transparent; cursor: pointer;");
 
@@ -84,8 +83,9 @@ pub fn FxPresetBar() -> Element {
     if kind_of(&b) == "nam" {
         let (all, at) = captures_beside(&*rig.live.files, &b);
         let shown = at.map_or_else(|| b.state.as_deref().map(|p| capture_name(Path::new(p))).unwrap_or_default(), |i| capture_name(&all[i]));
+        let id = b.id.clone();
         let go = move |by: i32| {
-            let (rig, all, block) = (rig.clone(), all.clone(), b.id.clone());
+            let (rig, all, block) = (rig.clone(), all.clone(), id.clone());
             move |_| {
                 if let Some(next) = step(at, all.len(), by)
                     && let Err(why) = rig.set_capture(&block, &all[next])
@@ -96,7 +96,7 @@ pub fn FxPresetBar() -> Element {
         };
         return rsx! {
             div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
-                span { style: "{tag}", "{tag_words}" }
+                super::block_menu::BlockButton { block: b.clone(), words: tag_words.clone() }
                 button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
                 div { style: "{chip}", span { style: "overflow: hidden;", "{short(&shown, 30)}" } }
                 button { style: "{arrow}", onclick: go(1), Chevron { left: false } }
@@ -131,8 +131,9 @@ pub fn FxPresetBar() -> Element {
             _ => {}
         })
     };
+    let id = b.id.clone();
     let go = move |by: i32| {
-        let (rig, mine, block, kind) = (rig.clone(), mine.clone(), b.id.clone(), kind.clone());
+        let (rig, mine, block, kind) = (rig.clone(), mine.clone(), id.clone(), kind.clone());
         move |_| match step(at, mine.len(), by) {
             Some(next) => rig.apply_block_preset(&block, &kind, &mine[next]),
             None => rig.say(format!("No {kind} presets yet: ⋯ New preset…")),
@@ -141,7 +142,7 @@ pub fn FxPresetBar() -> Element {
     let shown = if playing.is_empty() { "No preset".to_string() } else { playing.clone() };
     rsx! {
         div { style: "flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;",
-            span { style: "{tag}", "{tag_words}" }
+            super::block_menu::BlockButton { block: b.clone(), words: tag_words.clone() }
             button { style: "{arrow}", onclick: go(-1), Chevron { left: true } }
             div { style: "{chip}",
                 span { style: "overflow: hidden; color: {pick(playing.is_empty(), INK_3, INK)};", "{shown}" }

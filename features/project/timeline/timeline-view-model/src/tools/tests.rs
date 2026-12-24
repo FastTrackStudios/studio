@@ -676,6 +676,35 @@ fn a_click_on_the_markers_band_seeks_and_double_clicks_on_the_song_bands_type_or
 }
 
 #[test]
+fn a_double_click_opens_the_item_or_the_folder_it_lands_on() {
+    let scene = scene();
+    let in_a_folder = scene.borrow().project.apply_all(&[TrackAction::AddTrack { track: Track { parent: Some(BASS), ..Track::new(TrackId(9), "DI") } }.into()]).expect("builds");
+    scene.borrow_mut().project = in_a_folder;
+    let none = tool::Held::default();
+    let (item, folder, inside) = {
+        let project = &scene.borrow().project;
+        let item = project.items.all().first().expect("an item").id;
+        let inside = project.tracks.all().iter().find_map(|track| Some((track.parent?, track.id))).expect("a track in a folder");
+        (item, inside.0, inside.1)
+    };
+    let r = |x, y, w, h| Rect { x, y, w, h };
+    let lane = |y, track: TrackId| Anchor::new(format!("lane:{}", track.0), "lane", r(0.0, y, 2000.0, 50.0)).with("track", Value::Num(track.0 as f64));
+    let row = |y, track: TrackId| Anchor::new(format!("tcp-row:{}", track.0), "tcp-row", r(-300.0, y, 300.0, 50.0)).with("track", Value::Num(track.0 as f64));
+    let geometry = Geometry {
+        anchors: vec![lane(0.0, folder), lane(50.0, inside), Anchor::new(format!("item:{}", item.0), "item", r(100.0, 50.0, 50.0, 50.0)).inside(format!("lane:{}", inside.0)), row(0.0, folder), row(50.0, inside)],
+        ..geometry()
+    };
+    let twice = |tool: &mut dyn Tool<Action = Act>, x: f64, y: f64| tool.input(&geometry, &press_n(Point { x, y }, none, 2));
+    let mut open = Open::new(scene.clone());
+    assert_eq!(twice(&mut open, 120.0, 70.0), Out::Commit(vec![Act::Open(Opens::Item(item))]));
+    assert_eq!(twice(&mut open, 400.0, 20.0), Out::Commit(vec![Act::Open(Opens::Folder(folder))]), "a folder's lane");
+    assert_eq!(twice(&mut open, 400.0, 70.0), Out::Nothing, "an empty lane");
+    let mut panel = Panel::new(scene.clone());
+    assert_eq!(twice(&mut panel, -100.0, 20.0), Out::Commit(vec![Act::Open(Opens::Folder(folder))]), "its row in the track panel");
+    assert_eq!(twice(&mut panel, -100.0, 70.0), Out::Nothing);
+}
+
+#[test]
 fn a_pan_dragged_over_the_ruler_or_the_track_panel_follows_the_pointer_without_a_jump() {
     let scene = scene();
     {
@@ -709,4 +738,63 @@ fn a_knob_double_clicked_is_reset_and_nothing_is_held() {
     assert_eq!(panel.input(&panel_geometry(), &Input::Release { at: Point { x: -110.0, y: -16.0 }, held: none }), Out::Nothing, "no drag left held");
     let profile = profile(&Bindings::default());
     assert_eq!(profile.pick_on(&panel_geometry(), Point { x: -110.0, y: 14.0 }, none, &tool::Trigger::press(tool::Button::Left, 2)), Some(PANEL), "the panel tool takes it");
+}
+
+/// The guitar's pan lane 60 px tall under its row, points at 1 s (centre)
+/// and 3 s (half right), and the tool on it.
+fn pan_lane() -> (SceneRef, Geometry, Envelope) {
+    use automation::{AutomationAction, EnvelopeId, Target};
+    let scene = scene();
+    let mut envelope = automation::Envelope::new(EnvelopeId(7), Target::Pan(GUITAR));
+    envelope.points = vec![curve::Point::new(1.0, 0.0), curve::Point::new(3.0, 0.5)];
+    envelope.visible = true;
+    let project = scene.borrow().project.apply(&ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).expect("an envelope");
+    scene.borrow_mut().project = project;
+    let mut geometry = geometry();
+    geometry.anchors.push(Anchor::new("envelope:7", "envelope-lane", Rect { x: 0.0, y: 200.0, w: 2000.0, h: 64.0 }).with("envelope", Value::Num(7.0)));
+    let tool = Envelope::new(scene.clone());
+    (scene, geometry, tool)
+}
+
+/// The pan lane's points after what `out` commits.
+fn pan_after(scene: &SceneRef, out: &Out<Act>) -> Vec<(f64, f64)> {
+    let Out::Commit(acts) = out else { panic!("committed: {out:?}") };
+    let actions: Vec<ProjectAction> = acts.iter().filter_map(|act| match act { Act::Edit(Edit::Project(action)) => Some(action.clone()), _ => None }).collect();
+    let after = scene.borrow().project.apply_all(&actions).expect("applies");
+    after.automation.get(automation::EnvelopeId(7)).expect("the lane").points.iter().map(|point| (point.at, (point.value * 100.0).round() / 100.0)).collect()
+}
+
+#[test]
+fn an_envelope_point_dragged_is_drawn_as_it_goes_then_written_once() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let none = tool::Held::default();
+    // Half way up the lane (y 200 to 264, 2 px in at each end) is centre.
+    let on = Point { x: PPS, y: 232.0 };
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    let down = Point { x: PPS, y: 247.0 };
+    let Out::Preview { actions, readout } = tool.input(&geometry, &Input::Move { at: down, held: none }) else { panic!("drawn as it goes") };
+    assert_eq!(readout.as_deref(), Some("50 L"));
+    assert!(matches!(actions.as_slice(), [act @ Act::Draft(draft)] if act.is_live() && draft.envelope.points[0].value == -0.5), "{actions:?}");
+    let out = tool.input(&geometry, &Input::Release { at: down, held: none });
+    assert_eq!(pan_after(&scene, &out), [(1.0, -0.5), (3.0, 0.5)], "its time kept");
+}
+
+#[test]
+fn a_press_on_the_curve_makes_a_point_alt_deletes_one_and_a_double_click_resets_it() {
+    let (scene, geometry, mut tool) = pan_lane();
+    let none = tool::Held::default();
+    // After the last point the curve holds 0.5: 15 px above centre.
+    let on = Point { x: 5.0 * PPS, y: 217.0 };
+    assert_eq!(tool.input(&geometry, &press(on, none)), Out::Nothing);
+    let out = tool.input(&geometry, &Input::Release { at: on, held: none });
+    assert_eq!(pan_after(&scene, &out), [(1.0, 0.0), (3.0, 0.5), (5.0, 0.5)]);
+    let point = Point { x: 3.0 * PPS, y: 217.0 };
+    let gone = tool.input(&geometry, &press(point, tool::Held { alt: true, ..none }));
+    assert_eq!(pan_after(&scene, &gone), [(1.0, 0.0)]);
+    let reset = tool.input(&geometry, &press_n(point, none, 2));
+    assert_eq!(pan_after(&scene, &reset), [(1.0, 0.0), (3.0, 0.0)]);
+    // Off the curve a press takes nothing, and a double-click adds.
+    let off = Point { x: 5.0 * PPS, y: 255.0 };
+    assert_eq!(tool.input(&geometry, &press(off, none)), Out::Nothing);
+    assert_eq!(pan_after(&scene, &tool.input(&geometry, &press_n(off, none, 2))).len(), 3);
 }

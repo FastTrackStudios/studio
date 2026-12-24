@@ -16,7 +16,9 @@ mod library;
 mod lights;
 #[cfg(feature = "showcase")]
 mod lights_link;
+mod audio_editor;
 mod midi_editor;
+mod missing_media;
 mod midi_point;
 mod mixer_point;
 mod old_live_doc;
@@ -43,6 +45,7 @@ mod toolbars;
 mod two_studios;
 mod render_window;
 mod drawn_copy;
+mod drum_edit;
 mod window_point;
 
 /// What `env!("CARGO_TARGET_TMPDIR")` is to an integration test (cargo defines it for those only): `target/tmp`.

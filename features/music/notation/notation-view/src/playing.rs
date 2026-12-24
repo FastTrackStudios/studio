@@ -14,6 +14,8 @@
 use chart::{ChartPage, PageBar};
 use tool::{Anchor, Geometry, Rect};
 
+use crate::engraving::Word;
+
 /// Ticks a quarter note, as the engraver counts a bar's slots.
 const TICKS_PER_QUARTER: f64 = 480.0;
 /// How far the cursor reaches past the staff's top and bottom lines, in
@@ -65,10 +67,55 @@ pub fn playing(page: &ChartPage, geometry: &Geometry, at: f64) -> Option<Playing
     Some(Playing { bar: bar.number, bar_rect: anchor.rect, beat })
 }
 
+/// The words being sung `at` on the page `page`, of the lyrics' `words`:
+/// each line's last word to have started in the bar playing, or one held
+/// into it. Lines a repeat sings in turn are lit one a pass.
+#[must_use]
+pub fn sung(page: &ChartPage, words: &[Word], at: f64) -> Vec<Rect> {
+    let Some(bar) = page.playing(at) else { return Vec::new() };
+    let Some(now) = tick_in(bar, at) else { return Vec::new() };
+    let beat = now / (TICKS_PER_QUARTER * 4.0 / f64::from(bar.meter.1.max(1)));
+    let of = |line: usize| words.iter().filter(move |word| word.line == line);
+    let lines = words.iter().filter(|word| word.bar == bar.number).map(|word| word.line + 1).max().unwrap_or(1);
+    let turn = bar.plays.iter().position(|(start, end)| *start <= at && at < *end).unwrap_or(0);
+    let taken = if bar.plays.len() > 1 { turn.min(lines - 1)..turn.min(lines - 1) + 1 } else { 0..lines };
+    taken
+        .filter_map(|line| {
+            let started = of(line).filter(|word| word.bar == bar.number && word.beat <= beat).max_by(|a, b| a.beat.total_cmp(&b.beat));
+            let held = || {
+                let last = of(line).filter(|word| word.bar < bar.number).max_by(|a, b| (a.bar, a.beat).partial_cmp(&(b.bar, b.beat)).unwrap_or(std::cmp::Ordering::Equal))?;
+                (last.held && last.bar + 1 == bar.number).then_some(last)
+            };
+            started.or_else(held).map(|word| word.rect)
+        })
+        .collect()
+}
+
+/// The top of the page to show `at`, over pages whose tops are `tops`: the
+/// one with the bar playing, and from half way through the last bar before
+/// a turn the one played next (the page over, or back to a repeat's start),
+/// so its first notes are in sight before they're due.
+#[must_use]
+pub fn page_shown(page: &ChartPage, geometry: &Geometry, tops: &[f64], at: f64) -> Option<f64> {
+    let top_of = |bar: &PageBar| {
+        let rect = geometry.get(&format!("bar:{}", bar.number))?.rect;
+        tops.iter().copied().rev().find(|top| *top <= rect.y)
+    };
+    let bar = page.playing(at)?;
+    let (start, end) = pass(bar, at)?;
+    let next = || page.playing(end + 1e-6).and_then(top_of);
+    if at >= (start + end) / 2.0 { next().or_else(|| top_of(bar)) } else { top_of(bar) }
+}
+
+/// The pass of `bar` that plays `at`: when it starts and ends.
+fn pass(bar: &PageBar, at: f64) -> Option<(f64, f64)> {
+    bar.plays.iter().copied().find(|(start, end)| *start <= at && at < *end)
+}
+
 /// How far into `bar` the position `at` is, ticks (480 a quarter), on the
 /// pass of the bar that plays then.
 fn tick_in(bar: &PageBar, at: f64) -> Option<f64> {
-    let (start, end) = bar.plays.iter().copied().find(|(start, end)| *start <= at && at < *end)?;
+    let (start, end) = pass(bar, at)?;
     let (beats, unit) = (f64::from(bar.meter.0.max(1)), f64::from(bar.meter.1.max(1)));
     let length = beats * TICKS_PER_QUARTER * 4.0 / unit;
     Some((at - start) / (end - start) * length)

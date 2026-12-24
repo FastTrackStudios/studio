@@ -392,7 +392,7 @@ pub fn measure_measure(measure: &Measure, style: &HarmonyStyle, cache: &mut Meas
     let has_triplet_push = measure.chords.iter().any(|c| {
         c.push_pull
             .as_ref()
-            .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
+            .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
     });
 
     // Use the extended version with detected use_stems (no spillbacks at this stage)
@@ -571,6 +571,7 @@ pub fn measure_measure_with_config(
         measure.time_signature,
         is_section_boundary,
         &rhythm_result.internal_push_onsets(),
+        &rhythm_result.spillback_onsets(),
     );
     let segment_mins_for_log = super::symbol_spacing::symbol_segment_minimums(&segments, &symbols, symbol_spacing);
     let min_width = if num_segments == 0 {
@@ -584,7 +585,7 @@ pub fn measure_measure_with_config(
         super::symbol_spacing::symbol_body_min_width(&segments, &symbols, symbol_spacing)
     };
     for layout in &mut chord_layouts {
-        if let Some(symbol) = symbols.iter().find(|s| s.chord_idx == layout.chord_index) {
+        if let Some(symbol) = symbols.iter().find(|s| s.chord_idx == Some(layout.chord_index)) {
             layout.segment_index = segments.iter().rposition(|(start, _)| *start <= symbol.onset).unwrap_or(0);
         }
     }
@@ -654,8 +655,12 @@ where
 {
     let mut measurements = ChartMeasurements::new();
 
-    for section_measures in sections {
-        for (measure_idx, measure) in section_measures.as_ref().iter().enumerate() {
+    let mut sections = sections.peekable();
+    while let Some(section) = sections.next() {
+        let section_measures = section.as_ref();
+        let next_section = sections.peek().map_or(&[][..], |next| next.as_ref());
+        let spillbacks = super::section_plan::section_spillbacks(section_measures, next_section);
+        for (measure_idx, measure) in section_measures.iter().enumerate() {
             // First measure of a section is at a section boundary
             let is_section_boundary = measure_idx == 0;
 
@@ -663,11 +668,19 @@ where
             let has_triplet_push = measure.chords.iter().any(|c| {
                 c.push_pull
                     .as_ref()
-                    .is_some_and(|(is_push, amount)| *is_push && amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
+                    .is_some_and(|(_, amount)| amount.base == crate::chord::PushPullBase::Triplet && amount.level == 1)
             });
 
             let measure_data =
-                measure_measure_with_config(measure, style, cache, has_triplet_push, None, is_section_boundary, symbol_spacing);
+                measure_measure_with_config(
+                    measure,
+                    style,
+                    cache,
+                    has_triplet_push,
+                    spillbacks.get(&measure_idx).map(Vec::as_slice),
+                    is_section_boundary,
+                    symbol_spacing,
+                );
             measurements.push(measure_data);
         }
     }
@@ -860,7 +873,7 @@ mod tests {
         assert_eq!(measured.visible_chord_count, 4);
         // The symbols as they print: a one-beat D/F# stacks into a fraction,
         // narrower than its inline estimate in `chord_widths`.
-        let printed = super::super::symbol_spacing::printed_symbols(&measure, &style, measure.time_signature, false, &[]);
+        let printed = super::super::symbol_spacing::printed_symbols(&measure, &style, measure.time_signature, false, &[], &[]);
         assert_eq!(printed.len(), 4);
         let symbols: f64 = printed.iter().map(|s| s.extent.left + s.extent.right).sum();
         assert!(

@@ -152,3 +152,50 @@ fn real_project_vst_headers_survive_roundtrip() {
         lost.iter().take(5).copied().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// A VST3's state whose second base64 line starts with `//` (bytes `FF F…`
+/// at its start): every line is the plug-in's, none a comment. An Ozone 12
+/// on the Coco mix's MIX BUS lost one so, and with it its whole state.
+#[test]
+fn a_state_line_starting_with_two_slashes_is_kept() {
+    use base64::Engine as _;
+    use crate::plugin_state::SavedState;
+    use crate::types::fx_chain::FxChainNode;
+    let mut component = vec![0x11u8; 100];
+    // The header is 60 bytes, the component's own 8 more: byte 96, the
+    // second line's first, is the component's 28th.
+    component[28] = 0xFF;
+    component[29] = 0xF0;
+    let mut chunk = Vec::new();
+    for word in [0u32, 0xfeed_5eee, 2] {
+        chunk.extend_from_slice(&word.to_le_bytes());
+    }
+    for mask in [1u64, 2] {
+        chunk.extend_from_slice(&mask.to_le_bytes());
+    }
+    chunk.extend_from_slice(&2u32.to_le_bytes());
+    for mask in [1u64, 2] {
+        chunk.extend_from_slice(&mask.to_le_bytes());
+    }
+    let payload_size = 8 + component.len() + 8;
+    chunk.extend_from_slice(&u32::try_from(payload_size).expect("small").to_le_bytes());
+    chunk.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 0]);
+    chunk.extend_from_slice(&u32::try_from(component.len()).expect("small").to_le_bytes());
+    chunk.extend_from_slice(&1u32.to_le_bytes());
+    chunk.extend_from_slice(&component);
+    chunk.extend_from_slice(&[0; 8]);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&chunk);
+    let lines: Vec<&str> = encoded.as_bytes().chunks(128).map(|line| std::str::from_utf8(line).expect("base64")).collect();
+    assert!(lines[1].starts_with("//"), "{}", lines[1]);
+    let text = format!(
+        "<REAPER_PROJECT 0.1 \"7.0\" 0\n  <TRACK\n    NAME \"Bus\"\n    <FXCHAIN\n      BYPASS 0 0 0\n      \
+         <VST \"VST3: Ozone 12 (iZotope)\" \"Ozone 12.vst3\" 0 \"\" 0{{5653545A424F5A4F7A6F6E6500000000}} \"\"\n        {}\n      >\n      \
+         WAK 0 0\n    >\n  >\n>\n",
+        lines.join("\n        ")
+    );
+    let project = crate::parse_project_text(&text).expect("project parses");
+    let chain = project.tracks[0].fx_chain.as_ref().expect("its chain");
+    let Some(FxChainNode::Plugin(plugin)) = chain.nodes.first() else { panic!("a plug-in: {:?}", chain.nodes) };
+    let Some(SavedState::Vst3 { component: read, controller }) = plugin.saved_state() else { panic!("its state: {:?}", plugin.state_data) };
+    assert_eq!((read, controller), (component, Vec::new()));
+}

@@ -292,6 +292,8 @@ pub struct ImpulseParams {
     pub direction: ImpulseDirection,
     /// Wet signal recirculated into the pre-delay (0..1). Character
     /// depends on the pre-delay time (`ConvolutionModParams::predelay_ms`).
+    /// The tail fades at every setting: at 1 its strongest frequency loses
+    /// 1.4 dB a trip, whatever the IR.
     pub feedback: f64,
 }
 

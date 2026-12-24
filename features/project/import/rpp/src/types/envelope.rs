@@ -188,7 +188,8 @@ impl fmt::Display for PooledEnvelope {
         for p in &self.points {
             let tension = p.bezier_tension.unwrap_or(0.0);
             let selected = i32::from(p.selected.unwrap_or(false));
-            writeln!(f, "    PPT {:.6} {:.6} {} {:.6} {}", p.position, p.value, p.shape as i32, tension, selected)?;
+            // As REAPER writes them, to ten places (six lose a value it saved).
+            writeln!(f, "    PPT {:.10} {:.10} {} {:.6} {}", p.position, p.value, p.shape as i32, tension, selected)?;
         }
         writeln!(f, "  >")
     }
@@ -653,6 +654,12 @@ pub struct Envelope {
     /// (REAPER writes a receive's envelopes right after it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receive: Option<usize>,
+    /// A hardware output's envelope's (`HWVOLENV`, `HWPANENV`,
+    /// `HWMUTEENV`) output: the index, among the track's `HWOUT` lines, of
+    /// the one it follows (REAPER writes an output's envelopes right after
+    /// it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware_output: Option<usize>,
 }
 
 impl fmt::Display for Envelope {
@@ -692,6 +699,7 @@ impl Envelope {
             automation_items: Vec::new(),
             extension_data: Vec::new(),
             receive: None,
+            hardware_output: None,
         };
         for child in &block.children {
             // Nested blocks (`<EXT …>`) carry extension data we don't
@@ -769,8 +777,9 @@ impl Envelope {
         while i < lines.len() {
             let line = lines[i].trim();
 
-            // Skip empty lines and comments
-            if line.is_empty() || line.starts_with("//") {
+            // Skip empty lines. REAPER writes no comments: a line of base64
+            // may start with `//`.
+            if line.is_empty() {
                 i += 1;
                 continue;
             }
