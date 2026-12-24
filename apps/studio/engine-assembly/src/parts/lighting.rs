@@ -680,11 +680,13 @@ impl Engine {
                     heads_dark: t.darkened,
                     heads_lit: t.lit,
                 };
-                let (now, ever) = self.mix.lock().unwrap_or_else(PoisonError::into_inner).lighting.safety();
+                let (now, ever) = self.lighting.safety();
                 let rules = &project.safety;
                 Some(answer(serde_json::to_value(lights::LightsSafety {
                     panic: rules.panic,
                     strobes_off: !rules.strobe.enabled,
+                    slowed: ever.slowed,
+                    slowed_to_hz: ever.slowed_to,
                     now: held(now),
                     ever: held(ever),
                 })))

@@ -199,6 +199,8 @@ fn tempos_and_meters_are_where_they_change() {
     assert_eq!(played.meters, [(0.0, 4, 4), (8.0, 3, 4), (14.0, 4, 4)]);
     let rocking = Read::of("Rocking - Nobody\n#D 4.=60bpm 6/8\n\nVS\nD G\n");
     assert_eq!(rocking.tempos, [(0.0, 90.0)], "sixty dotted quarters are ninety quarters");
+    let plain = Read::of("Rocking - Nobody\n#D 90bpm 6/8\n\nVS\nD_4. ->120bpm G_4.\n");
+    assert_eq!(plain.tempos, [(0.0, 90.0), (1.5, 120.0)], "a tempo is quarters in any meter");
     assert_eq!(rocking.ends, 6.0);
 }
 
@@ -285,4 +287,16 @@ fn a_rit_is_a_tempo_event_every_eighth() {
         "as long as the change makes it"
     );
     assert_eq!(played.tempos.last(), Some(&(8.0, before)), "a tempo");
+}
+
+#[test]
+fn a_note_after_a_tie_to_nothing_is_struck_as_marked() {
+    let played = of("VS\n<< C ; m{ C:44~ D:44 C:42-> } >>\n");
+    let tune: Vec<u8> = played
+        .notes
+        .iter()
+        .filter(|note| note.track == "Melody")
+        .map(|note| note.velocity)
+        .collect();
+    assert!(tune[2] > tune[0], "the accent is heard: {tune:?}");
 }
