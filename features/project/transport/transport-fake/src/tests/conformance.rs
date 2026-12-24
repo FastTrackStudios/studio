@@ -1,8 +1,8 @@
 //! The fake keeps the contract's promises: an action applies the moment it's
 //! accepted, and its clock moves only when told.
 
-use transport::TransportState;
 use crate::InstantTransport;
+use transport::TransportState;
 
 struct Instant(InstantTransport);
 

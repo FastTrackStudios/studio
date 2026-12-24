@@ -30,22 +30,20 @@ pub fn start_engine(config: studio_engine::Config) -> Result<studio_engine::Engi
         engine.register(part);
     }
     engine.register_import(studio_assembly::import());
-    engine.register_video(studio_assembly::video()).map_err(|why| audio_device::DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
+    engine
+        .register_video(studio_assembly::video())
+        .map_err(|why| audio_device::DeviceError::Driver(format!("the video reader couldn't start: {why}")))?;
     Ok(engine)
 }
 
-pub mod agent;
-pub mod tune;
-/// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
-pub mod agent_devices;
 /// The Project Media Bay, the FX Bay and the Track Manager in a window (View menu).
 pub mod action_list;
-pub mod effects_not_running;
-pub mod your_tools;
-pub mod bays;
-pub mod faces;
+pub mod agent;
+/// Devices an agent reaches, and this app linked as one (docs/mcp/devices.md).
+pub mod agent_devices;
 #[cfg(feature = "window")]
 pub mod audio_face;
+pub mod bays;
 #[cfg(feature = "showcase")]
 pub mod bench;
 pub mod benchrun;
@@ -56,9 +54,10 @@ pub mod control;
 pub mod counts;
 pub mod crowd;
 pub mod devices;
-pub mod dock_actions;
 pub mod dmx_blind;
-pub mod ignition_window;
+pub mod dock_actions;
+pub mod effects_not_running;
+pub mod faces;
 pub mod fakes;
 pub mod fixture_test_pane;
 pub mod folder_pick;
@@ -70,6 +69,7 @@ pub mod harness;
 pub mod hosted;
 pub mod hub;
 pub mod ignition_arrangement;
+pub mod ignition_window;
 /// The Inspector: the selected track's rig or effects, in groups; a press focuses the browser.
 pub mod inspector;
 pub mod keys;
@@ -106,7 +106,6 @@ pub mod show_follow;
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
-mod touch_session;
 pub mod stage;
 pub mod stage_pane;
 pub mod status_icons;
@@ -116,10 +115,13 @@ pub mod sync_check;
 pub mod tab_strip;
 pub mod title_bar;
 pub mod toolbars;
+mod touch_session;
 #[cfg(feature = "showcase")]
 pub mod trace;
+pub mod tune;
 pub mod venue_read;
 pub mod window_pointer;
+pub mod your_tools;
 
 #[cfg(test)]
 mod tests;

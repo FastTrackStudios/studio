@@ -23,20 +23,13 @@ pub type ParamLookup = HashMap<(String, String), Vec<(String, f32)>>;
 /// 2. For `PresetSnapshot` sources, look up in the pre-resolved map.
 /// 3. For `PresetDefault` sources, look up with `snapshot_id` = "default".
 /// 4. Apply any overrides on top.
-fn extract_block_params(
-    mb: &signal_model::ModuleBlock,
-    lookup: &ParamLookup,
-) -> Vec<(String, f32)> {
+fn extract_block_params(mb: &signal_model::ModuleBlock, lookup: &ParamLookup) -> Vec<(String, f32)> {
     let mut params: Vec<(String, f32)> = match mb.source() {
-        signal_model::ModuleBlockSource::Inline { block } => block
-            .parameters()
-            .iter()
-            .map(|p| (p.name().to_string(), p.value().get()))
-            .collect(),
+        signal_model::ModuleBlockSource::Inline { block } => {
+            block.parameters().iter().map(|p| (p.name().to_string(), p.value().get())).collect()
+        }
         signal_model::ModuleBlockSource::PresetSnapshot {
-            preset_id,
-            snapshot_id,
-            ..
+            preset_id, snapshot_id, ..
         } => lookup
             .get(&(preset_id.to_string(), snapshot_id.to_string()))
             .cloned()
@@ -48,10 +41,7 @@ fn extract_block_params(
     };
     // Apply overrides
     for ov in mb.overrides() {
-        if let Some(p) = params
-            .iter_mut()
-            .find(|(name, _)| name == ov.parameter_id())
-        {
+        if let Some(p) = params.iter_mut().find(|(name, _)| name == ov.parameter_id()) {
             p.1 = ov.value().get();
         }
     }
@@ -183,10 +173,7 @@ pub fn engines_to_grid_slots(engines: &[EngineFlowData], params: &ParamLookup) -
 
 /// Convert a list of module chains into grid slots for `DynamicGridView`.
 #[must_use]
-pub fn module_chains_to_grid_slots(
-    chains: &[ModuleChainData],
-    params: &ParamLookup,
-) -> Vec<GridSlot> {
+pub fn module_chains_to_grid_slots(chains: &[ModuleChainData], params: &ParamLookup) -> Vec<GridSlot> {
     let mut slots = Vec::new();
     let mut occupied = HashSet::new();
     let mut col: usize = 0;
@@ -281,13 +268,9 @@ fn flatten_chain_nodes(
                 let parameters = extract_block_params(mb, param_lookup);
                 let (preset_id, snapshot_id) = match mb.source() {
                     signal_model::ModuleBlockSource::PresetSnapshot {
-                        preset_id,
-                        snapshot_id,
-                        ..
+                        preset_id, snapshot_id, ..
                     } => (Some(preset_id.to_string()), Some(snapshot_id.to_string())),
-                    signal_model::ModuleBlockSource::PresetDefault { preset_id, .. } => {
-                        (Some(preset_id.to_string()), None)
-                    }
+                    signal_model::ModuleBlockSource::PresetDefault { preset_id, .. } => (Some(preset_id.to_string()), None),
                     signal_model::ModuleBlockSource::Inline { .. } => (None, None),
                 };
                 slots.push(GridSlot {
@@ -314,8 +297,7 @@ fn flatten_chain_nodes(
                 let split_start_col = *col_cursor;
                 let mut max_col = split_start_col;
 
-                let wet: Vec<&signal_model::SignalChain> =
-                    lanes.iter().filter(|l| !l.is_empty()).collect();
+                let wet: Vec<&signal_model::SignalChain> = lanes.iter().filter(|l| !l.is_empty()).collect();
                 let wet_count = wet.len();
                 let vert_offset = wet_count.saturating_sub(1) / 2;
 
@@ -377,10 +359,7 @@ fn place_module(
 
     let min_row = temp_slots.iter().map(|s| s.row).min().unwrap();
 
-    let cells: Vec<(usize, usize)> = temp_slots
-        .iter()
-        .map(|s| (s.col, s.row - min_row))
-        .collect();
+    let cells: Vec<(usize, usize)> = temp_slots.iter().map(|s| (s.col, s.row - min_row)).collect();
 
     let place_row = find_free_module_row(min_row, &cells, occupied);
     let row_shift = place_row as isize - min_row as isize;
@@ -394,11 +373,7 @@ fn place_module(
     col_cursor
 }
 
-fn find_free_module_row(
-    preferred_start: usize,
-    cells: &[(usize, usize)],
-    occupied: &HashSet<(usize, usize)>,
-) -> usize {
+fn find_free_module_row(preferred_start: usize, cells: &[(usize, usize)], occupied: &HashSet<(usize, usize)>) -> usize {
     let fits_at = |start_row: usize| -> bool {
         for &(col, row_off) in cells {
             if occupied.contains(&(col, start_row + row_off)) {
@@ -559,8 +534,7 @@ fn flatten_template_nodes(
                 let split_start_col = *col_cursor;
                 let mut max_col = split_start_col;
 
-                let wet: Vec<&SignalChainTemplate> =
-                    lanes.iter().filter(|l| !l.nodes.is_empty()).collect();
+                let wet: Vec<&SignalChainTemplate> = lanes.iter().filter(|l| !l.nodes.is_empty()).collect();
                 let wet_count = wet.len();
                 let vert_offset = wet_count.saturating_sub(1) / 2;
 

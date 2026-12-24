@@ -19,7 +19,11 @@ use crate::library_looks::{colour_entry, level_entry, step_level};
 /// `house-talking`, else its first overlay.
 #[must_use]
 pub fn overlay(library: &Library) -> Option<&Look> {
-    library.looks.get("house-talking").filter(|look| look.kind == "overlay").or_else(|| library.looks.values().find(|look| look.kind == "overlay"))
+    library
+        .looks
+        .get("house-talking")
+        .filter(|look| look.kind == "overlay")
+        .or_else(|| library.looks.values().find(|look| look.kind == "overlay"))
 }
 
 /// The venue's stage point the talking light is on: one named for talking,
@@ -27,7 +31,9 @@ pub fn overlay(library: &Library) -> Option<&Look> {
 #[must_use]
 pub fn point(points: &[String], leads: &[String]) -> Option<String> {
     let named = |words: &[&str]| points.iter().find(|p| words.iter().any(|w| p.to_lowercase().contains(w))).cloned();
-    named(&["talk"]).or_else(|| named(&["centre", "center"])).or_else(|| leads.first().cloned())
+    named(&["talk"])
+        .or_else(|| named(&["centre", "center"]))
+        .or_else(|| leads.first().cloned())
 }
 
 /// One group the talking light reaches: its level and the preset slot its
@@ -64,8 +70,18 @@ pub fn layer(desk: &PhoneDesk, overlay: &Look, roles: &BTreeMap<String, Vec<Stri
         for group in groups {
             match out.iter_mut().find(|lit| lit.group == group) {
                 Some(was) if was.level >= level => {}
-                Some(was) => *was = Lit { group, level, slot: slot.clone() },
-                None => out.push(Lit { group, level, slot: slot.clone() }),
+                Some(was) => {
+                    *was = Lit {
+                        group,
+                        level,
+                        slot: slot.clone(),
+                    }
+                }
+                None => out.push(Lit {
+                    group,
+                    level,
+                    slot: slot.clone(),
+                }),
             }
         }
     }
@@ -79,16 +95,31 @@ pub fn layer(desk: &PhoneDesk, overlay: &Look, roles: &BTreeMap<String, Vec<Stri
 pub fn presses(desk: &PhoneDesk, layer: &[Lit], preset: Option<&ignition_library::Preset>) -> Vec<DeskPress> {
     let mut out = Vec::new();
     for lit in layer {
-        let Some(group) = desk.groups.iter().find(|g| g.name == lit.group) else { continue };
+        let Some(group) = desk.groups.iter().find(|g| g.name == lit.group) else {
+            continue;
+        };
         if let Some(seed) = group.column(Family::Level).and_then(|c| level_entry(c, lit.level)) {
-            out.push(DeskPress::Select { column: seed.column, entry: seed.entry });
-            out.extend(seed.level.map(|value| DeskPress::Param { column: seed.column, param: DeskParam::Level, value }));
+            out.push(DeskPress::Select {
+                column: seed.column,
+                entry: seed.entry,
+            });
+            out.extend(seed.level.map(|value| DeskPress::Param {
+                column: seed.column,
+                param: DeskParam::Level,
+                value,
+            }));
         }
         if lit.level <= 0.0 {
             continue;
         }
         let Some(colour) = group.column(Family::Colour) else { continue };
-        let entry = colour_entry(colour, preset, &lit.slot).map(|seed| seed.entry).or_else(|| colour.entries.iter().find(|e| !e.off && e.name.to_lowercase().contains("white")).map(|e| e.id));
+        let entry = colour_entry(colour, preset, &lit.slot).map(|seed| seed.entry).or_else(|| {
+            colour
+                .entries
+                .iter()
+                .find(|e| !e.off && e.name.to_lowercase().contains("white"))
+                .map(|e| e.id)
+        });
         if let Some(entry) = entry {
             out.push(DeskPress::Select { column: colour.id, entry });
         }
@@ -103,7 +134,11 @@ pub fn released(desk: &PhoneDesk, layer: &[Lit]) -> Vec<DeskPress> {
     layer
         .iter()
         .filter_map(|lit| desk.groups.iter().find(|g| g.name == lit.group))
-        .flat_map(|group| [Family::Level, Family::Colour].into_iter().filter_map(|family| group.column(family)))
+        .flat_map(|group| {
+            [Family::Level, Family::Colour]
+                .into_iter()
+                .filter_map(|family| group.column(family))
+        })
         .map(|column| DeskPress::Release { column: column.id })
         .collect()
 }

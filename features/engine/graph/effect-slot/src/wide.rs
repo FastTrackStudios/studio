@@ -96,7 +96,10 @@ impl WideSlot {
         let names = &lanes[..width.div_ceil(2) - 1];
         let effect_ports = effect.ports().to_vec();
         let inputs: Vec<&Port> = effect_ports.iter().filter(|port| port.direction == Direction::Input).collect();
-        let main_pairs = inputs.iter().filter(|port| port.kind.is::<Audio>() && main_pair(port.name).is_some()).count();
+        let main_pairs = inputs
+            .iter()
+            .filter(|port| port.kind.is::<Audio>() && main_pair(port.name).is_some())
+            .count();
         // Its main's pins (2 for each of its pairs), then its sidechain's.
         let key_pin = 2 * (1 + main_pairs);
         let count = |ports: &[Port], direction: Direction| ports.iter().filter(|p| p.direction == direction).count();
@@ -194,7 +197,11 @@ impl WideSlot {
 
     /// The slot's port and side carrying channel `c`, in or out.
     fn place(c: usize, first: usize, lanes: &[usize]) -> (Option<usize>, usize) {
-        if c < 2 { (Some(first), c) } else { (lanes.get(c / 2 - 1).copied(), c % 2) }
+        if c < 2 {
+            (Some(first), c)
+        } else {
+            (lanes.get(c / 2 - 1).copied(), c % 2)
+        }
     }
 }
 
@@ -234,7 +241,9 @@ impl Processor for WideSlot {
         // The chain's channels: the first pair on `in`, the others on their lanes.
         for c in 0..self.width {
             let (port, side) = Self::place(c, self.outer_main, &self.outer_lanes_in);
-            let from = port.and_then(|port| inputs.get::<Audio>(port)).filter(|buffer| side < buffer.channels());
+            let from = port
+                .and_then(|port| inputs.get::<Audio>(port))
+                .filter(|buffer| side < buffer.channels());
             let into = &mut self.channels[c][..frames];
             match from {
                 Some(buffer) => into.copy_from_slice(&buffer.channel(side)[..frames]),
@@ -265,7 +274,8 @@ impl Processor for WideSlot {
         for buffer in &mut self.effect_outputs {
             buffer.clear(block.frames);
         }
-        self.effect.process(block, &Inputs::new(&self.effect_in), &mut Outputs::new(&mut self.effect_outputs));
+        self.effect
+            .process(block, &Inputs::new(&self.effect_in), &mut Outputs::new(&mut self.effect_outputs));
         // Every channel: what its pins write, else itself, as late as the effect.
         let length = self.lines.first().map_or(0, Vec::len);
         let (delay, start) = (self.delay, self.at);
@@ -288,7 +298,9 @@ impl Processor for WideSlot {
                 *sample = if writers {
                     let mut sum = 0.0;
                     for &(output, first) in &self.written {
-                        let Some(out) = self.effect_outputs[output].get::<Audio>() else { continue };
+                        let Some(out) = self.effect_outputs[output].get::<Audio>() else {
+                            continue;
+                        };
                         for side in 0..out.channels() {
                             if self.writes.get(first + side).is_some_and(|mask| mask & bit != 0) {
                                 sum += out.channel(side)[k];
@@ -301,7 +313,10 @@ impl Processor for WideSlot {
                 };
             }
             let (port, side) = Self::place(c, self.outer_out, &self.outer_lanes_out);
-            if let Some(out) = port.and_then(|port| outputs.get_mut::<Audio>(port)).filter(|buffer| side < buffer.channels()) {
+            if let Some(out) = port
+                .and_then(|port| outputs.get_mut::<Audio>(port))
+                .filter(|buffer| side < buffer.channels())
+            {
                 out.channel_mut(side)[..frames].copy_from_slice(&channel[..frames]);
             }
         }

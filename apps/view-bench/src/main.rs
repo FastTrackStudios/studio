@@ -46,9 +46,14 @@ fn run(args: &[String]) -> Result<(), String> {
     let options = opening::Options::parse(args)?;
     let desk = opening::desk(&options.from, &|path| std::fs::read_to_string(path), &|folder| list(folder))?;
     let title = format!("{} · {}", options.view.name(), options.from.label());
-    let host = Host { windowed: options.windowed, ..Host::new(Rc::new(RefCell::new(desk)), options.view, now_ms, view_shell::never) };
+    let host = Host {
+        windowed: options.windowed,
+        ..Host::new(Rc::new(RefCell::new(desk)), options.view, now_ms, view_shell::never)
+    };
     if options.headless {
-        let report = view_shell::headless(host, options.frames, &|| std::thread::sleep(std::time::Duration::from_micros(16_667)));
+        let report = view_shell::headless(host, options.frames, &|| {
+            std::thread::sleep(std::time::Duration::from_micros(16_667))
+        });
         println!("{report}");
         return Ok(());
     }

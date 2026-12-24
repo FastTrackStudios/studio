@@ -45,7 +45,14 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
                 RowKind::Song { key, .. } => key.clone().unwrap_or_default(),
                 _ => String::new(),
             };
-            order.songs().iter().map(|row| SetSong { title: row.title.clone(), key: key(&row.what) }).collect()
+            order
+                .songs()
+                .iter()
+                .map(|row| SetSong {
+                    title: row.title.clone(),
+                    key: key(&row.what),
+                })
+                .collect()
         })
     });
     let set = screen.set;
@@ -53,7 +60,9 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let song = use_memo(move || {
         let current = set.read().current;
         let order = launcher.order.read();
-        let loaded = order.as_ref().and_then(|order| order.songs().iter().position(|row| Some(row.entry) == current));
+        let loaded = order
+            .as_ref()
+            .and_then(|order| order.songs().iter().position(|row| Some(row.entry) == current));
         loaded.unwrap_or(launcher.at.read().song)
     });
     let run = use_callback({
@@ -62,7 +71,16 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     });
     let undo = use_callback({
         let screen = screen.clone();
-        move |back: bool| screen.run_action(if back { project::HistoryAction::Undo } else { project::HistoryAction::Redo }.into())
+        move |back: bool| {
+            screen.run_action(
+                if back {
+                    project::HistoryAction::Undo
+                } else {
+                    project::HistoryAction::Redo
+                }
+                .into(),
+            )
+        }
     });
     let record = use_callback({
         let screen = screen.clone();
@@ -71,9 +89,18 @@ pub fn TouchedSession(page: SessionPage, width: f64) -> Element {
     let open = use_callback({
         let screen = screen.clone();
         move |n: usize| {
-            let entry = launcher.order.peek().as_ref().and_then(|order| order.songs().get(n).map(|row| row.entry));
-            let (Some(entry), Some(hub)) = (entry, screen.platform.hub.clone()) else { return };
-            if let Err(why) = hub.borrow_mut().perform_apart(PerformAction::GoToSong { entry }, (screen.platform.now_ms)()) {
+            let entry = launcher
+                .order
+                .peek()
+                .as_ref()
+                .and_then(|order| order.songs().get(n).map(|row| row.entry));
+            let (Some(entry), Some(hub)) = (entry, screen.platform.hub.clone()) else {
+                return;
+            };
+            if let Err(why) = hub
+                .borrow_mut()
+                .perform_apart(PerformAction::GoToSong { entry }, (screen.platform.now_ms)())
+            {
                 let mut refused = screen.refused;
                 refused.set(Some(why.to_string()));
             }

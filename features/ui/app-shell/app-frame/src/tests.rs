@@ -390,16 +390,26 @@ fn a_time_signature_is_typed_as_top_over_bottom() {
     assert_eq!(typed_meter("four"), None);
 }
 
-
 #[test]
 fn a_second_press_soon_and_near_an_undragged_one_is_a_double_press() {
     use crate::song::{Press, double_press};
     use std::time::Duration;
-    let first = Press { at: (100.0, 40.0), when: web_time::Instant::now(), dragged: false };
-    let after = |ms, dx: f64| Press { at: (100.0 + dx, 40.0), when: first.when + Duration::from_millis(ms), dragged: false };
+    let first = Press {
+        at: (100.0, 40.0),
+        when: web_time::Instant::now(),
+        dragged: false,
+    };
+    let after = |ms, dx: f64| Press {
+        at: (100.0 + dx, 40.0),
+        when: first.when + Duration::from_millis(ms),
+        dragged: false,
+    };
     assert!(double_press(Some(first), after(150, 1.0)), "soon and near");
     assert!(!double_press(None, after(150, 0.0)), "a first press is never a double");
     assert!(!double_press(Some(first), after(900, 0.0)), "too late: two single presses");
     assert!(!double_press(Some(first), after(150, 30.0)), "too far");
-    assert!(!double_press(Some(Press { dragged: true, ..first }), after(150, 0.0)), "the first press dragged the value");
+    assert!(
+        !double_press(Some(Press { dragged: true, ..first }), after(150, 0.0)),
+        "the first press dragged the value"
+    );
 }

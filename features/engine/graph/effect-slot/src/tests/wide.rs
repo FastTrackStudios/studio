@@ -28,7 +28,11 @@ struct Keyed {
     at: usize,
 }
 
-const KEYED: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Audio>("key"), Port::output::<Audio>("out")];
+const KEYED: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("key"),
+    Port::output::<Audio>("out"),
+];
 
 impl Processor for Keyed {
     fn name(&self) -> &'static str {
@@ -41,7 +45,9 @@ impl Processor for Keyed {
         self.late as u32
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(sound), Some(key)) = (inputs.get::<Audio>(0), inputs.get::<Audio>(1)) else { return };
+        let (Some(sound), Some(key)) = (inputs.get::<Audio>(0), inputs.get::<Audio>(1)) else {
+            return;
+        };
         let mut made = [[0.0f32; 2]; 64];
         for (k, frame) in made.iter_mut().enumerate().take(block.frames as usize) {
             for (side, sample) in frame.iter_mut().enumerate() {
@@ -64,17 +70,31 @@ impl Processor for Keyed {
 }
 
 fn keyed(late: usize) -> Box<dyn Processor> {
-    Box::new(Keyed { late, line: vec![[0.0; 2]; late.max(1)], at: 0 })
+    Box::new(Keyed {
+        late,
+        line: vec![[0.0; 2]; late.max(1)],
+        at: 0,
+    })
 }
 
 /// A block of a 4-channel chain: channels 1..4 hold 0.1, 0.2, 0.3, 0.4
 /// (lane 2 holds 3 and 4); what comes out, channel by channel, at `frame`.
 fn played(slot: &mut WideSlot, blocks: u64, frame: usize) -> [f32; 4] {
     let at = |direction: processor::Direction, name: &str| {
-        slot.ports().iter().filter(|p| p.direction == direction).position(|p| p.name == name).expect("the port")
+        slot.ports()
+            .iter()
+            .filter(|p| p.direction == direction)
+            .position(|p| p.name == name)
+            .expect("the port")
     };
-    let (main, aux) = (at(processor::Direction::Input, "in"), at(processor::Direction::Input, lane(1).unwrap()));
-    let (out, aux_out) = (at(processor::Direction::Output, "out"), at(processor::Direction::Output, lane(1).unwrap()));
+    let (main, aux) = (
+        at(processor::Direction::Input, "in"),
+        at(processor::Direction::Input, lane(1).unwrap()),
+    );
+    let (out, aux_out) = (
+        at(processor::Direction::Output, "out"),
+        at(processor::Direction::Output, lane(1).unwrap()),
+    );
     let mut rig = Rig::new(&*slot, &FORMAT);
     let mut last = [0.0; 4];
     for n in 0..blocks {
@@ -108,7 +128,10 @@ fn by_default_its_sidechain_hears_channels_3_and_4_and_they_pass_through() {
 /// and 2 pass through, 3 and 4 are its sound.
 #[test]
 fn its_pins_say_what_it_reads_and_writes() {
-    let pins = PinMap { inputs: vec![(2, 0), (3, 0)], outputs: vec![(0, 4), (1, 8)] };
+    let pins = PinMap {
+        inputs: vec![(2, 0), (3, 0)],
+        outputs: vec![(0, 4), (1, 8)],
+    };
     let mut slot = WideSlot::new(keyed(0), 4, LANES, &pins, &FORMAT, 0);
     let heard = played(&mut slot, 1, 10);
     for (got, want) in heard.iter().zip([0.1, 0.2, 0.1, 0.2]) {
@@ -132,14 +155,26 @@ fn what_it_doesnt_write_is_as_late_as_it() {
 }
 
 mod conformance {
-    processor_conformance::suite!(|| crate::WideSlot::new(Box::new(crate::Unavailable::default()), 4, &["lane2"], &crate::PinMap::default(), &processor_conformance::FORMAT, 0));
+    processor_conformance::suite!(|| crate::WideSlot::new(
+        Box::new(crate::Unavailable::default()),
+        4,
+        &["lane2"],
+        &crate::PinMap::default(),
+        &processor_conformance::FORMAT,
+        0
+    ));
 }
 
 /// A main of four (its pairs `in` and `main2`): twice its first pair,
 /// three times its second.
 struct Quad;
 
-const QUAD: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Audio>("main2"), Port::output::<Audio>("out"), Port::output::<Audio>("main2")];
+const QUAD: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("main2"),
+    Port::output::<Audio>("out"),
+    Port::output::<Audio>("main2"),
+];
 
 impl Processor for Quad {
     fn name(&self) -> &'static str {
@@ -151,7 +186,12 @@ impl Processor for Quad {
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
         let frames = block.frames as usize;
         for (pair, gain) in [(0, 2.0f32), (1, 3.0)] {
-            let Some(from) = inputs.get::<Audio>(pair).map(|buffer| [buffer.channel(0)[..frames].to_vec(), buffer.channel(1)[..frames].to_vec()]) else { continue };
+            let Some(from) = inputs
+                .get::<Audio>(pair)
+                .map(|buffer| [buffer.channel(0)[..frames].to_vec(), buffer.channel(1)[..frames].to_vec()])
+            else {
+                continue;
+            };
             let Some(out) = outputs.get_mut::<Audio>(pair) else { continue };
             for (side, samples) in from.iter().enumerate() {
                 for (k, sample) in samples.iter().enumerate() {

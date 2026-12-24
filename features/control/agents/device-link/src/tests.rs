@@ -6,7 +6,10 @@ fn access_lets_through_what_its_owner_chose() {
     assert!(Access::Read.allows("reads"));
     assert!(!Access::Read.allows("changes"));
     assert!(Access::Control.allows("changes"));
-    assert!(!Access::Control.allows("destroys"), "a person at the device destroys, never an agent");
+    assert!(
+        !Access::Control.allows("destroys"),
+        "a person at the device destroys, never an agent"
+    );
     assert_eq!(Access::named("CONTROL"), Some(Access::Control));
     assert_eq!(Access::named("everything"), None);
     assert_eq!(gate(Access::Read, "changes", "transport.play").unwrap()["class"], "not_allowed");
@@ -33,7 +36,10 @@ fn a_registration_carries_the_token_beside_the_device() {
 
 #[test]
 fn a_request_says_its_effect() {
-    assert_eq!(effect_of(&json!({ "op": { "name": "transport.play", "effect": "changes" } })), "changes");
+    assert_eq!(
+        effect_of(&json!({ "op": { "name": "transport.play", "effect": "changes" } })),
+        "changes"
+    );
     assert_eq!(effect_of(&json!({ "ops": {} })), "reads");
     assert_eq!(effect_of(&json!({ "run": { "action": "transport.play" } })), "changes");
 }
@@ -66,7 +72,12 @@ mod linked {
                     Op::new("transport.play", Effect::Changes, "Play.", json!({ "type": "object" })),
                     Op::new("read.get_transport", Effect::Reads, "Where it is.", json!({ "type": "object" })),
                     Op::new("history.forget", Effect::Destroys, "Forget.", json!({ "type": "object" })),
-                    Op::new("read.everything", Effect::Reads, "An answer past a mebibyte.", json!({ "type": "object" })),
+                    Op::new(
+                        "read.everything",
+                        Effect::Reads,
+                        "An answer past a mebibyte.",
+                        json!({ "type": "object" }),
+                    ),
                 ],
                 playing: Mutex::new(false),
                 groups: Mutex::new(Vec::new()),
@@ -110,7 +121,17 @@ mod linked {
     }
 
     fn device(id: &str, access: Access) -> Device {
-        Device { id: id.into(), name: format!("{id} tab"), platform: Platform::Web, app: "Ignition".into(), version: String::new(), access, open: json!({ "song": "Fire" }), online: false, seen: 0 }
+        Device {
+            id: id.into(),
+            name: format!("{id} tab"),
+            platform: Platform::Web,
+            app: "Ignition".into(),
+            version: String::new(),
+            access,
+            open: json!({ "song": "Fire" }),
+            online: false,
+            seen: 0,
+        }
     }
 
     /// A device linked to `url` on a thread, stopped when the guard drops.
@@ -132,11 +153,22 @@ mod linked {
         let (told, heard) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
             let answer = link::surface_answer(surface, access, None);
-            link::run(&url, &token, device, answer, Arc::new(|| json!({ "song": "Fire" })), stopped, move |event| {
-                let _ = told.send(event);
-            });
+            link::run(
+                &url,
+                &token,
+                device,
+                answer,
+                Arc::new(|| json!({ "song": "Fire" })),
+                stopped,
+                move |event| {
+                    let _ = told.send(event);
+                },
+            );
         });
-        assert!(matches!(heard.recv_timeout(Duration::from_secs(5)), Ok(Event::Registered { .. })), "the device registers");
+        assert!(
+            matches!(heard.recv_timeout(Duration::from_secs(5)), Ok(Event::Registered { .. })),
+            "the device registers"
+        );
         Linked(stop, Some(thread))
     }
 
@@ -154,7 +186,11 @@ mod linked {
         let big = remote.call("read.everything", json!({})).unwrap();
         assert_eq!(big["all"].as_str().map(str::len), Some(BIG_ANSWER), "the whole answer");
         assert!(client.devices().unwrap()[0].online, "still linked after it");
-        assert_eq!(remote.call("read.get_transport", json!({})).unwrap(), json!({ "playing": false }), "and still answering");
+        assert_eq!(
+            remote.call("read.get_transport", json!({})).unwrap(),
+            json!({ "playing": false }),
+            "and still answering"
+        );
     }
 
     #[test]
@@ -172,10 +208,20 @@ mod linked {
         assert_eq!(remote.call("read.get_transport", json!({})).unwrap(), json!({ "playing": false }));
         let round_trip = started.elapsed();
         remote.call("transport.play", json!({})).unwrap();
-        assert_eq!(remote.call("get_transport", json!({})).unwrap(), json!({ "playing": true }), "a short name resolves on the agent's side");
-        assert!(round_trip < Duration::from_millis(500), "a round trip on one machine: {round_trip:?}");
+        assert_eq!(
+            remote.call("get_transport", json!({})).unwrap(),
+            json!({ "playing": true }),
+            "a short name resolves on the agent's side"
+        );
+        assert!(
+            round_trip < Duration::from_millis(500),
+            "a round trip on one machine: {round_trip:?}"
+        );
         architect_surface::grouped(&remote, "Agent: set", || remote.call("transport.play", json!({}))).unwrap();
-        assert_eq!(*player.groups.lock().unwrap(), vec!["begin Agent: set".to_owned(), "end Agent: set true".to_owned()]);
+        assert_eq!(
+            *player.groups.lock().unwrap(),
+            vec!["begin Agent: set".to_owned(), "end Agent: set true".to_owned()]
+        );
         let destroys = remote.call("history.forget", json!({})).unwrap_err();
         assert_eq!(destroys.class, Class::NotAllowed, "destroying needs a person at the device");
     }
@@ -186,9 +232,18 @@ mod linked {
         let _linked = link_device(&url(&running), "owner-token", device("web-1", Access::Control), Player::new());
         let stranger = Arc::new(RelayClient::connect(&url(&running), "stranger-token", "someone else").unwrap());
         assert!(stranger.devices().unwrap().is_empty());
-        let answer = stranger.request("web-1", json!({ "op": { "name": "transport.play", "effect": "changes" } })).unwrap();
-        assert_eq!(answer["fault"]["class"], "not_found", "someone else's device answers as no device at all");
-        assert!(RelayClient::connect(&url(&running), "made-up", "nobody").unwrap_err().contains("not signed in"));
+        let answer = stranger
+            .request("web-1", json!({ "op": { "name": "transport.play", "effect": "changes" } }))
+            .unwrap();
+        assert_eq!(
+            answer["fault"]["class"], "not_found",
+            "someone else's device answers as no device at all"
+        );
+        assert!(
+            RelayClient::connect(&url(&running), "made-up", "nobody")
+                .unwrap_err()
+                .contains("not signed in")
+        );
     }
 
     #[test]
@@ -201,7 +256,9 @@ mod linked {
         assert_eq!(remote.call("read.get_transport", json!({})).unwrap()["playing"], false);
         assert_eq!(remote.call("transport.play", json!({})).unwrap_err().class, Class::NotAllowed);
         // An agent that says a change reads: the device knows better.
-        let lied = client.request("web-ro", json!({ "op": { "name": "transport.play", "effect": "reads" } })).unwrap();
+        let lied = client
+            .request("web-ro", json!({ "op": { "name": "transport.play", "effect": "reads" } }))
+            .unwrap();
         assert_eq!(lied["fault"]["class"], "not_allowed");
         assert!(!*player.playing.lock().unwrap());
     }
@@ -252,7 +309,14 @@ mod linked {
         let mut ipad = device("ipad-signal", Access::Control);
         ipad.platform = Platform::Ios;
         ipad.app = "Signal".into();
-        let linked = link::spawn(url(&hub), "J71D-ZD9M-CTB7".into(), ipad, link::surface_answer(surface.clone(), Access::Control, None), Arc::new(|| json!({ "song": "Fire" }))).unwrap();
+        let linked = link::spawn(
+            url(&hub),
+            "J71D-ZD9M-CTB7".into(),
+            ipad,
+            link::surface_answer(surface.clone(), Access::Control, None),
+            Arc::new(|| json!({ "song": "Fire" })),
+        )
+        .unwrap();
         // The app's screen: answers what's waiting on each tick.
         let playing = Arc::new(Mutex::new(String::from("Clean")));
         let screen_stop = Arc::new(AtomicBool::new(false));
@@ -282,13 +346,23 @@ mod linked {
             std::thread::sleep(Duration::from_millis(20));
         }
         let devices = client.devices().unwrap();
-        assert_eq!((devices[0].platform, devices[0].app.as_str(), devices[0].online), (Platform::Ios, "Signal", true));
+        assert_eq!(
+            (devices[0].platform, devices[0].app.as_str(), devices[0].online),
+            (Platform::Ios, "Signal", true)
+        );
         let remote = RemoteSurface::new(client.clone(), "ipad-signal", Vec::new());
-        assert_eq!(remote.served().unwrap().as_array().map(Vec::len), Some(2), "the device says the ops it serves");
+        assert_eq!(
+            remote.served().unwrap().as_array().map(Vec::len),
+            Some(2),
+            "the device says the ops it serves"
+        );
         remote.call("signal.play_patch", json!({ "patch": "Lead" })).unwrap();
         assert_eq!(remote.call("signal.state", json!({})).unwrap(), json!({ "patch": "Lead" }));
         assert_eq!(*playing.lock().unwrap(), "Lead");
-        assert!(RelayClient::connect(&url(&hub), "a-guess", "stranger").is_err(), "a wrong pass is let in nowhere");
+        assert!(
+            RelayClient::connect(&url(&hub), "a-guess", "stranger").is_err(),
+            "a wrong pass is let in nowhere"
+        );
         screen_stop.store(true, Ordering::Relaxed);
         screen.join().unwrap();
         drop(linked);

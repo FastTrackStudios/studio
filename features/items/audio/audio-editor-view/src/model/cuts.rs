@@ -11,7 +11,9 @@ use slicing_dsp::seams::{Bounds, Edge, LEAST, Mics, SAME, SEAM, before};
 use track::TrackId;
 
 fn under(items: &[Item], at: f64) -> Option<usize> {
-    items[..items.partition_point(|item| item.position <= at)].iter().rposition(|item| at < item.end())
+    items[..items.partition_point(|item| item.position <= at)]
+        .iter()
+        .rposition(|item| at < item.end())
 }
 
 /// The edge nearest `at` of the slice there: with the one it meets.
@@ -24,10 +26,16 @@ pub fn edge(items: &[Item], at: f64) -> Option<Edge> {
     let meet = |a: &Item, b: &Item| b.position - a.end() < SAME;
     Some(if early {
         let before = n.checked_sub(1).map(|n| &items[n]).filter(|before| meet(before, item));
-        Edge { ends: before.map(Item::end), starts: Some(item.position) }
+        Edge {
+            ends: before.map(Item::end),
+            starts: Some(item.position),
+        }
     } else {
         let after = items.get(n + 1).filter(|after| meet(item, after));
-        Edge { ends: Some(item.end()), starts: after.map(|after| after.position) }
+        Edge {
+            ends: Some(item.end()),
+            starts: after.map(|after| after.position),
+        }
     })
 }
 
@@ -61,7 +69,11 @@ pub fn sliced(mics: &Mics, moments: &[f64], ids: &mut Ids) -> Vec<ItemAction> {
                 && at - item.position > item.fade_in.seconds.max(LEAST)
                 && item.end() - at > item.fade_out.seconds.max(LEAST)
             {
-                out.push(ItemAction::SplitItem { id: item.id, at, new_id: ids.take() });
+                out.push(ItemAction::SplitItem {
+                    id: item.id,
+                    at,
+                    new_id: ids.take(),
+                });
             }
         }
     }
@@ -84,7 +96,11 @@ pub fn slipped(mics: &Mics, at: f64, by: f64) -> Vec<ItemAction> {
         let item = &items[n];
         out.push(ItemAction::SlipItem { id: item.id, by: -by });
         let mut own = Bounds::of(item);
-        if let Some(before) = n.checked_sub(1).map(|n| &items[n]).filter(|before| (before.end() - item.position).abs() < SAME) {
+        if let Some(before) = n
+            .checked_sub(1)
+            .map(|n| &items[n])
+            .filter(|before| (before.end() - item.position).abs() < SAME)
+        {
             let mut other = Bounds::of(before);
             (other.end, other.fades.1, own.fades.0) = (item.position + SEAM, SEAM, SEAM);
             other.put(before, &mut out);
@@ -101,12 +117,14 @@ pub fn slipped(mics: &Mics, at: f64, by: f64) -> Vec<ItemAction> {
 
 /// How far `edge` can go, from the earliest to the latest, on every mic.
 fn room(mics: &Mics, edge: Edge) -> (f64, f64) {
-    mics.iter().map(|items| edge.sides(items)).fold((f64::NEG_INFINITY, f64::INFINITY), |(least, most), (left, right)| {
-        let inside = |item: &Item| item.length - (item.fade_in.seconds + item.fade_out.seconds).max(LEAST);
-        let least = left.map_or(least, |left| least.max(-inside(left)));
-        let (least, most) = right.map_or((least, most), |right| (least.max(-before(right)), most.min(inside(right))));
-        (least.max(-edge.at()), most)
-    })
+    mics.iter()
+        .map(|items| edge.sides(items))
+        .fold((f64::NEG_INFINITY, f64::INFINITY), |(least, most), (left, right)| {
+            let inside = |item: &Item| item.length - (item.fade_in.seconds + item.fade_out.seconds).max(LEAST);
+            let least = left.map_or(least, |left| least.max(-inside(left)));
+            let (least, most) = right.map_or((least, most), |right| (least.max(-before(right)), most.min(inside(right))));
+            (least.max(-edge.at()), most)
+        })
 }
 
 /// `edge` moved to `to` on every mic that has it: the slice before and the
@@ -123,7 +141,11 @@ pub fn trimmed(mics: &Mics, edge: Edge, to: f64) -> Vec<ItemAction> {
         }
         if let Some(right) = right {
             let was = Bounds::of(right);
-            Bounds { start: was.start + by, ..was }.put(right, &mut out);
+            Bounds {
+                start: was.start + by,
+                ..was
+            }
+            .put(right, &mut out);
         }
     }
     out
@@ -154,16 +176,34 @@ pub fn faded(mics: &Mics, edge: Edge, width: f64) -> Vec<ItemAction> {
         match side {
             (Some(left), Some(right)) => {
                 let (a, b) = (Bounds::of(left), Bounds::of(right));
-                Bounds { end: at + width / 2.0, fades: (a.fades.0, width), ..a }.put(left, &mut out);
-                Bounds { start: at - width / 2.0, fades: (width, b.fades.1), ..b }.put(right, &mut out);
+                Bounds {
+                    end: at + width / 2.0,
+                    fades: (a.fades.0, width),
+                    ..a
+                }
+                .put(left, &mut out);
+                Bounds {
+                    start: at - width / 2.0,
+                    fades: (width, b.fades.1),
+                    ..b
+                }
+                .put(right, &mut out);
             }
             (Some(item), None) => {
                 let was = Bounds::of(item);
-                Bounds { fades: (was.fades.0, width), ..was }.put(item, &mut out);
+                Bounds {
+                    fades: (was.fades.0, width),
+                    ..was
+                }
+                .put(item, &mut out);
             }
             (None, Some(item)) => {
                 let was = Bounds::of(item);
-                Bounds { fades: (width, was.fades.1), ..was }.put(item, &mut out);
+                Bounds {
+                    fades: (width, was.fades.1),
+                    ..was
+                }
+                .put(item, &mut out);
             }
             (None, None) => {}
         }

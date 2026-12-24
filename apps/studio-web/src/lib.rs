@@ -32,18 +32,18 @@ mod fixture;
 #[cfg(feature = "hub-pages")]
 mod hub;
 #[cfg(feature = "hub-pages")]
-mod hub_send;
-#[cfg(feature = "hub-pages")]
 mod hub_mine;
+#[cfg(feature = "hub-pages")]
+mod hub_send;
 mod library;
 #[cfg(feature = "lights-pages")]
 mod lights;
 mod opening;
 mod players;
 mod product;
-mod session_view;
 #[cfg(feature = "session-pages")]
 mod session_touched;
+mod session_view;
 #[cfg(feature = "chart-pages")]
 mod sheet;
 mod show;

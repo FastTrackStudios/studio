@@ -31,7 +31,8 @@ impl ChartLayoutEngine {
         // A bar told to start a line (`\break`) does: the bars from it on
         // are grouped as if the section began there.
         if let Some(at) = measures.iter().skip(1).position(|bar| bar.starts.is_some()).map(|found| found + 1) {
-            let mut systems = self.group_measures_into_systems(&measures[..at], content_width, measured_min.get(..at).unwrap_or(measured_min));
+            let mut systems =
+                self.group_measures_into_systems(&measures[..at], content_width, measured_min.get(..at).unwrap_or(measured_min));
             let rest = self.group_measures_into_systems(&measures[at..], content_width, measured_min.get(at..).unwrap_or_default());
             systems.extend(rest.into_iter().map(|system| system.into_iter().map(|bar| bar + at).collect()));
             return systems;
@@ -41,7 +42,10 @@ impl ChartLayoutEngine {
             return self.group_bars_into_systems(measures, content_width, measured_min);
         }
         let firsts: Vec<_> = units.iter().map(|unit| measures[unit.start].clone()).collect();
-        let first_mins: Vec<f64> = units.iter().map(|unit| measured_min.get(unit.start).copied().unwrap_or(0.0)).collect();
+        let first_mins: Vec<f64> = units
+            .iter()
+            .map(|unit| measured_min.get(unit.start).copied().unwrap_or(0.0))
+            .collect();
         self.group_bars_into_systems(&firsts, content_width, &first_mins)
             .into_iter()
             .map(|system| system.into_iter().flat_map(|unit| units[unit].clone()).collect())

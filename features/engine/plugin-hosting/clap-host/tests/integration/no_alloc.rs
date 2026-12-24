@@ -45,7 +45,11 @@ fn host(folder: PathBuf, editors: bool) -> ClapHost {
     ClapHost::new(Setup {
         folders: vec![folder],
         helper: Some(PathBuf::from(env!("CARGO_BIN_EXE_clap-scan"))),
-        editors: clap_host::main_thread::Editors { floating: editors, windows: None, main_loop: None },
+        editors: clap_host::main_thread::Editors {
+            floating: editors,
+            windows: None,
+            main_loop: None,
+        },
         actions: None,
         offline: false,
     })
@@ -125,7 +129,8 @@ fn an_instrument_allocates_nothing_through_notes_a_moving_transport_and_values()
             while !stop.load(Ordering::Relaxed) {
                 // Level, and the octave (stepped): a value for a frame of a block.
                 let value = Normalized::new((n % 100) as f64 / 100.0);
-                host.set_value_at(instance, ParameterId::Number((n % 2) as u32), value, n * 37).unwrap();
+                host.set_value_at(instance, ParameterId::Number((n % 2) as u32), value, n * 37)
+                    .unwrap();
                 n += 1;
                 sent.store(n, Ordering::Relaxed);
             }
@@ -159,7 +164,11 @@ fn an_instrument_allocates_nothing_through_notes_a_moving_transport_and_values()
             )
         })
     });
-    assert!(sent.load(Ordering::Relaxed) >= 10_000, "values were sent meanwhile: {} in {blocks} blocks", sent.load(Ordering::Relaxed));
+    assert!(
+        sent.load(Ordering::Relaxed) >= 10_000,
+        "values were sent meanwhile: {} in {blocks} blocks",
+        sent.load(Ordering::Relaxed)
+    );
 }
 
 #[test]
@@ -175,7 +184,8 @@ fn an_effect_allocates_nothing_through_automation_a_granted_latency_and_its_own_
             while !stop.load(Ordering::Relaxed) {
                 // Gain, and the invert switch (stepped): values for a frame of a block.
                 let value = Normalized::new((n % 100) as f64 / 100.0);
-                host.set_value_at(instance, ParameterId::Number((n % 2) as u32), value, n * 11).unwrap();
+                host.set_value_at(instance, ParameterId::Number((n % 2) as u32), value, n * 11)
+                    .unwrap();
                 // The editor's gesture (Gain to -12 dB, begin, value and end) comes out of the
                 // plug-in as its own change when it is shown: asked for until it has been seen.
                 if n.is_multiple_of(20) && gestures.load(Ordering::Relaxed) < 3 {
@@ -213,7 +223,11 @@ fn an_effect_allocates_nothing_through_automation_a_granted_latency_and_its_own_
             )
         })
     });
-    assert!(gestures.load(Ordering::Relaxed) >= 3, "the plug-in's own changes were read meanwhile: {} in {blocks} blocks", gestures.load(Ordering::Relaxed));
+    assert!(
+        gestures.load(Ordering::Relaxed) >= 3,
+        "the plug-in's own changes were read meanwhile: {} in {blocks} blocks",
+        gestures.load(Ordering::Relaxed)
+    );
 }
 
 #[test]
@@ -233,7 +247,9 @@ fn an_effect_swapped_for_a_rebuilt_instance_allocates_nothing_while_it_plays() {
                 let frames = 16.0 + (n % 15) as f64 * 16.0;
                 // Refused while the instance is being rebuilt: asked again next time round.
                 if let Ok(parameters) = host.parameters(instance)
-                    && host.set_value(instance, ParameterId::Number(0), parameters[0].normalize(frames)).is_ok()
+                    && host
+                        .set_value(instance, ParameterId::Number(0), parameters[0].normalize(frames))
+                        .is_ok()
                 {
                     let _ = host.instance(instance);
                     let latency = host.instance(instance).map_or(64, |described| described.latency.0);
@@ -265,5 +281,9 @@ fn an_effect_swapped_for_a_rebuilt_instance_allocates_nothing_while_it_plays() {
             )
         })
     });
-    assert!(asked.load(Ordering::Relaxed) >= 20, "{} restarts in {blocks} blocks", asked.load(Ordering::Relaxed));
+    assert!(
+        asked.load(Ordering::Relaxed) >= 20,
+        "{} restarts in {blocks} blocks",
+        asked.load(Ordering::Relaxed)
+    );
 }

@@ -67,7 +67,9 @@ impl Target {
     pub fn parse(words: &str) -> Result<Target, Unplaced> {
         let words = words.trim();
         if words.is_empty() {
-            return Err(Unplaced("a pointer target is `x,y`, `t=…,track=…`, an anchor id (`item:110`) or `kind[field=value]`".into()));
+            return Err(Unplaced(
+                "a pointer target is `x,y`, `t=…,track=…`, an anchor id (`item:110`) or `kind[field=value]`".into(),
+            ));
         }
         if let Some((x, y)) = words.split_once(',')
             && let (Ok(x), Ok(y)) = (x.trim().parse::<f64>(), y.trim().parse::<f64>())
@@ -77,8 +79,14 @@ impl Target {
         if let Some((kind, rest)) = words.split_once('[')
             && let Some(inside) = rest.strip_suffix(']')
         {
-            let (field, value) = inside.split_once('=').ok_or_else(|| Unplaced(format!("{words}: `kind[field=value]`")))?;
-            return Ok(Target::Find { kind: kind.trim().into(), field: field.trim().into(), value: value.trim().into() });
+            let (field, value) = inside
+                .split_once('=')
+                .ok_or_else(|| Unplaced(format!("{words}: `kind[field=value]`")))?;
+            return Ok(Target::Find {
+                kind: kind.trim().into(),
+                field: field.trim().into(),
+                value: value.trim().into(),
+            });
         }
         if words.contains('=') {
             return timeline(words);
@@ -91,7 +99,11 @@ impl Target {
 fn timeline(words: &str) -> Result<Target, Unplaced> {
     let (mut when, mut on, mut down) = (None, None, 0.5);
     for part in words.split(',').map(str::trim) {
-        let bad = || Unplaced(format!("{words}: `{part}` isn't `t=<seconds>`, `bar=<n>`, `track=<n|name>`, `ruler` or `down=<0..1>`"));
+        let bad = || {
+            Unplaced(format!(
+                "{words}: `{part}` isn't `t=<seconds>`, `bar=<n>`, `track=<n|name>`, `ruler` or `down=<0..1>`"
+            ))
+        };
         match part.split_once('=').map(|(name, value)| (name.trim(), value.trim())) {
             Some(("t" | "time" | "seconds", value)) => when = Some(When::Seconds(value.trim_end_matches('s').parse().map_err(|_| bad())?)),
             Some(("bar", value)) => when = Some(When::Bar(value.parse().map_err(|_| bad())?)),
@@ -115,10 +127,16 @@ fn timeline(words: &str) -> Result<Target, Unplaced> {
 /// When the view draws nothing the target names (no such anchor, track or
 /// bar).
 pub fn in_lanes(geometry: &Geometry, target: &Target) -> Result<Option<Point>, Unplaced> {
-    let middle = |anchor: &Anchor| Point { x: anchor.rect.x + anchor.rect.w / 2.0, y: anchor.rect.y + anchor.rect.h / 2.0 };
+    let middle = |anchor: &Anchor| Point {
+        x: anchor.rect.x + anchor.rect.w / 2.0,
+        y: anchor.rect.y + anchor.rect.h / 2.0,
+    };
     match target {
         Target::Window { .. } => Ok(None),
-        Target::Anchor(id) => geometry.get(id).map(|anchor| Some(middle(anchor))).ok_or_else(|| Unplaced(format!("the arrangement draws nothing called {id}"))),
+        Target::Anchor(id) => geometry
+            .get(id)
+            .map(|anchor| Some(middle(anchor)))
+            .ok_or_else(|| Unplaced(format!("the arrangement draws nothing called {id}"))),
         Target::Find { kind, field, value } => geometry
             .of_kind(kind)
             .find(|anchor| reads(anchor, field, value))
@@ -126,8 +144,13 @@ pub fn in_lanes(geometry: &Geometry, target: &Target) -> Result<Option<Point>, U
             .ok_or_else(|| Unplaced(format!("the arrangement draws no {kind} whose {field} is {value}"))),
         Target::Timeline { when, on, down } => {
             let x = match when {
-                When::Seconds(seconds) => geometry.to_px(Along::X, "seconds", *seconds).ok_or_else(|| Unplaced("the arrangement maps no time across".into()))?,
-                When::Bar(n) => geometry.get(&format!("bar:{n}")).map(|bar| bar.rect.x).ok_or_else(|| Unplaced(format!("the ruler draws no bar {n}")))?,
+                When::Seconds(seconds) => geometry
+                    .to_px(Along::X, "seconds", *seconds)
+                    .ok_or_else(|| Unplaced("the arrangement maps no time across".into()))?,
+                When::Bar(n) => geometry
+                    .get(&format!("bar:{n}"))
+                    .map(|bar| bar.rect.x)
+                    .ok_or_else(|| Unplaced(format!("the ruler draws no bar {n}")))?,
             };
             let row = match on {
                 On::Ruler => geometry.get("ruler"),
@@ -136,10 +159,16 @@ pub fn in_lanes(geometry: &Geometry, target: &Target) -> Result<Option<Point>, U
             };
             let row = row.ok_or_else(|| match on {
                 On::Ruler => Unplaced("the arrangement draws no ruler".into()),
-                On::Track(n) => Unplaced(format!("there's no track {n}: {} lanes are drawn", geometry.of_kind("lane").count())),
+                On::Track(n) => Unplaced(format!(
+                    "there's no track {n}: {} lanes are drawn",
+                    geometry.of_kind("lane").count()
+                )),
                 On::Named(name) => Unplaced(format!("no track called {name} has a lane drawn")),
             })?;
-            Ok(Some(Point { x, y: row.rect.y + row.rect.h * down }))
+            Ok(Some(Point {
+                x,
+                y: row.rect.y + row.rect.h * down,
+            }))
         }
     }
 }
@@ -153,7 +182,12 @@ fn lanes_top_first(geometry: &Geometry) -> Vec<&Anchor> {
 
 /// Whether `anchor`'s `field` reads `value` (a number or a text, as text).
 fn reads(anchor: &Anchor, field: &str, value: &str) -> bool {
-    match anchor.fields.iter().find(|(name, _)| name.as_str() == field).map(|(_, value)| value) {
+    match anchor
+        .fields
+        .iter()
+        .find(|(name, _)| name.as_str() == field)
+        .map(|(_, value)| value)
+    {
         Some(tool::Value::Text(text)) => text.as_str() == value,
         Some(tool::Value::Num(n)) => n.to_string() == value,
         Some(tool::Value::Flag(flag)) => flag.to_string() == value,

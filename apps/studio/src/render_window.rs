@@ -28,7 +28,14 @@ pub struct RenderSheet {
 
 impl Default for RenderSheet {
     fn default() -> RenderSheet {
-        RenderSheet { open: false, page: Page::Setup, id: None, selected: 0, close_when_done: false, back_when_done: false }
+        RenderSheet {
+            open: false,
+            page: Page::Setup,
+            id: None,
+            selected: 0,
+            close_when_done: false,
+            back_when_done: false,
+        }
     }
 }
 
@@ -36,7 +43,11 @@ impl RenderSheet {
     /// Opened on its setup (⌘⌥R): the checkboxes as they were.
     #[must_use]
     pub fn opened(&self) -> RenderSheet {
-        RenderSheet { open: true, page: Page::Setup, ..self.clone() }
+        RenderSheet {
+            open: true,
+            page: Page::Setup,
+            ..self.clone()
+        }
     }
 
     /// After `ask`, given the render it then follows (`started`): open or
@@ -88,7 +99,11 @@ fn stem_tracks(screen: &Screen) -> Vec<track::TrackId> {
         return selected;
     }
     let tracks = project.tracks.all();
-    tracks.iter().filter(|track| !tracks.iter().any(|other| other.parent == Some(track.id))).map(|track| track.id).collect()
+    tracks
+        .iter()
+        .filter(|track| !tracks.iter().any(|other| other.parent == Some(track.id)))
+        .map(|track| track.id)
+        .collect()
 }
 
 /// A listening action run as the window runs any: its answer, or why not
@@ -106,7 +121,13 @@ fn listen(screen: &Screen, action: ListenAction) -> Option<serde_json::Value> {
 
 /// Render `id`'s report, with file `file`'s series.
 fn read(screen: &Screen, id: RenderId, file: usize) -> Option<RenderReport> {
-    let answer = screen.run_request(actions::Action::Listen(ListenAction::ReadRender { id: Some(id), series: true, file: Some(file) })).ok()??;
+    let answer = screen
+        .run_request(actions::Action::Listen(ListenAction::ReadRender {
+            id: Some(id),
+            series: true,
+            file: Some(file),
+        }))
+        .ok()??;
     serde_json::from_value(answer).ok()
 }
 
@@ -144,7 +165,12 @@ pub fn RenderHere() -> Element {
                     let (true, Some(id)) = (now.open, now.id) else { continue };
                     let before = report.peek().clone();
                     let settled = before.as_ref().is_some_and(|before| {
-                        before.id == id && !before.phase.running() && before.files.get(now.selected).is_none_or(|file| !file.series.peaks.is_empty() || file.length_s <= 0.0)
+                        before.id == id
+                            && !before.phase.running()
+                            && before
+                                .files
+                                .get(now.selected)
+                                .is_none_or(|file| !file.series.peaks.is_empty() || file.length_s <= 0.0)
                     });
                     if settled {
                         continue;
@@ -187,11 +213,22 @@ pub fn RenderHere() -> Element {
         let shown = shown.clone();
         let now = now.clone();
         move |ask: Ask| {
-            let folder_of = |report: &RenderReport, n: usize| report.files.get(n).map(|file| std::path::Path::new(&report.folder).join(&file.path));
+            let folder_of = |report: &RenderReport, n: usize| {
+                report
+                    .files
+                    .get(n)
+                    .map(|file| std::path::Path::new(&report.folder).join(&file.path))
+            };
             let started = match &ask {
                 Ask::Render(request) => {
-                    let mix = RenderMix { request: request.clone(), bypass_signal: false, exact: true, full: false };
-                    let started = listen(&screen, ListenAction::StartRender(mix)).and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
+                    let mix = RenderMix {
+                        request: request.clone(),
+                        bypass_signal: false,
+                        exact: true,
+                        full: false,
+                    };
+                    let started = listen(&screen, ListenAction::StartRender(mix))
+                        .and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
                     if let Some(started) = &started {
                         report.set(Some(started.clone()));
                     }
@@ -210,7 +247,11 @@ pub fn RenderHere() -> Element {
                     None
                 }
                 Ask::OpenFolder => {
-                    if let Some(folder) = shown.as_ref().and_then(|report| folder_of(report, now.selected)).and_then(|path| path.parent().map(std::path::Path::to_path_buf)) {
+                    if let Some(folder) = shown
+                        .as_ref()
+                        .and_then(|report| folder_of(report, now.selected))
+                        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+                    {
                         open_with_system(&folder);
                     }
                     None
@@ -227,12 +268,18 @@ pub fn RenderHere() -> Element {
                     None
                 }
                 Ask::Open(path) => {
-                    let opened = listen(&screen, ListenAction::OpenRender { path: path.clone() }).and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
+                    let opened = listen(&screen, ListenAction::OpenRender { path: path.clone() })
+                        .and_then(|answer| serde_json::from_value::<RenderReport>(answer).ok());
                     match opened {
                         // Opened from before: shown as kept, nothing to read.
                         Some(opened) => {
                             report.set(Some(opened));
-                            sheet.set(RenderSheet { page: Page::Status, id: None, selected: 0, ..now.clone() });
+                            sheet.set(RenderSheet {
+                                page: Page::Status,
+                                id: None,
+                                selected: 0,
+                                ..now.clone()
+                            });
                         }
                         None => sheet.set(now.clone()),
                     }

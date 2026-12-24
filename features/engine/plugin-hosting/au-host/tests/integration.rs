@@ -23,7 +23,9 @@ mod mac {
     use au_host::{AuHost, Setup, Shown};
     use objc2::{MainThreadMarker, rc::Retained};
     use objc2_app_kit::NSView;
-    use plugin_host::{EditorWindow, EditorWindows, Format, MainLoop, MainThreadWork, ParentWindow, PluginError, PluginHost, PluginId, Waker};
+    use plugin_host::{
+        EditorWindow, EditorWindows, Format, MainLoop, MainThreadWork, ParentWindow, PluginError, PluginHost, PluginId, Waker,
+    };
 
     enum ToMain {
         Adopt(MainThreadWork),
@@ -68,7 +70,14 @@ mod mac {
             let mut next = self.next.lock().unwrap();
             *next += 1;
             *self.opened.lock().unwrap() += 1;
-            self.open.lock().unwrap().insert(*next, Window { view, title, size: (width, height) });
+            self.open.lock().unwrap().insert(
+                *next,
+                Window {
+                    view,
+                    title,
+                    size: (width, height),
+                },
+            );
             Ok(EditorWindow {
                 id: *next,
                 parent: ParentWindow::Cocoa { view },
@@ -140,7 +149,10 @@ mod mac {
         };
         let counted = Arc::clone(&views);
         let host_side = std::thread::spawn(move || {
-            let host = AuHost::new(Setup { editors: true, shown: Some(shown) });
+            let host = AuHost::new(Setup {
+                editors: true,
+                shown: Some(shown),
+            });
             let delay = host.instantiate(PluginId::new(Format::Au, "aufx.dely.appl")).unwrap();
 
             // Opened: its view, in a window its size, titled with its name.

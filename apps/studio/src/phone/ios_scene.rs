@@ -22,7 +22,10 @@ use std::ptr::NonNull;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class};
-use objc2_ui_kit::{UIApplication, UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIView, UIWindow, UIWindowScene, UIWindowSceneDelegate};
+use objc2_ui_kit::{
+    UIApplication, UIResponder, UIScene, UISceneConnectionOptions, UISceneDelegate, UISceneSession, UIView, UIWindow, UIWindowScene,
+    UIWindowSceneDelegate,
+};
 
 define_class!(
     // SAFETY: a plain UIResponder subclass: nothing of UIResponder's is
@@ -75,12 +78,16 @@ pub fn window_created(ui_view: NonNull<c_void>) {
 /// Give winit's window the app's window scene, filling it, when both exist
 /// and it has none yet.
 fn attach(mtm: MainThreadMarker) {
-    let Some(window) = WINDOW.with(|w| w.borrow().clone()) else { return };
+    let Some(window) = WINDOW.with(|w| w.borrow().clone()) else {
+        return;
+    };
     if window.windowScene().is_some() {
         return;
     }
     let scenes = UIApplication::sharedApplication(mtm).connectedScenes();
-    let Some(scene) = scenes.iter().find_map(|scene| scene.downcast::<UIWindowScene>().ok()) else { return };
+    let Some(scene) = scenes.iter().find_map(|scene| scene.downcast::<UIWindowScene>().ok()) else {
+        return;
+    };
     window.setWindowScene(Some(&scene));
     // The scene's own bounds, not its screen's (an iPad's scene need not
     // fill the screen).

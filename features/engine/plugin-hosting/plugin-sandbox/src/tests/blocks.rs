@@ -15,13 +15,13 @@ use std::{
     time::Duration,
 };
 
-use audio::Audio;
-use plugin_host::{AudioPort, Ports};
 use crate::{
     Latencies, SandboxedProcessor, Watch,
     region::{Region, Shape},
     serve::{Served, serve},
 };
+use audio::Audio;
+use plugin_host::{AudioPort, Ports};
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate};
 
@@ -97,7 +97,14 @@ fn region_path(name: &str) -> PathBuf {
 
 /// A pair whose child thread starts serving if `child` is set.
 fn pair(name: &str, deadline: Duration, child: bool) -> Pair {
-    let region = Region::create(&region_path(name), Shape { channels: 2, max_frames: FRAMES }).unwrap();
+    let region = Region::create(
+        &region_path(name),
+        Shape {
+            channels: 2,
+            max_frames: FRAMES,
+        },
+    )
+    .unwrap();
     let (hold, ran, stop) = (Arc::default(), Arc::<AtomicU64>::default(), Arc::<AtomicBool>::default());
     let child = child.then(|| {
         let opened = Region::open(region.path()).unwrap();

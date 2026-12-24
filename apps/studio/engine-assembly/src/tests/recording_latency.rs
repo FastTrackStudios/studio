@@ -6,13 +6,13 @@
 //! click track plays through the test plug-ins' Gain Delay (64 frames).
 
 use super::studio_parts;
+use crate::{Config, Output};
 use audio_device::Latency;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use mixer::{Input, MixerAction};
 use project::{Project, ProjectAction};
-use crate::{Config, Output};
 use test_plugins::sound;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -33,7 +33,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 

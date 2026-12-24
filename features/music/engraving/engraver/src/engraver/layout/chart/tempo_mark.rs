@@ -90,7 +90,14 @@ mod tests {
         assert!(mark.dotted);
         assert_eq!(mark.text(), "= 72");
         for simple in [(4, 4), (3, 4), (3, 8), (7, 8), (2, 2)] {
-            assert_eq!(TempoMark::of(108.0, simple), TempoMark { dotted: false, beats: 108.0 }, "{simple:?}");
+            assert_eq!(
+                TempoMark::of(108.0, simple),
+                TempoMark {
+                    dotted: false,
+                    beats: 108.0
+                },
+                "{simple:?}"
+            );
         }
     }
 

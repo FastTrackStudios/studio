@@ -67,7 +67,11 @@ pub fn sent_to_everyone_reaches_everyone_else<R: Rig>(mut rig: R) {
 pub fn bytes_arrive_whole_and_once<R: Rig>(mut rig: R) {
     let (a, b) = (rig.join(PeerId(1)), rig.join(PeerId(2)));
     let max = a.max_message();
-    assert!(max >= carrier::SMALLEST_MAX_MESSAGE, "a carrier takes at least {} bytes", carrier::SMALLEST_MAX_MESSAGE);
+    assert!(
+        max >= carrier::SMALLEST_MAX_MESSAGE,
+        "a carrier takes at least {} bytes",
+        carrier::SMALLEST_MAX_MESSAGE
+    );
     let largest: Vec<u8> = (0..max).map(|n| (n % 251) as u8).collect();
     rig.settle();
     b.receive();
@@ -87,7 +91,10 @@ pub fn everyone_hears_peers_come_and_go<R: Rig>(mut rig: R) {
     let b = rig.join(PeerId(2));
     rig.settle();
     assert!(a.receive().contains(&Event::Joined { peer: PeerId(2) }));
-    assert!(b.receive().contains(&Event::Joined { peer: PeerId(1) }), "the newcomer hears who was there");
+    assert!(
+        b.receive().contains(&Event::Joined { peer: PeerId(1) }),
+        "the newcomer hears who was there"
+    );
     let c = rig.join(PeerId(3));
     rig.settle();
     let mut peers = a.peers();
@@ -106,8 +113,15 @@ pub fn everyone_hears_peers_come_and_go<R: Rig>(mut rig: R) {
 pub fn sending_to_nobody_or_too_much_is_refused<R: Rig>(mut rig: R) {
     let a = rig.join(PeerId(1));
     rig.settle();
-    assert_eq!(a.send(To::Peer(PeerId(7)), vec![1]), Err(CarrierError::NoSuchPeer { peer: PeerId(7) }));
-    assert_eq!(a.send(To::Peer(PeerId(1)), vec![1]), Err(CarrierError::NoSuchPeer { peer: PeerId(1) }), "not to itself");
+    assert_eq!(
+        a.send(To::Peer(PeerId(7)), vec![1]),
+        Err(CarrierError::NoSuchPeer { peer: PeerId(7) })
+    );
+    assert_eq!(
+        a.send(To::Peer(PeerId(1)), vec![1]),
+        Err(CarrierError::NoSuchPeer { peer: PeerId(1) }),
+        "not to itself"
+    );
     let max = a.max_message();
     assert_eq!(
         a.send(To::Everyone, vec![0; max + 1]),

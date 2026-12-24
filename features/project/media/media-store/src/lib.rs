@@ -254,10 +254,15 @@ impl FileStore {
             return *here;
         }
         let here = path.is_file();
-        self.seen.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_path_buf(), here);
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), here);
         self.watching.call_once(|| {
             let seen = Arc::downgrade(&self.seen);
-            let started = std::thread::Builder::new().name("media-seen".into()).spawn(move || look_again(&seen));
+            let started = std::thread::Builder::new()
+                .name("media-seen".into())
+                .spawn(move || look_again(&seen));
             if let Err(why) = started {
                 tracing::warn!(%why, "no thread to look at media again: what's here is as first seen");
             }
@@ -267,7 +272,11 @@ impl FileStore {
 
     /// The windows its reader fills, and the memory they hold, bytes.
     pub fn streamed(&self) -> (usize, usize) {
-        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or((0, 0), stream::Reader::held)
+        self.reader
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or((0, 0), stream::Reader::held)
     }
 }
 
@@ -279,7 +288,10 @@ impl media::MediaStore for FileStore {
         let path = self.read_from(&id).ok_or_else(|| MediaError::NotFound { id: id.clone() })?;
         let decoded = decode(&path, self.rate).map_err(|why| MediaError::Unreadable { id: id.clone(), why })?;
         let info = decoded.info;
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner).insert(self.path(&id), decoded);
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(self.path(&id), decoded);
         Ok(info)
     }
 
@@ -289,7 +301,9 @@ impl media::MediaStore for FileStore {
         }
         // Not here at all: said at once, nothing to load.
         let Some(read_from) = self.read_from(&id) else {
-            return media::Loading::Failed { why: MediaError::NotFound { id } };
+            return media::Loading::Failed {
+                why: MediaError::NotFound { id },
+            };
         };
         self.loads.ask(&self.loaded, self.path(&id), read_from, id, self.rate)
     }
@@ -321,7 +335,8 @@ impl media::MediaStore for FileStore {
 
     fn stream(&self, id: MediaId, from: u64, way: media::Way) -> Option<Arc<Window>> {
         // Made ready from its start: that window.
-        if from == 0 && way == media::Way::FORWARD
+        if from == 0
+            && way == media::Way::FORWARD
             && let Some(window) = self.ready.lock().unwrap_or_else(PoisonError::into_inner).get(&self.path(&id))
         {
             return Some(window.clone());
@@ -330,7 +345,11 @@ impl media::MediaStore for FileStore {
     }
 
     fn underruns(&self) -> u64 {
-        self.reader.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, stream::Reader::underruns)
+        self.reader
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or(0, stream::Reader::underruns)
     }
 
     fn availability(&self, id: MediaId) -> Availability {
@@ -380,10 +399,13 @@ fn look_again(seen: &std::sync::Weak<Mutex<HashMap<PathBuf, bool>>>) {
         std::thread::sleep(LOOK_AGAIN);
         let Some(seen) = seen.upgrade() else { return };
         let paths: Vec<PathBuf> = seen.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
-        let looked: Vec<(PathBuf, bool)> = paths.into_iter().map(|path| {
-            let here = path.is_file();
-            (path, here)
-        }).collect();
+        let looked: Vec<(PathBuf, bool)> = paths
+            .into_iter()
+            .map(|path| {
+                let here = path.is_file();
+                (path, here)
+            })
+            .collect();
         seen.lock().unwrap_or_else(PoisonError::into_inner).extend(looked);
     }
 }
@@ -421,7 +443,11 @@ fn read_other(path: &Path) -> Result<(u32, Vec<Vec<f32>>), String> {
         .format(&hint, stream, &options, &MetadataOptions::default())
         .map_err(|why| why.to_string())?;
     let mut format = probed.format;
-    let track = format.tracks().iter().find(|track| track.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio in it")?;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
+        .ok_or("no audio in it")?;
     let (track_id, mut rate) = (track.id, track.codec_params.sample_rate.unwrap_or(0));
     // With gapless on, the frames the file says it holds, delay and
     // padding off (an Ogg stream's last granule, an MP3's LAME header).
@@ -505,7 +531,11 @@ fn read_wav(path: &Path) -> Result<(u32, Vec<Vec<f32>>), hound::Error> {
 /// or a loading thread's.
 fn decode(path: &Path, rate: u32) -> Result<Arc<Decoded>, String> {
     let (source_rate, channels) = read(path)?;
-    let channels = if source_rate == rate { channels } else { resample(channels, source_rate, rate)? };
+    let channels = if source_rate == rate {
+        channels
+    } else {
+        resample(channels, source_rate, rate)?
+    };
     Ok(Arc::new(Decoded::new(source_rate, rate, channels)))
 }
 

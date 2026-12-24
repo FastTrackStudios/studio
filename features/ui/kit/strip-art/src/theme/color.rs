@@ -51,13 +51,7 @@ impl Color {
         if self.a == 255 {
             self.to_hex()
         } else {
-            format!(
-                "rgba({},{},{},{:.3})",
-                self.r,
-                self.g,
-                self.b,
-                self.a as f32 / 255.0
-            )
+            format!("rgba({},{},{},{:.3})", self.r, self.g, self.b, self.a as f32 / 255.0)
         }
     }
 
@@ -73,12 +67,7 @@ impl Color {
     pub fn mix(self, other: Color, t: f32) -> Color {
         let t = t.clamp(0.0, 1.0);
         let c = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-        Color::rgba(
-            c(self.r, other.r),
-            c(self.g, other.g),
-            c(self.b, other.b),
-            c(self.a, other.a),
-        )
+        Color::rgba(c(self.r, other.r), c(self.g, other.g), c(self.b, other.b), c(self.a, other.a))
     }
 
     pub fn with_alpha(self, a: u8) -> Color {

@@ -10,7 +10,6 @@ pub enum NamError {
     ParseError(String),
 }
 
-
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 
 /// Decoded NAM VST3 plugin state.
@@ -99,12 +98,11 @@ pub fn decode_chunk(base64_data: &str) -> Result<NamVstChunk, NamError> {
 
     // Controller tail = total data after header minus component state size
     let total_after_header = data.len() - HEADER_SIZE;
-    let controller_tail_size =
-        if component_state_size > 0 && total_after_header > component_state_size {
-            total_after_header - component_state_size
-        } else {
-            0
-        };
+    let controller_tail_size = if component_state_size > 0 && total_after_header > component_state_size {
+        total_after_header - component_state_size
+    } else {
+        0
+    };
 
     Ok(NamVstChunk {
         header,
@@ -125,13 +123,7 @@ pub fn decode_chunk(base64_data: &str) -> Result<NamVstChunk, NamError> {
 #[must_use]
 pub fn encode_chunk(chunk: &NamVstChunk) -> String {
     let mut data = Vec::with_capacity(
-        HEADER_SIZE
-            + 16
-            + chunk.plugin_id.len()
-            + chunk.version.len()
-            + chunk.model_path.len()
-            + chunk.ir_path.len()
-            + chunk.tail.len(),
+        HEADER_SIZE + 16 + chunk.plugin_id.len() + chunk.version.len() + chunk.model_path.len() + chunk.ir_path.len() + chunk.tail.len(),
     );
 
     data.extend_from_slice(&chunk.header);
@@ -150,8 +142,7 @@ pub fn encode_chunk(chunk: &NamVstChunk) -> String {
         // Component state size at 0x3C = data after header minus controller tail
         let total_after_header = data.len() - HEADER_SIZE;
         let component_size = (total_after_header - chunk.controller_tail_size) as u32;
-        data[COMPONENT_SIZE_OFFSET..COMPONENT_SIZE_OFFSET + 4]
-            .copy_from_slice(&component_size.to_le_bytes());
+        data[COMPONENT_SIZE_OFFSET..COMPONENT_SIZE_OFFSET + 4].copy_from_slice(&component_size.to_le_bytes());
     }
 
     BASE64.encode(&data)
@@ -184,11 +175,7 @@ pub fn create_default_chunk() -> NamVstChunk {
 }
 
 /// Rewrite the model and/or IR paths in a VST chunk.
-pub fn rewrite_paths(
-    chunk: &mut NamVstChunk,
-    new_model_path: Option<&str>,
-    new_ir_path: Option<&str>,
-) {
+pub fn rewrite_paths(chunk: &mut NamVstChunk, new_model_path: Option<&str>, new_ir_path: Option<&str>) {
     if let Some(p) = new_model_path {
         chunk.model_path = p.to_string();
     }
@@ -205,12 +192,7 @@ fn read_length_prefixed_string(data: &[u8], cursor: &mut usize) -> Result<String
         )));
     }
 
-    let len = u32::from_le_bytes([
-        data[*cursor],
-        data[*cursor + 1],
-        data[*cursor + 2],
-        data[*cursor + 3],
-    ]) as usize;
+    let len = u32::from_le_bytes([data[*cursor], data[*cursor + 1], data[*cursor + 2], data[*cursor + 3]]) as usize;
     *cursor += 4;
 
     if *cursor + len > data.len() {
@@ -270,11 +252,7 @@ pub fn extract_state_base64(chunk: &str) -> Option<Vec<String>> {
                 }
             }
         }
-        if data_lines.is_empty() {
-            None
-        } else {
-            Some(data_lines)
-        }
+        if data_lines.is_empty() { None } else { Some(data_lines) }
     } else {
         // VST/VST3: flat structure
         let data_lines: Vec<String> = lines[1..lines.len() - 1]
@@ -282,11 +260,7 @@ pub fn extract_state_base64(chunk: &str) -> Option<Vec<String>> {
             .map(|l| l.trim().to_string())
             .filter(|l| !l.is_empty())
             .collect();
-        if data_lines.is_empty() {
-            None
-        } else {
-            Some(data_lines)
-        }
+        if data_lines.is_empty() { None } else { Some(data_lines) }
     }
 }
 
@@ -450,8 +424,7 @@ mod tests {
         let outer_size = (data.len() - COMPONENT_SIZE_OFFSET) as u32;
         data[OUTER_SIZE_OFFSET..OUTER_SIZE_OFFSET + 4].copy_from_slice(&outer_size.to_le_bytes());
         let component_size = (data.len() - HEADER_SIZE) as u32; // no controller tail in test
-        data[COMPONENT_SIZE_OFFSET..COMPONENT_SIZE_OFFSET + 4]
-            .copy_from_slice(&component_size.to_le_bytes());
+        data[COMPONENT_SIZE_OFFSET..COMPONENT_SIZE_OFFSET + 4].copy_from_slice(&component_size.to_le_bytes());
 
         data
     }
@@ -485,11 +458,7 @@ mod tests {
         let b64 = BASE64.encode(&raw);
 
         let mut chunk = decode_chunk(&b64).unwrap();
-        rewrite_paths(
-            &mut chunk,
-            Some("/new/path/model.nam"),
-            Some("/new/path/ir.wav"),
-        );
+        rewrite_paths(&mut chunk, Some("/new/path/model.nam"), Some("/new/path/ir.wav"));
 
         assert_eq!(chunk.model_path, "/new/path/model.nam");
         assert_eq!(chunk.ir_path, "/new/path/ir.wav");

@@ -73,7 +73,10 @@ fn box_of(page: &ChartPage, geometry: &Geometry, on: &Anchor) -> Option<Rect> {
 fn anchor_of(page: &ChartPage, number: u32) -> Option<Anchor> {
     page.sections.iter().find_map(|section| {
         let at = section.bars.iter().position(|bar| bar.number == number)?;
-        Some(Anchor { section: section.name.clone(), bar: u32::try_from(at).ok()? + 1 })
+        Some(Anchor {
+            section: section.name.clone(),
+            bar: u32::try_from(at).ok()? + 1,
+        })
     })
 }
 
@@ -82,9 +85,24 @@ fn anchor_of(page: &ChartPage, number: u32) -> Option<Anchor> {
 pub fn placed(annotations: &Annotations, page: &ChartPage, geometry: &Geometry) -> Vec<Placed> {
     let place = |mark: &Mark| {
         let bar = box_of(page, geometry, &mark.on)?;
-        let points = mark.kind.points().iter().map(|point| (bar.x + f64::from(point.across) * bar.w, bar.y + f64::from(point.down) * bar.h));
-        let words = if let Kind::Words { words, .. } = &mark.kind { Some(words.clone()) } else { None };
-        Some(Placed { id: mark.id, colour: mark.colour, points: points.collect(), staff: bar.h, words, wide: matches!(mark.kind, Kind::Highlight { .. }) })
+        let points = mark
+            .kind
+            .points()
+            .iter()
+            .map(|point| (bar.x + f64::from(point.across) * bar.w, bar.y + f64::from(point.down) * bar.h));
+        let words = if let Kind::Words { words, .. } = &mark.kind {
+            Some(words.clone())
+        } else {
+            None
+        };
+        Some(Placed {
+            id: mark.id,
+            colour: mark.colour,
+            points: points.collect(),
+            staff: bar.h,
+            words,
+            wide: matches!(mark.kind, Kind::Highlight { .. }),
+        })
     };
     annotations.marks().iter().filter_map(place).collect()
 }
@@ -96,21 +114,40 @@ pub fn mark(page: &ChartPage, geometry: &Geometry, pen: Pen, drawn: &[(f64, f64)
     let first = drawn.first()?;
     let (number, _, _) = pointer_at(geometry, tool::Point { x: first.0, y: first.1 })?;
     let bar = geometry.get(&format!("bar:{number}"))?.rect;
-    let point = |at: &(f64, f64)| Point { across: ((at.0 - bar.x) / bar.w.max(1.0)) as f32, down: ((at.1 - bar.y) / bar.h.max(1.0)) as f32 };
+    let point = |at: &(f64, f64)| Point {
+        across: ((at.0 - bar.x) / bar.w.max(1.0)) as f32,
+        down: ((at.1 - bar.y) / bar.h.max(1.0)) as f32,
+    };
     let kind = match (words, pen.nib) {
-        (Some(words), _) => Kind::Words { at: point(first), words: words.trim().chars().take(MOST_LETTERS).collect() },
-        (None, Nib::Highlighter) => Kind::Highlight { points: thinned(drawn).iter().map(point).collect() },
-        (None, _) => Kind::Ink { points: thinned(drawn).iter().map(point).collect() },
+        (Some(words), _) => Kind::Words {
+            at: point(first),
+            words: words.trim().chars().take(MOST_LETTERS).collect(),
+        },
+        (None, Nib::Highlighter) => Kind::Highlight {
+            points: thinned(drawn).iter().map(point).collect(),
+        },
+        (None, _) => Kind::Ink {
+            points: thinned(drawn).iter().map(point).collect(),
+        },
     };
     let on = anchor_of(page, number)?;
     // Told apart from every other mark by when and where it was made.
     let mut hasher = std::hash::DefaultHasher::new();
-    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or_default().hash(&mut hasher);
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map(|since| since.as_nanos())
+        .unwrap_or_default()
+        .hash(&mut hasher);
     for (x, y) in drawn {
         (x.to_bits(), y.to_bits()).hash(&mut hasher);
     }
     words.hash(&mut hasher);
-    Some(Mark { id: hasher.finish(), on, colour: pen.colour, kind })
+    Some(Mark {
+        id: hasher.finish(),
+        on,
+        colour: pen.colour,
+        kind,
+    })
 }
 
 /// `drawn` without the points that say nothing (too close to the last
@@ -150,13 +187,21 @@ pub fn under(placed: &[Placed], at: (f64, f64)) -> Option<u64> {
 fn from_segment(at: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length = dx * dx + dy * dy;
-    let along = if length == 0.0 { 0.0 } else { (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0) };
+    let along = if length == 0.0 {
+        0.0
+    } else {
+        (((at.0 - a.0) * dx + (at.1 - a.1) * dy) / length).clamp(0.0, 1.0)
+    };
     (at.0 - a.0 - along * dx).hypot(at.1 - a.1 - along * dy)
 }
 
 /// How wide a mark's line is drawn.
 fn line(mark: &Placed) -> f64 {
-    if mark.wide { mark.staff * 0.6 } else { (mark.staff * 0.075).max(1.6) }
+    if mark.wide {
+        mark.staff * 0.6
+    } else {
+        (mark.staff * 0.075).max(1.6)
+    }
 }
 
 /// How big a mark's letters are.
@@ -182,7 +227,13 @@ pub fn path(points: &[(f64, f64)]) -> String {
 /// The marks over a page `size` big and, while `pen` is out, the layer that
 /// takes every press on it.
 #[component]
-pub fn InkLayer(marks: Vec<Placed>, size: (f64, f64), pen: Option<Pen>, onmark: EventHandler<(Vec<(f64, f64)>, Option<String>)>, onact: EventHandler<AnnotationAction>) -> Element {
+pub fn InkLayer(
+    marks: Vec<Placed>,
+    size: (f64, f64),
+    pen: Option<Pen>,
+    onmark: EventHandler<(Vec<(f64, f64)>, Option<String>)>,
+    onact: EventHandler<AnnotationAction>,
+) -> Element {
     let mut drawn = use_signal(Vec::<(f64, f64)>::new);
     let mut held = use_signal(|| false);
     // Where words are being typed.
@@ -191,7 +242,14 @@ pub fn InkLayer(marks: Vec<Placed>, size: (f64, f64), pen: Option<Pen>, onmark: 
     // resting palm draws nothing.
     let mut stylus = use_signal(|| false);
     let staff = marks.first().map_or(28.0, |mark| mark.staff);
-    let now = pen.filter(|_| !drawn.read().is_empty()).map(|pen| Placed { id: 0, colour: pen.colour, points: drawn.read().clone(), staff, words: None, wide: pen.nib == Nib::Highlighter });
+    let now = pen.filter(|_| !drawn.read().is_empty()).map(|pen| Placed {
+        id: 0,
+        colour: pen.colour,
+        points: drawn.read().clone(),
+        staff,
+        words: None,
+        wide: pen.nib == Nib::Highlighter,
+    });
     let rubbing = marks.clone();
     let rub = move |at: (f64, f64)| {
         if let Some(id) = under(&rubbing, at) {

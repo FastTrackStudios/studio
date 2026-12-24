@@ -10,20 +10,12 @@ pub fn count_to_f64(n: usize) -> f64 {
 
 #[inline]
 pub fn f32_to_index(x: f32) -> usize {
-    if !x.is_finite() || x <= 0.0 {
-        0
-    } else {
-        x as usize
-    }
+    if !x.is_finite() || x <= 0.0 { 0 } else { x as usize }
 }
 
 #[inline]
 pub fn f64_to_index(x: f64) -> usize {
-    if !x.is_finite() || x <= 0.0 {
-        0
-    } else {
-        x as usize
-    }
+    if !x.is_finite() || x <= 0.0 { 0 } else { x as usize }
 }
 
 #[inline]

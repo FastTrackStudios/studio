@@ -62,8 +62,16 @@ impl EditorWindows for FakeWindows {
             return Err(PluginError::NoEditor);
         }
         let id = 1000 + held.windows.len() as u64;
-        held.windows.push(FakeWindow { id, title, size: (width, height), open: true });
-        Ok(EditorWindow { id, parent: ParentWindow::X11 { window: id } })
+        held.windows.push(FakeWindow {
+            id,
+            title,
+            size: (width, height),
+            open: true,
+        });
+        Ok(EditorWindow {
+            id,
+            parent: ParentWindow::X11 { window: id },
+        })
     }
 
     fn resize(&self, id: u64, width: u32, height: u32) {

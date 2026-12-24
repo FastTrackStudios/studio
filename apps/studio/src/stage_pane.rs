@@ -45,7 +45,10 @@ pub const PROGRAM_ENV: &str = "STUDIO_VISUALIZER_3D";
 #[must_use]
 pub fn program_path() -> PathBuf {
     std::env::var_os(PROGRAM_ENV).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("visualizer-3d"))).unwrap_or_else(|| PathBuf::from("visualizer-3d"))
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("visualizer-3d")))
+            .unwrap_or_else(|| PathBuf::from("visualizer-3d"))
     })
 }
 
@@ -59,15 +62,22 @@ pub fn sacn_port(key: &str) -> u16 {
     use std::sync::Mutex;
     // layout:allow(static) the port each of a Studio process's viewers hears its sACN on
     static PORTS: OnceLock<Mutex<HashMap<String, u16>>> = OnceLock::new();
-    let mut ports = PORTS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ports = PORTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(port) = ports.get(key) {
         return *port;
     }
     // Held while the next is picked, so the system can't give one twice.
     let mut held = Vec::new();
     let port = loop {
-        let Ok(socket) = std::net::UdpSocket::bind(("127.0.0.1", 0)) else { break FALLBACK_PORT + ports.len() as u16 };
-        let Ok(port) = socket.local_addr().map(|addr| addr.port()) else { break FALLBACK_PORT + ports.len() as u16 };
+        let Ok(socket) = std::net::UdpSocket::bind(("127.0.0.1", 0)) else {
+            break FALLBACK_PORT + ports.len() as u16;
+        };
+        let Ok(port) = socket.local_addr().map(|addr| addr.port()) else {
+            break FALLBACK_PORT + ports.len() as u16;
+        };
         if !ports.values().any(|taken| *taken == port) {
             break port;
         }
@@ -110,10 +120,25 @@ pub fn program(venue: &std::path::Path, universes: &[u16], port: u16) -> Program
 #[must_use]
 pub fn close_program(venue: &std::path::Path, universes: &[u16], port: u16, close_up: Option<([f32; 3], [f32; 3])>) -> Program {
     let most = universes.iter().max().copied().unwrap_or(1).max(1);
-    let mut args = vec!["--process-view".to_owned(), "--venue".to_owned(), venue.display().to_string(), "--sacn-port".to_owned(), port.to_string(), "--max-universe".to_owned(), most.to_string()];
+    let mut args = vec![
+        "--process-view".to_owned(),
+        "--venue".to_owned(),
+        venue.display().to_string(),
+        "--sacn-port".to_owned(),
+        port.to_string(),
+        "--max-universe".to_owned(),
+        most.to_string(),
+    ];
     let point = |p: [f32; 3]| format!("{},{},{}", p[0], p[1], p[2]);
     if let Some((eye, look)) = close_up {
-        args.extend(["--eye".to_owned(), point(eye), "--look".to_owned(), point(look), "--fov".to_owned(), CLOSE_FOV.to_string()]);
+        args.extend([
+            "--eye".to_owned(),
+            point(eye),
+            "--look".to_owned(),
+            point(look),
+            "--fov".to_owned(),
+            CLOSE_FOV.to_string(),
+        ]);
     }
     // Another venue (or another close-up) is another program: the session
     // starts it again.
@@ -162,7 +187,11 @@ pub fn camera(viewer: &str, action: lights::StageCameraAction) -> Result<(), Str
     }
     let session = host::find(viewer).ok_or_else(|| "no 3D stage is showing in this Studio: show the 3D stage first".to_owned())?;
     let key = serde_json::to_string(&action).map_err(|why| why.to_string())?;
-    session.input(ViewInput::Key { key, down: true, modifiers: Vec::new() });
+    session.input(ViewInput::Key {
+        key,
+        down: true,
+        modifiers: Vec::new(),
+    });
     Ok(())
 }
 
@@ -281,7 +310,8 @@ fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool
     // that machine sends, not this engine's.
     let linked = try_use_context::<crate::phone::link::LightsLink>().is_some_and(|link| (link.linked)());
     if let Some(hub) = &screen.platform.hub {
-        hub.borrow_mut().route_stage(&instance, (!blind && !linked).then(|| (port, universes.clone())));
+        hub.borrow_mut()
+            .route_stage(&instance, (!blind && !linked).then(|| (port, universes.clone())));
     }
     let dropped = (screen.platform.hub.clone(), instance.clone());
     use_drop(move || {
@@ -299,13 +329,7 @@ fn PhoneStage(instance: String, venue: PathBuf, universes: Vec<u16>, blind: bool
 /// blank).
 #[cfg_attr(feature = "phone", allow(dead_code, reason = "a phone draws the stage in this process"))]
 #[component]
-fn ViewerStage(
-    instance: String,
-    venue: PathBuf,
-    universes: Vec<u16>,
-    close_up: Option<([f32; 3], [f32; 3])>,
-    blind: bool,
-) -> Element {
+fn ViewerStage(instance: String, venue: PathBuf, universes: Vec<u16>, close_up: Option<([f32; 3], [f32; 3])>, blind: bool) -> Element {
     let screen: Screen = use_context();
     let close = close_up.is_some();
     let key = if close { CLOSE_KEY } else { KEY };
@@ -494,7 +518,11 @@ struct PaneWidget {
 #[cfg(not(target_os = "ios"))]
 impl PaneWidget {
     fn new(session: Arc<Session>) -> PaneWidget {
-        PaneWidget { importer: shared_importer(&session), gpu: None, registered: Vec::new() }
+        PaneWidget {
+            importer: shared_importer(&session),
+            gpu: None,
+            registered: Vec::new(),
+        }
     }
 }
 
@@ -525,7 +553,14 @@ impl blitz_dom::Widget for PaneWidget {
         self.requires_redraw()
     }
 
-    fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        scale: f64,
+    ) -> anyrender::Scene {
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
         // A widget attached once the window's renderer is up may never be
@@ -533,12 +568,20 @@ impl blitz_dom::Widget for PaneWidget {
         if self.gpu.is_none() {
             self.can_create_surfaces(ctx);
         }
-        let Some((device, queue, adapter)) = &self.gpu else { return offscreen(&self.importer, width, height, scale) };
+        let Some((device, queue, adapter)) = &self.gpu else {
+            return offscreen(&self.importer, width, height, scale);
+        };
         // At most the device's largest texture each way (a Retina pane can
         // be over the 2048 the window's device allows, and a frame that
         // size never imports): asked for smaller, drawn stretched below.
         let (asked_width, asked_height, asked_scale) = within(width, height, scale, device.limits().max_texture_dimension_2d, STAGE_PIXELS);
-        let Some(frame) = self.importer.borrow_mut().paint(device, queue, adapter, (asked_width, asked_height, asked_scale)) else { return scene };
+        let Some(frame) = self
+            .importer
+            .borrow_mut()
+            .paint(device, queue, adapter, (asked_width, asked_height, asked_scale))
+        else {
+            return scene;
+        };
         let id = match self.registered.iter().find(|(texture, _)| *texture == frame.texture) {
             Some((_, id)) => *id,
             None => {
@@ -549,7 +592,9 @@ impl blitz_dom::Widget for PaneWidget {
                         ctx.unregister_resource(id);
                     }
                 }
-                let Ok(id) = ctx.try_register_custom_resource(Box::new(frame.texture.clone())) else { return scene };
+                let Ok(id) = ctx.try_register_custom_resource(Box::new(frame.texture.clone())) else {
+                    return scene;
+                };
                 self.registered.push((frame.texture.clone(), id));
                 id
             }
@@ -564,7 +609,10 @@ impl blitz_dom::Widget for PaneWidget {
         scene.fill(
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
-            anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
+            anyrender::Paint::Resource(peniko::ImageBrush {
+                image: id,
+                sampler: peniko::ImageSampler::default(),
+            }),
             Some(brush),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );
@@ -582,7 +630,11 @@ const STAGE_PIXELS: u32 = 1_600_000;
 /// `width` by `height` physical pixels at `scale`, shrunk (keeping its
 /// shape, and the scale with it) to at most `largest` each way and
 /// `pixels` in all.
-#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel counts and a display's scale")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel counts and a display's scale"
+)]
 fn within(width: u32, height: u32, scale: f64, largest: u32, pixels: u32) -> (u32, u32, f32) {
     let each_way = f64::from(width.max(height)) / f64::from(largest.max(1));
     let in_all = (f64::from(width) * f64::from(height) / f64::from(pixels.max(1))).sqrt();
@@ -606,7 +658,10 @@ mod within_tests {
         assert!((scale - 1.861_818_2).abs() < 1e-4);
         // A Retina pane: about 1.6 million pixels, its shape kept.
         let (w, h, _) = within(2000, 2200, 2.0, 8192, 1_600_000);
-        assert!(u64::from(w) * u64::from(h) <= 1_600_000 && w.abs_diff(1206) <= 1 && h.abs_diff(1326) <= 1, "{w} x {h}");
+        assert!(
+            u64::from(w) * u64::from(h) <= 1_600_000 && w.abs_diff(1206) <= 1 && h.abs_diff(1326) <= 1,
+            "{w} x {h}"
+        );
     }
 }
 
@@ -647,7 +702,13 @@ fn offscreen(importer: &std::rc::Rc<std::cell::RefCell<Importer>>, width: u32, h
         read_back(device, queue, &frame.texture, frame.width, frame.height).map(|rgba| (rgba, frame.width, frame.height))
     });
     let Some((rgba, w, h)) = pixels else { return scene };
-    let image = peniko::ImageData { data: peniko::Blob::new(Arc::new(rgba)), format: peniko::ImageFormat::Rgba8, alpha_type: peniko::ImageAlphaType::Alpha, width: w, height: h };
+    let image = peniko::ImageData {
+        data: peniko::Blob::new(Arc::new(rgba)),
+        format: peniko::ImageFormat::Rgba8,
+        alpha_type: peniko::ImageAlphaType::Alpha,
+        width: w,
+        height: h,
+    };
     let brush = peniko::ImageBrush::new(image);
     scene.fill(
         peniko::Fill::NonZero,
@@ -668,12 +729,28 @@ const FIRST_FRAME: Duration = Duration::from_secs(8);
 fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, width: u32, height: u32) -> Option<Vec<u8>> {
     let row = width * 4;
     let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("stage read back"), size: u64::from(padded * height), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("stage read back"),
+        size: u64::from(padded * height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) } },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit([encoder.finish()]);
     let slice = buffer.slice(..);
@@ -697,16 +774,28 @@ mod tests {
     #[test]
     fn the_wide_stage_and_the_close_up_each_hear_on_a_port_of_their_own_and_both_bind_it() {
         let (wide, close) = (sacn_port(KEY), sacn_port(CLOSE_KEY));
-        assert_ne!(wide, close, "two viewers on one port: the second stops with 'Address already in use'");
+        assert_ne!(
+            wide, close,
+            "two viewers on one port: the second stops with 'Address already in use'"
+        );
         assert_eq!(sacn_port(KEY), wide, "a viewer keeps its port");
         let port_of = |program: Program| {
             let args = program.args;
-            args.iter().position(|arg| arg == "--sacn-port").and_then(|at| args.get(at + 1)).and_then(|port| port.parse::<u16>().ok())
+            args.iter()
+                .position(|arg| arg == "--sacn-port")
+                .and_then(|at| args.get(at + 1))
+                .and_then(|port| port.parse::<u16>().ok())
         };
         let venue = std::path::Path::new("venue");
         assert_eq!(port_of(program(venue, &[1], wide)), Some(wide));
-        assert_eq!(port_of(close_program(venue, &[1], close, Some(([0.0, 1.0, 2.0], [0.0, 0.0, 0.0])))), Some(close));
-        let both = (std::net::UdpSocket::bind(("127.0.0.1", wide)), std::net::UdpSocket::bind(("127.0.0.1", close)));
+        assert_eq!(
+            port_of(close_program(venue, &[1], close, Some(([0.0, 1.0, 2.0], [0.0, 0.0, 0.0])))),
+            Some(close)
+        );
+        let both = (
+            std::net::UdpSocket::bind(("127.0.0.1", wide)),
+            std::net::UdpSocket::bind(("127.0.0.1", close)),
+        );
         assert!(both.0.is_ok() && both.1.is_ok(), "both viewers bind at once: {both:?}");
     }
 }

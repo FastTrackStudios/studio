@@ -55,7 +55,17 @@ pub const DECAY_SHAPE_LABELS: &[&str] = &["Bell", "Low Shelf", "High Shelf"];
 /// How steep a post band's low or high cut is, dB an octave, in the order
 /// of [`id::POST_SLOPE`]'s choices.
 pub const POST_SLOPES_DB: [u32; 9] = [6, 12, 18, 24, 30, 36, 48, 72, 96];
-pub const POST_SLOPE_LABELS: &[&str] = &["6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "30 dB/oct", "36 dB/oct", "48 dB/oct", "72 dB/oct", "96 dB/oct"];
+pub const POST_SLOPE_LABELS: &[&str] = &[
+    "6 dB/oct",
+    "12 dB/oct",
+    "18 dB/oct",
+    "24 dB/oct",
+    "30 dB/oct",
+    "36 dB/oct",
+    "48 dB/oct",
+    "72 dB/oct",
+    "96 dB/oct",
+];
 /// The slope a cut starts at: 12 dB an octave.
 pub const POST_DEFAULT_SLOPE: usize = 1;
 /// What a post band is on.
@@ -134,7 +144,11 @@ pub mod id {
 /// bare, so an old session loads into it unchanged.
 #[must_use]
 pub fn stage_id(stage: usize, id: &str) -> String {
-    if stage == 0 { String::from(id) } else { format!("s{}_{id}", stage + 1) }
+    if stage == 0 {
+        String::from(id)
+    } else {
+        format!("s{}_{id}", stage + 1)
+    }
 }
 
 /// Band `band`'s (0 is the first) id for band parameter `id`: nice-plug
@@ -174,7 +188,15 @@ fn choice(id: &str, name: &str, names: &[&str], default: usize) -> Parameter {
 }
 
 fn note(id: &str, name: &str, default: u32) -> Parameter {
-    Parameter::new(id, name, Unit::Number { decimals: 0 }, 0.0, f64::from(NOTE_VALUES - 1), f64::from(default)).with_steps(NOTE_VALUES)
+    Parameter::new(
+        id,
+        name,
+        Unit::Number { decimals: 0 },
+        0.0,
+        f64::from(NOTE_VALUES - 1),
+        f64::from(default),
+    )
+    .with_steps(NOTE_VALUES)
 }
 
 fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
@@ -186,11 +208,19 @@ fn band(id_base: &str, band: usize, parameter: Parameter) -> Parameter {
 
 fn band_freq(id_base: &str, name: &str, i: usize, count: usize) -> Parameter {
     let default = band_default_hz(i, count);
-    band(id_base, i, Parameter::new(id_base, name, Unit::Hertz, 20.0, 20_000.0, default).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }))
+    band(
+        id_base,
+        i,
+        Parameter::new(id_base, name, Unit::Hertz, 20.0, 20_000.0, default).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+    )
 }
 
 fn band_q(id_base: &str, name: &str, i: usize) -> Parameter {
-    band(id_base, i, Parameter::new(id_base, name, Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }))
+    band(
+        id_base,
+        i,
+        Parameter::new(id_base, name, Unit::Number { decimals: 2 }, 0.1, 18.0, 0.707).with_taper(Taper::Skewed { factor: SKEW_MINUS_1_5 }),
+    )
 }
 
 /// How many of a stage's parameters come first, as the plug-in had them
@@ -238,18 +268,31 @@ pub fn parameters() -> Vec<Parameter> {
     for i in 0..POST_EQ_BANDS {
         all.push(band(id::POST_SHAPE, i, choice(id::POST_SHAPE, "Post Shape", POST_SHAPE_LABELS, 0)));
         all.push(band_freq(id::POST_FREQ, "Post Freq", i, POST_EQ_BANDS));
-        all.push(band(id::POST_GAIN, i, Parameter::new(id::POST_GAIN, "Post Gain", Unit::Decibels, -24.0, 24.0, 0.0)));
+        all.push(band(
+            id::POST_GAIN,
+            i,
+            Parameter::new(id::POST_GAIN, "Post Gain", Unit::Decibels, -24.0, 24.0, 0.0),
+        ));
         all.push(band_q(id::POST_Q, "Post Q", i));
     }
     for i in 0..DECAY_BANDS {
-        all.push(band(id::DECAY_SHAPE, i, choice(id::DECAY_SHAPE, "Decay Shape", DECAY_SHAPE_LABELS, 0)));
+        all.push(band(
+            id::DECAY_SHAPE,
+            i,
+            choice(id::DECAY_SHAPE, "Decay Shape", DECAY_SHAPE_LABELS, 0),
+        ));
         all.push(band_freq(id::DECAY_FREQ, "Decay Freq", i, DECAY_BANDS));
-        all.push(band(id::DECAY_RATE, i, Parameter::new(id::DECAY_RATE, "Decay Rate", Unit::Decibels, -12.0, 12.0, 0.0)));
+        all.push(band(
+            id::DECAY_RATE,
+            i,
+            Parameter::new(id::DECAY_RATE, "Decay Rate", Unit::Decibels, -12.0, 12.0, 0.0),
+        ));
         all.push(band_q(id::DECAY_Q, "Decay Q", i));
     }
     all.push(choice(id::DECAY_MODE, "Decay Mode", DECAY_MODE_LABELS, 0));
     all.push(
-        Parameter::new(id::DECAY_TIME, "Decay Time", Unit::Seconds, MIN_DECAY_S, MAX_DECAY_S, 2.0).with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(id::DECAY_TIME, "Decay Time", Unit::Seconds, MIN_DECAY_S, MAX_DECAY_S, 2.0)
+            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
     );
     all.push(note(id::DECAY_NOTE, "Decay Div", DECAY_DEFAULT_NOTE));
     all.extend(more_parameters());
@@ -261,8 +304,15 @@ pub fn parameters() -> Vec<Parameter> {
 /// the reverb did without it.
 fn more_parameters() -> Vec<Parameter> {
     let mut all = alloc::vec![
-        Parameter::new(id::DECAY_RATE_ALL, "Decay Rate All", Unit::Percent, MIN_DECAY_RATE, MAX_DECAY_RATE, 1.0)
-            .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_2 }),
+        Parameter::new(
+            id::DECAY_RATE_ALL,
+            "Decay Rate All",
+            Unit::Percent,
+            MIN_DECAY_RATE,
+            MAX_DECAY_RATE,
+            1.0
+        )
+        .with_taper(Taper::Skewed { factor: SKEW_MINUS_1_2 }),
     ];
     for i in 0..DECAY_BANDS {
         all.push(band(id::DECAY_ON, i, Parameter::toggle(id::DECAY_ON, "Decay On", true)));
@@ -270,15 +320,26 @@ fn more_parameters() -> Vec<Parameter> {
     }
     for i in 0..POST_EQ_BANDS {
         all.push(band(id::POST_ON, i, Parameter::toggle(id::POST_ON, "Post On", true)));
-        all.push(band(id::POST_SLOPE, i, choice(id::POST_SLOPE, "Post Slope", POST_SLOPE_LABELS, POST_DEFAULT_SLOPE)));
+        all.push(band(
+            id::POST_SLOPE,
+            i,
+            choice(id::POST_SLOPE, "Post Slope", POST_SLOPE_LABELS, POST_DEFAULT_SLOPE),
+        ));
         all.push(band(id::POST_PLACE, i, choice(id::POST_PLACE, "Post Place", POST_PLACE_LABELS, 0)));
     }
     all.extend([
         Parameter::toggle(id::FREEZE, "Freeze", false),
         percent(id::DUCK, "Ducking", 0.0),
         Parameter::toggle(id::GATE, "Gate", false),
-        Parameter::new(id::GATE_HOLD, "Gate Hold", Unit::Milliseconds, MIN_GATE_HOLD_MS, MAX_GATE_HOLD_MS, GATE_HOLD_DEFAULT_MS)
-            .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
+        Parameter::new(
+            id::GATE_HOLD,
+            "Gate Hold",
+            Unit::Milliseconds,
+            MIN_GATE_HOLD_MS,
+            MAX_GATE_HOLD_MS,
+            GATE_HOLD_DEFAULT_MS,
+        )
+        .with_taper(Taper::Skewed { factor: SKEW_MINUS_2 }),
         Parameter::toggle(id::GATE_SYNC, "Gate Sync", false),
         note(id::GATE_NOTE, "Gate Div", GATE_DEFAULT_NOTE),
     ]);

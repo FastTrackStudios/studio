@@ -57,15 +57,17 @@ use dioxus::prelude::*;
 use launcher_model::navigation::{App, Opened, Place, Tab, TabSet, Where};
 use launcher_model::{Does, Launcher, Press, RunningOrder, SessionFacts, SongSheet};
 
-use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
 pub use chrome::{ChoosingSet, NoSetPanel, tab_icon};
+use chrome::{Foot, MoreSheet, SetChoice, SetOpen, SetsSheet, Sidebar};
 pub use chrome::{NowPlaying, NowPress, shows_now_playing};
-use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
-use pages::home::{HomeView, LightShowsView, SignalView};
 pub use icons::{I, Icon};
-pub use pages::shared::{BuskShared, FEED_ASPECT, LinkChip, Picked, RemoteBusk, RigAddresses, RigTest, feed_height, now_ms, set_clock_offset, use_busk, use_send};
+use pages::detail::{AlbumView, NotesView, ReviewView, SongView};
 pub use pages::fixture_test::{FixturePicker, FixtureTester};
+use pages::home::{HomeView, LightShowsView, SignalView};
 pub use pages::mode::{ModeSwitch, with_setting};
+pub use pages::shared::{
+    BuskShared, FEED_ASPECT, LinkChip, Picked, RemoteBusk, RigAddresses, RigTest, feed_height, now_ms, set_clock_offset, use_busk, use_send,
+};
 use pages::shows::{SetlistsView, ShowView};
 
 /// At this width and under, the Launcher is a phone's: the places a pill
@@ -154,7 +156,13 @@ impl InLauncher {
         let at = self.at.read();
         let order = self.order.read();
         let set = set_name(&at, order.as_ref()).unwrap_or_default();
-        let song = if set.is_empty() { None } else { order.as_ref().and_then(|order| order.songs().get(at.song).map(|row| row.title.clone())) };
+        let song = if set.is_empty() {
+            None
+        } else {
+            order
+                .as_ref()
+                .and_then(|order| order.songs().get(at.song).map(|row| row.title.clone()))
+        };
         (song.unwrap_or_default(), set)
     }
 }
@@ -197,8 +205,7 @@ pub fn LauncherPage(
     /// phone's places and Overview tabs; its presses to `on_now`.
     #[props(default)]
     now: Option<NowPlaying>,
-    #[props(default)]
-    on_now: Option<EventHandler<NowPress>>,
+    #[props(default)] on_now: Option<EventHandler<NowPress>>,
     /// Laid over the whole page (Ignition starting: [`IgnitionStarting`]).
     #[props(default)]
     over: Option<Element>,
@@ -229,9 +236,17 @@ pub fn LauncherPage(
     let alone = here.app.is_its_view_alone();
     let mut choosing = use_signal(|| false);
     use_context_provider(|| ChoosingSet(choosing));
-    use_context_provider(|| InLauncher { home, at, order, press: on_press });
+    use_context_provider(|| InLauncher {
+        home,
+        at,
+        order,
+        press: on_press,
+    });
     // Whose things show: the organization's picked, else mine.
-    let listed = Launcher { scope: here.org.clone(), ..home.read().clone() };
+    let listed = Launcher {
+        scope: here.org.clone(),
+        ..home.read().clone()
+    };
     let form = if phone { "phone" } else { "desktop" };
     // The now-playing bar over the pill: the pages leave it room.
     let with_now = phone && now.is_some() && on_now.is_some() && shows_now_playing(&here);
@@ -268,7 +283,10 @@ pub fn LauncherPage(
         },
         // Signal's pages and the Session's (its arrangement, mixer, FX and
         // editor): the app's page, the whole stage area.
-        (Some(Opened::Setlist(_)), Some(Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser | Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor)) => rsx! {
+        (
+            Some(Opened::Setlist(_)),
+            Some(Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser | Tab::Session | Tab::Mixer | Tab::SessionFx | Tab::Editor),
+        ) => rsx! {
             div { style: "position:absolute; inset:0; display:flex;", {page.clone()} }
         },
         (Some(Opened::Realtime), _) => rsx! {
@@ -356,7 +374,11 @@ pub fn LauncherPage(
 /// for Realtime (or a set still being read: its id then).
 fn set_name(here: &Where, order: Option<&RunningOrder>) -> Option<String> {
     let Some(Opened::Setlist(id)) = here.top() else { return None };
-    Some(order.filter(|order| &order.id == id).map_or_else(|| id.0.clone(), |order| order.name.clone()))
+    Some(
+        order
+            .filter(|order| &order.id == id)
+            .map_or_else(|| id.0.clone(), |order| order.name.clone()),
+    )
 }
 
 /// The setlists the sets sheet offers to load: every one but studio work
@@ -372,6 +394,11 @@ fn set_choices(listed: &Launcher, here: &Where) -> Vec<SetChoice> {
         .iter()
         .enumerate()
         .filter(|(_, card)| !card.studio)
-        .map(|(n, card)| SetChoice { n, name: card.name.clone(), detail: card.detail.clone(), open: open == Some(&card.id) })
+        .map(|(n, card)| SetChoice {
+            n,
+            name: card.name.clone(),
+            detail: card.detail.clone(),
+            open: open == Some(&card.id),
+        })
         .collect()
 }

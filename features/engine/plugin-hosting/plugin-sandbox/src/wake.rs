@@ -28,7 +28,15 @@ mod imp {
         // SAFETY: a word of a mapping both processes share, alive while we
         // sleep on it; FUTEX_WAIT (not the private kind, so the other
         // process's wake finds it) reads it and sleeps only if it's `seen`.
-        unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAIT, seen, &timeout as *const libc::timespec) };
+        unsafe {
+            libc::syscall(
+                libc::SYS_futex,
+                word.as_ptr(),
+                libc::FUTEX_WAIT,
+                seen,
+                &timeout as *const libc::timespec,
+            )
+        };
     }
 
     pub fn wake(word: &AtomicU32) {

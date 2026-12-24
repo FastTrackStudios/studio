@@ -75,7 +75,10 @@ pub fn kinds() -> &'static [Kind] {
 const NOT_YET: &[(&str, &str)] = &[
     ("gain", "a `plugin_processors` family (signal-dsp), not an effect contract"),
     ("drive", "a `plugin_processors` family (signal-dsp), not an effect contract"),
-    ("cab", "a signal-dsp rig block (an impulse response file): it wears `54-cab-2x12`, with no contract to bind it to"),
+    (
+        "cab",
+        "a signal-dsp rig block (an impulse response file): it wears `54-cab-2x12`, with no contract to bind it to",
+    ),
     ("mic-modeling", "Studio's alone: Signal's assemblies refuse it"),
 ];
 
@@ -98,7 +101,12 @@ pub struct Variant {
 
 impl Variant {
     pub fn pick(&self) -> choice::Pick<'_> {
-        choice::Pick { algorithm: self.algorithm.as_deref(), name: &self.block_name, capture: &self.capture, bands: self.bands }
+        choice::Pick {
+            algorithm: self.algorithm.as_deref(),
+            name: &self.block_name,
+            capture: &self.capture,
+            bands: self.bands,
+        }
     }
 
     /// Whether something of its own names its face (not the kind's default).
@@ -110,14 +118,27 @@ impl Variant {
 /// A kind's variants: an algorithm each (its algorithm parameter's choices,
 /// or one), then those the FX row picks by name or capture (`faces::Pick`).
 pub fn variants(kind: &Kind, parameters: &[Parameter], doc: &Value) -> Vec<Variant> {
-    let plain = |index: Option<usize>, name: String| Variant { index, name, algorithm: None, block_name: String::new(), capture: String::new(), bands: kind.id == "eq" };
+    let plain = |index: Option<usize>, name: String| Variant {
+        index,
+        name,
+        algorithm: None,
+        block_name: String::new(),
+        capture: String::new(),
+        bands: kind.id == "eq",
+    };
     let mut out: Vec<Variant> = algorithm_names(kind, parameters)
         .into_iter()
         .enumerate()
-        .map(|(index, name)| Variant { algorithm: binding::machine(kind.id, None, Some(index as f64)), ..plain(Some(index), name) })
+        .map(|(index, name)| Variant {
+            algorithm: binding::machine(kind.id, None, Some(index as f64)),
+            ..plain(Some(index), name)
+        })
         .collect();
     match kind.id {
-        "comp" => out.push(Variant { block_name: String::from("Post Comp"), ..plain(None, String::from("a block named Post Comp")) }),
+        "comp" => out.push(Variant {
+            block_name: String::from("Post Comp"),
+            ..plain(None, String::from("a block named Post Comp"))
+        }),
         "nam" => {
             if let Some(first) = out.first_mut() {
                 first.name = String::from("a capture no amp face names");
@@ -126,7 +147,10 @@ pub fn variants(kind: &Kind, parameters: &[Parameter], doc: &Value) -> Vec<Varia
             out.extend(amps.filter_map(|amp| {
                 let word = amp.get("match")?.as_array()?.first()?.as_str()?.replace('+', " ");
                 let name = amp.get("name").and_then(Value::as_str).map_or_else(|| word.clone(), str::to_owned);
-                Some(Variant { capture: word, ..plain(None, format!("a {name} capture")) })
+                Some(Variant {
+                    capture: word,
+                    ..plain(None, format!("a {name} capture"))
+                })
             }));
         }
         _ => {}
@@ -181,10 +205,13 @@ struct KindReport {
 /// The names of a kind's algorithms: its algorithm parameter's choices, or
 /// one unnamed algorithm.
 pub fn algorithm_names(kind: &Kind, parameters: &[Parameter]) -> Vec<String> {
-    let choices = kind.algorithm.and_then(|key| parameters.iter().find(|p| signal::parameter_key(&p.id) == key)).and_then(|p| match &p.unit {
-        Unit::Choice(names) => Some(names.clone()),
-        _ => None,
-    });
+    let choices = kind
+        .algorithm
+        .and_then(|key| parameters.iter().find(|p| signal::parameter_key(&p.id) == key))
+        .and_then(|p| match &p.unit {
+            Unit::Choice(names) => Some(names.clone()),
+            _ => None,
+        });
     choices.unwrap_or_else(|| vec![String::from("(one)")])
 }
 
@@ -192,11 +219,15 @@ pub fn algorithm_names(kind: &Kind, parameters: &[Parameter]) -> Vec<String> {
 fn entry_of<'a>(doc: &'a Value, file: &str) -> Option<&'a Value> {
     match doc {
         Value::Object(map) => {
-            let own = map.get("ns").is_some() && (map.get("face").and_then(Value::as_str) == Some(file) || map.get("row").and_then(|r| r.get("face")).and_then(Value::as_str) == Some(file));
+            let own = map.get("ns").is_some()
+                && (map.get("face").and_then(Value::as_str) == Some(file)
+                    || map.get("row").and_then(|r| r.get("face")).and_then(Value::as_str) == Some(file));
             if own {
                 return Some(doc);
             }
-            map.iter().filter(|(key, _)| key.as_str() != "blocks").find_map(|(_, value)| entry_of(value, file))
+            map.iter()
+                .filter(|(key, _)| key.as_str() != "blocks")
+                .find_map(|(_, value)| entry_of(value, file))
         }
         Value::Array(items) => items.iter().find_map(|item| entry_of(item, file)),
         _ => None,
@@ -219,7 +250,11 @@ fn tiers_of(entry: &Value) -> Tiers {
 fn worn(doc: &Value, kind: &str, variant: &Variant) -> Option<Worn> {
     let face = choice::editor_face_in(doc, kind, variant.pick())?;
     let tiers = entry_of(doc, &face.face).map(tiers_of).unwrap_or_default();
-    Some(Worn { file: face.face, namespace: face.namespace, tiers })
+    Some(Worn {
+        file: face.face,
+        namespace: face.namespace,
+        tiers,
+    })
 }
 
 /// The inventory: every kind's algorithms, the face each wears and what
@@ -228,7 +263,13 @@ fn worn(doc: &Value, kind: &str, variant: &Variant) -> Option<Worn> {
 /// `anywhere` is every control of every face (`ns/leaf`): a binding whose
 /// control no face has is dead; one the worn face lacks but another face
 /// of its namespace has (the tremolo's Mode, on the vibrato) is not.
-fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere: &BTreeSet<String>, web: &BTreeSet<String>, on_pro: &dyn Fn(&str) -> BTreeSet<String>) -> Inventory {
+fn inventory(
+    doc: &Value,
+    leaves_of: &dyn Fn(&str) -> BTreeSet<String>,
+    anywhere: &BTreeSet<String>,
+    web: &BTreeSet<String>,
+    on_pro: &dyn Fn(&str) -> BTreeSet<String>,
+) -> Inventory {
     let kinds = KINDS
         .iter()
         .map(|kind| {
@@ -265,10 +306,24 @@ fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere
                         }
                         bound
                     });
-                    Algorithm { index, name, face, named, bound }
+                    Algorithm {
+                        index,
+                        name,
+                        face,
+                        named,
+                        bound,
+                    }
                 })
                 .collect();
-            KindReport { id: kind.id, web: web.contains(kind.id), algorithm: kind.algorithm, parameters, algorithms, dead, on_pro: on_pro(kind.id) }
+            KindReport {
+                id: kind.id,
+                web: web.contains(kind.id),
+                algorithm: kind.algorithm,
+                parameters,
+                algorithms,
+                dead,
+                on_pro: on_pro(kind.id),
+            }
         })
         .collect();
     Inventory { kinds }
@@ -277,7 +332,11 @@ fn inventory(doc: &Value, leaves_of: &dyn Fn(&str) -> BTreeSet<String>, anywhere
 /// How an algorithm wears its face.
 fn status(kind: &KindReport, algorithm: &Algorithm) -> &'static str {
     let Some(face) = &algorithm.face else { return "no face" };
-    let sharing = kind.algorithms.iter().filter(|other| other.face.as_ref().is_some_and(|f| f.file == face.file)).count();
+    let sharing = kind
+        .algorithms
+        .iter()
+        .filter(|other| other.face.as_ref().is_some_and(|f| f.file == face.file))
+        .count();
     match (algorithm.named, sharing) {
         (false, _) if algorithm.index.is_some() && kind.algorithms.iter().any(|a| a.index.is_some() && a.named) => "fallback (not its own)",
         (false, _) => "the kind's face",
@@ -292,7 +351,10 @@ fn keys(kind: &KindReport) -> Vec<String> {
 
 /// The parameters no algorithm's face reaches.
 fn never_bound(kind: &KindReport) -> Vec<String> {
-    keys(kind).into_iter().filter(|key| !kind.algorithms.iter().any(|a| a.bound.contains(key))).collect()
+    keys(kind)
+        .into_iter()
+        .filter(|key| !kind.algorithms.iter().any(|a| a.bound.contains(key)))
+        .collect()
 }
 
 fn or_dash(file: Option<&String>) -> String {
@@ -310,42 +372,101 @@ fn markdown(inventory: &Inventory) -> String {
     let parameters: usize = inventory.kinds.iter().map(|k| k.parameters.len()).sum();
     let bound: usize = inventory.kinds.iter().map(|k| k.parameters.len() - never_bound(k).len()).sum();
     let _ = writeln!(out, "# Signal's blocks and their faces\n");
-    let _ = writeln!(out, "Generated by `signal-app`'s `blocks` test (`apps/signal/tests/integration/blocks.rs`) from the effect contracts, the faces' manifest");
-    let _ = writeln!(out, "(`plugin-faces`' `rig_faces::manifest`) and the FX row's bindings (`block-faces`' `binding`). Don't edit it:");
+    let _ = writeln!(
+        out,
+        "Generated by `signal-app`'s `blocks` test (`apps/signal/tests/integration/blocks.rs`) from the effect contracts, the faces' manifest"
+    );
+    let _ = writeln!(
+        out,
+        "(`plugin-faces`' `rig_faces::manifest`) and the FX row's bindings (`block-faces`' `binding`). Don't edit it:"
+    );
     let _ = writeln!(out, "`just signal-blocks` writes it again. The same, as data: `blocks.json`;");
     let _ = writeln!(out, "what is still missing: `face-gaps.txt`.\n");
     let _ = writeln!(out, "| | |\n|---|---|");
     let _ = writeln!(out, "| Block kinds | {} |", inventory.kinds.len());
     let _ = writeln!(out, "| Algorithms | {algorithms} |");
-    let _ = writeln!(out, "| More set-ups the FX row picks a face for by the block's name or capture (`#` —) | {variants} |");
+    let _ = writeln!(
+        out,
+        "| More set-ups the FX row picks a face for by the block's name or capture (`#` —) | {variants} |"
+    );
     let _ = writeln!(out, "| Algorithms with a face | {faced} |");
     let _ = writeln!(out, "| Algorithms with a face of their own | {own} |");
     let _ = writeln!(out, "| Parameters a face control reaches | {bound} of {parameters} |\n");
-    let _ = writeln!(out, "**How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the");
-    let _ = writeln!(out, "iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box");
-    let _ = writeln!(out, "most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter");
-    let _ = writeln!(out, "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n");
-    let _ = writeln!(out, "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the");
-    let _ = writeln!(out, "FX row's MORE button) and, where the effect has one, a control on its Pro page, so \"not reached by any face\"");
+    let _ = writeln!(
+        out,
+        "**How a face is drawn.** A face has versions for other rooms (the row's, the desktop's, the tall one, the"
+    );
+    let _ = writeln!(
+        out,
+        "iPad's, the phone's, an amp's other proportions: the columns below). The FX row draws whichever fills its box"
+    );
+    let _ = writeln!(
+        out,
+        "most, fitted whole, at any window size. A browser draws no face: every block is edited there by its parameter"
+    );
+    let _ = writeln!(
+        out,
+        "cards (`fx_row::face_editor` is native only). \"Web\" says whether a browser makes the block at all.\n"
+    );
+    let _ = writeln!(
+        out,
+        "**Every parameter is editable.** A parameter no face control reaches is a card on the face's More side (the"
+    );
+    let _ = writeln!(
+        out,
+        "FX row's MORE button) and, where the effect has one, a control on its Pro page, so \"not reached by any face\""
+    );
     let _ = writeln!(out, "below means \"edited there, not on the face\".\n");
-    let _ = writeln!(out, "**Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms.");
-    let _ = writeln!(out, "*the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.\n");
+    let _ = writeln!(
+        out,
+        "**Status.** *its own*: a face only this algorithm wears. *family face*: one face for several algorithms."
+    );
+    let _ = writeln!(
+        out,
+        "*the kind's face*: one face for the whole kind. *fallback*: no face names it, so it wears the kind's default.\n"
+    );
     for kind in &inventory.kinds {
         let _ = writeln!(out, "## {}\n", kind.id);
         let algorithm = kind.algorithm.map_or_else(|| String::from("none"), |a| format!("`{a}`"));
-        let _ = writeln!(out, "Web: {}. Algorithm parameter: {algorithm}. Parameters: {}.\n", if kind.web { "yes" } else { "no" }, kind.parameters.len());
+        let _ = writeln!(
+            out,
+            "Web: {}. Algorithm parameter: {algorithm}. Parameters: {}.\n",
+            if kind.web { "yes" } else { "no" },
+            kind.parameters.len()
+        );
         let _ = writeln!(out, "| # | Algorithm | Status | Face (FX row) | Desktop | iPad | Phone | Bound |");
         let _ = writeln!(out, "|---|---|---|---|---|---|---|---|");
         for a in &kind.algorithms {
             let (row, desk, ipad, phone) = a.face.as_ref().map_or_else(
                 || ("—".to_owned(), "—".to_owned(), "—".to_owned(), "—".to_owned()),
-                |f| (format!("`{}`", f.file), or_dash(f.tiers.desktop.as_ref()), or_dash(f.tiers.ipad.as_ref()), or_dash(f.tiers.phone.as_ref())),
+                |f| {
+                    (
+                        format!("`{}`", f.file),
+                        or_dash(f.tiers.desktop.as_ref()),
+                        or_dash(f.tiers.ipad.as_ref()),
+                        or_dash(f.tiers.phone.as_ref()),
+                    )
+                },
             );
-            let _ = writeln!(out, "| {} | {} | {} | {row} | {desk} | {ipad} | {phone} | {} of {} |", a.index.map_or_else(|| String::from("—"), |i| i.to_string()), a.name, status(kind, a), a.bound.len(), kind.parameters.len());
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {row} | {desk} | {ipad} | {phone} | {} of {} |",
+                a.index.map_or_else(|| String::from("—"), |i| i.to_string()),
+                a.name,
+                status(kind, a),
+                a.bound.len(),
+                kind.parameters.len()
+            );
         }
         let never = never_bound(kind);
         let reached: Vec<String> = keys(kind).into_iter().filter(|key| !never.contains(key)).collect();
-        let list = |keys: &[String]| if keys.is_empty() { String::from("none") } else { keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ") };
+        let list = |keys: &[String]| {
+            if keys.is_empty() {
+                String::from("none")
+            } else {
+                keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+            }
+        };
         let _ = writeln!(out, "\nReached by a face: {}.\n", list(&reached));
         let _ = writeln!(out, "Not reached by any face: {}.\n", list(&never));
         if !kind.dead.is_empty() {
@@ -415,7 +536,11 @@ fn pro_parameters(library: &Library, schemas: &[effect_face::Schema], effect: &s
     if library.pro(effect).is_none() {
         return BTreeSet::new();
     }
-    schemas.iter().filter(|s| s.effect == effect).flat_map(|s| s.ids().map(str::to_owned).collect::<Vec<_>>()).collect()
+    schemas
+        .iter()
+        .filter(|s| s.effect == effect)
+        .flat_map(|s| s.ids().map(str::to_owned).collect::<Vec<_>>())
+        .collect()
 }
 
 pub fn root() -> PathBuf {
@@ -441,7 +566,12 @@ fn face_leaves() -> BTreeMap<String, BTreeSet<String>> {
         .filter(|f| f.plugin == plugin_faces::rig_faces::PLUGIN)
         .map(|f| {
             let scene = serde_json::to_string(&f.scene).unwrap_or_default();
-            let used = f.params.iter().map(|p| p.addr.0.clone()).filter(|addr| scene.contains(&format!("\"{addr}\"")) || scene.contains(&format!("({addr})"))).collect();
+            let used = f
+                .params
+                .iter()
+                .map(|p| p.addr.0.clone())
+                .filter(|addr| scene.contains(&format!("\"{addr}\"")) || scene.contains(&format!("({addr})")))
+                .collect();
             (f.file.to_owned(), used)
         })
         .collect()
@@ -464,7 +594,10 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
     let leaves_of = |file: &str| leaves.get(file).cloned().unwrap_or_default();
     let anywhere: BTreeSet<String> = leaves.values().flatten().cloned().collect();
     let schemas = effect_schemas::all();
-    let library = Library::open(vec![(root.join("features/ui/plugin-ui/face-library/factory"), Origin::Factory)], schemas.clone());
+    let library = Library::open(
+        vec![(root.join("features/ui/plugin-ui/face-library/factory"), Origin::Factory)],
+        schemas.clone(),
+    );
     assert!(library.refused().is_empty(), "{:#?}", library.refused());
     let on_pro = |effect: &str| pro_parameters(&library, &schemas, effect);
     let inventory = inventory(&doc, &leaves_of, &anywhere, &web_kinds(&root), &on_pro);
@@ -480,11 +613,19 @@ fn the_inventory_is_what_the_code_says_and_every_gap_is_listed() {
         std::fs::write(&listed_path, format!("{header}{}\n", found.join("\n"))).expect("face-gaps.txt");
         return;
     }
-    let listed: BTreeSet<String> = std::fs::read_to_string(&listed_path).unwrap_or_default().lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(str::to_owned).collect();
+    let listed: BTreeSet<String> = std::fs::read_to_string(&listed_path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(str::to_owned)
+        .collect();
     let found: BTreeSet<String> = found.into_iter().collect();
     let new: Vec<&String> = found.difference(&listed).collect();
     let fixed: Vec<&String> = listed.difference(&found).collect();
-    assert!(new.is_empty(), "gaps not in docs/signal/face-gaps.txt (give them a face or a binding): {new:#?}");
+    assert!(
+        new.is_empty(),
+        "gaps not in docs/signal/face-gaps.txt (give them a face or a binding): {new:#?}"
+    );
     assert!(fixed.is_empty(), "fixed, so take them out of docs/signal/face-gaps.txt: {fixed:#?}");
 }
 
@@ -494,7 +635,11 @@ fn every_algorithm_parameter_named_is_a_choice() {
         let Some(key) = kind.algorithm else { continue };
         let parameters = (kind.parameters)();
         let found = parameters.iter().find(|p| signal::parameter_key(&p.id) == key);
-        assert!(matches!(found.map(|p| &p.unit), Some(Unit::Choice(_))), "{}.{key} is a choice", kind.id);
+        assert!(
+            matches!(found.map(|p| &p.unit), Some(Unit::Choice(_))),
+            "{}.{key} is a choice",
+            kind.id
+        );
     }
 }
 
@@ -515,7 +660,9 @@ fn the_modulation_faces_follow_the_contracts_profiles() {
     use modulation::profiles::{Character, PROFILES};
     let knobs = ["knoba", "knobb", "knobc", "knobd"];
     for (index, profile) in PROFILES.iter().enumerate() {
-        let params: Vec<(String, f64)> = std::iter::once(("profile".to_string(), index as f64)).chain(knobs.iter().map(|k| ((*k).to_string(), 0.5))).collect();
+        let params: Vec<(String, f64)> = std::iter::once(("profile".to_string(), index as f64))
+            .chain(knobs.iter().map(|k| ((*k).to_string(), 0.5)))
+            .collect();
         let family = match profile.id {
             id if id.starts_with("trem") => "tremolo",
             id if id.starts_with("wah") => "wah",
@@ -523,10 +670,23 @@ fn the_modulation_faces_follow_the_contracts_profiles() {
             id if id.starts_with("vibrato") => "vibrato",
             _ => "chorus",
         };
-        assert_eq!(binding::machine("modulation", None, Some(index as f64)).as_deref(), Some(family), "{}", profile.id);
-        for (role, namespace, leaf) in [(Character::Colour, "mod", "color"), (Character::Feedback, "mod", "feedback"), (Character::Width, "mod", "width"), (Character::Position, "wah", "position")] {
+        assert_eq!(
+            binding::machine("modulation", None, Some(index as f64)).as_deref(),
+            Some(family),
+            "{}",
+            profile.id
+        );
+        for (role, namespace, leaf) in [
+            (Character::Colour, "mod", "color"),
+            (Character::Feedback, "mod", "feedback"),
+            (Character::Width, "mod", "width"),
+            (Character::Position, "wah", "position"),
+        ] {
             let slot = profile.voicing.knobs.iter().position(|k| k.role == role);
-            let bound = binding::bindings(namespace, &params).into_iter().find(|(l, _)| l == leaf).map(|(_, key)| key);
+            let bound = binding::bindings(namespace, &params)
+                .into_iter()
+                .find(|(l, _)| l == leaf)
+                .map(|(_, key)| key);
             assert_eq!(bound, slot.map(|s| knobs[s].to_string()), "{} {role:?}", profile.id);
         }
     }
@@ -539,7 +699,10 @@ fn the_modulation_faces_follow_the_contracts_profiles() {
 fn the_unit_faces_are_their_blocks_algorithms_and_parameters() {
     let doc: Value = serde_json::from_str(&plugin_faces::rig_faces::manifest()).expect("the manifest");
     let faces = plugin_faces::all();
-    for kind in kinds().iter().filter(|k| ["saturation", "limiter", "transient", "drum-trigger"].contains(&k.id)) {
+    for kind in kinds()
+        .iter()
+        .filter(|k| ["saturation", "limiter", "transient", "drum-trigger"].contains(&k.id))
+    {
         let parameters = (kind.parameters)();
         let names = algorithm_names(kind, &parameters);
         let entries = doc["units"][kind.id].as_array().unwrap_or_else(|| panic!("{} has units", kind.id));
@@ -553,7 +716,10 @@ fn the_unit_faces_are_their_blocks_algorithms_and_parameters() {
             let face = faces.iter().find(|f| f.file == file).unwrap_or_else(|| panic!("{file} is drawn"));
             for p in face.params.iter().filter(|p| !p.addr.0.ends_with("/on")) {
                 let leaf = p.addr.0.split_once('/').map_or("", |(_, leaf)| leaf);
-                let contract = parameters.iter().find(|c| signal::parameter_key(&c.id) == leaf).unwrap_or_else(|| panic!("{file}: {leaf} is a parameter"));
+                let contract = parameters
+                    .iter()
+                    .find(|c| signal::parameter_key(&c.id) == leaf)
+                    .unwrap_or_else(|| panic!("{file}: {leaf} is a parameter"));
                 assert_eq!((p.range.min, p.range.max), (contract.min, contract.max), "{file}: {leaf}'s range");
             }
         }

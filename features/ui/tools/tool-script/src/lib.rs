@@ -27,9 +27,9 @@
 //! `luau-web`), WebAssembly by interpretation (`wasmi`, no JIT on iOS).
 
 mod luau;
-mod wasm;
 #[cfg(test)]
 mod tests;
+mod wasm;
 
 use action_call::Call;
 use serde_json::{Value, json};
@@ -106,7 +106,12 @@ impl ScriptTool {
             "wasm" => Runner::Wasm(Box::new(wasm::Wasm::load(bytes)?)),
             other => return Err(ScriptError::Kind(format!("{name}: .{other} is neither .luau nor .wasm"))),
         };
-        Ok(ScriptTool { id, runner, failed: None, holding: false })
+        Ok(ScriptTool {
+            id,
+            runner,
+            failed: None,
+            holding: false,
+        })
     }
 
     /// What went wrong on the last event, if it did.
@@ -165,7 +170,11 @@ impl tool::Tool for ScriptTool {
 #[must_use]
 pub fn event(geometry: &Geometry, input: &Input) -> Value {
     let place = |at: tool::Point| {
-        let under: Vec<Value> = geometry.at(at).iter().map(|anchor| json!({"id": anchor.id, "kind": anchor.kind, "parent": anchor.parent})).collect();
+        let under: Vec<Value> = geometry
+            .at(at)
+            .iter()
+            .map(|anchor| json!({"id": anchor.id, "kind": anchor.kind, "parent": anchor.parent}))
+            .collect();
         json!({"x": at.x, "y": at.y, "seconds": geometry.to_unit(Along::X, "seconds", at.x), "under": under})
     };
     let with = |mut base: Value, input: &str, extra: Value| {
@@ -177,7 +186,9 @@ pub fn event(geometry: &Geometry, input: &Input) -> Value {
     };
     match input {
         Input::Hover { at, .. } => with(place(*at), "hover", json!({})),
-        Input::Press { at, held, button, clicks, .. } => with(place(*at), "press", json!({"held": held, "button": button, "clicks": clicks})),
+        Input::Press {
+            at, held, button, clicks, ..
+        } => with(place(*at), "press", json!({"held": held, "button": button, "clicks": clicks})),
         Input::Move { at, held } => with(place(*at), "move", json!({"held": held})),
         Input::Release { at, held } => with(place(*at), "release", json!({"held": held})),
         Input::Wheel { at, lines, across, held } => with(place(*at), "wheel", json!({"held": held, "lines": lines, "across": across})),
@@ -198,8 +209,12 @@ pub fn reply(value: &Value) -> Result<Out<Call>, ScriptError> {
         if list.as_object().is_some_and(serde_json::Map::is_empty) {
             return Ok(Vec::new());
         }
-        let list = list.as_array().ok_or_else(|| ScriptError::Reply(format!("`{field}` is a list of calls")))?;
-        list.iter().map(|call| serde_json::from_value::<Call>(call.clone()).map_err(|why| ScriptError::Reply(format!("`{field}`: {why}")))).collect()
+        let list = list
+            .as_array()
+            .ok_or_else(|| ScriptError::Reply(format!("`{field}` is a list of calls")))?;
+        list.iter()
+            .map(|call| serde_json::from_value::<Call>(call.clone()).map_err(|why| ScriptError::Reply(format!("`{field}`: {why}"))))
+            .collect()
     };
     match value {
         Value::Null => return Ok(Out::Nothing),
@@ -217,7 +232,10 @@ pub fn reply(value: &Value) -> Result<Out<Call>, ScriptError> {
     }
     if value.get("preview").is_some() {
         let readout = value.get("readout").and_then(Value::as_str).map(str::to_owned);
-        return Ok(Out::Preview { actions: calls("preview")?, readout });
+        return Ok(Out::Preview {
+            actions: calls("preview")?,
+            readout,
+        });
     }
     if let Some(cursor) = value.get("cursor").and_then(Value::as_str) {
         return Ok(Out::Cursor(cursor.to_owned()));

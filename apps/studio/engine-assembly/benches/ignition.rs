@@ -18,10 +18,10 @@
 //!   cargo bench -p studio-engine --bench ignition
 //!   cargo bench -p studio-engine --bench ignition -- --rounds 10
 
-#[path = "../tests/lighting_support/mod.rs"]
-mod support;
 #[path = "../tests/studio_parts/mod.rs"]
 mod studio_parts;
+#[path = "../tests/lighting_support/mod.rs"]
+mod support;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,8 +34,7 @@ use show_cook::live_items::{ItemLights, PlayingItems};
 use show_cook::tick::frame_at;
 use studio_engine::{Config, EngineAction, Output};
 use support::{
-    BuskItems, BuskOp, apply_drives, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show, phone_desk,
-    release, synced_busk,
+    BuskItems, BuskOp, apply_drives, diff_lights, dmx_energy, engage, import_out_of_the_black, load_show, phone_desk, release, synced_busk,
 };
 use time::SampleRate;
 use transport::{Transport as _, TransportAction};
@@ -71,7 +70,10 @@ impl Stats {
 }
 
 fn frame_to_lights(frame: &show_cook::live::Frame) -> Lights {
-    Lights { numbers: frame.numbers, levels: *frame.levels }
+    Lights {
+        numbers: frame.numbers,
+        levels: *frame.levels,
+    }
 }
 
 /// Evaluate the untouched show's reference DMX frames for a small window
@@ -161,7 +163,10 @@ fn main() {
     let rebuild_ms = t_rebuild.elapsed().as_secs_f64() * 1_000.0;
 
     println!("\n--- 1. Show Build & 40 Hz Frame Evaluation (2,000 frames = 50 s) ---");
-    println!("  ItemLights::build (cold)   : {build_ms:8.2} ms (arena {} KiB)", lights_plain.room() / 1024);
+    println!(
+        "  ItemLights::build (cold)   : {build_ms:8.2} ms (arena {} KiB)",
+        lights_plain.room() / 1024
+    );
     println!("  ItemLights::rebuild + safe : {rebuild_ms:8.2} ms");
 
     // Warm up a handful of frames, then time 2,000 frames (20s..70s = frames 800..2800).
@@ -229,15 +234,11 @@ fn main() {
     // Seek to 30s (lit chorus) and start live playback.
     let seek_to = |secs: i64| {
         engine
-            .execute(EngineAction::Transport(TransportAction::SeekNow {
-                seconds: secs as f64,
-            }))
+            .execute(EngineAction::Transport(TransportAction::SeekNow { seconds: secs as f64 }))
             .expect("seek");
     };
     seek_to(30);
-    engine
-        .execute(EngineAction::Transport(TransportAction::Play))
-        .expect("play");
+    engine.execute(EngineAction::Transport(TransportAction::Play)).expect("play");
 
     // Wait until the live engine outputs a lit frame matching the reference show.
     let warm_deadline = Instant::now() + TIMEOUT;

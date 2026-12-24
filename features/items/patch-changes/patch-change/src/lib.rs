@@ -51,14 +51,19 @@ impl PatchChange {
     /// A patch change asking for `sound`.
     #[must_use]
     pub fn of(sound: &str) -> PatchChange {
-        PatchChange { sound: sound.into(), values: Vec::new() }
+        PatchChange {
+            sound: sound.into(),
+            values: Vec::new(),
+        }
     }
 
     /// Read from an item's fields: `sound` (text, not empty) and
     /// `value.<name>` (numbers). `None` when it isn't one.
     #[must_use]
     pub fn from_data(data: &KindData) -> Option<PatchChange> {
-        let Some(KindValue::Text(sound)) = data.get("sound") else { return None };
+        let Some(KindValue::Text(sound)) = data.get("sound") else {
+            return None;
+        };
         if sound.trim().is_empty() {
             return None;
         }
@@ -69,7 +74,10 @@ impl PatchChange {
                 values.push((name.into(), *value));
             }
         }
-        Some(PatchChange { sound: sound.clone(), values })
+        Some(PatchChange {
+            sound: sound.clone(),
+            values,
+        })
     }
 
     /// Its fields, as an item stores them.
@@ -121,10 +129,18 @@ pub trait SoundTarget {
 /// (as a patches block numbers them), its name, its stack's colour.
 #[must_use]
 pub fn resolve_in_profile(profile: &Profile, sound: &str) -> Option<(usize, String, String)> {
-    let patches = || profile.stacks.iter().flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch))).enumerate();
+    let patches = || {
+        profile
+            .stacks
+            .iter()
+            .flat_map(|stack| stack.patches.iter().map(move |patch| (stack, patch)))
+            .enumerate()
+    };
     let named = patches().find(|(_, (_, patch))| patch.name == sound);
     let by_id = || patches().find(|(_, (stack, patch))| signal_performance::patch_id(&stack.id.0, &patch.id.0) == sound);
-    named.or_else(by_id).map(|(place, (stack, patch))| (place, patch.name.clone(), stack.colour.clone()))
+    named
+        .or_else(by_id)
+        .map(|(place, (stack, patch))| (place, patch.name.clone(), stack.colour.clone()))
 }
 
 /// Every patch of `profile` as the sounds it offers, by name, and where
@@ -159,7 +175,9 @@ pub fn points<'a>(items: impl IntoIterator<Item = &'a Item>, target: &dyn SoundT
         if item.kind != KIND || item.muted {
             continue;
         }
-        let Some(change) = PatchChange::from_data(&item.data) else { continue };
+        let Some(change) = PatchChange::from_data(&item.data) else {
+            continue;
+        };
         let Some(resolved) = target.resolve(&change.sound) else { continue };
         lanes.entry(resolved.address).or_default().push(Point {
             at: item.position,
@@ -175,7 +193,15 @@ pub fn points<'a>(items: impl IntoIterator<Item = &'a Item>, target: &dyn SoundT
         && let Some(points) = lanes.get_mut(&opening.address)
         && points.first().is_some_and(|first| first.at > 0.0)
     {
-        points.insert(0, Point { at: 0.0, value: opening.value, shape: Shape::Square, tension: 0.0 });
+        points.insert(
+            0,
+            Point {
+                at: 0.0,
+                value: opening.value,
+                shape: Shape::Square,
+                tension: 0.0,
+            },
+        );
     }
     lanes
 }

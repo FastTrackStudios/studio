@@ -49,7 +49,14 @@ pub fn set_songs(order: &RunningOrder) -> Vec<SetSong> {
         RowKind::Song { key, .. } => key.clone().unwrap_or_default(),
         _ => String::new(),
     };
-    order.songs().iter().map(|row| SetSong { title: row.title.clone(), key: key(&row.what) }).collect()
+    order
+        .songs()
+        .iter()
+        .map(|row| SetSong {
+            title: row.title.clone(),
+            key: key(&row.what),
+        })
+        .collect()
 }
 
 fn page_of(tab: Tab) -> Page {
@@ -82,7 +89,14 @@ pub fn TouchedSession(tab: Tab, project: ProjectState, song: SongOf, played: Pla
         let (project, song, played) = (project.clone(), song.clone(), played.clone());
         move || {
             let keep: Keep = Rc::new(move |project: &ProjectState| *unsaved.borrow_mut() = Some((project.clone(), now_ms())));
-            Rc::new(RefCell::new(SessionSource::new(project, song, Played { keep: Some(keep), ..played })))
+            Rc::new(RefCell::new(SessionSource::new(
+                project,
+                song,
+                Played {
+                    keep: Some(keep),
+                    ..played
+                },
+            )))
         }
     });
     let history = use_hook(|| Rc::new(RefCell::new(History::default())));

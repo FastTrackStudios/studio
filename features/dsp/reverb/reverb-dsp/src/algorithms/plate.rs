@@ -20,8 +20,8 @@ use crate::algorithm::{
     AlgorithmParams, PLATE_DECAY_APPLICATIONS, PLATE_LOOP_SECONDS, PLATE_T60, ReverbAlgorithm, dattorro_gain_for_t60, decay_to_t60,
 };
 use crate::primitives::allpass::Allpass;
-use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::loop_eq::{self, LoopEq};
+use crate::primitives::modulated_allpass::ModulatedAllpass;
 use crate::primitives::one_pole::Lp1;
 use dsp_core::audio::dc_blocker::DcBlocker;
 use dsp_core::audio::delay_line::DelayLine;

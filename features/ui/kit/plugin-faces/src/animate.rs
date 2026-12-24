@@ -27,24 +27,12 @@ pub fn shape_node(
         height: h,
         args: &args,
     };
-    let geometry = ShapeRegistry::builtin()
-        .get(provider)
-        .and_then(|f| f(&ctx))
-        .unwrap_or_default();
-    let mut inputs: BTreeMap<String, Num> = fixed
-        .iter()
-        .map(|(k, v)| ((*k).to_string(), Num::Value(*v)))
-        .collect();
-    inputs.extend(
-        live.iter()
-            .map(|(k, e)| ((*k).to_string(), Num::Expr((*e).to_string()))),
-    );
+    let geometry = ShapeRegistry::builtin().get(provider).and_then(|f| f(&ctx)).unwrap_or_default();
+    let mut inputs: BTreeMap<String, Num> = fixed.iter().map(|(k, v)| ((*k).to_string(), Num::Value(*v))).collect();
+    inputs.extend(live.iter().map(|(k, e)| ((*k).to_string(), Num::Expr((*e).to_string()))));
     let mut n = Node::new(NodeKind::Vector, name);
     n.transform = Transform::IDENTITY;
-    n.size = Size {
-        width: w,
-        height: h,
-    };
+    n.size = Size { width: w, height: h };
     n.fill_geometry = geometry;
     n.motion = vec![Motion::new(Target::Shape {
         provider: provider.into(),

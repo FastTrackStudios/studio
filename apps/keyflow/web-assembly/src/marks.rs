@@ -22,7 +22,11 @@ pub fn kept<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(devic
         Box::pin(async move {
             let whose = account.as_ref().map_or("", |(_, who)| who);
             let key = format!("marks/{whose}/{from}");
-            let here = device.get(&key).await.and_then(|json| serde_json::from_slice::<Annotations>(&json).ok()).unwrap_or_default();
+            let here = device
+                .get(&key)
+                .await
+                .and_then(|json| serde_json::from_slice::<Annotations>(&json).ok())
+                .unwrap_or_default();
             let mut mine = here.merge(&mine);
             if mine != here {
                 put(&device, &key, &mine).await;

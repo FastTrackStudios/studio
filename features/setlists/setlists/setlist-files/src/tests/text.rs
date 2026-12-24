@@ -1,15 +1,15 @@
 //! The text: written whole and deterministically, read back to exactly
 //! what was written, refused with the line and column of what's wrong.
 
-use proptest::prelude::*;
-use setlist::{
-    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Recurrence, Setlist, SetlistId, Slot,
-    Published, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
+use crate::text::{
+    Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, series_from_text, setlist_from_text,
+    setlist_to_text, song_from_text, song_to_text,
 };
 use people::{Org, OrgId, PersonKey};
-use crate::text::{
-    Problem, TextError, VERSION, event_from_text, event_to_text, org_from_text, org_to_text, series_from_text, setlist_from_text, setlist_to_text,
-    song_from_text, song_to_text,
+use proptest::prelude::*;
+use setlist::{
+    Date, Details, Entry, EntryId, Event, EventId, Hearing, Holder, ItemKind, Kind, Lineup, Piece, Player, Position, Published, Recurrence,
+    Setlist, SetlistId, Slot, SlotItem, Takes, TimeOfDay, Transition, VenueId, VenueRef,
 };
 use song::{Arrangement, PartChart, RelativePath, Song, SongId, Written};
 use song_key::Key;
@@ -23,7 +23,10 @@ fn know_me() -> Song {
         artist: Some("JT".into()),
         writers: vec!["JT".into(), "Cody Wright".into()],
         ccli: Some("7012345".into()),
-        arrangements: vec![Arrangement { name: "Live".into(), session: path("Live") }],
+        arrangements: vec![Arrangement {
+            name: "Live".into(),
+            session: path("Live"),
+        }],
         key: Some(Key::minor(4)),
         tempo: Some(72.0),
         length: Some(245.5),
@@ -33,8 +36,18 @@ fn know_me() -> Song {
         notes: "Capo 2 for the acoustic.\nBreak after the bridge.".into(),
         chart: Some(path("Know Me.kf")),
         parts: vec![
-            PartChart { seat: "bass".into(), chart: path("Know Me - Bass.kf"), written: Written::Concert, instead: false },
-            PartChart { seat: "sax".into(), chart: path("Know Me - Alto.kf"), written: Written::Eb, instead: true },
+            PartChart {
+                seat: "bass".into(),
+                chart: path("Know Me - Bass.kf"),
+                written: Written::Concert,
+                instead: false,
+            },
+            PartChart {
+                seat: "sax".into(),
+                chart: path("Know Me - Alto.kf"),
+                written: Written::Eb,
+                instead: true,
+            },
         ],
         ..Song::titled("Know Me")
     }
@@ -78,7 +91,11 @@ fn sunday() -> Setlist {
         name: "Sunday Morning".into(),
         details: Details {
             kind: Kind::Service,
-            date: Some(Date { year: 2026, month: 12, day: 6 }),
+            date: Some(Date {
+                year: 2026,
+                month: 12,
+                day: 6,
+            }),
             starts: Some(TimeOfDay { hour: 10, minute: 30 }),
             call: Some(TimeOfDay { hour: 8, minute: 0 }),
             venue: "Main Hall".into(),
@@ -91,7 +108,11 @@ fn sunday() -> Setlist {
             lineup: Lineup::default(),
             published: Some(Published {
                 revision: 3,
-                date: Some(Date { year: 2026, month: 12, day: 4 }),
+                date: Some(Date {
+                    year: 2026,
+                    month: 12,
+                    day: 4,
+                }),
                 by: Some(PersonKey::new("tess-vale")),
                 note: "Swapped the closer".into(),
             }),
@@ -102,25 +123,44 @@ fn sunday() -> Setlist {
                 notes: "Pad in from the welcome".into(),
                 transition: Transition::Segue,
                 colour: Some(0xff0000),
-                ..entry(2, Piece::Song {
-                    song: SongId("know-me".into()),
-                    title: "Know Me".into(),
-                    artist: None,
-                    arrangement: Some("Live".into()),
-                    key: Some(Key::major(2)),
-                    tempo: None, part: None,
-                })
+                ..entry(
+                    2,
+                    Piece::Song {
+                        song: SongId("know-me".into()),
+                        title: "Know Me".into(),
+                        artist: None,
+                        arrangement: Some("Live".into()),
+                        key: Some(Key::major(2)),
+                        tempo: None,
+                        part: None,
+                    },
+                )
             },
             entry(3, Piece::song(SongId("drive-to-la".into()), "Drive To LA")),
-            entry(4, Piece::Item { item: ItemKind::Break, title: "Offering".into(), length: Some(300.0) }),
-            entry(5, Piece::Song {
-                song: SongId("sleeptalker".into()),
-                title: "Sleeptalker".into(),
-                artist: None,
-                arrangement: None,
-                key: Some(Key { root: 6, minor: true, sharps: true }),
-                tempo: Some(128.5), part: None,
-            }),
+            entry(
+                4,
+                Piece::Item {
+                    item: ItemKind::Break,
+                    title: "Offering".into(),
+                    length: Some(300.0),
+                },
+            ),
+            entry(
+                5,
+                Piece::Song {
+                    song: SongId("sleeptalker".into()),
+                    title: "Sleeptalker".into(),
+                    artist: None,
+                    arrangement: None,
+                    key: Some(Key {
+                        root: 6,
+                        minor: true,
+                        sharps: true,
+                    }),
+                    tempo: Some(128.5),
+                    part: None,
+                },
+            ),
         ],
     }
 }
@@ -159,10 +199,22 @@ fn a_bad_part_chart_is_refused_where_it_is() {
     let song = |parts: &str| song_from_text(&format!("version 1\nid x\ntitle x\nsession \".\"\nparts (\n    {parts}\n)\n")).unwrap_err();
     let refused = song("{seat sax, chart \"a.kf\", written d}");
     assert_eq!((refused.line, refused.column), (6, 38));
-    assert!(matches!(refused.problem, Problem::Expected { what: "a transposition (concert, bb, eb, f)", .. }), "{refused:?}");
+    assert!(
+        matches!(
+            refused.problem,
+            Problem::Expected {
+                what: "a transposition (concert, bb, eb, f)",
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
     let refused = song("{seat sax, chart \"a.kf\", instead yes}");
     assert_eq!((refused.line, refused.column), (6, 38));
-    assert!(matches!(refused.problem, Problem::Expected { what: "true or false", .. }), "{refused:?}");
+    assert!(
+        matches!(refused.problem, Problem::Expected { what: "true or false", .. }),
+        "{refused:?}"
+    );
     let refused = song("{seat sax, chart \"../a.kf\"}");
     assert_eq!((refused.line, refused.column), (6, 22));
     assert!(matches!(refused.problem, Problem::Refused { .. }), "{refused:?}");
@@ -230,29 +282,62 @@ fn band() -> Setlist {
             lineup: Lineup {
                 positions: vec![
                     held("vocals", "amy-north"),
-                    Position { number: 1, ..held("guitar", "jo-park") },
-                    Position { number: 2, notes: "DI 4".into(), ..held("guitar", "lee-cho") },
-                    Position { songs: vec![EntryId(2)], ..held("acoustic-guitar", "lee-cho") },
+                    Position {
+                        number: 1,
+                        ..held("guitar", "jo-park")
+                    },
+                    Position {
+                        number: 2,
+                        notes: "DI 4".into(),
+                        ..held("guitar", "lee-cho")
+                    },
+                    Position {
+                        songs: vec![EntryId(2)],
+                        ..held("acoustic-guitar", "lee-cho")
+                    },
                     Position {
                         holders: vec![
-                            Holder { person: PersonKey::new("gus-fair"), from: Takes::Start },
-                            Holder { person: PersonKey::new("kim-ode"), from: Takes::At { entry: EntryId(3) } },
+                            Holder {
+                                person: PersonKey::new("gus-fair"),
+                                from: Takes::Start,
+                            },
+                            Holder {
+                                person: PersonKey::new("kim-ode"),
+                                from: Takes::At { entry: EntryId(3) },
+                            },
                         ],
                         ..held("keys", "gus-fair")
                     },
                     Position {
                         label: "Upright bass".into(),
                         holders: vec![
-                            Holder { person: PersonKey::new("rae-lund"), from: Takes::Start },
-                            Holder { person: PersonKey::new("jo-park"), from: Takes::Undecided },
+                            Holder {
+                                person: PersonKey::new("rae-lund"),
+                                from: Takes::Start,
+                            },
+                            Holder {
+                                person: PersonKey::new("jo-park"),
+                                from: Takes::Undecided,
+                            },
                         ],
                         ..held("bass", "rae-lund")
                     },
-                    Position { holders: vec![], ..held("bgv", "x") },
+                    Position {
+                        holders: vec![],
+                        ..held("bgv", "x")
+                    },
                 ],
                 players: vec![
-                    Player { person: PersonKey::new("amy-north"), monitor: "IEM 1".into(), notes: String::new() },
-                    Player { person: PersonKey::new("lee-cho"), monitor: "IEM 3".into(), notes: "Guitar 2, Acoustic".into() },
+                    Player {
+                        person: PersonKey::new("amy-north"),
+                        monitor: "IEM 1".into(),
+                        notes: String::new(),
+                    },
+                    Player {
+                        person: PersonKey::new("lee-cho"),
+                        monitor: "IEM 3".into(),
+                        notes: "Guitar 2, Acoustic".into(),
+                    },
                 ],
             },
             ..Details::default()
@@ -309,26 +394,49 @@ order (
 
 fn recital() -> Event {
     let at = |hour, minute| Some(TimeOfDay { hour, minute });
-    let set = |id: &str| SlotItem::Set { setlist: SetlistId(id.into()) };
+    let set = |id: &str| SlotItem::Set {
+        setlist: SetlistId(id.into()),
+    };
     Event {
-        date: Some(Date { year: 2027, month: 5, day: 1 }),
+        date: Some(Date {
+            year: 2027,
+            month: 5,
+            day: 1,
+        }),
         doors: at(18, 0),
         call: at(17, 0),
         starts: at(18, 30),
         ends: at(20, 30),
-        venue: VenueRef { id: Some(VenueId("hall-b".into())), name: "Hall B".into() },
+        venue: VenueRef {
+            id: Some(VenueId("hall-b".into())),
+            name: "Hall B".into(),
+        },
         notes: "Parents in the front rows".into(),
         tech: "Spare DI at stage left".into(),
         monitors: ["IEM 1", "IEM 2", "AUX 1", "Drums", "Wedge"].map(String::from).to_vec(),
         crew: Lineup {
-            positions: vec![Position::held("foh", "tess-vale"), Position { holders: vec![], ..Position::held("lights", "x") }],
+            positions: vec![
+                Position::held("foh", "tess-vale"),
+                Position {
+                    holders: vec![],
+                    ..Position::held("lights", "x")
+                },
+            ],
             players: Vec::new(),
         },
         order: vec![
             Slot {
                 starts: at(18, 30),
                 ends: at(19, 0),
-                items: vec![set("band-1a"), SlotItem::Item { item: ItemKind::Changeover, title: "Switch over".into(), length: None }, set("band-1b")],
+                items: vec![
+                    set("band-1a"),
+                    SlotItem::Item {
+                        item: ItemKind::Changeover,
+                        title: "Switch over".into(),
+                        length: None,
+                    },
+                    set("band-1b"),
+                ],
                 notes: String::new(),
             },
             Slot {
@@ -359,7 +467,11 @@ fn a_recurring_event_and_its_occurrence_round_trip() {
     assert!(text.contains("recurs (sunday wednesday)\nsize 5\n"), "{text}");
     assert_eq!(event_from_text(&text).unwrap(), weekly);
     let occurrence = Event {
-        date: Some(Date { year: 2026, month: 12, day: 6 }),
+        date: Some(Date {
+            year: 2026,
+            month: 12,
+            day: 6,
+        }),
         of: Some(weekly.id.clone()),
         term: "FA26".into(),
         ..Event::named("main_2026-12-06", "Main Service")
@@ -371,7 +483,13 @@ fn a_recurring_event_and_its_occurrence_round_trip() {
 fn an_event_names_its_venue_by_name_by_id_or_both() {
     let read = |venue: &str| event_from_text(&format!("version 2\nid gig\nname Gig\nvenue {venue}\n")).map(|event| event.venue);
     assert_eq!(read(r#""Hall B""#).unwrap(), VenueRef::named("Hall B"));
-    assert_eq!(read("{id hall-b}").unwrap(), VenueRef { id: Some(VenueId("hall-b".into())), name: String::new() });
+    assert_eq!(
+        read("{id hall-b}").unwrap(),
+        VenueRef {
+            id: Some(VenueId("hall-b".into())),
+            name: String::new()
+        }
+    );
     assert_eq!(read(r#"{id hall-b, name "Hall B"}"#).unwrap().shown(), "Hall B");
     let bare = event_from_text("version 2\nid gig\nname Gig\nvenue {id hall-b}\n").unwrap();
     assert_eq!(event_from_text(&event_to_text(&bare)).unwrap(), bare);
@@ -382,13 +500,28 @@ fn an_old_series_file_reads_as_a_recurring_event() {
     let old = "// A recurring event: its meetings are setlists.\nversion 1\nid main\nname \"Main Service\"\ndays (sunday wednesday)\nsize 5\nroom Sanctuary\nstarts 10:30\ncall 08:00\ncolour #3366ff\n";
     let event = series_from_text(old).unwrap();
     assert_eq!(event.recurs, Some(Recurrence { days: vec![0, 3], size: 5 }));
-    assert_eq!((event.venue.shown().as_str(), event.starts, event.call, event.colour), ("Sanctuary", Some(TimeOfDay { hour: 10, minute: 30 }), Some(TimeOfDay { hour: 8, minute: 0 }), Some(0x3366ff)));
-    assert_eq!(event_from_text(&event_to_text(&event)).unwrap(), event, "and is written back as an event");
+    assert_eq!(
+        (event.venue.shown().as_str(), event.starts, event.call, event.colour),
+        (
+            "Sanctuary",
+            Some(TimeOfDay { hour: 10, minute: 30 }),
+            Some(TimeOfDay { hour: 8, minute: 0 }),
+            Some(0x3366ff)
+        )
+    );
+    assert_eq!(
+        event_from_text(&event_to_text(&event)).unwrap(),
+        event,
+        "and is written back as an event"
+    );
 }
 
 #[test]
 fn a_song_with_no_session_yet() {
-    let song = Song { session: None, ..Song::titled("Amazing Grace") };
+    let song = Song {
+        session: None,
+        ..Song::titled("Amazing Grace")
+    };
     let text = song_to_text(&song);
     assert!(text.contains("session @none\n"), "{text}");
     assert_eq!(song_from_text(&text).unwrap(), song);
@@ -396,7 +529,14 @@ fn a_song_with_no_session_yet() {
 
 #[test]
 fn a_natural_key_spelled_with_sharps_keeps_its_spelling() {
-    let song = Song { key: Some(Key { root: 7, minor: false, sharps: true }), ..Song::titled("x") };
+    let song = Song {
+        key: Some(Key {
+            root: 7,
+            minor: false,
+            sharps: true,
+        }),
+        ..Song::titled("x")
+    };
     let text = song_to_text(&song);
     assert!(text.contains("key \"G sharps\"\n"), "{text}");
     assert_eq!(song_from_text(&text).unwrap(), song);
@@ -416,10 +556,7 @@ fn at(text: &str) -> (u32, u32, Problem) {
 
 #[test]
 fn what_is_wrong_is_refused_where_it_is() {
-    assert_eq!(
-        at("version 3\nid x\nname x\n"),
-        (1, 9, Problem::Version { found: "3".into() })
-    );
+    assert_eq!(at("version 3\nid x\nname x\n"), (1, 9, Problem::Version { found: "3".into() }));
     assert_eq!(at("id x\nname x\n").2, Problem::Missing { field: "version" });
     assert_eq!(
         at("version 1\nid x\nname x\nplace y\n"),
@@ -427,7 +564,14 @@ fn what_is_wrong_is_refused_where_it_is() {
     );
     assert_eq!(
         at("version 1\nid x\nname x\ndate 2026-02-30\n"),
-        (4, 6, Problem::Expected { what: "a date (2026-12-06)", found: "2026-02-30".into() })
+        (
+            4,
+            6,
+            Problem::Expected {
+                what: "a date (2026-12-06)",
+                found: "2026-02-30".into()
+            }
+        )
     );
     assert_eq!(
         at("version 1\nid x\nname x\nentries (\n    {id 1, section A}\n    {id 1, section B}\n)\n"),
@@ -435,7 +579,13 @@ fn what_is_wrong_is_refused_where_it_is() {
     );
     let (line, column, problem) = at("version 1\nid x\nname x\nentries ({id 1, song a, key H})\n");
     assert_eq!((line, column), (4, 29));
-    assert!(matches!(problem, Problem::Expected { what: "a key (E, F#m, Bb)", .. }));
+    assert!(matches!(
+        problem,
+        Problem::Expected {
+            what: "a key (E, F#m, Bb)",
+            ..
+        }
+    ));
     let (line, _, problem) = at("version 1\nid \"a b\"\nname x\n");
     assert_eq!(line, 2);
     assert!(matches!(problem, Problem::Refused { .. }), "{problem:?}");
@@ -449,7 +599,12 @@ fn what_is_wrong_is_refused_where_it_is() {
 
 fn words() -> impl Strategy<Value = String> {
     // Any text a person might type: quotes, escapes, unicode, numbers.
-    prop_oneof!["[a-zA-Z0-9 ]{1,12}", "[a-z\"\\\\é♯\\n\\t ]{1,8}x", Just("1999".to_string()), Just("true".to_string())]
+    prop_oneof![
+        "[a-zA-Z0-9 ]{1,12}",
+        "[a-z\"\\\\é♯\\n\\t ]{1,8}x",
+        Just("1999".to_string()),
+        Just("true".to_string())
+    ]
 }
 
 fn ids() -> impl Strategy<Value = String> {
@@ -457,8 +612,13 @@ fn ids() -> impl Strategy<Value = String> {
 }
 
 fn paths() -> impl Strategy<Value = RelativePath> {
-    prop_oneof![Just(RelativePath::here()), "[a-zA-Z0-9 ]{1,8}(/[a-zA-Z0-9 ]{1,8}){0,2}".prop_filter_map("a path", |p| RelativePath::new(&p).ok())]
-        .prop_filter("a name that isn't only spaces", |p| p.parts().all(|part| !part.trim().is_empty() && part.trim() == part))
+    prop_oneof![
+        Just(RelativePath::here()),
+        "[a-zA-Z0-9 ]{1,8}(/[a-zA-Z0-9 ]{1,8}){0,2}".prop_filter_map("a path", |p| RelativePath::new(&p).ok())
+    ]
+    .prop_filter("a name that isn't only spaces", |p| {
+        p.parts().all(|part| !part.trim().is_empty() && part.trim() == part)
+    })
 }
 
 fn keys() -> impl Strategy<Value = Key> {
@@ -471,36 +631,72 @@ fn seconds() -> impl Strategy<Value = f64> {
 
 fn songs() -> impl Strategy<Value = Song> {
     (
-        (ids(), words(), proptest::option::of(words()), proptest::collection::vec(words(), 0..3), proptest::option::of(words())),
-        (proptest::option::of(paths()), proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3)),
-        (proptest::option::of(keys()), proptest::option::of(0.5..999.0f64), proptest::option::of(seconds()), proptest::option::of(proptest::sample::select(song::Stage::ALL.to_vec()))),
-        (proptest::collection::vec(words(), 0..3), 0u8..=5, proptest::option::of(0u32..=0xff_ffff), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(paths())),
+        (
+            ids(),
+            words(),
+            proptest::option::of(words()),
+            proptest::collection::vec(words(), 0..3),
+            proptest::option::of(words()),
+        ),
+        (
+            proptest::option::of(paths()),
+            proptest::collection::btree_map("[A-Za-z]{1,6}", paths(), 0..3),
+        ),
+        (
+            proptest::option::of(keys()),
+            proptest::option::of(0.5..999.0f64),
+            proptest::option::of(seconds()),
+            proptest::option::of(proptest::sample::select(song::Stage::ALL.to_vec())),
+        ),
+        (
+            proptest::collection::vec(words(), 0..3),
+            0u8..=5,
+            proptest::option::of(0u32..=0xff_ffff),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(paths()),
+        ),
         proptest::collection::vec(part_charts(), 0..3),
     )
-        .prop_map(|((id, title, artist, writers, ccli), (session, arrangements), (key, tempo, length, stage), (tags, energy, colour, notes, chart), parts)| Song {
-            id: SongId(id),
-            title,
-            artist,
-            writers,
-            ccli,
-            session,
-            arrangements: arrangements.into_iter().map(|(name, session)| Arrangement { name, session }).collect(),
-            key,
-            tempo,
-            length,
-            tags,
-            stage,
-            energy,
-            colour,
-            notes,
-            chart,
-            parts,
-        })
+        .prop_map(
+            |(
+                (id, title, artist, writers, ccli),
+                (session, arrangements),
+                (key, tempo, length, stage),
+                (tags, energy, colour, notes, chart),
+                parts,
+            )| Song {
+                id: SongId(id),
+                title,
+                artist,
+                writers,
+                ccli,
+                session,
+                arrangements: arrangements
+                    .into_iter()
+                    .map(|(name, session)| Arrangement { name, session })
+                    .collect(),
+                key,
+                tempo,
+                length,
+                tags,
+                stage,
+                energy,
+                colour,
+                notes,
+                chart,
+                parts,
+            },
+        )
         .prop_filter("a song that's one", |song| song.check().is_ok())
 }
 
 fn part_charts() -> impl Strategy<Value = PartChart> {
-    (ids(), paths(), proptest::sample::select(Written::ALL.to_vec()), any::<bool>()).prop_map(|(seat, chart, written, instead)| PartChart { seat, chart, written, instead })
+    (ids(), paths(), proptest::sample::select(Written::ALL.to_vec()), any::<bool>()).prop_map(|(seat, chart, written, instead)| PartChart {
+        seat,
+        chart,
+        written,
+        instead,
+    })
 }
 
 fn times() -> impl Strategy<Value = TimeOfDay> {
@@ -509,11 +705,33 @@ fn times() -> impl Strategy<Value = TimeOfDay> {
 
 fn pieces() -> impl Strategy<Value = Piece> {
     prop_oneof![
-        (ids(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of("[A-Za-z]{1,6}"), proptest::option::of(keys()), proptest::option::of(1.0..999.0f64))
-            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song { song: SongId(song), title, artist: None, arrangement, key, tempo, part: None }),
+        (
+            ids(),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of("[A-Za-z]{1,6}"),
+            proptest::option::of(keys()),
+            proptest::option::of(1.0..999.0f64)
+        )
+            .prop_map(|(song, title, arrangement, key, tempo)| Piece::Song {
+                song: SongId(song),
+                title,
+                artist: None,
+                arrangement,
+                key,
+                tempo,
+                part: None
+            }),
         words().prop_map(|name| Piece::Section { name }),
         (
-            prop_oneof![Just(ItemKind::Break), Just(ItemKind::Reading), Just(ItemKind::Announcement), Just(ItemKind::Prayer), Just(ItemKind::Video), Just(ItemKind::Changeover), Just(ItemKind::Other)],
+            prop_oneof![
+                Just(ItemKind::Break),
+                Just(ItemKind::Reading),
+                Just(ItemKind::Announcement),
+                Just(ItemKind::Prayer),
+                Just(ItemKind::Video),
+                Just(ItemKind::Changeover),
+                Just(ItemKind::Other)
+            ],
             words(),
             proptest::option::of(seconds())
         )
@@ -523,35 +741,57 @@ fn pieces() -> impl Strategy<Value = Piece> {
 
 fn setlists() -> impl Strategy<Value = Setlist> {
     let details = (
-        prop_oneof![Just(Kind::Service), Just(Kind::Rehearsal), Just(Kind::Show), Just(Kind::Studio), Just(Kind::Template)],
+        prop_oneof![
+            Just(Kind::Service),
+            Just(Kind::Rehearsal),
+            Just(Kind::Show),
+            Just(Kind::Studio),
+            Just(Kind::Template)
+        ],
         proptest::option::of((2000u16..2100, 1u8..13, 1u8..29).prop_map(|(year, month, day)| Date { year, month, day })),
         (proptest::option::of(times()), proptest::option::of(times())),
-        (proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(words()).prop_map(Option::unwrap_or_default), 0u32..20),
-        (proptest::option::of(0u32..=0xff_ffff), proptest::option::of(ids()), proptest::option::of(ids()), any::<bool>()),
+        (
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            0u32..20,
+        ),
+        (
+            proptest::option::of(0u32..=0xff_ffff),
+            proptest::option::of(ids()),
+            proptest::option::of(ids()),
+            any::<bool>(),
+        ),
     )
-        .prop_map(|(kind, date, (starts, call), (venue, notes, size), (colour, series, from, reference))| Details {
-            kind,
-            date,
-            starts,
-            call,
-            venue: venue.clone(),
-            notes,
-            size,
-            colour,
-            event: series.map(EventId),
-            from: from.clone().map(SetlistId),
-            hear: if reference { Hearing::Reference } else { Hearing::Stems },
-            lineup: Lineup::default(),
-            // Some published, their note the venue's words, by whoever `from` names.
-            published: (size % 2 == 1).then(|| Published {
-                revision: size,
+        .prop_map(
+            |(kind, date, (starts, call), (venue, notes, size), (colour, series, from, reference))| Details {
+                kind,
                 date,
-                by: from.as_ref().map(|from| PersonKey(from.clone())),
-                note: venue.clone(),
-            }),
-        });
+                starts,
+                call,
+                venue: venue.clone(),
+                notes,
+                size,
+                colour,
+                event: series.map(EventId),
+                from: from.clone().map(SetlistId),
+                hear: if reference { Hearing::Reference } else { Hearing::Stems },
+                lineup: Lineup::default(),
+                // Some published, their note the venue's words, by whoever `from` names.
+                published: (size % 2 == 1).then(|| Published {
+                    revision: size,
+                    date,
+                    by: from.as_ref().map(|from| PersonKey(from.clone())),
+                    note: venue.clone(),
+                }),
+            },
+        );
     let entries = proptest::collection::vec(
-        (pieces(), proptest::option::of(words()).prop_map(Option::unwrap_or_default), proptest::option::of(0u32..=0xff_ffff), any::<bool>()),
+        (
+            pieces(),
+            proptest::option::of(words()).prop_map(Option::unwrap_or_default),
+            proptest::option::of(0u32..=0xff_ffff),
+            any::<bool>(),
+        ),
         0..8,
     )
     .prop_map(|entries| {
@@ -568,7 +808,12 @@ fn setlists() -> impl Strategy<Value = Setlist> {
             .collect()
     });
     (ids(), words(), details, entries)
-        .prop_map(|(id, name, details, entries)| Setlist { id: SetlistId(id), name, details, entries })
+        .prop_map(|(id, name, details, entries)| Setlist {
+            id: SetlistId(id),
+            name,
+            details,
+            entries,
+        })
         .prop_filter("a setlist that's one", |setlist| setlist.check().is_ok())
 }
 
@@ -612,7 +857,9 @@ fn an_entrys_artist_is_written_and_read_back_and_an_old_entry_has_none() {
     assert_eq!(setlist_from_text(&text).unwrap(), set);
     let old = text.replace(r#", artist "Harbor Lights""#, "");
     let read = setlist_from_text(&old).unwrap();
-    let Some(Piece::Song { artist, .. }) = read.entries.last().map(|entry| &entry.piece) else { panic!("a song") };
+    let Some(Piece::Song { artist, .. }) = read.entries.last().map(|entry| &entry.piece) else {
+        panic!("a song")
+    };
     assert_eq!(artist, &None, "a file from before artists reads");
 }
 

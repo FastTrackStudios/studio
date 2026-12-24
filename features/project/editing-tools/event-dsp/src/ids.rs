@@ -131,8 +131,10 @@ pub fn tally_audit(heard: &[Heard], plays: &HashMap<(String, String), usize>, mu
                 line.doubled = line.doubled.saturating_add(1);
                 if line.problems.len() < 40 {
                     let (bar, beat) = musical(h.time);
-                    line.problems
-                        .push(format!("plays {n} times: {} recorded at {:.3} s (bar {bar} beat {beat:.2})", h.id, h.time));
+                    line.problems.push(format!(
+                        "plays {n} times: {} recorded at {:.3} s (bar {bar} beat {beat:.2})",
+                        h.id, h.time
+                    ));
                 }
             }
         }
@@ -163,14 +165,28 @@ mod tests {
         let pink = take_tag(["Media/Snare Top-260907_1340-02.wav", "Media/Snare Trig-260907_1340-02.wav"]);
         assert_ne!(teal, pink);
         // The same files in another order are the same take.
-        assert_eq!(teal, take_tag(["Media/Snare Trig-260907_1321-01.wav", "Media/Snare Top-260907_1321-01.wav"]));
+        assert_eq!(
+            teal,
+            take_tag(["Media/Snare Trig-260907_1321-01.wav", "Media/Snare Top-260907_1321-01.wav"])
+        );
 
-        let old = || vec![hit("9082ffc0.snare.0095@0", 1.0, None), hit("9082ffc0.snare.0096@0", 1.02, Some("9082ffc0.snare.0095@0"))];
+        let old = || {
+            vec![
+                hit("9082ffc0.snare.0095@0", 1.0, None),
+                hit("9082ffc0.snare.0096@0", 1.02, Some("9082ffc0.snare.0095@0")),
+            ]
+        };
         let (teal_marks, renamed) = renew(old(), &teal);
         let (pink_marks, _) = renew(old(), &pink);
         let ids = |m: &[Event]| m.iter().map(|m| m.id.0.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(&teal_marks), [format!("9082ffc0.snare.0095@0~{teal}"), format!("9082ffc0.snare.0096@0~{teal}")]);
-        assert!(ids(&teal_marks).iter().all(|id| !ids(&pink_marks).contains(id)), "no id is both takes'");
+        assert_eq!(
+            ids(&teal_marks),
+            [format!("9082ffc0.snare.0095@0~{teal}"), format!("9082ffc0.snare.0096@0~{teal}")]
+        );
+        assert!(
+            ids(&teal_marks).iter().all(|id| !ids(&pink_marks).contains(id)),
+            "no id is both takes'"
+        );
         assert_eq!(
             teal_marks[1].ride.as_ref().map(|r| r.leader.0.clone()),
             Some(format!("9082ffc0.snare.0095@0~{teal}")),
@@ -211,7 +227,10 @@ mod tests {
         let audit = tally_audit(&heard_in_play, &plays, &|_| (1, 1.0));
         assert_eq!(audit.len(), 1);
         let snare = &audit[0];
-        assert_eq!((snare.hits, snare.playing, snare.lost, snare.lost_strokes, snare.doubled), (2, 1, 1, 1, 0));
+        assert_eq!(
+            (snare.hits, snare.playing, snare.lost, snare.lost_strokes, snare.doubled),
+            (2, 1, 1, 1, 0)
+        );
         assert_eq!(snare.problems, ["lost: b at 2.000 s (bar 1 beat 1.00), -18.0 dBFS"]);
     }
 

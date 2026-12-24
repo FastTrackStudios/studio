@@ -32,7 +32,12 @@ pub struct Control {
 }
 
 const fn control(leaf: &'static str, legend: &'static str, range: fn() -> Range, default: f64) -> Control {
-    Control { leaf, legend, range, default }
+    Control {
+        leaf,
+        legend,
+        range,
+        default,
+    }
 }
 
 /// What a unit's well shows: a curve across it, `y(x)` for `x` and `y`
@@ -66,7 +71,14 @@ const INK: &str = "#ebe9e4";
 const DIM: &str = "#8f939b";
 const PANEL: [(f64, &str); 3] = [(0.0, "#2b2d31"), (0.6, "#222428"), (1.0, "#1a1b1e")];
 const WELL: [(f64, &str); 2] = [(0.0, "#0d1117"), (1.0, "#07090d")];
-const KNOB: [&str; 6] = ["color=#34363b", "pointer=#e8e2d4", "index=line", "index_w=0.12", "skirt=plain", "skirt_color=#111214"];
+const KNOB: [&str; 6] = [
+    "color=#34363b",
+    "pointer=#e8e2d4",
+    "index=line",
+    "index_w=0.12",
+    "skirt=plain",
+    "skirt_color=#111214",
+];
 
 fn percent() -> Range {
     Range::linear(0.0, 1.0, Units::None)
@@ -102,11 +114,19 @@ fn well(b: &mut Builder<'_>, panel: NodeId, (x, y, w, h): (f64, f64, f64, f64), 
         .chain([vec![(0.0, h / 2.0), (w, h / 2.0)]])
         .collect();
     b.add(well, ui::strokes("grid", &grid, 1.0, draw::solid("#ffffff14")));
-    let lines: Vec<Vec<(f64, f64)>> = picture.lines.iter().map(|ly| h / 2.0 - ly * (h / 2.0 - 10.0)).map(|ly| vec![(0.0, ly), (w, ly)]).collect();
+    let lines: Vec<Vec<(f64, f64)>> = picture
+        .lines
+        .iter()
+        .map(|ly| h / 2.0 - ly * (h / 2.0 - 10.0))
+        .map(|ly| vec![(0.0, ly), (w, ly)])
+        .collect();
     if !lines.is_empty() {
         b.add(well, ui::strokes("levels", &lines, 1.5, draw::solid(&ui::alpha(accent, 0.55))));
     }
-    b.add(well, ui::strokes("curve", &[curve_points(picture, (w, h))], 2.5, draw::solid(accent)));
+    b.add(
+        well,
+        ui::strokes("curve", &[curve_points(picture, (w, h))], 2.5, draw::solid(accent)),
+    );
 }
 
 /// The panel `w × h`.
@@ -116,7 +136,13 @@ fn ground(b: &mut Builder<'_>, root: NodeId, (w, h): (f64, f64)) -> NodeId {
     panel.corner_radii = frame::document::proto::CornerRadii::uniform(9.0);
     b.add(
         root,
-        draw::with_effects(draw::stroked(panel, "#3b3e44", 1.0), vec![draw::inner_shadow("#ffffff1c", 0.0, 1.0, 0.0), draw::inner_shadow("#00000050", 0.0, -2.0, 3.0)]),
+        draw::with_effects(
+            draw::stroked(panel, "#3b3e44", 1.0),
+            vec![
+                draw::inner_shadow("#ffffff1c", 0.0, 1.0, 0.0),
+                draw::inner_shadow("#00000050", 0.0, -2.0, 3.0),
+            ],
+        ),
     )
 }
 
@@ -125,7 +151,17 @@ fn title(b: &mut Builder<'_>, panel: NodeId, (cx, cy): (f64, f64), name: &str, k
     let l = draw::Lettering::family(draw::family::MICHROMA).weight(400.0);
     crate::suite_studio_blues::parts::set(b, panel, &name.to_uppercase(), cx, cy, size, INK, &l, 0.1);
     let small = draw::Lettering::family(draw::family::MICHROMA).weight(400.0);
-    crate::suite_studio_blues::parts::set(b, panel, &kind.to_uppercase(), cx, cy + size + 4.0, size * 0.55, accent, &small, 0.2);
+    crate::suite_studio_blues::parts::set(
+        b,
+        panel,
+        &kind.to_uppercase(),
+        cx,
+        cy + size + 4.0,
+        size * 0.55,
+        accent,
+        &small,
+        0.2,
+    );
 }
 
 fn params(kind: &Kind) -> Vec<ParamInfo> {
@@ -147,7 +183,15 @@ fn lane(kind: &Kind, unit: &Unit, tier: Tier) -> Face {
         well(b, panel, (14.0, 14.0, ww, kit::H - 28.0), &unit.picture, kind.accent);
         let x0 = 14.0 + ww + 24.0;
         let right = w - 70.0;
-        title(b, panel, ((x0 + right) / 2.0, 26.0), unit.name, kind.section, if phone { 13.0 } else { 12.0 }, kind.accent);
+        title(
+            b,
+            panel,
+            ((x0 + right) / 2.0, 26.0),
+            unit.name,
+            kind.section,
+            if phone { 13.0 } else { 12.0 },
+            kind.accent,
+        );
         let shown: Vec<&Control> = kind.controls.iter().take(if phone { 4 } else { 6 }).collect();
         let step = (right - x0) / shown.len() as f64;
         let d = if phone { 44.0 } else { 36.0 };
@@ -155,10 +199,29 @@ fn lane(kind: &Kind, unit: &Unit, tier: Tier) -> Face {
             let at = (x0 + step * (i as f64 + 0.5), 100.0);
             kit::knob3d(b, panel, &address(kind.ns, c.leaf), c.legend, d, at, &KNOB, INK, DIM);
         }
-        kit::bypass(b, panel, kind.ns, w - 36.0, kit::H * 0.56, if phone { 40.0 } else { 30.0 }, "blue", "On");
+        kit::bypass(
+            b,
+            panel,
+            kind.ns,
+            w - 36.0,
+            kit::H * 0.56,
+            if phone { 40.0 } else { 30.0 },
+            "blue",
+            "On",
+        );
     });
-    let file = if phone { Box::leak(format!("{}-phone", unit.file).into_boxed_str()) } else { unit.file };
-    Face { file, plugin: PLUGIN, scene, params: params(kind), streams: Vec::new() }
+    let file = if phone {
+        Box::leak(format!("{}-phone", unit.file).into_boxed_str())
+    } else {
+        unit.file
+    };
+    Face {
+        file,
+        plugin: PLUGIN,
+        scene,
+        params: params(kind),
+        streams: Vec::new(),
+    }
 }
 
 /// The tall face: the picture across the top, every control under it.
@@ -178,7 +241,13 @@ fn tall(kind: &Kind, unit: &Unit) -> Face {
         kit::bypass(b, panel, kind.ns, w - 46.0, 250.0, 44.0, "blue", "On");
         ui::flush(b, root, w, h);
     });
-    Face { file: Box::leak(format!("{}-tall", unit.file).into_boxed_str()), plugin: PLUGIN, scene, params: params(kind), streams: Vec::new() }
+    Face {
+        file: Box::leak(format!("{}-tall", unit.file).into_boxed_str()),
+        plugin: PLUGIN,
+        scene,
+        params: params(kind),
+        streams: Vec::new(),
+    }
 }
 
 // ── The kinds ───────────────────────────────────────────────────────────
@@ -247,7 +316,12 @@ fn soft(x: f64, k: f64) -> f64 {
 }
 
 const fn unit(name: &'static str, index: usize, file: &'static str, curve: fn(f64) -> f64, lines: &'static [f64]) -> Unit {
-    Unit { name, index, file, picture: Picture { curve, lines } }
+    Unit {
+        name,
+        index,
+        file,
+        picture: Picture { curve, lines },
+    }
 }
 
 /// The saturation contract's profiles, in its order, each its transfer
@@ -261,23 +335,65 @@ pub const SATURATIONS: &[Unit] = &[
     unit("Hot Tape", 3, "113-sat-hot-tape", |x| soft(x, 2.8), &[]),
     unit("Transformer", 4, "114-sat-transformer", |x| x - 0.18 * x * x * x, &[]),
     unit("Transistor", 5, "115-sat-transistor", |x| soft(x, 5.0), &[]),
-    unit("Fuzz", 6, "116-sat-fuzz", |x| x.signum() * (1.0 - (-9.0 * x.abs()).exp()) * if x < 0.0 { 0.8 } else { 1.0 }, &[]),
+    unit(
+        "Fuzz",
+        6,
+        "116-sat-fuzz",
+        |x| x.signum() * (1.0 - (-9.0 * x.abs()).exp()) * if x < 0.0 { 0.8 } else { 1.0 },
+        &[],
+    ),
     unit("Clip", 7, "117-sat-clip", |x| (x * 1.6).clamp(-0.8, 0.8), &[0.8, -0.8]),
     unit("Bitcrush", 8, "118-sat-bitcrush", |x| (x * 6.0).round() / 6.0, &[]),
     unit("Deluxe", 9, "119-sat-deluxe", |x| soft(x + 0.1 * x * x, 2.6), &[]),
     unit("Bluebox", 10, "120-sat-bluebox", |x| 2.0 * x.abs() - 1.0, &[]),
     unit("Bluebox Low", 11, "121-sat-bluebox-low", |x| soft(2.0 * x.abs() - 1.0, 1.5), &[]),
-    unit("Bluebox High", 12, "122-sat-bluebox-high", |x| (2.0 * x.abs() - 1.0) * 0.7 + 0.3 * x, &[]),
+    unit(
+        "Bluebox High",
+        12,
+        "122-sat-bluebox-high",
+        |x| (2.0 * x.abs() - 1.0) * 0.7 + 0.3 * x,
+        &[],
+    ),
     unit("Bluebox Alt", 13, "123-sat-bluebox-alt", |x| -(std::f64::consts::PI * x).cos(), &[]),
-    unit("Bluebox Alt Low", 14, "124-sat-bluebox-alt-low", |x| soft(-(std::f64::consts::PI * x).cos(), 1.5), &[]),
-    unit("Bluebox Alt High", 15, "125-sat-bluebox-alt-high", |x| -(std::f64::consts::PI * x).cos() * 0.7 + 0.3 * x, &[]),
+    unit(
+        "Bluebox Alt Low",
+        14,
+        "124-sat-bluebox-alt-low",
+        |x| soft(-(std::f64::consts::PI * x).cos(), 1.5),
+        &[],
+    ),
+    unit(
+        "Bluebox Alt High",
+        15,
+        "125-sat-bluebox-alt-high",
+        |x| -(std::f64::consts::PI * x).cos() * 0.7 + 0.3 * x,
+        &[],
+    ),
 ];
 
 /// The limiter: a wave held under its ceiling.
-pub const LIMITERS: &[Unit] = &[unit("Limiter", 0, "126-lim", |x| ((x * 9.0).sin() * (1.0 - x * x) * 1.4).clamp(-0.7, 0.7), &[0.7, -0.7])];
+pub const LIMITERS: &[Unit] = &[unit(
+    "Limiter",
+    0,
+    "126-lim",
+    |x| ((x * 9.0).sin() * (1.0 - x * x) * 1.4).clamp(-0.7, 0.7),
+    &[0.7, -0.7],
+)];
 
 /// The transient shaper: a hit's envelope, its attack lifted.
-pub const TRANSIENTS: &[Unit] = &[unit("Transient", 0, "127-trans", |x| if x < -0.8 { (x + 1.0) * 5.0 - 1.0 } else { 0.95 * (-(x + 0.8) * 2.2).exp() * 2.0 - 1.0 }, &[])];
+pub const TRANSIENTS: &[Unit] = &[unit(
+    "Transient",
+    0,
+    "127-trans",
+    |x| {
+        if x < -0.8 {
+            (x + 1.0) * 5.0 - 1.0
+        } else {
+            0.95 * (-(x + 0.8) * 2.2).exp() * 2.0 - 1.0
+        }
+    },
+    &[],
+)];
 
 /// The drum trigger's detectors, in its order: hits crossing the threshold.
 pub const TRIGGERS: &[Unit] = &[
@@ -298,13 +414,22 @@ fn hits(x: f64) -> f64 {
 }
 
 /// Every kind and its units.
-pub const ALL: &[(&Kind, &[Unit])] = &[(&SATURATION, SATURATIONS), (&LIMITER, LIMITERS), (&TRANSIENT, TRANSIENTS), (&DRUM_TRIGGER, TRIGGERS)];
+pub const ALL: &[(&Kind, &[Unit])] = &[
+    (&SATURATION, SATURATIONS),
+    (&LIMITER, LIMITERS),
+    (&TRANSIENT, TRANSIENTS),
+    (&DRUM_TRIGGER, TRIGGERS),
+];
 
 /// Every unit's faces: its desktop lane, its phone lane and its tall face.
 #[must_use]
 pub fn faces() -> Vec<Face> {
     ALL.iter()
-        .flat_map(|(kind, units)| units.iter().flat_map(move |u| [lane(kind, u, Tier::Desktop), lane(kind, u, Tier::Phone), tall(kind, u)]))
+        .flat_map(|(kind, units)| {
+            units
+                .iter()
+                .flat_map(move |u| [lane(kind, u, Tier::Desktop), lane(kind, u, Tier::Phone), tall(kind, u)])
+        })
         .collect()
 }
 

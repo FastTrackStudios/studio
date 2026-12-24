@@ -11,14 +11,25 @@ use crate::{Delay, DelayController, DelayProcessor, Values};
 
 const RATE: SampleRate = SampleRate::constant(48_000);
 const FRAMES: u32 = 256;
-const FORMAT: Format = Format { max_frames: FRAMES, channels: 2, events: 8 };
+const FORMAT: Format = Format {
+    max_frames: FRAMES,
+    channels: 2,
+    events: 8,
+};
 
 /// All wet, 200 ms a side, half back, the tone open, `more` on top.
 fn set(profile: &str, more: &[(&str, f64)]) -> Values {
     let mut values = Values::default();
     let at = |id: &str| delay::position(id).unwrap_or_else(|| panic!("no {id}"));
     values.0[at(id::PROFILE)] = delay::profiles::profile_index(profile).expect("a profile") as f64;
-    let plain = [(id::TIME_SYNC, 0.0), (id::TIME_LEFT, 200.0), (id::TIME_RIGHT, 200.0), (id::FEEDBACK, 0.5), (id::TONE, 1.0), (id::MIX, 1.0)];
+    let plain = [
+        (id::TIME_SYNC, 0.0),
+        (id::TIME_LEFT, 200.0),
+        (id::TIME_RIGHT, 200.0),
+        (id::FEEDBACK, 0.5),
+        (id::TONE, 1.0),
+        (id::MIX, 1.0),
+    ];
     for (id, value) in plain.iter().chain(more) {
         values.0[at(id)] = *value;
     }
@@ -74,7 +85,12 @@ fn marks_are_heard(profile: &str, more: &[(&str, f64)], slack_ms: f64, slack_db:
     let around = |ch: usize, ms: f64| energy(&heard[ch], ms - slack_ms, ms + 2.0 + slack_ms).sqrt();
     // Marks closer than the window are heard together.
     let drawn = |ch: usize, ms: f64| {
-        marks.iter().filter(|m| (m.time_ms[ch] - ms).abs() < slack_ms).map(|m| m.level[ch] * if m.inverted[ch] { -1.0 } else { 1.0 }).sum::<f64>().abs()
+        marks
+            .iter()
+            .filter(|m| (m.time_ms[ch] - ms).abs() < slack_ms)
+            .map(|m| m.level[ch] * if m.inverted[ch] { -1.0 } else { 1.0 })
+            .sum::<f64>()
+            .abs()
     };
     let (loudest, of) = marks
         .iter()
@@ -89,7 +105,10 @@ fn marks_are_heard(profile: &str, more: &[(&str, f64)], slack_ms: f64, slack_db:
             let got = around(ch, mark.time_ms[ch]) / of;
             // A twentieth of the loudest either way is nothing to see.
             if (got - want).abs() > 0.05 && (20.0 * (got / want.max(1e-6)).log10()).abs() > slack_db {
-                wrong += &format!("{profile} {more:?} side {ch} at {:.1} ms: drawn {want:.3}, heard {got:.3}\n", mark.time_ms[ch]);
+                wrong += &format!(
+                    "{profile} {more:?} side {ch} at {:.1} ms: drawn {want:.3}, heard {got:.3}\n",
+                    mark.time_ms[ch]
+                );
             }
         }
     }
@@ -97,7 +116,10 @@ fn marks_are_heard(profile: &str, more: &[(&str, f64)], slack_ms: f64, slack_db:
     for ch in 0..2 {
         let total = energy(&heard[ch], 0.0, 890.0);
         if total > 1e-9 && all[ch] < 0.9 * total {
-            wrong += &format!("{profile} {more:?} side {ch}: {:.0}% of the sound has no mark\n", 100.0 * (1.0 - all[ch] / total));
+            wrong += &format!(
+                "{profile} {more:?} side {ch}: {:.0}% of the sound has no mark\n",
+                100.0 * (1.0 - all[ch] / total)
+            );
         }
     }
     if wrong.is_empty() { Ok(()) } else { Err(wrong) }
@@ -122,7 +144,13 @@ fn the_repeats_drawn_are_the_repeats_heard() {
         ("rhythm", 3.0, 3.0),
         ("drum", 6.0, 6.0),
     ] {
-        for more in [&[][..], &taps, &sides, &[(id::STEREO, 1.0)], &[(id::STEREO, 2.0), (id::LINK, 0.0), (id::TIME_RIGHT, 130.0)]] {
+        for more in [
+            &[][..],
+            &taps,
+            &sides,
+            &[(id::STEREO, 1.0)],
+            &[(id::STEREO, 2.0), (id::LINK, 0.0), (id::TIME_RIGHT, 130.0)],
+        ] {
             if let Err(why) = marks_are_heard(profile, more, slack_ms, slack_db) {
                 wrong += &why;
             }
@@ -160,15 +188,33 @@ fn the_meters_show_the_repeats_and_what_went_in() {
     let (controller, mut delay) = metered(&[(id::MIX, 0.0), (id::FEEDBACK, 0.0)]);
     let meters = controller.meters();
     // Nobody has looked yet: nothing is written.
-    play(&mut delay, 0.5, |n| [(core::f32::consts::TAU * 1_000.0 * n as f32 / 48_000.0).sin() * 0.5; 2]);
+    play(&mut delay, 0.5, |n| {
+        [(core::f32::consts::TAU * 1_000.0 * n as f32 / 48_000.0).sin() * 0.5; 2]
+    });
     assert_eq!(meters.wet(), [0.0; 2]);
     // A left-only tone, then 100 ms of nothing: the repeat is still on.
-    play(&mut delay, 0.5, |n| [if n < 19_200 { (core::f32::consts::TAU * (n % 48) as f32 / 48.0).sin() * 0.5 } else { 0.0 }, 0.0]);
+    play(&mut delay, 0.5, |n| {
+        [
+            if n < 19_200 {
+                (core::f32::consts::TAU * (n % 48) as f32 / 48.0).sin() * 0.5
+            } else {
+                0.0
+            },
+            0.0,
+        ]
+    });
     let [left, right] = meters.wet();
-    assert!((left - 0.5).abs() < 0.03 && right < 0.52, "wet even with the mix all dry: {left} {right}");
+    assert!(
+        (left - 0.5).abs() < 0.03 && right < 0.52,
+        "wet even with the mix all dry: {left} {right}"
+    );
     let spectrum = meters.spectrum();
     let top = (0..spectrum.len()).max_by(|a, b| spectrum[*a].total_cmp(&spectrum[*b])).unwrap();
-    assert!((crate::meters::bin_hz(top) / 1_000.0 - 1.0).abs() < 0.06, "loudest at {} Hz: {spectrum:?}", crate::meters::bin_hz(top));
+    assert!(
+        (crate::meters::bin_hz(top) / 1_000.0 - 1.0).abs() < 0.06,
+        "loudest at {} Hz: {spectrum:?}",
+        crate::meters::bin_hz(top)
+    );
     // Half of a left tone at a half: a quarter, -12 dB.
     assert!((spectrum[top] + 12.0).abs() < 1.0, "{} dB", spectrum[top]);
     assert!(meters.input_ago(50.0)[0] < 0.01 && (meters.input_ago(200.0)[0] - 0.5).abs() < 0.03);

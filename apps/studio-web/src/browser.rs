@@ -63,7 +63,9 @@ pub fn show_panic(name: &str, why: &str) {
     {
         let why: String = why.chars().take(300).collect();
         let text = format!("{name} couldn't open: it stopped unexpectedly ({why}). Reload to try again.");
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else { return };
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
         if let Ok(Some(splash)) = document.query_selector("[data-opening]") {
             let _ = splash.remove_attribute("data-opening");
             let _ = splash.set_attribute("data-opening-failed", "");
@@ -84,7 +86,9 @@ pub fn show_panic(name: &str, why: &str) {
 
 /// Today, in days since 1970 (UTC, as Home says it).
 pub fn today_days() -> i64 {
-    let ms = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    let ms = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
     ms.div_euclid(86_400_000)
 }
 
@@ -97,7 +101,9 @@ pub fn use_width() -> Signal<f64> {
 pub fn touched() -> bool {
     #[cfg(target_arch = "wasm32")]
     {
-        web_sys::window().and_then(|window| window.match_media("(pointer: coarse)").ok().flatten()).is_some_and(|query| query.matches())
+        web_sys::window()
+            .and_then(|window| window.match_media("(pointer: coarse)").ok().flatten())
+            .is_some_and(|query| query.matches())
     }
     #[cfg(not(target_arch = "wasm32"))]
     false
@@ -135,7 +141,10 @@ fn use_side(read: fn() -> f64) -> Signal<f64> {
 fn inner_width() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
-        web_sys::window().and_then(|window| window.inner_width().ok()).and_then(|width| width.as_f64()).unwrap_or(1440.0)
+        web_sys::window()
+            .and_then(|window| window.inner_width().ok())
+            .and_then(|width| width.as_f64())
+            .unwrap_or(1440.0)
     }
     #[cfg(not(target_arch = "wasm32"))]
     1440.0
@@ -144,7 +153,10 @@ fn inner_width() -> f64 {
 fn inner_height() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
-        web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64()).unwrap_or(900.0)
+        web_sys::window()
+            .and_then(|window| window.inner_height().ok())
+            .and_then(|height| height.as_f64())
+            .unwrap_or(900.0)
     }
     #[cfg(not(target_arch = "wasm32"))]
     900.0

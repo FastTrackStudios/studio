@@ -140,7 +140,10 @@ pub fn measured(left: &[f64], right: &[f64], sample_rate: f64) -> Tail {
     let mut points = [(0.0_f64, 0.0_f64); STEPS];
     for (k, point) in points.iter_mut().enumerate() {
         let hz = 31.25 * (num::count_to_f64(k) / 3.0).exp2();
-        *point = (hz, measured_t60(left, right, sample_rate, hz.min(sample_rate * 0.42)).unwrap_or(overall));
+        *point = (
+            hz,
+            measured_t60(left, right, sample_rate, hz.min(sample_rate * 0.42)).unwrap_or(overall),
+        );
     }
     let mut tail = Tail::from_curve(|hz| {
         let [first, ..] = points;
@@ -148,10 +151,13 @@ pub fn measured(left: &[f64], right: &[f64], sample_rate: f64) -> Tail {
         if hz <= first.0 {
             return first.1;
         }
-        points.windows(2).find(|w| w.get(1).is_some_and(|p| hz <= p.0)).map_or(last.1, |w| match w {
-            [(f0, t0), (f1, t1)] => (t1 - t0).mul_add((hz / f0).ln() / (f1 / f0).ln(), *t0),
-            _ => last.1,
-        })
+        points
+            .windows(2)
+            .find(|w| w.get(1).is_some_and(|p| hz <= p.0))
+            .map_or(last.1, |w| match w {
+                [(f0, t0), (f1, t1)] => (t1 - t0).mul_add((hz / f0).ln() / (f1 / f0).ln(), *t0),
+                _ => last.1,
+            })
     });
     tail.overall = num::f64_to_f32(overall);
     tail

@@ -463,7 +463,9 @@ impl SectionType {
                 // bar count is no track: `[Chords In] 2`.
                 let name_lower = name.to_lowercase();
                 let first_word = name_lower.split_whitespace().next().unwrap_or("");
-                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word) && (remaining.is_empty() || MeasureExpression::parse(remaining).is_none()) {
+                if ["chords", "melody", "rhythm", "lyrics"].contains(&first_word)
+                    && (remaining.is_empty() || MeasureExpression::parse(remaining).is_none())
+                {
                     return None; // This is a track marker, not a section
                 }
 
@@ -635,7 +637,9 @@ fn extract_same_as(input: &str) -> (&str, Option<SectionType>) {
     }
     // `= CH 1`: the first chorus written, by name (`Chorus 1`), as the
     // parser keeps every written section under its type's count.
-    let numbered = name.rsplit_once(char::is_whitespace).and_then(|(kind, n)| Some((kind.trim(), n.parse::<u32>().ok().filter(|n| *n > 0)?)));
+    let numbered = name
+        .rsplit_once(char::is_whitespace)
+        .and_then(|(kind, n)| Some((kind.trim(), n.parse::<u32>().ok().filter(|n| *n > 0)?)));
     let resolved = if tail.starts_with('[') {
         SectionType::Custom(name.to_string())
     } else if let Some((kind, n)) = numbered

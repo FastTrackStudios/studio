@@ -100,7 +100,10 @@ pub fn it_refuses_what_the_rule_refuses<G: Graph>(new: impl Fn() -> G) {
 
     assert_eq!(
         graph.connect(sound, "out", picture, "in"),
-        Err(GraphError::Connect(ConnectError::KindMismatch { from: "sound", to: "picture" }))
+        Err(GraphError::Connect(ConnectError::KindMismatch {
+            from: "sound",
+            to: "picture"
+        }))
     );
     assert_eq!(
         graph.connect(other_picture, "out", screen, "in"),

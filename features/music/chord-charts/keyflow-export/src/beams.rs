@@ -27,7 +27,12 @@ fn group(at: Ticks, (beats, value): (u8, u8)) -> Ticks {
 /// Each note's `<beam>`s, the eighths' first. `by_hand` are those written in
 /// place of the meter's own, the first and last note of each; `stands` says
 /// which may have one: a note that's drawn with a stem.
-pub(crate) fn beams(notes: &[Written], meter: (u8, u8), by_hand: &[(usize, usize)], stands: impl Fn(&Written) -> bool) -> Vec<Vec<&'static str>> {
+pub(crate) fn beams(
+    notes: &[Written],
+    meter: (u8, u8),
+    by_hand: &[(usize, usize)],
+    stands: impl Fn(&Written) -> bool,
+) -> Vec<Vec<&'static str>> {
     let level = |at: Option<usize>| {
         at.and_then(|at| notes.get(at))
             .filter(|note| stands(note))
@@ -41,9 +46,7 @@ pub(crate) fn beams(notes: &[Written], meter: (u8, u8), by_hand: &[(usize, usize
     (0..notes.len())
         .map(|at| {
             let own = level(Some(at));
-            let beside = |other: Option<usize>| {
-                other.filter(|other| *other < notes.len() && beam_of(*other) == beam_of(at))
-            };
+            let beside = |other: Option<usize>| other.filter(|other| *other < notes.len() && beam_of(*other) == beam_of(at));
             let (before, after) = (level(beside(at.checked_sub(1))), level(beside(Some(at + 1))));
             if before == 0 && after == 0 {
                 return Vec::new();
