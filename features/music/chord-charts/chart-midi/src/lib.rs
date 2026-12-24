@@ -35,9 +35,12 @@ use midi_conventions::chart as convention;
 use midi_item::{Body, Event, EventId, MidiItem, Notation, NotationKind, Note, NoteId, TICKS_PER_QUARTER, TextKind};
 use spelling::Spelling;
 
+use crate::loudness::{Loudness, chord_louder, louder, struck};
+
 /// A chart's melodies: by the melody's number, then each part's name, its notes (tick, text).
 type Melodies = BTreeMap<usize, BTreeMap<String, Vec<(i64, String)>>>;
 
+pub mod loudness;
 pub mod piano;
 pub mod shape;
 
@@ -77,7 +80,8 @@ pub mod names {
     /// when it has a pitch, at its place when not (a rest, a slash).
     pub const MELODY: &str = "keyflow.melody";
     /// On a chord's root note, on a repeat's later pass: which pass. The
-    /// chord sounds; the chart is read from the first pass.
+    /// chord sounds; the chart is read from the first pass. On a melody's
+    /// notes too.
     pub const PASS: &str = "keyflow.pass";
     /// On a chord's root note: which chord of its bar it is, written, 0 up.
     pub const ROOT: &str = "keyflow.root";
@@ -299,6 +303,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
     for (name, value) in written {
         add(&mut item, 0, custom(names::SETTING, [name, value]));
     }
+    let loudness = Loudness::of(chart);
     let mut key = chart.initial_key.clone();
     if let Some(k) = &key {
         write_key(&mut item, 0, k);
@@ -350,9 +355,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
                 changes.range(..=first).next_back().map_or(chart.initial_key.as_ref(), |(_, key)| Some(*key))
             });
             match own.flatten().filter(|own| Some(*own) != key.as_ref()) {
-                Some(own) => write_pass(&mut item, sounds(chart, bars, k), measure, Some(own), &mut spelling::Region::new(signature(own)), at, bar.pass),
-                None => write_pass(&mut item, sounds(chart, bars, k), measure, key.as_ref(), &mut region, at, bar.pass),
+                Some(own) => write_pass(&mut item, sounds(chart, bars, k), measure, Some(own), &mut spelling::Region::new(signature(own)), at, bar, &loudness),
+                None => write_pass(&mut item, sounds(chart, bars, k), measure, key.as_ref(), &mut region, at, bar, &loudness),
             }
+            write_melodies(&mut item, measure, at, bar, &loudness);
             continue;
         }
         let mut values = vec![format!("{}/{}", ts.0, ts.1)];
@@ -390,9 +396,10 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             match element {
                 RhythmElement::Chord(chord) if chord.full_symbol == "s" => add(&mut item, place, custom(names::SPACE, [rest_text(&chord.rhythm)])),
                 RhythmElement::Chord(chord) => {
+                    let velocity = struck(loudness.at(bar.section, bar.index, start) + chord_louder(&chord.commands));
                     let start = (at + ticks(start)).max(0);
                     let end = (at + ticks(end)).max(start + 1);
-                    write_chord(&mut item, chord, key.as_ref(), &mut region, start, end - start, nth);
+                    write_chord(&mut item, chord, key.as_ref(), &mut region, (start, end - start, velocity), nth);
                     nth += 1;
                 }
                 RhythmElement::Rest(rest) => add(&mut item, place, custom(names::REST, [rest_text(&rest.rhythm)])),
@@ -400,7 +407,7 @@ pub fn write(chart: &Chart, bars: &[PlacedBar]) -> MidiItem {
             }
         }
         write_marks(&mut item, measure, at, per_beat);
-        write_melodies(&mut item, measure, at);
+        write_melodies(&mut item, measure, at, bar, &loudness);
     }
     for change in &chart.tempo_changes {
         // Its place is its bar within its section, and the beat in that bar;
@@ -478,18 +485,22 @@ pub fn sounds(chart: &Chart, bars: &[PlacedBar], k: usize) -> Vec<Sounds> {
     out
 }
 
-/// A repeat's later pass of a bar: its chords sound, marked with their pass.
-fn write_pass(item: &mut MidiItem, sounds: Vec<Sounds>, measure: &chord_chart::chart::types::Measure, key: Option<&chord_chart::Key>, region: &mut spelling::Region, at: i64, pass: u32) {
+/// A repeat's later pass of a bar: its chords sound, marked with their pass
+/// and with what says how they're played.
+#[allow(clippy::too_many_arguments)]
+fn write_pass(item: &mut MidiItem, sounds: Vec<Sounds>, measure: &chord_chart::chart::types::Measure, key: Option<&chord_chart::Key>, region: &mut spelling::Region, at: i64, bar: &PlacedBar, loudness: &Loudness) {
     for (element, Sounds { start, end, .. }) in measure.rhythm_elements.iter().zip(sounds) {
         if let RhythmElement::Chord(chord) = element
             && chord.full_symbol != "s"
         {
+            let velocity = struck(loudness.at(bar.section, bar.index, start) + chord_louder(&chord.commands));
             let start = (at + ticks(start)).max(0);
             let end = (at + ticks(end)).max(start + 1);
             let first = item.notes.len() as u64;
-            write_chord(item, chord, key, region, start, end - start, 0);
-            if item.notes.len() as u64 > first {
-                item.notation.insert(NoteId(first), vec![Notation::custom(names::PASS, [pass.to_string()])]);
+            write_chord(item, chord, key, region, (start, end - start, velocity), 0);
+            if let Some(notation) = item.notation.get_mut(&NoteId(first)) {
+                notation.retain(|n| n.kind == NotationKind::Articulation || n.name == names::RHYTHM);
+                notation.insert(0, Notation::custom(names::PASS, [bar.pass.to_string()]));
             }
         }
     }
@@ -503,8 +514,8 @@ fn write_key(item: &mut MidiItem, at: i64, key: &chord_chart::Key) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn write_chord(item: &mut MidiItem, chord: &ChordInstance, key: Option<&chord_chart::Key>, region: &mut spelling::Region, start: i64, length: i64, nth: usize) {
+/// `chord` from `start` for `length`, struck at `velocity`.
+fn write_chord(item: &mut MidiItem, chord: &ChordInstance, key: Option<&chord_chart::Key>, region: &mut spelling::Region, (start, length, velocity): (i64, i64, u8), nth: usize) {
     let Some(root) = chord.root.resolve(key) else { return };
     let intervals: Vec<u8> = chord.parsed.semitone_sequence().into_iter().filter(|s| *s != 0).collect();
     let tones = spelling::chord_tones(&intervals);
@@ -516,7 +527,7 @@ fn write_chord(item: &mut MidiItem, chord: &ChordInstance, key: Option<&chord_ch
             None => region.spell(note.pitch, None, None),
         };
         let id = NoteId(item.notes.len() as u64);
-        item.notes.insert(id, Note { spelling: Some(spelt), ..note });
+        item.notes.insert(id, Note { spelling: Some(spelt), velocity, ..note });
         if n == 0 {
             item.notation.insert(id, chord_notation(chord, nth));
         }
@@ -529,8 +540,9 @@ pub const MELODY_CHANNEL: u8 = 1;
 
 /// A bar's melodies (`<< … ; m{ … } >>`): a pitched note as a MIDI note on
 /// [`MELODY_CHANNEL`] (plus its voice), spelt by its own name; a rest or
-/// a slash as notation at its place. Each carries its written token.
-fn write_melodies(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure, at: i64) {
+/// a slash as notation at its place. Each carries its written token. On a
+/// repeat's later pass only the notes are, marked with it.
+fn write_melodies(item: &mut MidiItem, measure: &chord_chart::chart::types::Measure, at: i64, bar: &PlacedBar, loudness: &Loudness) {
     for (voice, melody) in measure.melodies.iter().enumerate() {
         let mut beat = 0.0;
         for note in &melody.notes {
@@ -549,10 +561,15 @@ fn write_melodies(item: &mut MidiItem, measure: &chord_chart::chart::types::Meas
                     let pitch = ((i32::from(octave) + 1) * 12 + i32::from(spelt.pitch_class())) as u8;
                     let id = NoteId(item.notes.len() as u64);
                     let channel = MELODY_CHANNEL.saturating_add(u8::try_from(voice).unwrap_or(0)).min(15);
-                    let sounding = Note { channel, spelling: Some(spelt), ..Note::new(start, ticks(length).max(1), pitch, convention::VELOCITY) };
+                    let marked = |name: &str| note.articulations.iter().any(|mark| mark == name);
+                    // The tune over its chords.
+                    let level = loudness.at(bar.section, bar.index, beat) + 10.0 + louder(marked("marcato"), marked("accent"));
+                    let sounding = Note { channel, spelling: Some(spelt), ..Note::new(start, ticks(length).max(1), pitch, struck(level)) };
                     item.notes.insert(id, sounding);
-                    item.notation.insert(id, vec![token]);
+                    let pass = (bar.pass != 1).then(|| Notation::custom(names::PASS, [bar.pass.to_string()]));
+                    item.notation.insert(id, pass.into_iter().chain([token]).collect());
                 }
+                _ if bar.pass != 1 => {}
                 _ => add(item, start, Body::Notation { notation: token }),
             }
             beat += length;
@@ -810,6 +827,9 @@ pub fn read(item: &MidiItem) -> Result<String, NotAChart> {
     // their root note, when it has moved), written by their root's notation.
     let mut starts: BTreeMap<i64, Vec<(&NoteId, &Note)>> = BTreeMap::new();
     for (id, note) in &item.notes {
+        if note.channel >= MELODY_CHANNEL && item.notation.get(id).is_some_and(|l| l.iter().any(|n| n.name == names::PASS)) {
+            continue;
+        }
         if let Some(token) = item.notation.get(id).and_then(|l| l.iter().find(|n| n.name == names::MELODY)) {
             let voice = token.values.first().cloned().unwrap_or_default();
             let written = melody_token(token.values.get(1).map_or("", String::as_str), note);
