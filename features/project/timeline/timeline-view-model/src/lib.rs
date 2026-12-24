@@ -105,6 +105,9 @@ pub struct ItemRow {
     pub media: Option<media::MediaId>,
     pub offset: Seconds,
     pub rate: f64,
+    /// How its media plays under it when that isn't its offset and rate
+    /// alone: stretch markers, backwards.
+    pub warp: Option<std::sync::Arc<audio_item::warp::Warp>>,
     /// Its fades' lengths, seconds: drawn as shaded corners with a handle
     /// where each ends (an overlap's crossfade is the two drawn together).
     pub fade_in: f64,
@@ -112,6 +115,19 @@ pub struct ItemRow {
     /// The take lane it's on, when its track has lanes: drawn in that
     /// lane's band when they're shown, and only when it plays when not.
     pub lane: Option<comping::LaneId>,
+}
+
+impl ItemRow {
+    /// Which second of its media plays when.
+    #[must_use]
+    pub fn plays(&self) -> audio_item::warp::Warp {
+        self.warp.as_deref().cloned().unwrap_or_else(|| audio_item::warp::Warp::straight(self.offset.as_seconds(), self.rate))
+    }
+}
+
+/// An item's warp, when its offset and rate don't say it all.
+fn warp_of(item: &item::Item) -> Option<std::sync::Arc<audio_item::warp::Warp>> {
+    (item.reversed || !item.stretch_markers.is_empty()).then(|| std::sync::Arc::new(audio_item::warp::Warp::of(item)))
 }
 
 /// What an item shows of its content: REAPER's waveform or note preview.
@@ -356,6 +372,7 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 media: audio_item::AudioItem::from_data(&item.data).filter(|_| item.kind == audio_item::KIND).map(|audio| audio.source),
                 offset: Seconds(item.offset),
                 rate: item.rate,
+                warp: warp_of(item),
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
                 lane: item.lane,
@@ -887,6 +904,7 @@ impl ItemsMemo {
                     media: memo.media.clone(),
                     offset: Seconds(item.offset),
                     rate: item.rate,
+                    warp: warp_of(item),
                     fade_in: item.fade_in.seconds,
                     fade_out: item.fade_out.seconds,
                     lane: item.lane,

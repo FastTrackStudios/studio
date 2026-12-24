@@ -365,6 +365,11 @@ pub enum Op {
     Semitone(bool),
     /// Ctrl+↑ / Ctrl+↓: an octave.
     Octave(bool),
+    /// Alt+Shift+↑ / ↓: a step of the key (a chord symbol's root too).
+    Diatonic(bool),
+    /// R: the selected note, chord or rest entered again at the cursor, as
+    /// long as it is.
+    Repeat,
     /// Del: the selected note becomes a rest.
     Delete,
     /// → / ←: the next or previous note or rest.
@@ -388,10 +393,10 @@ pub enum Op {
     /// J: the selected note spelled the next way that sounds the same
     /// (`C#` → `Db`), MuseScore's respell.
     Respell,
-    /// Alt+1–9: a note that interval above the selected note's chord (its
-    /// top note) added to it, in the key: MuseScore's "add interval". Below
-    /// (negative): that interval under its lowest note, MuseScore's "add
-    /// interval below", which has no key of its own.
+    /// Alt+1–9, 0 (a tenth): a note that interval above the selected note's
+    /// chord (its top note) added to it, in the key: MuseScore's "add
+    /// interval". Below (negative, Alt+Shift): that interval under its
+    /// lowest note.
     Interval(i8),
     /// A click on the staff in note input: a note at staff step `step`
     /// (`Pitch::step`) entered at the cursor, the bar's accidental for it
@@ -482,6 +487,7 @@ impl Op {
             | Self::AddToChord(_)
             | Self::Interval(_)
             | Self::Respell
+            | Self::Repeat
             | Self::EnterStep(_)
             | Self::Double
             | Self::Halve
@@ -492,13 +498,109 @@ impl Op {
             // A duration key enters a note only in input by duration; ↑ ↓
             // there move the pitch cursor, elsewhere the selected note.
             Self::Duration(_) => matches!(mode, Mode::Duration),
-            Self::Semitone(_) | Self::Octave(_) => !matches!(mode, Mode::Duration),
+            Self::Semitone(_) | Self::Octave(_) | Self::Diatonic(_) => !matches!(mode, Mode::Duration),
             _ => false,
         }
     }
 }
 
+/// What a click on the staff in note input does (MuseScore's): a click
+/// adds the note, Shift+click writes over what is there, a right click
+/// takes away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Put {
+    Add,
+    Replace,
+    Remove,
+}
+
+/// `event` made the notes `notes` (at least one, four at most), lowest first.
+fn stack(event: &mut Event, mut notes: Vec<Pitch>) {
+    notes.sort_by_key(|p| p.midi());
+    event.kind = EventKind::Note(notes[0]);
+    event.above = [notes.get(1).copied(), notes.get(2).copied(), notes.get(3).copied()];
+}
+
 impl InputState {
+    /// A click on the staff: the note on staff step `step` ([`Pitch::step`])
+    /// put exactly at `at`, or taken away. The key signature and the bar's
+    /// earlier accidentals apply to it, unless an accidental is armed.
+    ///
+    /// Added on a note of the chosen duration it joins that note's chord; a
+    /// pitch the chord has already is taken out of it; anywhere else it is
+    /// entered over what is there. The staff holds notes, so notes are what
+    /// the keys enter after it.
+    pub fn put(&mut self, score: &mut Score, at: Pos, step: i32, how: Put) -> Outcome {
+        if self.repitch && how != Put::Remove {
+            return Outcome::refuse("Re-pitch takes its pitches from the keyboard, not the mouse (⌘⇧I to enter notes again)");
+        }
+        if at.bar >= score.bars.len() {
+            return Outcome::refuse("There is no bar there");
+        }
+        score.set_voice(self.voice);
+        self.target = Target::Notes;
+        self.cursor = at;
+        let mut note = None;
+        if let Some(src) = score.replays.get(at.bar).copied().flatten() {
+            note = Some(format!("Bar {} plays bar {} again: written at bar {}", at.bar + 1, src + 1, src + 1));
+            self.cursor.bar = src;
+        }
+        let mut out = self.put_at_cursor(score, step, how);
+        if out.note.is_none() {
+            out.note = note;
+        }
+        out
+    }
+
+    fn put_at_cursor(&mut self, score: &mut Score, step: i32, how: Put) -> Outcome {
+        let at = self.cursor;
+        let natural = Pitch::from_step(step);
+        let alter = self.accidental.unwrap_or_else(|| self.carried(score, natural.letter, natural.octave));
+        let pitch = self.armed(Pitch::new(natural.letter, alter, natural.octave));
+        // The note there: its place in the bar, where it starts, its pitches.
+        let bar = &score.bars[at.bar];
+        let there = bar.index_at(at.tick).map(|i| {
+            let event = &bar.events[i];
+            let pitches: Vec<Pitch> = event.pitch().into_iter().chain(event.above.iter().flatten().copied()).collect();
+            (i, bar.starts()[i], event.duration, pitches)
+        });
+        match (how, there) {
+            (Put::Remove, there) => {
+                let Some((i, start, duration, mut pitches)) = there.filter(|(_, _, _, pitches)| !pitches.is_empty()) else {
+                    return Outcome::default();
+                };
+                if let Some(why) = score.read_only.get(at.bar).cloned().flatten().or_else(|| bar.locked.clone()) {
+                    return Outcome::refuse(format!("Bar {} cannot be edited here: {why}", at.bar + 1));
+                }
+                let event = &mut score.bars[at.bar].events[i];
+                match pitches.iter().position(|p| p.step() == step) {
+                    // One note of a chord: the others stay.
+                    Some(n) if pitches.len() > 1 => {
+                        pitches.remove(n);
+                        stack(event, pitches);
+                    }
+                    _ => *event = Event::rest(duration),
+                }
+                self.cursor = Pos { bar: at.bar, tick: start };
+                self.selected = Some(self.cursor);
+                Outcome::bars(vec![at.bar])
+            }
+            (Put::Add, Some((_, start, duration, pitches))) if !self.rest && start == at.tick && duration == self.duration && !pitches.is_empty() => {
+                if pitches.contains(&pitch) {
+                    self.selected = Some(at);
+                    self.accidental = None;
+                    // Clicked again: out of the chord. A note alone stays, so
+                    // a double click enters one note.
+                    return if pitches.len() > 1 { self.put_at_cursor(score, step, Put::Remove) } else { Outcome::default() };
+                }
+                self.pitch = pitch;
+                self.add_at_cursor(score).unwrap_or_else(|| self.enter(score, EventKind::Note(pitch)))
+            }
+            _ if self.rest => self.enter(score, EventKind::Rest),
+            _ => self.enter(score, EventKind::Note(pitch)),
+        }
+    }
+
     /// `op` applied: the state moved and `score`'s bars changed as it says.
     ///
     /// An edit on a bar whose section plays an earlier section's again
@@ -693,6 +795,25 @@ impl InputState {
                 }
                 self.repitch(score, |p| p.octave_shift(up))
             }
+            Op::Diatonic(up) => {
+                if self.mode == Mode::Duration {
+                    return self.apply_op(score, Op::Semitone(up));
+                }
+                let by = if up { 1 } else { -1 };
+                let key: Vec<i8> = (0..7).map(|step| score.key_alter(Pitch::from_step(step).letter)).collect();
+                let stepped = move |p: Pitch| {
+                    let to = Pitch::from_step(p.step() + by);
+                    Pitch::new(to.letter, key[to.step().rem_euclid(7) as usize], to.octave)
+                };
+                if self.target == Target::Chords {
+                    return self.rechord(score, |t| {
+                        let letter = t.chars().find(char::is_ascii_alphabetic)?;
+                        ('A'..='G').contains(&letter).then(|| stepped(Pitch::new(letter, 0, 4))).and_then(|p| with_root(t, p))
+                    });
+                }
+                self.repitch(score, stepped)
+            }
+            Op::Repeat => self.repeat(score),
             Op::Delete if self.target == Target::Chords => self.rechord_slot(score, Slot::Rest),
             Op::Delete => self.delete(score),
             Op::Next => {
@@ -789,6 +910,51 @@ impl InputState {
                 }
             }),
         }
+    }
+
+    /// `R`: what is selected entered again at the cursor, as long as it is.
+    /// With the cursor on it still (it was clicked, not just entered), after it.
+    fn repeat(&mut self, score: &mut Score) -> Outcome {
+        let Some(from) = self.selected else {
+            return Outcome::refuse("Select a note or chord to repeat");
+        };
+        let note = self.selected_event(score).map(|(b, i)| score.bars[b].events[i].clone());
+        let chord = self.selected_chord(score).map(|(b, i)| score.chords[b].events[i].clone());
+        if self.cursor == from {
+            self.step_event(score, true);
+            if self.cursor == from {
+                return Outcome::refuse("There is no room after it to repeat it");
+            }
+        }
+        let (chosen, armed) = (self.duration, self.accidental.take());
+        let at = self.cursor;
+        let mut out = match (self.target, note, chord) {
+            (Target::Chords, _, Some(chord)) => {
+                self.duration = chord.duration;
+                self.enter_chord(score, &chord.slot)
+            }
+            (Target::Notes, Some(note), _) => {
+                self.duration = note.duration;
+                let out = self.enter(score, note.kind);
+                // The rest of its chord, in the next bar's part of it too.
+                for (n, bar) in out.changed.iter().enumerate() {
+                    let tick = if n == 0 { at.tick } else { 0 };
+                    if let Some(i) = score.bars[*bar].index_at(tick) {
+                        score.bars[*bar].events[i].above = note.above;
+                    }
+                }
+                out
+            }
+            _ => Outcome::refuse("Nothing there to repeat"),
+        };
+        self.duration = chosen;
+        self.accidental = armed;
+        if out.changed.is_empty() && out.refused.is_some() {
+            self.cursor = from;
+            self.selected = Some(from);
+            out.note = None;
+        }
+        out
     }
 
     /// The selected note or chord's length made `to` of it, what follows
@@ -1144,11 +1310,8 @@ impl InputState {
             return Some(Outcome::refuse("A chord of notes holds four notes at most here"));
         };
         *slot = Some(new);
-        // Lowest first.
-        let mut all: Vec<Pitch> = std::iter::once(base).chain(event.above.iter().flatten().copied()).collect();
-        all.sort_by_key(|p| p.midi());
-        event.kind = EventKind::Note(all[0]);
-        event.above = [all.get(1).copied(), all.get(2).copied(), all.get(3).copied()];
+        let all = std::iter::once(base).chain(event.above.iter().flatten().copied()).collect();
+        stack(event, all);
         let end = at.tick + event.duration.ticks();
         self.selected = Some(at);
         self.cursor = if end >= score.bars[at.bar].length && at.bar + 1 < score.bars.len() {
@@ -1165,10 +1328,10 @@ impl InputState {
     /// added to the chord; `-n`, as far under its lowest note.
     fn add_interval(&mut self, score: &mut Score, n: i8) -> Outcome {
         if self.target == Target::Chords {
-            return Outcome::refuse("Alt+1–9 adds an interval to a chord of notes: switch to entering notes");
+            return Outcome::refuse("Alt+1–0 adds an interval to a chord of notes: switch to entering notes");
         }
-        if !(1..=9).contains(&n.unsigned_abs()) {
-            return Outcome::refuse("An interval from a unison (1) to a ninth (9)");
+        if !(1..=10).contains(&n.unsigned_abs()) {
+            return Outcome::refuse("An interval from a unison (1) to a tenth (10)");
         }
         let Some((bar, i)) = self.selected_event(score) else {
             return Outcome::refuse("Select a note to add an interval to");
@@ -1989,6 +2152,85 @@ mod tests {
         assert_eq!(&notes(&s.bars[0])[..2], ["F♯54", "A44"], "the key's sharp applies");
     }
 
+    fn step(letter: char, octave: i8) -> i32 {
+        Pitch::new(letter, 0, octave).step()
+    }
+
+    #[test]
+    fn a_click_puts_the_note_exactly_where_it_was_clicked() {
+        let mut s = score(2);
+        // From chord symbols: the staff holds notes.
+        let mut i = InputState { mode: Mode::NoteName, ..InputState::default() };
+        let out = i.put(&mut s, Pos { bar: 0, tick: 192 }, step('D', 3), Put::Add);
+        assert_eq!((out.changed, out.refused), (vec![0], None));
+        assert_eq!(notes(&s.bars[0]), ["r2", "D34", "r4"]);
+        assert_eq!(i.target, Target::Notes);
+        assert_eq!(i.selected, Some(Pos { bar: 0, tick: 192 }), "the note entered is selected");
+        assert_eq!(i.cursor, Pos { bar: 0, tick: 288 }, "and the cursor past it");
+    }
+
+    #[test]
+    fn clicks_on_one_beat_stack_a_chord_and_shift_writes_over_it() {
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let at = Pos::default();
+        i.put(&mut s, at, step('E', 4), Put::Add);
+        i.put(&mut s, at, step('C', 4), Put::Add);
+        let chord = &s.bars[0].events[0];
+        assert_eq!((chord.pitch(), chord.above[0]), (Some(Pitch::new('C', 0, 4)), Some(Pitch::new('E', 0, 4))), "lowest first");
+        // A pitch it has already comes out of it.
+        i.put(&mut s, at, step('E', 4), Put::Add);
+        assert_eq!((s.bars[0].events[0].pitch(), s.bars[0].events[0].above[0]), (Some(Pitch::new('C', 0, 4)), None));
+        // A note alone stays when it is clicked again.
+        let again = i.put(&mut s, at, step('C', 4), Put::Add);
+        assert_eq!(again, Outcome::default());
+        assert_eq!(notes(&s.bars[0])[0], "C44");
+        i.put(&mut s, at, step('G', 4), Put::Add);
+        i.put(&mut s, at, step('A', 4), Put::Replace);
+        assert_eq!((notes(&s.bars[0])[0].as_str(), s.bars[0].events[0].above[0]), ("A44", None));
+    }
+
+    #[test]
+    fn a_right_click_takes_away_one_note_of_a_chord_then_leaves_a_rest() {
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        let at = Pos { bar: 0, tick: 96 };
+        i.put(&mut s, at, step('C', 4), Put::Add);
+        i.put(&mut s, at, step('E', 4), Put::Add);
+        i.put(&mut s, at, step('C', 4), Put::Remove);
+        assert_eq!(notes(&s.bars[0])[1], "E44");
+        i.put(&mut s, at, step('A', 2), Put::Remove);
+        assert_eq!(notes(&s.bars[0])[1], "r4", "anywhere on it takes the last one");
+        assert_eq!(i.put(&mut s, at, step('A', 2), Put::Remove), Outcome::default(), "a rest has nothing to take");
+    }
+
+    #[test]
+    fn a_click_takes_the_key_and_an_armed_accidental_and_the_rest_tool_a_rest() {
+        let mut s = score(1);
+        s.key = [0, 0, 0, 1, 0, 0, 0]; // G major: F#
+        let mut i = input(Mode::NoteName);
+        i.put(&mut s, Pos::default(), step('F', 4), Put::Add);
+        i.accidental = Some(0);
+        i.put(&mut s, Pos { bar: 0, tick: 96 }, step('F', 4), Put::Add);
+        assert_eq!(&notes(&s.bars[0])[..2], ["F♯44", "F44"]);
+        assert_eq!(i.accidental, None, "used up");
+        i.rest = true;
+        i.put(&mut s, Pos::default(), step('F', 4), Put::Add);
+        assert_eq!(notes(&s.bars[0])[0], "r4");
+    }
+
+    #[test]
+    fn a_click_on_a_replayed_bar_is_written_to_the_bar_it_plays() {
+        let mut s = score(2);
+        s.replays[1] = Some(0);
+        let mut i = input(Mode::NoteName);
+        let out = i.put(&mut s, Pos { bar: 1, tick: 0 }, step('C', 4), Put::Add);
+        assert_eq!(out.changed, [0]);
+        assert!(out.note.is_some_and(|note| note.contains("Bar 2 plays bar 1")));
+        s.bars[0].locked = Some("a tuplet".into());
+        assert!(i.put(&mut s, Pos::default(), step('C', 4), Put::Remove).refused.is_some());
+    }
+
     #[test]
     fn an_accidental_holds_to_the_barline() {
         let mut s = score(2);
@@ -2101,6 +2343,42 @@ mod tests {
         // Off: letters enter notes again.
         i.apply(&mut s, Op::Repitch);
         assert!(!i.repitch);
+    }
+
+    #[test]
+    fn r_enters_the_selected_note_again_with_its_chord_and_its_length() {
+        let mut s = score(2);
+        let mut i = input(Mode::NoteName);
+        i.apply(&mut s, Op::Duration(Half));
+        i.apply(&mut s, Op::Letter('C'));
+        i.apply(&mut s, Op::Interval(3));
+        // The duration chosen since doesn't matter, and stays chosen.
+        i.apply(&mut s, Op::Duration(Quarter));
+        i.apply(&mut s, Op::Repeat);
+        i.apply(&mut s, Op::Repeat);
+        let (a, b, c) = (&s.bars[0].events[0], &s.bars[0].events[1], &s.bars[1].events[0]);
+        assert_eq!((a.kind, a.above, a.duration), (b.kind, b.above, b.duration));
+        assert_eq!((a.kind, a.above, a.duration), (c.kind, c.above, c.duration), "on into the next bar");
+        assert_eq!(i.duration, Duration::new(Quarter));
+        assert!(b.above[0].is_some(), "the chord's third too");
+        // On a note clicked: after it, not over it.
+        i.apply(&mut s, Op::MoveTo(Pos { bar: 1, tick: 0 }));
+        i.apply(&mut s, Op::Repeat);
+        assert_eq!(s.bars[1].events[1].kind, s.bars[1].events[0].kind);
+    }
+
+    #[test]
+    fn a_diatonic_step_stays_in_the_key_for_notes_and_chord_roots() {
+        let mut s = score(1);
+        let mut i = input(Mode::NoteName);
+        i.apply(&mut s, Op::Duration(Quarter));
+        i.apply(&mut s, Op::Letter('E'));
+        let from = s.bars[0].events[0].pitch().unwrap();
+        i.apply(&mut s, Op::Diatonic(true));
+        let up = s.bars[0].events[0].pitch().unwrap();
+        assert_eq!((up.step(), up.alter), (from.step() + 1, s.key_alter('F')));
+        i.apply(&mut s, Op::Diatonic(false));
+        assert_eq!(s.bars[0].events[0].pitch().unwrap(), from);
     }
 
     #[test]

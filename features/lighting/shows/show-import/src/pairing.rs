@@ -54,6 +54,9 @@ pub struct Venue {
     /// a level, where its moving heads may point and its cap on a strobe's
     /// rate.
     pub safety: VenueSafety,
+    /// What its `safety.json` says that couldn't be read or isn't allowed,
+    /// and what plays instead.
+    pub safety_error: Option<String>,
     /// The profile's fallback chains: a role it leaves unbound plays as the
     /// first of these it binds (`Towers` → `Back`).
     pub role_fallbacks: BTreeMap<String, Vec<String>>,
@@ -62,23 +65,66 @@ pub struct Venue {
 /// A venue's part of the safety rules: who's protected, where its moving
 /// heads may point, and its strobe ceiling (`safety.json`: `{"protected":
 /// [...], "movement": [...], "venue_ceiling_hz": 10}`, each optional).
-#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct VenueSafety {
-    #[serde(default)]
     pub protected: Vec<light_safety::Protected>,
-    #[serde(default)]
     pub movement: Vec<light_safety::MovementLimit>,
-    #[serde(default)]
     pub venue_ceiling_hz: Option<f32>,
 }
 
+/// A `safety.json` as written.
+#[derive(serde::Deserialize)]
+struct WrittenSafety {
+    #[serde(default)]
+    protected: Vec<light_safety::Protected>,
+    /// Each limit read on its own: one that doesn't read is no reason to lose
+    /// the venue.
+    #[serde(default)]
+    movement: serde_json::Value,
+    #[serde(default)]
+    venue_ceiling_hz: Option<f32>,
+}
+
+/// A `safety.json` read: what plays, what was brought into range, and what
+/// couldn't be read or isn't allowed.
+struct ReadSafety {
+    safety: VenueSafety,
+    notes: Vec<String>,
+    error: Option<String>,
+}
+
 impl VenueSafety {
-    /// `text` (a `safety.json`), held to the rules an action is: a venue
-    /// can't say what `light_safety` would refuse.
-    fn read(text: &str) -> Result<VenueSafety, String> {
-        let safety: VenueSafety = serde_json::from_str(text).map_err(|why| why.to_string())?;
-        safety.over(&light_safety::SafetyRules::default()).map_err(|why| why.to_string())?;
-        Ok(safety)
+    /// `text` (a `safety.json`), made what `light_safety` allows. A ceiling
+    /// or a level past its range is brought to the end of it (the same bytes),
+    /// and levels the wrong way round are turned, each with a note. A movement
+    /// limit that can't be played keeps the heads it names dark, and is an
+    /// error said; so is one that doesn't name any.
+    fn read(text: &str) -> Result<ReadSafety, String> {
+        let written: WrittenSafety = serde_json::from_str(text).map_err(|why| why.to_string())?;
+        let mut notes = Vec::new();
+        let mut within = |what: &str, value: f32, most: f32| {
+            let held = value.clamp(0.0, most);
+            if held.to_bits() != value.to_bits() {
+                notes.push(format!("safety.json: {what} of {value} is outside 0 to {most}: {held}"));
+            }
+            held
+        };
+        let venue_ceiling_hz = written.venue_ceiling_hz.map(|hz| within("a strobe ceiling", hz, light_safety::DMX_MAX_FLASH_HZ));
+        let mut protected = written.protected;
+        for p in &mut protected {
+            p.min_level = within("a protected level", p.min_level, 1.0);
+            p.max_level = within("a protected level", p.max_level, 1.0);
+        }
+        for p in protected.iter_mut().filter(|p| p.min_level > p.max_level) {
+            notes.push(format!("safety.json: a protected minimum of {} is above its maximum of {}: held between the two", p.min_level, p.max_level));
+            std::mem::swap(&mut p.min_level, &mut p.max_level);
+        }
+        let (movement, wrong) = read_movement(written.movement);
+        Ok(ReadSafety {
+            safety: VenueSafety { protected, movement, venue_ceiling_hz },
+            notes,
+            error: (!wrong.is_empty()).then(|| wrong.join("; ")),
+        })
     }
 
     /// `show`'s rules with the venue's part in place of its own; its strobe
@@ -96,6 +142,48 @@ impl VenueSafety {
     }
 }
 
+/// The movement limits of a `safety.json`, and what's wrong with those that
+/// can't be played: the heads such a one names have nowhere to point, so they
+/// stay dark.
+fn read_movement(written: serde_json::Value) -> (Vec<light_safety::MovementLimit>, Vec<String>) {
+    let (mut limits, mut wrong) = (Vec::new(), Vec::new());
+    let written = match written {
+        serde_json::Value::Null => return (limits, wrong),
+        serde_json::Value::Array(written) => written,
+        other => {
+            wrong.push(format!("movement isn't a list of limits ({other}): no head is limited"));
+            return (limits, wrong);
+        }
+    };
+    for (n, limit) in (1..).zip(written) {
+        let target = limit.get("target").cloned().and_then(|target| serde_json::from_value::<Selection>(target).ok());
+        let read = serde_json::from_value::<light_safety::MovementLimit>(limit).map_err(|why| why.to_string()).and_then(|limit| {
+            let alone = light_safety::SafetyAction::SetMovement { movement: vec![limit] };
+            light_safety::SafetyRules::default().apply(&alone).map(|rules| rules.movement).map_err(|why| why.to_string())
+        });
+        match (read, target) {
+            (Ok(limit), _) => limits.extend(limit),
+            (Err(why), Some(target)) => {
+                wrong.push(format!("movement limit {n}: {why}: the heads it names are kept dark"));
+                limits.extend(nowhere(&target));
+            }
+            (Err(why), None) => wrong.push(format!("movement limit {n}: {why}: it names no heads that can be read, so none are limited by it")),
+        }
+    }
+    (limits, wrong)
+}
+
+/// Two limits with nothing in common: no aim is in both.
+fn nowhere(target: &Selection) -> [light_safety::MovementLimit; 2] {
+    [0.0, 1.0].map(|deg| light_safety::MovementLimit {
+        target: target.clone(),
+        pan: Some(light_safety::Turn { from_deg: deg, to_deg: deg }),
+        tilt: None,
+        max_deg_per_second: None,
+        keep_out: Vec::new(),
+    })
+}
+
 /// Why a venue couldn't be paired.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
 pub enum PairError {
@@ -103,6 +191,9 @@ pub enum PairError {
     NoVenue { venue: String, known: String },
     #[error("venue {venue} doesn't read: {why}")]
     Unreadable { venue: String, why: String },
+    /// The venue plays, but not every rule its `safety.json` has.
+    #[error("venue {venue}'s safety.json: {why}")]
+    Safety { venue: String, why: String },
 }
 
 /// Studio's venues: where a venue is found by name.
@@ -191,12 +282,17 @@ fn read_uncached(dir: &Path, profile: &str) -> Result<Venue, PairError> {
             palettes.push(Palette::new(beam, Body::Beam(body)));
         }
     }
-    let safety = match std::fs::read_to_string(dir.join("safety.json")) {
-        Ok(text) => VenueSafety::read(&text).map_err(|why| fail(format!("safety.json: {why}")))?,
-        Err(_) => VenueSafety::default(),
+    let (safety, safety_error) = match std::fs::read_to_string(dir.join("safety.json")) {
+        Ok(text) => {
+            let read = VenueSafety::read(&text).map_err(|why| fail(format!("safety.json: {why}")))?;
+            notes.extend(read.notes);
+            notes.extend(read.error.iter().map(|why| format!("safety.json: {why}")));
+            (read.safety, read.error)
+        }
+        Err(_) => (VenueSafety::default(), None),
     };
     let role_fallbacks = role_fallbacks(&text);
-    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety, role_fallbacks })
+    Ok(Venue { dir: dir.to_path_buf(), name, fixtures, patch, palettes, colours, library, notes, unknown, safety, safety_error, role_fallbacks })
 }
 
 /// A profile's roles' fallback chains, by role (those with one).
@@ -265,7 +361,7 @@ pub struct Rig<'a> {
     /// The venue paired, read.
     pub venue: Option<Arc<Venue>>,
     /// Why the paired venue couldn't be read (the session's own rig then,
-    /// if it has one).
+    /// if it has one), or which of its safety rules couldn't be played.
     pub error: Option<PairError>,
     /// What the show names that the venue answers only through a role, or
     /// not at all.
@@ -309,9 +405,10 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     }
     let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
     show.palettes.palettes.extend(palettes);
-    // Checked as the venue was read, so never refused here.
+    let error = venue.safety_error.clone().map(|why| PairError::Safety { venue: venue.name.clone(), why });
+    // Made what's allowed as the venue was read, so never refused here.
     let safety = venue.safety.over(&project.safety).unwrap_or_else(|_| project.safety.clone());
-    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), safety: Cow::Owned(safety), venue: Some(venue), error: None, unmapped }
+    Rig { patch: Cow::Owned(patch), fixtures: Cow::Owned(venue.fixtures.clone()), show: Cow::Owned(show), safety: Cow::Owned(safety), venue: Some(venue), error, unmapped }
 }
 
 /// `project` as its paired venue makes it: [`rig`]'s patch, fixture types

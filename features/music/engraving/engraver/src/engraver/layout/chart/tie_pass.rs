@@ -1,7 +1,6 @@
-//! Cross-barline tie rendering for rhythm slashes and melody notes.
-//!
-//! Both passes mirror MuseScore's `Tie` element painted between
-//! consecutive `ChordRest` segments. Living here keeps `mod.rs` lean.
+//! Ties and slurs inside a bar, on rhythm slashes and on melody notes, and
+//! the marks on melody notes. One that leaves the bar is left in the
+//! bar's `open_arcs`, and its line draws it (`spanners`).
 
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::SegmentType;
@@ -14,21 +13,24 @@ use crate::engraver::scene::node::SceneNode;
 use crate::engraver::scene::paint::PaintCommand;
 
 use super::ChartLayoutEngine;
+use super::spanners::{OpenTie, SlurEnd};
 use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
+
+/// How wide Leland's fermata is, in spaces.
+const FERMATA_WIDTH_SP: f64 = 2.488;
 
 impl ChartLayoutEngine {
     /// Add tie arcs on rhythm-slash heads marked `ChordRhythm::Slashes.tied`.
     ///
     /// For each slash chord whose data carries `tied = true`, drapes a tie
     /// arc from the right side of its last segment to the left side of the
-    /// next segment (or just past the measure end when the tie crosses the
-    /// barline). Mirrors MuseScore's `Tie` between rhythm-slash chord-rests.
+    /// next segment. Mirrors MuseScore's `Tie` between rhythm-slash
+    /// chord-rests.
     pub(super) fn add_slash_ties(
         &self,
         measure_result: &mut MeasureScene,
         measure: &crate::chart::types::Measure,
         ctx: &LayoutContext<'_>,
-        tied_in: bool,
     ) {
         let spatium = ctx.spatium();
         let tie_config = SlurTieConfig::default();
@@ -60,10 +62,16 @@ impl ChartLayoutEngine {
             let to = chord_segments.get(last_seg_idx + 1);
             // Segment positions and the measure width are in points.
             let start_x = from.x + spatium;
-            let end_x = match to {
-                Some(seg) => seg.x,
-                None => measure_result.width + spatium * 1.2,
+            let Some(to) = to else {
+                measure_result.open_arcs.ties.push(OpenTie {
+                    x: start_x,
+                    y: staff_y - spatium,
+                    below: true,
+                    on_slash: true,
+                });
+                continue;
             };
+            let end_x = to.x;
             let start = SlurEndpoint {
                 x: start_x,
                 y: staff_y - 1.0 * spatium,
@@ -128,56 +136,26 @@ impl ChartLayoutEngine {
         }
 
         // A chord the next bar pushes back onto this one's last eighth is
-        // held over the barline: its outgoing half runs to the bar's end (the
-        // next bar draws the incoming half, see `tied_into`).
+        // held over the barline.
         for (seg_idx, _symbol) in &measure_result.spillback_positions {
             let Some(from) = chord_segments.get(*seg_idx) else {
                 continue;
             };
-            let tie_y = staff_y - 1.0 * spatium;
-            let start = SlurEndpoint {
+            measure_result.open_arcs.ties.push(OpenTie {
                 x: from.x + 0.9 * spatium,
-                y: tie_y,
-                stem_up: false,
-            };
-            let end = SlurEndpoint {
-                x: measure_result.width + spatium * 1.2,
-                y: tie_y,
-                stem_up: false,
-            };
-            let tie_layout = layout_tie(&start, &end, SlurDirection::Down, 3700 + *seg_idx as u64, spatium, &tie_config);
-            let mut node = SceneNode::anonymous_leaf(tie_layout.commands);
-            node.set_element_type("push_tie");
-            measure_result.scene.add_child(node);
-        }
-
-        // The incoming half of a tie from the bar before: from just left of
-        // this bar's start to its first slash. On a new line this is the
-        // only sign the chord is still held; mid-line it meets the outgoing
-        // half at the barline.
-        if tied_in && let Some(first) = chord_segments.first() {
-            let start = SlurEndpoint {
-                x: -spatium * 0.5,
-                y: staff_y - 1.0 * spatium,
-                stem_up: false,
-            };
-            let end = SlurEndpoint {
-                x: first.x - 0.1 * spatium,
-                y: staff_y - 1.0 * spatium,
-                stem_up: false,
-            };
-            let tie_layout = layout_tie(&start, &end, SlurDirection::Down, 3999, spatium, &tie_config);
-            let mut node = SceneNode::anonymous_leaf(tie_layout.commands);
-            node.set_element_type("chord_tie");
-            measure_result.scene.add_child(node);
+                y: staff_y - spatium,
+                below: true,
+                on_slash: true,
+            });
         }
     }
+
     /// Tie arcs on melody notes: a tie into the next note of the same bar
     /// ends at that note; one into the next bar (a note split at the
-    /// barline, or written `~`) runs to the bar's end, and its other half
-    /// comes in from the start of the next bar. The arc curves away from
-    /// the stem. `across_barlines` turns the barline halves off for styles
-    /// that print the second piece as a fresh attack.
+    /// barline, or written `~`) is left for the line to draw. The arc
+    /// curves away from the stem. `across_barlines` turns those off for
+    /// styles that print the second piece as a fresh attack. In a bar that
+    /// voices share, `voice_above` says which side this one keeps to.
     pub(super) fn add_melody_ties(
         &self,
         measure_result: &mut MeasureScene,
@@ -185,6 +163,7 @@ impl ChartLayoutEngine {
         ctx: &LayoutContext<'_>,
         clef: crate::chart::ChartClef,
         across_barlines: bool,
+        voice_above: Option<bool>,
     ) {
         let spatium = ctx.spatium();
         let tie_config = SlurTieConfig::default();
@@ -221,12 +200,13 @@ impl ChartLayoutEngine {
             let next_stem = measure_result.entry_stem_up.get(i + 1).copied().flatten();
             let next_in_bar = melody_data.segments.get(i + 1).is_some_and(|n| n.tie_from_previous);
             let mixed = segment.tie_to_next && next_stem.is_some_and(|n| n != stem_up);
-            // A tie over the barline is drawn in two halves that cannot see
-            // each other's stems; both belong to one pitch, so the pitch's own
-            // stem side decides for both (middle line and up: stem down, tie
+            // A tie over the barline can't see the stem it runs to; both notes
+            // are one pitch, so the pitch's own stem side decides (middle line and up: stem down, tie
             // above).
-            let over_barline = (segment.tie_to_next && !next_in_bar) || (segment.tie_from_previous && i == 0);
-            let below = if over_barline {
+            let over_barline = segment.tie_to_next && !next_in_bar;
+            let below = if let Some(above) = voice_above {
+                !above
+            } else if over_barline {
                 line.is_some_and(|l| l < 0)
             } else {
                 stem_up && !mixed
@@ -259,49 +239,36 @@ impl ChartLayoutEngine {
                     .get(i + 1)
                     .filter(|n| n.tie_from_previous && !n.is_rest)
                     .and(chord_segments.get(i + 1));
-                let end_x = match next_in_bar {
-                    Some(next) => Some(next.x),
-                    None if across_barlines => Some(measure_result.width + spatium * 0.5),
-                    None => None,
-                };
-                if let Some(end_x) = end_x {
-                    let start = SlurEndpoint {
+                match next_in_bar {
+                    Some(next) => {
+                        let start = SlurEndpoint {
+                            x: note_x + 1.1 * spatium,
+                            y: tie_y,
+                            stem_up: false,
+                        };
+                        let end = SlurEndpoint {
+                            x: next.x - 0.1 * spatium,
+                            y: tie_y,
+                            stem_up: false,
+                        };
+                        let tie_layout = layout_tie(&start, &end, direction, 1000 + i as u64, spatium, &tie_config);
+                        measure_result.scene.add_child(SceneNode::anonymous_leaf(tie_layout.commands));
+                    }
+                    None if across_barlines => measure_result.open_arcs.ties.push(OpenTie {
                         x: note_x + 1.1 * spatium,
                         y: tie_y,
-                        stem_up: false,
-                    };
-                    let end = SlurEndpoint {
-                        x: end_x - 0.1 * spatium,
-                        y: tie_y,
-                        stem_up: false,
-                    };
-                    let tie_layout = layout_tie(&start, &end, direction, 1000 + i as u64, spatium, &tie_config);
-                    measure_result.scene.add_child(SceneNode::anonymous_leaf(tie_layout.commands));
+                        below,
+                        on_slash,
+                    }),
+                    None => {}
                 }
-            }
-
-            // The incoming half of a tie over the barline. A tie from a note
-            // earlier in this bar was drawn whole from that note.
-            if segment.tie_from_previous && i == 0 && across_barlines {
-                let start = SlurEndpoint {
-                    x: -spatium * 0.5,
-                    y: tie_y,
-                    stem_up: false,
-                };
-                let end = SlurEndpoint {
-                    x: note_x - 0.1 * spatium,
-                    y: tie_y,
-                    stem_up: false,
-                };
-                let tie_layout = layout_tie(&start, &end, direction, 2000 + i as u64, spatium, &tie_config);
-                measure_result.scene.add_child(SceneNode::anonymous_leaf(tie_layout.commands));
             }
         }
     }
 
     /// Slurs on melody notes. A slur runs from its start note to its end
-    /// note in the bar; one crossing a barline is drawn to the bar's end and
-    /// picks up from the next bar's start. It goes on the notehead side —
+    /// note in the bar; one crossing a barline is left for the line to draw.
+    /// It goes on the notehead side —
     /// below when every stem under it goes up, above otherwise (stems down,
     /// or mixed: Gould) — and arches over the notes inside it.
     pub(super) fn add_melody_slurs(
@@ -334,7 +301,8 @@ impl ChartLayoutEngine {
                 (top.min(y), bottom.max(y))
             }))
         };
-        let head_x = |i: usize| chord_segments.get(i).map(|s| s.x + 0.6 * spatium);
+        let xs: Vec<f64> = chord_segments.iter().map(|s| s.x).collect();
+        let head_x = |i: usize| xs.get(i).map(|x| x + 0.6 * spatium);
 
         // (first, last, opens_before_bar, runs_past_bar) for each slur here.
         let mut spans: Vec<(usize, usize, bool, bool)> = Vec::new();
@@ -358,7 +326,28 @@ impl ChartLayoutEngine {
             spans.push((start, last, false, true));
         }
 
-        let stem_of = |i: usize| measure_result.entry_stem_up.get(i).copied().flatten();
+        let stems = measure_result.entry_stem_up.clone();
+        let stem_of = |i: usize| stems.get(i).copied().flatten();
+        const STEM: f64 = 3.5;
+        // A note's ink for a slur passing on its `below` side, any stem
+        // reaching that way with it.
+        let note_ink = |i: usize, below: bool| -> Option<kurbo::Rect> {
+            if segs.get(i)?.is_rest {
+                return None;
+            }
+            let x = head_x(i)?;
+            let (top, bottom) = extent(i)?;
+            let reach = match stem_of(i) {
+                Some(up) if up != below => STEM * spatium,
+                _ => 0.5 * spatium,
+            };
+            let (y0, y1) = if below {
+                (top - 0.5 * spatium, bottom + reach)
+            } else {
+                (top - reach, bottom + 0.5 * spatium)
+            };
+            Some(kurbo::Rect::new(x - 0.6 * spatium, y0, x + 0.6 * spatium, y1))
+        };
         for (k, (a, b, from_start, to_end)) in spans.into_iter().enumerate() {
             let stems: Vec<bool> = (a..=b).filter_map(stem_of).collect();
             // Over a barline each half sees only its own bar's stems, and the
@@ -369,7 +358,6 @@ impl ChartLayoutEngine {
             let side = if below { 1.0 } else { -1.0 };
             // Where the slur meets a note: off the head, or — when the stem
             // points into the slur's side — off the stem's tip.
-            const STEM: f64 = 3.5;
             let attach = |i: usize| -> Option<(f64, f64)> {
                 let (top, bottom) = extent(i)?;
                 let (x, y) = (head_x(i)?, if below { bottom } else { top });
@@ -401,37 +389,27 @@ impl ChartLayoutEngine {
             let (Some((xa, ya)), Some((xb, yb))) = (attach(a), attach(b)) else {
                 continue;
             };
-            let start = SlurEndpoint {
-                x: if from_start { -0.5 * spatium } else { xa },
-                y: ya,
-                stem_up: !below,
-            };
-            let end = SlurEndpoint {
-                x: if to_end { measure_result.width + 0.5 * spatium } else { xb },
-                y: yb,
-                stem_up: !below,
-            };
             // The notes it passes over, with any stem reaching its side.
-            let obstacles: Vec<SlurObstacle> = (a + 1..b)
-                .filter_map(|i| {
-                    let x = head_x(i)?;
-                    let (top, bottom) = extent(i)?;
-                    let reach = match stem_of(i) {
-                        Some(up) if up != below => STEM * spatium,
-                        _ => 0.5 * spatium,
-                    };
-                    let (y0, y1) = if below {
-                        (top - 0.5 * spatium, bottom + reach)
-                    } else {
-                        (top - reach, bottom + 0.5 * spatium)
-                    };
-                    Some(SlurObstacle::note(kurbo::Rect::new(x - 0.6 * spatium, y0, x + 0.6 * spatium, y1)))
-                })
-                .collect();
+            if crosses {
+                // To the bar's end, or from its start: the line joins them.
+                let end = |x, y, notes: std::ops::Range<usize>| {
+                    Some(SlurEnd { x, y, under: notes.filter_map(|i| note_ink(i, false)).collect() })
+                };
+                if from_start {
+                    measure_result.open_arcs.slur_in = end(xb, yb, 0..b);
+                } else {
+                    measure_result.open_arcs.slur_out = end(xa, ya, a + 1..segs.len());
+                }
+                continue;
+            }
+            let start = SlurEndpoint { x: xa, y: ya, stem_up: !below };
+            let end = SlurEndpoint { x: xb, y: yb, stem_up: !below };
+            let obstacles: Vec<SlurObstacle> = (a + 1..b).filter_map(|i| note_ink(i, below)).map(SlurObstacle::note).collect();
             let direction = if below { SlurDirection::Down } else { SlurDirection::Up };
             let layout = layout_slur_with_obstacles(&start, &end, direction, &obstacles, 3000 + k as u64, spatium, &config);
             measure_result.scene.add_child(SceneNode::anonymous_leaf(layout.commands));
         }
+        measure_result.open_arcs.notes = (0..segs.len()).filter_map(|i| note_ink(i, false)).collect();
     }
 
     /// Articulations on melody notes, opposite the stem (Gould): staccato,
@@ -467,7 +445,7 @@ impl ChartLayoutEngine {
                 let y = y_of(p, o.unwrap_or(oct));
                 (t.min(y), b.max(y))
             });
-            let x = cs.x + 0.6 * spatium;
+            let x = cs.x + 0.65 * spatium;
             let stem_up = measure_result.entry_stem_up.get(i).copied().flatten().unwrap_or(main > 0.0);
             let above = !stem_up;
             // Stacked outward from the head, close marks first.
@@ -484,7 +462,7 @@ impl ChartLayoutEngine {
                     } else {
                         // fermataAbove, over the stem tip when the stem is up.
                         let reach = if stem_up { top - 3.5 * spatium } else { top };
-                        ('\u{E4C0}', kurbo::Point::new(x, reach.min(-2.0 * spatium) - 1.2 * spatium))
+                        ('\u{E4C0}', kurbo::Point::new(x - FERMATA_WIDTH_SP / 2.0 * spatium, reach.min(-2.0 * spatium) - 0.8 * spatium))
                     };
                     measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::glyph(
                         glyph,
@@ -524,7 +502,7 @@ impl ChartLayoutEngine {
                     offset = (y - if above { top } else { bottom }).abs() + 0.5 * spatium;
                     measure_result.scene.add_child(SceneNode::anonymous_leaf(vec![PaintCommand::glyph(
                         glyph,
-                        kurbo::Point::new(x, y),
+                        kurbo::Point::new(x - kind.glyph_dimensions().0 / 2.0 * spatium * config.scale, y),
                         spatium * config.scale,
                         peniko::Color::BLACK,
                     )]));

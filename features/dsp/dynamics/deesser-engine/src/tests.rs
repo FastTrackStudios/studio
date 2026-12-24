@@ -54,3 +54,36 @@ fn delay_waits_for_graph_and_processing_with_meters_allocates_nothing() {
     });
     assert!(meters.readings().input_peak_db[0] > -30.);
 }
+
+/// Two seconds after a click it is halfway along the trace, at any block
+/// size, and the meters beside it have come down.
+#[test]
+fn the_trace_keeps_time_at_any_block_size_and_allocates_nothing() {
+    for frames in [64_u32, 256, 2_048] {
+        let rate = SampleRate::constant(48_000);
+        let (control, mut p) = Deesser::new(rate);
+        let mut rig = Rig::new(
+            &p,
+            &Format {
+                max_frames: frames,
+                channels: 2,
+                events: 8,
+            },
+        );
+        let blocks = 96_000_u32.div_ceil(frames) + 1;
+        for n in 0..blocks {
+            rig.clear_inputs(frames);
+            if n == 0 {
+                rig.input::<Audio>(0).unwrap().channel_mut(0)[3] = 0.9;
+            }
+            let block = Block::new(u64::from(n) * u64::from(frames), frames, rate);
+            architect::rt::assert_no_alloc(|| rig.run(&mut p, &block));
+        }
+        let readings = control.meters().readings();
+        let outputs: Vec<f32> = readings.history.iter().map(|p| p.output_db).collect();
+        let loudest = (0..outputs.len()).max_by(|a, b| outputs[*a].total_cmp(&outputs[*b])).unwrap();
+        assert!(outputs[loudest] > -6.0, "{frames}: the click is kept: {} dB", outputs[loudest]);
+        assert!((62..=65).contains(&loudest), "{frames}: at {loudest} of 128");
+        assert!(readings.output_peak_db[0] < -60.0, "{frames}: {}", readings.output_peak_db[0]);
+    }
+}

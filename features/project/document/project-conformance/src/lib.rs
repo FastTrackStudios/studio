@@ -585,7 +585,8 @@ fn palette_actions() -> Vec<ProjectAction> {
 
 /// The lighting safety rules: a venue raising its strobe ceiling, the show
 /// setting its own under it and turning strobes off, the house lights
-/// protected through a blackout, the movers kept off the audience, a fade on stop, a panic and its clearing.
+/// protected through a blackout, the movers kept off the audience, a fade on stop that keeps
+/// heads where they point, a panic and its clearing.
 fn safety_actions() -> Vec<ProjectAction> {
     use light_safety::{KeepOut, MovementLimit, OnStop, Protected, SafetyAction as Z, Turn};
     vec![
@@ -616,6 +617,7 @@ fn safety_actions() -> Vec<ProjectAction> {
         }
         .into(),
         Z::SetOnStop { on_stop: OnStop::FadeToBlack { seconds: 2.0 } }.into(),
+        Z::SetOnStopKeepsHeads { keep: true }.into(),
         Z::Panic.into(),
         Z::ClearPanic.into(),
         Z::Panic.into(),

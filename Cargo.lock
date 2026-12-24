@@ -586,6 +586,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "hound",
  "parameters",
  "plugin-instance",
@@ -1763,6 +1764,61 @@ dependencies = [
  "audio",
  "audio-device",
  "time 26.12.3",
+]
+
+[[package]]
+name = "audio-editor"
+version = "26.12.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "thiserror 2.0.21",
+ "track",
+]
+
+[[package]]
+name = "audio-editor-canvas"
+version = "26.12.3"
+dependencies = [
+ "anyrender",
+ "audio-editor",
+ "blitz-dom",
+ "dioxus",
+ "dioxus-native-dom",
+ "frame",
+ "fts-audio-ui",
+ "item",
+ "kurbo 0.13.1",
+ "peniko 0.6.1",
+ "tempo-map",
+ "theme",
+ "time 26.12.3",
+ "web-canvas",
+ "web-time",
+]
+
+[[package]]
+name = "audio-editor-view"
+version = "26.12.3"
+dependencies = [
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-item",
+ "comping",
+ "dioxus",
+ "edit-classes-dsp",
+ "editing",
+ "item",
+ "media",
+ "peniko 0.6.1",
+ "project",
+ "theme",
+ "timeline-editing",
+ "tool",
+ "tool-conformance",
+ "tool-host",
+ "track",
+ "web-time",
 ]
 
 [[package]]
@@ -4708,8 +4764,10 @@ name = "chord-chart-view"
 version = "26.12.3"
 dependencies = [
  "allsorts",
+ "blitz-dom",
  "chord-chart",
  "dioxus",
+ "dioxus-native-dom",
  "dioxus-ssr",
  "dioxus-test",
  "editor-state",
@@ -8756,6 +8814,7 @@ name = "factory-settings"
 version = "26.12.3"
 dependencies = [
  "actions",
+ "audio-editor",
  "key-bindings",
  "key-profiles",
 ]
@@ -9205,7 +9264,7 @@ checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 [[package]]
 name = "frame"
 version = "0.1.0"
-source = "git+https://github.com/FastTrackStudios/frame?rev=a7efb4364179e27631848a13566aa7d2c304568f#a7efb4364179e27631848a13566aa7d2c304568f"
+source = "git+https://github.com/FastTrackStudios/frame?rev=b9aa53096ffa73a68e1412648a71b6e5a1b3468d#b9aa53096ffa73a68e1412648a71b6e5a1b3468d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -11912,6 +11971,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kept-drive-access"
+version = "26.12.3"
+dependencies = [
+ "drive-access",
+ "drive-access-conformance",
+ "drive-access-fake",
+ "futures-util",
+ "js-sys",
+ "pollster",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "key-bindings"
 version = "26.12.3"
 dependencies = [
@@ -11978,6 +12054,7 @@ dependencies = [
  "session-text",
  "song-chart",
  "telemetry",
+ "tempfile",
  "tracing",
  "web-sys",
 ]
@@ -12031,11 +12108,27 @@ dependencies = [
  "drive-walk",
  "pollster",
  "project",
+ "serde",
  "session-chart",
  "session-text",
  "tempo-map",
  "thiserror 2.0.21",
  "track",
+]
+
+[[package]]
+name = "keyflow-export"
+version = "26.12.3"
+dependencies = [
+ "chart-midi",
+ "chord-chart",
+ "keyflow-import",
+ "keyflow-lang",
+ "midi-conventions",
+ "midi-item",
+ "midly",
+ "roxmltree 0.20.0",
+ "spelling",
 ]
 
 [[package]]
@@ -12045,6 +12138,7 @@ dependencies = [
  "chord-chart",
  "keyflow-lang",
  "roxmltree 0.20.0",
+ "spelling",
  "thiserror 2.0.21",
  "zip 2.6.1",
 ]
@@ -12093,9 +12187,11 @@ dependencies = [
  "chord-chart-view",
  "dioxus",
  "dioxus-ssr",
+ "fts-theme",
  "futures-timer",
  "headless-window",
  "item",
+ "keyflow-export",
  "keyflow-import",
  "keyflow-lang",
  "marker",
@@ -12109,6 +12205,7 @@ dependencies = [
  "song-base",
  "song-chart",
  "tempo-map",
+ "theme",
  "tracing",
  "track",
  "web-time",
@@ -12138,6 +12235,7 @@ dependencies = [
  "drive-access-fake",
  "item",
  "js-sys",
+ "kept-drive-access",
  "keyflow-drive",
  "keyflow-import",
  "keyflow-pages",
@@ -12196,6 +12294,8 @@ dependencies = [
  "clap",
  "engraver",
  "finale-import",
+ "keyflow-export",
+ "keyflow-import",
  "keyflow-lang",
  "lopdf 0.36.0",
  "lyric-alignment",
@@ -14395,6 +14495,7 @@ dependencies = [
  "dioxus",
  "dioxus-ssr",
  "effect-chains",
+ "group",
  "input-select",
  "kurbo 0.13.1",
  "level-scale",
@@ -14753,6 +14854,7 @@ dependencies = [
  "amp-sim-dsp",
  "architect",
  "audio",
+ "dsp-core",
  "nam",
  "parameters",
  "plugin-instance",
@@ -17999,6 +18101,7 @@ dependencies = [
  "audio-item",
  "automation",
  "base64 0.22.1",
+ "comping",
  "curve",
  "effect-chains",
  "item",
@@ -18014,6 +18117,7 @@ dependencies = [
  "signal",
  "tempo-map",
  "time 26.12.3",
+ "timebase",
  "track",
 ]
 
@@ -18740,6 +18844,7 @@ name = "reference-lane"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "media",
  "song-base",
  "timeline-lanes",
@@ -21360,10 +21465,12 @@ dependencies = [
  "effect-chains",
  "effect-face",
  "effect-panel",
+ "effect-schemas",
  "eq",
  "eq-view",
  "face",
  "face-form",
+ "face-library",
  "gate",
  "headless-window",
  "limiter",
@@ -22412,6 +22519,9 @@ dependencies = [
  "arrangement-canvas",
  "arrangement-table",
  "audio-device",
+ "audio-editor",
+ "audio-editor-canvas",
+ "audio-editor-view",
  "audio-files",
  "audio-item",
  "audio-session",
@@ -22577,6 +22687,7 @@ dependencies = [
  "tokio",
  "tool",
  "tool-conformance",
+ "tool-host",
  "tool-script",
  "tracing",
  "tracing-subscriber",
@@ -22619,6 +22730,7 @@ dependencies = [
  "delay-engine",
  "drum-trigger",
  "drum-trigger-engine",
+ "dsp-core",
  "effect-making",
  "engine-part",
  "eq",
@@ -24371,7 +24483,9 @@ name = "timeline-lanes"
 version = "26.12.3"
 dependencies = [
  "arrangement-canvas",
+ "audio-item",
  "dioxus",
+ "item",
  "kurbo 0.13.1",
  "media",
  "peniko 0.6.1",
@@ -25909,6 +26023,7 @@ version = "26.12.3"
 dependencies = [
  "architect",
  "audio",
+ "dsp-core",
  "parameters",
  "pitch-dsp",
  "processor",

@@ -11,6 +11,10 @@
 //!    long as nowhere it can turn is clear, or it has no place in the room
 //!    to tell from.
 //!
+//! A head nothing can darken ([`Darkens::Not`]) isn't sent through a zone: it
+//! stays on its own side. One already in a zone goes out of it, lit, and the
+//! reading counts it.
+//!
 //! So a lit head is always sent an aim that's inside its limits and clear of
 //! its zones. The head itself lags behind what it's sent: that's what the
 //! speed (at or below its own) and a zone's margin are for.
@@ -30,6 +34,22 @@ const CLEAR_BY_DEG: f64 = 1.0;
 /// How far apart the aims looked at are, along the way and beside a zone.
 const LOOK_EVERY_DEG: f32 = 1.0;
 
+/// How many frames back a head's aims are remembered: more than a player can
+/// have worked out and not yet shown.
+pub const REMEMBERED: usize = 32;
+
+/// What takes a head's light away.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Darkens {
+    /// Its level: a dimmer, or emitters the encoder scales.
+    #[default]
+    ByLevel,
+    /// Its shutter, known to be closed at 0.
+    ByShutter,
+    /// Nothing that's known.
+    Not,
+}
+
 /// A moving head as the patch has it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Head {
@@ -38,6 +58,7 @@ pub struct Head {
     /// How far the aim on the wire can be from the one sent, degrees: half a
     /// step of pan and of tilt on a head with no fine channels.
     pub rounding_deg: f64,
+    pub darkens: Darkens,
 }
 
 /// Pan and tilt, degrees.
@@ -66,6 +87,9 @@ pub(crate) struct Mover {
     zones: Vec<Zone>,
     /// The aim last sent.
     sent: Option<Aim>,
+    /// The aims last sent, a ring: the next goes at `next`.
+    past: [Option<Aim>; REMEMBERED],
+    next: usize,
     /// Still on its way to its goal.
     pub(crate) moving: bool,
 }
@@ -77,10 +101,17 @@ pub(crate) struct Turned {
     pub(crate) dark: bool,
     /// The aim asked for isn't one it may have.
     pub(crate) stopped: bool,
+    /// It should be dark, and nothing can make it so.
+    pub(crate) lit: bool,
 }
 
 impl Mover {
     pub(crate) fn new(chan: ChanId, head: Head) -> Mover {
+        // Hung nowhere anyone can tell is no place: kept out of every zone.
+        let head = Head {
+            placement: head.placement.and_then(somewhere),
+            ..head
+        };
         let whole = |reach: f32| Turn {
             from_deg: -reach,
             to_deg: reach,
@@ -94,6 +125,8 @@ impl Mover {
             speed: None,
             zones: Vec::new(),
             sent: None,
+            past: [None; REMEMBERED],
+            next: 0,
             moving: false,
         }
     }
@@ -138,28 +171,53 @@ impl Mover {
 
     /// Go on from where `older` was sent.
     pub(crate) fn carry_from(&mut self, older: &Mover) {
-        self.sent = older.sent;
+        (self.sent, self.past, self.next) = (older.sent, older.past, older.next);
+    }
+
+    /// Go on from where it was sent `ago` frames before the last, if it's
+    /// remembered.
+    pub(crate) fn back_to(&mut self, ago: usize) {
+        if ago < REMEMBERED {
+            self.sent = self.past[(self.next + REMEMBERED - 1 - ago) % REMEMBERED].or(self.sent);
+        }
+    }
+
+    pub(crate) fn darkens(&self) -> Darkens {
+        self.head.darkens
     }
 
     /// The next frame, `seconds` after the last: where it's sent when it's
-    /// asked for `asked`.
-    pub(crate) fn turn(&mut self, asked: Aim, seconds: f32) -> Turned {
+    /// asked for `asked`. `held`: the wire holds a stop's frame, so it's sent
+    /// nowhere new.
+    pub(crate) fn turn(&mut self, asked: Aim, seconds: f32, held: bool) -> Turned {
+        let turned = self.turned(asked, seconds, held);
+        self.past[self.next] = Some(on_the_wire(turned.aim));
+        self.next = (self.next + 1) % REMEMBERED;
+        turned
+    }
+
+    fn turned(&mut self, asked: Aim, seconds: f32, held: bool) -> Turned {
         if !self.limited {
-            self.sent = Some(asked);
+            // Held, it's still where the stop left it, for a limit set now.
+            if !held || self.sent.is_none() {
+                self.sent = Some(on_the_wire(asked));
+            }
             return Turned {
                 aim: asked,
                 dark: false,
                 stopped: false,
+                lit: false,
             };
+        }
+        if let Some(aim) = self.sent.filter(|_| held) {
+            self.moving = false;
+            return self.shown(aim, !(self.within(aim) && self.clear(aim, 0.0)), false);
         }
         let Some(goal) = self.goal(asked) else {
             // Nowhere is clear: it stays where it is, dark.
             self.moving = false;
-            return Turned {
-                aim: *self.sent.get_or_insert(asked),
-                dark: true,
-                stopped: true,
-            };
+            let aim = *self.sent.get_or_insert(on_the_wire(asked));
+            return self.shown(aim, true, true);
         };
         let from = self.sent.unwrap_or(goal);
         let aim = match self.speed {
@@ -168,12 +226,26 @@ impl Mover {
         };
         // Without a speed it isn't followed on its way (and has no zones).
         let from = if self.speed.is_some() { from } else { aim };
+        let dark = !self.clear_between(from, aim);
+        if dark && self.head.darkens == Darkens::Not && self.within(from) && self.clear(from, 0.0) {
+            // It would cross a zone lit: it stays on this side.
+            self.moving = false;
+            self.sent = Some(from);
+            return self.shown(from, false, true);
+        }
         self.sent = Some(aim);
         self.moving = aim != goal;
+        self.shown(aim, dark, goal != asked)
+    }
+
+    /// Sent `aim`, `dark` if it can be.
+    fn shown(&self, aim: Aim, dark: bool, stopped: bool) -> Turned {
+        let can = self.head.darkens != Darkens::Not;
         Turned {
             aim,
-            dark: !self.clear_between(from, aim),
-            stopped: goal != asked,
+            dark: dark && can,
+            stopped,
+            lit: dark && !can,
         }
     }
 
@@ -249,6 +321,23 @@ impl Mover {
     }
 }
 
+/// `aim` as far as a head turns: what the encoder puts on the wire.
+fn on_the_wire((pan, tilt): Aim) -> Aim {
+    let turn = |deg: f32, reach: f32| if deg.is_nan() { 0.0 } else { deg.clamp(-reach, reach) };
+    (turn(pan, PAN_REACH_DEG), turn(tilt, TILT_REACH_DEG))
+}
+
+/// `hang` if it's a place, its turn made a rotation (a unit quaternion).
+fn somewhere(hang: Placement) -> Option<Placement> {
+    let Placement { position: at, orientation: Quat { w, x, y, z } } = hang;
+    let long = (w * w + x * x + y * y + z * z).sqrt();
+    let placed = at.x.is_finite() && at.y.is_finite() && at.z.is_finite() && long.is_finite() && long > 1e-6;
+    placed.then(|| Placement {
+        position: at,
+        orientation: Quat { w: w / long, x: x / long, y: y / long, z: z / long },
+    })
+}
+
 /// From `from` straight toward `to`, `by` degrees of whichever of pan and
 /// tilt has further to go; `to` itself once that's as near.
 fn toward(from: Aim, to: Aim, by: f32) -> Aim {
@@ -301,6 +390,11 @@ impl Zone {
             z: f64::midpoint(min.z, max.z) - at.z,
         };
         let away = length(to.x, to.y, to.z);
+        // Too far to reckon with: not known to be clear.
+        let reach = away + half;
+        if reach.is_nan() || reach > TOO_FAR {
+            return true;
+        }
         // Quickly no: outside the ball round the box, and it's not that way.
         if away > half {
             let off = ((to.x * beam.x + to.y * beam.y + to.z * beam.z) / away).clamp(-1.0, 1.0).acos();
@@ -333,6 +427,9 @@ impl Zone {
         false
     }
 }
+
+/// Past this the reckoning overflows, metres.
+const TOO_FAR: f64 = 1e100;
 
 /// A beam this near a box touches it, metres.
 const TOUCHING: f64 = 1e-6;

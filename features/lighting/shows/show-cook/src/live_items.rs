@@ -631,7 +631,8 @@ impl ItemLights {
             let tilt = step(Attribute::Tilt, Attribute::TiltFine, 2.0 * f64::from(light_safety::TILT_REACH_DEG));
             (pan.is_some() || tilt.is_some()).then(|| {
                 let rounding_deg = pan.unwrap_or(0.0) + tilt.unwrap_or(0.0);
-                (chan, light_safety_engine::movement::Head { placement: stage.rig.placement(chan), rounding_deg })
+                let darkens = darkens(patched, stage.defaults.get(&(chan, Attribute::Strobe)).copied());
+                (chan, light_safety_engine::movement::Head { placement: stage.rig.placement(chan), rounding_deg, darkens })
             })
         });
         let state = light_safety_engine::SafetyState::for_rules(rules, stage.table.iter().map(|(chan, _)| chan), resolve).with_movement(rules, heads, resolve);
@@ -1139,11 +1140,26 @@ impl ItemLights {
         }
         if let Some((rules, _)) = self.safety.as_ref() {
             for (slot, dimmers, state) in &mut self.byte_safety {
-                light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
+                let held = light_safety_engine::clamp_dimmer_bytes(&mut frame.levels[*slot], dimmers, rules, state, frame_seconds);
+                self.reading.strobe_limited += held.strobe_limited;
             }
         }
         &self.frame
     }
+}
+
+/// What takes `patched`'s light away: its dimmer or emitters, else its
+/// shutter, where the type says it closes at 0: it rests (`rest`) lifted off
+/// 0, "the byte a shutter wants in order to be open", and 0 is the byte sent.
+/// One that rests at 0 is open there, as a par's strobe is, or nobody said.
+fn darkens(patched: &dmx_encode::Patched, rest: Option<f32>) -> light_safety_engine::movement::Darkens {
+    use light_safety_engine::movement::Darkens;
+    if patched.map.channels.iter().any(|(_, a)| matches!(a, Attribute::Dimmer | Attribute::ColorAdd { .. })) {
+        return Darkens::ByLevel;
+    }
+    let closed = dmx_encode::encode_attribute(&patched.map, &Attribute::Strobe, 0.0);
+    let closes = rest.is_some_and(|rest| rest > 0.0) && !closed.is_empty() && closed.iter().all(|(_, byte)| *byte == 0);
+    if closes { Darkens::ByShutter } else { Darkens::Not }
 }
 
 impl crate::tick::Evaluate for ItemLights {
@@ -1190,6 +1206,19 @@ impl crate::tick::Evaluate for ItemLights {
     /// transport stands still: its frames are the engine clock's.
     fn hand_on(&self) -> bool {
         self.safety.as_ref().is_some_and(|(_, state)| state.moving())
+    }
+    fn safety(&self) -> light_safety_engine::SafetyReading {
+        self.reading
+    }
+    fn hold(&mut self, ago: Option<usize>) {
+        if let Some((_, state)) = self.safety.as_mut() {
+            state.hold(ago);
+        }
+    }
+    fn release(&mut self) {
+        if let Some((_, state)) = self.safety.as_mut() {
+            state.release();
+        }
     }
     fn take_hand(&mut self, hand: &mut DeskOverlay) {
         std::mem::swap(&mut self.state.overlay, hand);

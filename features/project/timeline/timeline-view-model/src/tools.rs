@@ -57,9 +57,19 @@ pub enum Act {
         track: TrackId,
         field: tool::Rect,
     },
+    /// What was double-clicked, opened in its editor (the window's).
+    Open(Opens),
     /// An action by name, as a tool of yours asks for it (`live`: a
     /// preview's, applied as it comes; else part of a commit).
     Call { call: action_call::Call, live: bool },
+}
+
+/// What a double-click opens in an editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Item(item::ItemId),
+    /// A folder: what's on the tracks inside it, together.
+    Folder(TrackId),
 }
 
 impl Act {
@@ -251,6 +261,10 @@ pub fn profile(bindings: &Bindings) -> Profile {
         .chain(["volume", "pan"].iter().map(|knob| Pick { over: format!("tcp-row@{knob}"), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() }))
         .chain([
             Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 1), tool: PANEL.to_owned() },
+            // Double-clicked, a folder or an item opens in its editor.
+            Pick { over: "tcp-row".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
+            Pick { over: "item".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
+            Pick { over: "lane".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: OPEN.to_owned() },
             Pick { over: "tcp-empty".into(), held: None, on: tool::Trigger::press(tool::Button::Left, 2), tool: PANEL.to_owned() },
             // The bands under the ruler, a click or a double-click.
             Pick { over: "band".into(), held: None, on: tool::Trigger::Press { button: tool::Button::Left, clicks: None }, tool: BANDS.to_owned() },
@@ -1112,11 +1126,14 @@ impl Panel {
         let alone = mixer_view_model::pointer::pressed_alone(mixer_view_model::pointer::keys(keys));
         let edit = match (control, strip.as_ref()) {
             (Some("name"), _) if clicks >= 2 => return Out::Commit(vec![Act::Rename(track)]),
+            (None, _) if clicks >= 2 => return opened_folder(&scene.project, track),
             // A knob double-clicked: back to where it rests (unity, centre), as every value control.
             (Some(knob @ ("volume" | "pan")), Some(strip)) if clicks >= 2 => {
                 let drag = if knob == "volume" { mixer_view_model::hit::Drag::Volume } else { mixer_view_model::hit::Drag::Pan };
                 mixed(mixer_view_model::gesture::reset(drag, strip))
             }
+            // A button's second click was a click of its own.
+            (Some(_), _) if clicks >= 2 => return Out::Nothing,
             (Some(knob @ ("volume" | "pan")), _) => {
                 let strip = scene.project.mixer.strip(track);
                 self.knob = Some(if knob == "volume" {
@@ -1220,6 +1237,53 @@ impl Tool for Panel {
                 Out::Cancel
             }
             Input::Hover { .. } | Input::Wheel { .. } | Input::Key { .. } => Out::Nothing,
+        }
+    }
+}
+
+/// `track` opened, if it's a folder.
+fn opened_folder(project: &project::ProjectState, track: TrackId) -> Out<Act> {
+    if project.tracks.all().iter().any(|each| each.parent == Some(track)) { Out::Commit(vec![Act::Open(Opens::Folder(track))]) } else { Out::Nothing }
+}
+
+/// The opening tool's id.
+pub const OPEN: &str = "fts.open";
+
+/// A double-click in the lanes: the item there opened in its editor; on a
+/// folder's lane (its children's items drawn as one), the folder.
+pub struct Open {
+    scene: SceneRef,
+}
+
+impl Open {
+    #[must_use]
+    pub fn new(scene: SceneRef) -> Open {
+        Open { scene }
+    }
+}
+
+impl Tool for Open {
+    type Action = Act;
+
+    fn id(&self) -> &str {
+        OPEN
+    }
+
+    fn marks(&self, _: &Geometry) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    fn input(&mut self, geometry: &Geometry, input: &Input) -> Out<Act> {
+        match input {
+            Input::Press { at, .. } => {
+                let under = geometry.at(*at);
+                if let Some(item) = under.iter().filter(|anchor| anchor.kind == "item").find_map(|anchor| item_of_anchor(anchor)) {
+                    return Out::Commit(vec![Act::Open(Opens::Item(item))]);
+                }
+                pointer_at(geometry, *at).0.track.map_or(Out::Nothing, |track| opened_folder(&self.scene.borrow().project, track))
+            }
+            Input::Cancel => Out::Cancel,
+            _ => Out::Nothing,
         }
     }
 }

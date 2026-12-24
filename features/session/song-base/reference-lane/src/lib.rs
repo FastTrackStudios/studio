@@ -33,7 +33,7 @@ pub fn lane(base: &SongBase, peaks: &dyn Fn(&str) -> Option<Arc<MediaPeaks>>) ->
             page: "item.audio",
             muted: false,
             fill: None,
-            wave: peaks(&clip.source).map(|peaks| Arc::new(PeaksWave { peaks, offset: clip.offset, length: clip.length, rate: 1.0 }) as Arc<dyn arrangement_canvas::Wave>),
+            wave: peaks(&clip.source).map(|peaks| Arc::new(PeaksWave { peaks, warp: audio_item::warp::Warp::straight(clip.offset, 1.0), length: clip.length }) as Arc<dyn arrangement_canvas::Wave>),
         })
         .collect();
     Lane { name: NAME.to_owned(), height: LANE_HEIGHT, colour: None, items }

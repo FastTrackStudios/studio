@@ -16,6 +16,7 @@
 //! is heard at once.
 
 use audio::Audio;
+use dsp_core::playable;
 use parameters::{Normalized, Parameter, ParameterId};
 use pitch_dsp::unison::{UnisonConfig, UnisonEngine};
 use processor::{Inputs, Outputs, Port, Processor};
@@ -315,8 +316,8 @@ impl Processor for UnisonProcessor {
         // A mono input is both sides, as the plug-in read it.
         let right = if input.channels() > 1 { 1 } else { 0 };
         for k in 0..frames {
-            self.left[k] = f64::from(input.channel(0)[k]);
-            self.right[k] = f64::from(input.channel(right)[k]);
+            self.left[k] = f64::from(playable(input.channel(0)[k]));
+            self.right[k] = f64::from(playable(input.channel(right)[k]));
         }
         self.engine.process(&mut self.left[..frames], &mut self.right[..frames]);
         for (channel, buffer) in [(0, &self.left), (1, &self.right)] {

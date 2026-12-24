@@ -1533,11 +1533,14 @@ actions! {
         ChartToLast "chart_to_last" Changes,
         StepPitch "step_pitch" Changes,
         StepOctave "step_octave" Changes,
+        StepDiatonic "step_diatonic" Changes,
         StepQuality "step_quality" Changes,
         RespellNote "respell_note" Changes,
         ChartDigit "chart_digit" Changes,
         SetVoice "set_voice" Changes,
         AddInterval "add_interval" Changes,
+        RepeatNote "repeat_note" Changes,
+        ToggleRepitch "toggle_repitch" Changes,
         ToggleTriplet "toggle_triplet" Changes,
         ToggleDot "toggle_dot" Changes,
         DoubleDuration "double_duration" Changes,
@@ -1856,6 +1859,7 @@ actions! {
         SetProtected "set_protected" Changes,
         SetMovement "set_movement" Changes,
         SetOnStop "set_on_stop" Changes,
+        SetOnStopKeepsHeads "set_on_stop_keeps_heads" Changes,
         Panic "panic" Changes,
         ClearPanic "clear_panic" Changes,
         SetVenueCeiling "set_venue_ceiling" Changes,
@@ -2223,6 +2227,7 @@ actions! {
     LightsRead("lights_read", lights::LightsRead, lights::LightsRead) {
         Frame "frame" Reads,
         Picture "picture" Reads,
+        Safety "safety" Reads,
     }
     Playback("playback", playback::PlaybackAction, playback::PlaybackAction) {
         SelectEntry "select_entry" Changes,

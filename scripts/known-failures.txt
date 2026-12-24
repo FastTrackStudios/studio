@@ -11,9 +11,3 @@
 # CI-environment only: a real-time deadline on a loaded runner. Two seconds to the
 # null device had 28 late blocks while the rest of the suite ran beside it.
 studio_engine::tests::device::the_engine_plays_two_seconds_to_the_null_device_with_no_dropout
-
-# macOS only (the only platform with a video decoder): a 500 ms sleep lets the
-# decoder get ahead; under the full suite's load it hasn't, and the picture is a
-# frame behind. Passes alone. The fix is an offline render that waits for its
-# picture, as it waits for its sound.
-macos: studio_engine::tests::video::the_picture_heard_is_the_frame_the_item_shows_then

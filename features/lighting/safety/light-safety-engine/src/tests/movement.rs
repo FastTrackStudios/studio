@@ -12,7 +12,7 @@ use light_safety::{KeepOut, MovementLimit, Protected, SafetyAction, SafetyRules,
 use patch::{Placement, Quat, Selection, Vec3};
 use proptest::prelude::*;
 
-use crate::movement::{self, Head};
+use crate::movement::{self, Darkens, Head};
 use crate::tests::values;
 use crate::{SafetyReading, SafetyState, clamp};
 
@@ -40,7 +40,7 @@ fn hung() -> Head {
             position: at(0.0, 0.0, 5.0),
             orientation: UPRIGHT,
         }),
-        rounding_deg: 0.0,
+        ..Head::default()
     }
 }
 
@@ -287,6 +287,108 @@ fn a_dark_head_stays_dark_under_a_protected_level_and_with_no_dimmer() {
     assert_eq!(map.get(&(1, Attribute::Dimmer)), Some(&0.0));
 }
 
+/// What kept it dark was the limits: gone, it's lit, whatever it was before.
+#[test]
+fn a_head_kept_dark_is_lit_again_once_its_limits_are_gone() {
+    let rules = limited(&[kept_out()]);
+    let mut was = state(&rules, Head::default());
+    assert_eq!(frame(&rules, &mut was, (180.0, 45.0)).1, 0.0);
+    let cleared = SafetyRules::default();
+    let mut now = state(&cleared, Head::default());
+    now.carry_from(&was, Some);
+    assert_eq!(frame(&cleared, &mut now, (180.0, 45.0)), ((180.0, 45.0), 1.0, SafetyReading::default()));
+}
+
+/// A place nobody can reckon with isn't a head out of everyone's way.
+#[test]
+fn a_head_hung_at_no_real_place_is_dark() {
+    let rules = limited(&[kept_out()]);
+    let none = Quat { w: 0.0, ..UPRIGHT };
+    for (position, orientation) in [
+        (at(f64::NAN, 0.0, 5.0), UPRIGHT),
+        (at(0.0, f64::INFINITY, 5.0), UPRIGHT),
+        (at(0.0, 0.0, 1e300), UPRIGHT),
+        (at(0.0, 0.0, 5.0), Quat { x: f64::NAN, ..UPRIGHT }),
+        (at(0.0, 0.0, 5.0), none),
+    ] {
+        let placement = Some(Placement { position, orientation });
+        let head = Head { placement, ..Head::default() };
+        let (_, level, reading) = frame(&rules, &mut state(&rules, head), (0.0, 0.0));
+        assert_eq!((level, reading.darkened), (0.0, 1), "{position:?} {orientation:?}");
+    }
+    // An aim that isn't a number leaves nothing behind for a limit set after.
+    let before = SafetyRules::default();
+    let mut was = state(&before, hung());
+    frame(&before, &mut was, (f32::NAN, f32::INFINITY));
+    let mut now = state(&rules, hung());
+    now.carry_from(&was, Some);
+    let last = (0..60).map(|_| frame(&rules, &mut now, (0.0, 0.0))).last().unwrap();
+    assert_eq!((last.0, last.1), ((0.0, 0.0), 1.0));
+}
+
+/// While the wire holds a stop's frame a head stays where that frame has it,
+/// though later frames were worked out, and goes on from there.
+#[test]
+fn a_held_head_goes_on_from_the_frame_on_the_wire() {
+    let slow = limited(&[MovementLimit { max_deg_per_second: Some(200.0), ..free(1) }]);
+    let mut now = state(&slow, hung());
+    frame(&slow, &mut now, (0.0, 0.0));
+    for _ in 0..6 {
+        frame(&slow, &mut now, (0.0, 100.0));
+    }
+    now.hold(Some(2)); // Worked out to 30 degrees; the wire has 20.
+    now.hold(Some(0)); // Held already.
+    for _ in 0..40 {
+        assert_eq!(frame(&slow, &mut now, (0.0, 0.0)).0, (0.0, 20.0));
+    }
+    assert!(!now.moving());
+    // An edit meanwhile: still held.
+    let mut edited = state(&slow, hung());
+    edited.carry_from(&now, Some);
+    assert_eq!(frame(&slow, &mut edited, (0.0, 0.0)).0, (0.0, 20.0));
+    edited.release();
+    assert_eq!(frame(&slow, &mut edited, (0.0, 0.0)).0, (0.0, 15.0), "five degrees a frame");
+    // No limits: it's sent what the show asks, held or not.
+    let open = SafetyRules::default();
+    let mut any = state(&open, hung());
+    any.hold(Some(0));
+    assert_eq!(frame(&open, &mut any, (10.0, 90.0)).0, (10.0, 90.0));
+}
+
+/// A head with a shutter and no dimmer (a discharge lamp): dark by its
+/// shutter where that's known to close it.
+#[test]
+fn a_head_with_no_level_is_darkened_by_its_shutter() {
+    let rules = limited(&[kept_out()]);
+    let sent = |state: &mut SafetyState, tilt: f32| {
+        let mut map = values(&[], &[(1, 1.0)]);
+        map.insert((1, Attribute::Pan), 180.0);
+        map.insert((1, Attribute::Tilt), tilt);
+        let reading = clamp(&mut map, &rules, state, FRAME);
+        (map[&(1, Attribute::Tilt)], map[&(1, Attribute::Strobe)], reading)
+    };
+    let head = |darkens| Head { darkens, ..hung() };
+    let mut shut = state(&rules, head(Darkens::ByShutter));
+    assert_eq!(sent(&mut shut, 0.0).1, 1.0);
+    let way: Vec<f32> = (0..20).map(|_| sent(&mut shut, 100.0).1).collect();
+    assert_eq!(way.iter().filter(|shutter| **shutter == 0.0).count(), 10, "closed over the zone: {way:?}");
+    // Nothing darkens it: it stays on its own side of the zone, lit.
+    let mut open = state(&rules, head(Darkens::Not));
+    sent(&mut open, 0.0);
+    for _ in 0..60 {
+        let (tilt, shutter, reading) = sent(&mut open, 100.0);
+        assert!(tilt < NEAR_EDGE && shutter == 1.0 && reading.lit == 0, "{tilt}");
+    }
+    assert_eq!(sent(&mut open, 100.0).2.stopped, 1);
+    assert!(!open.moving());
+    // It can go back, and one nobody can keep out is counted.
+    let back = (0..20).map(|_| sent(&mut open, 0.0).0).last();
+    assert_eq!(back, Some(0.0));
+    let mut lost = state(&rules, Head { darkens: Darkens::Not, ..Head::default() });
+    let reading = sent(&mut lost, 0.0).2;
+    assert_eq!((reading.lit, reading.darkened), (1, 0));
+}
+
 /// The nearest a ray from `at` along `beam` passes each point of the box's
 /// faces, a grid of them: the narrowest angle, degrees. Told another way than
 /// the stage does.
@@ -372,7 +474,7 @@ proptest! {
             ..free(1)
         };
         let rules = limited(std::slice::from_ref(&limit));
-        let mut state = state(&rules, Head { placement: Some(Placement { position: from, orientation: mount }), rounding_deg: 0.0 });
+        let mut state = state(&rules, Head { placement: Some(Placement { position: from, orientation: mount }), ..Head::default() });
         let mut last: Option<(f32, f32)> = None;
         for (pan, tilt, frames) in asked {
             for _ in 0..frames {

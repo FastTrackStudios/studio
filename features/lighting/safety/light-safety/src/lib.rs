@@ -140,9 +140,10 @@ pub enum OnStop {
     /// The last frame stays on the wire.
     #[default]
     Hold,
-    /// Every channel to zero at once.
+    /// Dark at once: every channel to zero, or the light's alone
+    /// ([`SafetyRules::on_stop_keeps_heads`]).
     Black,
-    /// Down to black over `seconds` of wall time.
+    /// Down to dark over `seconds` of wall time, the same channels as `Black`.
     FadeToBlack { seconds: f32 },
 }
 
@@ -157,6 +158,12 @@ pub struct SafetyRules {
     pub movement: Vec<MovementLimit>,
     #[serde(default)]
     pub on_stop: OnStop,
+    /// An on-stop that goes dark dims only light: heads stay where they
+    /// point, and a fixture with a dimmer keeps its wheels and shutter as
+    /// they are. Off, every channel goes down together, but where heads point
+    /// if any movement is limited.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub on_stop_keeps_heads: bool,
     /// Blackout: only `clear_panic` undoes it.
     #[serde(default)]
     pub panic: bool,
@@ -176,6 +183,7 @@ impl Default for SafetyRules {
             protected: Vec::new(),
             movement: Vec::new(),
             on_stop: OnStop::default(),
+            on_stop_keeps_heads: false,
             panic: false,
             venue_ceiling_hz: DEFAULT_MAX_HZ,
         }
@@ -193,6 +201,9 @@ pub enum SafetyAction {
     /// Where moving heads may point, all of the limits, in order.
     SetMovement { movement: Vec<MovementLimit> },
     SetOnStop { on_stop: OnStop },
+    /// Whether heads stay where they point as the lights go dark on a stop
+    /// (`true`), or every channel goes down together.
+    SetOnStopKeepsHeads { keep: bool },
     /// Blackout, until `clear_panic`.
     Panic,
     ClearPanic,
@@ -265,6 +276,7 @@ impl SafetyRules {
                 }
                 next.on_stop = *on_stop;
             }
+            SafetyAction::SetOnStopKeepsHeads { keep } => next.on_stop_keeps_heads = *keep,
             SafetyAction::Panic => next.panic = true,
             SafetyAction::ClearPanic => next.panic = false,
             SafetyAction::SetVenueCeiling { hz } => {
@@ -313,6 +325,9 @@ impl SafetyRules {
         }
         if to.on_stop != self.on_stop {
             out.push(SafetyAction::SetOnStop { on_stop: to.on_stop });
+        }
+        if to.on_stop_keeps_heads != self.on_stop_keeps_heads {
+            out.push(SafetyAction::SetOnStopKeepsHeads { keep: to.on_stop_keeps_heads });
         }
         if to.panic != self.panic {
             out.push(if to.panic { SafetyAction::Panic } else { SafetyAction::ClearPanic });
