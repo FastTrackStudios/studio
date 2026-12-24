@@ -154,6 +154,13 @@ impl Default for DeskOverlay {
     }
 }
 
+/// What plays `clips`' per-frame effects on `stage`; none when none has one.
+fn per_frame_playing(stage: &Stage, clips: &[Prepared]) -> Option<Playing> {
+    let effects = stage.per_frame.clone()?;
+    let playing: Arc<[Arc<PerFrameClip>]> = clips.iter().filter_map(|clip| clip.per_frame.clone()).collect();
+    (!playing.is_empty()).then(|| Playing::new(effects, playing, stage.music.as_deref()))
+}
+
 /// Prepare a single desk item (from `desk_items::item`) as a lock-free
 /// [`DeskOverlay`] against `stage`, `lists`, `tempo`, and the show's `start`
 /// time. `None` returns an empty overlay immediately.
@@ -177,11 +184,7 @@ pub fn prepare_overlay(stage: &Arc<Stage>, lists: &Lists, item: Option<Item>, te
     } else {
         TriggerBus::new(Vec::new())
     };
-    let per_frame = stage
-        .per_frame
-        .clone()
-        .filter(|_| clips.iter().any(|c| c.per_frame.is_some()))
-        .map(|effects| Playing::new(effects, stage.music.as_deref()));
+    let per_frame = per_frame_playing(stage, &clips);
     let [entry] = slice;
     DeskOverlay {
         show: ShowAs::Seen,
@@ -490,11 +493,7 @@ impl ItemLights {
             Some(HandTake { cue: (list, cue), player, elapsed: 0.0 })
         });
         let end = items.iter().map(|(item, _)| item.end()).fold(0.0, f64::max);
-        let per_frame = stage
-            .per_frame
-            .clone()
-            .filter(|_| clips.iter().any(|c| c.per_frame.is_some()))
-            .map(|effects| Playing::new(effects, stage.music.as_deref()));
+        let per_frame = per_frame_playing(stage, &clips);
         let playable_items: Vec<usize> = (0..items.len())
             .filter(|&index| {
                 clips.iter().any(|c| c.item == index)

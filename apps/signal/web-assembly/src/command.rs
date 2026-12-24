@@ -30,6 +30,7 @@ pub fn control(control: &PatchesControl, command: Command) -> Result<Value, Stri
             Ok(Value::Bool(true))
         }
         Command::Replace { id, chain } => control.replace_patch(&id, &chain).map(|()| Value::Bool(true)).map_err(|why| why.to_string()),
+        Command::Panic { patches } => control.panic(&patches).map(|()| Value::Bool(true)).map_err(|why| why.to_string()),
         Command::State => Ok(json!({
             "patches": control.patches(),
             "playing": control.playing(),

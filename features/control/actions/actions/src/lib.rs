@@ -1617,6 +1617,7 @@ actions! {
         EnterPitch "enter_pitch" Changes,
         InsertNote "insert_note" Changes,
         ToggleSlur "toggle_slur" Changes,
+        ToggleBeam "toggle_beam" Changes,
         ToggleTenuto "toggle_tenuto" Changes,
         ToggleRepitch "toggle_repitch" Changes,
         MakeTuplet "make_tuplet" Changes,

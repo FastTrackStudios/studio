@@ -2,6 +2,7 @@
 //! (`effect_library_folder::show`).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::show::per_frame;
 use light_effect_library::{Library, Limits, Loaded};
@@ -27,7 +28,7 @@ fn clip(tricks: Option<PerFrameTricks>, matricks: Option<&str>) -> PerFrameClip 
 }
 
 fn played(library: &Library, clip: &PerFrameClip) -> Vec<f32> {
-    let mut player = per_frame(library, &crate::show::LastGood::default()).player();
+    let mut player = per_frame(library, &crate::show::LastGood::default()).player(&[Arc::new(clip.clone())]);
     let mut out = Vec::new();
     player.frame(clip, PerFrameAt { tempo: 120.0, ..PerFrameAt::default() }, &mut out);
     out.iter().map(|v| v.value).collect()
@@ -63,10 +64,10 @@ fn the_last_good_frame_is_kept_across_rebuilds() {
     let last_good = LastGood::default();
     let clip = PerFrameClip { effect: "breaks".into(), ..clip(None, None) };
     let mut out = Vec::new();
-    per_frame(&library, &last_good).player().frame(&clip, PerFrameAt { secs: 0.5, ..PerFrameAt::default() }, &mut out);
+    per_frame(&library, &last_good).player(&[Arc::new(clip.clone())]).frame(&clip, PerFrameAt { secs: 0.5, ..PerFrameAt::default() }, &mut out);
     let good: Vec<f32> = out.iter().map(|v| v.value).collect();
     assert_eq!(good, [0.5, 1.5, 2.5, 3.5]);
     // Built again: a new stage's runtime, a new player.
-    per_frame(&library, &last_good).player().frame(&clip, PerFrameAt { secs: 2.0, ..PerFrameAt::default() }, &mut out);
+    per_frame(&library, &last_good).player(&[Arc::new(clip.clone())]).frame(&clip, PerFrameAt { secs: 2.0, ..PerFrameAt::default() }, &mut out);
     assert_eq!(out.iter().map(|v| v.value).collect::<Vec<_>>(), good, "the frame before the error, across the rebuild");
 }

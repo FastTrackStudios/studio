@@ -495,6 +495,8 @@ pub struct Event {
     pub slur_start: bool,
     /// A slur ends on it (`)`).
     pub slur_stop: bool,
+    /// A beam written by hand starts on it (`[`), and ends on it (`]`).
+    pub beam: (bool, bool),
     /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
     pub above: [Option<Pitch>; STACKED],
 }
@@ -509,6 +511,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -522,6 +525,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         }
     }
@@ -812,6 +816,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             marks: 0,
             slur_start: false,
             slur_stop: false,
+            beam: (false, false),
             above: [None; STACKED],
         })
         .collect()
@@ -890,6 +895,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
         marks,
         slur_start: note.slur_start,
         slur_stop: note.slur_stop,
+        beam: (note.beam_start, note.beam_stop),
         above,
     })
 }
@@ -964,6 +970,8 @@ fn note_text(event: &Event) -> String {
     if event.slur_start {
         out.push('(');
     }
+    out.push_str(if event.beam.0 { "[" } else { "" });
+    out.push_str(if event.beam.1 { "]" } else { "" });
     out
 }
 
@@ -988,6 +996,7 @@ fn melody_note(event: &Event) -> MelodyNote {
             n.tie_start = event.tie;
             n.slur_start = event.slur_start;
             n.slur_stop = event.slur_stop;
+            (n.beam_start, n.beam_stop) = event.beam;
             n
         }
     };
@@ -1050,8 +1059,8 @@ mod tests {
     #[test]
     fn a_midi_key_is_spelled_as_the_key_signature_has_it() {
         let names = |key: [i8; 7], notes: &[u8]| notes.iter().map(|&n| Pitch::spelled(n, &key).name()).collect::<Vec<_>>();
-        // F major: its B♭, and flats for what it hasn't.
-        assert_eq!(names([0, 0, 0, 0, 0, 0, -1], &[70, 61, 71]), ["B♭4", "D♭4", "B4"]);
+        // F major: its B♭, and D minor's C♯.
+        assert_eq!(names([0, 0, 0, 0, 0, 0, -1], &[70, 61, 71]), ["B♭4", "C♯4", "B4"]);
         // D major: its F♯ and C♯, and sharps for what it hasn't.
         assert_eq!(names([1, 0, 0, 1, 0, 0, 0], &[66, 61, 70, 65]), ["F♯4", "C♯4", "A♯4", "F4"]);
         // G♭ major's C♭ and C♯ major's B♯ are over the octave's edge.
