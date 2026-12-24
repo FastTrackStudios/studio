@@ -250,7 +250,7 @@ fn NoteKeys() -> Element {
                 Opens { choices: Choices::Tuplets, says: tuplet.map_or_else(|| "3:2".to_owned(), |notes| format!("{notes}:")), lit: tuplet.is_some() }
                 Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
                 if now.piano {
-                    Key { mark: "joins", says: "Chord", lit: now.joins, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                    Key { mark: "joins", says: "Add", lit: now.joins, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
                 } else {
                     Key { mark: "octave", says: "8va", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: true }) }
                 }

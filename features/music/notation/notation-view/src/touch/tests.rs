@@ -95,7 +95,7 @@ fn written(context: &mut Context, action: Option<ChartAction>) -> String {
 fn a_piano_key_is_spelled_in_the_key_and_entered_at_its_own_octave() {
     let score = Model::read(CHART).expect("reads").score;
     let named = |midi| spelled(&score, midi).name();
-    assert_eq!([named(60), named(66), named(67), named(61)], ["C4", "F#4", "G4", "C#4"].map(str::to_owned));
+    assert_eq!([named(60), named(66), named(67), named(61)], ["C4", "F♯4", "G4", "C♯4"].map(str::to_owned));
     let mut context = entering();
     for (n, midi) in [66, 78, 65].into_iter().enumerate() {
         let action = play(&mut context, midi, false);
@@ -149,6 +149,12 @@ fn a_chord_held_is_carried_to_the_beat_under_the_finger() {
     // Back where it was: nothing.
     held.moved(&mut context, &geometry, at(2.0, 0.0), 1.0);
     assert_eq!(held.lifted(&mut context, None), Made::Nothing);
+}
+
+#[test]
+fn a_finger_is_told_no_keys() {
+    assert_eq!(without_keys("Notes · Eighth note · bar 4, beat 1 · A–G enter · Y: chords · Esc: done"), "Notes · Eighth note · bar 4, beat 1");
+    assert_eq!(without_keys("Normal mode · Bars 2 to 3"), "Bars 2 to 3");
 }
 
 #[test]

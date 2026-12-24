@@ -481,12 +481,15 @@ pub fn EngravedPage(
     };
     let geometry = shown.as_ref().map_or_else(|| Rc::new(Geometry::default()), |shown| shown.geometry.clone());
     let size = geometry.size;
+    // Last pressed by a finger or a pencil, not a mouse.
+    let mut touched = use_signal(|| false);
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
         // Nothing written yet isn't something that doesn't read.
         (None, Some(why)) if text.trim().is_empty() => why.clone(),
         (None, Some(why)) => format!("Doesn't read: {why}"),
+        (None, None) if touched() => touch::without_keys(&ChartTool::status(&tools.context.borrow())),
         (None, None) => ChartTool::status(&tools.context.borrow()),
     };
     let (input, selected) = {
@@ -502,11 +505,10 @@ pub fn EngravedPage(
     let mut lasso = use_signal(|| None::<Rect>);
     // The page by finger (`touch`): how near it is, what a finger holds, and
     // where the page's corner was in the window when it came down.
-    let mut touched = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0_f64);
     let mut went_near = use_signal(|| false);
     let scroll_to = use_signal(|| None::<(f64, f64)>);
-    let mut loupe = use_signal(|| None::<touch::drawn::Loupe>);
+    let loupe = use_signal(|| None::<touch::drawn::Loupe>);
     let hand = use_hook(|| Rc::new(Hand::default()));
     let near = zoom();
     let showing = {

@@ -107,7 +107,7 @@ pub(crate) fn Handles(at: [Rect; 2], zoom: f64) -> Element {
     let (knob, line) = (14.0 / zoom, 2.0 / zoom);
     let stand = KNOB / zoom;
     let [first, last] = at;
-    let ends = [("first", first.x, first.y - stand, first.h + stand, -knob / 2.0), ("last", last.x, last.y, last.h + stand, last.h + stand - knob / 2.0)];
+    let ends = [("first", first.x, first.y, first.h + stand, first.h + stand - knob / 2.0), ("last", last.x, last.y, last.h + stand, last.h + stand - knob / 2.0)];
     let (left, beside) = (line / 2.0, (line - knob) / 2.0);
     rsx! {
         for (name, x, top, tall, round) in ends {

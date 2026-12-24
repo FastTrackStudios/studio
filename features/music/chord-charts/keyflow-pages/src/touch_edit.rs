@@ -4,6 +4,7 @@
 //! [`crate::piano`]; the page's own gestures are `notation_view::touch`.
 
 use chart::{ChartAction, ChartPage, ChartViewAction, SlotKind};
+use dioxus::prelude::*;
 use keyflow_lang::edit::{Mode, chords};
 use notation_view::PageState;
 use notation_view::gesture::Selected;
@@ -107,8 +108,20 @@ pub fn quality(now: &str, pressed: &str) -> String {
                 format!("{now}7{alter}")
             }
         }
+        "6" | "add9" if now.starts_with('m') && !now.starts_with("maj") => if now == format!("m{pressed}") { "m".to_owned() } else { format!("m{pressed}") },
         whole if whole == now => String::new(),
         whole => whole.to_owned(),
+    }
+}
+
+/// Whether the key `pressed` is on in the quality `now`.
+#[must_use]
+pub fn is_on(now: &str, pressed: &str) -> bool {
+    match pressed {
+        "9" | "11" | "13" => quality(now, pressed) == now.replacen(pressed, "7", 1) && now.contains(pressed),
+        "6" | "add9" => now.trim_start_matches('m') == pressed,
+        alter if alter.starts_with(['b', '#']) => now.contains(alter),
+        whole => now == whole,
     }
 }
 
@@ -216,7 +229,8 @@ impl Keyflow {
         if self.page.peek().input.mode.is_input() {
             self.touch_does(ChartViewAction::LeaveChartInput);
         }
-        self.touch.set(Touch { piano: self.touch.peek().piano, ..Touch::default() });
+        let piano = self.touch.peek().piano;
+        self.touch.set(Touch { piano, ..Touch::default() });
         self.select(Selected::Nothing);
         self.bare.set(true);
     }
@@ -313,6 +327,13 @@ mod tests {
         assert_eq!(presses(&["7", "b9", "b9"]), "7");
         assert_eq!(presses(&["7", "b9", "13"]), "13b9");
         assert_eq!(presses(&["sus4", "9"]), "9sus4");
+        assert_eq!([presses(&["m", "6"]), presses(&["m", "6", "6"])], ["m6", "m"].map(str::to_owned));
+        let on = |now: &str| crate::chord_pad::EXTENSIONS.iter().map(|key| key.0).filter(|key| is_on(now, key)).collect::<Vec<_>>();
+        assert_eq!(on("m9"), ["9"]);
+        assert_eq!(on("7b9"), ["b9"]);
+        assert_eq!(on("13b9"), ["13", "b9"]);
+        assert_eq!(on("m6"), ["6"]);
+        assert_eq!(on("add9"), ["add9"]);
     }
 
     #[test]
@@ -321,7 +342,10 @@ mod tests {
             for over in crate::chord_pad::EXTENSIONS.iter().map(|q| q.0).chain([""]) {
                 let made = if over.is_empty() { whole.to_owned() } else { quality(whole, over) };
                 let chord = format!("Bb{made}/D");
-                assert!(chart::is_chord(&chord), "{whole:?} then {over:?} made {chord}");
+                let written = chart_editing::edit_text("S\n120bpm 4/4 #Bb\n\nVS 2\nBb | F\n", &ChartAction::SetChord { bar: 1, beat: 1, chord: chord.clone() });
+                let text = written.unwrap_or_else(|why| panic!("{whole:?} then {over:?} made {chord}: {why}"));
+                assert!(text.contains(&chord), "{text}");
+                keyflow_lang::text::chart::read_document(&text).unwrap_or_else(|why| panic!("{chord}: {why}"));
             }
         }
     }

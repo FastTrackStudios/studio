@@ -519,14 +519,14 @@ pub fn handles(context: &Context, geometry: &Geometry) -> Option<[Rect; 2]> {
     Some([Rect { w: 0.0, ..first }, Rect { x: last.x + last.w, w: 0.0, ..last }])
 }
 
-/// The handle a finger at `at` takes: the first's knob is over its staff,
-/// the last's under it.
+/// The handle a finger at `at` takes, by its knob: under the staff, clear
+/// of the chord symbols over it.
 #[must_use]
 pub fn handle_at(handles: Option<[Rect; 2]>, at: Point, zoom: f64) -> Option<End> {
     let [first, last] = handles?;
     let knob = |x: f64, y: f64| (x - at.x).hypot(y - at.y);
     let over = KNOB / zoom;
-    let (first, last) = (knob(first.x, first.y - over), knob(last.x, last.y + last.h + over));
+    let (first, last) = (knob(first.x, first.y + first.h + over), knob(last.x, last.y + last.h + over));
     let (near, end) = if first < last { (first, End::First) } else { (last, End::Last) };
     (near <= REACH / zoom).then_some(end)
 }
@@ -576,8 +576,11 @@ pub fn play(context: &mut Context, midi: i32, joined: bool) -> Option<ChartActio
             return out;
         }
         state.accidental = (!plain || carries(score, state.cursor, pitch)).then_some(pitch.alter);
-        state.pitch = pitch;
-        state.apply(score, keyflow_lang::edit::Op::Letter(pitch.letter))
+        if state.repitch {
+            return state.apply(score, keyflow_lang::edit::Op::Letter(pitch.letter));
+        }
+        // At its own octave, where a letter takes the nearest.
+        state.put(score, state.cursor, pitch.step(), Put::Replace)
     });
     context.take(step)
 }
@@ -621,6 +624,13 @@ pub fn said_note(context: &Context, shadow: &Shadow) -> String {
         _ => "𝄫",
     };
     format!("{}{sign}{}", natural.letter, natural.octave)
+}
+
+/// The status line's words without its keys, which a finger hasn't got.
+#[must_use]
+pub fn without_keys(status: &str) -> String {
+    let keys = |part: &&str| !["Normal mode", "A–G enter"].contains(part) && !["Esc", "Y:", "Enter "].iter().any(|key| part.starts_with(key));
+    status.split(" · ").filter(keys).collect::<Vec<_>>().join(" · ")
 }
 
 /// Where a view `width` wide scrolled to `at` goes across to show what

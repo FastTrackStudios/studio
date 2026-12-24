@@ -6,7 +6,7 @@ use keyflow_lang::edit::chords;
 
 use crate::state::Keyflow;
 use crate::touch_bar::{Key, Line};
-use crate::touch_edit::{quality, rooted, signed};
+use crate::touch_edit::{is_on, quality, rooted, signed};
 
 /// Whole qualities, as written and as the key says them.
 pub(crate) const QUALITIES: [(&str, &str); 9] = [("m", "m"), ("7", "7"), ("maj7", "maj7"), ("m7", "m7"), ("sus4", "sus4"), ("sus2", "sus2"), ("dim", "dim"), ("aug", "aug"), ("m7b5", "ø")];
@@ -20,6 +20,14 @@ pub fn ChordPad() -> Element {
     let page = keyflow.last_page.read().clone();
     let symbol = keyflow.chord_at().and_then(|(bar, beat)| notation_view::touch::chord_on(page.bar(bar)?, beat));
     let bass = touch().bass;
+    // Another beat: its root first again.
+    let at = keyflow.chord_at();
+    use_effect(use_reactive!(|at| {
+        let _ = at;
+        if touch.peek().bass {
+            touch.write().bass = false;
+        }
+    }));
     let (root, had, under) = symbol.as_deref().and_then(chords::parts).map(|(_, root, quality, under)| (root.to_owned(), quality.to_owned(), under.trim_start_matches('/').to_owned())).unwrap_or_default();
     let shown = if bass { under.clone() } else { root.clone() };
     let bare = shown.trim_matches(|c| matches!(c, '#' | 'b')).to_owned();
@@ -59,8 +67,7 @@ pub fn ChordPad() -> Element {
                 for (written, says) in keys.iter().copied() {
                     {
                         let (symbol, now) = (symbol.clone(), quality(&had, written));
-                        // On: pressed again it comes off.
-                        let lit = if row == 0 { had == written } else { !had.is_empty() && now.len() < had.len() || had == written };
+                        let lit = is_on(&had, written);
                         rsx! {
                             Key { key: "{written}", mark: "quality-{written}", says, lit, onpress: move |()| {
                                 write(symbol.as_deref().and_then(|symbol| chords::with_quality(symbol, &now)), "Press the chord's root first");
