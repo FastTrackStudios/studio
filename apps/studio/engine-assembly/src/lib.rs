@@ -49,6 +49,7 @@ mod song_analysis;
 mod song_transport;
 mod taps;
 
+pub use parts::chart_piano::{ChartPiano, Plays};
 pub(crate) use parts::devices::Device;
 pub use parts::gain_staging::gain_staged;
 pub use parts::health::ProcessorMeter;
@@ -834,6 +835,7 @@ fn start_shared(
         compared: reference_compare::Compared::default(),
         compared_now: compared_now.clone(),
         heard: None,
+        chart_piano: None,
         checked: std::collections::HashMap::new(),
         ready: BTreeMap::new(),
         parked_lights: BTreeMap::new(),

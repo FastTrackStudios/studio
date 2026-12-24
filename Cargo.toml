@@ -93,6 +93,7 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
 chart-document = { path = "features/music/chord-charts/chart-document" }
 chart-document-text = { path = "features/music/chord-charts/chart-document-text" }
+chart-playback = { path = "features/music/chord-charts/chart-playback" }
 deesser = { path = "features/dsp/dynamics/deesser" }
 deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
