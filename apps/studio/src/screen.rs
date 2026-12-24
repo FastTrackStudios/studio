@@ -1995,17 +1995,6 @@ impl Screen {
         }
     }
 
-    /// The rides this window's hand finished, each written as its own step
-    /// here: this person's undo takes it back.
-    fn write_passes(&self) {
-        let Some(hub) = &self.platform.hub else { return };
-        let by = self.platform.studio.borrow().who().author;
-        let passes = hub.borrow().engine().take_passes(by);
-        for step in passes {
-            self.run_actions(step.into_iter().filter_map(named).collect());
-        }
-    }
-
     /// The engine's answers to what it was asked apart, taken in: a comp's
     /// best proposed is applied as one step, a refusal said.
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
