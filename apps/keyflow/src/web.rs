@@ -102,6 +102,7 @@ fn Window(ready: Ready) -> Element {
     let supply = use_hook(|| Supply {
         hand_out: Some(HandsOut(Rc::new(keyflow_web_assembly::paper::Browser))),
         memory: Some(Memory(Rc::new(keyflow_web_assembly::memory::Browser))),
+        new_first: keyflow_web_assembly::place::takes_new(),
         ..ready.supply.clone()
     });
     // The window's state, once it has told it: what keeping a chart needs.

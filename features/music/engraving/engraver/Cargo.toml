@@ -45,8 +45,8 @@ wgpu = [
     "dep:bytemuck",
 ]
 
-# PDF export. Split out because printpdf drags the azul stack, which doesn't
-# compile for iOS.
+# PDF export. printpdf without its HTML layout (its default): that drags in the
+# azul stack, which doesn't compile for iOS.
 pdf = [
     "svg",
     "dep:printpdf",
@@ -90,7 +90,7 @@ bitflags = { version = "2.4", features = ["serde"], optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, features = ["std"], optional = true }
 macro_rules_attribute = { version = "0.2", optional = true }
-printpdf = { version = "0.8", optional = true, features = ["png"] }
+printpdf = { version = "0.8", optional = true, default-features = false, features = ["png"] }
 svg2pdf = { version = "0.13", optional = true }
 usvg = { version = "0.45", optional = true, default-features = false, features = ["text"] }
 pdf-writer = { version = "0.12", optional = true }

@@ -265,6 +265,33 @@ impl Keyflow {
         });
     }
 
+    /// Files the app was handed already read (by its system, or by its own
+    /// picker), brought in and reported on Home as picked ones are: one that
+    /// comes in is opened.
+    pub fn import_read(self, files: Vec<(String, Result<Vec<u8>, String>)>) {
+        if files.is_empty() || self.import_is_blocked() {
+            return;
+        }
+        let one = files.len() == 1;
+        let mut imports = self.imports;
+        let mut report = Imports {
+            round: imports.peek().round + 1,
+            ..Imports::default()
+        };
+        for (file, read) in files {
+            match read.and_then(|bytes| self.import_bytes(&file, &bytes)) {
+                Ok(came) => report.came.push(came),
+                Err(why) => report.failed.push(Failed { file, why }),
+            }
+        }
+        self.go_home();
+        let opens = one.then(|| report.came.first().cloned()).flatten();
+        imports.set(report);
+        if let Some(came) = opens {
+            self.open_brought(&came);
+        }
+    }
+
     /// Text pasted on Home, brought in as one file is: opened when it reads, and
     /// said on Home either way.
     pub fn paste(self, text: &str) {
@@ -363,6 +390,7 @@ pub fn ImportButton(
 ) -> Element {
     let keyflow: Keyflow = use_context();
     let blocked = keyflow.supply.read().as_ref().and_then(|supply| supply.import_blocked.clone());
+    let pick = keyflow.supply.read().as_ref().and_then(|supply| supply.pick.clone());
     let round = keyflow.imports.read().round;
     let size = if touch {
         "display:inline-flex; align-items:center; box-sizing:border-box; height:44px; padding:0 16px; border-radius:22px; font-size:14px; font-weight:600;"
@@ -383,6 +411,9 @@ pub fn ImportButton(
                 },
                 "Import"
             }
+        },
+        None if let Some(pick) = pick => rsx! {
+            button { "data-action": "chart.import", title, style: "{look} font-family:inherit;", onclick: move |_| (pick.0)(), "Import" }
         },
         None => rsx! {
             label { "data-action": "chart.import", title, style: "{look}",

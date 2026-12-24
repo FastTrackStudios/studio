@@ -76,6 +76,11 @@ pub fn spaces() -> Vec<Space> {
             },
         },
         Space {
+            id: SpaceId::Setlists.id(),
+            title: "Setlists",
+            layout: Layout::CENTRE_ONLY,
+        },
+        Space {
             id: SpaceId::Chart.id(),
             title: "Chart",
             layout: Layout {

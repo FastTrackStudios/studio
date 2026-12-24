@@ -41,6 +41,8 @@ strip-fader.workspace = true
 automation-writing.workspace = true
 # The mix against a reference track at one loudness (`reference.*`).
 reference-compare.workspace = true
+# The song's chart played on a piano, when it's asked for.
+chart-playback.workspace = true
 # Tracks brought to a loudness (`gain_staging.match_loudness`).
 gain-staging.workspace = true
 automation-writer.workspace = true
