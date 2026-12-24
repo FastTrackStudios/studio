@@ -102,8 +102,11 @@ pub enum ChartViewAction {
     ToggleTenuto,
     /// A note's own `mark` on the notes selected, or away: an X for a head,
     /// a ghost note's parentheses, a tremolo (one stroke, two, three, then
-    /// none), a staccatissimo's wedge, or a fall.
+    /// none), a staccatissimo's wedge, a fall, or a drum's flam or drag (one
+    /// in place of the other).
     ToggleNoteMark { mark: crate::NoteMark },
+    /// A grace note a step below each note selected, or away.
+    AddGraceNote,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,

@@ -8039,6 +8039,7 @@ dependencies = [
  "comp",
  "effect-chains",
  "parameters",
+ "pitch-correction",
  "plugin-host",
  "processor",
  "project-graph",
@@ -8092,6 +8093,7 @@ dependencies = [
  "modulation",
  "nam",
  "pitch",
+ "pitch-correction",
  "reverb",
  "saturation",
  "transient",
@@ -17272,6 +17274,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "pitch-correction"
+version = "26.12.3"
+dependencies = [
+ "parameters",
+ "vocal-tuning",
+]
+
+[[package]]
+name = "pitch-correction-dsp"
+version = "26.12.3"
+dependencies = [
+ "hound",
+ "pitch-correction",
+ "vocal-tuning-dsp",
+]
+
+[[package]]
+name = "pitch-correction-engine"
+version = "26.12.3"
+dependencies = [
+ "architect",
+ "audio",
+ "midi",
+ "parameters",
+ "pitch-correction",
+ "pitch-correction-dsp",
+ "processor",
+ "processor-conformance",
+ "time 26.12.3",
+ "transport",
+]
+
+[[package]]
 name = "pitch-detection-dsp"
 version = "26.12.3"
 dependencies = [
@@ -17850,6 +17885,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "reverb",
  "saturation",
@@ -21154,6 +21190,7 @@ dependencies = [
  "parameters",
  "parley 0.12.0",
  "pitch",
+ "pitch-correction",
  "plugin-faces",
  "png 0.17.16",
  "reverb",
@@ -21232,6 +21269,7 @@ dependencies = [
  "nam-engine",
  "parameters",
  "peak-store",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -21568,6 +21606,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "reverb",
  "saturation",
@@ -21626,6 +21665,7 @@ dependencies = [
  "nam",
  "parameters",
  "pitch",
+ "pitch-correction",
  "plugin-host",
  "project",
  "reverb",
@@ -21676,6 +21716,7 @@ dependencies = [
  "modulation-engine",
  "nam-engine",
  "parameters",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-host",
  "processor",
@@ -22916,6 +22957,8 @@ dependencies = [
  "old-session",
  "parameters",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "plugin-audio",
  "plugin-host",
@@ -23022,6 +23065,7 @@ dependencies = [
  "chart",
  "chart-editing",
  "chart-part",
+ "chart-reader",
  "clap-host",
  "click-instrument",
  "comp",
@@ -23133,6 +23177,8 @@ dependencies = [
  "peak-store",
  "performance-meter",
  "pitch",
+ "pitch-correction",
+ "pitch-correction-engine",
  "pitch-engine",
  "playback",
  "plugin-audio",
@@ -23200,6 +23246,7 @@ dependencies = [
  "signal-view-model",
  "silence-watch",
  "song",
+ "song-chart",
  "song-key",
  "song-template",
  "sound-card",

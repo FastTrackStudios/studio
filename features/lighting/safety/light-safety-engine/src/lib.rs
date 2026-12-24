@@ -9,19 +9,27 @@
 //!    dimmer of its own in the frame is given one at 0: its colour may come
 //!    from an intent, solved after this stage and scaled by the dimmer.
 //! 2. **No strobes** (`strobe.enabled == false`): every shutter strobe
-//!    channel (`Attribute::Strobe`) to 0.
+//!    channel (`Attribute::Strobe`) to 0. **Under a ceiling** (below what DMX
+//!    can flash) a shutter that strobes is held open, where it rests
+//!    ([`SafetyState::with_shutters`]): no profile says how fast it goes.
 //! 3. **Protected** fixtures: the dimmer held to `min_level..=max_level`.
 //! 4. **Movement**: a head with limits is sent an aim it may have
 //!    ([`movement`]), and is dark where its beam would light a keep-out zone
 //!    on its way: above a protected level, which would hold it lit. While the
 //!    outlet holds the frame of a stop it stays where that frame has it
 //!    ([`SafetyState::hold`]).
-//! 5. **The strobe ceiling**: a flash is the dimmer rising from below a
-//!    quarter to half or more (`light_frames::flashing`'s hysteresis). When
+//! 5. **The strobe ceiling**: a flash is the light (the dimmer, times the
+//!    colour's brightest channel) coming to half or more from below a quarter
+//!    (`light_frames::flashing`'s hysteresis), or rising by half or more. When
 //!    a fixture's next rise would make more than `max_hz` flashes (the
 //!    show's or its venue's, whichever is lower: a paired venue's ceiling is
-//!    laid over the show's own rule) in the last second, the dimmer holds its previous level for the frame (the
-//!    flash is suppressed, or delayed until the second has room).
+//!    laid over the show's own rule) in the last second, its light holds its
+//!    previous level for the frame, by its dimmer (the flash is suppressed,
+//!    or delayed until the second has room).
+//!
+//! A frame worked out ahead and never shown is taken back
+//! ([`SafetyState::showing`]), or every change to a playing show would run
+//! the clock on: heads faster than their speed, more flashes than allowed.
 //!
 //! A fixture the state wasn't made with isn't rate-limited (it has no
 //! memory); in a panic its dimmer still goes to 0. Remake the state when
@@ -64,8 +72,13 @@ pub struct Guard {
 struct Memory {
     chan: ChanId,
     guard: Option<Guard>,
-    lit: bool,
+    /// The least light since it last flashed.
+    low: f32,
     level: f32,
+    /// This frame's colour: its brightest channel, when it has any.
+    colour: Option<f32>,
+    /// Where its shutter is open.
+    open: f32,
     /// Its movement limits keep it dark this frame.
     dark: bool,
     /// When it last flashed, seconds on the state's clock (a ring).
@@ -78,8 +91,10 @@ impl Memory {
         Memory {
             chan,
             guard,
-            lit: false,
+            low: 0.0,
             level: 0.0,
+            colour: None,
+            open: 0.0,
             dark: false,
             flashes: [f64::NEG_INFINITY; FLASH_MEMORY],
             next: 0,
@@ -87,9 +102,26 @@ impl Memory {
     }
 
     /// Flashes since `since` (exclusive).
-    fn flashes_since(&self, since: f64) -> usize {
-        self.flashes.iter().filter(|t| **t > since).count()
+    fn flashes_since(&self, since: f64, now: f64) -> usize {
+        // One after `now` was in a frame taken back.
+        self.flashes.iter().filter(|t| **t > since && **t <= now).count()
     }
+}
+
+/// How many frames can be taken back: more than are ever worked out and not
+/// yet shown (`show_cook::tick::POOL`).
+const TAKEN_BACK: usize = 18;
+
+/// What a frame left, to go on from when those after it are taken back.
+#[derive(Debug, Clone, Default)]
+struct After {
+    /// The engine sample the frame shows; none: no frame.
+    shows: Option<u64>,
+    now: f64,
+    /// Each fixture's `low`, `level` and next flash.
+    fixtures: Vec<(f32, f32, usize)>,
+    /// Each head's aim, how long it's still unsure, and whether it moves.
+    movers: Vec<(Option<movement::Aim>, f32, bool)>,
 }
 
 /// The safety stage's memory, made on the control side with room for every
@@ -104,6 +136,10 @@ pub struct SafetyState {
     movers: Vec<Mover>,
     /// The wire holds the frame of a stop: no head turns.
     held: bool,
+    /// What the last frames left, a ring: the next goes at `next`. Empty
+    /// without [`taking_back`](Self::taking_back).
+    past: Vec<After>,
+    next: usize,
 }
 
 impl SafetyState {
@@ -127,7 +163,98 @@ impl SafetyState {
             fixtures,
             movers: Vec::new(),
             held: false,
+            past: Vec::new(),
+            next: 0,
         }
+    }
+
+    /// Where each fixture's shutter is open, 0 to 1 (0 when it isn't said).
+    #[must_use]
+    pub fn with_shutters(mut self, open: impl IntoIterator<Item = (ChanId, f32)>) -> SafetyState {
+        for (chan, open) in open {
+            if let Some(memory) = self.find(chan) {
+                memory.open = open.clamp(0.0, 1.0);
+            }
+        }
+        self
+    }
+
+    /// Room to take frames back ([`showing`](Self::showing)): said last.
+    #[must_use]
+    pub fn taking_back(mut self) -> SafetyState {
+        self.past = vec![
+            After {
+                fixtures: vec![(0.0, 0.0, 0); self.fixtures.len()],
+                movers: vec![(None, 0.0, false); self.movers.len()],
+                ..After::default()
+            };
+            TAKEN_BACK
+        ];
+        self.next = 0;
+        self
+    }
+
+    /// The next frame clamped shows engine sample `shows`: every frame that
+    /// shows it or later is taken back (it wasn't, or won't be, shown), and
+    /// how long after the one before it is comes back, seconds: no more than
+    /// `frame_seconds`, which it is when nobody knows. Then
+    /// [`showed`](Self::showed). Allocates nothing.
+    pub fn showing(&mut self, shows: u64, rate: u32, frame_seconds: f32) -> f32 {
+        let newest = |past: &[After], before: u64| {
+            past.iter()
+                .enumerate()
+                .filter_map(|(i, after)| after.shows.map(|shows| (shows, i)))
+                .filter(|(shows, _)| *shows < before)
+                .max()
+        };
+        let Some((_, last)) = newest(&self.past, u64::MAX) else {
+            return frame_seconds;
+        };
+        let Some((was, at)) = newest(&self.past, shows) else {
+            // The engine's clock began again: on from here.
+            for after in &mut self.past {
+                after.shows = None;
+            }
+            return frame_seconds;
+        };
+        if at != last {
+            let SafetyState {
+                now,
+                fixtures,
+                movers,
+                held,
+                past,
+                ..
+            } = self;
+            for after in past.iter_mut().filter(|after| after.shows.is_some_and(|s| s >= shows)) {
+                after.shows = None;
+            }
+            let after = &past[at];
+            *now = after.now;
+            for (memory, was) in fixtures.iter_mut().zip(&after.fixtures) {
+                (memory.low, memory.level, memory.next) = *was;
+            }
+            // Held, a head is where the wire has it.
+            for (mover, was) in movers.iter_mut().zip(&after.movers).filter(|_| !*held) {
+                (mover.sent, mover.unsure, mover.moving) = *was;
+            }
+        }
+        #[expect(clippy::cast_precision_loss, reason = "samples between two frames")]
+        let since = (shows - was) as f32 / rate.max(1) as f32;
+        since.min(frame_seconds)
+    }
+
+    /// The frame just clamped shows engine sample `shows`. Allocates nothing.
+    pub fn showed(&mut self, shows: u64) {
+        let Some(after) = self.past.get_mut(self.next) else { return };
+        (after.shows, after.now) = (Some(shows), self.now);
+        for (was, memory) in after.fixtures.iter_mut().zip(&self.fixtures) {
+            *was = (memory.low, memory.level, memory.next);
+        }
+        for (was, mover) in after.movers.iter_mut().zip(&self.movers) {
+            *was = (mover.sent, mover.unsure, mover.moving);
+        }
+        self.next = (self.next + 1) % self.past.len();
     }
 
     /// The rig's moving `heads`, held to `rules`' movement limits, each
@@ -235,26 +362,41 @@ impl SafetyState {
     pub fn carry_from(&mut self, older: &SafetyState, was: impl Fn(ChanId) -> Option<ChanId>) {
         self.now = older.now;
         self.held = older.held;
-        for memory in &mut self.fixtures {
+        let taken = self.past.len() == older.past.len();
+        if taken {
+            self.next = older.next;
+        }
+        for (after, old) in self.past.iter_mut().zip(&older.past).filter(|_| taken) {
+            (after.shows, after.now) = (old.shows, old.now);
+        }
+        for (i, memory) in self.fixtures.iter_mut().enumerate() {
             let Some(old) = was(memory.chan).and_then(|chan| older.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()) else {
                 continue;
             };
             let Memory {
                 chan: _,
                 guard: _,
-                lit,
+                low,
                 level,
+                colour: _,
+                open: _,
                 dark: _,
                 flashes,
                 next,
             } = &older.fixtures[old];
-            (memory.lit, memory.level, memory.flashes, memory.next) = (*lit, *level, *flashes, *next);
+            (memory.low, memory.level, memory.flashes, memory.next) = (*low, *level, *flashes, *next);
+            for (after, was) in self.past.iter_mut().zip(&older.past).filter(|_| taken) {
+                after.fixtures[i] = was.fixtures[old];
+            }
         }
-        for mover in &mut self.movers {
+        for (i, mover) in self.movers.iter_mut().enumerate() {
             let Some(old) = was(mover.chan).and_then(|chan| older.movers.binary_search_by_key(&chan, |m| m.chan).ok()) else {
                 continue;
             };
             mover.carry_from(&older.movers[old]);
+            for (after, was) in self.past.iter_mut().zip(&older.past).filter(|_| taken) {
+                after.movers[i] = was.movers[old];
+            }
         }
     }
 
@@ -329,9 +471,12 @@ enum Outcome {
 }
 
 /// One fixture's intensity through panic, its guard and the strobe ceiling.
+/// What flashes is its light: `level` in its colour.
 fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
     let mut outcome = Outcome::Passed;
     let mut out = level;
+    let colour = memory.colour.unwrap_or(1.0).clamp(0.0, 1.0);
+    let mut flash = false;
     if memory.dark || (frame.panic && !memory.guard.is_some_and(|g| g.survives_blackout)) {
         out = 0.0;
     } else {
@@ -341,23 +486,24 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
                 outcome = Outcome::Clamped;
             }
         }
-        if !memory.lit && out >= RISE {
-            if memory.flashes_since(frame.since) >= frame.allowed {
-                // A protected range still holds over a held level.
-                out = memory.guard.map_or(memory.level, |g| memory.level.clamp(g.min_level, g.max_level));
+        let light = out * colour;
+        if light >= RISE && (memory.low < FALL || light - memory.low >= RISE) {
+            if memory.flashes_since(frame.since, frame.now) >= frame.allowed {
+                // The light it had, in this colour. A protected range still
+                // holds over a held level.
+                out = out.min(memory.level / colour);
+                out = memory.guard.map_or(out, |g| out.clamp(g.min_level, g.max_level));
                 outcome = Outcome::Limited;
             } else {
                 memory.flashes[memory.next] = frame.now;
                 memory.next = (memory.next + 1) % FLASH_MEMORY;
+                flash = true;
             }
         }
     }
-    if out >= RISE {
-        memory.lit = true;
-    } else if out < FALL {
-        memory.lit = false;
-    }
-    memory.level = out;
+    let light = out * colour;
+    memory.low = if flash { light } else { memory.low.min(light) };
+    memory.level = light;
     (out, outcome)
 }
 
@@ -404,42 +550,74 @@ pub fn clamp(
     state: &mut SafetyState,
     frame_seconds: f32,
 ) -> SafetyReading {
+    clamp_colours(values, |_| None, rules, state, frame_seconds)
+}
+
+/// [`clamp`], where a fixture's colour may be solved after it: `colour` says
+/// how bright a colour's brightest channel is asked for (0 to 1), in place of
+/// the values its emitters have.
+pub fn clamp_colours(
+    values: &mut Map<'_, (ChanId, Attribute), f32>,
+    colour: impl Fn(ChanId) -> Option<f32>,
+    rules: &SafetyRules,
+    state: &mut SafetyState,
+    frame_seconds: f32,
+) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
         panic: rules.panic,
         ..SafetyReading::default()
     };
+    let ceiling = rules.strobe.max_hz.min(rules.venue_ceiling_hz) < DMX_MAX_FLASH_HZ;
     turn_heads(values, state, frame_seconds, &mut reading);
+    for memory in &mut state.fixtures {
+        memory.colour = None;
+    }
     for ((chan, attribute), value) in values.iter_mut() {
         match attribute {
             Attribute::Strobe => {
                 if rules.panic || !rules.strobe.enabled {
                     *value = 0.0;
+                } else if ceiling && *value != 0.0 {
+                    let open = state.find(*chan).map_or(0.0, |memory| memory.open);
+                    reading.strobe_limited += u32::from(*value != open);
+                    *value = open;
                 }
             }
-            Attribute::Dimmer => match state.find(*chan) {
-                Some(memory) => {
-                    let (out, outcome) = intensity(memory, *value, frame);
-                    *value = out;
-                    reading.strobe_limited += u32::from(outcome == Outcome::Limited);
-                    reading.clamped += u32::from(outcome == Outcome::Clamped);
+            Attribute::Dimmer if rules.panic && state.find(*chan).is_none() => *value = 0.0,
+            Attribute::ColorAdd { .. } => {
+                if let Some(memory) = state.find(*chan) {
+                    memory.colour = Some(memory.colour.unwrap_or(0.0).max(*value));
                 }
-                None if rules.panic => *value = 0.0,
-                None => {}
-            },
-            Attribute::ColorAdd { .. } if rules.panic && !state.guard(*chan).is_some_and(|g| g.survives_blackout) => *value = 0.0,
+                if rules.panic && !state.guard(*chan).is_some_and(|g| g.survives_blackout) {
+                    *value = 0.0;
+                }
+            }
             _ => {}
         }
     }
-    if rules.panic {
-        for memory in state.fixtures.iter_mut().filter(|m| !m.guard.is_some_and(|g| g.survives_blackout)) {
-            let dimmer = (memory.chan, Attribute::Dimmer);
-            if !values.contains_key(&dimmer) {
-                // Remembered as dark, so lit again after the panic is a flash.
-                let (dark, _) = intensity(memory, 0.0, frame);
-                values.insert(dimmer, dark);
-            }
+    for memory in &mut state.fixtures {
+        if let Some(asked) = colour(memory.chan) {
+            memory.colour = Some(asked);
         }
+        let dimmer = (memory.chan, Attribute::Dimmer);
+        let asked = values.get(&dimmer).copied();
+        // With no dimmer its colour is its light; one with neither has none
+        // to hold, and is only made dark.
+        let blacked = rules.panic && !memory.guard.is_some_and(|g| g.survives_blackout);
+        if asked.is_none() && memory.colour.is_none() && !blacked {
+            continue;
+        }
+        let level = asked.unwrap_or(1.0);
+        let (out, outcome) = intensity(memory, level, frame);
+        // Given a dimmer when it isn't left as it is.
+        #[expect(clippy::float_cmp, reason = "passed through untouched")]
+        if asked.is_none() && out == level {
+            continue;
+        }
+        values.insert(dimmer, out);
+        reading.strobe_limited += u32::from(outcome == Outcome::Limited);
+        reading.clamped += u32::from(outcome == Outcome::Clamped);
     }
     reading
 }

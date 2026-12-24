@@ -491,12 +491,16 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
     }
     let (patch, palettes, unmapped) = fallbacks(&venue.patch, &show, project, &venue.palettes, &venue.role_fallbacks);
     show.palettes.palettes.extend(palettes);
-    let error = venue.safety_error.clone().map(|why| PairError::Safety {
-        venue: venue.name.clone(),
-        why,
-    });
     // Made what's allowed as the venue was read, so never refused here.
     let safety = venue.safety.over(&project.safety).unwrap_or_else(|_| project.safety.clone());
+    let holds_nobody = (!venue.safety.protected.is_empty() || !venue.safety.movement.is_empty())
+        .then(|| nobody_held(&venue.safety, &show_cook::Stage::from_project(&patch, &venue.fixtures, &show)))
+        .flatten();
+    let why: Vec<String> = venue.safety_error.iter().cloned().chain(holds_nobody).collect();
+    let error = (!why.is_empty()).then(|| PairError::Safety {
+        venue: venue.name.clone(),
+        why: why.join("; "),
+    });
     Rig {
         patch: Cow::Owned(patch),
         fixtures: Cow::Owned(venue.fixtures.clone()),
@@ -505,6 +509,48 @@ pub fn rig(project: &ProjectState) -> Rig<'_> {
         venue: Some(venue),
         error,
         unmapped,
+    }
+}
+
+/// The rules of `safety` that name something the rig hasn't got (a group
+/// spelled another way, one renamed since): they hold nobody there, which
+/// nobody would see until a head points at someone.
+fn nobody_held(safety: &VenueSafety, stage: &show_cook::Stage) -> Option<String> {
+    let none = |selection: &Selection| light_patch::selection::resolve_with(selection, &stage.groups, &stage.rig, &stage.roles).is_empty();
+    let missing = |rule: &str, target: &Selection| {
+        let mut names = Vec::new();
+        named(target, &mut |part, name| {
+            if none(part) {
+                names.push(name.to_owned());
+            }
+        });
+        if names.is_empty() && none(target) {
+            return Some(format!("a {rule} names no fixture the rig has: it holds nobody"));
+        }
+        (!names.is_empty()).then(|| {
+            format!(
+                "a {rule} names {}, which the rig hasn't got: it holds nobody there",
+                names.join(", ")
+            )
+        })
+    };
+    let why: Vec<String> = safety
+        .movement
+        .iter()
+        .filter_map(|limit| missing("movement limit", &limit.target))
+        .chain(safety.protected.iter().filter_map(|kept| missing("protected range", &kept.target)))
+        .collect();
+    (!why.is_empty()).then(|| why.join("; "))
+}
+
+/// Every group, role, tag and model `selection` picks from by name.
+fn named(selection: &Selection, each: &mut impl FnMut(&Selection, &str)) {
+    match selection {
+        Selection::Group(name) | Selection::Role(name) | Selection::Tag(name) | Selection::Model(name) => each(selection, name),
+        Selection::Union(parts) | Selection::Intersect(parts) => parts.iter().for_each(|part| named(part, each)),
+        // What's taken away needn't be there.
+        Selection::Except { of, .. } | Selection::Where { of, .. } | Selection::Order { of, .. } => named(of, each),
+        _ => {}
     }
 }
 
