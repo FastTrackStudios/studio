@@ -130,8 +130,8 @@ pub fn FolderPickHere() -> Element {
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
                     match event.key() {
-                        Key::Escape => close(),
-                        Key::Enter => entering(),
+                        Key::Named(NamedKey::Escape) => close(),
+                        Key::Named(NamedKey::Enter) => entering(),
                         _ => {}
                     }
                 },
@@ -229,7 +229,7 @@ fn PathField(at: String, ongo: EventHandler<String>) -> Element {
             style: "flex:1 1 0; min-width:0; height:36px; padding:0 10px; border:1px solid {RIM}; border-radius:8px; background:{PANEL}; color:{INK}; font-size:12px;",
             oninput: move |event| typed.set(Some(event.value())),
             onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Enter {
+                if event.key() == Key::Named(NamedKey::Enter) {
                     event.stop_propagation();
                     take();
                 }

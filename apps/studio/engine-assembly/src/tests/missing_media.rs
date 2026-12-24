@@ -106,7 +106,7 @@ fn a_folder_chosen_finds_the_rest_and_a_dry_run_changes_nothing() {
     wav(&lost, 100);
     let ask = |dry_run: bool| {
         let folder = Some(chosen.path().canonicalize().unwrap().display().to_string());
-        let answer = engine.serve(MediaFindingAction::FindMissing { folder, dry_run }.into()).unwrap().expect("an answer");
+        let answer = engine.run(actions::Request { by: session::Author::LOCAL, action: MediaFindingAction::FindMissing { folder, dry_run }.into() }).unwrap().expect("an answer");
         serde_json::from_value::<Finding>(answer).unwrap()
     };
     let before = sources(&engine);

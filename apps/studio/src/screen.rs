@@ -1957,9 +1957,9 @@ impl Screen {
         self.ask_apart(
             asks.into_iter()
                 .map(|ask| match ask {
-                    EngineAsk::Editing(action) => (Action::Editing(action), None),
-                    EngineAsk::Edit(request) => (Action::Edit(request), None),
-                    EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), Some(group)),
+                    EngineAsk::Editing(action) => (Action::Editing(action), AskedFor::Done),
+                    EngineAsk::Edit(request) => (Action::Edit(request), AskedFor::Done),
+                    EngineAsk::CompAnalysis { group, action } => (Action::CompAnalysis(actions::CompAnalysisRequest { group, action }), AskedFor::BestComp(group)),
                 })
                 .collect(),
         );
@@ -1967,7 +1967,7 @@ impl Screen {
 
     /// Each of `asks` run by the engine in order, on a thread of its own;
     /// answered in [`take_engine_answers`](Self::take_engine_answers).
-    fn ask_apart(&self, asks: Vec<(Action, Option<track::TrackId>)>) {
+    fn ask_apart(&self, asks: Vec<(Action, AskedFor)>) {
         let Some((engine, by)) = self.platform.studio.borrow().engine_asker() else {
             let mut refused = self.refused;
             refused.set(Some("the engine isn't here to do it".into()));
@@ -1975,8 +1975,8 @@ impl Screen {
         };
         let mut held = self.engine_asks.borrow_mut();
         let asking = held.get_or_insert_with(|| EngineAsks::start(engine, by));
-        for (action, folder) in asks {
-            asking.ask(action, folder);
+        for (action, asked) in asks {
+            asking.ask(action, asked);
         }
     }
 
@@ -1996,22 +1996,23 @@ impl Screen {
     #[tracing::instrument(skip_all, name = "ui.engine_answers")]
     fn take_engine_answers(&self) {
         let answers = self.engine_asks.borrow().as_ref().map(EngineAsks::answers).unwrap_or_default();
-        for (answer, folder) in answers {
-            match answer {
-                Ok(Some(value)) if folder.is_none() && serde_json::from_value::<media_finding::Finding>(value.clone()).is_ok() => {
-                    self.media_looked_for(serde_json::from_value(value).unwrap_or_default());
-                }
-                Ok(Some(value)) => {
-                    let best = serde_json::from_value::<comping::CompAnalysisAnswer>(value).ok();
-                    if let (Some(folder), Some(comping::CompAnalysisAnswer::Best { choices, .. })) = (folder, best) {
+        for (answer, asked) in answers {
+            match (answer, asked) {
+                (Ok(Some(value)), AskedFor::BestComp(folder)) => {
+                    if let Ok(comping::CompAnalysisAnswer::Best { choices, .. }) = serde_json::from_value(value) {
                         let project = self.platform.studio.borrow().project();
                         if let Some(edit) = timeline_view_model::editing_ui::apply_best_comp(&project, folder, &choices) {
                             self.run(edit);
                         }
                     }
                 }
-                Ok(None) => {}
-                Err(why) => {
+                (Ok(Some(value)), AskedFor::MissingMedia) => {
+                    if let Ok(finding) = serde_json::from_value(value) {
+                        self.media_looked_for(finding);
+                    }
+                }
+                (Ok(_), _) => {}
+                (Err(why), _) => {
                     let mut refused = self.refused;
                     refused.set(Some(why));
                 }
@@ -2035,7 +2036,7 @@ impl Screen {
     /// ([`media_looked_for`](Self::media_looked_for)), so it undoes here.
     pub fn look_for_media(&self, folder: Option<&std::path::Path>) {
         let folder = folder.map(|folder| folder.display().to_string());
-        self.ask_apart(vec![(Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }), None)]);
+        self.ask_apart(vec![(Action::MediaFinding(media_finding::MediaFindingAction::FindMissing { folder, dry_run: true }), AskedFor::MissingMedia)]);
     }
 
     /// The answer to [`look_for_media`](Self::look_for_media).
@@ -3879,26 +3880,37 @@ fn screensets(workspace: &workspace::Workspace) -> Screensets {
     sets
 }
 
-/// What an engine ask comes back with, and the editing group it was for.
-type EngineAnswer = (Result<Option<serde_json::Value>, String>, Option<track::TrackId>);
+/// What the window does with an engine's answer.
+#[derive(Debug, Clone, Copy)]
+enum AskedFor {
+    /// Nothing: the engine did it.
+    Done,
+    /// The best comp proposed is made, of this editing group.
+    BestComp(track::TrackId),
+    /// The files found are played from where they are.
+    MissingMedia,
+}
+
+/// What an engine ask comes back with, and what it was asked for.
+type EngineAnswer = (Result<Option<serde_json::Value>, String>, AskedFor);
 
 /// The engine asked apart from the window's frames, in order, on a thread
 /// of its own: listening to the audio (hits, a comp's analysis) took the
 /// window's thread for as long as it took.
 struct EngineAsks {
-    asks: std::sync::mpsc::Sender<(Action, Option<track::TrackId>)>,
+    asks: std::sync::mpsc::Sender<(Action, AskedFor)>,
     answers: std::sync::mpsc::Receiver<EngineAnswer>,
 }
 
 impl EngineAsks {
     fn start(engine: std::sync::Arc<dyn crate::studio::Recording + Send + Sync>, by: session::Author) -> EngineAsks {
-        let (asks, asked) = std::sync::mpsc::channel::<(Action, Option<track::TrackId>)>();
+        let (asks, asked) = std::sync::mpsc::channel::<(Action, AskedFor)>();
         let (answer, answers) = std::sync::mpsc::channel();
         let started = std::thread::Builder::new().name("engine-asks".into()).spawn(move || {
-            for (action, folder) in asked {
+            for (action, wanted) in asked {
                 let answered = engine.serve(actions::Request { by, action }).map_err(|why| why.to_string());
                 // The window may have closed: nobody to tell is fine.
-                let _ = answer.send((answered, folder));
+                let _ = answer.send((answered, wanted));
             }
         });
         if let Err(why) = started {
@@ -3907,9 +3919,9 @@ impl EngineAsks {
         EngineAsks { asks, answers }
     }
 
-    fn ask(&self, action: Action, folder: Option<track::TrackId>) {
+    fn ask(&self, action: Action, asked: AskedFor) {
         // The thread ends only with this: sending can't fail while it's here.
-        let _ = self.asks.send((action, folder));
+        let _ = self.asks.send((action, asked));
     }
 
     fn answers(&self) -> Vec<EngineAnswer> {
