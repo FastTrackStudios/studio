@@ -139,6 +139,18 @@ impl AudioItem {
         data
     }
 
+    /// `data`, playing this: these fields set, and any other field in it (a
+    /// take's tuned notes) kept.
+    pub fn write_into(&self, data: &KindData) -> KindData {
+        let mut written = data.clone();
+        // A field centred is no field: one there before goes.
+        written.remove(PAN);
+        for (name, value) in self.to_data().iter() {
+            written.insert(name.clone(), value.clone());
+        }
+        written
+    }
+
     /// An audio item playing this, on `track` at `position` for `length` seconds.
     pub fn item(&self, id: ItemId, track: track::TrackId, position: f64, length: f64) -> Item {
         Item {
@@ -195,11 +207,11 @@ impl AudioItemAction {
             .all()
             .iter()
             .filter(|item| item.kind == KIND)
-            .filter_map(|item| Some((item.id, AudioItem::from_data(&item.data)?)))
+            .filter_map(|item| Some((item, AudioItem::from_data(&item.data)?)))
             .filter(|(_, audio)| audio.source == *from)
-            .map(|(id, mut audio)| {
+            .map(|(item, mut audio)| {
                 audio.source.clone_from(to);
-                ItemAction::SetItemData { id, data: audio.to_data() }
+                ItemAction::SetItemData { id: item.id, data: audio.write_into(&item.data) }
             })
             .collect();
         if relinked.is_empty() {
@@ -232,7 +244,13 @@ impl AudioItemAction {
             AudioItemAction::SetChannelMode { channels, .. } => audio.channels = *channels,
             AudioItemAction::Relink { .. } => return Err(AudioItemError::ManyItems),
         }
-        Ok(ItemAction::SetItemData { id, data: audio.to_data() })
+        // Other media is another recording: what was known of the old one
+        // goes. Anything else changes its own field only.
+        let data = match self {
+            AudioItemAction::SetSource { .. } => audio.to_data(),
+            _ => audio.write_into(&item.data),
+        };
+        Ok(ItemAction::SetItemData { id, data })
     }
 }
 
@@ -262,6 +280,23 @@ mod tests {
             panic!("data")
         };
         AudioItem::from_data(&data).unwrap()
+    }
+
+    #[test]
+    fn a_field_it_doesnt_know_is_kept_until_the_item_plays_something_else() {
+        let items = items();
+        let mut data = items.get(ItemId(1)).unwrap().data.clone();
+        data.insert("tune:00001".to_string(), KindValue::Text("0 1 60 1".to_string()));
+        let items = items.apply(&ItemAction::SetItemData { id: ItemId(1), data }).unwrap();
+        let source = AudioItem::from_data(&items.get(ItemId(1)).unwrap().data).unwrap().source;
+        let kept = |action: AudioItemAction| match action.to_item_actions(&items).unwrap().remove(0) {
+            ItemAction::SetItemData { data, .. } => data.contains_key("tune:00001"),
+            other => panic!("{other:?}"),
+        };
+        assert!(kept(AudioItemAction::SetItemGain { id: ItemId(1), gain: 0.5 }));
+        assert!(kept(AudioItemAction::SetChannelMode { id: ItemId(1), channels: ChannelMode::Mono }));
+        assert!(kept(AudioItemAction::Relink { from: source, to: "Media/Moved.wav".into() }));
+        assert!(!kept(AudioItemAction::SetSource { id: ItemId(1), source: "Media/Other.wav".into() }));
     }
 
     #[test]

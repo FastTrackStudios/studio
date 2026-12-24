@@ -127,25 +127,7 @@ struct Asked<'a> {
 
 impl<'a> Asked<'a> {
     fn new(heard: &Heard, notes: &'a [Note]) -> Asked<'a> {
-        let mut asks = vec![Ask::NOTHING; heard.curve.len()];
-        for (n, note) in notes.iter().enumerate() {
-            let shape = shape(heard, note);
-            let joined = |other: Option<&Note>, gap: f64| other.is_some() && gap < GLIDE;
-            let before = joined(n.checked_sub(1).map(|n| &notes[n]), n.checked_sub(1).map_or(f64::MAX, |n| note.start - notes[n].end));
-            let after = joined(notes.get(n + 1), notes.get(n + 1).map_or(f64::MAX, |next| next.start - note.end));
-            for (k, (drift, vibrato)) in shape.drift.iter().zip(&shape.vibrato).enumerate() {
-                let at = (shape.first + k) as f64 * CURVE_HOP;
-                // Where a note leads into another its curve is the glide
-                // between them, not drift: that stays as sung.
-                let glide = |on: bool, away: f64| if on { smooth(away / (2.0 * GLIDE)) } else { 1.0 };
-                let own = glide(before, at - note.start).min(glide(after, note.end - at));
-                let drift = (note.edit.drift - 1.0) * f64::from(*drift);
-                let vibrato = (note.edit.vibrato - 1.0) * f64::from(*vibrato);
-                asks[shape.first + k] = Ask { pitch: note.edit.shift + (drift + vibrato) * own, formant: note.edit.formant };
-            }
-        }
-        ease(&mut asks, heard, notes);
-        Asked { notes, asks, rate: heard.rate }
+        Asked { notes, asks: asks(&heard.curve, notes), rate: heard.rate }
     }
 
     fn at(&self, sample: f64) -> Ask {
@@ -185,6 +167,35 @@ impl<'a> Asked<'a> {
     }
 }
 
+/// What's asked at every point of a take's pitch curve.
+fn asks(curve: &[f32], notes: &[Note]) -> Vec<Ask> {
+    let mut asks = vec![Ask::NOTHING; curve.len()];
+    for (n, note) in notes.iter().enumerate() {
+        let shape = shape(curve, note);
+        let joined = |other: Option<&Note>, gap: f64| other.is_some() && gap < GLIDE;
+        let before = joined(n.checked_sub(1).map(|n| &notes[n]), n.checked_sub(1).map_or(f64::MAX, |n| note.start - notes[n].end));
+        let after = joined(notes.get(n + 1), notes.get(n + 1).map_or(f64::MAX, |next| next.start - note.end));
+        for (k, (drift, vibrato)) in shape.drift.iter().zip(&shape.vibrato).enumerate() {
+            let at = (shape.first + k) as f64 * CURVE_HOP;
+            // Where a note leads into another its curve is the glide
+            // between them, not drift: that stays as sung.
+            let glide = |on: bool, away: f64| if on { smooth(away / (2.0 * GLIDE)) } else { 1.0 };
+            let own = glide(before, at - note.start).min(glide(after, note.end - at));
+            let drift = (note.edit.drift - 1.0) * f64::from(*drift);
+            let vibrato = (note.edit.vibrato - 1.0) * f64::from(*vibrato);
+            asks[shape.first + k] = Ask { pitch: note.edit.shift + (drift + vibrato) * own, formant: note.edit.formant };
+        }
+    }
+    ease(&mut asks, curve, notes);
+    asks
+}
+
+/// A take's pitch curve ([`Heard::curve`]) as `notes` ask for it: what's
+/// heard once it's rendered, over the time it was sung.
+pub fn asked_curve(curve: &[f32], notes: &[Note]) -> Vec<f32> {
+    curve.iter().zip(asks(curve, notes)).map(|(pitch, ask)| pitch + ask.pitch as f32).collect()
+}
+
 /// 0 to 1 as `x` goes 0 to 1, level at both ends.
 fn smooth(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
@@ -194,12 +205,12 @@ fn smooth(x: f64) -> f64 {
 /// Between one note and the next what's asked goes over smoothly: across
 /// the glide between them, and at least [`GLIDE`] either side of where they
 /// meet.
-fn ease(asks: &mut [Ask], heard: &Heard, notes: &[Note]) {
+fn ease(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
     let point = |seconds: f64| ((seconds / CURVE_HOP).round().max(0.0) as usize).min(asks.len() - 1);
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for pair in notes.windows(2) {
         // A pause between them: nothing to go over.
-        let voiced = (point(pair[0].end)..=point(pair[1].start)).all(|n| !heard.curve[n].is_nan());
+        let voiced = (point(pair[0].end)..=point(pair[1].start)).all(|n| !curve[n].is_nan());
         if voiced {
             let reach = |note: &Note| GLIDE.min(note.seconds() * 0.3);
             spans.push((point(pair[0].end - reach(&pair[0])), point(pair[1].start + reach(&pair[1]))));
@@ -212,15 +223,15 @@ fn ease(asks: &mut [Ask], heard: &Heard, notes: &[Note]) {
             *ask = Ask { pitch: a.pitch + (b.pitch - a.pitch) * along, formant: a.formant + (b.formant - a.formant) * along };
         }
     }
-    hold(asks, heard, notes);
+    hold(asks, curve, notes);
 }
 
 /// Voiced moments outside every note (a slide into one, a tail) go with the
 /// note they touch.
-fn hold(asks: &mut [Ask], heard: &Heard, notes: &[Note]) {
+fn hold(asks: &mut [Ask], curve: &[f32], notes: &[Note]) {
     let end = asks.len() - 1;
     let point = |seconds: f64| ((seconds / CURVE_HOP).round().max(0.0) as usize).min(end);
-    let voiced = |n: usize| !heard.curve[n].is_nan();
+    let voiced = |n: usize| !curve[n].is_nan();
     let kept = |ask: Ask, away: usize| {
         let part = 1.0 - smooth(away as f64 * CURVE_HOP / TOUCHING - 1.0);
         Ask { pitch: ask.pitch * part, formant: ask.formant * part }

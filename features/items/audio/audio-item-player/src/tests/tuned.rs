@@ -1,0 +1,220 @@
+//! Takes whose notes are tuned: what's heard is the take as it's tuned, to
+//! the sample, however the item reads it; made once, and with nothing
+//! allocated on the audio thread.
+
+use std::{
+    f64::consts::TAU,
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use architect::rt::assert_no_alloc;
+use audio::Audio;
+use audio_item::AudioItem;
+use item::{Item, ItemId, KindPlayer as _};
+use media::{Decoded, FakeMediaStore, Frames, MediaInfo, Shape, Source, Window};
+use processor::{Format, Processor, Rig};
+use time::{Block, SampleRate, Samples};
+use track::TrackId;
+use transport::{Timeline, TimelineEvent};
+use vocal_tuning::{FakeTuner, NoteEdit, Tuning};
+use vocal_tuning_dsp::{Heard, Plan};
+
+use crate::{AudioItemPlayer, AudioItems, Clip, Room, Tuned, clip};
+
+const HZ: u32 = 48_000;
+const RATE: SampleRate = SampleRate::constant(HZ);
+const BLOCK: u32 = 160;
+
+/// A second and a half of a voice-like tone at 220 Hz, quiet either side.
+static SUNG: LazyLock<Arc<Decoded>> = LazyLock::new(|| {
+    let samples = (0..72_000)
+        .map(|n| {
+            let level = ((n.min(72_000 - n) as f64 - 4_800.0) / 2_400.0).clamp(0.0, 1.0);
+            let sample = (1..12).map(|h| (TAU * 220.0 * f64::from(h) * f64::from(n) / f64::from(HZ)).sin() / f64::from(h)).sum::<f64>();
+            (0.2 * level * sample) as f32
+        })
+        .collect();
+    Arc::new(Decoded::new(HZ, HZ, vec![samples]))
+});
+
+/// It, a semitone and a half up.
+static TUNING: LazyLock<Tuning> = LazyLock::new(|| {
+    let mut notes = Heard::listen(SUNG.channel(0), f64::from(HZ)).notes();
+    assert_eq!(notes.len(), 1, "one note is sung");
+    notes.iter_mut().for_each(|note| note.edit = NoteEdit { shift: 1.5, ..NoteEdit::NONE });
+    // As it's kept with the item, to the digits written.
+    Tuning::from_data(&Tuning { notes, bypass: false }.write_into(&item::KindData::new())).expect("its notes")
+});
+
+static PLAN: LazyLock<Arc<Plan>> = LazyLock::new(|| Arc::new(Plan::new(&Heard::listen(SUNG.channel(0), f64::from(HZ)), &TUNING)));
+
+/// The whole take tuned.
+static HEARD: LazyLock<Vec<f32>> = LazyLock::new(|| PLAN.render_whole(SUNG.channel(0)));
+
+/// The take's item, playing it all from the start of the timeline.
+fn item() -> Item {
+    let mut item = AudioItem::new("lead.wav").item(ItemId(1), TrackId(1), 0.0, 1.5);
+    item.data = TUNING.write_into(&item.data);
+    item
+}
+
+fn tuned(item: &Item, source: impl Into<Source>) -> Clip {
+    let source = source.into();
+    let mut clip = clip(item, RATE, |_| Some(source.clone())).expect("it plays");
+    clip.tuned = Some(Tuned { take: PLAN.clone(), room: Arc::new(Room::new()) });
+    clip
+}
+
+/// Blocks of `processor` from `from` until `until`, its left channel.
+fn play(processor: &mut dyn Processor, from: i64, until: i64, mut between: impl FnMut()) -> Vec<f32> {
+    let mut rig = Rig::new(&*processor, &Format { max_frames: BLOCK, channels: 2, events: 8 });
+    let mut block = Block::new(0, BLOCK, RATE);
+    let mut heard = Vec::with_capacity((until - from) as usize + BLOCK as usize);
+    let mut at = from;
+    while at < until {
+        rig.clear_inputs(BLOCK);
+        let event = TimelineEvent {
+            offset: 0,
+            position: Samples(at),
+            playing: true,
+            bpm: 120.0,
+            metronome: false,
+            rate: 1.0,
+            fraction: 0.0,
+            looping: Default::default(),
+            meter: Default::default(),
+        };
+        assert!(rig.input::<Timeline>(0).expect("a timeline").push(event));
+        assert_no_alloc(|| rig.run(processor, &block));
+        heard.extend_from_slice(&rig.output::<Audio>(0).expect("audio out").channel(0)[..BLOCK as usize]);
+        between();
+        block = block.next();
+        at += i64::from(BLOCK);
+    }
+    heard
+}
+
+fn heard_of(clip: Clip, from: i64, until: i64) -> Vec<f32> {
+    let (controller, mut processor) = AudioItemPlayer::pair();
+    controller.play([clip]);
+    play(&mut processor, from, until, || {})
+}
+
+/// Frames of a decoded take, as a file gives them.
+struct File(Arc<Decoded>);
+
+impl Frames for File {
+    fn channels(&self) -> usize {
+        1
+    }
+    fn rate(&self) -> u32 {
+        HZ
+    }
+    fn frames(&self) -> u64 {
+        self.0.frames() as u64
+    }
+    fn read(&mut self, from: u64, into: &mut [f32]) -> usize {
+        let samples = self.0.channel(0).get(from as usize..).unwrap_or(&[]);
+        into.iter_mut().zip(samples).map(|(x, sample)| *x = *sample).count()
+    }
+}
+
+#[test]
+fn a_tuned_take_plays_to_the_sample_what_it_renders_wherever_playing_starts() {
+    let (whole, part) = (heard_of(tuned(&item(), SUNG.clone()), 0, 72_000), heard_of(tuned(&item(), SUNG.clone()), 30_001, 40_000));
+    assert_eq!(whole[..72_000], HEARD[..]);
+    assert_eq!(part[..], HEARD[30_001..30_001 + part.len()]);
+    assert!(whole.iter().zip(SUNG.channel(0)).any(|(tuned, sung)| (tuned - sung).abs() > 0.05), "it isn't the recording");
+}
+
+#[test]
+fn an_item_trimmed_and_moved_plays_the_same_notes() {
+    let mut trimmed = item();
+    (trimmed.position, trimmed.offset, trimmed.length) = (1.0, 0.5, 0.5);
+    let heard = heard_of(tuned(&trimmed, SUNG.clone()), 48_000, 72_000);
+    assert_eq!(heard[..], HEARD[24_000..48_000]);
+}
+
+#[test]
+fn a_looped_item_plays_the_take_tuned_every_time_round() {
+    let mut looped = item();
+    (looped.loop_source, looped.length) = (true, 4.0);
+    let heard = heard_of(tuned(&looped, SUNG.clone()), 0, 192_000);
+    for (n, sample) in heard.iter().enumerate() {
+        assert_eq!(*sample, HEARD[n % 72_000], "frame {n}");
+    }
+}
+
+#[test]
+fn a_varispeed_reads_between_the_tuned_samples() {
+    let mut fast = item();
+    (fast.rate, fast.preserve_pitch, fast.length) = (1.5, false, 1.0);
+    let heard = heard_of(tuned(&fast, SUNG.clone()), 0, 47_000);
+    for (n, sample) in heard.iter().enumerate() {
+        let at = n as f64 * 1.5;
+        let (below, frac) = (at as usize, at.fract() as f32);
+        let expected = HEARD[below] + (HEARD[below + 1] - HEARD[below]) * frac;
+        assert!((sample - expected).abs() < 1e-6, "frame {n}: {sample} for {expected}");
+    }
+}
+
+#[test]
+fn a_rate_that_keeps_its_pitch_stretches_the_tuned_take() {
+    // The same item playing a file of the tuned take is what it should be.
+    let mut slow = item();
+    (slow.rate, slow.preserve_pitch, slow.length) = (0.8, true, 1.5);
+    let file = Arc::new(Decoded::new(HZ, HZ, vec![HEARD.clone()]));
+    let expected = heard_of(clip(&slow, RATE, |_| Some(file.clone())).expect("it plays"), 0, 72_000);
+    assert_eq!(heard_of(tuned(&slow, SUNG.clone()), 0, 72_000), expected);
+}
+
+#[test]
+fn a_streamed_take_plays_to_the_sample_what_a_decoded_one_does() {
+    let info = MediaInfo { source_rate: HZ, rate: HZ, channels: 1, frames: 72_000 };
+    let shape = Shape { head: 4_800, ring: 24_000, behind: 4_800 };
+    let window = Arc::new(Window::open(info, &mut File(SUNG.clone()), 0, shape));
+    let mut scratch = Vec::new();
+    let (controller, mut processor) = AudioItemPlayer::pair();
+    controller.play([tuned(&item(), Source::Streamed(window.clone()))]);
+    let heard = play(&mut processor, 0, 72_000, || while window.fill(&mut File(SUNG.clone()), &mut scratch, 4_800) > 0 {});
+    assert_eq!(window.underruns(), 0);
+    assert_eq!(heard[..72_000], HEARD[..]);
+}
+
+/// Following a document: as recorded until the take's been heard, tuned
+/// from the next follow, and nothing asked again for an edit elsewhere.
+#[test]
+fn an_item_plays_tuned_once_its_take_has_been_heard_and_is_asked_about_once() {
+    let store = FakeMediaStore::new();
+    store.on_stream(|_, _, _| None).on_load_later(|_| media::Loading::Ready).on_audio(|_| Some(SUNG.clone()));
+    let (asked, tuner) = (Arc::new(AtomicUsize::new(0)), FakeTuner::new());
+    tuner.on_take({
+        let asked = asked.clone();
+        move |source, tuning, rate| {
+            assert_eq!((source.0.as_str(), &tuning, rate), ("lead.wav", &*TUNING, HZ));
+            // Still being heard, the first time.
+            (asked.fetch_add(1, Ordering::Relaxed) > 0).then(|| PLAN.clone() as Arc<dyn vocal_tuning::TunedTake>)
+        }
+    });
+    let items = AudioItems { media: Arc::new(store), rate: RATE, keep_pitch: Default::default(), tuner: Arc::new(tuner) };
+    let (mut processor, follower) = items.player();
+    let (tempo, timebases) = (tempo_map::TempoMap::default(), timebase::Timebases::default());
+    let song = item::Song::new(&tempo, &timebases);
+    let mut item = item();
+    let mut heard = |item: &Item| {
+        follower.follow(&[item], &song);
+        play(&mut *processor, 24_000, 28_800, || {})
+    };
+    assert_eq!(heard(&item)[..], SUNG.channel(0)[24_000..28_800], "as recorded meanwhile");
+    assert_eq!(heard(&item)[..], HEARD[24_000..28_800]);
+    item.fade_out = item::Fade::linear(0.01);
+    assert_eq!(heard(&item)[..], HEARD[24_000..28_800]);
+    assert_eq!(asked.load(Ordering::Relaxed), 2, "its notes are the same");
+    // Heard as recorded again: nothing's asked at all.
+    item.data = Tuning { bypass: true, ..TUNING.clone() }.write_into(&item.data);
+    assert_eq!(heard(&item)[..], SUNG.channel(0)[24_000..28_800]);
+    assert_eq!(asked.load(Ordering::Relaxed), 2);
+}

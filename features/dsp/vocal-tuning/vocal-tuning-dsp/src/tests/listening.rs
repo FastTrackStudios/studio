@@ -68,7 +68,7 @@ fn a_notes_pitch_comes_apart_into_drift_and_vibrato() {
     let heard = Heard::listen(&sung.samples, RATE);
     let notes = heard.notes();
     assert_eq!(notes.len(), 1, "{notes:?}");
-    let shape = shape(&heard, &notes[0]);
+    let shape = shape(&heard.curve, &notes[0]);
     let count = shape.drift.len();
     let most = |of: &[f32]| of.iter().fold(0.0f32, |most, x| most.max(x.abs()));
     let middle = count / 4..count * 3 / 4;

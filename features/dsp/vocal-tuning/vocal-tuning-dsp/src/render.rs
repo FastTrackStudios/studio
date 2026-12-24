@@ -104,6 +104,16 @@ impl Plan {
     }
 }
 
+impl vocal_tuning::TunedTake for Plan {
+    fn first_read(&self, at: i64) -> i64 {
+        Plan::first_read(self, at)
+    }
+
+    fn render(&self, from: i64, out: &mut [f32], scratch: &mut [f32], recording: &mut dyn FnMut(i64, &mut [f32])) {
+        Plan::render(self, from, out, scratch, recording);
+    }
+}
+
 impl Grain {
     /// Where in the recording it reads what's heard at `at`. It comes from
     /// the sample heard alone, so a block that starts elsewhere rounds it

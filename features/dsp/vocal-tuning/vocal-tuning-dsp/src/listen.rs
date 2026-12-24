@@ -68,6 +68,22 @@ impl Heard {
         Heard { rate, frames: samples.len(), runs, curve, loudness, frames_16ms: frames }
     }
 
+    /// The same take, its frames counted at another rate (a recording heard
+    /// at its own and played at the engine's).
+    pub fn at_rate(&self, rate: f64) -> Heard {
+        let scale = rate / self.rate;
+        if scale == 1.0 {
+            return self.clone();
+        }
+        let moved = |mark: &Mark| Mark { at: mark.at * scale, period: mark.period * scale, ..*mark };
+        Heard {
+            rate,
+            frames: (self.frames as f64 * scale).round() as usize,
+            runs: self.runs.iter().map(|run| Run { marks: run.marks.iter().map(moved).collect() }).collect(),
+            ..self.clone()
+        }
+    }
+
     /// The take's length in seconds.
     pub fn seconds(&self) -> f64 {
         self.frames as f64 / self.rate

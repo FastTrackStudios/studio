@@ -21,6 +21,7 @@ extern crate alloc;
 mod action;
 mod proposal;
 mod scale;
+mod service;
 mod text;
 
 use alloc::format;
@@ -34,6 +35,7 @@ use serde::{Deserialize, Serialize};
 pub use self::action::*;
 pub use self::proposal::*;
 pub use self::scale::*;
+pub use self::service::*;
 
 /// The field a note is kept in is this and its id.
 const NOTE: &str = "tune:";
@@ -51,6 +53,9 @@ pub const MIN_GAIN: f64 = -60.0;
 pub const MAX_GAIN: f64 = 12.0;
 /// The shortest a note is, in seconds.
 pub const MIN_NOTE: f64 = 0.02;
+/// How far a note's start or end moves in time, seconds: what a player keeps
+/// of the recording round where it plays. Further, split the item.
+pub const MAX_MOVE: f64 = 0.75;
 
 /// A note of a tuned take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]

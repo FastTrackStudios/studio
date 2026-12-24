@@ -171,14 +171,15 @@ impl Shape {
     }
 }
 
-/// Take `note`'s pitch apart.
-pub fn shape(heard: &Heard, note: &Note) -> Shape {
+/// Take apart the pitch of `note`, sung in a take of this pitch curve
+/// ([`Heard::curve`]).
+pub fn shape(curve: &[f32], note: &Note) -> Shape {
     let first = (note.start / CURVE_HOP).ceil() as usize;
-    let end = ((note.end / CURVE_HOP) as usize + 1).min(heard.curve.len());
+    let end = ((note.end / CURVE_HOP) as usize + 1).min(curve.len());
     if first >= end {
         return Shape::default();
     }
-    let mut off: Vec<f64> = heard.curve[first..end].iter().map(|pitch| f64::from(*pitch) - note.sung).collect();
+    let mut off: Vec<f64> = curve[first..end].iter().map(|pitch| f64::from(*pitch) - note.sung).collect();
     // Across a break in the voice the last pitch is held.
     let mut held = off.iter().copied().find(|x| !x.is_nan()).unwrap_or(0.0);
     for x in &mut off {
