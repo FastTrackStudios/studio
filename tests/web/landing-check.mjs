@@ -137,6 +137,7 @@ async function app(landing) {
     await ann.go(origin, LANDING);
     await ann.click("[data-open]");
     check(at("Open opens it"), (await ann.until(APP, 40000)) && (await ann.evaluate(place)) === "/editor", await ann.evaluate(place));
+    check(at("on an empty chart"), await ann.until(`document.querySelector("[data-untitled]")`, 20000));
     await wait(1000);
     await goHome();
     await ann.until(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "New chart")`, 8000);

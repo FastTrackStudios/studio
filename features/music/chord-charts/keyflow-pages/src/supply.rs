@@ -29,6 +29,9 @@ pub struct Supply {
     /// The window opens on Home even when it has charts it could open (the
     /// examples shown to someone not signed in: Home is where Sign in is).
     pub home_first: bool,
+    /// The window opens on a new chart, over whatever it would open on
+    /// (the landing page's Open the editor).
+    pub new_first: bool,
     /// Prints the chart and saves it as a file ([`crate::handout`]); none:
     /// the window doesn't offer to.
     pub hand_out: Option<crate::handout::HandsOut>,
