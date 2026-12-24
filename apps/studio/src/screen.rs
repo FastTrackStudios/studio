@@ -2902,6 +2902,51 @@ pub fn SetlistTitleHere(screen: ScreenHandle, #[props(default = true)] songs: bo
     rsx! { SetlistTitleBody { screen, songs } }
 }
 
+/// What Ignition's control bar has at its right end beside the live state:
+/// the phones' chip, the lights on the song or by hand, where the sound
+/// goes and what the window follows. The narrower the window, the fewer.
+#[component]
+pub fn IgnitionStatus(screen: ScreenHandle) -> Element {
+    let screen = screen.0;
+    if screen.lights_chip.try_peek().is_err() {
+        return rsx! {};
+    }
+    use_context_provider(|| theme::current::CurrentLook(screen.look));
+    let viewport: Option<Viewport> = try_use_context();
+    let given: Option<WindowSize> = try_use_context();
+    let width = match (viewport, given) {
+        (Some(Viewport(size)), _) => size().0,
+        (None, Some(WindowSize(w, _))) => f64::from(w),
+        (None, None) => f64::from(WindowSize::default().0),
+    };
+    let reading = screen.clone();
+    let read_audio = use_callback(move |()| reading.audio_now());
+    let monitoring = screen.clone();
+    let on_monitor = move |on: bool| {
+        monitoring.run_action(Action::AudioOutput(audio_device::OutputAction::SetReferenceMonitor { on: Some(on), outputs: None, master: false }));
+    };
+    let syncing = screen.clone();
+    let read_manual = use_callback(move |()| syncing.desk_live().manual);
+    let turning = screen.clone();
+    let on_manual = move |on: bool| {
+        let _ = turning.run_playback(playback::PlaybackAction::SetManual { on });
+    };
+    rsx! {
+        if screen.lights_chip.read().is_some() && width >= 1180.0 {
+            crate::lights_link::ChipFace { chip: screen.lights_chip, open: screen.lights_menu }
+        }
+        if width >= 1500.0 {
+            crate::audio_face::AudioFace { read: read_audio, on_monitor }
+        }
+        if width >= 1340.0 {
+            crate::lights_sync::LightsSyncFace { read: read_manual, on_manual }
+        }
+        if width >= 1100.0 {
+            crate::link_mode::Face { following: screen.link, hearing: screen.hearing, song: screen.link_song, open: screen.link_menu }
+        }
+    }
+}
+
 /// [`SetlistTitleHere`] for a screen that's still there.
 #[component]
 fn SetlistTitleBody(screen: ScreenHandle, songs: bool) -> Element {
