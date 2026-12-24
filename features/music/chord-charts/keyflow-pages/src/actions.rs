@@ -187,9 +187,9 @@ pub enum Action {
     /// The chart as this player reads it, in this window.
     ShowFor(crate::shown::ShownFor),
     /// The lyrics on this window's page, or left out.
-    Words,
+    ShowLyrics,
     /// The cues on this window's page, or left out.
-    Cues,
+    ShowCues,
     /// The open chart kept again as a chart of its own, once it has a name.
     CopyChart,
     /// The chart shown closed: its tab goes, its file stays.
@@ -567,7 +567,7 @@ impl Action {
             Action::Annotate,
         ]);
         all.extend(crate::shown::ShownFor::all().map(Action::ShowFor));
-        all.extend([Action::Words, Action::Cues]);
+        all.extend([Action::ShowLyrics, Action::ShowCues]);
         all.push(Action::SaveSnippet);
         all.extend((1..=9).map(Action::InsertSnippet));
         all.extend([
@@ -669,8 +669,8 @@ impl Action {
             Action::NewChart => "chart.new".into(),
             Action::Print => "chart.print".into(),
             Action::PrintParts => "chart.print-parts".into(),
-            Action::Words => "chart.words".into(),
-            Action::Cues => "chart.cues".into(),
+            Action::ShowLyrics => "chart.show-lyrics".into(),
+            Action::ShowCues => "chart.show-cues".into(),
             Action::SaveFile => "chart.save-file".into(),
             Action::ShowFor(who) => format!("chart.show-{}", who.id()),
             Action::SaveAs(format) => format!("chart.save-{}", format.extension()),
@@ -775,8 +775,8 @@ impl Action {
             Action::NewChart => "New chart".into(),
             Action::Print => "Print, or save as PDF".into(),
             Action::PrintParts => "Print every part".into(),
-            Action::Words => "Show or hide the lyrics".into(),
-            Action::Cues => "Show or hide the cues".into(),
+            Action::ShowLyrics => "Show or hide the lyrics".into(),
+            Action::ShowCues => "Show or hide the cues".into(),
             Action::SaveFile => "Save as a .kf file".into(),
             Action::ShowFor(who) => who.name().map_or_else(
                 || "Show the chart as written".into(),
@@ -820,7 +820,9 @@ impl Action {
             Action::Tie => "T",
             Action::Slur => "S",
             Action::Rest => "0",
-            Action::SilentSpace | Action::Beam | Action::ShowFor(_) | Action::Words | Action::Cues | Action::PrintParts => "palette",
+            Action::SilentSpace | Action::Beam | Action::ShowFor(_) | Action::ShowLyrics | Action::ShowCues | Action::PrintParts => {
+                "palette"
+            }
             Action::Tuplet(notes) => {
                 ["Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9"][usize::from(notes.clamp(2, 9)) - 2]
             }
@@ -1019,8 +1021,8 @@ impl Action {
             | Action::NewChart
             | Action::Print
             | Action::PrintParts
-            | Action::Words
-            | Action::Cues
+            | Action::ShowLyrics
+            | Action::ShowCues
             | Action::SaveFile
             | Action::SaveAs(_)
             | Action::ShowFor(_)
