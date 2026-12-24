@@ -152,10 +152,27 @@ pub fn apply(model: &Model, input: &Input, op: Op) -> Step {
 
 /// The input's state changed by `change`, and the bars it changed written
 /// into the text as one action.
-pub(crate) fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
-    let mut state = input.state.clone();
-    let mut score = model.score.clone();
-    let outcome = change(&mut state, &mut score);
+///
+/// One that runs off the end of the chart gets the bars it needs added
+/// there, as MuseScore adds them, in the same edit.
+pub(crate) fn edit(model: &Model, input: &Input, change: impl Fn(&mut keyflow_lang::edit::InputState, &mut keyflow_lang::edit::Score) -> keyflow_lang::edit::Outcome) -> Step {
+    let bars = model.score.bars.len();
+    let mut longer: Option<Model> = None;
+    let (state, score, outcome) = loop {
+        let model = longer.as_ref().unwrap_or(model);
+        let mut state = input.state.clone();
+        let mut score = model.score.clone();
+        let outcome = change(&mut state, &mut score);
+        if outcome.short
+            && score.bars.len() < bars + MOST_ADDED
+            && let Some(more) = a_bar_longer(model)
+        {
+            longer = Some(more);
+            continue;
+        }
+        break (state, score, outcome);
+    };
+    let model = longer.as_ref().unwrap_or(model);
     let typed = if state.mode == Mode::Syntax { input.typed.clone() } else { String::new() };
     // Entered in part (cut at the last barline): written, and why told.
     let said = outcome.refused.or(outcome.note);
@@ -167,6 +184,16 @@ pub(crate) fn edit(model: &Model, input: &Input, change: impl FnOnce(&mut keyflo
         // Nothing written: the state stays where it was.
         Err(why) => Step { input: input.clone(), action: None, said: Some(why) },
     }
+}
+
+/// The most bars an entry adds at the end: a whole note in the shortest
+/// meters.
+const MOST_ADDED: usize = 8;
+
+/// `model`'s chart with an empty bar after its last, when one can be added.
+fn a_bar_longer(model: &Model) -> Option<Model> {
+    let (text, _) = splice_syntax(&model.text, &model.chart, model.score.bars.len(), "r1").ok()?;
+    Model::read(&text).ok()
 }
 
 /// A key in the syntax mode: typed text gathers at the cursor; Enter

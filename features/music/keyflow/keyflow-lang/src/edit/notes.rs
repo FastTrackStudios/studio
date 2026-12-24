@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::input::{Outcome, Pos, Score};
-use super::music::{Bar, Duration, Event, EventKind, MARKS, Pitch, Value};
+use super::music::{Bar, CHORD, Duration, Event, EventKind, MARKS, Pitch, Value};
 
 /// One selected note, rest or notehead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -604,6 +604,9 @@ pub(super) fn lay(score: &mut Score, voice: u8, from: Pos, events: &[Event]) -> 
             return Ok(());
         }
         editable(score, voice, bar)?;
+        if let Some(src) = score.replays.get(bar).copied().flatten() {
+            return Err(format!("Bar {} plays bar {} again, so a note cannot run on into it", bar + 1, src + 1));
+        }
         changed.push(bar);
         score.line_mut(voice)[bar].write(tick, std::mem::take(chunk));
         Ok::<(), String>(())
@@ -691,6 +694,56 @@ pub(super) fn untie(score: &mut Score, changed: &mut BTreeSet<usize>) {
             changed.insert(bar);
         }
     }
+}
+
+/// The last of the notes `pick`'s is tied through, itself when it isn't.
+pub(super) fn tied_on(score: &Score, pick: Pick) -> Pick {
+    let Some(i) = index_of(score, pick) else { return pick };
+    let mut last = (pick.voice, pick.bar, i);
+    while at(score, last).tie
+        && let Some(next) = neighbour(score, last, true)
+    {
+        last = next;
+    }
+    let (voice, bar, i) = last;
+    Pick { bar, tick: score.voice_bars(voice)[bar].starts()[i], ..pick }
+}
+
+/// Where the note at `pick` ends, those it is tied through with it: the
+/// next bar's start for a bar's end, unless it is the last.
+pub(super) fn end_of(score: &Score, pick: Pick) -> Pos {
+    let last = tied_on(score, pick);
+    let end = last.tick + event_of(score, last).map_or(0, |event| event.duration.ticks());
+    let bars = score.voice_bars(pick.voice);
+    if end >= bars[last.bar].length && last.bar + 1 < bars.len() { Pos { bar: last.bar + 1, tick: 0 } } else { Pos { bar: last.bar, tick: end } }
+}
+
+/// `pitch` added to the chord at `pick`, and to each note it is tied on to.
+pub(super) fn add_note(score: &mut Score, pick: Pick, pitch: Pitch) -> Result<Vec<usize>, String> {
+    editable(score, pick.voice, pick.bar)?;
+    let last = tied_on(score, pick);
+    let mut next = index_of(score, pick).map(|i| (pick.voice, pick.bar, i));
+    let mut changed = BTreeSet::new();
+    while let Some(address) = next {
+        let mut notes = at(score, address).notes();
+        if notes.is_empty() {
+            return Err("A rest takes no notes".to_owned());
+        }
+        if notes.iter().any(|p| (p.letter, p.alter, p.octave) == (pitch.letter, pitch.alter, pitch.octave)) {
+            return Err("That note is in the chord already".to_owned());
+        }
+        if notes.len() >= CHORD {
+            return Err(format!("A chord of notes holds {CHORD} notes at most here"));
+        }
+        notes.push(pitch);
+        notes.sort_by_key(|p| (p.midi(), p.step()));
+        let (voice, bar, i) = address;
+        let tick = score.voice_bars(voice)[bar].starts()[i];
+        score.line_mut(voice)[bar].events[i].set_notes(&notes);
+        changed.insert(bar);
+        next = if (bar, tick) < (last.bar, last.tick) { neighbour(score, address, true) } else { None };
+    }
+    Ok(changed.into_iter().collect())
 }
 
 /// The events picked, each once.

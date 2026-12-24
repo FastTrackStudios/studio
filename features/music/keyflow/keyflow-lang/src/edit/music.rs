@@ -359,14 +359,18 @@ impl Pitch {
         Self::new(letter, 0, step.div_euclid(7) as i8)
     }
 
-    /// `letter` with `alter`, in the octave that puts it nearest `near`
-    /// (MuseScore: "the octave that is closest to the previous note").
+    /// `letter` with `alter`, in the octave nearest `near`, as MuseScore
+    /// chooses it: by the staff, accidentals apart, no more than a tritone
+    /// away (F to B goes up, B to F down).
     #[must_use]
     pub fn nearest(letter: char, alter: i8, near: Self) -> Self {
-        (near.octave - 1..=near.octave + 1)
-            .map(|o| Self::new(letter, alter, o))
-            .min_by_key(|p| (p.midi() - near.midi()).abs())
-            .unwrap_or(Self::new(letter, alter, near.octave))
+        let natural = |octave| Self::new(letter, 0, octave).midi() - Self::new(near.letter, 0, near.octave).midi();
+        let octave = match natural(near.octave) {
+            up if up > 6 => near.octave - 1,
+            down if down < -6 => near.octave + 1,
+            _ => near.octave,
+        };
+        Self::new(letter, alter, octave)
     }
 
     /// One semitone up (spelled with sharps) or down (with flats), as
@@ -420,6 +424,11 @@ pub enum EventKind {
 /// model writes them (`-.` staccato, `->` accent …): bit `i` is `MARKS[i]`.
 pub const MARKS: [&str; 7] = ["staccato", "accent", "tenuto", "marcato", "staccatissimo", "fall", "fermata"];
 
+/// The most notes a chord of notes holds.
+pub const CHORD: usize = 8;
+/// Those over its lowest.
+const STACKED: usize = CHORD - 1;
+
 /// One note or rest of a bar's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -433,9 +442,8 @@ pub struct Event {
     pub slur_start: bool,
     /// A slur ends on it (`)`).
     pub slur_stop: bool,
-    /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G):
-    /// up to three more.
-    pub above: [Option<Pitch>; 3],
+    /// The notes stacked on it, lowest first (a chord of notes, Shift+A–G).
+    pub above: [Option<Pitch>; STACKED],
 }
 
 impl Event {
@@ -448,7 +456,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
-            above: [None; 3],
+            above: [None; STACKED],
         }
     }
 
@@ -461,7 +469,7 @@ impl Event {
             marks: 0,
             slur_start: false,
             slur_stop: false,
-            above: [None; 3],
+            above: [None; STACKED],
         }
     }
 
@@ -480,12 +488,12 @@ impl Event {
         self.pitch().into_iter().chain(self.above.into_iter().flatten()).collect()
     }
 
-    /// Made the chord of `notes`, lowest first: four at most, and none
+    /// Made the chord of `notes`, lowest first: [`CHORD`] at most, and none
     /// leaves it as it is.
     pub fn set_notes(&mut self, notes: &[Pitch]) {
         let Some(first) = notes.first() else { return };
         self.kind = EventKind::Note(*first);
-        self.above = [1, 2, 3].map(|i| notes.get(i).copied());
+        self.above = std::array::from_fn(|i| notes.get(i + 1).copied());
     }
 }
 
@@ -713,7 +721,7 @@ fn new_events(kind: EventKind, len: u32, tie_last: bool) -> Vec<Event> {
             marks: 0,
             slur_start: false,
             slur_stop: false,
-            above: [None; 3],
+            above: [None; STACKED],
         })
         .collect()
 }
@@ -740,8 +748,8 @@ pub fn bar_ticks((num, den): (u8, u8)) -> u32 {
 }
 
 fn event_of(note: &MelodyNote) -> Result<Event, String> {
-    if note.extra_pitches.len() > 3 {
-        return Err("it holds a chord of more than four notes".to_owned());
+    if note.extra_pitches.len() > STACKED {
+        return Err(format!("it holds a chord of more than {CHORD} notes"));
     }
     let value = Value::from_lilypond(note.duration).ok_or_else(|| format!("a 1/{} note is not one note input edits", note.duration))?;
     let duration = Duration {
@@ -780,7 +788,7 @@ fn event_of(note: &MelodyNote) -> Result<Event, String> {
     });
     let natural = rest.contains('n');
     let octave = note.octave.ok_or("a note without a resolved octave")?;
-    let mut above = [None; 3];
+    let mut above = [None; STACKED];
     for (slot, (name, octave)) in above.iter_mut().zip(&note.extra_pitches) {
         *slot = Some(pitch_of(name, *octave)?);
     }

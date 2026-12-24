@@ -647,10 +647,14 @@ pub fn EngravedPage(
         Some(top) if whole_pages => *top as i64,
         _ => (now.bar_rect.y - 120.0).max(0.0) as i64,
     });
+    // A button held on the page: it doesn't scroll away from under a press
+    // (which selects, and seeks) or a drag, and what is pressed is in view.
+    let held_down = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     // Which page turn is the latest: only it may finish what the browser didn't.
     let turns = use_signal(|| 0_u32);
+    let still = held_down.clone();
     use_effect(use_reactive!(|follow| {
-        let (Some(y), Some(data)) = (follow, scroller.peek().clone()) else { return };
+        let (Some(y), Some(data)) = (follow.filter(|_| !still.get()), scroller.peek().clone()) else { return };
         spawn(async move {
             if whole_pages {
                 turn_to(data, y as f64, turns).await;
@@ -678,9 +682,10 @@ pub fn EngravedPage(
     // The view's own height too: a sheet that opens over the page's foot
     // (a phone's palette) must not leave the selection under it.
     let view_height = pane().map(|(_, height)| height.round() as i64);
+    let still = held_down.clone();
     use_effect(use_reactive!(|(editing_at, view_height)| {
         let _ = view_height;
-        let (Some((top, bottom)), Some(data)) = (editing_at, scroller.peek().clone()) else { return };
+        let (Some((top, bottom)), Some(data)) = (editing_at.filter(|_| !still.get()), scroller.peek().clone()) else { return };
         spawn(async move {
             let (Ok(offset), Ok(view)) = (data.get_scroll_offset().await, data.get_client_rect().await) else { return };
             let (shown_top, shown_bottom) = (offset.y, offset.y + view.size.height);
@@ -691,6 +696,7 @@ pub fn EngravedPage(
             let _ = data.scroll(dioxus::html::geometry::PixelsVector2D::new(0.0, (top as f64 - 120.0).max(0.0)), ScrollBehavior::Instant).await;
         });
     }));
+    let (holding, moving, letting_go) = (held_down.clone(), held_down.clone(), held_down);
     rsx! {
         div {
             "data-engraved-page": "{mode}",
@@ -851,6 +857,7 @@ pub fn EngravedPage(
                             if ontap.is_some() {
                                 return;
                             }
+                            holding.set(true);
                             pressing.0.arm();
                             focus();
                             let c = event.element_coordinates();
@@ -900,6 +907,9 @@ pub fn EngravedPage(
                             };
                             let before = drawn(&hovering.0.context.borrow());
                             let (at, held) = (Point { x: c.x, y: c.y }, held_of(&event.modifiers()));
+                            if event.held_buttons().is_empty() {
+                                moving.set(false);
+                            }
                             // Let go off the page: the drag ended there.
                             let let_go = event.held_buttons().is_empty() && hovering.0.context.borrow().dragging.is_some();
                             let effects = hovering.0.host.borrow_mut().input(&hovering.1, &if let_go { Raw::Up { at, held } } else { Raw::Move { at, held } });
@@ -956,6 +966,7 @@ pub fn EngravedPage(
                         },
                         onmouseup: move |event: MouseEvent| {
                             event.stop_propagation();
+                            letting_go.set(false);
                             if ontap.is_some() {
                                 return;
                             }
