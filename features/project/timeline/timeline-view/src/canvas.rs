@@ -848,6 +848,7 @@ fn folded_wave(
                 length: item.length.as_seconds(),
             }),
             item.level,
+            Vec::new(),
         );
         let at = item.position.as_seconds() - span.start;
         match by_role.iter_mut().find(|(own, _)| *own == role) {
