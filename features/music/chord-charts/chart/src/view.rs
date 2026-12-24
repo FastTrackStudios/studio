@@ -47,9 +47,9 @@ pub enum ChartViewAction {
     ExtendChartSelectionBar {
         by: i32,
     },
-    /// The selection reaching back to the chart's start, or on to its end
-    /// (Ctrl+Shift+Home, Ctrl+Shift+End).
+    /// The selection reaching back to the chart's start (Ctrl+Shift+Home).
     ExtendChartToFirst,
+    /// The selection reaching on to the chart's end (Ctrl+Shift+End).
     ExtendChartToLast,
     /// Every bar of the chart selected (Ctrl+A).
     SelectWholeChart,
