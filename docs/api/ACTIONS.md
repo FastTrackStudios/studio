@@ -1,4 +1,4 @@
-# Every action, version 1.0
+# Every action, version 1.1
 
 Written from the action table by `UPDATE_API=1 cargo test -p action-surface --lib api` with [`reference/api/actions.json`](../../reference/api/actions.json), which has each one's arguments. An action's name is `contract.action`; the rule for what may change under it is in `features/control/actions/actions/src/api.rs`. `describe` (MCP) gives one's whole schema.
 
@@ -772,6 +772,41 @@ Written from the action table by `UPDATE_API=1 cargo test -p action-surface --li
 | `set_item_gain` | Set an audio item's own gain: 1 unchanged, 0 silent, at most 4. | changes | `gain`, `id` | 1.0 |
 | `set_channel_mode` | Choose which channels an audio item plays: normal, mono, left or right. | changes | `channels`, `id` | 1.0 |
 | `relink` | Find media again: every audio item playing `from` (missing, moved, renamed) plays `to` instead. | changes | `from`, `to` | 1.0 |
+
+## tuning
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `set_tuned_notes` | Write down the notes heard in a take (what analysing it answers), in place of any it had. | changes | `id`, `notes` | 1.1 |
+| `move_tuned_notes` | Move notes' pitch by so many semitones from where they are now (0.25 is 25 cents up). | changes | `id`, `notes`?, `semitones` | 1.1 |
+| `set_tuned_pitch` | Put one note at a pitch: a MIDI note number with a fraction, 57.5 being A3 and 50 cents. | changes | `id`, `note`, `pitch` | 1.1 |
+| `snap_tuned_notes` | Snap notes to a scale, by a strength. | changes | `doubtful`?, `id`, `notes`?, `snap`? | 1.1 |
+| `set_tuned_drift` | Keep so much of notes' slow drift: 1 as sung, 0 none. | changes | `amount`, `id`, `notes`? | 1.1 |
+| `set_tuned_vibrato` | Keep so much of notes' vibrato: 1 as sung, 0 none, up to 2. | changes | `amount`, `id`, `notes`? | 1.1 |
+| `set_tuned_formant` | Move notes' formants (the size of the voice), in semitones. | changes | `id`, `notes`?, `semitones` | 1.1 |
+| `set_tuned_gain` | Set notes' level, in decibels. | changes | `gain`, `id`, `notes`? | 1.1 |
+| `set_tuned_time` | Make a note start and end elsewhere, in seconds of the recording. | changes | `end`, `id`, `note`, `start` | 1.1 |
+| `split_tuned_note` | Cut a note in two at a second of the recording. | changes | `at`, `id`, `note`, `sung`? | 1.1 |
+| `join_tuned_notes` | Join notes that follow one another into one, which keeps what was asked of the first. | changes | `id`, `notes` | 1.1 |
+| `reset_tuned_notes` | Play notes as sung again. | changes | `id`, `notes`? | 1.1 |
+| `bypass_tuning` | Play the take as recorded and keep its edits (before), or play them again (after). | changes | `bypass`, `id` | 1.1 |
+| `clear_tuning` | Forget the take's notes and everything asked of them. | destroys | `id` | 1.1 |
+
+## tuner
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `analyse_takes` | Hear audio items' takes (one voice at a time) and write down their notes: pitch, start, end, and how sure it is. | changes | `again`?, `items` | 1.1 |
+| `render_tuned_take` | Write a take as it's tuned to a WAV file (32-bit float, at the recording's own rate and length): a full path to a file that isn't there yet. | changes | `file`, `id` | 1.1 |
+
+## tuning_read
+
+| action | does | effect | takes | since |
+|---|---|---|---|---|
+| `list_tuned_notes` | A take's notes: where each is, its pitch, how many cents it's off the nearest note, how sure that is, what's asked of it; and the scale they fit best. | reads | `id` | 1.1 |
+| `propose_tuning` | What a snap to a scale would do, note by note, and the notes a person should look at first. | reads | `id`, `snap`? | 1.1 |
+| `measure_tuning` | Render the take as it's tuned, hear it again, and say how far each note landed from where it was asked to be, and how much the colour of the voice changed. | reads | `id` | 1.1 |
+| `get_sung_curve` | The pitch and loudness sung, every 5 ms: what an editor draws. | reads | `id` | 1.1 |
 
 ## midi_selection
 

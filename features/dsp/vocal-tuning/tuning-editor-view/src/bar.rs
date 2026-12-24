@@ -28,6 +28,8 @@ pub enum Value {
     Note(TuningTool),
     /// How far the Snap button goes.
     Strength,
+    /// How far the Time button goes.
+    Timing,
 }
 
 impl Value {
@@ -36,8 +38,16 @@ impl Value {
         match self {
             Value::Note(tool) => tool.name(),
             Value::Strength => "Strength",
+            Value::Timing => "Timing",
         }
     }
+}
+
+/// A part of the whole as it's typed: `80` or `80 %`.
+#[must_use]
+pub fn percent(text: &str) -> Option<f64> {
+    let typed: f64 = text.trim().trim_end_matches('%').trim().parse().ok()?;
+    (0.0..=100.0).contains(&typed).then_some(typed / 100.0)
 }
 
 /// The five a note has, in the bar's order.
@@ -83,6 +93,9 @@ pub fn Field(
     value: Value,
     said: String,
     turning: Signal<Option<Turning>>,
+    /// There's nothing to turn.
+    #[props(default)]
+    off: bool,
     /// What was typed, taken or not.
     ontype: Callback<String, bool>,
     onback: EventHandler<()>,
@@ -92,6 +105,11 @@ pub fn Field(
     let mut draft = use_signal(|| None::<Draft>);
     let mut refused = use_signal(|| false);
     let name = value.name();
+    let hand = if off {
+        "opacity:0.45; cursor:default;"
+    } else {
+        "cursor:ns-resize;"
+    };
     let held = turning().is_some_and(|turning| turning.value == value);
     let edge = if refused() {
         look.meters.danger.css()
@@ -118,23 +136,26 @@ pub fn Field(
             "aria-valuetext": "{said}",
             title: "{name}",
             style: "flex:none; height:28px; padding:0 8px; display:flex; align-items:center; gap:6px; border-radius:6px; border:1px solid {edge}; outline:none; \
-                    font-size:12px; white-space:nowrap; cursor:ns-resize;",
+                    font-size:12px; white-space:nowrap; {hand}",
             onmousedown: move |event: MouseEvent| {
                 event.stop_propagation();
-                if draft.peek().is_none() {
+                if !off && draft.peek().is_none() {
                     turning.set(Some(Turning { value, from: event.client_coordinates().y, up: 0.0 }));
                 }
             },
             ondoubleclick: move |event: MouseEvent| {
                 event.stop_propagation();
                 turning.set(None);
+                if off {
+                    return;
+                }
                 if event.modifiers().alt() { typed() } else { onback.call(()) }
             },
             onfocusout: move |_| draft.set(None),
             onkeydown: move |event: KeyboardEvent| {
                 let key = event.key();
                 let Some(typing) = draft.peek().clone() else {
-                    if key == Key::Named(NamedKey::Enter) {
+                    if key == Key::Named(NamedKey::Enter) && !off {
                         event.stop_propagation();
                         entered();
                     }
@@ -162,7 +183,7 @@ pub fn Field(
                 }
             },
             span { style: "color:{chrome.text_dim.css()};", "{name}" }
-            span { style: "min-width:44px; text-align:right; color:{chrome.text_bright.css()}; font-variant-numeric:tabular-nums;", "{shown}" }
+            span { style: "min-width:52px; text-align:right; color:{chrome.text_bright.css()}; font-variant-numeric:tabular-nums;", "{shown}" }
         }
     }
 }
@@ -237,25 +258,28 @@ pub fn Tools(tool: TuningTool, ontool: EventHandler<TuningTool>) -> Element {
     }
 }
 
-/// The picked note's values. Several picked, they're the first's, and turn
-/// together.
+/// The picked note's pitch, and what the tool in hand edits. Several picked,
+/// they're the first's, and turn together; none, their places stay, so the
+/// notes don't move as one is picked.
 #[component]
 pub fn Values(
     note: ReadSignal<Option<Note>>,
+    tool: TuningTool,
     turning: Signal<Option<Turning>>,
     ontype: Callback<(TuningTool, String), bool>,
     onback: EventHandler<TuningTool>,
 ) -> Element {
-    let Some(note) = note() else { return rsx! {} };
+    let note = note();
     rsx! {
-        for tool in VALUES {
+        for one in VALUES.into_iter().filter(|one| *one == TuningTool::Main || *one == tool) {
             Field {
-                key: "{tool.name()}",
-                value: Value::Note(tool),
-                said: gesture::readout(tool, &note),
+                key: "{one.name()}",
+                value: Value::Note(one),
+                said: note.map(|note| gesture::readout(one, &note)).unwrap_or_default(),
                 turning,
-                ontype: move |text| ontype.call((tool, text)),
-                onback: move |()| onback.call(tool),
+                off: note.is_none(),
+                ontype: move |text| ontype.call((one, text)),
+                onback: move |()| onback.call(one),
             }
         }
     }

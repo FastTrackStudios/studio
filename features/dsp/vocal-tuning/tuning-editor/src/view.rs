@@ -53,6 +53,8 @@ pub struct TuningView {
     pub snaps: bool,
     /// What the Snap button asks, on the scale above.
     pub strength: f64,
+    /// How far the Time button takes notes to the grid.
+    pub timing: f64,
     /// Whether the view turns its page with the playhead.
     pub follows: bool,
 }
@@ -65,6 +67,7 @@ impl Default for TuningView {
             scale: None,
             snaps: true,
             strength: Snap::NATURAL.strength,
+            timing: 1.0,
             follows: true,
         }
     }

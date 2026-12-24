@@ -323,12 +323,22 @@ pub struct Drag {
     grab: Option<Grab>,
     /// The last pointer, for a release the window gives no place for.
     last: Option<(PointerAt, Held)>,
+    /// Where it was pressed, until the pointer has gone [`SLOP`] from there:
+    /// so far a click, which moves nothing (the grid would take an item off
+    /// it to a line).
+    click: Option<Point>,
 }
 
 impl Drag {
     #[must_use]
     pub fn new(scene: SceneRef) -> Drag {
-        Drag { scene, grab: None, last: None }
+        Drag { scene, grab: None, last: None, click: None }
+    }
+
+    /// Whether the pointer, now `at`, hasn't left the press yet.
+    fn clicking(&mut self, at: Point) -> bool {
+        self.click = self.click.filter(|press| (at.x - press.x).abs() < SLOP && (at.y - press.y).abs() < SLOP);
+        self.click.is_some()
     }
 
     fn release_at(&self, at: PointerAt, held: Held) -> Vec<Edit> {
@@ -366,6 +376,7 @@ impl Tool for Drag {
                 self.grab = taken(&scene, geometry, *at, keys);
                 drop(scene);
                 self.last = Some((pointer, keys));
+                self.click = Some(*at);
                 self.scene.borrow_mut().holding = self.grab.as_ref().map(drag::tool_of);
                 Out::Nothing
             }
@@ -373,7 +384,7 @@ impl Tool for Drag {
                 let Some(grab) = self.grab else { return Out::Nothing };
                 // Over the ruler, the bands or the track panel: the lanes'
                 // gesture waits.
-                if at.y < 0.0 || at.x < 0.0 {
+                if at.y < 0.0 || at.x < 0.0 || self.clicking(*at) {
                     return Out::Nothing;
                 }
                 let (pointer, _) = pointer_at(geometry, *at);
@@ -398,7 +409,7 @@ impl Tool for Drag {
             }
             Input::Release { at, held: keys } => {
                 let (pointer, _) = pointer_at(geometry, *at);
-                let mut edits = self.release_at(pointer, held(*keys));
+                let mut edits = if self.clicking(*at) { Vec::new() } else { self.release_at(pointer, held(*keys)) };
                 // Nothing dragged: a click. The item under it is selected
                 // (the add-to-selection keys add it), empty lane selects
                 // nothing (REAPER's `MM_CTX_TRACK_CLK` default).

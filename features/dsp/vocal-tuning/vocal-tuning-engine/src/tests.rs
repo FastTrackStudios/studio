@@ -10,6 +10,8 @@ use vocal_tuning::NoteId;
 
 use super::*;
 
+mod keeping;
+
 const RATE: u32 = 44_100;
 const ID: ItemId = ItemId(1);
 

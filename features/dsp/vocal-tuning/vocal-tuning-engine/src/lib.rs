@@ -5,18 +5,21 @@
 //! [`Heard`]) on a thread of its own, at the file's own rate, and kept; a
 //! take tuned is a [`Plan`] over that, quick to make at every edit, which
 //! the item player reads on the audio thread. Until a recording has been
-//! heard its item plays as recorded, and whoever follows is woken.
+//! heard its item plays as recorded, and whoever follows is woken. What was
+//! heard is kept beside the recording's peaks ([`kept`]), and read from
+//! there when the song is opened again.
 //!
 //! On the web there are no threads to give it: a recording is heard where
 //! it's asked for.
 
+mod kept;
 mod recording;
 
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -31,7 +34,7 @@ use vocal_tuning::{
 };
 use vocal_tuning_dsp::{CURVE_HOP, Heard, Plan, measure};
 
-use crate::recording::Recording;
+use crate::{kept::Kept, recording::Recording};
 
 /// How long a recording that couldn't be read is left before it's tried
 /// again (a file copied or synced in afterwards is heard from then).
@@ -52,6 +55,8 @@ struct Shared {
     changed: Condvar,
     wakes: Mutex<Vec<Wake>>,
     ended: AtomicU64,
+    /// Whether it's been said that what's heard can't be kept.
+    unkept: AtomicBool,
 }
 
 #[derive(Default)]
@@ -95,6 +100,7 @@ impl TakeTuner {
             changed: Condvar::new(),
             wakes: Mutex::default(),
             ended: AtomicU64::new(0),
+            unkept: AtomicBool::new(false),
         };
         TakeTuner { shared: Arc::new(shared) }
     }
@@ -351,7 +357,7 @@ impl Shared {
             };
             let folder = state.folder.clone();
             drop(state);
-            let known = match self.hear(&source) {
+            let known = match self.hear(&source, &folder) {
                 Ok(heard) => Known::Heard(Arc::new(heard)),
                 Err(why) => {
                     tracing::warn!(source = source.0, why, "a take couldn't be heard: it plays as recorded");
@@ -374,17 +380,33 @@ impl Shared {
         }
     }
 
-    #[tracing::instrument(skip(self), err)]
-    fn hear(&self, source: &MediaId) -> Result<Heard, String> {
+    /// What's in `source`, of the song in `folder`: as kept, or listened to
+    /// now and kept.
+    #[tracing::instrument(skip(self, folder), err)]
+    fn hear(&self, source: &MediaId, folder: &str) -> Result<Heard, String> {
+        let kept = Kept::of(folder, source);
+        if let Some(heard) = kept.as_ref().and_then(Kept::read) {
+            return Ok(heard);
+        }
+        // The file it's kept for, even if the media store is in the next
+        // song's folder already.
+        let file = kept.as_ref().and_then(Kept::recording);
         let job = self
             .jobs
             .as_ref()
             .map(|jobs| (jobs, jobs.start(format!("Listening to {}", name(source)), 0, false)));
-        let heard = Recording::read(&self.media, source).map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
+        let heard = Recording::read(&self.media, file.as_ref().unwrap_or(source))
+            .map(|recording| Heard::listen(&recording.voice(), f64::from(recording.rate)));
         if let Some((jobs, id)) = job {
             jobs.finish(id);
         }
-        heard
+        let heard = heard?;
+        if let Some(Err(why)) = kept.map(|kept| kept.write(&heard))
+            && !self.unkept.swap(true, Ordering::Relaxed)
+        {
+            tracing::warn!(source = source.0, %why, "what's heard in takes can't be kept: they're heard again next time");
+        }
+        Ok(heard)
     }
 }
 
