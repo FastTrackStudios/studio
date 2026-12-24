@@ -232,6 +232,12 @@ fn told(keyflow: Keyflow, pane: Pane) -> (String, String, bool) {
     }
     let status = keyflow.page.read().status.clone();
     let (main, sub) = placed(&notation_view::touch::without_keys(&status));
+    // The note just put in, by its name: its length is the key that's lit.
+    let input = &keyflow.page.read().input;
+    let put = input.mode.is_input() && input.selected.is_some_and(|at| at != input.cursor);
+    if pane == Pane::Notes && put && !input.rest {
+        return (main, format!("{} put", crate::piano::named(input.pitch.midi())), false);
+    }
     (main, sub, false)
 }
 
@@ -300,6 +306,8 @@ fn TouchBar(pane: Pane) -> Element {
     });
     let sideways = keyflow.sideways();
     let now = touch();
+    // An upright phone's piano stands in the keys' own place.
+    let in_frame = phone && !sideways;
     let step = move |by: i32| {
         move |()| {
             touch.write().bass = false;
@@ -315,6 +323,9 @@ fn TouchBar(pane: Pane) -> Element {
                 Key { mark: "rest", says: "More keys", lit: now.rest, plain: true, icon: MORE, onpress: move |()| touch.with_mut(|touch| touch.rest = !touch.rest) }
             },
             Pane::Notes => rsx! {
+                if now.piano && in_frame {
+                    Key { mark: "joins", says: "Add", lit: now.joins, plain: true, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
                 Key { mark: "piano", says: "Piano", lit: now.piano, plain: true, icon: KEYS, onpress: move |()| touch.with_mut(|touch| touch.piano = !touch.piano) }
             },
             Pane::Select => rsx! {
@@ -355,7 +366,7 @@ fn TouchBar(pane: Pane) -> Element {
                 }
                 Line { {panes} }
             }
-            if pane == Pane::Notes && now.piano {
+            if pane == Pane::Notes && now.piano && !in_frame {
                 Piano {}
             }
         }
@@ -481,11 +492,8 @@ pub(crate) fn ChoiceRow(choices: Choices) -> Element {
 #[component]
 fn NoteKeys() -> Element {
     let keyflow: Keyflow = use_context();
-    let mut touch = keyflow.touch;
-    let voice = keyflow.page.read().input.voice;
-    let tuplet = keyflow.page.read().input.duration.tuplet.map(|ratio| ratio.numerator);
-    let now = touch();
-    let (long, short) = NOTE_VALUES.split_at(5);
+    let now = (keyflow.touch)();
+    let long = NOTE_VALUES.split_at(5).0;
     rsx! {
         Line {
             for each in long.iter().copied() {
@@ -494,6 +502,24 @@ fn NoteKeys() -> Element {
             Does { action: Action::Dot, says: "Dot", glyph: Glyph::Dot }
             Does { action: Action::Rest, says: "Rest", glyph: Glyph::Rest }
         }
+        if now.piano && keyflow.phone() && !keyflow.sideways() {
+            Piano { rows: 2.0 }
+        } else {
+            MoreNoteKeys {}
+        }
+    }
+}
+
+/// The note input's other two rows.
+#[component]
+fn MoreNoteKeys() -> Element {
+    let keyflow: Keyflow = use_context();
+    let mut touch = keyflow.touch;
+    let voice = keyflow.page.read().input.voice;
+    let tuplet = keyflow.page.read().input.duration.tuplet.map(|ratio| ratio.numerator);
+    let now = touch();
+    let short = NOTE_VALUES.split_at(5).1;
+    rsx! {
         Line {
             Does { action: Action::Accidental(-1), says: "♭" }
             Does { action: Action::Accidental(0), says: "♮" }
@@ -515,7 +541,12 @@ fn NoteKeys() -> Element {
                 Key { mark: "voice", says: "V{voice + 1}", lit: voice > 0, onpress: move |()| keyflow.touch_does(V::SetVoice { voice: (voice + 1) % 4 + 1 }) }
                 Key { mark: "octave", says: "8va", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: true }) }
                 Key { mark: "octave-down", says: "8vb", lit: false, onpress: move |()| keyflow.touch_does(V::StepOctave { up: false }) }
-                Key { mark: "joins", says: "Add", lit: now.joins, off: !now.piano, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                // An upright phone's piano has it beside itself.
+                if keyflow.phone() && !keyflow.sideways() {
+                    Opens { choices: Choices::Ornaments, says: "(×)", lit: false }
+                } else {
+                    Key { mark: "joins", says: "Add", lit: now.joins, off: !now.piano, onpress: move |()| touch.with_mut(|touch| touch.joins = !touch.joins) }
+                }
             }
         }
     }

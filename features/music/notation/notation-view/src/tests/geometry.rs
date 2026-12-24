@@ -227,6 +227,43 @@ fn a_phone_s_chart_has_as_many_bars_a_line_as_the_page() {
 }
 
 #[test]
+fn a_phone_s_staff_is_as_large_as_four_bars_a_line_let_it_be() {
+    let staff = |text: &str| {
+        engrave(text, 1, Room::for_view(402.0).0)
+            .unwrap()
+            .geometry
+            .of_kind("bar")
+            .next()
+            .unwrap()
+            .rect
+            .h
+    };
+    for (name, text) in fixtures() {
+        let staff = staff(&text);
+        assert!((21.0..24.0).contains(&staff), "{name}: {staff} px");
+    }
+    // Bars too full for it keep the line they are on, in a smaller staff.
+    let run = "C m{ C:416 D E F G A B C:5 B:4 A G F E D C D }";
+    let dense = format!("Dense - Test\n#C 100bpm 4/4\n\nVS 4\n{run} {run} {run} {run}\n");
+    let (close, wide) = (
+        engrave(&dense, 1, Room::for_view(402.0).0).unwrap(),
+        engrave(
+            &dense,
+            1,
+            Room::Reflow {
+                width: crate::engraving::READING_WIDTH,
+            },
+        )
+        .unwrap(),
+    );
+    let lines = |engraved: &crate::engraving::Engraved| {
+        let tops: std::collections::BTreeSet<i64> = engraved.geometry.of_kind("bar").map(|bar| bar.rect.y.round() as i64).collect();
+        tops.len()
+    };
+    assert_eq!(lines(&close), lines(&wide));
+}
+
+#[test]
 fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
     use crate::engraving::{COLUMN_GAP, NEXT_PAGE_SHOWS};
     let (width, height) = (390.0, 690.0);
@@ -236,9 +273,15 @@ fn a_phone_s_pages_fit_the_screen_and_hold_every_bar_whole() {
         .flat_map(|fixture| [(fixture.clone(), (width, height)), (fixture, (844.0, 293.0))])
     {
         let engraved = engrave(&text, 1, Room::paged(width, height)).unwrap();
-        for page in &engraved.pages {
+        for (n, page) in engraved.pages.iter().enumerate() {
+            // The last has no page after it to show the start of.
+            let after = if n + 1 == engraved.pages.len() {
+                0.0
+            } else {
+                COLUMN_GAP + NEXT_PAGE_SHOWS
+            };
             assert!(
-                page.width <= width && page.height + COLUMN_GAP + NEXT_PAGE_SHOWS <= height,
+                page.width <= width && page.height + after <= height,
                 "{name}: {} by {}",
                 page.width,
                 page.height
