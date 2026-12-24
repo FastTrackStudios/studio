@@ -233,3 +233,73 @@ fn an_action_that_is_not_the_marks_lets_it_go() {
     song.key("ArrowRight", false);
     assert_eq!(song.context.borrow().marked(), None);
 }
+
+#[test]
+fn ctrl_d_types_a_dynamic_on_the_beat_selected() {
+    let ctrl_d = |song: &mut Try| crate::tools::run(&mut song.context.borrow_mut(), ChartViewAction::TypeDynamic);
+    let plain = "Try\n#C 120bpm 4/4\n\nVS 2\nC | F\n";
+    for (selected, line) in [
+        (Selected::Beat { bar: 2, beat: 3 }, "dyn f@3"),
+        (Selected::Bar(2), "dyn f"),
+        (Selected::Bars { from: 2, to: 2 }, "dyn f"),
+    ] {
+        let mut song = Try::new(plain);
+        song.context.borrow_mut().editing.selected = selected;
+        assert_eq!(ctrl_d(&mut song), None);
+        assert_eq!(song.key("f", false), None);
+        let action = song.key("Enter", false);
+        let text = song.after(action);
+        assert!(text.lines().any(|had| had == line), "{selected:?}: {text}");
+    }
+    // Left, or with nothing typed: no edit, and the beat's again.
+    for leave in ["Escape", "Enter"] {
+        let mut song = Try::new(plain);
+        let beat = Selected::Beat { bar: 1, beat: 2 };
+        song.context.borrow_mut().editing.selected = beat;
+        ctrl_d(&mut song);
+        assert_eq!(song.key(leave, false), None);
+        let context = song.context.borrow();
+        assert_eq!((context.editing.selected, context.marked()), (beat, None));
+        assert!(context.editing.typing.is_none());
+    }
+    // No dynamic: it stays open, and says why.
+    let mut song = Try::new(plain);
+    song.context.borrow_mut().editing.selected = Selected::Bar(1);
+    ctrl_d(&mut song);
+    song.key("q", false);
+    assert_eq!(song.key("Enter", false), None);
+    assert!(song.said().starts_with("q is no dynamic"), "{}", song.said());
+}
+
+/// A finger just under a mark takes it, and is told what can be done to it.
+#[test]
+fn a_finger_beside_a_mark_takes_it() {
+    let song = Try::new(SONG);
+    let taken = |kind: &str, bar: u32| {
+        let rect = song
+            .geometry
+            .of_kind(kind)
+            .find(|anchor| anchor.num("bar") as u32 == bar)
+            .expect("it is drawn")
+            .rect;
+        let under = Point {
+            x: rect.x + rect.w / 2.0,
+            y: rect.y + rect.h + 4.0,
+        };
+        let context = song.context.borrow();
+        let aimed = crate::touch::aimed(&song.geometry, under, crate::touch::REACH);
+        at(&song.geometry, &context.page, context.model.as_deref(), aimed)
+            .map(|marked| (marked.said(), marked.retypes(), marked.stretches()))
+    };
+    assert_eq!(taken("dynamic", 1), Some(("mf on beat 1 of bar 1".to_owned(), true, false)));
+    assert_eq!(taken("hairpin", 1), Some(("Crescendo from bar 1".to_owned(), false, true)));
+}
+
+#[test]
+fn a_mark_alone_has_no_handles_and_its_bar_has() {
+    let mut song = Try::new(SONG);
+    song.press("dynamic", 1, 1);
+    assert_eq!(crate::touch::handles(&song.context.borrow(), &song.geometry), None);
+    song.key("ArrowRight", false);
+    assert!(crate::touch::handles(&song.context.borrow(), &song.geometry).is_some());
+}

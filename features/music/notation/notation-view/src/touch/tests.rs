@@ -114,7 +114,7 @@ fn written(context: &mut Context, action: Option<ChartAction>) -> String {
 #[test]
 fn a_piano_key_is_spelled_in_the_key_and_entered_at_its_own_octave() {
     let score = Model::read(CHART).expect("reads").score;
-    let named = |midi| spelled(&score, midi).name();
+    let named = |midi| spelled(&score, 0, midi).name();
     assert_eq!(
         [named(60), named(66), named(67), named(61)],
         ["C4", "F♯4", "G4", "C♯4"].map(str::to_owned)

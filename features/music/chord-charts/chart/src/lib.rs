@@ -437,6 +437,9 @@ pub enum HeaderField {
     /// What stands at the foot of every page (blank: the app's own; `-`
     /// for nothing).
     Footer,
+    /// The next line's new key and meter at the end of this one: `false` for
+    /// not (blank: printed).
+    CourtesySigns,
     /// Whose fretboard diagrams stand under the title, `guitar` or
     /// `ukulele` (blank: none).
     Fretboards,
@@ -454,6 +457,7 @@ impl HeaderField {
             Self::BarsPerLine => Some("bars_per_line"),
             Self::Paper => Some("paper"),
             Self::Footer => Some("footer"),
+            Self::CourtesySigns => Some("courtesy_signs"),
             Self::Fretboards => Some("fretboards"),
             Self::Frets => Some("frets"),
             Self::Title | Self::Subtitle | Self::Credit | Self::CountIn | Self::Clef | Self::Part => None,
@@ -526,6 +530,9 @@ pub enum BarMark {
     /// The bar plays the one before it again, and is drawn as the sign that
     /// says so (`%`). Off: its chords are written out.
     RepeatBar,
+    /// The next `bars` bars from this one (2 or 4) play as many before them
+    /// again, under one sign. Off: they're written out.
+    RepeatBars { bars: u8 },
 }
 
 fn first_beat() -> u8 {
@@ -929,14 +936,21 @@ impl ChartPage {
                 }
                 Ok(())
             }
-            ChartAction::SetArticulation { bar, beat: on, .. } => {
+            ChartAction::SetArticulation {
+                bar,
+                beat: on,
+                articulation,
+                ..
+            } => {
                 let found = beat(*bar, *on)?;
                 let at = (on - 1) * found.beat_ticks();
-                if found
-                    .slots
-                    .iter()
-                    .any(|slot| slot.at == at && matches!(slot.kind, SlotKind::Chord { .. }))
-                {
+                // A rest is held, as a chord is, and nothing else.
+                let takes = |kind: &SlotKind| match kind {
+                    SlotKind::Chord { .. } => true,
+                    SlotKind::Rest => *articulation == Articulation::Fermata,
+                    SlotKind::Hold => false,
+                };
+                if found.slots.iter().any(|slot| slot.at == at && takes(&slot.kind)) {
                     Ok(())
                 } else {
                     Err(ChartRefusal::NoChordThere { bar: *bar, beat: *on })
@@ -1016,6 +1030,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Gradual { .. }
         | BarMark::ATempo { .. }
         | BarMark::RepeatBar => Ok(()),
+        BarMark::RepeatBars { bars } if !matches!(bars, 2 | 4) => refuse("one sign repeats 2 or 4 bars"),
+        BarMark::RepeatBars { .. } => Ok(()),
     }
 }
 

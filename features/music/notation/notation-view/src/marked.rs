@@ -160,6 +160,14 @@ impl Marked {
             })
     }
 
+    /// The beat of a dynamic that has no letters yet: its field is open.
+    fn unwritten(&self) -> Option<u32> {
+        match &self.what {
+            What::Mark(BarMark::Dynamic { level, beat }) if level.is_empty() => Some(u32::from(*beat)),
+            _ => None,
+        }
+    }
+
     /// The edit that takes it off its bar.
     fn off(&self) -> ChartAction {
         let bar = self.bar;
@@ -318,6 +326,18 @@ impl Marked {
         })
     }
 
+    /// Whether it says something that can be typed again.
+    #[must_use]
+    pub fn retypes(&self) -> bool {
+        self.typing().is_some()
+    }
+
+    /// Whether it ends somewhere, which can be moved.
+    #[must_use]
+    pub fn stretches(&self) -> bool {
+        matches!(self.what, What::Mark(BarMark::Hairpin { .. }))
+    }
+
     /// The status line's name for it.
     pub fn said(&self) -> String {
         let bar = self.bar;
@@ -350,12 +370,49 @@ impl Marked {
 const UNDER_GONE: &str = "\"\"";
 
 impl Context {
-    /// The mark selected, if one still is.
+    /// The mark selected, if one still is, or the one being typed.
     #[must_use]
     pub fn marked(&self) -> Option<&Marked> {
+        let Editing { selected, typing } = &self.editing;
         self.marked
             .as_ref()
-            .filter(|marked| self.editing.selected == Selected::Bar(marked.bar) && !self.input.mode().is_input())
+            .filter(|_| !self.input.mode().is_input())
+            .filter(|marked| match marked.unwritten() {
+                Some(beat) => {
+                    let bar = marked.bar;
+                    *selected == Selected::Beat { bar, beat } && typing.as_ref().is_some_and(|typing| typing.entry == Entry::Mark)
+                }
+                None => *selected == Selected::Bar(marked.bar),
+            })
+    }
+
+    /// A dynamic's field opened on the beat selected, or where the notes
+    /// selected start; in note input, at the note just entered.
+    fn type_dynamic(&mut self) {
+        let place = match self.editing.selected {
+            Selected::Beat { bar, beat } => Some((bar, beat)),
+            Selected::Bar(bar) | Selected::Bars { from: bar, .. } => Some((bar, 1)),
+            Selected::Nothing | Selected::Section(_) => None,
+        };
+        let place = place.and_then(|(bar, beat)| Some((bar, beat, u8::try_from(beat).ok()?)));
+        let Some((bar, beat, on)) = place else {
+            self.said = Some("Select the beat, bar or notes the dynamic goes on first".into());
+            return;
+        };
+        self.editing = Editing {
+            selected: Selected::Beat { bar, beat },
+            typing: Typing::new(Entry::Mark, ""),
+        };
+        self.input.state.picks.clear();
+        self.input.state.pivot = None;
+        self.said = None;
+        self.marked = Some(Marked {
+            bar,
+            what: What::Mark(BarMark::Dynamic {
+                level: String::new(),
+                beat: on,
+            }),
+        });
     }
 
     /// `marked` selected, and nothing else; `again`, a double-click, types it.
@@ -386,6 +443,17 @@ impl Context {
 /// the bar's, and the mark is let go).
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
     use ChartViewAction as A;
+    if action == A::TypeDynamic {
+        // Out of note input first, onto the note it was at.
+        let left = context
+            .input
+            .mode()
+            .is_input()
+            .then(|| crate::tools::run(context, A::LeaveChartInput))
+            .flatten();
+        context.type_dynamic();
+        return Some(left);
+    }
     let marked = context.marked()?.clone();
     if context.editing.typing.is_some() {
         return None;

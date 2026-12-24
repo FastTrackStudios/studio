@@ -121,6 +121,8 @@ pub enum Action {
     /// A cue typed for the selected bar: words for the band, or an
     /// instrument's (`@drums Fill`).
     Cue,
+    /// A dynamic typed on the beat, the bar or the notes selected.
+    Dynamic,
     /// The selected beat's chord accented, or short, or not.
     Articulate(Articulation),
     /// A new section of this kind after the selected one (at the end with
@@ -324,6 +326,8 @@ pub enum Mark {
     OneBar(u8, u8),
     /// The bar before it again, drawn as the sign for it.
     RepeatBar,
+    /// As many bars before it again, under one sign: 2 or 4.
+    RepeatBars(u8),
     RepeatStart,
     /// A repeat's end, played this many times in all.
     RepeatEnd(u8),
@@ -343,8 +347,28 @@ pub enum Mark {
     ATempo,
 }
 
-/// The meters the palette offers, as MuseScore's does.
-pub const METERS: [(u8, u8); 8] = [(2, 4), (3, 4), (4, 4), (5, 4), (6, 8), (7, 8), (9, 8), (12, 8)];
+/// The meters the palette offers, MuseScore's and the odd ones bands play.
+pub const METERS: [(u8, u8); 16] = [
+    (2, 4),
+    (3, 4),
+    (4, 4),
+    (5, 4),
+    (6, 4),
+    (7, 4),
+    (2, 2),
+    (3, 2),
+    (3, 8),
+    (5, 8),
+    (6, 8),
+    (7, 8),
+    (9, 8),
+    (10, 8),
+    (11, 8),
+    (12, 8),
+];
+
+/// The most times a repeat is played ([`chart::check_mark`]).
+const MOST_TIMES: u8 = 9;
 
 impl Mark {
     /// Every mark, in the palette's order.
@@ -354,15 +378,9 @@ impl Mark {
         all.push(Mark::Tempo);
         all.extend(METERS.map(|(n, d)| Mark::Meter(n, d)));
         all.extend(METERS.map(|(n, d)| Mark::OneBar(n, d)));
-        all.extend([
-            Mark::RepeatBar,
-            Mark::RepeatStart,
-            Mark::RepeatEnd(2),
-            Mark::RepeatEnd(3),
-            Mark::Ending(1),
-            Mark::Ending(2),
-            Mark::Ending(3),
-        ]);
+        all.extend([Mark::RepeatBar, Mark::RepeatBars(2), Mark::RepeatBars(4), Mark::RepeatStart]);
+        all.extend((2..=MOST_TIMES).map(Mark::RepeatEnd));
+        all.extend([1, 2, 3].map(Mark::Ending));
         all.extend(Navigation::ALL.map(Mark::Sign));
         all.extend(Barline::ALL.map(Mark::Barline));
         all.extend(Feel::ALL.map(Mark::Feel));
@@ -386,6 +404,7 @@ impl Mark {
             Mark::Meter(n, d) => format!("meter.{n}-{d}"),
             Mark::OneBar(n, d) => format!("one-bar.{n}-{d}"),
             Mark::RepeatBar => "repeat.bar".into(),
+            Mark::RepeatBars(bars) => format!("repeat.{bars}-bars"),
             Mark::RepeatStart => "repeat.start".into(),
             Mark::RepeatEnd(2) => "repeat.end".into(),
             Mark::RepeatEnd(times) => format!("repeat.end-{times}"),
@@ -413,6 +432,7 @@ impl Mark {
             Mark::Meter(n, d) => format!("Meter {n}/{d}"),
             Mark::OneBar(n, d) => format!("Meter {n}/{d}, this bar only"),
             Mark::RepeatBar => "Repeat the bar before".into(),
+            Mark::RepeatBars(bars) => format!("Repeat the {bars} bars before, under one sign"),
             Mark::RepeatStart => "Start repeat".into(),
             Mark::RepeatEnd(2) => "End repeat".into(),
             Mark::RepeatEnd(times) => format!("End repeat, played {times} times"),
@@ -441,6 +461,7 @@ impl Mark {
             Mark::Tempo => format!("♩ = {tempo}"),
             Mark::Meter(n, d) | Mark::OneBar(n, d) => format!("{n}/{d}"),
             Mark::RepeatBar => "%".into(),
+            Mark::RepeatBars(bars) => format!("% {bars}"),
             Mark::RepeatStart => "|:".into(),
             Mark::RepeatEnd(2) => ":|".into(),
             Mark::RepeatEnd(times) => format!(":| ×{times}"),
@@ -480,6 +501,7 @@ impl Mark {
                 once: true,
             },
             Mark::RepeatBar => BarMark::RepeatBar,
+            Mark::RepeatBars(bars) => BarMark::RepeatBars { bars },
             Mark::RepeatStart => BarMark::RepeatStart,
             Mark::RepeatEnd(times) => BarMark::RepeatEnd { times },
             Mark::Ending(number) => BarMark::Ending { number },
@@ -589,6 +611,7 @@ impl Action {
             Action::KeyChange,
             Action::Words,
             Action::Cue,
+            Action::Dynamic,
             Action::Articulate(Articulation::Accent),
             Action::Articulate(Articulation::Staccato),
             Action::Articulate(Articulation::Marcato),
@@ -710,6 +733,7 @@ impl Action {
             Action::KeyChange => "chart.key-change".into(),
             Action::Words => "chart.words".into(),
             Action::Cue => "chart.cue".into(),
+            Action::Dynamic => "chart.dynamic".into(),
             Action::Articulate(Articulation::Accent) => "chord.accent".into(),
             Action::Articulate(Articulation::Staccato) => "chord.staccato".into(),
             Action::Articulate(Articulation::Marcato) => "chord.marcato".into(),
@@ -819,6 +843,7 @@ impl Action {
             Action::KeyChange => "Key change".into(),
             Action::Words => "Words".into(),
             Action::Cue => "Cue".into(),
+            Action::Dynamic => "Dynamic".into(),
             Action::Articulate(Articulation::Accent) => "Accent".into(),
             Action::Articulate(Articulation::Staccato) => "Staccato".into(),
             Action::Articulate(Articulation::Marcato) => "Marcato".into(),
@@ -928,6 +953,8 @@ impl Action {
             Action::Accidental(_) => "+",
             Action::Mark(Mark::Break(Starts::Line)) => "Ctrl+Enter",
             Action::Mark(Mark::Break(Starts::Page)) => "Ctrl+Shift+Enter",
+            Action::Mark(Mark::Hairpin(Swell::Crescendo)) => "<",
+            Action::Mark(Mark::Hairpin(Swell::Diminuendo)) => ">",
             Action::Degree(_) | Action::Mark(_) | Action::InsertSnippet(_) | Action::LongRest | Action::CopyChords => "palette",
             Action::SaveSnippet => "Ctrl+Shift+S",
             Action::Mix(step) if step > 0 => "[",
@@ -945,6 +972,7 @@ impl Action {
             Action::KeyChange => "K",
             Action::Words => "Ctrl+L",
             Action::Cue => "Ctrl+E",
+            Action::Dynamic => "Ctrl+D",
             Action::Articulate(Articulation::Accent) => "Shift+V",
             Action::Articulate(Articulation::Staccato) => "Shift+S",
             Action::Articulate(Articulation::Marcato) => "Shift+O",
@@ -1093,6 +1121,7 @@ impl Action {
             Action::KeyChange => page(V::TypeKeyChange),
             Action::Words => page(V::TypeWords),
             Action::Cue => page(V::TypeCue),
+            Action::Dynamic => page(V::TypeDynamic),
             Action::AddBar => page(V::InsertBar),
             Action::AddBarBefore => page(V::InsertBarBefore),
             Action::RemoveBar => page(V::ChartRemoveBar),
@@ -1205,7 +1234,11 @@ impl Action {
             ("enter", true, false, false) => Some(Action::Mark(Mark::Break(Starts::Line))),
             ("enter", true, false, true) => Some(Action::Mark(Mark::Break(Starts::Page))),
             ("e", true, true, _) => Some(Action::HearNotes),
+            // With a beat, a bar or notes selected, a dynamic's
+            // ([`crate::state::Keyflow::press`]).
             ("d", true, false, false) => Some(Action::SectionAgain),
+            ("<", false, false, _) => Some(Action::Mark(Mark::Hairpin(Swell::Crescendo))),
+            (">", false, false, _) => Some(Action::Mark(Mark::Hairpin(Swell::Diminuendo))),
             ("u", true, false, false) => Some(Action::UnlinkSection),
             ("delete", true, false, true) => Some(Action::RemoveSection),
             ("arrowup", true, false, true) => Some(Action::Transpose(1)),

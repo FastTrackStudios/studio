@@ -241,9 +241,11 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     };
     const PASTES: [&str; 3] = ["Paste", "Paste at half length", "Paste at double length"];
     const TAKE_OUT: [&str; 2] = ["Delete", "Delete and close up"];
-    const ON_A_NOTE: [&str; 5] = [
+    const ON_A_NOTE: [&str; 7] = [
         "Add chord",
         "Words",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
         "Select similar",
         "Select similar in these bars",
@@ -271,6 +273,7 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
     );
     const CHORDS: &str = "Copy the chords only";
     let bar = [
+        "Cut",
         "Copy",
         CHORDS,
         "Delete",
@@ -278,17 +281,34 @@ fn the_right_click_menu_has_only_what_fits_the_selection() {
         "Words",
         "Add a bar after",
         "Remove the bar",
+        "Start a line here",
+        "Start a page here",
+        "Go to a bar or section",
+        "Transpose to a key",
         "Select whole chart",
     ];
     assert_eq!(labels(Selected::Bar(2), None, false), bar);
-    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| *label != CHORDS).collect();
+    let on_a_beat: Vec<&str> = bar.into_iter().filter(|label| !["Cut", CHORDS].contains(label)).collect();
     assert_eq!(labels(beat, None, false), on_a_beat, "a beat with no note picked");
     assert_eq!(
         labels(Selected::Bars { from: 1, to: 2 }, None, true),
-        [&["Copy", CHORDS][..], &PASTES, &["Add a bar after", "Select whole chart"]].concat(),
+        [
+            &["Cut", "Copy", CHORDS][..],
+            &PASTES,
+            &[
+                "Add a bar after",
+                "Go to a bar or section",
+                "Transpose to a key",
+                "Select whole chart"
+            ]
+        ]
+        .concat(),
         "several bars have no one beat"
     );
-    assert_eq!(labels(Selected::Nothing, None, true), ["Select whole chart"]);
+    assert_eq!(
+        labels(Selected::Nothing, None, true),
+        ["Go to a bar or section", "Transpose to a key", "Select whole chart"]
+    );
 }
 
 #[test]
@@ -984,6 +1004,45 @@ mod window {
         assert!(window.find(MENU).is_none(), "a row pressed closes it");
         assert_eq!(bars(&mut window), before + 1, "{}", text_of(&mut window));
         n_is_the_pages(&mut window, &mut at);
+    }
+
+    #[test]
+    fn the_page_picking_another_bar_never_moves_the_caret_of_who_types() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let before = buffer_of(&mut window);
+        window.in_runtime(|| {
+            let mut page = state().page;
+            page.write().selected = notation_view::gesture::Selected::Bar(2);
+        });
+        settled(&mut window, &mut at);
+        at += 50.0;
+        window.key("y", at);
+        settled(&mut window, &mut at);
+        assert_eq!(buffer_of(&mut window), format!("{before}y"), "typed on where it was, over nothing");
+    }
+
+    #[test]
+    fn a_key_that_moves_the_texts_caret_is_never_the_pages() {
+        let mut window = window();
+        let mut at = 0.0;
+        settled(&mut window, &mut at);
+        click(&mut window, "[data-kind=beat][data-bar=2][data-beat=1]", &mut at);
+        typing_in_the_text(&mut window, &mut at);
+        let typed = buffer_of(&mut window);
+        for name in ["Home", "End", "ArrowLeft", "ArrowUp", "Backspace", "Delete"] {
+            for (ctrl, alt, shift) in [(true, false, false), (true, false, true), (false, true, false)] {
+                let took = window.in_runtime(|| state().key_down(name, ctrl, alt, shift));
+                assert!(!took, "{name} is the text's");
+            }
+        }
+        assert_eq!(buffer_of(&mut window), typed);
+        // The page's again once it has the keyboard.
+        window.in_runtime(|| state().page_takes_keys());
+        settled(&mut window, &mut at);
+        assert!(window.in_runtime(|| state().key_down("End", true, false, false)));
     }
 
     #[test]
@@ -2097,13 +2156,15 @@ mod palette {
             for cell in &section.cells {
                 let crate::palette::Face::Text(words) = &cell.face else { continue };
                 let (size, wraps) = crate::palette::lettering(words);
+                // Half an em a letter and a little, as the face is set; a thin
+                // letter is a good deal less.
+                let ems = |word: &str| -> f64 { word.chars().map(|c| if "fijlrt".contains(c) { 0.4 } else { 0.62 }).sum() };
                 let longest = if wraps {
-                    words.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(0)
+                    words.split_whitespace().map(ems).fold(0.0, f64::max)
                 } else {
-                    words.chars().count()
+                    ems(words)
                 };
-                // Half an em a letter and a little, as the face is set.
-                assert!(longest as f64 * f64::from(size) * 0.62 <= 38.0, "{words} in {}", section.id);
+                assert!(longest * f64::from(size) <= 38.0, "{words} in {}", section.id);
             }
         }
     }
@@ -2901,6 +2962,56 @@ mod bars_and_sections {
         let made = after(bars, &[Action::CutNotes, Action::PasteAsNewBars]);
         assert_eq!(made[0], "VS 2\nG\nD\n\nCH 2\nAm\nD\n");
         assert_eq!(made[1], had, "before the bar after them, so where they were");
+        let bare = Selected::Beat { bar: 2, beat: 3 };
+        assert_eq!(
+            after(bare, &[Action::CutNotes])[0],
+            "VS 3\nG\nEm\nD\n\nCH 2\nAm\nD\n",
+            "a beat with nothing on it is its bar"
+        );
+    }
+
+    /// `selected`, then `keys` pressed, Ctrl held for those written `^d`:
+    /// the chart's body after them.
+    fn typed(selected: Selected, keys: &[&str]) -> String {
+        let mut window = Headless::new(VirtualDom::new(Root), (1440, 900), 0.0);
+        window.settle(10.0);
+        let keyflow = OPENED.with(std::cell::Cell::get).expect("its state");
+        window.in_runtime(|| keyflow.select(selected));
+        window.settle(20.0);
+        for (n, key) in keys.iter().enumerate() {
+            let (ctrl, key) = key.strip_prefix('^').map_or((false, *key), |key| (true, key));
+            window.in_runtime(|| assert!(keyflow.press(key, ctrl, false, false), "{key} does something"));
+            window.settle(30.0 + 20.0 * n as f64);
+        }
+        window.in_runtime(|| body(&keyflow.chart.peek().text).to_owned())
+    }
+
+    #[test]
+    fn dynamics_and_hairpins_have_keys() {
+        let beat = Selected::Beat { bar: 1, beat: 3 };
+        let made = typed(beat, &["^d", "m", "f", "Enter"]);
+        assert!(made.starts_with("VS 4\ndyn mf@3\nG\n"), "{made}");
+        // On a section's name it is the section again, as it was.
+        let made = typed(Selected::Section(2), &["^d"]);
+        assert_eq!(made.matches("CH 2\nAm\nD").count(), 2, "{made}");
+        let bars = Selected::Bars { from: 2, to: 3 };
+        let made = typed(bars, &["<"]);
+        assert!(made.contains("hairpin < 1..+1\nC\n"), "{made}");
+        assert!(typed(bars, &[">"]).contains("hairpin > 1..+1\nC\n"));
+    }
+
+    #[test]
+    fn a_repeat_is_played_as_many_times_as_the_palette_offers() {
+        use crate::actions::Mark;
+        let bars = Selected::Bars { from: 1, to: 4 };
+        for times in [2, 4, 9] {
+            let made = after(bars, &[Action::Mark(Mark::RepeatEnd(times))]);
+            let end = if times == 2 { ":|".to_owned() } else { format!(":|x{times}") };
+            assert!(made[0].contains("|: G") && made[0].contains(&end), "{}", made[0]);
+        }
+        for mark in Mark::all() {
+            assert_eq!(chart::check_mark(&mark.bar_mark(100)), Ok(()), "{}", mark.label());
+        }
     }
 
     #[test]

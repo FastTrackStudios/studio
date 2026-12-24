@@ -315,6 +315,7 @@ impl Keyflow {
         self.agreed.set(agreed);
         // Changed by someone else while it was parked: the text has it too.
         self.text_follows();
+        self.tempo_mark.set(crate::state::tempo_counted(&last_page));
         self.last_page.set(last_page);
         self.resume.set(resume);
         self.bare.set(true);

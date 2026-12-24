@@ -493,7 +493,10 @@ impl ChartLayoutEngine {
         // spaces it like the measure it is. Only what gets drawn changes —
         // which is the whole claim a simile makes.
         if measure.simile && self.config.draw_similes {
-            result.scene = simile_scene(measure_width, ctx, id_base);
+            result.scene = match measure.simile_run {
+                Some(run) => several_bars_scene(run, measure_width, ctx, id_base),
+                None => simile_scene(measure_width, ctx, id_base),
+            };
             result.open_arcs = Default::default();
         }
 
@@ -529,6 +532,15 @@ impl ChartLayoutEngine {
         let positions = beat_positions(result);
         for (k, (voice_index, segments)) in voices.iter().enumerate() {
             let id_base = id_base + 100_000 * (k as u64 + 1);
+            let over: Vec<_> = std::iter::once(data.segments.as_slice())
+                .chain(voices[..k].iter().map(|(_, voice)| *voice))
+                .collect();
+            let mut positions = positions.clone();
+            for (tick, by) in super::two_voices::aside(&over, segments, clef, data.key_signature) {
+                for (_, x) in positions.iter_mut().filter(|(at, _)| (at - tick).abs() <= 1) {
+                    *x += by * ctx.spatium();
+                }
+            }
             let mut built = self.voice_scene(
                 &positions,
                 data,
@@ -701,6 +713,45 @@ fn simile_scene(measure_width: f64, ctx: &LayoutContext<'_>, id_base: u64) -> Sc
         }],
     );
     node.metadata.insert("simile".to_string(), "1".to_string());
+    node
+}
+
+/// What a bar of a sign for several bars (`%%`) draws: the last bar before
+/// its middle the sign, over the barline it ends at, and how many bars it
+/// stands for above the staff; the others nothing.
+fn several_bars_scene(run: crate::chart::RestRun, measure_width: f64, ctx: &LayoutContext<'_>, id_base: u64) -> SceneNode {
+    let id = SemanticId::new(ElementType::Measure, id_base);
+    if (run.index + 1) * 2 != run.bars {
+        // Played as one, all the same: the cursor holds over the bar.
+        let mut node = SceneNode::group(id);
+        node.metadata.insert("simile".to_string(), run.bars.to_string());
+        return node;
+    }
+    let spatium = ctx.spatium();
+    let glyph = if run.bars == 2 { Glyph::Repeat2Bars } else { Glyph::Repeat4Bars };
+    let width = ctx.font.advance_width(glyph).map_or(3.0, |w| w.0) * spatium;
+    let size = spatium * 2.6;
+    // The count in the meter's figures.
+    let figure = if run.bars == 2 { "\u{e082}" } else { "\u{e084}" };
+    let mut node = SceneNode::leaf(
+        id,
+        vec![
+            PaintCommand::Glyph {
+                codepoint: glyph.codepoint(),
+                position: Point::new(measure_width - width / 2.0, 0.0),
+                size: spatium,
+                color: Color::BLACK,
+            },
+            PaintCommand::text(
+                figure,
+                "Leland",
+                size,
+                Point::new(measure_width - size * super::rest_runs::FIGURE_WIDTH / 2.0, -spatium * 3.2),
+                Color::BLACK,
+            ),
+        ],
+    );
+    node.metadata.insert("simile".to_string(), run.bars.to_string());
     node
 }
 

@@ -182,7 +182,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
                 .collect(),
         },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
-        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
+        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatBars(_) | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",
             title: "Road signs",
@@ -195,7 +195,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         Section { id: "tempo", title: "Tempo and meter", cells: of(|m| matches!(m, Mark::Tempo | Mark::Feel(_) | Mark::Gradual(_) | Mark::ATempo | Mark::Meter(..))) },
         Section { id: "one-bar", title: "Meter, this bar only", cells: of(|m| matches!(m, Mark::OneBar(..))) },
         Section { id: "layout", title: "Layout", cells: of(|m| matches!(m, Mark::Barline(_) | Mark::Break(_))) },
-        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue")] },
+        Section { id: "text", title: "Text", cells: vec![text(Action::Words, "Words"), text(Action::Cue, "Cue"), text(Action::Dynamic, "Dynamic")] },
         Section {
             id: "snippets",
             title: "Snippets",
@@ -264,6 +264,7 @@ pub fn needs_selection(action: Action) -> bool {
         | Action::KeyChange
         | Action::Words
         | Action::Cue
+        | Action::Dynamic
         | Action::Articulate(_)
         | Action::CopyBars
         | Action::CopyChords
@@ -647,7 +648,9 @@ pub fn lettering(words: &str) -> (u32, bool) {
         (0..=2, _) => (16, false),
         (3..=4, _) => (13, false),
         (_, 0..=5) => (10, true),
-        _ => (9, true),
+        (_, 6) => (9, true),
+        (_, 7) => (8, true),
+        _ => (7, true),
     }
 }
 
@@ -677,7 +680,12 @@ fn CellFace(cell: Cell, lit: bool, needs: Option<&'static str>) -> Element {
                 Face::Text(words) => {
                     let (size, wraps) = lettering(words);
                     let (line, space) = (size + 1, if wraps { "normal" } else { "nowrap" });
-                    rsx! { span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" } }
+                    // The note is drawn: the letters' face may not have one.
+                    let (note, words) = words.strip_prefix('♩').map_or((false, words.as_str()), |rest| (true, rest));
+                    rsx! {
+                        if note { {NoteValue::Quarter.drawn(ink)} }
+                        span { style: "max-width:100%; font-size:{size}px; line-height:{line}px; font-weight:600; text-align:center; white-space:{space}; overflow-wrap:anywhere;", "{words}" }
+                    }
                 }
                 Face::Chord { name, numeral } => rsx! {
                     span { style: "font-size:13px; line-height:15px; font-weight:700; white-space:nowrap;", "{name}" }

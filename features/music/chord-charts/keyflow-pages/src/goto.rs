@@ -75,6 +75,8 @@ pub fn GoTo() -> Element {
                 "data-go-to-field": "",
                 r#type: "text",
                 placeholder: "Bar or section",
+                autocomplete: "off",
+                enterkeyhint: "go",
                 value: "{typed}",
                 style: "position:absolute; top:64px; left:50%; transform:translateX(-50%); width:min(280px, 80%); height:44px; box-sizing:border-box; \
                         padding:0 14px; border-radius:12px; border:1px solid {edge}; background:#1D1E22; color:{INK}; font-size:17px;",

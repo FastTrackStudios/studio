@@ -120,3 +120,21 @@ fn a_transposing_part_comes_back_as_it_sounds() {
         );
     }
 }
+
+/// A sign for two bars, and one for four, go out and come back as they are.
+#[test]
+fn a_sign_for_several_bars_comes_back_as_one() {
+    for (bars, sign) in [("C\nF", "%%"), ("C\nF\nG\nAm", "%%%%")] {
+        let text = format!("Made Up - Nobody\n#C 100bpm 4/4\n\nVS\n{bars}\n{sign}\nG\n");
+        let written = chart(&text);
+        let xml = String::from_utf8(export(&written, Format::MusicXml).bytes).unwrap();
+        let (read, _) = back(&written);
+        let count = sign.len();
+        assert!(
+            xml.contains(&format!("<measure-repeat type=\"start\">{count}</measure-repeat>")),
+            "{xml}"
+        );
+        assert!(read.lines().any(|line| line == sign), "{read}");
+        assert_eq!(chart(&read).sections[0].measures().len(), count * 2 + 1, "{read}");
+    }
+}

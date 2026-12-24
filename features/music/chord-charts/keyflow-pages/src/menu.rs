@@ -4,12 +4,12 @@
 //! the selection, by the same action its key runs.
 
 use app_frame::look::{DIM, INK, PILL, RIM};
-use chart::{Articulation, ChartViewAction as V};
+use chart::{Articulation, ChartViewAction as V, Starts};
 use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
 
-use crate::actions::Action;
+use crate::actions::{Action, Mark};
 use crate::state::Keyflow;
 
 /// What a row runs.
@@ -111,8 +111,18 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
         vec![
             (in_a_bar && !alone, Row::window("Add a bar after", Action::AddBar)),
             (one_bar && !alone, Row::window("Remove the bar", Action::RemoveBar)),
+            (
+                one_bar && !alone,
+                Row::window("Start a line here", Action::Mark(Mark::Break(Starts::Line))),
+            ),
+            (
+                one_bar && !alone,
+                Row::window("Start a page here", Action::Mark(Mark::Break(Starts::Page))),
+            ),
         ],
         vec![
+            (true, Row::window("Go to a bar or section", Action::GoTo)),
+            (true, Row::window("Transpose to a key", Action::TransposeTo)),
             (
                 true,
                 Row::page("Select whole chart", V::SelectWholeChart, "chart.select-all", "Ctrl+A"),
@@ -141,10 +151,14 @@ fn clipboard_rows(page: &PageState, alone: bool, copied: Copied) -> Vec<(bool, R
     let bars = matches!(page.selected, Selected::Bar(_) | Selected::Bars { .. });
     let stretched = in_a_bar && copied.notes;
     vec![
-        (alone, Row::window("Cut", Action::CutNotes)),
+        (alone || bars, Row::window("Cut", Action::CutNotes)),
         (in_a_bar, Row::window("Copy", Action::CopyBars)),
         (bars, Row::window("Copy the chords only", Action::CopyChords)),
         (in_a_bar && (copied.bars || copied.notes), Row::window("Paste", Action::PasteBars)),
+        (
+            in_a_bar && !alone && copied.bars,
+            Row::window("Paste as new bars before", Action::PasteAsNewBars),
+        ),
         (
             stretched,
             Row::page("Paste at half length", V::ChartPasteHalf, "notes.paste-half", "Ctrl+Shift+Q"),
@@ -195,7 +209,8 @@ const EDGE: f64 = 5.0;
 const TOUCH_ROW: f64 = 44.0;
 const FOOT: f64 = 172.0;
 
-/// `groups` without what the keys under the menu do.
+/// `groups` without what the keys under the menu do, and with the palette,
+/// which the keys stand in for.
 fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
     let on_a_key = |row: &Row| {
         matches!(
@@ -204,8 +219,10 @@ fn beyond_the_keys(groups: Vec<Vec<Row>>) -> Vec<Vec<Row>> {
                 | Runs::Page { view: V::ChartDelete, .. }
         )
     };
-    groups
-        .into_iter()
+    // Every mark and symbol there is: a mouse has the palette beside the chart.
+    let all = vec![Row::window("All marks and symbols", Action::Palette)];
+    std::iter::once(all)
+        .chain(groups)
         .map(|group| group.into_iter().filter(|row| !on_a_key(row)).collect::<Vec<_>>())
         .filter(|group| !group.is_empty())
         .collect()
@@ -259,6 +276,8 @@ pub(crate) fn key_down(keyflow: Keyflow, name: &str) -> bool {
 
 /// A row pressed: what it runs run, as its key would.
 fn choose(keyflow: Keyflow, runs: Runs) {
+    // First: what it runs may open a field, which takes the keyboard.
+    close(keyflow);
     match runs {
         Runs::Window(action) => keyflow.run(action),
         Runs::Page { view, .. } => {
@@ -267,7 +286,6 @@ fn choose(keyflow: Keyflow, runs: Runs) {
             said.set(refused);
         }
     }
-    close(keyflow);
 }
 
 /// The menu, while it's open, over a layer that takes the press outside it.
@@ -359,9 +377,26 @@ mod tests {
         let left: Vec<_> = beyond_the_keys(every).into_iter().flatten().map(|row| row.label).collect();
         assert!(!left.iter().any(|label| ["Copy", "Paste", "Delete"].contains(label)), "{left:?}");
         assert!(
-            left.contains(&"Paste at half length") && left.contains(&"Add a bar after"),
+            left.contains(&"Paste at half length") && left.contains(&"Add a bar after") && left.contains(&"All marks and symbols"),
             "{left:?}"
         );
+    }
+
+    #[test]
+    fn a_bars_menu_cuts_it_puts_bars_before_it_and_starts_a_line() {
+        let copied = Copied { bars: true, notes: false };
+        let labels = |selected: Selected| -> Vec<&str> {
+            let page = PageState {
+                selected,
+                ..PageState::default()
+            };
+            rows(&page, copied).into_iter().flatten().map(|row| row.label).collect()
+        };
+        let bar = labels(Selected::Bar(2));
+        for label in ["Cut", "Paste as new bars before", "Start a line here", "Go to a bar or section"] {
+            assert!(bar.contains(&label), "{label}: {bar:?}");
+        }
+        assert!(!labels(Selected::Nothing).contains(&"Paste as new bars before"));
     }
 
     #[test]

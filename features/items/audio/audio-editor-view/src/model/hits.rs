@@ -17,7 +17,7 @@ use project::ProjectState;
 use track::TrackId;
 
 use super::Shown;
-use crate::Ask;
+use crate::{Ask, Edit};
 
 /// Two hits this close to where it's asked from are the one it's at, s.
 const HERE: f64 = 0.0005;
@@ -88,6 +88,14 @@ impl Heard {
     }
 }
 
+/// Where each hit of `group` was recorded, in order.
+#[must_use]
+pub fn struck(group: &EditGroup) -> Vec<f64> {
+    let mut at: Vec<f64> = group.events.iter().map(|event| event.at).collect();
+    at.sort_by(f64::total_cmp);
+    at
+}
+
 /// The hit after (or before) the last picked, else after the playhead.
 #[must_use]
 pub fn next<'a>(marks: &'a [Mark], picked: &Picked, playhead: f64, forward: bool) -> Option<&'a Mark> {
@@ -142,6 +150,15 @@ pub fn removed(id: EditGroupId, ids: &Picked) -> Vec<EditingAction> {
         id,
         ids: ids.iter().cloned().collect(),
     }]
+}
+
+/// What the delete key takes away: the markers of the hits picked, their
+/// sound staying. None picked, nothing.
+#[must_use]
+pub fn deleted(group: Option<EditGroupId>, picked: &Picked) -> Option<Edit> {
+    group
+        .filter(|_| !picked.is_empty())
+        .map(|group| Edit::Editing(removed(group, picked)))
 }
 
 fn next_id(project: &ProjectState) -> EditGroupId {
@@ -291,6 +308,8 @@ pub enum Offer {
     Remove,
     /// Every mic cut here.
     Slice(f64),
+    /// The slice playing here on this row taken out, on every mic.
+    TakeOut(usize, f64),
     Add(ClassLabel, f64),
     Find(ClassLabel),
     /// This mic put on a drum, or none.
@@ -318,9 +337,10 @@ pub fn drums_of(group: &EditGroup, track: TrackId, now: Option<&ClassLabel>) -> 
 }
 
 /// The menu over `on`, a hit that's picked, else over `at` of the drum
-/// there; `all_locked`, whether every picked one is.
+/// there; `all_locked`, whether every picked one is; `slice`, the row of the
+/// slice there that can be taken out.
 #[must_use]
-pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at: f64) -> Vec<Row> {
+pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at: f64, slice: Option<usize>) -> Vec<Row> {
     if let Some(cut) = on {
         return vec![
             ("Slice at it".to_owned(), false, Offer::Slice(cut)),
@@ -328,13 +348,15 @@ pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at:
             ("Delete".to_owned(), false, Offer::Remove),
         ];
     }
-    let slice = ("Slice here".to_owned(), false, Offer::Slice(at));
-    let Some(class) = class else { return vec![slice] };
-    vec![
-        slice,
-        (format!("Add a {} hit here", class.0), false, Offer::Add(class.clone(), at)),
-        (format!("Find the {} hits", class.0), false, Offer::Find(class.clone())),
-    ]
+    let mut rows = vec![("Slice here".to_owned(), false, Offer::Slice(at))];
+    rows.extend(slice.map(|row| ("Delete slice".to_owned(), false, Offer::TakeOut(row, at))));
+    if let Some(class) = class {
+        rows.extend([
+            (format!("Add a {} hit here", class.0), false, Offer::Add(class.clone(), at)),
+            (format!("Find the {} hits", class.0), false, Offer::Find(class.clone())),
+        ]);
+    }
+    rows
 }
 
 /// Whether every one of `ids` is kept by a search.

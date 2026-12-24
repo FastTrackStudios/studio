@@ -199,6 +199,13 @@ impl Event {
                 .any(|mine| (mine - at).abs() < SAME_STROKE)
     }
 
+    /// Whether a detection run may replace it: found, and nothing decided
+    /// about it. One placed by hand has been.
+    #[must_use]
+    pub fn replaceable(&self) -> bool {
+        self.origin.replaceable() && self.placed.is_none()
+    }
+
     #[must_use]
     pub fn has(&self, flag: Flag) -> bool {
         self.flags.contains(&flag)

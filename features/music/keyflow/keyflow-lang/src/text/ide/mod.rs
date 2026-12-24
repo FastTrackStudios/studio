@@ -20,7 +20,7 @@
 //!
 //! All functions are pure: no global state, no I/O.
 
-use crate::text::chart::{Chart, read_chart};
+use crate::text::chart::{Chart, read_telling};
 use crate::text::parsing::TextSpan;
 
 #[cfg(feature = "highlighting")]
@@ -30,6 +30,7 @@ mod completion;
 mod diagnostic;
 mod hover;
 mod recovery;
+mod unread;
 
 pub use completion::{Completion, CompletionContext, CompletionKind, complete};
 pub use diagnostic::{CodeAction, Diagnostic, Severity};
@@ -79,8 +80,11 @@ pub fn analyze(text: &str) -> Analysis {
 
     // Whole-document parse first — happy path. If it succeeds, no further
     // recovery is needed.
-    let chart = match read_chart(text) {
-        Ok(chart) => Chart::clone(&chart),
+    let chart = match read_telling(text) {
+        Ok((chart, unread)) => {
+            unread::warn(text, &unread, &mut diagnostics);
+            Chart::clone(&chart)
+        }
         Err(_) => {
             // Fall back to per-line recovery so one bad line doesn't blank
             // the entire chart in the editor.
