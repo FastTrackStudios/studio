@@ -140,17 +140,18 @@ fn on(track: u64) -> Value {
 
 #[test]
 fn silence_is_taken_out_round_the_phrases_and_comes_back() {
+    // The breaths peak about -33 dB: under this, so they go with the silence.
     let dir = tempfile::tempdir().unwrap();
     let engine = song(dir.path());
     let before = engine.project.state();
     let shown = run(
         &engine,
         "arrange_read.preview_edit",
-        json!({"request": {"action": "strip_silence", "on": on(1), "threshold_db": -40.0}}),
+        json!({"request": {"action": "strip_silence", "on": on(1), "threshold_db": -30.0}}),
     )
     .unwrap();
     assert!(engine.project.state() == before, "a preview changes nothing");
-    let said = run(&engine, "arrange.strip_silence", json!({"on": on(1), "threshold_db": -40.0})).unwrap();
+    let said = run(&engine, "arrange.strip_silence", json!({"on": on(1), "threshold_db": -30.0})).unwrap();
     assert_eq!(shown["spots"], said["spots"], "what was shown is what's done");
     let state = engine.project.state();
     let mut kept: Vec<(f64, f64)> = state.items.on(TrackId(1)).map(|item| (item.position, item.end())).collect();
