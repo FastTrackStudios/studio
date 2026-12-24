@@ -60,6 +60,7 @@ pub fn signal_track() -> Vec<project::ProjectAction> {
         MixerAction::SetInput {
             id,
             input: Some(Input::Audio { channel: SIGNAL_INPUT }),
+            port: None,
         }
         .into(),
         MixerAction::SetRecordArm { id, armed: true }.into(),
@@ -206,7 +207,7 @@ fn RigScreen(tab: Tab, profile: Profile, library: Option<Library>, door: Option<
     let mut started = use_signal(|| None::<Started>);
     let mut failed = use_signal(|| None::<String>);
     let mut loading = use_signal(|| false);
-    let mut mode = use_signal(|| stored::mode());
+    let mut mode = use_signal(stored::mode);
     let mut practice = use_signal(|| Practice {
         browser: stored::agent().as_deref().and_then(browser_word).map(str::to_owned),
         ..Practice::default()

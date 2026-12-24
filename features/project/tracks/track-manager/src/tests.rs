@@ -94,22 +94,40 @@ fn a_filter_keeps_the_names_that_hold_it_whatever_their_case() {
 
 #[test]
 fn inputs_read_as_a_person_says_them() {
-    assert_eq!(input_words(None), "—");
-    assert_eq!(input_words(Some(Input::Audio { channel: 2 })), "In 3");
-    assert_eq!(input_words(Some(Input::Stereo { channel: 0 })), "In 1/2");
+    assert_eq!(input_words(None, None), "—");
+    assert_eq!(input_words(Some(Input::Audio { channel: 2 }), None), "In 3");
+    assert_eq!(input_words(Some(Input::Stereo { channel: 0 }), None), "In 1/2");
     assert_eq!(
-        input_words(Some(Input::Midi {
-            device: None,
-            channel: None
-        })),
+        input_words(
+            Some(Input::Midi {
+                device: None,
+                channel: None
+            }),
+            None
+        ),
         "MIDI all"
     );
     assert_eq!(
-        input_words(Some(Input::Midi {
-            device: Some(2),
-            channel: Some(10)
-        })),
+        input_words(
+            Some(Input::Midi {
+                device: Some(2),
+                channel: Some(10)
+            }),
+            None
+        ),
         "MIDI 2 · ch 10"
+    );
+    let keys = mixer::MidiPort::new("in:Keystation 61", "Keystation 61");
+    assert_eq!(
+        input_words(
+            Some(Input::Midi {
+                device: Some(0),
+                channel: None
+            }),
+            Some(&keys)
+        ),
+        "Keystation 61 · ch all",
+        "the port it keeps"
     );
 }
 

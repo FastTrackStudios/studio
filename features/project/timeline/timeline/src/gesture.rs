@@ -43,6 +43,13 @@ pub enum Reshape {
     Fade,
     /// Its content slipped under it, `start` and `end` unchanged.
     Slip,
+    /// Its content played faster or slower, to span `start` to `end`.
+    Stretch,
+    /// Its own gain dragged, where it is.
+    Gain,
+    /// Its edge moved with the item's it meets there: a crossfade or an
+    /// edit point.
+    Roll,
 }
 
 /// What someone is in the middle of.

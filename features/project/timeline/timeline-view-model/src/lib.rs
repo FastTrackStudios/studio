@@ -37,6 +37,7 @@ use track::TrackId;
 use transport::{TransportAction, TransportError};
 
 pub mod bindings;
+pub mod by_hand;
 pub mod commands;
 pub mod drag;
 pub mod edge;
@@ -46,6 +47,7 @@ pub mod folds;
 pub mod gesture;
 pub mod hits;
 pub mod kits;
+pub mod level;
 pub mod people;
 pub mod pointing;
 pub mod snapping;
@@ -112,6 +114,8 @@ pub struct ItemRow {
     /// where each ends (an overlap's crossfade is the two drawn together).
     pub fade_in: f64,
     pub fade_out: f64,
+    /// Its gain and its fades as they sound: what its waveform is drawn at.
+    pub level: level::Level,
     /// The take lane it's on, when its track has lanes: drawn in that
     /// lane's band when they're shown, and only when it plays when not.
     pub lane: Option<comping::LaneId>,
@@ -408,6 +412,9 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
         .map(|item| {
             let patch = patch_look(item, &rigs);
             let colour = patch.as_ref().and_then(|(_, colour)| *colour);
+            let audio = (item.kind == audio_item::KIND)
+                .then(|| audio_item::AudioItem::from_data(&item.data))
+                .flatten();
             let name: std::sync::Arc<str> = starred(item, patch.map_or_else(|| item_name_in(item, &project.show), |(name, _)| name)).into();
             ItemRow {
                 id: item.id,
@@ -421,14 +428,13 @@ pub fn items(project: &ProjectState, timeline: Option<&Timeline>) -> Vec<ItemRow
                 selected: timeline.is_some_and(|timeline| timeline.presence.items.contains(&item.id)),
                 color: colour,
                 kind: item.kind.as_str().into(),
-                media: audio_item::AudioItem::from_data(&item.data)
-                    .filter(|_| item.kind == audio_item::KIND)
-                    .map(|audio| audio.source),
+                media: audio.as_ref().map(|audio| audio.source.clone()),
                 offset: Seconds(item.offset),
                 rate: item.rate,
                 warp: warp_of(item),
                 fade_in: item.fade_in.seconds,
                 fade_out: item.fade_out.seconds,
+                level: level::Level::of(item, audio.map(|audio| audio.gain)),
                 lane: item.lane,
             }
         })
@@ -876,6 +882,8 @@ struct Memo {
     /// Whether it's the song's chord chart.
     chart: bool,
     media: Option<media::MediaId>,
+    /// An audio item's own gain.
+    gain: Option<f64>,
     /// A MIDI item's notes in ticks: start, length, pitch.
     notes: Option<std::rc::Rc<Vec<(i64, i64, u8)>>>,
     /// A MIDI item's content, decoded once.
@@ -891,6 +899,9 @@ struct Memo {
 impl Memo {
     fn of(item: &item::Item, serial: u64, show: &show::ShowDocument, rigs: &Rigs) -> Memo {
         let patch = patch_look(item, rigs);
+        let audio = (item.kind == audio_item::KIND)
+            .then(|| audio_item::AudioItem::from_data(&item.data))
+            .flatten();
         let midi = (item.kind == midi_item::KIND)
             .then(|| midi_item::MidiItem::from_data(&item.data))
             .flatten()
@@ -910,9 +921,8 @@ impl Memo {
             guid: item_guid(item.id).into(),
             colour: patch.and_then(|(_, colour)| colour),
             chart: midi_conventions::Role::of(&item.data) == Some(midi_conventions::Role::Chart),
-            media: audio_item::AudioItem::from_data(&item.data)
-                .filter(|_| item.kind == audio_item::KIND)
-                .map(|audio| audio.source),
+            gain: audio.as_ref().map(|audio| audio.gain),
+            media: audio.map(|audio| audio.source),
             notes,
             midi,
             serial,
@@ -1022,6 +1032,7 @@ impl ItemsMemo {
                     warp: warp_of(item),
                     fade_in: item.fade_in.seconds,
                     fade_out: item.fade_out.seconds,
+                    level: level::Level::of(item, memo.gain),
                     lane: item.lane,
                 }
             })

@@ -162,6 +162,7 @@ pub fn live() -> Fixture {
             ProjectAction::Mixer(MixerAction::SetInput {
                 id: GUITAR,
                 input: Some(Input::Audio { channel: 0 }),
+                port: None,
             }),
             ProjectAction::Mixer(MixerAction::SetRecordArm { id: GUITAR, armed: true }),
             ProjectAction::Mixer(MixerAction::SetMonitoring {

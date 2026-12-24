@@ -25,6 +25,7 @@
 use kurbo::{Affine, Point, Rect};
 use peniko::Color;
 
+use super::select::mark_keys;
 use crate::chart::RoadSign;
 use crate::chart::notations::{Dynamic, DynamicLevel, FiguredBass, Hairpin, HairpinKind, Placement, StaffText, SuspensionFigure, Volta};
 use crate::engraver::layout::shape::{Shape, ShapeElement};
@@ -242,6 +243,7 @@ pub fn render_staff_text(
                 road_sign(sign, &item.text, frame, baseline_y),
             );
             node.set_element_type("staff_text");
+            node.metadata.insert(mark_keys::WORDS.to_string(), item.text.clone());
             *id_counter += 1;
             nodes.push(node);
             continue;
@@ -275,6 +277,9 @@ pub fn render_staff_text(
 
         let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
         node.set_element_type("staff_text");
+        node.metadata.insert(mark_keys::WORDS.to_string(), item.text.clone());
+        node.metadata
+            .insert(mark_keys::OVER.to_string(), (item.placement == Placement::Above).to_string());
         *id_counter += 1;
         nodes.push(node);
     }
@@ -376,6 +381,10 @@ pub fn render_tempo_mark(bpm: f64, time_signature: (u8, u8), frame: &MeasureFram
     let (paints, _) = super::tempo_mark::TempoMark::of(bpm, time_signature).paints(at, frame.spatium * 1.8);
     let mut node = SceneNode::leaf(SemanticId::new(ElementType::Tempo, *id_counter), paints);
     node.set_element_type("tempo_change");
+    node.metadata.insert(
+        mark_keys::NUMBER.to_string(),
+        format!("{:.0}", super::tempo_mark::TempoMark::of(bpm, time_signature).beats),
+    );
     *id_counter += 1;
     node
 }
@@ -624,6 +633,10 @@ pub fn render_volta_span(
 
     let mut node = SceneNode::leaf(SemanticId::new(ElementType::Articulation, *id_counter), paints);
     node.set_element_type("volta");
+    node.metadata.insert(
+        mark_keys::NUMBER.to_string(),
+        volta.numbers.first().copied().unwrap_or(1).to_string(),
+    );
     *id_counter += 1;
     node
 }
