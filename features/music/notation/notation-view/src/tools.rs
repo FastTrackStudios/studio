@@ -199,9 +199,7 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
     if let Some(model) = context.model.clone()
         && let Some(step) = modes::typed(&model, &context.input, key)
     {
-        context.input = step.input;
-        context.said = step.said;
-        return step.action;
+        return context.take(step);
     }
     let typing = context.editing.typing.clone()?;
     // A chord retyped in note input: Enter writes it, its length kept.
@@ -210,10 +208,8 @@ pub fn typed(context: &mut Context, key: &str) -> Option<ChartAction> {
         && let Some(model) = context.model.clone()
     {
         let step = modes::retype(&model, &context.input, typing.text.trim());
-        context.input = step.input;
-        context.said = step.said;
         context.editing.typing = None;
-        return step.action;
+        return context.take(step);
     }
     let out = gesture::typing(&context.page, &context.editing, &typing, key);
     context.editing = out.editing;
@@ -257,12 +253,11 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<ChartAction
         return None;
     }
     if let Some(step) = model.as_deref().filter(|_| !typing).and_then(|model| modes::run(model, &entering, action)) {
-        context.input = step.input;
-        context.said = step.said;
+        let edit = context.take(step);
         if was_input && !context.input.mode().is_input() {
             context.leave_input();
         }
-        return step.action;
+        return edit;
     }
     let out = gesture::run(&context.page, &context.editing, action);
     context.editing = out.editing;
@@ -332,10 +327,9 @@ impl Tool for ChartTool {
                         _ => return Out::Nothing,
                     };
                     let step = modes::put(&model, &context.input, shadow.at, shadow.step, how);
-                    context.input = step.input;
-                    context.said = step.said;
+                    let edit = context.take(step);
                     drop(context);
-                    return self.after(step.action);
+                    return self.after(edit);
                 }
                 if context.input.mode().is_input() {
                     // Elsewhere in note input a press moves the cursor to the place pressed.
@@ -344,10 +338,9 @@ impl Tool for ChartTool {
                     if let (Some(model), Some(anchor)) = (model, place) {
                         let bar = if anchor.kind == "bar" { anchor.num("number") } else { anchor.num("bar") } as u32;
                         if let Some(step) = modes::press(&model, &context.input, modes::pos(&model.score, bar, anchor.num("tick") as i32)) {
-                            context.input = step.input;
-                            context.said = step.said;
+                            let edit = context.take(step);
                             drop(context);
-                            return self.after(step.action);
+                            return self.after(edit);
                         }
                     }
                     drop(context);

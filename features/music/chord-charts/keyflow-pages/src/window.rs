@@ -529,7 +529,9 @@ fn ChartCentre() -> Element {
                 playhead,
                 paged: keyflow.page_height(),
                 whole_pages: only,
-                quiet: only,
+                // The window's status bar says it all: a strip over the page
+                // only to name the part the chart is shown for.
+                quiet: only || (!keyflow.phone() && shown_for.titled(&chart.title) == chart.title),
                 ontap: taps.then(|| EventHandler::new(move |()| keyflow.run(Action::ChartOnly))),
                 onseek: move |seconds: f64| keyflow.seek(seconds),
                 snippet: chart.snippet,
