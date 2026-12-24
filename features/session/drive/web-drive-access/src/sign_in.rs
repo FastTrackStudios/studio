@@ -8,7 +8,10 @@
 //! [`finish`] trades the code for tokens and goes back where it began.
 //! [`fresh_token`] is the access token, refreshed before it runs out.
 
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "natively only the tests use the flow: a page signs in"))]
+#![cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(dead_code, reason = "natively only the tests use the flow: a page signs in")
+)]
 
 use drive_access::SignIn;
 use serde::{Deserialize, Serialize};
@@ -89,18 +92,16 @@ fn decode(text: &str) -> String {
     let mut at = 0;
     while at < bytes.len() {
         match bytes[at] {
-            b'%' if at + 2 < bytes.len() => {
-                match u8::from_str_radix(text.get(at + 1..at + 3).unwrap_or(""), 16) {
-                    Ok(byte) => {
-                        out.push(byte);
-                        at += 3;
-                    }
-                    Err(_) => {
-                        out.push(b'%');
-                        at += 1;
-                    }
+            b'%' if at + 2 < bytes.len() => match u8::from_str_radix(text.get(at + 1..at + 3).unwrap_or(""), 16) {
+                Ok(byte) => {
+                    out.push(byte);
+                    at += 3;
                 }
-            }
+                Err(_) => {
+                    out.push(b'%');
+                    at += 1;
+                }
+            },
             b'+' => {
                 out.push(b' ');
                 at += 1;
@@ -127,7 +128,9 @@ fn parse_callback(search: &str, expected_state: Option<&str>) -> Result<String, 
         Some(error) => return Err(format!("the sign-in wasn't completed ({error})")),
         None => {}
     }
-    query_param(search, "code").filter(|code| !code.is_empty()).ok_or_else(|| "the issuer sent no code".into())
+    query_param(search, "code")
+        .filter(|code| !code.is_empty())
+        .ok_or_else(|| "the issuer sent no code".into())
 }
 
 /// The tokens in the issuer's answer, `now` ms since the epoch.
@@ -220,15 +223,23 @@ mod page {
     /// a download) carry it; `max_age` 0 removes it.
     fn set_cookie(token: &str, max_age: u64) {
         let secure = if origin().starts_with("https:") { "; Secure" } else { "" };
-        let cookie = format!("drive_token={}; Path=/; Max-Age={max_age}; SameSite=Strict{secure}", super::enc(token));
-        if let Some(document) = window().and_then(|window| window.document()).and_then(|document| document.dyn_into::<web_sys::HtmlDocument>().ok()) {
+        let cookie = format!(
+            "drive_token={}; Path=/; Max-Age={max_age}; SameSite=Strict{secure}",
+            super::enc(token)
+        );
+        if let Some(document) = window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.dyn_into::<web_sys::HtmlDocument>().ok())
+        {
             let _ = document.set_cookie(&cookie);
         }
     }
 
     /// Whether this page is the issuer coming back to `callback` (a path).
     pub fn is_callback(callback: &str) -> bool {
-        window().and_then(|window| window.location().pathname().ok()).is_some_and(|path| path == callback)
+        window()
+            .and_then(|window| window.location().pathname().ok())
+            .is_some_and(|path| path == callback)
     }
 
     /// Go to the issuer to sign in, back to `callback` (a path on this origin);
@@ -236,9 +247,20 @@ mod page {
     pub fn begin(issuer: &SignIn, callback: &str, home: &str) {
         let Some(attempt) = Attempt::new(random) else { return };
         let Some(window) = window() else { return };
-        let return_to = window.location().href().ok().filter(|href| !href.is_empty()).unwrap_or_else(|| home.to_owned());
+        let return_to = window
+            .location()
+            .href()
+            .ok()
+            .filter(|href| !href.is_empty())
+            .unwrap_or_else(|| home.to_owned());
         let url = super::authorize_url(issuer, &format!("{}{callback}", origin()), &attempt);
-        let pending = Pending { state: attempt.state, verifier: attempt.verifier, return_to, issuer: issuer.issuer.clone(), client_id: issuer.client_id.clone() };
+        let pending = Pending {
+            state: attempt.state,
+            verifier: attempt.verifier,
+            return_to,
+            issuer: issuer.issuer.clone(),
+            client_id: issuer.client_id.clone(),
+        };
         if let Ok(json) = serde_json::to_string(&pending) {
             set(PENDING, &json);
         }
@@ -285,12 +307,20 @@ mod page {
         );
         let (status, answer) = token_request(&pending.issuer, &body).await.ok_or("the issuer can't be reached")?;
         if status != 200 {
-            return Err(format!("the issuer refused ({status}): {}", answer["error_description"].as_str().or(answer["error"].as_str()).unwrap_or("")));
+            return Err(format!(
+                "the issuer refused ({status}): {}",
+                answer["error_description"].as_str().or(answer["error"].as_str()).unwrap_or("")
+            ));
         }
-        let tokens = super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
+        let tokens =
+            super::tokens_from(&pending.issuer, &pending.client_id, &answer, None, now()).ok_or("the issuer sent no access token")?;
         save(&tokens);
         remove(PENDING);
-        let back = if pending.return_to.contains(callback) { home.to_owned() } else { pending.return_to };
+        let back = if pending.return_to.contains(callback) {
+            home.to_owned()
+        } else {
+            pending.return_to
+        };
         if let Some(window) = window() {
             let _ = window.location().replace(&back);
         }
@@ -313,7 +343,11 @@ mod page {
         let Some(refresh) = tokens.refresh_token.clone() else {
             return (tokens.expires_at > now()).then_some(tokens.access_token);
         };
-        let body = format!("grant_type=refresh_token&refresh_token={}&client_id={}", super::enc(&refresh), super::enc(&tokens.client_id));
+        let body = format!(
+            "grant_type=refresh_token&refresh_token={}&client_id={}",
+            super::enc(&refresh),
+            super::enc(&tokens.client_id)
+        );
         match token_request(&tokens.issuer, &body).await {
             Some((200, answer)) => {
                 let new = super::tokens_from(&tokens.issuer, &tokens.client_id, &answer, Some(&refresh), now())?;
@@ -370,7 +404,10 @@ mod tests {
 
     #[test]
     fn the_issuer_is_asked_for_a_code_with_a_s256_challenge() {
-        let issuer = SignIn { issuer: "https://auth.fasttrackstudio.app/".into(), client_id: "drive".into() };
+        let issuer = SignIn {
+            issuer: "https://auth.fasttrackstudio.app/".into(),
+            client_id: "drive".into(),
+        };
         let url = authorize_url(&issuer, "https://next.fasttrackstudio.app/studio/auth/callback", &attempt());
         assert!(url.starts_with("https://auth.fasttrackstudio.app/oauth2/authorize?response_type=code&client_id=drive&redirect_uri=https%3A%2F%2Fnext.fasttrackstudio.app%2Fstudio%2Fauth%2Fcallback"));
         assert!(url.contains("code_challenge_method=S256") && url.contains(&format!("state={}", "b".repeat(64))));
@@ -380,17 +417,32 @@ mod tests {
     #[test]
     fn pkce_challenge_is_sha256_base64url() {
         // RFC 7636 appendix B.
-        let attempt = Attempt { verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(), state: String::new() };
+        let attempt = Attempt {
+            verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(),
+            state: String::new(),
+        };
         assert_eq!(attempt.challenge(), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-        assert_eq!((base64_url(b"f"), base64_url(b"foob"), base64_url(&[0xfb, 0xff])), ("Zg".into(), "Zm9vYg".into(), "-_8".into()));
+        assert_eq!(
+            (base64_url(b"f"), base64_url(b"foob"), base64_url(&[0xfb, 0xff])),
+            ("Zg".into(), "Zm9vYg".into(), "-_8".into())
+        );
     }
 
     #[test]
     fn a_callback_gives_its_code_only_for_this_browsers_state() {
         assert_eq!(parse_callback("?code=abc&state=mine", Some("mine")), Ok("abc".into()));
         assert!(parse_callback("?code=abc&state=other", Some("mine")).is_err());
-        assert!(parse_callback("?error=access_denied&state=other", Some("mine")).unwrap_err().contains("match"), "someone else's refusal doesn't end this one");
-        assert!(parse_callback("?error=access_denied&state=mine", Some("mine")).unwrap_err().contains("declined"));
+        assert!(
+            parse_callback("?error=access_denied&state=other", Some("mine"))
+                .unwrap_err()
+                .contains("match"),
+            "someone else's refusal doesn't end this one"
+        );
+        assert!(
+            parse_callback("?error=access_denied&state=mine", Some("mine"))
+                .unwrap_err()
+                .contains("declined")
+        );
         assert!(parse_callback("?code=abc", None).is_err());
         assert_eq!(query_param("?a=x%2Fy+z", "a").as_deref(), Some("x/y z"));
     }

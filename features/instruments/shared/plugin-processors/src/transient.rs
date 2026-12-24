@@ -189,11 +189,21 @@ mod tests {
         for (spec, described) in PARAMS.iter().zip(&contract) {
             assert_eq!(parameters::ParameterId::name(spec.id), described.id);
             assert_eq!(spec.name, described.name);
-            assert_eq!((f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)), (described.min, described.max, described.default));
+            assert_eq!(
+                (f64::from(spec.min), f64::from(spec.max), f64::from(spec.default)),
+                (described.min, described.max, described.default)
+            );
             for step in 0..=20_u8 {
                 let n = f32::from(step) / 20.0;
-                let (ours, theirs) = (f64::from(spec.denormalize(n)), described.plain(parameters::Normalized::new(f64::from(n))));
-                assert!((ours - theirs).abs() <= 1e-4 * theirs.abs().max(1.0), "{} at {n}: {ours} against {theirs}", spec.id);
+                let (ours, theirs) = (
+                    f64::from(spec.denormalize(n)),
+                    described.plain(parameters::Normalized::new(f64::from(n))),
+                );
+                assert!(
+                    (ours - theirs).abs() <= 1e-4 * theirs.abs().max(1.0),
+                    "{} at {n}: {ours} against {theirs}",
+                    spec.id
+                );
             }
         }
     }

@@ -57,11 +57,7 @@ impl Report {
                     .parts
                     .iter()
                     .filter(|p| spec::part(p).is_some_and(|p| p.kind == PartKind::Page))
-                    .partition(|p| {
-                        self.pages
-                            .iter()
-                            .any(|d| d == *p || d.starts_with(&format!("{p}.")))
-                    });
+                    .partition(|p| self.pages.iter().any(|d| d == *p || d.starts_with(&format!("{p}."))));
                 Coverage {
                     view: v.view,
                     themed: themed.into_iter().copied().collect(),
@@ -135,8 +131,11 @@ pub fn check_compiled(theme: &Theme) -> Report {
         .filter(|p| p.kind == PartKind::Component && !components.iter().any(|c| c == p.name))
         .map(|p| p.name.to_owned())
         .collect();
-    let missing_pages =
-        spec::PARTS.iter().filter(|p| p.kind == PartKind::Page && !p.family && !theme.has_role(p.name) && p.name != "controls").map(|p| p.name.to_owned()).collect();
+    let missing_pages = spec::PARTS
+        .iter()
+        .filter(|p| p.kind == PartKind::Page && !p.family && !theme.has_role(p.name) && p.name != "controls")
+        .map(|p| p.name.to_owned())
+        .collect();
     let missing_targets = pages
         .iter()
         .filter_map(|page| Some((page, spec::part(page)?, theme.authored_size(page)?)))
@@ -146,10 +145,22 @@ pub fn check_compiled(theme: &Theme) -> Report {
             let values = crate::pages::Values::new();
             let mut placed = theme.targets(page, size, &values);
             placed.extend(theme.targets(page, (size.0, size.1 * 3.0), &values));
-            part.targets.iter().filter(move |t| !placed.iter().any(|p| p.trim_start_matches('@') == **t)).map(move |t| format!("{page} @{t}"))
+            part.targets
+                .iter()
+                .filter(move |t| !placed.iter().any(|p| p.trim_start_matches('@') == **t))
+                .map(move |t| format!("{page} @{t}"))
         })
         .collect();
-    Report { errors: Vec::new(), unknown_tokens, unknown_parts, missing_tokens, missing_components, pages, missing_pages, missing_targets }
+    Report {
+        errors: Vec::new(),
+        unknown_tokens,
+        unknown_parts,
+        missing_tokens,
+        missing_components,
+        pages,
+        missing_pages,
+        missing_targets,
+    }
 }
 
 /// The token `name`'s fallbacks end at in `theme`: the first it sets.
@@ -196,11 +207,7 @@ mod tests {
         assert_eq!(report.unknown_tokens, ["mutee"]);
         assert_eq!(report.unknown_parts, ["mcp.strips"]);
         assert!(!report.is_clean());
-        let route = report
-            .missing_tokens
-            .iter()
-            .find(|(n, _)| n == "route.out")
-            .expect("route.out");
+        let route = report.missing_tokens.iter().find(|(n, _)| n == "route.out").expect("route.out");
         assert_eq!(route.1, "the pack's `accent`");
         assert!(!report.missing_components.contains(&"mute".to_owned()));
         assert!(report.missing_components.contains(&"solo".to_owned()));
@@ -232,10 +239,7 @@ mod tests {
             fields: &[],
         };
         let c = report.coverage(&[mixer]);
-        assert_eq!(
-            c.first().map(|c| c.themed.clone()),
-            Some(vec!["mcp.strip", "fx.macro"])
-        );
+        assert_eq!(c.first().map(|c| c.themed.clone()), Some(vec!["mcp.strip", "fx.macro"]));
         assert_eq!(c.first().map(|c| c.native.clone()), Some(vec!["mcp.step"]));
     }
 }

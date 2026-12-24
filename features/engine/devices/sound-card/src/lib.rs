@@ -78,12 +78,24 @@ impl Choice {
 fn named(part: &str, input: bool) -> Option<cpal::Device> {
     let part = loose(part);
     let host = cpal::default_host();
-    let devices = if input { host.input_devices().ok()?.collect::<Vec<_>>() } else { host.output_devices().ok()?.collect() };
+    let devices = if input {
+        host.input_devices().ok()?.collect::<Vec<_>>()
+    } else {
+        host.output_devices().ok()?.collect()
+    };
     let matching: Vec<(cpal::DeviceDirection, cpal::Device)> = devices
         .into_iter()
-        .filter_map(|device| device.description().ok().filter(|about| loose(about.name()).contains(&part)).map(|about| (about.direction(), device)))
+        .filter_map(|device| {
+            device
+                .description()
+                .ok()
+                .filter(|about| loose(about.name()).contains(&part))
+                .map(|about| (about.direction(), device))
+        })
         .collect();
-    let capturing = matching.iter().position(|(direction, _)| input && *direction == cpal::DeviceDirection::Input);
+    let capturing = matching
+        .iter()
+        .position(|(direction, _)| input && *direction == cpal::DeviceDirection::Input);
     matching.into_iter().nth(capturing.unwrap_or(0)).map(|(_, device)| device)
 }
 
@@ -185,7 +197,10 @@ impl SoundCard {
 
     /// The engine's callback, from a stream closed or refused.
     fn take_back(&mut self) -> Result<Interleaver, DeviceError> {
-        let back = self.back.take().ok_or_else(|| DeviceError::Driver("the sound card holds no stream".into()))?;
+        let back = self
+            .back
+            .take()
+            .ok_or_else(|| DeviceError::Driver("the sound card holds no stream".into()))?;
         back.recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| DeviceError::Driver("the closed stream didn't hand the engine back".into()))
     }
@@ -234,7 +249,9 @@ impl SoundCard {
                     let output_latency = measured.clone();
                     let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
                         let stamp = info.timestamp();
-                        output_latency.output.store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
+                        output_latency
+                            .output
+                            .store(frames_in(stamp.playback.duration_since(stamp.callback), rate), Relaxed);
                         let Some(interleaver) = handback.interleaver.as_mut() else { return };
                         let (started, from) = *started.get_or_insert_with(|| (Instant::now(), interleaver.due_nanos()));
                         interleaver.fill(out, output_at, from + started.elapsed().as_nanos() as u64);
@@ -317,17 +334,30 @@ impl Drop for Handback {
 /// run at when the device won't change (a Mac's built-in speakers held at
 /// 44.1 kHz run no blocks for a 48 kHz stream). None: no such device.
 pub fn output_rate(output: &str) -> Option<u32> {
-    let choice = Choice { output: output.to_owned(), ..Choice::default() };
-    output_device(&choice)?.default_output_config().ok().map(|config| config.sample_rate())
+    let choice = Choice {
+        output: output.to_owned(),
+        ..Choice::default()
+    };
+    output_device(&choice)?
+        .default_output_config()
+        .ok()
+        .map(|config| config.sample_rate())
 }
 
 /// The names of the devices with outputs, then of those with inputs.
 pub fn device_names() -> (Vec<String>, Vec<String>) {
     let host = cpal::default_host();
     let names = |devices: Option<Vec<cpal::Device>>| {
-        devices.unwrap_or_default().iter().filter_map(|device| device.description().ok().map(|about| about.to_string())).collect()
+        devices
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|device| device.description().ok().map(|about| about.to_string()))
+            .collect()
     };
-    (names(host.output_devices().ok().map(Iterator::collect)), names(host.input_devices().ok().map(Iterator::collect)))
+    (
+        names(host.output_devices().ok().map(Iterator::collect)),
+        names(host.input_devices().ok().map(Iterator::collect)),
+    )
 }
 
 impl AudioDevice for SoundCard {
@@ -397,7 +427,10 @@ fn open_input(
 ) -> Result<(cpal::Stream, String, u16), DeviceError> {
     let device = input_device(choice).ok_or(DeviceError::NoInput)?;
     let name = device.description().map_or_else(|_| "input".into(), |about| about.to_string());
-    let channels = device.default_input_config().map_err(|why| DeviceError::Driver(why.to_string()))?.channels();
+    let channels = device
+        .default_input_config()
+        .map_err(|why| DeviceError::Driver(why.to_string()))?
+        .channels();
     let from = usize::from(choice.input_from);
     let wanted = |buffer_size| cpal::StreamConfig {
         channels,
@@ -408,8 +441,19 @@ fn open_input(
     let (inputs, device_channels) = (usize::from(config.inputs), usize::from(channels.max(1)));
     let data = move |heard: &[f32], info: &cpal::InputCallbackInfo| {
         let stamp = info.timestamp();
-        measured.input.store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
-        capture(&mut ring, &measured, heard, Capture { inputs, device_channels, from });
+        measured
+            .input
+            .store(frames_in(stamp.callback.duration_since(stamp.capture), rate), Relaxed);
+        capture(
+            &mut ring,
+            &measured,
+            heard,
+            Capture {
+                inputs,
+                device_channels,
+                from,
+            },
+        );
     };
     let error = move |_: cpal::Error| {
         xruns.fetch_add(1, Relaxed);
@@ -422,7 +466,11 @@ fn open_input(
             cpal::SupportedBufferSize::Unknown => false,
         })
     });
-    let buffer = if fits { cpal::BufferSize::Fixed(buffer) } else { cpal::BufferSize::Default };
+    let buffer = if fits {
+        cpal::BufferSize::Fixed(buffer)
+    } else {
+        cpal::BufferSize::Default
+    };
     let stream = device
         .build_input_stream(wanted(buffer), data, error, None)
         .map_err(|why| match why.kind() {
@@ -450,7 +498,16 @@ struct Capture {
 /// What the input stream's callback does with what the device `heard`
 /// (interleaved): the engine's channels of each frame pushed into the ring,
 /// a frame that finds it full dropped and counted. Real-time safe.
-fn capture(ring: &mut rtrb::Producer<f32>, measured: &Measured, heard: &[f32], Capture { inputs, device_channels, from }: Capture) {
+fn capture(
+    ring: &mut rtrb::Producer<f32>,
+    measured: &Measured,
+    heard: &[f32],
+    Capture {
+        inputs,
+        device_channels,
+        from,
+    }: Capture,
+) {
     // The ring holds frames of the engine's input channels, interleaved.
     for frame in heard.chunks_exact(device_channels) {
         if ring.slots() < inputs {
@@ -544,7 +601,10 @@ impl Interleaver {
 
     /// Each block's input taken from `inlet`.
     pub fn with_inlet(self, inlet: Inlet) -> Self {
-        Self { inlet: Some(inlet), ..self }
+        Self {
+            inlet: Some(inlet),
+            ..self
+        }
     }
 
     /// When the next buffer is due, ns after frame 0: where a stream opened
@@ -565,7 +625,11 @@ impl Interleaver {
         // Later than a block is a dropout, counted once: what comes after
         // it is due from here. Less is jitter, or drift, followed slowly.
         let first = (out.len() / channels).min(self.config.block_frames as usize) as u32;
-        self.slip += if late > self.config.rate.nanos(first) { late } else { late >> DRIFT_SHIFT };
+        self.slip += if late > self.config.rate.nanos(first) {
+            late
+        } else {
+            late >> DRIFT_SHIFT
+        };
         for chunk in out.chunks_mut(channels * self.config.block_frames as usize) {
             let frames = (chunk.len() / channels) as u32;
             if let Some(inlet) = &mut self.inlet {
@@ -575,7 +639,11 @@ impl Interleaver {
                 .block(&Block::new(clock, frames, self.config.rate), late, &self.input, &mut self.block);
             for (n, frame) in chunk.chunks_exact_mut(channels).enumerate() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
-                    *sample = channel.checked_sub(output_at).and_then(|channel| self.block.channel(channel).get(n)).copied().unwrap_or(0.0);
+                    *sample = channel
+                        .checked_sub(output_at)
+                        .and_then(|channel| self.block.channel(channel).get(n))
+                        .copied()
+                        .unwrap_or(0.0);
                 }
             }
             clock += u64::from(frames);
@@ -697,7 +765,11 @@ mod tests {
         for k in 0..callbacks {
             interleaver.fill(&mut out, 0, when(k));
             let mut seen = seen.lock().unwrap();
-            late.extend(seen.drain(..).filter(|(_, frames, late)| *late > config.rate.nanos(*frames)).map(|(start, ..)| start));
+            late.extend(
+                seen.drain(..)
+                    .filter(|(_, frames, late)| *late > config.rate.nanos(*frames))
+                    .map(|(start, ..)| start),
+            );
         }
         late
     }
@@ -719,7 +791,10 @@ mod tests {
     /// 256 frames (17 minutes; 107 ms of drift all told).
     #[test]
     fn a_device_clock_slower_than_the_systems_is_never_late() {
-        let config = Config { block_frames: 256, ..CONFIG };
+        let config = Config {
+            block_frames: 256,
+            ..CONFIG
+        };
         let period = config.rate.nanos(256) as f64;
         assert!(late_blocks(config, 256, 200_000, |k| (k as f64 * period * 1.000_1) as u64).is_empty());
     }
@@ -741,7 +816,11 @@ mod tests {
     /// allocates or frees.
     #[test]
     fn the_output_and_input_callbacks_allocate_nothing_while_the_status_is_read() {
-        let config = Config { block_frames: 64, inputs: 2, ..CONFIG };
+        let config = Config {
+            block_frames: 64,
+            inputs: 2,
+            ..CONFIG
+        };
         let (frames, measured) = (Arc::new(AtomicU64::new(0)), Arc::new(Measured::default()));
         let (mut ring, inlet) = Inlet::new(config, 200, measured.clone());
         let latest = Arc::new(AtomicU64::new(0));
@@ -754,14 +833,22 @@ mod tests {
             }
         });
         let mut interleaver = Interleaver::new(config, callback, frames.clone()).with_inlet(inlet);
-        let card = SoundCard { frames, measured, ..SoundCard::default() };
+        let card = SoundCard {
+            frames,
+            measured,
+            ..SoundCard::default()
+        };
         let done = std::sync::atomic::AtomicBool::new(false);
         // Three device channels a frame, the engine's inputs the last two.
         let heard = [0.25_f32; 3 * 96];
         let mut out = [0.0_f32; 2 * 200];
         let (callbacks, pushed) = thread::scope(|scope| {
             let input = scope.spawn(|| {
-                let capturing = Capture { inputs: 2, device_channels: 3, from: 1 };
+                let capturing = Capture {
+                    inputs: 2,
+                    device_channels: 3,
+                    from: 1,
+                };
                 architect::rt::assert_no_alloc(|| {
                     let mut pushed = 0_u64;
                     while !done.load(Relaxed) {
@@ -776,7 +863,9 @@ mod tests {
             let reader = scope.spawn(|| {
                 let mut reads = 0_u64;
                 while !done.load(Relaxed) {
-                    reads += u64::from(card.frames.load(Relaxed) > 0) + card.measured.waiting.load(Relaxed) as u64 + card.measured.dropped.load(Relaxed) % 2;
+                    reads += u64::from(card.frames.load(Relaxed) > 0)
+                        + card.measured.waiting.load(Relaxed) as u64
+                        + card.measured.dropped.load(Relaxed) % 2;
                     thread::yield_now();
                 }
                 reads
@@ -786,7 +875,13 @@ mod tests {
                 let mut callbacks = 0_u64;
                 for k in 0..20_000_u64 {
                     // On time; every 5th a little late; every 997th after a stall.
-                    let late = if k % 997 == 996 { 50_000_000 } else if k % 5 == 0 { 300_000 } else { 0 };
+                    let late = if k % 997 == 996 {
+                        50_000_000
+                    } else if k % 5 == 0 {
+                        300_000
+                    } else {
+                        0
+                    };
                     let now = interleaver.due_nanos() + late;
                     interleaver.fill(&mut out, usize::from(k % 3 == 0), now);
                     callbacks += 1;
@@ -797,7 +892,10 @@ mod tests {
             reader.join().expect("the status reader finished");
             (callbacks, input.join().expect("the input callback finished"))
         });
-        assert!(pushed > 0 && callbacks == 20_000, "{pushed} input callbacks, {callbacks} output callbacks");
+        assert!(
+            pushed > 0 && callbacks == 20_000,
+            "{pushed} input callbacks, {callbacks} output callbacks"
+        );
         assert!(latest.load(Relaxed) >= 50_000_000, "the stall was seen");
         assert!(card.status().frames > 0, "the status counts the frames asked for");
     }

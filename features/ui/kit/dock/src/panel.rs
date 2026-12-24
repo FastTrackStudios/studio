@@ -141,11 +141,7 @@ impl PanelId {
 
         for &panel in Self::all() {
             let category = match panel {
-                Self::Performance
-                | Self::ChartEditor
-                | Self::ChartPreview
-                | Self::Setlist
-                | Self::Settings => "Session",
+                Self::Performance | Self::ChartEditor | Self::ChartPreview | Self::Setlist | Self::Settings => "Session",
                 Self::RigGrid
                 | Self::RigNodeGraph
                 | Self::PresetBrowser
@@ -157,28 +153,18 @@ impl PanelId {
                 | Self::RigGridEditor
                 | Self::RigDetailEditor
                 | Self::FxBrowser => "Signal",
-                Self::Transport
-                | Self::Mixer
-                | Self::FxChainTree
-                | Self::TrackControlPanel
-                | Self::ArrangementView => "DAW",
+                Self::Transport | Self::Mixer | Self::FxChainTree | Self::TrackControlPanel | Self::ArrangementView => "DAW",
                 Self::Navigator | Self::Inspector | Self::KeyboardVisualizer => "Utility",
                 Self::SyncStatus | Self::SyncSettings => "Sync",
                 Self::SnapshotTest => "Signal",
             };
 
             let default_position = match panel {
-                Self::Navigator
-                | Self::Setlist
-                | Self::PresetBrowser
-                | Self::ProfileBrowser
-                | Self::TrackControlPanel => DockPosition::Left,
+                Self::Navigator | Self::Setlist | Self::PresetBrowser | Self::ProfileBrowser | Self::TrackControlPanel => {
+                    DockPosition::Left
+                }
                 Self::Inspector | Self::FxBrowser => DockPosition::Right,
-                Self::Transport
-                | Self::Mixer
-                | Self::SceneGrid
-                | Self::SnapshotTest
-                | Self::RigDetailEditor => DockPosition::Bottom,
+                Self::Transport | Self::Mixer | Self::SceneGrid | Self::SnapshotTest | Self::RigDetailEditor => DockPosition::Bottom,
                 Self::RigEditor | Self::RigGridEditor => DockPosition::Center,
                 Self::FxChainTree => DockPosition::Left,
                 Self::ArrangementView => DockPosition::Center,

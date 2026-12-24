@@ -2,8 +2,8 @@
 
 use std::{cell::RefCell, rc::Rc};
 
+use crate::host::{use_dock_provider, Catalog, Dock};
 use dioxus::prelude::*;
-use crate::host::{Catalog, Dock, use_dock_provider};
 use dock_model::screenset::{FormClass, Screensets};
 
 /// The host's [`Dock`], once the window is built.

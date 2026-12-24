@@ -96,10 +96,7 @@ mod tests {
             last = vol;
             if pos > 0 {
                 let back = volume_to_fader(vol);
-                assert!(
-                    (back as i32 - pos as i32).abs() <= 2,
-                    "roundtrip {pos} → {vol} → {back}"
-                );
+                assert!((back as i32 - pos as i32).abs() <= 2, "roundtrip {pos} → {vol} → {back}");
             }
         }
     }

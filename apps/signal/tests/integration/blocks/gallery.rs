@@ -18,11 +18,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyrender::{ImageRenderer as _, PaintScene};
+use block_faces::binding;
+use block_faces::choice::{self, Tier};
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use parley::{FontContext, FontFamily, FontWeight, LayoutContext, PositionedLayoutItem, StyleProperty};
 use serde_json::Value;
-use block_faces::binding;
-use block_faces::choice::{self, Tier};
 use signal_live_view::face_choice;
 use vello::peniko::{Color, Fill};
 
@@ -46,7 +46,11 @@ const MAIN_WITH_SIDEBAR: f64 = 480.0;
 
 /// The main area of a window `width` wide, and whether the sidebar is out.
 fn main_area(width: f64) -> (f64, bool) {
-    if width - SIDEBAR >= MAIN_WITH_SIDEBAR { (width - SIDEBAR, true) } else { (width, false) }
+    if width - SIDEBAR >= MAIN_WITH_SIDEBAR {
+        (width - SIDEBAR, true)
+    } else {
+        (width, false)
+    }
 }
 
 /// The box the FX row gives a face in a window `width × height`
@@ -107,10 +111,17 @@ struct Row<'a> {
 fn rows<'a>(doc: &Value, kind: &str, variants: &'a [Variant]) -> Vec<Row<'a>> {
     let mut rows: Vec<Row<'a>> = Vec::new();
     for variant in variants {
-        let Some(face) = choice::editor_face_in(doc, kind, variant.pick()) else { continue };
+        let Some(face) = choice::editor_face_in(doc, kind, variant.pick()) else {
+            continue;
+        };
         match rows.iter_mut().find(|row| row.face == face.face) {
             Some(row) => row.variants.push(variant),
-            None => rows.push(Row { face: face.face, namespace: face.namespace, tiers: face.tiers, variants: vec![variant] }),
+            None => rows.push(Row {
+                face: face.face,
+                namespace: face.namespace,
+                tiers: face.tiers,
+                variants: vec![variant],
+            }),
         }
     }
     rows
@@ -130,7 +141,11 @@ fn values(parameters: &[parameters::Parameter], algorithm: Option<&str>, variant
             (key, value)
         })
         .collect();
-    binding::leaves(namespace, &held).into_iter().chain([(String::from("on"), 1.0)]).map(|(leaf, value)| (format!("{namespace}/{leaf}"), value)).collect()
+    binding::leaves(namespace, &held)
+        .into_iter()
+        .chain([(String::from("on"), 1.0)])
+        .map(|(leaf, value)| (format!("{namespace}/{leaf}"), value))
+        .collect()
 }
 
 /// Text on the sheet: parley's layout of the computer's sans, else frame's Inter.
@@ -145,11 +160,17 @@ impl Writer {
         if fonts.collection.family_names().next().is_none() {
             let blob = parley::fontique::Blob::new(Arc::new(frame::render::font_book::INTER));
             let ids: Vec<_> = fonts.collection.register_fonts(blob, None).into_iter().map(|(id, _)| id).collect();
-            for generic in [parley::fontique::GenericFamily::SystemUi, parley::fontique::GenericFamily::SansSerif] {
+            for generic in [
+                parley::fontique::GenericFamily::SystemUi,
+                parley::fontique::GenericFamily::SansSerif,
+            ] {
                 fonts.collection.append_generic_families(generic, ids.iter().copied());
             }
         }
-        Self { fonts, layouts: LayoutContext::new() }
+        Self {
+            fonts,
+            layouts: LayoutContext::new(),
+        }
     }
 
     /// `text` with its top left at `at` (`size` pt), placed by `sheet`.
@@ -175,7 +196,11 @@ impl Writer {
                     1.0,
                     sheet * Affine::translate(at),
                     None,
-                    run.positioned_glyphs().map(|g| anyrender::Glyph { id: g.id as _, x: g.x, y: g.y }),
+                    run.positioned_glyphs().map(|g| anyrender::Glyph {
+                        id: g.id as _,
+                        x: g.x,
+                        y: g.y,
+                    }),
                 );
             }
         }
@@ -216,7 +241,12 @@ struct Sheet<'a> {
 fn title(sheet: &Sheet<'_>) -> String {
     let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     let faced: usize = sheet.rows.iter().map(|r| r.variants.len()).sum();
-    format!("{}  ·  {}  ·  {faced} with a face  ·  {}", sheet.kind, plural(sheet.variants.len(), "set-up"), plural(sheet.rows.len(), "face"))
+    format!(
+        "{}  ·  {}  ·  {faced} with a face  ·  {}",
+        sheet.kind,
+        plural(sheet.variants.len(), "set-up"),
+        plural(sheet.rows.len(), "face")
+    )
 }
 
 /// One sheet, as RGBA pixels and its size.
@@ -228,14 +258,28 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
     let mut rgba = Vec::new();
     renderer.render_to_vec(
         |scene| {
-            scene.fill(Fill::NonZero, at, &anyrender::Paint::from(PAGE), None, &Rect::new(0.0, 0.0, width, height));
+            scene.fill(
+                Fill::NonZero,
+                at,
+                &anyrender::Paint::from(PAGE),
+                None,
+                &Rect::new(0.0, 0.0, width, height),
+            );
             writer.write(scene, at, &title(sheet), (MARGIN, MARGIN), 40.0, 750.0, INK);
             let top = MARGIN + TITLE;
             let mut x = MARGIN;
             for (label, w, h) in WINDOWS {
                 let (bw, bh) = face_box_in(*w, *h);
                 let sidebar = if main_area(*w).1 { "" } else { "  ·  sidebar hidden" };
-                writer.write(scene, at, &format!("{label}  {w}×{h}{sidebar}  ·  face {bw}×{bh}"), (x, top), 22.0, 650.0, INK_2);
+                writer.write(
+                    scene,
+                    at,
+                    &format!("{label}  {w}×{h}{sidebar}  ·  face {bw}×{bh}"),
+                    (x, top),
+                    22.0,
+                    650.0,
+                    INK_2,
+                );
                 x += column(*w, *h) + GAP;
             }
             if sheet.rows.is_empty() {
@@ -245,7 +289,15 @@ fn draw(dir: &Path, writer: &mut Writer, sheet: &Sheet<'_>) -> (Vec<u8>, u32, u3
             for (index, row) in sheet.rows.iter().enumerate() {
                 let y = top + HEADER + index as f64 * row_height();
                 let names: Vec<&str> = row.variants.iter().map(|v| v.name.as_str()).collect();
-                writer.write(scene, at, &format!("{}   —   {}", names.join(" · "), row.face), (MARGIN, y), 26.0, 700.0, INK);
+                writer.write(
+                    scene,
+                    at,
+                    &format!("{}   —   {}", names.join(" · "), row.face),
+                    (MARGIN, y),
+                    26.0,
+                    700.0,
+                    INK,
+                );
                 let mut x = MARGIN;
                 for (_, w, h) in WINDOWS {
                     let (bw, bh) = face_box_in(*w, *h);
@@ -272,7 +324,10 @@ fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) {
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Best);
-    encoder.write_header().and_then(|mut w| w.write_image_data(rgba)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    encoder
+        .write_header()
+        .and_then(|mut w| w.write_image_data(rgba))
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
 }
 
 #[test]
@@ -289,7 +344,13 @@ fn draw_the_gallery() {
         let parameters = (kind.parameters)();
         let variants = super::variants(kind, &parameters, &doc);
         let rows = rows(&doc, kind.id, &variants);
-        let sheet = Sheet { kind: kind.id, parameters: &parameters, algorithm: kind.algorithm, variants: &variants, rows: &rows };
+        let sheet = Sheet {
+            kind: kind.id,
+            parameters: &parameters,
+            algorithm: kind.algorithm,
+            variants: &variants,
+            rows: &rows,
+        };
         let (rgba, width, height) = draw(&dir, &mut writer, &sheet);
         write_png(&out.join(format!("{}.png", kind.id)), &rgba, width, height);
     }

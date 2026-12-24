@@ -213,7 +213,11 @@ impl ReverseDelay {
         // on the sample recorded last, so there's no seam to fade over.
         self.raw_prev = if self.hold > 0.0 {
             let whole = (1.0 - 20.0 * (1.0 - self.hold)).max(0.0);
-            let one = if mod_off == 0.0 { read_a } else { self.read_reversed(pos_a, grain_len, 0.0) };
+            let one = if mod_off == 0.0 {
+                read_a
+            } else {
+                self.read_reversed(pos_a, grain_len, 0.0)
+            };
             one * (win_a + whole * (1.0 - win_a))
         } else {
             read_a * win_a

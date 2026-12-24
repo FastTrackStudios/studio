@@ -29,18 +29,12 @@ pub enum ChartViewAction {
     LeaveChartInput,
     /// The input's cursor `by` notes on (back below zero); in Normal mode
     /// the selection by beat, bar or section (→, ←).
-    StepChart {
-        by: i32,
-    },
+    StepChart { by: i32 },
     /// By bar (Ctrl+→, Ctrl+←).
-    StepChartBar {
-        by: i32,
-    },
+    StepChartBar { by: i32 },
     /// The selection reaching `by` bars further (Shift+→, Shift+←); in
     /// note input, as [`ChartViewAction::StepChart`].
-    ExtendChartSelection {
-        by: i32,
-    },
+    ExtendChartSelection { by: i32 },
     /// The notes selected reaching to the end of the bar, then of the one
     /// after (Ctrl+Shift+→), or back to its start (Ctrl+Shift+←); bars
     /// selected, by one more; in note input, as [`ChartViewAction::StepChartBar`].
@@ -56,37 +50,23 @@ pub enum ChartViewAction {
     /// The input's cursor to the chart's last note (Ctrl+End).
     ChartToLast,
     /// The note a semitone up or down (↑, ↓).
-    StepPitch {
-        up: bool,
-    },
+    StepPitch { up: bool },
     /// The note an octave up or down (Ctrl+↑, Ctrl+↓).
-    StepOctave {
-        up: bool,
-    },
+    StepOctave { up: bool },
     /// The note a step of the key up or down (Alt+Shift+↑, Alt+Shift+↓).
-    StepDiatonic {
-        up: bool,
-    },
+    StepDiatonic { up: bool },
     /// The chord's quality stepped (Alt+↑, Alt+↓), in any mode.
-    StepQuality {
-        up: bool,
-    },
+    StepQuality { up: bool },
     /// The note spelled the other way (J: C♯ for D♭).
     RespellNote,
     /// A digit (1 to 7): in note input the duration (1 a 64th, 5 a
     /// quarter, 7 a whole); on a beat in Normal mode a chord by degree.
-    ChartDigit {
-        digit: u8,
-    },
+    ChartDigit { digit: u8 },
     /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4).
-    SetVoice {
-        voice: u8,
-    },
+    SetVoice { voice: u8 },
     /// A note `interval` above the chord's top note (Alt+1 to 9, 0 a tenth);
     /// below zero, that far under its lowest (Alt+Shift+2 to 9, 0).
-    AddInterval {
-        interval: i8,
-    },
+    AddInterval { interval: i8 },
     /// The selected note or chord again at the cursor, as long; the notes
     /// selected again after themselves (R).
     RepeatNote,
@@ -115,9 +95,7 @@ pub enum ChartViewAction {
     ToggleRepitch,
     /// `notes` (2 to 9) in the time of the duration chosen, or of each note
     /// selected (Ctrl+2 to 9).
-    MakeTuplet {
-        notes: u8,
-    },
+    MakeTuplet { notes: u8 },
     /// The duration dotted (.).
     ToggleDot,
     /// The note twice as long, or half (W, Q).
@@ -129,9 +107,7 @@ pub enum ChartViewAction {
     /// The note a dot shorter (Shift+Q).
     ShortenNote,
     /// The next note flat (-1), sharp (1) or natural (0) (-, +, =).
-    SetAccidental {
-        by: i8,
-    },
+    SetAccidental { by: i8 },
     /// A rest (0).
     EnterRest,
     /// A space on chord symbols (`s4`): silent and not drawn, left to a
@@ -146,14 +122,10 @@ pub enum ChartViewAction {
     ChartRemoveBar,
     /// A note `letter` (A to G) in note input; on a beat in Normal mode, a
     /// chord symbol begun with it.
-    ChartLetter {
-        letter: char,
-    },
+    ChartLetter { letter: char },
     /// A note `letter` added to the chord (Shift+A to G); on a beat in
     /// Normal mode, a chord symbol begun with it.
-    AddToChord {
-        letter: char,
-    },
+    AddToChord { letter: char },
     /// In note input, the key `note` of a MIDI keyboard (60 is middle C)
     /// entered at the cursor, spelled by the key signature; with `add`,
     /// added to the chord just entered (a key pressed while another is held).

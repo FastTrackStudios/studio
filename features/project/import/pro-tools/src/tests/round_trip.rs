@@ -105,9 +105,7 @@ fn modify_sample_rate_round_trip() {
     let encrypted = session.encrypt();
     let re_parsed = crate::parse_raw(encrypted).unwrap();
     let cursor2 = re_parsed.cursor();
-    let sr_block2 = re_parsed
-        .find_block(crate::content_type::ContentType::SessionSampleRate)
-        .unwrap();
+    let sr_block2 = re_parsed.find_block(crate::content_type::ContentType::SessionSampleRate).unwrap();
     let new_sr = cursor2.u32_at(sr_block2.start + 7 + 4);
     assert_eq!(new_sr, 48000);
 }

@@ -46,7 +46,9 @@ drive_access_conformance::suite!(|fixture: &Fixture| {
     }
     drive.share(fixture.share.0.clone(), fixture.share.1.clone());
     let touched = drive.clone();
-    (Kept::new(drive, Memory::default()), move |org: &OrgId, path: &DocPath| touched.put(org, path, "touched"))
+    (Kept::new(drive, Memory::default()), move |org: &OrgId, path: &DocPath| {
+        touched.put(org, path, "touched")
+    })
 });
 
 #[test]
@@ -106,7 +108,13 @@ fn what_is_written_is_what_is_kept() {
     let hash = block_on(page.write(&band(), &song(), b"mine".to_vec(), base.as_deref())).expect("written");
     drive.network(Network::Down);
     assert_eq!(open(&page), (Some(hash.clone()), Ok(b"mine".to_vec())));
-    assert!(matches!(block_on(page.write(&band(), &song(), b"more".to_vec(), Some(&hash))), Err(DriveError::Unreachable { .. })), "a write is Drive's to take");
+    assert!(
+        matches!(
+            block_on(page.write(&band(), &song(), b"more".to_vec(), Some(&hash))),
+            Err(DriveError::Unreachable { .. })
+        ),
+        "a write is Drive's to take"
+    );
 }
 
 #[test]
@@ -115,7 +123,10 @@ fn a_song_is_kept_ahead_of_being_opened_and_read_again_only_when_it_changed() {
     let hash = version(&page).expect("listed");
     assert!(block_on(page.keep(&band(), &song(), &hash)));
     drive.network(Network::Down);
-    assert!(block_on(page.keep(&band(), &song(), &hash)), "kept at that version: nothing is read");
+    assert!(
+        block_on(page.keep(&band(), &song(), &hash)),
+        "kept at that version: nothing is read"
+    );
     assert!(!block_on(page.keep(&band(), &song(), "another")), "another version isn't");
     assert_eq!(open(&page), (Some(hash), Ok(b"first".to_vec())));
     assert!(device.things.borrow().keys().all(|key| !key.contains("another")));
@@ -128,7 +139,11 @@ fn a_song_taken_out_of_the_library_is_not_kept() {
     open(&page).1.expect("read");
     drive.remove(&band(), &song());
     assert_eq!(version(&page), None);
-    assert!(device.things.borrow().keys().all(|key| !key.ends_with(".session")), "{:?}", device.things.borrow().keys());
+    assert!(
+        device.things.borrow().keys().all(|key| !key.ends_with(".session")),
+        "{:?}",
+        device.things.borrow().keys()
+    );
 }
 
 #[test]
@@ -136,7 +151,9 @@ fn another_person_signing_in_finds_nothing_of_the_last_ones() {
     let (_, device, page) = kept();
     block_on(page.session()).expect("signed in");
     open(&page).1.expect("read");
-    let theirs = String::from_utf8(device.things.borrow()["session"].clone()).expect("text").replace("someone", "another");
+    let theirs = String::from_utf8(device.things.borrow()["session"].clone())
+        .expect("text")
+        .replace("someone", "another");
     device.things.borrow_mut().insert("session".to_owned(), theirs.into_bytes());
     block_on(page.session()).expect("signed in");
     assert_eq!(device.things.borrow().keys().collect::<Vec<_>>(), ["session"]);

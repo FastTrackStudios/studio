@@ -61,7 +61,9 @@ pub(crate) fn key(fixtures: &[Fixture<'_>]) -> u64 {
 #[must_use]
 pub fn places(fixtures: &[Fixture<'_>]) -> Vec<Place> {
     let span = |axis: usize| {
-        let (low, high) = fixtures.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), f| (lo.min(f.place[axis]), hi.max(f.place[axis])));
+        let (low, high) = fixtures.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), f| {
+            (lo.min(f.place[axis]), hi.max(f.place[axis]))
+        });
         if fixtures.is_empty() { (0.0, 0.0) } else { (low, high) }
     };
     let ((x0, x1), (y0, y1), (z0, z1)) = (span(0), span(1), span(2));
@@ -125,7 +127,14 @@ mod tests {
     use super::*;
 
     fn at(chan: u32, x: f32, z: f32) -> Fixture<'static> {
-        Fixture { chan, index: 0, count: 0, place: [x, 1.5, z], groups: &[], can: &[] }
+        Fixture {
+            chan,
+            index: 0,
+            count: 0,
+            place: [x, 1.5, z],
+            groups: &[],
+            can: &[],
+        }
     }
 
     /// The room138 towers: four columns (x −3.6, −2.05, 0.75, 2.59) of six
@@ -148,7 +157,10 @@ mod tests {
         assert!((top_right.side - 1.0).abs() < 1e-5 && (top_right.height - 1.0).abs() < 1e-5);
         assert_eq!(top_right.rank, 23);
         // The same shape at another size and place reads the same.
-        let moved: Vec<Fixture<'_>> = rig.iter().map(|f| at(f.chan, f.place[0] * 2.0 + 5.0, f.place[2] * 3.0 + 1.0)).collect();
+        let moved: Vec<Fixture<'_>> = rig
+            .iter()
+            .map(|f| at(f.chan, f.place[0] * 2.0 + 5.0, f.place[2] * 3.0 + 1.0))
+            .collect();
         let q = places(&moved);
         for (a, b) in p.iter().zip(&q) {
             assert!((a.side - b.side).abs() < 1e-4 && (a.height - b.height).abs() < 1e-4 && a.column == b.column && a.row == b.row);

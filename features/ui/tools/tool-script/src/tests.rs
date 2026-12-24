@@ -9,13 +9,33 @@ use crate::*;
 /// One item, 100 px wide from x 100, on a lane; 100 px a second.
 fn geometry() -> Geometry {
     let mut geometry = Geometry::default();
-    geometry.anchors.push(Anchor::new("item:12", "item", Rect { x: 100.0, y: 0.0, w: 100.0, h: 40.0 }));
-    geometry.axes.push(Axis { along: Along::X, unit: "seconds".into(), points: vec![(0.0, 0.0), (1000.0, 10.0)] });
+    geometry.anchors.push(Anchor::new(
+        "item:12",
+        "item",
+        Rect {
+            x: 100.0,
+            y: 0.0,
+            w: 100.0,
+            h: 40.0,
+        },
+    ));
+    geometry.axes.push(Axis {
+        along: Along::X,
+        unit: "seconds".into(),
+        points: vec![(0.0, 0.0), (1000.0, 10.0)],
+    });
     geometry
 }
 
 fn press(x: f64) -> Input {
-    Input::Press { at: Point { x, y: 10.0 }, mark: None, anchors: Vec::new(), held: Held::NONE, button: Button::Left, clicks: 1 }
+    Input::Press {
+        at: Point { x, y: 10.0 },
+        mark: None,
+        anchors: Vec::new(),
+        held: Held::NONE,
+        button: Button::Left,
+        clicks: 1,
+    }
 }
 
 /// Splits the item pressed where it's let go; previews nothing, passes a
@@ -48,17 +68,44 @@ fn a_luau_tool_answers_each_input_with_named_calls() {
     assert_eq!(splitter.id(), "ext.splitter");
     assert_eq!(splitter.input(&geometry, &press(500.0)), Out::Pass, "nothing under: the profile's");
     assert_eq!(splitter.input(&geometry, &press(150.0)), Out::Cursor("col-resize".into()));
-    assert_eq!(splitter.input(&geometry, &Input::Move { at: Point { x: 170.0, y: 10.0 }, held: Held::NONE }), Out::Preview { actions: Vec::new(), readout: Some("split at 1.7".into()) });
-    let Out::Commit(calls) = splitter.input(&geometry, &Input::Release { at: Point { x: 180.0, y: 10.0 }, held: Held::NONE }) else { panic!("a commit") };
-    let expected: Call = serde_json::from_value(serde_json::json!({"action": "item.split_item", "id": 12, "at": 1.8, "new_id": 99})).unwrap();
+    assert_eq!(
+        splitter.input(
+            &geometry,
+            &Input::Move {
+                at: Point { x: 170.0, y: 10.0 },
+                held: Held::NONE
+            }
+        ),
+        Out::Preview {
+            actions: Vec::new(),
+            readout: Some("split at 1.7".into())
+        }
+    );
+    let Out::Commit(calls) = splitter.input(
+        &geometry,
+        &Input::Release {
+            at: Point { x: 180.0, y: 10.0 },
+            held: Held::NONE,
+        },
+    ) else {
+        panic!("a commit")
+    };
+    let expected: Call =
+        serde_json::from_value(serde_json::json!({"action": "item.split_item", "id": 12, "at": 1.8, "new_id": 99})).unwrap();
     assert_eq!(calls, [expected]);
     assert!(splitter.failed().is_none());
 }
 
 #[test]
 fn a_luau_tool_is_sandboxed_and_said_when_it_fails() {
-    assert!(matches!(ScriptTool::from_file("nothing.luau", b"local x = 1"), Err(ScriptError::Load(_))), "no input()");
-    assert!(ScriptTool::from_file("bad.luau", b"function input(e) return io.open('x') end").is_ok(), "loads: io is only missing when called");
+    assert!(
+        matches!(ScriptTool::from_file("nothing.luau", b"local x = 1"), Err(ScriptError::Load(_))),
+        "no input()"
+    );
+    assert!(
+        ScriptTool::from_file("bad.luau", b"function input(e) return io.open('x') end").is_ok(),
+        "loads: io is only missing when called"
+    );
     let mut bad = ScriptTool::from_file("bad.luau", b"function input(e) return io.open('x') end").unwrap();
     assert_eq!(bad.input(&geometry(), &press(150.0)), Out::Cancel, "no files from a tool");
     assert!(matches!(bad.failed(), Some(ScriptError::Run(_))));
@@ -85,9 +132,14 @@ const WAT: &str = r#"
 fn a_webassembly_tool_answers_through_its_memory() {
     let bytes = wat::parse_str(WAT).expect("wat");
     let mut fixed = ScriptTool::from_file("fixed.wasm", &bytes).expect("loads");
-    let Out::Commit(calls) = fixed.input(&geometry(), &press(150.0)) else { panic!("a commit: {:?}", fixed.failed()) };
+    let Out::Commit(calls) = fixed.input(&geometry(), &press(150.0)) else {
+        panic!("a commit: {:?}", fixed.failed())
+    };
     assert_eq!(calls[0].name, "item.split_item");
-    assert!(matches!(ScriptTool::from_file("empty.wasm", &wat::parse_str("(module)").unwrap()), Err(ScriptError::Load(_))));
+    assert!(matches!(
+        ScriptTool::from_file("empty.wasm", &wat::parse_str("(module)").unwrap()),
+        Err(ScriptError::Load(_))
+    ));
 }
 
 #[test]
@@ -122,10 +174,19 @@ impl tool_conformance::Rig for SplitterRig {
         geometry()
     }
     fn start(&self) -> Vec<Input> {
-        vec![press(150.0), Input::Move { at: Point { x: 170.0, y: 10.0 }, held: Held::NONE }]
+        vec![
+            press(150.0),
+            Input::Move {
+                at: Point { x: 170.0, y: 10.0 },
+                held: Held::NONE,
+            },
+        ]
     }
     fn finish(&self) -> Input {
-        Input::Release { at: Point { x: 180.0, y: 10.0 }, held: Held::NONE }
+        Input::Release {
+            at: Point { x: 180.0, y: 10.0 },
+            held: Held::NONE,
+        }
     }
 }
 

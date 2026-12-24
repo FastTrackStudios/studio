@@ -6,8 +6,8 @@
 //! Run with:
 //!   cargo test -p pitch-dsp --test comparison -- --ignored --nocapture
 
-use dsp_core::audio::{AudioConfig, Processor};
 use crate::chain::{Algorithm, PitchChain, semitones_to_ratio};
+use dsp_core::audio::{AudioConfig, Processor};
 
 use std::f64::consts::PI;
 use std::fs;

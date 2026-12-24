@@ -49,7 +49,10 @@ impl WallPace {
     /// From now, stopping its waits when `shared` is stopped.
     #[must_use]
     pub fn new(shared: Arc<Shared>) -> WallPace {
-        WallPace { start: Instant::now(), shared }
+        WallPace {
+            start: Instant::now(),
+            shared,
+        }
     }
 }
 

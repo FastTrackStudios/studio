@@ -5,8 +5,8 @@
 
 architect::rt::count_allocations!();
 
-use audio::Audio;
 use crate::{GuideInstrument, Kit};
+use audio::Audio;
 use midi::{Midi, MidiEvent};
 use midi_conventions::{Cue, click, count};
 use processor::{Format, Rig};
@@ -22,7 +22,14 @@ fn a_block_allocates_nothing_while_clicks_counts_and_cues_start_cut_and_end() {
     kit.cues[0] = Some((0..9_000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect());
     kit.cues[1] = Some((0..9_000).map(|i| (i as f32 * 0.02).cos() * 0.5).collect());
     let mut instrument = GuideInstrument::new(kit);
-    let mut rig = Rig::new(&instrument, &Format { max_frames: BLOCK, channels: 2, events: 64 });
+    let mut rig = Rig::new(
+        &instrument,
+        &Format {
+            max_frames: BLOCK,
+            channels: 2,
+            events: 64,
+        },
+    );
     let notes = [
         click::ACCENT,
         click::BEAT,
@@ -48,7 +55,10 @@ fn a_block_allocates_nothing_while_clicks_counts_and_cues_start_cut_and_end() {
                 let note = notes[((n + k * 3) as usize) % notes.len()];
                 let velocity = if (n + k) % 11 == 0 { 0 } else { 40 + ((n * 13 + k) % 87) as u8 };
                 let status = if (n + k) % 5 == 0 { early } else { 0x90 };
-                midi.push(MidiEvent { offset: 40 + 150 * k, bytes: [status, note, velocity] });
+                midi.push(MidiEvent {
+                    offset: 40 + 150 * k,
+                    bytes: [status, note, velocity],
+                });
             }
             rig.run(&mut instrument, &block);
             if let Some(out) = rig.output::<Audio>(0) {

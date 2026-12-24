@@ -19,7 +19,9 @@ use crate::choice::EditorFace;
 /// block's (a meter's source, a nameplate's preset arrow).
 #[must_use]
 pub fn block_edit(namespace: &str, catalog: &Catalog, call: &EngineCall, held: &[(String, f64)]) -> Option<(String, f64)> {
-    let EngineCall::SetParam { addr, value, .. } = call else { return None };
+    let EngineCall::SetParam { addr, value, .. } = call else {
+        return None;
+    };
     let (ns, leaf) = addr.0.split_once('/')?;
     if ns != namespace {
         return None;
@@ -66,7 +68,13 @@ impl FaceSurface {
         let view = DocumentView::new(Surface::from_scene(scene), catalog.clone(), EmbedHost::Mcp);
         let mut embed = Embed::new(view, EmbedHost::Mcp);
         embed.set_size(face.size.0, face.size.1);
-        Ok(Self { face, embed, raster: Rasterizer::new(), catalog, held: Vec::new() })
+        Ok(Self {
+            face,
+            embed,
+            raster: Rasterizer::new(),
+            catalog,
+            held: Vec::new(),
+        })
     }
 
     /// Laid out for a `width × height` box (px): the face's own
@@ -97,7 +105,18 @@ impl FaceSurface {
     /// A pointer pressed at `(x, y)` (box px, `fine`: Shift held): the
     /// block's edits it makes.
     pub fn down(&mut self, (x, y): (f64, f64), fine: bool, t: f64) -> Vec<(String, f64)> {
-        self.pointer(Pointer::Down { x, y, button: Button::Left, mods: Modifiers { fine, ..Modifiers::default() } }, t)
+        self.pointer(
+            Pointer::Down {
+                x,
+                y,
+                button: Button::Left,
+                mods: Modifiers {
+                    fine,
+                    ..Modifiers::default()
+                },
+            },
+            t,
+        )
     }
 
     /// The pointer moved to `(x, y)`.
@@ -107,11 +126,21 @@ impl FaceSurface {
 
     /// The pointer let go at `(x, y)`.
     pub fn up(&mut self, (x, y): (f64, f64), t: f64) -> Vec<(String, f64)> {
-        self.pointer(Pointer::Up { x, y, button: Button::Left }, t)
+        self.pointer(
+            Pointer::Up {
+                x,
+                y,
+                button: Button::Left,
+            },
+            t,
+        )
     }
 
     fn pointer(&mut self, event: Pointer, t: f64) -> Vec<(String, f64)> {
         let calls = self.embed.pointer(event, t).calls;
-        calls.iter().filter_map(|call| block_edit(&self.face.namespace, &self.catalog, call, &self.held)).collect()
+        calls
+            .iter()
+            .filter_map(|call| block_edit(&self.face.namespace, &self.catalog, call, &self.held))
+            .collect()
     }
 }

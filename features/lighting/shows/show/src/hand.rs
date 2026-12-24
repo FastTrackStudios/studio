@@ -46,10 +46,15 @@ impl ShowDocument {
     /// # Errors
     /// [`HandError`]: no cue to take there.
     pub fn hand(&self, now: Option<(CueListId, CueId)>, action: HandAction) -> Result<Option<(CueListId, CueId)>, HandError> {
-        let place = |list: CueListId, cue: CueId| self.list(list).and_then(|l| l.cues.iter().position(|c| c.id == cue).map(|at| (l, at)));
+        let place = |list: CueListId, cue: CueId| {
+            self.list(list)
+                .and_then(|l| l.cues.iter().position(|c| c.id == cue).map(|at| (l, at)))
+        };
         match action {
             HandAction::Release => Ok(None),
-            HandAction::GoTo { list, cue } => place(list, cue).map(|_| Some((list, cue))).ok_or(HandError::NoSuchCue { list, cue }),
+            HandAction::GoTo { list, cue } => place(list, cue)
+                .map(|_| Some((list, cue)))
+                .ok_or(HandError::NoSuchCue { list, cue }),
             HandAction::Go => match now.and_then(|(list, cue)| place(list, cue)) {
                 None => {
                     let first = self.lists.iter().find_map(|l| l.cues.first().map(|c| (l.id, c.id)));
@@ -90,7 +95,10 @@ mod tests {
             wrap,
             restart: crate::ListRestart::First,
         };
-        ShowDocument { lists: vec![list], ..ShowDocument::default() }
+        ShowDocument {
+            lists: vec![list],
+            ..ShowDocument::default()
+        }
     }
 
     #[test]
@@ -110,8 +118,29 @@ mod tests {
     #[test]
     fn go_to_takes_a_cue_that_is_there_and_release_lets_go() {
         let show = show(false);
-        assert_eq!(show.hand(None, HandAction::GoTo { list: CueListId(1), cue: CueId(2) }), Ok(Some((CueListId(1), CueId(2)))));
-        assert_eq!(show.hand(None, HandAction::GoTo { list: CueListId(1), cue: CueId(9) }), Err(HandError::NoSuchCue { list: CueListId(1), cue: CueId(9) }));
+        assert_eq!(
+            show.hand(
+                None,
+                HandAction::GoTo {
+                    list: CueListId(1),
+                    cue: CueId(2)
+                }
+            ),
+            Ok(Some((CueListId(1), CueId(2))))
+        );
+        assert_eq!(
+            show.hand(
+                None,
+                HandAction::GoTo {
+                    list: CueListId(1),
+                    cue: CueId(9)
+                }
+            ),
+            Err(HandError::NoSuchCue {
+                list: CueListId(1),
+                cue: CueId(9)
+            })
+        );
         assert_eq!(show.hand(Some((CueListId(1), CueId(1))), HandAction::Release), Ok(None));
         assert_eq!(ShowDocument::default().hand(None, HandAction::Go), Err(HandError::NoCues));
     }
@@ -119,7 +148,13 @@ mod tests {
     #[test]
     fn hand_actions_read_as_json() {
         let go_to: HandAction = serde_json::from_str(r#"{"action": "go_to", "list": 1, "cue": 3}"#).unwrap();
-        assert_eq!(go_to, HandAction::GoTo { list: CueListId(1), cue: CueId(3) });
+        assert_eq!(
+            go_to,
+            HandAction::GoTo {
+                list: CueListId(1),
+                cue: CueId(3)
+            }
+        );
         assert!(hand_schema().as_object().is_some());
     }
 }

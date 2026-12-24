@@ -191,7 +191,11 @@ pub fn latency_of(values: &Values, rate: f64) -> u32 {
     }
 }
 
-const PORTS: &[Port] = &[Port::input::<Audio>("in"), Port::input::<Audio>("key"), Port::output::<Audio>("out")];
+const PORTS: &[Port] = &[
+    Port::input::<Audio>("in"),
+    Port::input::<Audio>("key"),
+    Port::output::<Audio>("out"),
+];
 
 impl Gate {
     /// A gate at `rate`, its parameters at their defaults (the contract's:
@@ -232,7 +236,11 @@ impl GateController {
     /// [`GateError::NoSuchParameter`] for an id the contract doesn't have.
     pub fn set(&self, id: &ParameterId, value: Normalized) -> Result<(), GateError> {
         let mut held = self.held.lock();
-        let at = held.1.iter().position(|p| p.id == *id).ok_or_else(|| GateError::NoSuchParameter { id: id.clone() })?;
+        let at = held
+            .1
+            .iter()
+            .position(|p| p.id == *id)
+            .ok_or_else(|| GateError::NoSuchParameter { id: id.clone() })?;
         let mut values = held.0;
         values.0[at] = held.1[at].plain(value);
         held.0 = values;
@@ -249,7 +257,12 @@ impl GateController {
     /// As [`set`](Self::set).
     pub fn set_index(&self, index: u32, value: Normalized) -> Result<(), GateError> {
         let id = self.held.lock().1.get(index as usize).map(|p| p.id.clone());
-        self.set(&id.ok_or(GateError::NoSuchParameter { id: ParameterId::Number(index) })?, value)
+        self.set(
+            &id.ok_or(GateError::NoSuchParameter {
+                id: ParameterId::Number(index),
+            })?,
+            value,
+        )
     }
 
     /// Set exactly `values` (number, normalized), every other parameter at
@@ -347,7 +360,9 @@ impl Processor for GateProcessor {
             self.taken = *self.values.read();
             self.follow();
         }
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         let sidechain = inputs.get::<Audio>(1);
         let frames = (block.frames as usize).min(out.frames()).min(input.frames());
         let last = input.channels().saturating_sub(1);

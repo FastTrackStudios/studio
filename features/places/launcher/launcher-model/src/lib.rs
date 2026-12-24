@@ -32,20 +32,20 @@ pub mod talking;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_live;
-#[cfg(test)]
-mod tests_library;
+mod tests_apps;
 #[cfg(test)]
 mod tests_console;
 #[cfg(test)]
-mod tests_apps;
+mod tests_library;
+#[cfg(test)]
+mod tests_live;
 
 use navigation::{More, Opened, Place, Tab, TabSet, Where};
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 use people::{OrgId, PersonKey};
+use serde::{Deserialize, Serialize};
 use setlist::{Availability, Date, EntryId, Event, EventId, Kind, Piece, Resolved, Setlist, SetlistId, Setlists, SlotItem, TimeOfDay};
 
 /// How many projects [`Recents`] keeps.
@@ -204,7 +204,13 @@ pub fn me_in(setlists: &Setlists, person: Option<&str>) -> Option<PersonKey> {
 /// Mark what `me` is scheduled in: a setlist whose lineup or date's crew
 /// has me, and a series with such a setlist or date today or later. The
 /// organizations I run, by name.
-pub fn scope_cards(setlists: &Setlists, me: Option<&PersonKey>, today: Option<Date>, cards: &mut [SetlistCard], shows: &mut [ShowCard]) -> Vec<OrgCard> {
+pub fn scope_cards(
+    setlists: &Setlists,
+    me: Option<&PersonKey>,
+    today: Option<Date>,
+    cards: &mut [SetlistCard],
+    shows: &mut [ShowCard],
+) -> Vec<OrgCard> {
     let Some(me) = me else { return Vec::new() };
     let crewed = |event: &EventId| setlists.event(event).is_some_and(|event| event.crew.people().contains(&me));
     let coming = |date: Option<Date>| match (date, today) {
@@ -212,13 +218,23 @@ pub fn scope_cards(setlists: &Setlists, me: Option<&PersonKey>, today: Option<Da
         _ => true,
     };
     for card in cards.iter_mut() {
-        card.with_me = setlists.get(&card.id).is_some_and(|set| set.details.lineup.people().contains(&me)) || card.night.as_ref().is_some_and(crewed);
+        card.with_me =
+            setlists.get(&card.id).is_some_and(|set| set.details.lineup.people().contains(&me)) || card.night.as_ref().is_some_and(crewed);
     }
     for show in shows.iter_mut() {
-        show.with_me = cards.iter().any(|card| card.show.as_ref() == Some(&show.id) && card.with_me && coming(card.date))
+        show.with_me = cards
+            .iter()
+            .any(|card| card.show.as_ref() == Some(&show.id) && card.with_me && coming(card.date))
             || show.nights.iter().any(|night| coming(night.date) && crewed(&night.id));
     }
-    let mut orgs: Vec<OrgCard> = setlists.orgs().filter(|org| org.is_admin(me)).map(|org| OrgCard { id: org.id.clone(), name: org.name.clone() }).collect();
+    let mut orgs: Vec<OrgCard> = setlists
+        .orgs()
+        .filter(|org| org.is_admin(me))
+        .map(|org| OrgCard {
+            id: org.id.clone(),
+            name: org.name.clone(),
+        })
+        .collect();
     orgs.sort_by_key(|org| org.name.to_lowercase());
     orgs
 }
@@ -277,7 +293,10 @@ pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str)
         .events()
         .filter(|event| event.of.is_none())
         .map(|event| {
-            let nights = nights_of(setlists, event).into_iter().map(|night| night_card(night, &event.venue.shown(), cards)).collect::<Vec<_>>();
+            let nights = nights_of(setlists, event)
+                .into_iter()
+                .map(|night| night_card(night, &event.venue.shown(), cards))
+                .collect::<Vec<_>>();
             ShowCard {
                 id: event.id.clone(),
                 name: event.name.clone(),
@@ -299,7 +318,11 @@ pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str)
         })
         .collect();
     shows.sort_by(|a, b| {
-        (a.recurs.is_none(), a.date.map(days_of), a.name.to_lowercase()).cmp(&(b.recurs.is_none(), b.date.map(days_of), b.name.to_lowercase()))
+        (a.recurs.is_none(), a.date.map(days_of), a.name.to_lowercase()).cmp(&(
+            b.recurs.is_none(),
+            b.date.map(days_of),
+            b.name.to_lowercase(),
+        ))
     });
     shows
 }
@@ -308,7 +331,11 @@ pub fn show_cards(setlists: &Setlists, cards: &[SetlistCard], art: impl Fn(&str)
 /// the next, else the last. Without `today`, the last.
 pub fn current_night(nights: &[ShowNight], today: Option<Date>) -> Option<usize> {
     today
-        .and_then(|today| nights.iter().position(|night| night.date.is_some_and(|date| days_of(date) >= days_of(today))))
+        .and_then(|today| {
+            nights
+                .iter()
+                .position(|night| night.date.is_some_and(|date| days_of(date) >= days_of(today)))
+        })
         .or_else(|| nights.len().checked_sub(1))
 }
 
@@ -328,7 +355,11 @@ impl ShowNight {
 
     /// How many sets are coming with no setlist yet.
     pub fn open(&self) -> usize {
-        self.slots.iter().flat_map(|slot| &slot.items).filter(|item| matches!(item, SlotCard::Open(_))).count()
+        self.slots
+            .iter()
+            .flat_map(|slot| &slot.items)
+            .filter(|item| matches!(item, SlotCard::Open(_)))
+            .count()
     }
 }
 
@@ -355,7 +386,9 @@ fn night_card(night: &Event, venue: &str, cards: &[SetlistCard]) -> ShowNight {
         date: night.date,
         term: night.term.clone(),
         starts: time_words(night.starts),
-        venue: Some(night.venue.shown()).filter(|own| !own.is_empty()).unwrap_or_else(|| venue.to_owned()),
+        venue: Some(night.venue.shown())
+            .filter(|own| !own.is_empty())
+            .unwrap_or_else(|| venue.to_owned()),
         slots: night
             .order
             .iter()
@@ -504,7 +537,12 @@ pub fn setlist_cards(setlists: &Setlists) -> Vec<SetlistCard> {
             starts: time_words(set.details.starts),
             studio: set.details.kind == Kind::Studio,
             // A night's set is listed under the show the night is of.
-            show: set.details.event.as_ref().map(|event| setlists.event(event).and_then(|event| event.of.clone()).unwrap_or_else(|| event.clone())),
+            show: set.details.event.as_ref().map(|event| {
+                setlists
+                    .event(event)
+                    .and_then(|event| event.of.clone())
+                    .unwrap_or_else(|| event.clone())
+            }),
             night: set.details.event.clone(),
             org: set.details.event.as_ref().and_then(|event| setlists.org_of(event)).cloned(),
             with_me: false,
@@ -726,11 +764,22 @@ pub fn teams(set: &Setlist, setlists: &Setlists) -> Vec<LineupRow> {
                 position: position.name(),
                 people: position.holders.iter().map(|holder| named(&holder.person)).collect(),
                 songs: position.songs.len(),
-                monitor: position.holders.first().and_then(|holder| lineup.player(&holder.person)).map(|player| player.monitor.clone()).unwrap_or_default(),
+                monitor: position
+                    .holders
+                    .first()
+                    .and_then(|holder| lineup.player(&holder.person))
+                    .map(|player| player.monitor.clone())
+                    .unwrap_or_default(),
             })
             .collect()
     };
-    let crew = set.details.event.as_ref().and_then(|event| setlists.event(event)).map(|event| rows("Crew", &event.crew)).unwrap_or_default();
+    let crew = set
+        .details
+        .event
+        .as_ref()
+        .and_then(|event| setlists.event(event))
+        .map(|event| rows("Crew", &event.crew))
+        .unwrap_or_default();
     rows("Band", &set.details.lineup).into_iter().chain(crew).collect()
 }
 
@@ -948,7 +997,10 @@ pub fn library_sessions(
     saved: impl Fn(&str) -> i64,
     art: impl Fn(&str) -> Option<String>,
 ) -> Vec<SessionCard> {
-    let titled: BTreeMap<String, &song::SongId> = library.songs().map(|placed| (placed.song.title.to_lowercase(), &placed.song.id)).collect();
+    let titled: BTreeMap<String, &song::SongId> = library
+        .songs()
+        .map(|placed| (placed.song.title.to_lowercase(), &placed.song.id))
+        .collect();
     let mut given: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
     let mut played: BTreeMap<song::SongId, Vec<String>> = BTreeMap::new();
     for set in setlists.setlists() {
@@ -981,7 +1033,13 @@ pub fn library_sessions(
             let folder = placed.session_folder(None).ok().flatten()?;
             let path = format!("{}/{}", root.trim_end_matches('/'), folder.as_str());
             let mut tags: Vec<String> = Vec::new();
-            for tag in placed.song.tags.iter().cloned().chain(given.get(&placed.song.id).into_iter().flatten().cloned()) {
+            for tag in placed
+                .song
+                .tags
+                .iter()
+                .cloned()
+                .chain(given.get(&placed.song.id).into_iter().flatten().cloned())
+            {
                 if !tags.contains(&tag) {
                     tags.push(tag);
                 }
@@ -995,7 +1053,10 @@ pub fn library_sessions(
                 tags,
                 stage: placed.song.stage,
                 length: placed.song.length,
-                key: placed.song.key.map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })),
+                key: placed
+                    .song
+                    .key
+                    .map(|key| format!("{}{}", key.root_name(), if key.minor { "m" } else { "" })),
                 sets: played.get(&placed.song.id).cloned().unwrap_or_default(),
                 path,
             })
@@ -1007,7 +1068,12 @@ pub fn library_sessions(
 
 /// The studio work among `cards` (Home's setlists, in order), each with
 /// its tracks' stages from `library`; `art` reads a setlist's art by name.
-pub fn record_cards(cards: &[SetlistCard], setlists: &Setlists, library: &song::Library, art: impl Fn(&str) -> Option<String>) -> Vec<RecordCard> {
+pub fn record_cards(
+    cards: &[SetlistCard],
+    setlists: &Setlists,
+    library: &song::Library,
+    art: impl Fn(&str) -> Option<String>,
+) -> Vec<RecordCard> {
     cards
         .iter()
         .enumerate()
@@ -1024,10 +1090,24 @@ pub fn record_cards(cards: &[SetlistCard], setlists: &Setlists, library: &song::
                 .collect();
             let stages = song::Stage::ALL
                 .into_iter()
-                .map(|stage| (stage, songs.iter().filter(|id| library.get(id).and_then(|placed| placed.song.stage) == Some(stage)).count()))
+                .map(|stage| {
+                    (
+                        stage,
+                        songs
+                            .iter()
+                            .filter(|id| library.get(id).and_then(|placed| placed.song.stage) == Some(stage))
+                            .count(),
+                    )
+                })
                 .filter(|(_, n)| *n > 0)
                 .collect();
-            Some(RecordCard { at, name: card.name.clone(), tracks: songs.len(), stages, art: art(&card.name) })
+            Some(RecordCard {
+                at,
+                name: card.name.clone(),
+                tracks: songs.len(),
+                stages,
+                art: art(&card.name),
+            })
         })
         .collect()
 }
@@ -1067,7 +1147,12 @@ pub fn filter_sessions<'c>(cards: &'c [SessionCard], tags: &[String], search: &s
 pub fn session_cards(found: impl IntoIterator<Item = (String, String, i64)>) -> Vec<SessionCard> {
     let mut cards: Vec<SessionCard> = found
         .into_iter()
-        .map(|(path, title, saved)| SessionCard { path, title, saved, ..SessionCard::default() })
+        .map(|(path, title, saved)| SessionCard {
+            path,
+            title,
+            saved,
+            ..SessionCard::default()
+        })
         .collect();
     cards.sort_by(|a, b| {
         b.saved
@@ -1214,10 +1299,14 @@ impl Launcher {
     /// The setlists in no show, but studio work: listed alone, each its
     /// own show, with their places in [`Launcher::setlists`].
     pub fn loose(&self) -> impl Iterator<Item = (usize, &SetlistCard)> {
-        self.setlists
-            .iter()
-            .enumerate()
-            .filter(|(_, card)| !card.studio && self.setlist_here(card) && card.show.as_ref().is_none_or(|show| !self.shows.iter().any(|known| &known.id == show)))
+        self.setlists.iter().enumerate().filter(|(_, card)| {
+            !card.studio
+                && self.setlist_here(card)
+                && card
+                    .show
+                    .as_ref()
+                    .is_none_or(|show| !self.shows.iter().any(|known| &known.id == show))
+        })
     }
 
     /// Whether `show` is listed here: in an organization's view, if it's
@@ -1241,14 +1330,22 @@ impl Launcher {
     /// Whether the session `card` is listed here: mine, all of them; an
     /// organization's, those its setlists play.
     pub fn session_here(&self, card: &SessionCard) -> bool {
-        self.scope.is_none() || self.setlists.iter().filter(|set| self.setlist_here(set)).any(|set| card.sets.contains(&set.name))
+        self.scope.is_none()
+            || self
+                .setlists
+                .iter()
+                .filter(|set| self.setlist_here(set))
+                .any(|set| card.sets.contains(&set.name))
     }
 
     /// The art `card` shows: its own, else its series'.
     pub fn setlist_art(&self, card: &SetlistCard) -> Option<String> {
-        card.art
-            .clone()
-            .or_else(|| self.shows.iter().find(|show| card.show.as_ref() == Some(&show.id)).and_then(|show| show.art.clone()))
+        card.art.clone().or_else(|| {
+            self.shows
+                .iter()
+                .find(|show| card.show.as_ref() == Some(&show.id))
+                .and_then(|show| show.art.clone())
+        })
     }
 
     /// The name of whose things show: the organization's, else mine.
@@ -1407,9 +1504,12 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         Some(Opened::Session(_) | Opened::Notes(_) | Opened::Show(_) | Opened::Realtime) | None => None,
     };
     let play = |from: Option<EntryId>, on: Option<More>| {
-        setlist
-            .clone()
-            .map_or(Does::Nothing, |setlist| Does::PlaySetlist { setlist, from, on, full: false })
+        setlist.clone().map_or(Does::Nothing, |setlist| Does::PlaySetlist {
+            setlist,
+            from,
+            on,
+            full: false,
+        })
     };
     let songs = order.map(RunningOrder::songs).unwrap_or_default();
     // Listen from song `n` of the set, Home on its chart.
@@ -1505,7 +1605,12 @@ pub fn press(home: &Launcher, at: &Where, order: Option<&RunningOrder>, pressed:
         // round button does; Studio's opens the set to perform.
         Press::OpenSet if at.app.view().is_some() => Does::Go(at.open_view()),
         Press::OpenSet => match play(None, None) {
-            Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist { setlist, from, on, full: true },
+            Does::PlaySetlist { setlist, from, on, .. } => Does::PlaySetlist {
+                setlist,
+                from,
+                on,
+                full: true,
+            },
             other => other,
         },
         Press::Project => {

@@ -107,12 +107,7 @@ impl History {
     /// `cols - n >= max_lookback` columns of intact history behind the write
     /// pointer. The reference reserves `2 * max_lookback + max_buffer`, the
     /// doubled lookback being what keeps its rewind copy non-overlapping.
-    pub(crate) fn reserve(
-        arena: &mut Arena,
-        rows: usize,
-        max_lookback: usize,
-        max_buffer: usize,
-    ) -> Self {
+    pub(crate) fn reserve(arena: &mut Arena, rows: usize, max_lookback: usize, max_buffer: usize) -> Self {
         let cols = max_lookback + max_buffer;
         let offset = arena.alloc(rows * cols);
         Self {
@@ -128,17 +123,11 @@ impl History {
     /// Write `n` frames from `src` (a column-major `(rows, >= n)` buffer) at
     /// the write pointer, wrapping around the end if needed.
     pub(crate) fn write(&mut self, arena: &mut Arena, src: &[f32], n: usize) {
-        debug_assert!(
-            n <= self.max_buffer,
-            "block of {n} exceeds max buffer {}",
-            self.max_buffer
-        );
+        debug_assert!(n <= self.max_buffer, "block of {n} exceeds max buffer {}", self.max_buffer);
         debug_assert!(src.len() >= self.rows * n);
         let first = (self.cols - self.write_pos).min(n);
         let start = self.offset + self.write_pos * self.rows;
-        arena
-            .slice_mut(start, self.rows * first)
-            .copy_from_slice(&src[..self.rows * first]);
+        arena.slice_mut(start, self.rows * first).copy_from_slice(&src[..self.rows * first]);
         if first < n {
             let rest = n - first;
             arena
@@ -195,9 +184,7 @@ impl History {
         let rows = self.rows;
         let base = self.offset;
         for c in 0..self.cols {
-            arena
-                .slice_mut(base + c * rows, rows)
-                .copy_from_slice(sample);
+            arena.slice_mut(base + c * rows, rows).copy_from_slice(sample);
         }
         self.write_pos = 0;
     }
@@ -330,15 +317,7 @@ mod tests {
     #[test]
     fn reads_match_a_naive_full_history() {
         const ROWS: usize = 3;
-        for &(lookback, max_buf) in &[
-            (0usize, 8usize),
-            (1, 8),
-            (7, 8),
-            (16, 64),
-            (239, 64),
-            (5, 1),
-            (512, 128),
-        ] {
+        for &(lookback, max_buf) in &[(0usize, 8usize), (1, 8), (7, 8), (16, 64), (239, 64), (5, 1), (512, 128)] {
             let mut arena = Arena::new();
             let mut h = History::reserve(&mut arena, ROWS, lookback, max_buf);
             // Every frame ever written, column-major, starting from the zeroed
@@ -367,10 +346,7 @@ mod tests {
                     // The same window, taken straight from the full history.
                     let end = all.len() / ROWS - lb;
                     let want = &all[(end - n) * ROWS..end * ROWS];
-                    assert_eq!(
-                        got, want,
-                        "lookback={lookback} max_buf={max_buf} round={round} lb={lb}"
-                    );
+                    assert_eq!(got, want, "lookback={lookback} max_buf={max_buf} round={round} lb={lb}");
                 }
                 h.advance(n);
             }
@@ -396,17 +372,7 @@ mod tests {
             let mut p = Planes::new(ROWS, lookback, max_block);
             // Every frame ever written, a `Vec` per row, from a zeroed past.
             let mut all = vec![vec![0.0f32; lookback.max(1)]; ROWS];
-            let schedule = [
-                1usize,
-                7,
-                3,
-                max_block,
-                2,
-                max_block,
-                5,
-                1,
-                max_block.min(4),
-            ];
+            let schedule = [1usize, 7, 3, max_block, 2, max_block, 5, 1, max_block.min(4)];
             let mut counter = 0.0f32;
             let mut rewinds = 0;
             for round in 0..8000 {

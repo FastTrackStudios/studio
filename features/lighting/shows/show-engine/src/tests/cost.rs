@@ -15,6 +15,7 @@ use super::common;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::ShowControl;
 use common::{Desk, RATE, Ticking, bye_bye_bye, norco, resolved};
 use dmx_encode::{PatchTable, VenueFixture};
 use fixture::{Attribute, ColorChannel};
@@ -22,7 +23,6 @@ use light_show::{Cue, CueList, CueValue};
 use show::{Bars, CueListId, Position};
 use show_cook::Stage;
 use show_cook::live::{Lights, Playing};
-use crate::ShowControl;
 use show_player::PlayerCommand;
 use tempo_map::{TempoMap, TimeSignature};
 
@@ -59,9 +59,24 @@ fn chase(n: u32) -> CueList {
                     let shade = ((beat * 7 + chan * 3) % 11) as f32 / 10.0;
                     [
                         (Attribute::Dimmer, 1.0 - shade / 2.0),
-                        (Attribute::ColorAdd { channel: ColorChannel::Red }, shade),
-                        (Attribute::ColorAdd { channel: ColorChannel::Green }, 1.0 - shade),
-                        (Attribute::ColorAdd { channel: ColorChannel::Blue }, 0.5),
+                        (
+                            Attribute::ColorAdd {
+                                channel: ColorChannel::Red,
+                            },
+                            shade,
+                        ),
+                        (
+                            Attribute::ColorAdd {
+                                channel: ColorChannel::Green,
+                            },
+                            1.0 - shade,
+                        ),
+                        (
+                            Attribute::ColorAdd {
+                                channel: ColorChannel::Blue,
+                            },
+                            0.5,
+                        ),
                     ]
                     .map(|(attr, value)| CueValue { chan, attr, value })
                 })
@@ -150,12 +165,23 @@ fn what_live_evaluation_costs_by_fixture_count() {
     let mut rows = vec![("Bye Bye Bye at Norco".to_string(), 69, measure(norco(), &song, &tempo, 60.0))];
     let tempo = TempoMap::constant(120.0, TimeSignature::COMMON);
     for n in [8_u32, 69, 128, 512] {
-        rows.push((String::from("RGBW pars, a cue a beat"), n, measure(pars(n), &chase(n), &tempo, 20.0)));
+        rows.push((
+            String::from("RGBW pars, a cue a beat"),
+            n,
+            measure(pars(n), &chase(n), &tempo, 20.0),
+        ));
     }
     for (rig, n, cost) in rows {
         println!(
             "| {rig} | {n} | {:.0} ms | {:.0} µs | {:.0} µs | {} KiB | {:.1} µs, {:.0} µs | {:.1} µs, {:.0} µs |",
-            cost.build_ms, cost.mean_us, cost.worst_us, cost.arena_kib, cost.block_64.0, cost.block_64.1, cost.block_256.0, cost.block_256.1
+            cost.build_ms,
+            cost.mean_us,
+            cost.worst_us,
+            cost.arena_kib,
+            cost.block_64.0,
+            cost.block_64.1,
+            cost.block_256.0,
+            cost.block_256.1
         );
     }
 }
@@ -177,7 +203,11 @@ fn what_each_change_rebuilds_on_norco() {
     desk.at = common::seconds(60.0);
     desk.play_to(common::seconds(61.0));
     let mut edited = list.clone();
-    edited.cues[5].values.push(CueValue { chan: 3, attr: Attribute::Dimmer, value: 1.0 });
+    edited.cues[5].values.push(CueValue {
+        chan: 3,
+        attr: Attribute::Dimmer,
+        value: 1.0,
+    });
     let faster = TempoMap::constant(180.0, TimeSignature::COMMON);
     let cue = contract(&list).cues[7].id;
     println!("| change | what's rebuilt | control side |");
@@ -189,11 +219,29 @@ fn what_each_change_rebuilds_on_norco() {
         desk.settle();
         desk.block();
     };
-    time("a cue's value", "the lights, whole", &mut |c| c.follow(norco(), &[contract(&edited)], &tempo, &sections).unwrap());
-    time("the tempo", "the lights, whole", &mut |c| c.follow(norco(), &[contract(&edited)], &faster, &sections).unwrap());
-    time("the Song master", "the lights, whole", &mut |c| c.command(PlayerCommand::SetMaster { class: show::Class::Song, level: 0.5 }).unwrap());
-    time("the DMX rate", "the lights, whole", &mut |c| c.command(PlayerCommand::SetRate { hz: 44 }).unwrap());
-    time("GO by hand (first)", "the hand's player", &mut |c| c.command(PlayerCommand::Go).unwrap());
-    time("go to a cue by hand", "the hand's player", &mut |c| c.command(PlayerCommand::GoTo { cue }).unwrap());
-    time("release the hand", "nothing (an empty player)", &mut |c| c.command(PlayerCommand::Release).unwrap());
+    time("a cue's value", "the lights, whole", &mut |c| {
+        c.follow(norco(), &[contract(&edited)], &tempo, &sections).unwrap()
+    });
+    time("the tempo", "the lights, whole", &mut |c| {
+        c.follow(norco(), &[contract(&edited)], &faster, &sections).unwrap()
+    });
+    time("the Song master", "the lights, whole", &mut |c| {
+        c.command(PlayerCommand::SetMaster {
+            class: show::Class::Song,
+            level: 0.5,
+        })
+        .unwrap()
+    });
+    time("the DMX rate", "the lights, whole", &mut |c| {
+        c.command(PlayerCommand::SetRate { hz: 44 }).unwrap()
+    });
+    time("GO by hand (first)", "the hand's player", &mut |c| {
+        c.command(PlayerCommand::Go).unwrap()
+    });
+    time("go to a cue by hand", "the hand's player", &mut |c| {
+        c.command(PlayerCommand::GoTo { cue }).unwrap()
+    });
+    time("release the hand", "nothing (an empty player)", &mut |c| {
+        c.command(PlayerCommand::Release).unwrap()
+    });
 }

@@ -5,15 +5,15 @@
 //! actions served by name.
 
 use super::studio_parts;
+use crate::{Config, Engine, Output};
 use action_call::Value as Body;
 use actions::{Action, Refusal, Request};
+use effect_making::EffectStatus;
 use item::{ItemAction, ItemId};
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId, TICKS_PER_QUARTER as Q};
 use project::{Project, ProjectAction};
 use serde_json::{Value, json};
-use crate::{Config, Engine, Output};
-use effect_making::{EffectStatus};
 use test_plugins::sound;
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
@@ -45,7 +45,11 @@ fn playing() -> Engine {
         block_frames: BLOCK,
         ..Config::default()
     };
-    studio_parts::start(Config { transport: super::already_playing(&config), ..config }).expect("the offline output always opens")
+    studio_parts::start(Config {
+        transport: super::already_playing(&config),
+        ..config
+    })
+    .expect("the offline output always opens")
 }
 
 /// Track `track` holding the click as MIDI: four clicks at full velocity
@@ -53,7 +57,9 @@ fn playing() -> Engine {
 fn click_track(engine: &Engine, track: u64) {
     let mut content = MidiItem::new();
     for beat in 0..4 {
-        content.notes.insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
+        content
+            .notes
+            .insert(NoteId(beat as u64), Note::new(beat * Q, TRIGGER_LENGTH, click::BEAT, 127));
     }
     let mut item = content.item(ItemId(track), TrackId(track), 0.0, 2.0);
     MidiRole::Click.write_into(&mut item.data);
@@ -70,7 +76,10 @@ fn click_track(engine: &Engine, track: u64) {
 }
 
 fn add(engine: &Engine, track: u64, block: signal::Block) {
-    engine.project.execute(add_block(effect_chains::Owner::Track(TrackId(track)), block)).unwrap();
+    engine
+        .project
+        .execute(add_block(effect_chains::Owner::Track(TrackId(track)), block))
+        .unwrap();
 }
 
 /// The gain-and-delay effect in slot `id`, its Gain at `db`.
@@ -125,7 +134,11 @@ fn effect_block(id: u64, effect: &str, name: &str) -> signal::Block {
 
 /// `block` added at the end of `owner`'s chain.
 fn add_block(owner: effect_chains::Owner, block: signal::Block) -> ProjectAction {
-    let action = signal::ChainAction::AddBlock { layer: signal::MAIN.into(), block, at: None };
+    let action = signal::ChainAction::AddBlock {
+        layer: signal::MAIN.into(),
+        block,
+        at: None,
+    };
     ProjectAction::Effects(effect_chains::EffectsAction { owner, action })
 }
 
@@ -134,11 +147,14 @@ fn a_hosted_clap_effect_renders_to_what_it_computes_by_hand() {
     let engine = engine();
     click_track(&engine, 1);
     add(&engine, 1, gain_slot(10, -6.0));
-    assert_eq!(statuses(&engine), [EffectStatus::Ready {
-        // A third-party plug-in in a mix runs in a sandbox of its own.
-        name: "sandboxed plug-in",
-        latency: sound::DELAY
-    }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            // A third-party plug-in in a mix runs in a sandbox of its own.
+            name: "sandboxed plug-in",
+            latency: sound::DELAY
+        }]
+    );
     let heard = from_the_start(&engine, 48_000);
     let dry = dry(48_000);
     let factor = sound::gain_factor(-6.0, false);
@@ -167,14 +183,20 @@ fn a_hosted_clap_instrument_plays_a_midi_item_on_its_frames() {
                 item: content.item(ItemId(1), TrackId(1), 0.0, 2.0),
             }
             .into(),
-            add_block(effect_chains::Owner::Track(TrackId(1)), effect_block(10, &format!("clap:{}", test_plugins::SYNTH), "Synth")),
+            add_block(
+                effect_chains::Owner::Track(TrackId(1)),
+                effect_block(10, &format!("clap:{}", test_plugins::SYNTH), "Synth"),
+            ),
         ])
         .unwrap();
-    assert_eq!(statuses(&engine), [EffectStatus::Ready {
-        // A third-party plug-in in a mix runs in a sandbox of its own.
-        name: "sandboxed plug-in",
-        latency: 0
-    }]);
+    assert_eq!(
+        statuses(&engine),
+        [EffectStatus::Ready {
+            // A third-party plug-in in a mix runs in a sandbox of its own.
+            name: "sandboxed plug-in",
+            latency: 0
+        }]
+    );
     let heard = from_the_start(&engine, 72_000);
     // Level 0.5 (its default) times velocity 127 of 127.
     for (frame, heard) in heard.iter().enumerate() {
@@ -215,30 +237,56 @@ fn the_plugin_hosts_actions_are_served_by_name() {
     assert_eq!(listed[0]["parameters"], 2);
     let instance = listed[0]["instance"].as_u64().expect("a hosted effect names its instance");
 
-    let parameters = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
+    let parameters = run(
+        &engine,
+        "plugin_query.list_effect_parameters",
+        json!({"slot": 10, "filter": "gain"}),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(parameters.as_array().map(Vec::len), Some(1), "{parameters}");
     assert_eq!(parameters[0]["value"], "-6.00 dB", "the plug-in's own text");
 
     // Stopped, it's silent; started again, it sounds.
     run(&engine, "plugin_host.stop_processing", json!({"instance": instance})).unwrap();
     let refused = run(&engine, "plugin_host.stop_processing", json!({"instance": instance}));
-    assert!(matches!(refused, Err(Refusal::PluginHost(plugin_host::PluginError::NotActive))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Refusal::PluginHost(plugin_host::PluginError::NotActive))),
+        "{refused:?}"
+    );
     assert!(from_the_start(&engine, 24_000).iter().all(|sample| *sample == 0.0));
     run(&engine, "plugin_host.start_processing", json!({"instance": instance})).unwrap();
     assert!(from_the_start(&engine, 24_000).iter().any(|sample| *sample != 0.0));
     let deactivate = run(&engine, "plugin_host.deactivate", json!({"instance": instance}));
-    assert!(matches!(deactivate, Err(Refusal::PluginHost(plugin_host::PluginError::StillProcessing))), "{deactivate:?}");
-    let activate = run(&engine, "plugin_host.activate", json!({"instance": instance, "rate": 48_000, "max_frames": BLOCK}));
-    assert!(matches!(activate, Err(Refusal::PluginHost(plugin_host::PluginError::AlreadyActive))), "{activate:?}");
+    assert!(
+        matches!(deactivate, Err(Refusal::PluginHost(plugin_host::PluginError::StillProcessing))),
+        "{deactivate:?}"
+    );
+    let activate = run(
+        &engine,
+        "plugin_host.activate",
+        json!({"instance": instance, "rate": 48_000, "max_frames": BLOCK}),
+    );
+    assert!(
+        matches!(activate, Err(Refusal::PluginHost(plugin_host::PluginError::AlreadyActive))),
+        "{activate:?}"
+    );
 
     // Reloaded while it plays: the same sound, from a copy of the bundle.
     let before = from_the_start(&engine, 48_000);
     let path = test_plugins::bundles().gain_delay.display().to_string();
     let report = run(&engine, "plugin_query.reload_plugin", json!({"path": path})).unwrap().unwrap();
-    assert_eq!((report["instances"].as_u64(), report["reloaded"].as_u64()), (Some(1), Some(1)), "{report}");
+    assert_eq!(
+        (report["instances"].as_u64(), report["reloaded"].as_u64()),
+        (Some(1), Some(1)),
+        "{report}"
+    );
     assert_eq!(from_the_start(&engine, 48_000), before);
     let nowhere = run(&engine, "plugin_query.reload_plugin", json!({"path": "/no/such.clap"}));
-    assert!(matches!(nowhere, Err(Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { .. }))), "{nowhere:?}");
+    assert!(
+        matches!(nowhere, Err(Refusal::PluginQuery(plugin_host::ReloadError::NotABundle { .. }))),
+        "{nowhere:?}"
+    );
 }
 
 #[test]
@@ -263,7 +311,7 @@ fn a_plugin_the_host_doesnt_have_stays_unavailable_with_why_and_passes_through()
 #[test]
 fn automating_a_hosted_plug_ins_gain_is_heard_in_reapers_steps_from_the_first_frame() {
     use automation::{AutomationAction, Envelope, EnvelopeId};
-use curve::Point;
+    use curve::Point;
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
     let path = dir.path().join("steady.wav");
@@ -282,8 +330,14 @@ use curve::Point;
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
-            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Steady"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0),
+            }
+            .into(),
         ])
         .unwrap();
     add(&engine, 1, gain_slot(10, 0.0));
@@ -291,12 +345,21 @@ use curve::Point;
     let (from, to) = (48.0 / 72.0, 60.0 / 72.0);
     let envelope = Envelope {
         points: vec![Point::new(0.0, from), Point::new(1.0, to)],
-        ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
+        ..Envelope::new(
+            EnvelopeId(1),
+            parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)),
+        )
     };
-    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }))
+        .unwrap();
     let heard = from_the_start(&engine, 48_000);
     let step = effect_slot::HOSTED_STEP as usize;
-    #[expect(clippy::needless_range_loop, reason = "n is the frame: it indexes what was heard and sets the expected value")]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "n is the frame: it indexes what was heard and sets the expected value"
+    )]
     for n in sound::DELAY as usize..48_000 {
         // The effect delays the sound and gains it on the way out: frame n
         // is gained by the value told on its own step's first frame.
@@ -304,7 +367,11 @@ use curve::Point;
         let value = from + (to - from) * (told as f64 / RATE);
         let expected = LEVEL * sound::gain_factor(-60.0 + 72.0 * value, false);
         let off = (f64::from(heard[n]) / f64::from(expected) - 1.0).abs();
-        assert!(off < 1e-6, "frame {n}: {} against {expected} (the value told at frame {told})", heard[n]);
+        assert!(
+            off < 1e-6,
+            "frame {n}: {} against {expected} (the value told at frame {told})",
+            heard[n]
+        );
     }
 }
 
@@ -319,7 +386,9 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     let mut reverb = effect_block(10, "fts:reverb", "");
     reverb.params.insert(mix.to_string(), 1.0);
     add(&engine, 1, reverb);
-    let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10})).unwrap().unwrap();
+    let listed = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10}))
+        .unwrap()
+        .unwrap();
     let listed = listed.as_array().expect("a list");
     assert_eq!(listed.len(), reverb::PARAMETER_COUNT, "every parameter of the contract");
     let mix_listed = &listed[mix as usize];
@@ -329,10 +398,25 @@ fn a_built_in_effect_lists_its_parameters_by_its_contracts_names() {
     // One the slot doesn't hold reads the contract's default.
     let size = reverb::position(reverb::id::SIZE).unwrap();
     let default = reverb::parameters()[size].default;
-    assert_eq!(listed[size]["normalized"], json!(reverb::parameters()[size].normalize(default).get()));
+    assert_eq!(
+        listed[size]["normalized"],
+        json!(reverb::parameters()[size].normalize(default).get())
+    );
     // And a filter keeps those whose name it's in.
-    let filtered = run(&engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "pre-delay"})).unwrap().unwrap();
-    assert!(filtered.as_array().unwrap().iter().all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay")));
+    let filtered = run(
+        &engine,
+        "plugin_query.list_effect_parameters",
+        json!({"slot": 10, "filter": "pre-delay"}),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(
+        filtered
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["name"].as_str().unwrap().to_lowercase().contains("pre-delay"))
+    );
 }
 
 /// Heard where drawn (automation 13, rule 1): a volume ramp on a track
@@ -347,7 +431,12 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
     const LEVEL: f32 = 0.5;
     let dir = tempfile::tempdir().expect("a folder");
     let path = dir.path().join("steady.wav");
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE as u32,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
     for _ in 0..2 * RATE as u32 {
         writer.write_sample(LEVEL).expect("write");
@@ -357,20 +446,45 @@ fn a_ramp_after_a_latent_plug_in_is_heard_on_its_frames() {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
-            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Steady"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0),
+            }
+            .into(),
         ])
         .unwrap();
     add(&engine, 1, gain_slot(10, 0.0));
-    let ramp = Envelope { points: vec![Point::new(0.0, 0.25), Point::new(1.0, 1.0)], ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1))) };
-    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: ramp.clone() })).unwrap();
-    engine.project.execute(ProjectAction::Automation(AutomationAction::SetTrackMode { owner: ModeOwner::Track(TrackId(1)), mode: Mode::Read })).unwrap();
+    let ramp = Envelope {
+        points: vec![Point::new(0.0, 0.25), Point::new(1.0, 1.0)],
+        ..Envelope::new(EnvelopeId(1), Target::Volume(TrackId(1)))
+    };
+    engine
+        .project
+        .execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope: ramp.clone() }))
+        .unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Automation(AutomationAction::SetTrackMode {
+            owner: ModeOwner::Track(TrackId(1)),
+            mode: Mode::Read,
+        }))
+        .unwrap();
     let heard = from_the_start(&engine, 48_000);
-    #[expect(clippy::needless_range_loop, reason = "n is the frame: it indexes what was heard and sets the expected value")]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "n is the frame: it indexes what was heard and sets the expected value"
+    )]
     for n in sound::DELAY as usize..48_000 {
         let drawn_at = (n - sound::DELAY as usize) as f64 / RATE;
         let expected = LEVEL * ramp.value_at(drawn_at).unwrap() as f32;
-        assert!((heard[n] - expected).abs() <= expected * 1e-6, "frame {n}: {} against {expected}", heard[n]);
+        assert!(
+            (heard[n] - expected).abs() <= expected * 1e-6,
+            "frame {n}: {} against {expected}",
+            heard[n]
+        );
     }
 }
 
@@ -384,7 +498,12 @@ fn both(wav: Vec<u8>) -> Vec<(f32, f32)> {
 fn a_plug_in_reading_its_tracks_timeline_is_given_its_notes_and_plays_them_itself() {
     test_plugins::binary("clap-host", "clap-scan");
     test_plugins::binary("sandboxed-plugin", "sandboxed-plugin");
-    let engine = studio_parts::start(Config { output: Output::Offline, block_frames: BLOCK, ..Config::default() }).expect("the offline output always opens");
+    let engine = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .expect("the offline output always opens");
     crate::tests::host_and_find(&engine, vec![test_plugins::bundles().reading.clone()]);
     click_track(&engine, 1);
     add(&engine, 1, effect_block(10, &format!("clap:{}", test_plugins::TIMELINE), ""));
@@ -502,11 +621,16 @@ fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
     let gain_text = |engine: &Engine| {
         let began = std::time::Instant::now();
         loop {
-            let listed = run(engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"})).unwrap().unwrap();
+            let listed = run(engine, "plugin_query.list_effect_parameters", json!({"slot": 10, "filter": "gain"}))
+                .unwrap()
+                .unwrap();
             if let Some(text) = listed[0]["value"].as_str() {
                 return text.to_owned();
             }
-            assert!(began.elapsed() < std::time::Duration::from_secs(60), "no value text in a minute: {listed}");
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(60),
+                "no value text in a minute: {listed}"
+            );
             from_the_start(engine, u64::from(BLOCK));
         }
     };
@@ -515,7 +639,8 @@ fn a_real_plug_ins_own_change_is_saved_while_its_window_is_open() {
     let instance = plugin_host::InstanceId(listed[0]["instance"].as_u64().expect("its instance"));
     let host = engine.plugin_host().expect("hosting");
     let gain = host.parameters(instance).unwrap()[0].id.clone();
-    host.set_value(instance, gain, parameters::Normalized::new((-20.0 + 60.0) / 72.0)).unwrap();
+    host.set_value(instance, gain, parameters::Normalized::new((-20.0 + 60.0) / 72.0))
+        .unwrap();
     engine.writing.editor_shown(instance, true);
     assert_eq!(gain_text(&engine), "-20.00 dB", "the plug-in holds it; the document doesn't");
     // Played a block: the plug-in has taken it into its own state.
@@ -537,7 +662,12 @@ const STEADY: f32 = 0.5;
 fn a_gain_held_by_its_envelope(dir: &std::path::Path) -> Engine {
     use automation::{AutomationAction, Envelope, EnvelopeId};
     let path = dir.join("steady.wav");
-    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(&path, spec).expect("create the wav");
     for _ in 0..96_000 {
         writer.write_sample(STEADY).expect("write");
@@ -547,16 +677,28 @@ fn a_gain_held_by_its_envelope(dir: &std::path::Path) -> Engine {
     engine
         .project
         .execute_all(vec![
-            TrackAction::AddTrack { track: Track::new(TrackId(1), "Steady") }.into(),
-            ItemAction::AddItem { item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0) }.into(),
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Steady"),
+            }
+            .into(),
+            ItemAction::AddItem {
+                item: audio_item::AudioItem::new(path.display().to_string()).item(ItemId(1), TrackId(1), 0.0, 2.0),
+            }
+            .into(),
         ])
         .unwrap();
     add(&engine, 1, gain_slot(10, 0.0));
     let envelope = Envelope {
         points: vec![curve::Point::new(0.0, 48.0 / 72.0)],
-        ..Envelope::new(EnvelopeId(1), parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)))
+        ..Envelope::new(
+            EnvelopeId(1),
+            parameters::Address::new(parameters::Holder::Slot(10), parameters::ParameterId::Number(0)),
+        )
     };
-    engine.project.execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope })).unwrap();
+    engine
+        .project
+        .execute(ProjectAction::Automation(AutomationAction::AddEnvelope { envelope }))
+        .unwrap();
     engine
 }
 
@@ -564,7 +706,10 @@ fn a_gain_held_by_its_envelope(dir: &std::path::Path) -> Engine {
 fn is_gained_by(heard: &[f32], db: f64, when: &str) {
     let expected = STEADY * sound::gain_factor(db, false);
     for (n, sample) in heard.iter().enumerate().skip(4_800) {
-        assert!((sample / expected - 1.0).abs() < 1e-5, "{when}, frame {n}: {sample} against {expected}");
+        assert!(
+            (sample / expected - 1.0).abs() < 1e-5,
+            "{when}, frame {n}: {sample} against {expected}"
+        );
     }
 }
 
@@ -579,20 +724,41 @@ fn an_envelope_follows_its_block_when_the_chain_is_reordered() {
     add(&engine, 1, gain_slot(11, -6.0));
     let order = || -> Vec<String> {
         let state = engine.project.state();
-        let chain = state.effects.chain(effect_chains::Owner::Track(TrackId(1))).expect("track 1's chain");
-        chain.layer(signal::MAIN).expect("its one layer").blocks.iter().map(|block| block.id.clone()).collect()
+        let chain = state
+            .effects
+            .chain(effect_chains::Owner::Track(TrackId(1)))
+            .expect("track 1's chain");
+        chain
+            .layer(signal::MAIN)
+            .expect("its one layer")
+            .blocks
+            .iter()
+            .map(|block| block.id.clone())
+            .collect()
     };
     let envelopes = engine.project.state().automation.envelopes().to_vec();
     assert_eq!(order(), ["10", "11"]);
     is_gained_by(&from_the_start(&engine, 9_600), -18.0, "in the order they were added");
-    let action = signal::ChainAction::MoveBlock { layer: signal::MAIN.into(), block: "11".into(), to: 0, to_layer: None };
+    let action = signal::ChainAction::MoveBlock {
+        layer: signal::MAIN.into(),
+        block: "11".into(),
+        to: 0,
+        to_layer: None,
+    };
     engine
         .project
-        .execute(ProjectAction::Effects(effect_chains::EffectsAction { owner: effect_chains::Owner::Track(TrackId(1)), action }))
+        .execute(ProjectAction::Effects(effect_chains::EffectsAction {
+            owner: effect_chains::Owner::Track(TrackId(1)),
+            action,
+        }))
         .unwrap();
     assert_eq!(order(), ["11", "10"], "swapped");
     is_gained_by(&from_the_start(&engine, 9_600), -18.0, "swapped");
-    assert_eq!(engine.project.state().automation.envelopes(), envelopes, "the envelope itself is as it was");
+    assert_eq!(
+        engine.project.state().automation.envelopes(),
+        envelopes,
+        "the envelope itself is as it was"
+    );
 }
 
 /// Loading a preset, of the block, of its layer or of the whole chain, sets
@@ -623,7 +789,11 @@ fn a_preset_change_keeps_every_envelope_on_its_parameter() {
         let value = json!({"id": level, "owner": owner, "layer": "Main", "block": "10"});
         run(&engine, &format!("presets.load_{level}_preset"), value).unwrap();
         assert!((own() - 6.0).abs() < 1e-9, "the {level} preset is loaded: {} dB", own());
-        assert_eq!(engine.project.state().automation.envelopes(), envelopes, "the {level} preset left the envelope as it was");
+        assert_eq!(
+            engine.project.state().automation.envelopes(),
+            envelopes,
+            "the {level} preset left the envelope as it was"
+        );
         is_gained_by(&from_the_start(&engine, 9_600), -12.0, &format!("with the {level} preset"));
     }
 }

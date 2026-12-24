@@ -140,7 +140,10 @@ impl Curves {
     /// `item`'s envelopes for a clip of it starting at its own position,
     /// at `per_second` frames a second; none when it has none.
     pub fn of(item: &Item, curves: &item::ItemCurves, per_second: f64) -> Option<Curves> {
-        let (take, take_scaling) = curves.take_at(item.position + 1e-9).map(|take| (take.volume.clone(), take.scaling)).unwrap_or_default();
+        let (take, take_scaling) = curves
+            .take_at(item.position + 1e-9)
+            .map(|take| (take.volume.clone(), take.scaling))
+            .unwrap_or_default();
         let made = Curves {
             shift: item.position - curves.origin,
             per_frame: 1.0 / per_second,
@@ -165,7 +168,9 @@ impl Curves {
         if value(2, &self.mute, 0.0) > 0.5 {
             return (0.0, 0.0);
         }
-        let gain = |n: usize, points: &[curve::Point], scaling: curve::Scaling| self.walk.value(n, points, at).map_or(1.0, |value| scaling.gain(value));
+        let gain = |n: usize, points: &[curve::Point], scaling: curve::Scaling| {
+            self.walk.value(n, points, at).map_or(1.0, |value| scaling.gain(value))
+        };
         let gain = gain(0, &self.volume, self.volume_scaling) * gain(1, &self.take, self.take_scaling);
         let (left, right) = mixer::balance(pan + value(3, &self.pan, 0.0));
         (gain * left, gain * right)
@@ -227,7 +232,13 @@ impl Media<'_> {
     fn locate(&self, clip: &Clip, at: i64) -> Option<i64> {
         match self {
             Media::Resident(media) => clip.wrapped(at, media.frames() as i64),
-            Media::Window(_, frames, _) | Media::Tuned(_, frames, _) => if clip.looped { (at >= 0).then_some(at) } else { (0..*frames as i64).contains(&at).then_some(at) },
+            Media::Window(_, frames, _) | Media::Tuned(_, frames, _) => {
+                if clip.looped {
+                    (at >= 0).then_some(at)
+                } else {
+                    (0..*frames as i64).contains(&at).then_some(at)
+                }
+            }
         }
     }
 
@@ -258,9 +269,16 @@ impl Media<'_> {
 enum Feed<'a> {
     Resident(&'a Decoded),
     /// A window, read a request at a time: what the last request found.
-    Streamed { window: &'a Window, reading: Option<media::Reading<'a>> },
+    Streamed {
+        window: &'a Window,
+        reading: Option<media::Reading<'a>>,
+    },
     /// Tuned, a request at a time.
-    Tuned { raw: Raw<'a>, take: &'a dyn vocal_tuning::TunedTake, held: std::sync::MutexGuard<'a, tuned::Held> },
+    Tuned {
+        raw: Raw<'a>,
+        take: &'a dyn vocal_tuning::TunedTake,
+        held: std::sync::MutexGuard<'a, tuned::Held>,
+    },
 }
 
 /// A clip's frames as its voice reads them: by content frame, looped or
@@ -347,10 +365,15 @@ impl voice::Frames for ClipFrames<'_> {
         if at < floor || at > ceiling {
             return 0.0;
         }
-        let Ok(at) = usize::try_from(at.saturating_add(*later)) else { return 0.0 };
+        let Ok(at) = usize::try_from(at.saturating_add(*later)) else {
+            return 0.0;
+        };
         match feed {
             Feed::Resident(media) => (0..media.channel_count()).filter_map(|n| media.channel(n).get(at)).sum(),
-            Feed::Streamed { window, reading: Some(reading) } if at < window.frames() => (0..window.channel_count()).map(|n| reading.sample(at as u64, n)).sum(),
+            Feed::Streamed {
+                window,
+                reading: Some(reading),
+            } if at < window.frames() => (0..window.channel_count()).map(|n| reading.sample(at as u64, n)).sum(),
             // A guide is never tuned.
             Feed::Streamed { .. } | Feed::Tuned { .. } => 0.0,
         }
@@ -387,12 +410,19 @@ impl voice::Frames for ClipFrames<'_> {
         }
         match &self.feed {
             Feed::Resident(media) => {
-                let Some(at) = self.clip.wrapped(at, media.frames() as i64) else { return (0.0, 0.0) };
-                self.clip.sample(media.channel_count(), |n| media.channel(n).get(at as usize).copied().unwrap_or(0.0))
+                let Some(at) = self.clip.wrapped(at, media.frames() as i64) else {
+                    return (0.0, 0.0);
+                };
+                self.clip
+                    .sample(media.channel_count(), |n| media.channel(n).get(at as usize).copied().unwrap_or(0.0))
             }
             Feed::Streamed { window, reading } => {
                 let Some(reading) = reading else { return (0.0, 0.0) };
-                let inside = if self.clip.looped { at >= 0 } else { (0..window.frames() as i64).contains(&at) };
+                let inside = if self.clip.looped {
+                    at >= 0
+                } else {
+                    (0..window.frames() as i64).contains(&at)
+                };
                 if !inside {
                     return (0.0, 0.0);
                 }
@@ -424,7 +454,10 @@ impl Clip {
     /// The timeline frames of `run` the clip covers.
     fn span(&self, run: &Run) -> (i64, i64) {
         let run_start = run.position.0;
-        (run_start.max(self.start), (run_start + i64::from(run.frames)).min(self.start + self.length))
+        (
+            run_start.max(self.start),
+            (run_start + i64::from(run.frames)).min(self.start + self.length),
+        )
     }
 
     /// A streamed clip tells its window where it reads from: the frame
@@ -514,16 +547,37 @@ impl Clip {
     }
 
     /// Item frames `from..until` of the clip, its recording tuned.
-    fn play_tuned<'a>(&'a self, run: &Run, out: &mut AudioBuffer, (from, until): (i64, i64), tuned: &'a Tuned, mut held: std::sync::MutexGuard<'a, tuned::Held>) {
+    fn play_tuned<'a>(
+        &'a self,
+        run: &Run,
+        out: &mut AudioBuffer,
+        (from, until): (i64, i64),
+        tuned: &'a Tuned,
+        mut held: std::sync::MutexGuard<'a, tuned::Held>,
+    ) {
         let raw = match &self.media {
             Source::Resident(media) => Raw::Resident(media),
             Source::Streamed(window) => Raw::Window(window),
         };
         if let How::Vocoder(voice) = &self.how {
-            let feed = Feed::Tuned { raw, take: &*tuned.take, held };
+            let feed = Feed::Tuned {
+                raw,
+                take: &*tuned.take,
+                held,
+            };
             // By its own sound, never a guide's: the guide isn't sung at the
             // pitches this is.
-            return self.vocode(run, out, (from, until), voice, &mut ClipFrames { clip: self, feed, guide: None });
+            return self.vocode(
+                run,
+                out,
+                (from, until),
+                voice,
+                &mut ClipFrames {
+                    clip: self,
+                    feed,
+                    guide: None,
+                },
+            );
         }
         let mut k = from;
         while k < until {
@@ -531,7 +585,12 @@ impl Clip {
             let reads = self.reads((k, end));
             // Silent only past any rate a voice is played at.
             if held.fill(&*tuned.take, raw, self.looped, reads) {
-                self.read(run, out, (k, end), Media::Tuned(&held, raw.frames() as usize, tuned::channels(raw.channel_count())));
+                self.read(
+                    run,
+                    out,
+                    (k, end),
+                    Media::Tuned(&held, raw.frames() as usize, tuned::channels(raw.channel_count())),
+                );
             }
             k = end;
         }
@@ -552,7 +611,11 @@ impl Clip {
                 let below = position.floor();
                 let frac = (position - below) as f32;
                 let at = media.locate(self, below as i64)?;
-                let next = if self.looped { media.locate(self, below as i64 + 1).unwrap_or(at) } else { (at + 1).min(frames - 1) };
+                let next = if self.looped {
+                    media.locate(self, below as i64 + 1).unwrap_or(at)
+                } else {
+                    (at + 1).min(frames - 1)
+                };
                 Some(self.sample(count, |n| {
                     let (a, b) = (media.get(at as usize, n), media.get(next as usize, n));
                     a + (b - a) * frac
@@ -609,7 +672,6 @@ impl Clip {
         };
         ((level * left) as f32, (level * right) as f32)
     }
-
 }
 
 /// The audio items of one track, played.
@@ -671,14 +733,18 @@ impl Processor for AudioItemPlayerProcessor {
             // rendered ahead: read from the history ([`varispeed`]).
             if keep_pitch && (!run.on_samples() || history.holds(&run) || history.kept_off(&run)) {
                 let mut most = 0;
-                history.play_kept(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                history.play_kept(&run, out, |ahead, chunk| {
+                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32)
+                });
                 sounding += most;
             } else if run.on_samples() && !history.holds(&run) {
                 sounding += clips.iter().filter(|clip| clip.play(&run, out)).count() as u32;
                 history.keep(&run, out);
             } else {
                 let mut most = 0;
-                history.play(&run, out, |ahead, chunk| most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32));
+                history.play(&run, out, |ahead, chunk| {
+                    most = most.max(clips.iter().filter(|clip| clip.play(ahead, chunk)).count() as u32)
+                });
                 sounding += most;
             }
         });
@@ -731,7 +797,12 @@ pub fn clip<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&Audi
 
 /// [`clip`], keeping `voice` when it plays what this item's would (so an
 /// edit elsewhere doesn't start its vocoder again).
-pub fn clip_reusing<M: Into<Source>>(item: &Item, rate: SampleRate, media: impl Fn(&AudioItem) -> Option<M>, voice: Option<&Arc<Voice>>) -> Option<Clip> {
+pub fn clip_reusing<M: Into<Source>>(
+    item: &Item,
+    rate: SampleRate,
+    media: impl Fn(&AudioItem) -> Option<M>,
+    voice: Option<&Arc<Voice>>,
+) -> Option<Clip> {
     clip_with(item, rate, media, voice, None)
 }
 
@@ -750,7 +821,9 @@ pub fn clip_with<M: Into<Source>>(
     let frames = |seconds: f64| rate.samples(Seconds(seconds)).0;
     let start = frames(item.position);
     let per_second = f64::from(rate.hz());
-    let pitch = curves.map(|curves| (curves.pitch.clone(), item.position - curves.origin)).filter(|(points, _)| !points.is_empty());
+    let pitch = curves
+        .map(|curves| (curves.pitch.clone(), item.position - curves.origin))
+        .filter(|(points, _)| !points.is_empty());
     let how = how(item, per_second, voice, pitch);
     Some(Clip {
         start,
@@ -763,10 +836,14 @@ pub fn clip_with<M: Into<Source>>(
         pan: audio.pan,
         channels: audio.channels,
         media: media(&audio)?.into(),
-        guide: audio.guide.as_ref().filter(|_| matches!(how, How::Vocoder(_)) && !item.loop_source && !item.reversed).and_then(|guide| {
-            let guiding = AudioItem::new(guide.source.0.clone());
-            Some((media(&guiding)?.into(), frames(guide.later)))
-        }),
+        guide: audio
+            .guide
+            .as_ref()
+            .filter(|_| matches!(how, How::Vocoder(_)) && !item.loop_source && !item.reversed)
+            .and_then(|guide| {
+                let guiding = AudioItem::new(guide.source.0.clone());
+                Some((media(&guiding)?.into(), frames(guide.later)))
+            }),
         how,
         looped: item.loop_source,
         curves: curves.and_then(|curves| Curves::of(item, curves, per_second)),
@@ -795,8 +872,12 @@ fn how(item: &Item, per_second: f64, voice: Option<&Arc<Voice>>, pitch: Option<(
     let with_rate = !item.preserve_pitch;
     let (curve, shift) = pitch.unwrap_or_default();
     match voice {
-        Some(voice) if voice.plays(&warp, item.pitch, with_rate) && voice.pitch_curve == curve && voice.curve_shift == shift => How::Vocoder(voice.clone()),
-        _ => How::Vocoder(Arc::new(Voice::new(warp, item.pitch, with_rate, per_second).with_pitch_curve(curve, shift))),
+        Some(voice) if voice.plays(&warp, item.pitch, with_rate) && voice.pitch_curve == curve && voice.curve_shift == shift => {
+            How::Vocoder(voice.clone())
+        }
+        _ => How::Vocoder(Arc::new(
+            Voice::new(warp, item.pitch, with_rate, per_second).with_pitch_curve(curve, shift),
+        )),
     }
 }
 
@@ -967,7 +1048,9 @@ impl ItemPlayer for Follower {
                 continue;
             }
             let distance = (landing.start - at).max(0);
-            let Some(frame) = landing.frame((at - landing.start).max(0)) else { continue };
+            let Some(frame) = landing.frame((at - landing.start).max(0)) else {
+                continue;
+            };
             let key = Arc::as_ptr(&landing.window) as usize;
             let best = nearest.entry(key).or_insert((i64::MAX, 0, landing));
             if distance < best.0 {
@@ -975,7 +1058,9 @@ impl ItemPlayer for Follower {
             }
         }
         for (_, frame, landing) in nearest.into_values() {
-            let Ok(mut file) = self.media.read(landing.source.clone()) else { continue };
+            let Ok(mut file) = self.media.read(landing.source.clone()) else {
+                continue;
+            };
             landing.window.land(file.as_mut(), frame);
         }
     }
@@ -992,14 +1077,22 @@ impl ItemPlayer for Follower {
         let mut old_takes = std::mem::take(&mut *takes);
         let (open, kept) = (RefCell::new(std::mem::take(&mut *windows)), RefCell::new(HashMap::new()));
         let missing = RefCell::new(std::mem::take(&mut *self.missing.lock().unwrap_or_else(PoisonError::into_inner)));
-        missing.borrow_mut().retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
+        missing
+            .borrow_mut()
+            .retain(|_, tried: &mut std::time::Instant| tried.elapsed() < RETRY_MISSING);
         let clips: Vec<Clip> = items
             .iter()
             .filter_map(|item| {
-                let tuned = (item.kind == KIND).then(|| self.tuned(item, old_takes.remove(&item.id))).flatten().map(|take| {
-                    takes.insert(item.id, (item.data.clone(), take.clone()));
-                    Tuned { take, room: self.room.get_or_init(|| Arc::new(Room::new())).clone() }
-                });
+                let tuned = (item.kind == KIND)
+                    .then(|| self.tuned(item, old_takes.remove(&item.id)))
+                    .flatten()
+                    .map(|take| {
+                        takes.insert(item.id, (item.data.clone(), take.clone()));
+                        Tuned {
+                            take,
+                            room: self.room.get_or_init(|| Arc::new(Room::new())).clone(),
+                        }
+                    });
                 // A window of its own opens on the first frame read.
                 let first = first_frame(item, self.rate);
                 let from = u64::try_from(if item.reversed { first } else { first_read(tuned.as_ref(), first) }).unwrap_or(0);
@@ -1010,7 +1103,10 @@ impl ItemPlayer for Follower {
                     if missing.borrow().contains_key(&source) {
                         return None;
                     }
-                    let way = media::Way { reversed: item.reversed, looped: item.loop_source };
+                    let way = media::Way {
+                        reversed: item.reversed,
+                        looped: item.loop_source,
+                    };
                     if !way.reversed {
                         // The file's window, shared: opened once, at its
                         // start (its head the file's first frames). A
@@ -1018,7 +1114,12 @@ impl ItemPlayer for Follower {
                         // shares it too (REAPER loops every item it
                         // imports: the Coco mix's 2,900 slices opened a
                         // window and read a second of head each).
-                        let window = kept_shared.borrow().get(&source).cloned().or_else(|| old_shared.borrow_mut().remove(&source)).or_else(|| self.media.stream(source.clone(), 0, media::Way::FORWARD));
+                        let window = kept_shared
+                            .borrow()
+                            .get(&source)
+                            .cloned()
+                            .or_else(|| old_shared.borrow_mut().remove(&source))
+                            .or_else(|| self.media.stream(source.clone(), 0, media::Way::FORWARD));
                         if let Some(window) = window.filter(|window| !way.looped || ends_inside(item, self.rate, window.info().frames)) {
                             unlooped.set(way.looped);
                             kept_shared.borrow_mut().insert(source.clone(), window.clone());

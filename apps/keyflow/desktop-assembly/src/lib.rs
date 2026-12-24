@@ -50,8 +50,8 @@ use transport::{TransportAction, TransportState};
 use transport_engine::TransportController;
 
 pub use chain::Mix;
-pub use keyboards::keyboards;
 use chain::{Chain, MAX_FRAMES, PIANO};
+pub use keyboards::keyboards;
 
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;

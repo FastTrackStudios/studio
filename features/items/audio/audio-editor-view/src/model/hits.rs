@@ -9,7 +9,8 @@ use audio_editor_canvas::Standing;
 use edit_classes_dsp as classes;
 use editing::service::Song;
 use editing::{
-    ClassLabel, ClassSpec, DetectPatch, EditGroup, EditGroupId, EditRequest, Editing, EditingAction, Event, EventId, EventMark, Flag, GroupTrack, Playing, Preset, Shift,
+    ClassLabel, ClassSpec, DetectPatch, EditGroup, EditGroupId, EditRequest, Editing, EditingAction, Event, EventId, EventMark, Flag,
+    GroupTrack, Playing, Preset, Shift,
 };
 use item::Items;
 use project::ProjectState;
@@ -60,15 +61,26 @@ impl Heard {
     /// plays nowhere, and isn't drawn.
     #[must_use]
     pub fn marks(&self, group: Option<EditGroupId>, side: Side) -> Rc<[Mark]> {
-        let Some(group) = group.and_then(|id| self.editing.group(id)) else { return Rc::new([]) };
-        let song = Song { editing: self.editing.clone(), items: self.items.clone(), ..Song::default() };
+        let Some(group) = group.and_then(|id| self.editing.group(id)) else {
+            return Rc::new([]);
+        };
+        let song = Song {
+            editing: self.editing.clone(),
+            items: self.items.clone(),
+            ..Song::default()
+        };
         let playing = (side == Side::Playing).then(|| Playing::of(&song, group));
         let mut out: Vec<Mark> = group
             .events
             .iter()
             .filter_map(|event| {
                 let at = playing.as_ref().map_or(Some(event.at), |playing| playing.plays(event))?;
-                Some(Mark { id: event.id.clone(), class: event.class.clone(), at, standing: standing(event) })
+                Some(Mark {
+                    id: event.id.clone(),
+                    class: event.class.clone(),
+                    at,
+                    standing: standing(event),
+                })
             })
             .collect();
         out.sort_by(|a, b| a.at.total_cmp(&b.at));
@@ -92,24 +104,44 @@ pub fn next<'a>(marks: &'a [Mark], picked: &Picked, playhead: f64, forward: bool
 #[must_use]
 pub fn within(marks: &[Mark], (from, to): (f64, f64), wanted: impl Fn(&ClassLabel) -> bool) -> Picked {
     let (from, to) = (from.min(to), from.max(to));
-    marks.iter().filter(|mark| mark.at >= from && mark.at <= to && wanted(&mark.class)).map(|mark| mark.id.clone()).collect()
+    marks
+        .iter()
+        .filter(|mark| mark.at >= from && mark.at <= to && wanted(&mark.class))
+        .map(|mark| mark.id.clone())
+        .collect()
 }
 
 /// `ids` moved `ms` later, each now placed by hand.
 #[must_use]
 pub fn moved(id: EditGroupId, ids: &Picked, ms: f64) -> Vec<EditingAction> {
-    ids.iter().map(|event| EditingAction::MoveEvent { id, event: event.clone(), to: Shift::By { ms } }).collect()
+    ids.iter()
+        .map(|event| EditingAction::MoveEvent {
+            id,
+            event: event.clone(),
+            to: Shift::By { ms },
+        })
+        .collect()
 }
 
 /// `ids` locked, or, all locked already, let go again.
 #[must_use]
 pub fn locked(group: &EditGroup, ids: &Picked) -> Vec<EditingAction> {
-    vec![EditingAction::MarkEvents { id: group.id, ids: ids.iter().cloned().collect(), mark: EventMark { approve: Some(!all_locked(group, ids)), ..EventMark::default() } }]
+    vec![EditingAction::MarkEvents {
+        id: group.id,
+        ids: ids.iter().cloned().collect(),
+        mark: EventMark {
+            approve: Some(!all_locked(group, ids)),
+            ..EventMark::default()
+        },
+    }]
 }
 
 #[must_use]
 pub fn removed(id: EditGroupId, ids: &Picked) -> Vec<EditingAction> {
-    vec![EditingAction::RemoveEditEvents { id, ids: ids.iter().cloned().collect() }]
+    vec![EditingAction::RemoveEditEvents {
+        id,
+        ids: ids.iter().cloned().collect(),
+    }]
 }
 
 fn next_id(project: &ProjectState) -> EditGroupId {
@@ -123,10 +155,23 @@ pub fn group(project: &ProjectState, shown: &Shown) -> EditGroup {
     if let Some(group) = shown.group.and_then(|id| project.editing.group(id)) {
         return group.clone();
     }
-    let preset = if shown.is_kit() { classes::presets::drums() } else { Preset::plain() };
-    let only = (!shown.is_kit()).then(|| preset.classes.first().map(|class: &ClassSpec| class.label.clone())).flatten();
+    let preset = if shown.is_kit() {
+        classes::presets::drums()
+    } else {
+        Preset::plain()
+    };
+    let only = (!shown.is_kit())
+        .then(|| preset.classes.first().map(|class: &ClassSpec| class.label.clone()))
+        .flatten();
     let mut made = EditGroup::new(next_id(project), shown.name.clone(), preset);
-    made.tracks = shown.mics.iter().map(|mic| GroupTrack { key: mic.trigger, ..GroupTrack::new(mic.track, mic.class.clone().or_else(|| only.clone())) }).collect();
+    made.tracks = shown
+        .mics
+        .iter()
+        .map(|mic| GroupTrack {
+            key: mic.trigger,
+            ..GroupTrack::new(mic.track, mic.class.clone().or_else(|| only.clone()))
+        })
+        .collect();
     made
 }
 
@@ -138,8 +183,13 @@ fn made(project: &ProjectState, shown: &Shown) -> (EditGroupId, Option<Ask>) {
     }
     let id = next_id(project);
     let ask = match shown.folder {
-        Some(folder) => Ask::Edit(EditRequest::SetUpKit { group: id, folder: Some(folder) }),
-        None => Ask::Editing(EditingAction::AddEditGroup { group: group(project, shown) }),
+        Some(folder) => Ask::Edit(EditRequest::SetUpKit {
+            group: id,
+            folder: Some(folder),
+        }),
+        None => Ask::Editing(EditingAction::AddEditGroup {
+            group: group(project, shown),
+        }),
     };
     (id, Some(ask))
 }
@@ -148,7 +198,13 @@ fn made(project: &ProjectState, shown: &Shown) -> (EditGroupId, Option<Ask>) {
 #[must_use]
 pub fn find(project: &ProjectState, shown: &Shown, class: Option<&ClassLabel>) -> Vec<Ask> {
     let (group, made) = made(project, shown);
-    let detect = EditRequest::Detect { group, span: None, classes: class.into_iter().cloned().collect(), all_takes: false, settings: DetectPatch::default() };
+    let detect = EditRequest::Detect {
+        group,
+        span: None,
+        classes: class.into_iter().cloned().collect(),
+        all_takes: false,
+        settings: DetectPatch::default(),
+    };
     made.into_iter().chain([Ask::Edit(detect)]).collect()
 }
 
@@ -157,10 +213,24 @@ pub fn find(project: &ProjectState, shown: &Shown, class: Option<&ClassLabel>) -
 #[must_use]
 pub fn sensed(group: EditGroupId, class: &ClassLabel, sensitivity_db: f64) -> Vec<Ask> {
     let classes = vec![class.clone()];
-    let patch = DetectPatch { sensitivity_db: Some(sensitivity_db), ..DetectPatch::default() };
+    let patch = DetectPatch {
+        sensitivity_db: Some(sensitivity_db),
+        ..DetectPatch::default()
+    };
     vec![
-        Ask::Editing(EditingAction::SetDetectSettings { id: group, patch, classes: classes.clone(), reset: false }),
-        Ask::Edit(EditRequest::Detect { group, span: None, classes, all_takes: false, settings: DetectPatch::default() }),
+        Ask::Editing(EditingAction::SetDetectSettings {
+            id: group,
+            patch,
+            classes: classes.clone(),
+            reset: false,
+        }),
+        Ask::Edit(EditRequest::Detect {
+            group,
+            span: None,
+            classes,
+            all_takes: false,
+            settings: DetectPatch::default(),
+        }),
     ]
 }
 
@@ -175,7 +245,14 @@ pub fn sensitivity(group: &EditGroup, class: &ClassLabel) -> f64 {
 #[must_use]
 pub fn added(project: &ProjectState, shown: &Shown, side: Side, class: ClassLabel, at: f64) -> Vec<Ask> {
     let (group, made) = made(project, shown);
-    let add = EditRequest::AddSnappedEvent { group, class, at, now: side == Side::Playing, snap: true, note: String::new() };
+    let add = EditRequest::AddSnappedEvent {
+        group,
+        class,
+        at,
+        now: side == Side::Playing,
+        snap: true,
+        note: String::new(),
+    };
     made.into_iter().chain([Ask::Edit(add)]).collect()
 }
 
@@ -200,7 +277,10 @@ pub fn mic_changed(project: &ProjectState, shown: &Shown, track: TrackId, change
     if project.editing.group(group.id).is_none() {
         return vec![EditingAction::AddEditGroup { group }];
     }
-    vec![EditingAction::SetGroupTracks { id: group.id, tracks: group.tracks }]
+    vec![EditingAction::SetGroupTracks {
+        id: group.id,
+        tracks: group.tracks,
+    }]
 }
 
 /// What the small menu over the lanes offers.
@@ -227,7 +307,13 @@ pub fn drums_of(group: &EditGroup, track: TrackId, now: Option<&ClassLabel>) -> 
         .into_iter()
         .map(Some)
         .chain([None])
-        .map(|class| (class.as_ref().map_or_else(|| "None".to_owned(), |class| class.0.clone()), class.as_ref() == now, Offer::Drum(track, class)))
+        .map(|class| {
+            (
+                class.as_ref().map_or_else(|| "None".to_owned(), |class| class.0.clone()),
+                class.as_ref() == now,
+                Offer::Drum(track, class),
+            )
+        })
         .collect()
 }
 
@@ -236,7 +322,11 @@ pub fn drums_of(group: &EditGroup, track: TrackId, now: Option<&ClassLabel>) -> 
 #[must_use]
 pub fn offers(on: Option<f64>, all_locked: bool, class: Option<&ClassLabel>, at: f64) -> Vec<Row> {
     if let Some(cut) = on {
-        return vec![("Slice at it".to_owned(), false, Offer::Slice(cut)), (if all_locked { "Unlock" } else { "Lock" }.to_owned(), false, Offer::Lock), ("Delete".to_owned(), false, Offer::Remove)];
+        return vec![
+            ("Slice at it".to_owned(), false, Offer::Slice(cut)),
+            (if all_locked { "Unlock" } else { "Lock" }.to_owned(), false, Offer::Lock),
+            ("Delete".to_owned(), false, Offer::Remove),
+        ];
     }
     let slice = ("Slice here".to_owned(), false, Offer::Slice(at));
     let Some(class) = class else { return vec![slice] };

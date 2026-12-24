@@ -35,9 +35,7 @@ const DIVE: &str = "#fb923c";
 /// Where an open E lands `s` semitones away — the key a standard-tuned
 /// guitar plays in.
 fn key_of(s: i32) -> &'static str {
-    const KEYS: [&str; 12] = [
-        "E", "F", "F♯", "G", "A♭", "A", "B♭", "B", "C", "C♯", "D", "E♭",
-    ];
+    const KEYS: [&str; 12] = ["E", "F", "F♯", "G", "A♭", "A", "B♭", "B", "C", "C♯", "D", "E♭"];
     KEYS[s.rem_euclid(12) as usize]
 }
 
@@ -52,8 +50,7 @@ fn step_param(addr: &str) -> ParamInfo {
         })
         .collect();
     let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let mut p =
-        ParamInfo::new(addr, "Transpose", Range::linear(-12.0, 12.0, Unit::None)).choice(&refs);
+    let mut p = ParamInfo::new(addr, "Transpose", Range::linear(-12.0, 12.0, Unit::None)).choice(&refs);
     p.default = 0.5;
     p.featured = true;
     p
@@ -61,20 +58,10 @@ fn step_param(addr: &str) -> ParamInfo {
 
 /// A readout of `addr` as its display text (a choice's name), lit, in the
 /// panel's lettering, centred on `cy` across `w`.
-fn name_readout(
-    b: &mut Builder<'_>,
-    parent: NodeId,
-    addr: &str,
-    (x, cy, w): (f64, f64, f64),
-    size: f64,
-    color: &str,
-) -> NodeId {
+fn name_readout(b: &mut Builder<'_>, parent: NodeId, addr: &str, (x, cy, w): (f64, f64, f64), size: f64, color: &str) -> NodeId {
     use frame::document::proto::{NodeKind, TextAlign, TextData};
     let h = (size * 1.3).ceil();
-    let root = b.add(
-        parent,
-        draw::frame(&format!("{addr} readout"), x, cy - h / 2.0, w, h),
-    );
+    let root = b.add(parent, draw::frame(&format!("{addr} readout"), x, cy - h / 2.0, w, h));
     if let Some(n) = b.scene.node_mut(root) {
         n.layout_child.resize_x = Some(ResizeX::Stretch);
     }
@@ -98,12 +85,7 @@ fn name_readout(
 }
 
 /// A dark glass screen in `p`, stretching with the unit.
-fn screen(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    name: &str,
-    (x, y, w, h): (f64, f64, f64, f64),
-) -> NodeId {
+fn screen(b: &mut Builder<'_>, p: NodeId, name: &str, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
     let mut s = draw::frame(name, x, y, w, h);
     s.fills = vec![draw::linear(180.0, &[(0.0, "#0c0d10"), (1.0, "#08090b")])];
     s.clips_content = true;
@@ -116,21 +98,10 @@ fn screen(
 fn panel(b: &mut Builder<'_>, root: NodeId, w: f64, top: &str, bottom: &str) -> NodeId {
     let mut p = draw::frame("Panel", 0.0, 0.0, w, H);
     p.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
-    b.add(
-        root,
-        draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-    )
+    b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]))
 }
 
-fn knob(
-    b: &mut Builder<'_>,
-    p: NodeId,
-    addr: &str,
-    legend: &str,
-    d: f64,
-    at: (f64, f64),
-    pointer: &str,
-) -> NodeId {
+fn knob(b: &mut Builder<'_>, p: NodeId, addr: &str, legend: &str, d: f64, at: (f64, f64), pointer: &str) -> NodeId {
     let ptr = format!("pointer={pointer}");
     let opts = [
         "color=#1c1d21",
@@ -150,14 +121,7 @@ const DNS: &str = "dive";
 /// over the chromatic strip. `k` scales its lettering.
 fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     ui::silk(b, s, "PLAYS IN", sw / 2.0, 14.0 * k, 6.5 * k, DIM, 800.0);
-    name_readout(
-        b,
-        s,
-        &format!("{TNS}/semitones"),
-        (6.0, 40.0 * k, sw - 12.0),
-        21.0 * k,
-        KEY,
-    );
+    name_readout(b, s, &format!("{TNS}/semitones"), (6.0, 40.0 * k, sw - 12.0), 21.0 * k, KEY);
     // The chromatic strip, −12…+12: a cell a semitone, the naturals
     // light, the sharps dark, the octaves and the open E marked.
     let cells = 25.0;
@@ -174,14 +138,7 @@ fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
         b.add(
             strip,
             draw::rounded(
-                draw::rect(
-                    "key",
-                    f64::from(i) * cw + 0.5,
-                    0.0,
-                    cw - 1.0,
-                    kh,
-                    draw::solid(fill),
-                ),
+                draw::rect("key", f64::from(i) * cw + 0.5, 0.0, cw - 1.0, kh, draw::solid(fill)),
                 2.0,
             ),
         );
@@ -189,14 +146,7 @@ fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     // The open E, where the strip starts from.
     b.add(
         strip,
-        draw::rect(
-            "open E",
-            12.0 * cw + cw / 2.0 - 0.75,
-            -4.0,
-            1.5,
-            kh + 8.0,
-            draw::solid("#ffffff60"),
-        ),
+        draw::rect("open E", 12.0 * cw + cw / 2.0 - 0.75, -4.0, 1.5, kh + 8.0, draw::solid("#ffffff60")),
     );
     for (semis, label) in [(-12, "−OCT"), (0, "E"), (12, "+OCT")] {
         ui::silk(
@@ -215,10 +165,7 @@ fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     b.add(
         light,
         ui::glowing(
-            draw::rounded(
-                draw::rect("lit", 0.5, 2.0, cw - 1.0, kh - 4.0, draw::solid(KEY)),
-                2.0,
-            ),
+            draw::rounded(draw::rect("lit", 0.5, 2.0, cw - 1.0, kh - 4.0, draw::solid(KEY)), 2.0),
             KEY,
             0.9,
             8.0,
@@ -228,9 +175,7 @@ fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
         b,
         light,
         Motion::new(Target::X)
-            .input(format!(
-                "clamp(param({TNS}/semitones) / 12, -1, 1) * 0.5 + 0.5"
-            ))
+            .input(format!("clamp(param({TNS}/semitones) / 12, -1, 1) * 0.5 + 0.5"))
             .range(-12.0 * cw, 12.0 * cw)
             .dynamics(Dynamics::spring(320.0, 30.0)),
     );
@@ -249,13 +194,7 @@ fn key_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
 fn pitch_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     let mid = sh / 2.0;
     let y_of = |semis: f64| mid - semis / 24.0 * (sh / 2.0 - 12.0);
-    for (semis, label) in [
-        (24, "+2 OCT"),
-        (12, "+OCT"),
-        (0, "UNISON"),
-        (-12, "−OCT"),
-        (-24, "−2 OCT"),
-    ] {
+    for (semis, label) in [(24, "+2 OCT"), (12, "+OCT"), (0, "UNISON"), (-12, "−OCT"), (-24, "−2 OCT")] {
         let y = y_of(f64::from(semis));
         // Twice the screen long: it clips them, and a wider one stays ruled.
         let mut line = ui::strokes(
@@ -283,12 +222,7 @@ fn pitch_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     b.add(
         s,
         ui::glowing(
-            ui::strokes(
-                "held",
-                &[vec![(10.0, mid), (x0, mid)]],
-                2.4,
-                draw::solid("#f7f5ef"),
-            ),
+            ui::strokes("held", &[vec![(10.0, mid), (x0, mid)]], 2.4, draw::solid("#f7f5ef")),
             "#ffffff",
             0.5,
             4.0,
@@ -296,12 +230,7 @@ fn pitch_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     );
     b.add(
         s,
-        ui::strokes(
-            "unbent",
-            &[vec![(x0, mid), (sw * 2.0, mid)]],
-            1.4,
-            draw::solid("#ffffff30"),
-        ),
+        ui::strokes("unbent", &[vec![(x0, mid), (sw * 2.0, mid)]], 1.4, draw::solid("#ffffff30")),
     );
     let curve = b.add(s, draw::frame("bend", 0.0, 0.0, sw, sh));
     if let Some(n) = b.scene.node_mut(curve) {
@@ -309,21 +238,14 @@ fn pitch_screen(b: &mut Builder<'_>, s: NodeId, sw: f64, sh: f64, k: f64) {
     }
     b.add(
         curve,
-        ui::glowing(
-            ui::strokes("dive", &[bend], 2.4, draw::solid(DIVE)),
-            DIVE,
-            0.9,
-            8.0,
-        ),
+        ui::glowing(ui::strokes("dive", &[bend], 2.4, draw::solid(DIVE)), DIVE, 0.9, 8.0),
     );
     // The depth: −24 is the curve as drawn, +24 its mirror.
     motion::add(
         b,
         curve,
         Motion::new(Target::StretchY)
-            .input(format!(
-                "0.5 + 0.5 * clamp(-param({DNS}/semitones) / 24, -1, 1)"
-            ))
+            .input(format!("0.5 + 0.5 * clamp(-param({DNS}/semitones) / 24, -1, 1)"))
             .range(-1.0, 1.0)
             .pivot(0.5, mid / sh)
             .dynamics(Dynamics::spring(300.0, 28.0)),
@@ -367,35 +289,14 @@ pub fn transpose_unit() -> Face {
         key_screen(b, s, sw, sh, 1.0);
 
         // ── Its knobs ───────────────────────────────────────────────────
-        let k = knob(
-            b,
-            p,
-            &format!("{NS}/semitones"),
-            "Key",
-            46.0,
-            (W * 0.3, 222.0),
-            KEY,
-        );
+        let k = knob(b, p, &format!("{NS}/semitones"), "Key", 46.0, (W * 0.3, 222.0), KEY);
         let _ = k;
-        knob(
-            b,
-            p,
-            &format!("{NS}/cents"),
-            "Fine",
-            30.0,
-            (W * 0.76, 232.0),
-            "#f7f5ef",
-        );
+        knob(b, p, &format!("{NS}/cents"), "Fine", 30.0, (W * 0.76, 232.0), "#f7f5ef");
         kit::responsive(b, p, &[s]);
     });
     let params = vec![
         step_param(&format!("{NS}/semitones")),
-        ui::param(
-            &format!("{NS}/cents"),
-            "Fine",
-            Range::linear(-100.0, 100.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&format!("{NS}/cents"), "Fine", Range::linear(-100.0, 100.0, Unit::None), 0.0),
         ui::toggle(&format!("{NS}/on"), "Transpose", false),
     ];
     Face {
@@ -434,10 +335,7 @@ pub fn dive_unit() -> Face {
         let len = H - 100.0;
         b.add(
             p,
-            draw::rounded(
-                draw::rect("slot", tx - 3.0, 50.0, 6.0, len, draw::solid("#07080a")),
-                3.0,
-            ),
+            draw::rounded(draw::rect("slot", tx - 3.0, 50.0, 6.0, len, draw::solid("#07080a")), 3.0),
         );
         crate::rig_amp::fader(
             b,
@@ -468,24 +366,12 @@ pub fn dive_unit() -> Face {
                 for i in 0..4 {
                     b.add(
                         c,
-                        draw::rect(
-                            "rib",
-                            6.0,
-                            4.0 + f64::from(i) * 4.5,
-                            cw - 12.0,
-                            1.5,
-                            draw::solid("#00000080"),
-                        ),
+                        draw::rect("rib", 6.0, 4.0 + f64::from(i) * 4.5, cw - 12.0, 1.5, draw::solid("#00000080")),
                     );
                 }
                 b.add(
                     c,
-                    ui::glowing(
-                        draw::rect("edge", 4.0, ch - 3.0, cw - 8.0, 1.5, draw::solid(DIVE)),
-                        DIVE,
-                        0.7,
-                        4.0,
-                    ),
+                    ui::glowing(draw::rect("edge", 4.0, ch - 3.0, cw - 8.0, 1.5, draw::solid(DIVE)), DIVE, 0.7, 4.0),
                 );
             },
         );
@@ -493,22 +379,11 @@ pub fn dive_unit() -> Face {
         kit::bypass(b, p, NS, tx, H - 26.0, 22.0, "amber", "On");
         kit::responsive(b, p, &[s]);
     });
-    let mut bend = ui::param(
-        &format!("{NS}/semitones"),
-        "Dive",
-        Range::linear(-24.0, 24.0, Unit::None),
-        0.0,
-    )
-    .featured();
+    let mut bend = ui::param(&format!("{NS}/semitones"), "Dive", Range::linear(-24.0, 24.0, Unit::None), 0.0).featured();
     bend.bipolar = true;
     let params = vec![
         bend,
-        ui::param(
-            &format!("{NS}/cents"),
-            "Fine",
-            Range::linear(-100.0, 100.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&format!("{NS}/cents"), "Fine", Range::linear(-100.0, 100.0, Unit::None), 0.0),
         ui::toggle(&format!("{NS}/on"), "Dive Bomb", false),
     ];
     Face {
@@ -524,10 +399,7 @@ pub fn dive_unit() -> Face {
 fn lane_panel(b: &mut Builder<'_>, root: NodeId, w: f64, top: &str, bottom: &str) -> NodeId {
     let mut p = draw::frame("Panel", 0.0, 0.0, w, kit::H);
     p.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
-    b.add(
-        root,
-        draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-    )
+    b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]))
 }
 
 /// The transposer as a phone lane: its screen wide — the key it plays in
@@ -543,50 +415,18 @@ pub fn transpose_phone() -> Face {
         let (sw, sh) = (330.0, kit::H - 20.0);
         let s = screen(b, p, "Key", (10.0, 10.0, sw, sh));
         key_screen(b, s, sw, sh, 1.35);
-        knob(
-            b,
-            p,
-            &format!("{TNS}/semitones"),
-            "Key",
-            80.0,
-            (430.0, 72.0),
-            KEY,
-        );
-        knob(
-            b,
-            p,
-            &format!("{TNS}/cents"),
-            "Fine",
-            54.0,
-            (555.0, 84.0),
-            "#f7f5ef",
-        );
+        knob(b, p, &format!("{TNS}/semitones"), "Key", 80.0, (430.0, 72.0), KEY);
+        knob(b, p, &format!("{TNS}/cents"), "Fine", 54.0, (555.0, 84.0), "#f7f5ef");
         let head = Lettering::family(family::INTER).weight(800.0);
-        kit::nameplate_top_right(
-            b,
-            p,
-            TNS,
-            tier,
-            (8.0, 30.0),
-            150.0,
-            200.0,
-            12.0,
-            (KEY, DIM),
-            |b, t| {
-                set(b, t, "TRANSPOSE", 68.0, 15.0, 14.0, KEY, &head, 0.2);
-            },
-        );
+        kit::nameplate_top_right(b, p, TNS, tier, (8.0, 30.0), 150.0, 200.0, 12.0, (KEY, DIM), |b, t| {
+            set(b, t, "TRANSPOSE", 68.0, 15.0, 14.0, KEY, &head, 0.2);
+        });
         kit::face_bypass(b, p, TNS, tier, "amber", "On");
         kit::responsive(b, p, &[s]);
     });
     let mut params = vec![
         step_param(&format!("{TNS}/semitones")),
-        ui::param(
-            &format!("{TNS}/cents"),
-            "Fine",
-            Range::linear(-100.0, 100.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&format!("{TNS}/cents"), "Fine", Range::linear(-100.0, 100.0, Unit::None), 0.0),
         ui::toggle(&format!("{TNS}/on"), "Transpose", false),
     ];
     params.extend(kit::nameplate_params(TNS));
@@ -618,17 +458,7 @@ pub fn dive_phone() -> Face {
         ui::silk(b, p, "TREADLE", tx, 12.0, 8.0, DIM, 800.0);
         b.add(
             p,
-            draw::rounded(
-                draw::rect(
-                    "slot",
-                    tx - 4.0,
-                    26.0,
-                    8.0,
-                    len - 6.0,
-                    draw::solid("#07080a"),
-                ),
-                4.0,
-            ),
+            draw::rounded(draw::rect("slot", tx - 4.0, 26.0, 8.0, len - 6.0, draw::solid("#07080a")), 4.0),
         );
         crate::rig_amp::fader(
             b,
@@ -659,61 +489,27 @@ pub fn dive_phone() -> Face {
                 for i in 0..5 {
                     b.add(
                         c,
-                        draw::rect(
-                            "rib",
-                            8.0,
-                            5.0 + f64::from(i) * 4.8,
-                            cw - 16.0,
-                            1.6,
-                            draw::solid("#00000080"),
-                        ),
+                        draw::rect("rib", 8.0, 5.0 + f64::from(i) * 4.8, cw - 16.0, 1.6, draw::solid("#00000080")),
                     );
                 }
                 b.add(
                     c,
-                    ui::glowing(
-                        draw::rect("edge", 5.0, ch - 3.5, cw - 10.0, 2.0, draw::solid(DIVE)),
-                        DIVE,
-                        0.7,
-                        4.0,
-                    ),
+                    ui::glowing(draw::rect("edge", 5.0, ch - 3.5, cw - 10.0, 2.0, draw::solid(DIVE)), DIVE, 0.7, 4.0),
                 );
             },
         );
         let head = Lettering::family(family::INTER).weight(800.0);
-        kit::nameplate_top_right(
-            b,
-            p,
-            DNS,
-            tier,
-            (8.0, 30.0),
-            150.0,
-            170.0,
-            12.0,
-            (DIVE, DIM),
-            |b, t| {
-                set(b, t, "DIVE BOMB", 66.0, 15.0, 14.0, DIVE, &head, 0.2);
-            },
-        );
+        kit::nameplate_top_right(b, p, DNS, tier, (8.0, 30.0), 150.0, 170.0, 12.0, (DIVE, DIM), |b, t| {
+            set(b, t, "DIVE BOMB", 66.0, 15.0, 14.0, DIVE, &head, 0.2);
+        });
         kit::face_bypass(b, p, DNS, tier, "amber", "On");
         kit::responsive(b, p, &[s]);
     });
-    let mut bend = ui::param(
-        &format!("{DNS}/semitones"),
-        "Dive",
-        Range::linear(-24.0, 24.0, Unit::None),
-        0.0,
-    )
-    .featured();
+    let mut bend = ui::param(&format!("{DNS}/semitones"), "Dive", Range::linear(-24.0, 24.0, Unit::None), 0.0).featured();
     bend.bipolar = true;
     let mut params = vec![
         bend,
-        ui::param(
-            &format!("{DNS}/cents"),
-            "Fine",
-            Range::linear(-100.0, 100.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&format!("{DNS}/cents"), "Fine", Range::linear(-100.0, 100.0, Unit::None), 0.0),
         ui::toggle(&format!("{DNS}/on"), "Dive Bomb", false),
     ];
     params.extend(kit::nameplate_params(DNS));

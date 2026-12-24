@@ -179,12 +179,7 @@ impl SoundsourceKind {
     /// All kinds in display order (for source pickers).
     #[must_use]
     pub const fn all() -> &'static [Self] {
-        &[
-            Self::Oscillator,
-            Self::Sample,
-            Self::PhysicalModel,
-            Self::Audio,
-        ]
+        &[Self::Oscillator, Self::Sample, Self::PhysicalModel, Self::Audio]
     }
 }
 
@@ -296,9 +291,7 @@ fn encode_document(document: &str) -> String {
 
 fn decode_document(encoded: &str) -> Option<String> {
     use base64::Engine as _;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded.as_bytes())
-        .ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded.as_bytes()).ok()?;
     String::from_utf8(bytes).ok()
 }
 
@@ -409,23 +402,11 @@ mod tests {
     #[test]
     fn block_types_classify_as_generators() {
         use crate::block::BlockType as T;
-        assert_eq!(
-            T::Oscillator.soundsource_kind(),
-            Some(SoundsourceKind::Oscillator)
-        );
-        assert_eq!(
-            T::Wavetable.soundsource_kind(),
-            Some(SoundsourceKind::Oscillator)
-        );
+        assert_eq!(T::Oscillator.soundsource_kind(), Some(SoundsourceKind::Oscillator));
+        assert_eq!(T::Wavetable.soundsource_kind(), Some(SoundsourceKind::Oscillator));
         assert_eq!(T::Sampler.soundsource_kind(), Some(SoundsourceKind::Sample));
-        assert_eq!(
-            T::Formant.soundsource_kind(),
-            Some(SoundsourceKind::PhysicalModel)
-        );
-        assert_eq!(
-            T::Harmonic.soundsource_kind(),
-            Some(SoundsourceKind::PhysicalModel)
-        );
+        assert_eq!(T::Formant.soundsource_kind(), Some(SoundsourceKind::PhysicalModel));
+        assert_eq!(T::Harmonic.soundsource_kind(), Some(SoundsourceKind::PhysicalModel));
         assert_eq!(T::Input.soundsource_kind(), Some(SoundsourceKind::Audio));
         // Processors are not generators.
         assert_eq!(T::Amp.soundsource_kind(), None);
@@ -473,8 +454,7 @@ mod tests {
                 },
             },
             BlockKind::HostChain {
-                chain: HostChainRef::new("reaper", "<FXCHAIN\n  WNDRECT 0 0 0 0\n>")
-                    .labelled("Clean"),
+                chain: HostChainRef::new("reaper", "<FXCHAIN\n  WNDRECT 0 0 0 0\n>").labelled("Clean"),
             },
             BlockKind::Sample {
                 sample: SampleRef {
@@ -503,8 +483,7 @@ mod tests {
             let tag = kind.tag();
             let holder = Holder { kind };
             let text = facet_styx::to_string(&holder).expect("write");
-            let back: Holder = facet_styx::from_str(&text)
-                .unwrap_or_else(|e| panic!("{tag} did not read back: {e}\n{text}"));
+            let back: Holder = facet_styx::from_str(&text).unwrap_or_else(|e| panic!("{tag} did not read back: {e}\n{text}"));
             assert_eq!(holder, back, "{tag}");
         }
     }

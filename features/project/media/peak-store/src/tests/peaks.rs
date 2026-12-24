@@ -12,9 +12,9 @@ use std::{
     },
 };
 
+use crate::PeakFiles;
 use jobs::{Job, JobError, JobId, Jobs};
 use media::{Built, Decoded, FakeMediaStore, MediaPeaks, MediaStoreRef, PeakStore, Planar};
-use crate::PeakFiles;
 
 const RATE: u32 = 48_000;
 const FRAMES: usize = 3 * RATE as usize;
@@ -32,7 +32,10 @@ fn media(reads: Arc<AtomicU32>) -> MediaStoreRef {
     let fake = FakeMediaStore::new();
     fake.on_read(move |_| {
         reads.fetch_add(1, Ordering::Relaxed);
-        Ok(Box::new(Planar { rate: RATE, channels: signal() }))
+        Ok(Box::new(Planar {
+            rate: RATE,
+            channels: signal(),
+        }))
     });
     Arc::new(fake)
 }
@@ -53,10 +56,17 @@ fn close_to(built: &MediaPeaks, expected: &MediaPeaks) {
     assert_eq!(built.rate, expected.rate);
     assert_eq!(built.levels.len(), expected.levels.len());
     for (level, want) in built.levels.iter().zip(&expected.levels) {
-        assert_eq!((level.samples_per_peak, level.channels, level.count()), (want.samples_per_peak, want.channels, want.count()));
+        assert_eq!(
+            (level.samples_per_peak, level.channels, level.count()),
+            (want.samples_per_peak, want.channels, want.count())
+        );
         for (k, (got, want)) in level.pairs.iter().zip(&want.pairs).enumerate() {
             let off = (got.0 - want.0).abs().max((got.1 - want.1).abs());
-            assert!(off <= 1.0 / 32_767.0 + 1e-6, "level {}, pair {k}: {got:?} against {want:?}", level.samples_per_peak);
+            assert!(
+                off <= 1.0 / 32_767.0 + 1e-6,
+                "level {}, pair {k}: {got:?} against {want:?}",
+                level.samples_per_peak
+            );
         }
     }
 }
@@ -70,7 +80,12 @@ fn a_files_peaks_are_its_min_and_max_on_reapers_ladder_and_are_cached_beside_it(
     assert!(store.peaks("Media/Tone.wav".into()).is_none());
     let built = store.build("Media/Tone.wav".into()).unwrap();
     let cache = folder.path().join("Media/Peaks/Tone.wav.sessionpeaks");
-    assert_eq!(built, Built::File { path: Some(cache.display().to_string()) });
+    assert_eq!(
+        built,
+        Built::File {
+            path: Some(cache.display().to_string())
+        }
+    );
     assert!(cache.is_file());
     let expected = MediaPeaks::of(&Decoded::new(RATE, RATE, signal()));
     close_to(&store.peaks("Media/Tone.wav".into()).unwrap(), &expected);
@@ -80,7 +95,12 @@ fn a_files_peaks_are_its_min_and_max_on_reapers_ladder_and_are_cached_beside_it(
 
     // The next store (a session opened again) reads the cache, not the file.
     let again = store_again(folder.path());
-    assert_eq!(again.build("Media/Tone.wav".into()).unwrap(), Built::Cache { path: cache.display().to_string() });
+    assert_eq!(
+        again.build("Media/Tone.wav".into()).unwrap(),
+        Built::Cache {
+            path: cache.display().to_string()
+        }
+    );
     close_to(&again.peaks("Media/Tone.wav".into()).unwrap(), &expected);
 }
 
@@ -110,7 +130,12 @@ fn a_file_that_changed_is_read_again_and_reapers_cache_is_taken() {
     let reapers = folder.path().join("Media/peaks/Tone.wav.reapeaks");
     std::fs::create_dir_all(reapers.parent().unwrap()).unwrap();
     std::fs::rename(&ours, &reapers).unwrap();
-    assert_eq!(store_again(folder.path()).build("Media/Tone.wav".into()).unwrap(), Built::Cache { path: reapers.display().to_string() });
+    assert_eq!(
+        store_again(folder.path()).build("Media/Tone.wav".into()).unwrap(),
+        Built::Cache {
+            path: reapers.display().to_string()
+        }
+    );
 }
 
 #[test]
@@ -159,7 +184,10 @@ fn building_from_the_file_is_a_job_with_its_progress() {
     let seen = jobs.0.lock().unwrap().clone();
     assert_eq!(seen.first().map(String::as_str), Some("start Peaks for Tone.wav 144000 true"));
     assert_eq!(seen.last().map(String::as_str), Some("finish"));
-    assert!(seen.contains(&"65536/144000".to_string()) && seen.contains(&"144000/144000".to_string()), "{seen:?}");
+    assert!(
+        seen.contains(&"65536/144000".to_string()) && seen.contains(&"144000/144000".to_string()),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -176,7 +204,12 @@ fn a_missing_file_draws_from_the_peaks_its_session_carries() {
     assert_eq!(crate::carried_path(session.path(), "../set in stone/Media/Tone.wav"), carried);
 
     let again = store_again(session.path());
-    assert_eq!(again.build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+    assert_eq!(
+        again.build("../set in stone/Media/Tone.wav".into()).unwrap(),
+        Built::Cache {
+            path: carried.display().to_string()
+        }
+    );
     let expected = MediaPeaks::of(&Decoded::new(RATE, RATE, signal()));
     close_to(&again.peaks("../set in stone/Media/Tone.wav".into()).unwrap(), &expected);
 }
@@ -190,11 +223,25 @@ fn media_outside_the_session_is_never_written_beside() {
     let reads = Arc::new(AtomicU32::new(0));
     let built = store(&session, &reads).build("../set in stone/Media/Tone.wav".into()).unwrap();
     let carried = session.join("Peaks/set in stone/Media/Tone.wav.reapeaks");
-    assert_eq!(built, Built::File { path: Some(carried.display().to_string()) });
+    assert_eq!(
+        built,
+        Built::File {
+            path: Some(carried.display().to_string())
+        }
+    );
     assert!(!sibling.join("Media/Peaks").exists(), "nothing written beside the media");
-    assert_eq!(std::fs::read_dir(sibling.join("Media")).unwrap().count(), 1, "the media folder holds the file alone");
+    assert_eq!(
+        std::fs::read_dir(sibling.join("Media")).unwrap().count(),
+        1,
+        "the media folder holds the file alone"
+    );
     // The next store takes the session's copy while it's current.
-    assert_eq!(store_again(&session).build("../set in stone/Media/Tone.wav".into()).unwrap(), Built::Cache { path: carried.display().to_string() });
+    assert_eq!(
+        store_again(&session).build("../set in stone/Media/Tone.wav".into()).unwrap(),
+        Built::Cache {
+            path: carried.display().to_string()
+        }
+    );
 }
 
 /// Asked for beside the file, they're written there though it's outside the
@@ -213,17 +260,39 @@ fn peaks_asked_for_beside_a_file_are_written_beside_it() {
 
     store.build(id.clone()).unwrap();
     assert!(!beside.exists(), "not by itself");
-    assert_eq!(store.build_beside(id.clone()).unwrap(), Built::File { path: Some(beside.display().to_string()) });
+    assert_eq!(
+        store.build_beside(id.clone()).unwrap(),
+        Built::File {
+            path: Some(beside.display().to_string())
+        }
+    );
     assert!(beside.is_file());
-    assert_eq!((reads.load(Ordering::Relaxed), store.version()), (1, 1), "the session's copy, not the file again; held once");
-    assert_eq!(store.build_beside(id.clone()).unwrap(), Built::Cache { path: beside.display().to_string() });
+    assert_eq!(
+        (reads.load(Ordering::Relaxed), store.version()),
+        (1, 1),
+        "the session's copy, not the file again; held once"
+    );
+    assert_eq!(
+        store.build_beside(id.clone()).unwrap(),
+        Built::Cache {
+            path: beside.display().to_string()
+        }
+    );
 
     // With no session at all, and nothing held: read, written and held.
     std::fs::remove_dir_all(song.join("Media/Peaks")).unwrap();
     let alone = PeakFiles::new(media(reads.clone()));
-    assert_eq!(alone.build_beside(id.clone()).unwrap(), Built::File { path: Some(beside.display().to_string()) });
+    assert_eq!(
+        alone.build_beside(id.clone()).unwrap(),
+        Built::File {
+            path: Some(beside.display().to_string())
+        }
+    );
     assert!(alone.peaks(id).is_some());
-    assert!(matches!(alone.build_beside(media::MediaId(song.join("Media/Gone.wav").display().to_string())), Err(media::MediaError::NotFound { .. })));
+    assert!(matches!(
+        alone.build_beside(media::MediaId(song.join("Media/Gone.wav").display().to_string())),
+        Err(media::MediaError::NotFound { .. })
+    ));
 }
 
 /// REAPER's cache alone isn't ours beside the file: ours is written from
@@ -243,7 +312,13 @@ fn peaks_asked_for_beside_a_file_with_reaper_s_alone_are_written_from_them() {
             std::fs::write(&ours, b"not peaks").unwrap();
         }
         let built = store_again(folder.path()).build_beside("Media/Tone.wav".into()).unwrap();
-        assert_eq!(built, Built::File { path: Some(ours.display().to_string()) }, "stale: {stale}");
+        assert_eq!(
+            built,
+            Built::File {
+                path: Some(ours.display().to_string())
+            },
+            "stale: {stale}"
+        );
         assert_eq!(std::fs::read(&ours).unwrap(), made);
     }
 }

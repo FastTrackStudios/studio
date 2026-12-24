@@ -211,7 +211,10 @@ impl Pins {
     }
 
     fn of(named: &[(u32, u64)], pin: u32) -> u64 {
-        named.iter().find(|(at, _)| *at == pin).map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, channels)| *channels)
+        named
+            .iter()
+            .find(|(at, _)| *at == pin)
+            .map_or_else(|| if pin < 64 { 1 << pin } else { 0 }, |(_, channels)| *channels)
     }
 }
 

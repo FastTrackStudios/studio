@@ -50,12 +50,24 @@ impl Settings {
     pub fn read(root: &Path) -> Option<Settings> {
         let kept = std::fs::read_to_string(Settings::file(root)).ok().and_then(|text| {
             let mut lines = text.lines().map(str::trim);
-            let (machine, pass, me) = (lines.next()?, lines.next()?, lines.next().and_then(|id| id.parse().ok()).unwrap_or_else(fresh_id));
-            Some(Settings { machine: machine.to_owned(), pass: pass.to_owned(), me })
+            let (machine, pass, me) = (
+                lines.next()?,
+                lines.next()?,
+                lines.next().and_then(|id| id.parse().ok()).unwrap_or_else(fresh_id),
+            );
+            Some(Settings {
+                machine: machine.to_owned(),
+                pass: pass.to_owned(),
+                me,
+            })
         });
         kept.or_else(|| {
             let machine = std::env::var("STUDIO_LIGHTS").ok()?;
-            Some(Settings { machine, pass: std::env::var("STUDIO_LIGHTS_PASS").ok()?, me: fresh_id() })
+            Some(Settings {
+                machine,
+                pass: std::env::var("STUDIO_LIGHTS_PASS").ok()?,
+                me: fresh_id(),
+            })
         })
     }
 
@@ -70,14 +82,22 @@ impl Settings {
 
 /// An id for this phone on the link, never the lights machine's own (1).
 fn fresh_id() -> u64 {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos());
-    (u64::try_from(nanos % u128::from(u64::MAX)).unwrap_or(7).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 2) & !1
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(7, |d| d.as_nanos());
+    (u64::try_from(nanos % u128::from(u64::MAX))
+        .unwrap_or(7)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        | 2)
+        & !1
 }
 
 /// This device's own clock, ms (not the busk's: `launcher_view::now_ms`
 /// is the lights machine's once the offset is set).
 fn here_ms() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
 /// The link, while there is one.
@@ -128,7 +148,11 @@ impl LightsLink {
     /// The settings in use, else the remembered ones, for the sheet to
     /// start from.
     pub fn settings(&self) -> Option<Settings> {
-        self.open.borrow().as_ref().map(|open| open.settings.clone()).or_else(|| self.kept.borrow().clone())
+        self.open
+            .borrow()
+            .as_ref()
+            .map(|open| open.settings.clone())
+            .or_else(|| self.kept.borrow().clone())
     }
 
     /// Back to the phone: the link closed (its settings still remembered).
@@ -148,7 +172,11 @@ impl LightsLink {
     /// The pass isn't one (the words).
     pub fn connect(&self, machine: &str, pass: &str) -> Result<(), String> {
         let me = self.settings().map_or_else(fresh_id, |s| s.me);
-        let settings = Settings { machine: machine.trim().to_owned(), pass: pass.trim().to_owned(), me };
+        let settings = Settings {
+            machine: machine.trim().to_owned(),
+            pass: pass.trim().to_owned(),
+            me,
+        };
         let opened = open(&settings)?;
         settings.keep(&self.root);
         *self.kept.borrow_mut() = Some(settings);
@@ -165,7 +193,9 @@ impl LightsLink {
     /// the lights machine will apply it), so a fader follows the finger in
     /// the frame it moves instead of a round trip and a poll later.
     pub fn press(&self, press: BuskPress) {
-        let Some(open) = self.open.borrow().as_ref().map(|open| open.desk.press(press.clone())) else { return };
+        let Some(open) = self.open.borrow().as_ref().map(|open| open.desk.press(press.clone())) else {
+            return;
+        };
         if let Err(why) = open {
             tracing::debug!(error = %why, "phone: a press didn't reach the lights");
             return;
@@ -194,19 +224,44 @@ impl LightsLink {
 fn open(settings: &Settings) -> Result<Open, String> {
     let link = studio_assembly::dial_lights(&settings.machine, settings.me, &settings.pass)?;
     let desk = DeskLink::new(link.carrier());
-    Ok(Open { settings: settings.clone(), link, desk })
+    Ok(Open {
+        settings: settings.clone(),
+        link,
+        desk,
+    })
 }
 
 /// The machine's name as the chip says it: `voyager` of `voyager.local:47710`.
 pub fn machine_name(machine: &str) -> String {
-    let host = machine.rsplit_once(':').filter(|(_, port)| port.parse::<u16>().is_ok()).map_or(machine, |(host, _)| host);
+    let host = machine
+        .rsplit_once(':')
+        .filter(|(_, port)| port.parse::<u16>().is_ok())
+        .map_or(machine, |(host, _)| host);
     host.trim_end_matches(".local").to_owned()
 }
 
 /// A link not connected, `root`'s remembered settings kept for the sheet.
-fn closed(root: PathBuf, busk: Signal<Busk>, desk: Signal<Option<PhoneDesk>>, chip: Signal<Option<(String, String)>>, sheet: Signal<bool>, linked: Signal<bool>) -> LightsLink {
+fn closed(
+    root: PathBuf,
+    busk: Signal<Busk>,
+    desk: Signal<Option<PhoneDesk>>,
+    chip: Signal<Option<(String, String)>>,
+    sheet: Signal<bool>,
+    linked: Signal<bool>,
+) -> LightsLink {
     let kept = Settings::read(&root);
-    LightsLink { root, open: Rc::new(RefCell::new(None)), kept: Rc::new(RefCell::new(kept)), busk, desk, chip, sheet, linked, pressed_at: Rc::default(), behind: Rc::default() }
+    LightsLink {
+        root,
+        open: Rc::new(RefCell::new(None)),
+        kept: Rc::new(RefCell::new(kept)),
+        busk,
+        desk,
+        chip,
+        sheet,
+        linked,
+        pressed_at: Rc::default(),
+        behind: Rc::default(),
+    }
 }
 
 /// The link for the window: closed (Ignition runs on the phone) with
@@ -363,7 +418,11 @@ pub fn ConnectSheet() -> Element {
             Err(why) => said.set(Some(why)),
         }
     };
-    let keys: Vec<char> = if editing_machine() { NAME_KEYS.chars().collect() } else { PASS_KEYS.chars().collect() };
+    let keys: Vec<char> = if editing_machine() {
+        NAME_KEYS.chars().collect()
+    } else {
+        PASS_KEYS.chars().collect()
+    };
     let field = "display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:1px solid #2c2f36; border-radius:8px; font:15px 'JetBrains Mono', monospace; color:#e8eaee; background:#121318;";
     let on = "border-color:#f0a63c;";
     rsx! {
@@ -436,7 +495,11 @@ mod tests {
     #[test]
     fn settings_are_kept_and_read_back_with_the_phones_id() {
         let root = tempfile::tempdir().expect("a folder");
-        let kept = Settings { machine: "voyager.local".into(), pass: "K7QM-2XRD-9HTA".into(), me: 1234 };
+        let kept = Settings {
+            machine: "voyager.local".into(),
+            pass: "K7QM-2XRD-9HTA".into(),
+            me: 1234,
+        };
         kept.keep(root.path());
         assert_eq!(Settings::read(root.path()), Some(kept));
     }
@@ -492,7 +555,13 @@ mod tests {
 
     fn window(root: &Path) -> (headless_window::Headless, Out) {
         let out = Out(Rc::new(RefCell::new(None)));
-        let vdom = VirtualDom::new_with_props(Window, WindowProps { root: root.to_path_buf(), out: out.clone() });
+        let vdom = VirtualDom::new_with_props(
+            Window,
+            WindowProps {
+                root: root.to_path_buf(),
+                out: out.clone(),
+            },
+        );
         let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
         window.settle(10.0);
         (window, out)
@@ -501,13 +570,25 @@ mod tests {
     #[test]
     fn the_app_opens_on_the_phone_with_no_sheet_even_with_a_pass_remembered() {
         let root = tempfile::tempdir().expect("a folder");
-        Settings { machine: "voyager.local".into(), pass: "K7QM-2XRD-9HTA".into(), me: 1234 }.keep(root.path());
+        Settings {
+            machine: "voyager.local".into(),
+            pass: "K7QM-2XRD-9HTA".into(),
+            me: 1234,
+        }
+        .keep(root.path());
         let (window, out) = window(root.path());
         let link = out.0.borrow().clone().expect("mounted");
         assert!(window.find("[data-link-sheet]").is_none(), "no sheet opens by itself");
         assert!(!link.connected(), "remembered isn't connected");
-        assert!(window.find("[data-chip=\"On\u{a0}this\u{a0}phone\"]").is_some(), "the chip says the phone runs it");
-        assert_eq!(link.settings().map(|s| s.machine), Some("voyager.local".to_owned()), "the sheet starts from what was remembered");
+        assert!(
+            window.find("[data-chip=\"On\u{a0}this\u{a0}phone\"]").is_some(),
+            "the chip says the phone runs it"
+        );
+        assert_eq!(
+            link.settings().map(|s| s.machine),
+            Some("voyager.local".to_owned()),
+            "the sheet starts from what was remembered"
+        );
     }
 
     #[test]
@@ -520,7 +601,10 @@ mod tests {
         window.up(chip, 40.0);
         window.settle(60.0);
         assert!(window.find("[data-link-sheet]").is_some(), "a tap on the chip opens the sheet");
-        assert!(window.find("[data-link-rig=not-yet]").is_some(), "sending to the rig is marked not yet");
+        assert!(
+            window.find("[data-link-rig=not-yet]").is_some(),
+            "sending to the rig is marked not yet"
+        );
         assert!(!link.connected(), "opening the sheet connects nothing");
         let close = window.middle("[data-link-press=close]").expect("Close");
         window.down(close, 80.0);

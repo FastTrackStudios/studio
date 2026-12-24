@@ -9,8 +9,8 @@ use launcher_model::{Launcher, Press, SetlistCard, days_of, when_words};
 use crate::chrome::{NewProject, OpenRealtime, PlaceBar};
 use crate::icons::{I, Icon};
 use crate::look;
-use crate::pieces::{Cal, Cover, MON, Page, Picture};
 use crate::pages::shows::Art;
+use crate::pieces::{Cal, Cover, MON, Page, Picture};
 use crate::songs_words;
 
 /// How many sets after the next one Home lists.
@@ -176,7 +176,12 @@ pub fn HomeView(home: Launcher, phone: bool, lights: bool, on_press: EventHandle
 /// on its Overview, every song with its light show.
 #[component]
 pub fn LightShowsView(home: Launcher, phone: bool, on_press: EventHandler<Press>) -> Element {
-    let sets: Vec<(usize, &SetlistCard)> = home.setlists.iter().enumerate().filter(|(_, card)| !card.studio && home.setlist_here(card)).collect();
+    let sets: Vec<(usize, &SetlistCard)> = home
+        .setlists
+        .iter()
+        .enumerate()
+        .filter(|(_, card)| !card.studio && home.setlist_here(card))
+        .collect();
     let tools = Some(rsx! {
         OpenRealtime { on_press }
     });

@@ -63,10 +63,7 @@ fn sweep_screen(
         let gy = 6.0 + (h - 22.0) * f64::from(i) / 4.0;
         lines.push(vec![(0.0, gy), (w, gy)]);
     }
-    b.add(
-        grid,
-        ui::strokes("grid", &lines, 1.0, draw::solid("#ffffff12")),
-    );
+    b.add(grid, ui::strokes("grid", &lines, 1.0, draw::solid("#ffffff12")));
     for (i, l) in labels.iter().enumerate() {
         let lx = w * (0.08 + 0.84 * i as f64 / (labels.len().max(2) - 1) as f64);
         b.add(
@@ -109,24 +106,13 @@ fn sweep_screen(
             w,
             h,
             draw::polygon(&fill),
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, &ui::alpha(color, 0.4)),
-                    (1.0, &ui::alpha(color, 0.02)),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, &ui::alpha(color, 0.4)), (1.0, &ui::alpha(color, 0.02))]),
         ),
     );
     // A glow that stays in the screen (an emissive's bloom would not).
     b.add(
         curve,
-        ui::glowing(
-            ui::strokes("line", &[pts], 2.2, draw::solid(color)),
-            color,
-            0.7,
-            5.0,
-        ),
+        ui::glowing(ui::strokes("line", &[pts], 2.2, draw::solid(color)), color, 0.7, 5.0),
     );
     motion::add(
         b,
@@ -156,12 +142,7 @@ fn rocker(b: &mut Builder<'_>, root: NodeId, rect: (f64, f64, f64, f64), ns: &st
         rect,
         ns,
         &format!("{ns}/position"),
-        (
-            "cry baby",
-            "#101012",
-            &Lettering::family(family::PACIFICO),
-            17.0,
-        ),
+        ("cry baby", "#101012", &Lettering::family(family::PACIFICO), 17.0),
     );
 }
 
@@ -204,17 +185,7 @@ pub(super) fn treadle(
     for fx in [bx + bw * 0.08, bx + bw * 0.8] {
         b.add(
             root,
-            draw::rounded(
-                draw::rect(
-                    "foot",
-                    fx,
-                    by + bh - 4.0,
-                    bw * 0.12,
-                    10.0,
-                    draw::solid("#0a0a0b"),
-                ),
-                4.0,
-            ),
+            draw::rounded(draw::rect("foot", fx, by + bh - 4.0, bw * 0.12, 10.0, draw::solid("#0a0a0b")), 4.0),
         );
     }
     let mut base = draw::rect(
@@ -223,10 +194,7 @@ pub(super) fn treadle(
         by,
         bw,
         bh,
-        draw::linear(
-            180.0,
-            &[(0.0, "#3a3d42"), (0.12, "#26282c"), (1.0, "#0d0e10")],
-        ),
+        draw::linear(180.0, &[(0.0, "#3a3d42"), (0.12, "#26282c"), (1.0, "#0d0e10")]),
     );
     base.corner_radii = CornerRadii {
         top_left: 12.0,
@@ -254,10 +222,7 @@ pub(super) fn treadle(
                 by + 6.0,
                 bw - 12.0,
                 3.0,
-                draw::linear(
-                    90.0,
-                    &[(0.0, "#55585d"), (0.5, "#e8eaec"), (1.0, "#55585d")],
-                ),
+                draw::linear(90.0, &[(0.0, "#55585d"), (0.5, "#e8eaec"), (1.0, "#55585d")]),
             ),
             1.5,
         ),
@@ -267,14 +232,7 @@ pub(super) fn treadle(
         root,
         draw::with_effects(
             draw::rounded(
-                draw::rect(
-                    "plate",
-                    px,
-                    py,
-                    pw,
-                    ph,
-                    draw::linear(180.0, &[(0.0, "#0b0c0e"), (1.0, "#16171a")]),
-                ),
+                draw::rect("plate", px, py, pw, ph, draw::linear(180.0, &[(0.0, "#0b0c0e"), (1.0, "#16171a")])),
                 6.0,
             ),
             vec![
@@ -283,39 +241,18 @@ pub(super) fn treadle(
             ],
         ),
     );
-    set(
-        b,
-        root,
-        label.0,
-        px + pw / 2.0,
-        py + ph / 2.0,
-        label.3,
-        "#e4e4e7",
-        label.2,
-        0.12,
-    );
+    set(b, root, label.0, px + pw / 2.0, py + ph / 2.0, label.3, "#e4e4e7", label.2, 0.12);
     // The axle, and the treadle on it.
     let axle = (rx + rw * 0.42, by - 4.0);
     let (tw, th) = (rw * 0.96, (rh * 0.14).clamp(18.0, 34.0));
-    let plank = b.add(
-        root,
-        draw::frame("treadle", rx + rw * 0.02, axle.1 - th / 2.0, tw, th),
-    );
+    let plank = b.add(root, draw::frame("treadle", rx + rw * 0.02, axle.1 - th / 2.0, tw, th));
     let mut chrome = draw::rect(
         "chrome",
         0.0,
         0.0,
         tw,
         th,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#f4f5f6"),
-                (0.35, "#b9bcc0"),
-                (0.7, "#6d7075"),
-                (1.0, "#3a3c40"),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, "#f4f5f6"), (0.35, "#b9bcc0"), (0.7, "#6d7075"), (1.0, "#3a3c40")]),
     );
     chrome.corner_radii = CornerRadii::uniform(th * 0.45);
     b.add(
@@ -344,10 +281,7 @@ pub(super) fn treadle(
             vec![(x, -pad_h * 0.35 + 2.0), (x, -pad_h * 0.35 + pad_h - 2.0)]
         })
         .collect();
-    b.add(
-        plank,
-        ui::strokes("ribs", &ribs, 1.6, draw::solid("#46484d")),
-    );
+    b.add(plank, ui::strokes("ribs", &ribs, 1.6, draw::solid("#46484d")));
     let pivot_x = (axle.0 - (rx + rw * 0.02)) / tw;
     motion::add(
         b,
@@ -369,10 +303,7 @@ pub(super) fn treadle(
         ),
     );
     // The toe switch: a chrome nub under the toe.
-    let nub = b.add(
-        root,
-        draw::frame("Toe switch", bx + bw - 44.0, by - 10.0, 40.0, 22.0),
-    );
+    let nub = b.add(root, draw::frame("Toe switch", bx + bw - 44.0, by - 10.0, 40.0, 22.0));
     b.add(
         nub,
         draw::rounded(
@@ -395,10 +326,7 @@ pub(super) fn treadle(
     let lane = b.add(root, draw::frame("lane", rx, ry, rw - 50.0, rh));
     let thumb = b.add(
         lane,
-        draw::with_opacity(
-            draw::rect("thumb", 0.0, 0.0, 40.0, rh, draw::solid("#ffffff")),
-            0.0,
-        ),
+        draw::with_opacity(draw::rect("thumb", 0.0, 0.0, 40.0, rh, draw::solid("#ffffff")), 0.0),
     );
     let mut c = Control::new(ControlKind::Fader {
         orientation: frame::surface::proto::Orientation::Horizontal,
@@ -420,18 +348,10 @@ pub fn wah_unit() -> Face {
         let mut cast = draw::frame("Casting", 0.0, 0.0, W, H);
         cast.fills = vec![draw::linear(
             90.0,
-            &[
-                (0.0, "#0c0c0d"),
-                (0.3, "#202124"),
-                (0.7, "#1a1a1d"),
-                (1.0, "#0a0a0b"),
-            ],
+            &[(0.0, "#0c0c0d"), (0.3, "#202124"), (0.7, "#1a1a1d"), (1.0, "#0a0a0b")],
         )];
         cast.corner_radii = CornerRadii::uniform(16.0);
-        let cast = b.add(
-            root,
-            draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let cast = b.add(root, draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         let hammer: Vec<(f64, f64)> = (0..120)
             .map(|i| {
                 let f = f64::from(i);
@@ -439,26 +359,13 @@ pub fn wah_unit() -> Face {
             })
             .collect();
         for (x, y) in hammer {
-            b.add(
-                cast,
-                draw::circle("crinkle", x, y, 1.6, draw::solid("#ffffff06")),
-            );
+            b.add(cast, draw::circle("crinkle", x, y, 1.6, draw::solid("#ffffff06")));
         }
         led(b, cast, NS, 76.0, 12.0, 5.0, "#e0281c");
         rocker(b, cast, (14.0, 24.0, 124.0, H - 36.0), NS);
         // The screen: where the wah is voicing.
         let (sx, sy, sw, sh) = (152.0, 34.0, W - 166.0, H - 92.0);
-        parts::print(
-            b,
-            cast,
-            "SWEEP",
-            sx + 22.0,
-            20.0,
-            7.5,
-            "#9a9ca3",
-            800.0,
-            0.14,
-        );
+        parts::print(b, cast, "SWEEP", sx + 22.0, 20.0, 7.5, "#9a9ca3", 800.0, 0.14);
         sweep_screen(
             b,
             cast,
@@ -469,28 +376,8 @@ pub fn wah_unit() -> Face {
             ("#140806", "#0a0403"),
             &["350", "700", "1.4k", "2.2k"],
         );
-        parts::print(
-            b,
-            cast,
-            "HEEL",
-            sx + 16.0,
-            sy + sh + 14.0,
-            7.0,
-            "#7a7c83",
-            800.0,
-            0.12,
-        );
-        parts::print(
-            b,
-            cast,
-            "TOE",
-            sx + sw - 14.0,
-            sy + sh + 14.0,
-            7.0,
-            "#7a7c83",
-            800.0,
-            0.12,
-        );
+        parts::print(b, cast, "HEEL", sx + 16.0, sy + sh + 14.0, 7.0, "#7a7c83", 800.0, 0.12);
+        parts::print(b, cast, "TOE", sx + sw - 14.0, sy + sh + 14.0, 7.0, "#7a7c83", 800.0, 0.12);
         // Where it sits now, as a number of cycles.
         let read = crate::delay::parts::readout(
             b,
@@ -507,13 +394,7 @@ pub fn wah_unit() -> Face {
         }
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/position"),
-            "Position",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/position"), "Position", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         on(NS),
     ];
     Face {
@@ -532,20 +413,8 @@ fn env_params() -> Vec<frame::surface::proto::ParamInfo> {
         ui::choice(&format!("{NS}/mode"), "Mode", &["LP", "BP", "HP", "Mix"], 1),
         ui::choice(&format!("{NS}/response"), "Response", &["Fast", "Slow"], 0),
         ui::choice(&format!("{NS}/range"), "Range", &["Hi", "Lo"], 1),
-        ui::param(
-            &format!("{NS}/peak"),
-            "Peak",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.6,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/gain"),
-            "Gain",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/peak"), "Peak", Range::linear(0.0, 1.0, Unit::None), 0.6).featured(),
+        ui::param(&format!("{NS}/gain"), "Gain", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         ui::choice(&format!("{NS}/boost"), "Boost", &["Off", "On"], 0),
         ui::choice(&format!("{NS}/sweep"), "Sweep", &["Down", "Up"], 1),
         on(NS),
@@ -620,28 +489,8 @@ pub fn q_tron_unit() -> Face {
         }
         // The identity, left: the name, the maker's script, the switches.
         let bubble = Lettering::family(family::KNEWAVE);
-        set(
-            b,
-            lid,
-            "Q",
-            lw * 0.1,
-            lh * 0.64,
-            96.0,
-            "#d6247f",
-            &bubble,
-            0.0,
-        );
-        set(
-            b,
-            lid,
-            "TRON",
-            lw * 0.29,
-            lh * 0.6,
-            50.0,
-            "#f7811e",
-            &bubble,
-            0.04,
-        );
+        set(b, lid, "Q", lw * 0.1, lh * 0.64, 96.0, "#d6247f", &bubble, 0.0);
+        set(b, lid, "TRON", lw * 0.29, lh * 0.6, 50.0, "#f7811e", &bubble, 0.04);
         set(
             b,
             lid,
@@ -665,15 +514,7 @@ pub fn q_tron_unit() -> Face {
             0.0,
         );
         parts::print(b, lid, "SWEEP", lw * 0.2, lh * 0.83, 7.0, INK, 800.0, 0.06);
-        parts::toggle(
-            b,
-            lid,
-            &format!("{NS}/sweep"),
-            "Sweep",
-            10.0,
-            lw * 0.27,
-            lh * 0.83,
-        );
+        parts::toggle(b, lid, &format!("{NS}/sweep"), "Sweep", 10.0, lw * 0.27, lh * 0.83);
         led(b, lid, NS, lw * 0.36, lh * 0.83, 5.0, "#e0281c");
         stomp(b, lid, NS, 28.0, lw * 0.43, lh * 0.87);
         // The screen, right: the filter at work.
@@ -688,17 +529,7 @@ pub fn q_tron_unit() -> Face {
             &["100", "300", "1k", "3k"],
         );
         idle(b, screen);
-        parts::print(
-            b,
-            lid,
-            "FILTER",
-            lw * 0.52,
-            lh * 0.33,
-            7.0,
-            "#ff8fcf",
-            800.0,
-            0.14,
-        );
+        parts::print(b, lid, "FILTER", lw * 0.52, lh * 0.33, 7.0, "#ff8fcf", 800.0, 0.14);
         crate::rig_time::kit::responsive(b, lid, &[screen]);
     });
     Face {
@@ -740,12 +571,7 @@ pub fn postal_unit() -> Face {
                         0.0,
                         w,
                         h,
-                        draw::polygon(&[
-                            (x0, h),
-                            (x0 + 7.0, h),
-                            (x0 + 7.0 + h, 0.0),
-                            (x0 + h, 0.0),
-                        ]),
+                        draw::polygon(&[(x0, h), (x0 + 7.0, h), (x0 + 7.0 + h, 0.0), (x0 + h, 0.0)]),
                         draw::solid(c),
                     ),
                 );
@@ -766,10 +592,7 @@ pub fn postal_unit() -> Face {
             ),
             4.0,
         );
-        b.add(
-            lid,
-            draw::with_effects(label, vec![draw::drop_shadow("#00000060", 0.0, 1.5, 3.0)]),
-        );
+        b.add(lid, draw::with_effects(label, vec![draw::drop_shadow("#00000060", 0.0, 1.5, 3.0)]));
         for (i, (id, name)) in [
             ("gain", "SENS"),
             ("peak", "Q"),
@@ -806,17 +629,7 @@ pub fn postal_unit() -> Face {
         }
         // The name, stencilled.
         let stencil = Lettering::family(family::OSWALD).weight(700.0);
-        set(
-            b,
-            lid,
-            "POSTAL SERVICE",
-            lw * 0.25,
-            lh * 0.7,
-            25.0,
-            CREAM,
-            &stencil,
-            0.12,
-        );
+        set(b, lid, "POSTAL SERVICE", lw * 0.25, lh * 0.7, 25.0, CREAM, &stencil, 0.12);
         parts::print(
             b,
             lid,
@@ -835,10 +648,7 @@ pub fn postal_unit() -> Face {
         let mut stamp = draw::frame("Stamp", sx - 8.0, sy - 8.0, sw + 16.0, sh + 16.0);
         stamp.fills = vec![draw::solid(CREAM)];
         stamp.layout_child.resize_x = Some(ResizeX::Stretch);
-        let stamp_id = b.add(
-            lid,
-            draw::with_effects(stamp, vec![draw::drop_shadow("#00000070", 0.0, 2.0, 4.0)]),
-        );
+        let stamp_id = b.add(lid, draw::with_effects(stamp, vec![draw::drop_shadow("#00000070", 0.0, 2.0, 4.0)]));
         // Perforations along its top and bottom (the scene's edge colour).
         let mut perf = draw::frame("perforations", 0.0, 0.0, sw + 16.0, sh + 16.0);
         perf.layout_child.resize_x = Some(ResizeX::Scale);
@@ -875,10 +685,7 @@ pub fn postal_unit() -> Face {
         let mut cancel = draw::frame("cancel", sx + sw - 70.0, sy - 14.0, 92.0, 34.0);
         cancel.layout_child.resize_x = Some(ResizeX::Right);
         let cancel = b.add(lid, cancel);
-        b.add(
-            cancel,
-            ui::strokes("waves", &waves, 1.4, draw::solid("#1d3563aa")),
-        );
+        b.add(cancel, ui::strokes("waves", &waves, 1.4, draw::solid("#1d3563aa")));
         crate::rig_time::kit::responsive(b, lid, &[screen, stamp_id]);
     });
     Face {
@@ -903,14 +710,7 @@ pub fn aqua_puss_unit() -> Face {
         let (lid, lw, lh) = enclosure(b, root, W, "#3fb4c8", "gloss", &["jack_inset=8"]);
         let left = lw * 0.36;
         led(b, lid, NS, left * 0.5, 10.0, 5.0, "#e0281c");
-        for (i, (id, name)) in [
-            ("time", "DELAY"),
-            ("feedback", "FEEDBACK"),
-            ("level", "BLEND"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        for (i, (id, name)) in [("time", "DELAY"), ("feedback", "FEEDBACK"), ("level", "BLEND")].iter().enumerate() {
             let cx = left * (0.2 + 0.3 * i as f64);
             let cy = lh * 0.22;
             knob(
@@ -944,61 +744,18 @@ pub fn aqua_puss_unit() -> Face {
             &Lettering::family(family::KNEWAVE),
             0.0,
         );
-        parts::print(
-            b,
-            lid,
-            "ANALOG DELAY",
-            left * 0.5,
-            lh * 0.62,
-            7.5,
-            INK,
-            800.0,
-            0.2,
-        );
+        parts::print(b, lid, "ANALOG DELAY", left * 0.5, lh * 0.62, 7.5, INK, 800.0, 0.2);
         stomp(b, lid, NS, 32.0, left * 0.5, lh * 0.77);
-        parts::print(
-            b,
-            lid,
-            "WAY HUGE",
-            left * 0.5,
-            lh * 0.92,
-            9.0,
-            INK,
-            900.0,
-            0.2,
-        );
+        parts::print(b, lid, "WAY HUGE", left * 0.5, lh * 0.92, 9.0, INK, 900.0, 0.2);
 
         // The screen: the repeats.
-        let screen = repeats_screen(
-            b,
-            lid,
-            (left + 6.0, lh * 0.08, lw - left - 18.0, lh * 0.84),
-            NS,
-        );
+        let screen = repeats_screen(b, lid, (left + 6.0, lh * 0.08, lw - left - 18.0, lh * 0.84), NS);
         crate::rig_time::kit::responsive(b, lid, &[screen]);
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/time"),
-            "Delay",
-            Range::log(20.0, 600.0, Unit::Milliseconds),
-            120.0,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/feedback"),
-            "Feedback",
-            Range::linear(0.0, 0.95, Unit::None),
-            0.15,
-        )
-        .featured(),
-        ui::param(
-            &format!("{NS}/level"),
-            "Blend",
-            Range::linear(-60.0, 12.0, Unit::Db),
-            -16.0,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/time"), "Delay", Range::log(20.0, 600.0, Unit::Milliseconds), 120.0).featured(),
+        ui::param(&format!("{NS}/feedback"), "Feedback", Range::linear(0.0, 0.95, Unit::None), 0.15).featured(),
+        ui::param(&format!("{NS}/level"), "Blend", Range::linear(-60.0, 12.0, Unit::Db), -16.0).featured(),
         on(NS),
     ];
     Face {
@@ -1014,12 +771,7 @@ pub fn aqua_puss_unit() -> Face {
 /// note, then each echo a delay time on (`ns/time`, over one second),
 /// lower by the feedback, softer and wider as the analog line dulls them.
 /// The screen stretches with its face; what is in it scales.
-pub(super) fn repeats_screen(
-    b: &mut Builder<'_>,
-    lid: NodeId,
-    (sx, sy, sw, sh): (f64, f64, f64, f64),
-    ns: &str,
-) -> NodeId {
+pub(super) fn repeats_screen(b: &mut Builder<'_>, lid: NodeId, (sx, sy, sw, sh): (f64, f64, f64, f64), ns: &str) -> NodeId {
     const GLOW: &str = "#8ff3ff";
     let mut s = draw::frame("Screen", sx, sy, sw, sh);
     s.fills = vec![draw::linear(180.0, &[(0.0, "#062a33"), (1.0, "#03161b")])];
@@ -1042,18 +794,10 @@ pub(super) fn repeats_screen(
             vec![(x, 10.0), (x, base)]
         })
         .collect();
+    b.add(ride, ui::strokes("grid", &grid, 1.0, draw::solid("#8ff3ff14")));
     b.add(
         ride,
-        ui::strokes("grid", &grid, 1.0, draw::solid("#8ff3ff14")),
-    );
-    b.add(
-        ride,
-        ui::strokes(
-            "baseline",
-            &[vec![(0.0, base), (sw, base)]],
-            1.0,
-            draw::solid("#8ff3ff55"),
-        ),
+        ui::strokes("baseline", &[vec![(0.0, base), (sw, base)]], 1.0, draw::solid("#8ff3ff55")),
     );
     for (i, l) in ["0", "250", "500", "750", "1 s"].iter().enumerate() {
         b.add(
@@ -1074,14 +818,7 @@ pub(super) fn repeats_screen(
     b.add(
         ride,
         ui::glowing(
-            draw::rect(
-                "note",
-                lead - 1.5,
-                12.0,
-                3.0,
-                base - 12.0,
-                draw::solid("#f4fbfd"),
-            ),
+            draw::rect("note", lead - 1.5, 12.0, 3.0, base - 12.0, draw::solid("#f4fbfd")),
             GLOW,
             0.8,
             5.0,
@@ -1092,16 +829,7 @@ pub(super) fn repeats_screen(
     for i in 1..=10_u32 {
         let fi = f64::from(i);
         let wd = 6.0 + 2.5 * fi;
-        let g = b.add(
-            ride,
-            draw::frame(
-                &format!("repeat {i}"),
-                lead - wd / 2.0,
-                12.0,
-                wd,
-                base - 12.0,
-            ),
-        );
+        let g = b.add(ride, draw::frame(&format!("repeat {i}"), lead - wd / 2.0, 12.0, wd, base - 12.0));
         b.add(
             g,
             ui::glowing(
@@ -1122,18 +850,8 @@ pub(super) fn repeats_screen(
             ),
         );
         let at = format!("clamp({i} * param({ns}/time) / {window}, 0, 1.2)");
-        motion::add(
-            b,
-            g,
-            Motion::new(Target::X)
-                .input(at)
-                .range(0.0, span)
-                .dynamics(spring.clone()),
-        );
-        let fall = format!(
-            "pow(param({ns}/feedback), {}) * (0.3 + 0.7 * param({ns}/on))",
-            i - 1
-        );
+        motion::add(b, g, Motion::new(Target::X).input(at).range(0.0, span).dynamics(spring.clone()));
+        let fall = format!("pow(param({ns}/feedback), {}) * (0.3 + 0.7 * param({ns}/on))", i - 1);
         motion::add(
             b,
             g,
@@ -1144,17 +862,7 @@ pub(super) fn repeats_screen(
                 .dynamics(spring.clone()),
         );
     }
-    parts::print(
-        b,
-        screen,
-        "REPEATS",
-        52.0,
-        12.0,
-        6.5,
-        "#8ff3ffaa",
-        800.0,
-        0.14,
-    );
+    parts::print(b, screen, "REPEATS", 52.0, 12.0, 6.5, "#8ff3ffaa", 800.0, 0.14);
     screen
 }
 
@@ -1182,23 +890,11 @@ fn keys(
     let n = opts.len();
     let cw = (w - 3.0 * (n as f64 - 1.0)) / n as f64;
     for (i, word) in opts.iter().enumerate() {
-        let cell = b.add(
-            parent,
-            draw::frame(
-                &format!("{addr} {word}"),
-                x + (cw + 3.0) * i as f64,
-                y,
-                cw,
-                h,
-            ),
-        );
+        let cell = b.add(parent, draw::frame(&format!("{addr} {word}"), x + (cw + 3.0) * i as f64, y, cw, h));
         b.add(
             cell,
             draw::stroked(
-                draw::rounded(
-                    draw::rect("well", 0.0, 0.0, cw, h, draw::solid("#0b0b0c")),
-                    6.0,
-                ),
+                draw::rounded(draw::rect("well", 0.0, 0.0, cw, h, draw::solid("#0b0b0c")), 6.0),
                 "#2c2c30",
                 1.0,
             ),
@@ -1207,14 +903,7 @@ fn keys(
             cell,
             draw::emissive(
                 draw::rounded(
-                    draw::rect(
-                        "lit",
-                        1.0,
-                        1.0,
-                        cw - 2.0,
-                        h - 2.0,
-                        draw::solid(&ui::alpha(color, 0.3)),
-                    ),
+                    draw::rect("lit", 1.0, 1.0, cw - 2.0, h - 2.0, draw::solid(&ui::alpha(color, 0.3))),
                     5.0,
                 ),
                 draw::hex(color),
@@ -1224,18 +913,7 @@ fn keys(
         );
         let t = b.add(
             cell,
-            ui::text(
-                "legend",
-                word,
-                0.0,
-                h / 2.0,
-                cw,
-                11.0,
-                ink,
-                TextAlign::Center,
-                800.0,
-                true,
-            ),
+            ui::text("legend", word, 0.0, h / 2.0, cw, 11.0, ink, TextAlign::Center, 800.0, true),
         );
         let mut c = Control::new(ControlKind::Button {
             mode: ButtonMode::Select {
@@ -1262,29 +940,15 @@ pub fn wah_phone() -> Face {
         let mut cast = draw::frame("Casting", 0.0, 0.0, w, h);
         cast.fills = vec![draw::linear(
             90.0,
-            &[
-                (0.0, "#0c0c0d"),
-                (0.3, "#202124"),
-                (0.7, "#1a1a1d"),
-                (1.0, "#0a0a0b"),
-            ],
+            &[(0.0, "#0c0c0d"), (0.3, "#202124"), (0.7, "#1a1a1d"), (1.0, "#0a0a0b")],
         )];
         cast.corner_radii = CornerRadii::uniform(18.0);
-        let cast = b.add(
-            root,
-            draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let cast = b.add(root, draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         for i in 0..90 {
             let f = f64::from(i);
             b.add(
                 cast,
-                draw::circle(
-                    "crinkle",
-                    (f * 37.0) % w,
-                    (f * 59.0) % h,
-                    1.6,
-                    draw::solid("#ffffff06"),
-                ),
+                draw::circle("crinkle", (f * 37.0) % w, (f * 59.0) % h, 1.6, draw::solid("#ffffff06")),
             );
         }
         crate::rig_time::kit::nameplate_right(
@@ -1303,13 +967,7 @@ pub fn wah_phone() -> Face {
         rocker(b, cast, (14.0, 56.0, w - 28.0, h - 68.0), NS);
     });
     let mut params = vec![
-        ui::param(
-            &format!("{NS}/position"),
-            "Position",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/position"), "Position", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         on(NS),
     ];
     params.extend(crate::rig_time::kit::nameplate_params(NS));
@@ -1344,10 +1002,7 @@ pub fn q_tron_phone() -> Face {
             weight: 1.5,
             ..frame::document::proto::Stroke::default()
         };
-        let lid = b.add(
-            root,
-            draw::with_effects(lid, vec![draw::inner_shadow("#ffffff1c", 0.0, 1.0, 0.0)]),
-        );
+        let lid = b.add(root, draw::with_effects(lid, vec![draw::inner_shadow("#ffffff1c", 0.0, 1.0, 0.0)]));
         // The identity.
         let bubble = Lettering::family(family::KNEWAVE);
         set(
@@ -1440,18 +1095,7 @@ pub fn q_tron_phone() -> Face {
             &["100", "300", "1k", "3k"],
         );
         idle(b, screen);
-        crate::rig_time::kit::nameplate_right(
-            b,
-            lid,
-            NS,
-            w,
-            (8.0, 30.0),
-            0.0,
-            200.0,
-            12.0,
-            ("#ff8fcf", "#8a8c93"),
-            |_, _| {},
-        );
+        crate::rig_time::kit::nameplate_right(b, lid, NS, w, (8.0, 30.0), 0.0, 200.0, 12.0, ("#ff8fcf", "#8a8c93"), |_, _| {});
         // PEAK and GAIN, big; the stomp.
         let ky = 238.0;
         let opts = [
@@ -1463,17 +1107,7 @@ pub fn q_tron_phone() -> Face {
             "skirt_color=#0a0a0b",
         ];
         for (id, name, x) in [("peak", "PEAK", sx + 50.0), ("gain", "GAIN", sx + 150.0)] {
-            knob(
-                b,
-                lid,
-                "flat",
-                &opts,
-                &format!("{NS}/{id}"),
-                name,
-                66.0,
-                x,
-                ky,
-            );
+            knob(b, lid, "flat", &opts, &format!("{NS}/{id}"), name, 66.0, x, ky);
             parts::print(b, lid, name, x, ky + 44.0, 9.0, INK, 800.0, 0.08);
         }
         led(b, lid, NS, w - 64.0, 200.0, 7.0, "#e0281c");
@@ -1503,29 +1137,15 @@ fn casting(b: &mut Builder<'_>, root: NodeId, w: f64, colors: (&str, &str)) -> N
     let mut cast = draw::frame("Casting", 0.0, 0.0, w, h);
     cast.fills = vec![draw::linear(
         90.0,
-        &[
-            (0.0, colors.0),
-            (0.3, colors.1),
-            (0.7, colors.1),
-            (1.0, colors.0),
-        ],
+        &[(0.0, colors.0), (0.3, colors.1), (0.7, colors.1), (1.0, colors.0)],
     )];
     cast.corner_radii = CornerRadii::uniform(18.0);
-    let cast = b.add(
-        root,
-        draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-    );
+    let cast = b.add(root, draw::with_effects(cast, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
     for i in 0..90 {
         let f = f64::from(i);
         b.add(
             cast,
-            draw::circle(
-                "crinkle",
-                (f * 37.0) % w,
-                (f * 59.0) % h,
-                1.6,
-                draw::solid("#ffffff06"),
-            ),
+            draw::circle("crinkle", (f * 37.0) % w, (f * 59.0) % h, 1.6, draw::solid("#ffffff06")),
         );
     }
     cast
@@ -1545,17 +1165,7 @@ pub fn wah_row() -> Face {
         let cast = b.add(root, cast);
         rocker(b, cast, (20.0, 24.0, 300.0, h - 30.0), NS);
         let (sx, sy, sw, sh) = (350.0, 34.0, w - 350.0 - 24.0, h - 92.0);
-        parts::print(
-            b,
-            cast,
-            "SWEEP",
-            sx + 26.0,
-            20.0,
-            9.0,
-            "#9a9ca3",
-            800.0,
-            0.14,
-        );
+        parts::print(b, cast, "SWEEP", sx + 26.0, 20.0, 9.0, "#9a9ca3", 800.0, 0.14);
         sweep_screen(
             b,
             cast,
@@ -1566,38 +1176,12 @@ pub fn wah_row() -> Face {
             ("#140806", "#0a0403"),
             &["350", "700", "1.4k", "2.2k"],
         );
-        parts::print(
-            b,
-            cast,
-            "HEEL",
-            sx + 20.0,
-            sy + sh + 16.0,
-            9.0,
-            "#7a7c83",
-            800.0,
-            0.12,
-        );
-        parts::print(
-            b,
-            cast,
-            "TOE",
-            sx + sw - 16.0,
-            sy + sh + 16.0,
-            9.0,
-            "#7a7c83",
-            800.0,
-            0.12,
-        );
+        parts::print(b, cast, "HEEL", sx + 20.0, sy + sh + 16.0, 9.0, "#7a7c83", 800.0, 0.12);
+        parts::print(b, cast, "TOE", sx + sw - 16.0, sy + sh + 16.0, 9.0, "#7a7c83", 800.0, 0.12);
         led(b, cast, NS, sx + sw - 10.0, 20.0, 6.0, "#e0281c");
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/position"),
-            "Position",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/position"), "Position", Range::linear(0.0, 1.0, Unit::None), 0.5).featured(),
         on(NS),
     ];
     Face {
@@ -1627,35 +1211,17 @@ pub fn volume_row() -> Face {
             (20.0, 24.0, 300.0, h - 30.0),
             NS,
             &format!("{NS}/gain_db"),
-            (
-                "VOLUME",
-                "#0a0b0d",
-                &Lettering::family(family::INTER).weight(900.0),
-                18.0,
-            ),
+            ("VOLUME", "#0a0b0d", &Lettering::family(family::INTER).weight(900.0), 18.0),
         );
         // The level: a long bar, −24 dB at the left, unity at the right.
         let (bx, by, bw, bh) = (360.0, h / 2.0 + 6.0, w - 360.0 - 40.0, 18.0);
-        b.add(
-            cast,
-            draw::rounded(
-                draw::rect("well", bx, by, bw, bh, draw::solid("#07080a")),
-                9.0,
-            ),
-        );
+        b.add(cast, draw::rounded(draw::rect("well", bx, by, bw, bh, draw::solid("#07080a")), 9.0));
         let lvl = b.add(cast, draw::frame("level", bx, by, bw, bh));
         b.add(
             lvl,
             ui::glowing(
                 draw::rounded(
-                    draw::rect(
-                        "lit",
-                        0.0,
-                        0.0,
-                        bw,
-                        bh,
-                        draw::linear(90.0, &[(0.0, "#38bdf8"), (1.0, "#e0f2fe")]),
-                    ),
+                    draw::rect("lit", 0.0, 0.0, bw, bh, draw::linear(90.0, &[(0.0, "#38bdf8"), (1.0, "#e0f2fe")])),
                     9.0,
                 ),
                 "#38bdf8",
@@ -1672,13 +1238,7 @@ pub fn volume_row() -> Face {
                 .pivot(0.0, 0.5)
                 .dynamics(Dynamics::spring(500.0, 40.0)),
         );
-        for (db, label) in [
-            (-24.0, "-24"),
-            (-18.0, "-18"),
-            (-12.0, "-12"),
-            (-6.0, "-6"),
-            (0.0, "0"),
-        ] {
+        for (db, label) in [(-24.0, "-24"), (-18.0, "-18"), (-12.0, "-12"), (-6.0, "-6"), (0.0, "0")] {
             let x = bx + bw * (db + 24.0) / 24.0;
             b.add(
                 cast,
@@ -1709,13 +1269,7 @@ pub fn volume_row() -> Face {
         led(b, cast, NS, bx + bw - 8.0, by - 26.0, 7.0, "#38bdf8");
     });
     let params = vec![
-        ui::param(
-            &format!("{NS}/gain_db"),
-            "Volume",
-            Range::linear(-24.0, 0.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/gain_db"), "Volume", Range::linear(-24.0, 0.0, Unit::Db), 0.0).featured(),
         on(NS),
     ];
     Face {
@@ -1757,27 +1311,8 @@ pub fn dive_pedal_phone() -> Face {
         win.corner_radii = CornerRadii::uniform(6.0);
         win.effects = vec![draw::inner_shadow("#000000d0", 0.0, 2.0, 5.0)];
         let win = b.add(cast, win);
-        parts::print(
-            b,
-            win,
-            "DIVE BOMB",
-            48.0,
-            wh / 2.0,
-            9.0,
-            "#fdba74",
-            800.0,
-            0.14,
-        );
-        crate::rig_time::kit::seg_readout(
-            b,
-            win,
-            &format!("{NS}/semitones"),
-            (ww - 104.0, wh / 2.0, 92.0),
-            26.0,
-            3,
-            0,
-            DIVE,
-        );
+        parts::print(b, win, "DIVE BOMB", 48.0, wh / 2.0, 9.0, "#fdba74", 800.0, 0.14);
+        crate::rig_time::kit::seg_readout(b, win, &format!("{NS}/semitones"), (ww - 104.0, wh / 2.0, 92.0), 26.0, 3, 0, DIVE);
         led(b, cast, NS, w / 2.0, 98.0, 6.0, "#e0281c");
         treadle(
             b,
@@ -1785,30 +1320,14 @@ pub fn dive_pedal_phone() -> Face {
             (20.0, 108.0, w - 40.0, PHONE_H - 120.0),
             NS,
             &format!("{NS}/semitones"),
-            (
-                "WHAMMY",
-                "#1a0a04",
-                &Lettering::family(family::INTER).weight(900.0),
-                15.0,
-            ),
+            ("WHAMMY", "#1a0a04", &Lettering::family(family::INTER).weight(900.0), 15.0),
         );
     });
-    let mut bend = ui::param(
-        &format!("{NS}/semitones"),
-        "Dive",
-        Range::linear(-24.0, 24.0, Unit::None),
-        0.0,
-    )
-    .featured();
+    let mut bend = ui::param(&format!("{NS}/semitones"), "Dive", Range::linear(-24.0, 24.0, Unit::None), 0.0).featured();
     bend.bipolar = true;
     let mut params = vec![
         bend,
-        ui::param(
-            &format!("{NS}/cents"),
-            "Fine",
-            Range::linear(-100.0, 100.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&format!("{NS}/cents"), "Fine", Range::linear(-100.0, 100.0, Unit::None), 0.0),
         on(NS),
     ];
     params.extend(crate::rig_time::kit::nameplate_params(NS));
@@ -1845,26 +1364,13 @@ pub fn volume_phone() -> Face {
         );
         // The level, a bar and its dB.
         let (bx, by, bw, bh) = (24.0, 46.0, w - 48.0, 10.0);
-        b.add(
-            cast,
-            draw::rounded(
-                draw::rect("well", bx, by, bw, bh, draw::solid("#07080a")),
-                5.0,
-            ),
-        );
+        b.add(cast, draw::rounded(draw::rect("well", bx, by, bw, bh, draw::solid("#07080a")), 5.0));
         let lvl = b.add(cast, draw::frame("level", bx, by, bw, bh));
         b.add(
             lvl,
             ui::glowing(
                 draw::rounded(
-                    draw::rect(
-                        "lit",
-                        0.0,
-                        0.0,
-                        bw,
-                        bh,
-                        draw::linear(90.0, &[(0.0, "#38bdf8"), (1.0, "#e0f2fe")]),
-                    ),
+                    draw::rect("lit", 0.0, 0.0, bw, bh, draw::linear(90.0, &[(0.0, "#38bdf8"), (1.0, "#e0f2fe")])),
                     5.0,
                 ),
                 "#38bdf8",
@@ -1898,22 +1404,11 @@ pub fn volume_phone() -> Face {
             (20.0, 108.0, w - 40.0, PHONE_H - 120.0),
             NS,
             &format!("{NS}/gain_db"),
-            (
-                "VOLUME",
-                "#0a0b0d",
-                &Lettering::family(family::INTER).weight(900.0),
-                15.0,
-            ),
+            ("VOLUME", "#0a0b0d", &Lettering::family(family::INTER).weight(900.0), 15.0),
         );
     });
     let mut params = vec![
-        ui::param(
-            &format!("{NS}/gain_db"),
-            "Volume",
-            Range::linear(-24.0, 0.0, Unit::Db),
-            0.0,
-        )
-        .featured(),
+        ui::param(&format!("{NS}/gain_db"), "Volume", Range::linear(-24.0, 0.0, Unit::Db), 0.0).featured(),
         on(NS),
     ];
     params.extend(crate::rig_time::kit::nameplate_params(NS));
@@ -1930,9 +1425,7 @@ pub fn volume_phone() -> Face {
 /// "−12 · Oct", "Unison" — a compound interval by its simple one ("+19 ·
 /// 5th"), two octaves as such.
 fn interval_name(s: i32) -> String {
-    const NAMES: [&str; 12] = [
-        "Oct", "m2", "2nd", "m3", "3rd", "4th", "TT", "5th", "m6", "6th", "m7", "7th",
-    ];
+    const NAMES: [&str; 12] = ["Oct", "m2", "2nd", "m3", "3rd", "4th", "TT", "5th", "m6", "6th", "m7", "7th"];
     let n = s.unsigned_abs();
     if n == 0 {
         return "Unison".into();
@@ -1956,10 +1449,7 @@ fn pitch_panel(b: &mut Builder<'_>, root: NodeId, w: f64, top: &str, bottom: &st
     let mut p = draw::frame("Panel", 0.0, 0.0, w, PHONE_H);
     p.fills = vec![draw::linear(180.0, &[(0.0, top), (1.0, bottom)])];
     p.corner_radii = CornerRadii::uniform(12.0);
-    b.add(
-        root,
-        draw::with_effects(p, vec![draw::inner_shadow("#ffffff16", 0.0, 1.0, 0.0)]),
-    )
+    b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff16", 0.0, 1.0, 0.0)]))
 }
 
 /// The octaver on a phone, a third of the Pitch page: three long faders —
@@ -1978,17 +1468,7 @@ pub fn octaver_phone() -> Face {
         set(b, p, "OCTAVER", 52.0, 22.0, 14.0, INK, &head, 0.2);
         // The preset on a row of its own under the name: a third of the
         // page is too narrow to share one.
-        crate::rig_time::kit::nameplate(
-            b,
-            p,
-            NS,
-            (8.0, 36.0, 26.0),
-            0.0,
-            w - 16.0,
-            12.0,
-            (INK, DIM),
-            |_, _| {},
-        );
+        crate::rig_time::kit::nameplate(b, p, NS, (8.0, 36.0, 26.0), 0.0, w - 16.0, 12.0, (INK, DIM), |_, _| {});
         let (top, len) = (82.0, 160.0);
         for (i, (id, name, color)) in [
             ("b_level", "SUB", "#38bdf8"),
@@ -2002,10 +1482,7 @@ pub fn octaver_phone() -> Face {
             // The well, and its level lit up from the bottom.
             b.add(
                 p,
-                draw::rounded(
-                    draw::rect("well", x - 9.0, top, 18.0, len, draw::solid("#060b14")),
-                    9.0,
-                ),
+                draw::rounded(draw::rect("well", x - 9.0, top, 18.0, len, draw::solid("#060b14")), 9.0),
             );
             let lit = b.add(p, draw::frame("lit", x - 9.0, top, 18.0, len));
             b.add(
@@ -2048,30 +1525,13 @@ pub fn octaver_phone() -> Face {
                         c,
                         draw::with_effects(
                             draw::rounded(
-                                draw::rect(
-                                    "cap",
-                                    0.0,
-                                    0.0,
-                                    cw,
-                                    ch,
-                                    draw::linear(180.0, &[(0.0, "#f8fafc"), (1.0, "#cbd5e1")]),
-                                ),
+                                draw::rect("cap", 0.0, 0.0, cw, ch, draw::linear(180.0, &[(0.0, "#f8fafc"), (1.0, "#cbd5e1")])),
                                 6.0,
                             ),
                             vec![draw::drop_shadow("#000000b0", 0.0, 2.0, 4.0)],
                         ),
                     );
-                    b.add(
-                        c,
-                        draw::rect(
-                            "line",
-                            8.0,
-                            ch / 2.0 - 1.0,
-                            cw - 16.0,
-                            2.0,
-                            draw::solid("#0f1d33"),
-                        ),
-                    );
+                    b.add(c, draw::rect("line", 8.0, ch / 2.0 - 1.0, cw - 16.0, 2.0, draw::solid("#0f1d33")));
                 },
             );
             parts::print(b, p, name, x, top + len + 22.0, 11.0, color, 800.0, 0.14);
@@ -2089,20 +1549,8 @@ pub fn octaver_phone() -> Face {
         crate::rig_time::kit::bypass(b, p, NS, w - 24.0, 22.0, 26.0, "blue", "On");
     });
     let mut params = vec![
-        ui::param(
-            "pitch/a_level",
-            "Octave Up",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.7,
-        )
-        .featured(),
-        ui::param(
-            "pitch/b_level",
-            "Sub",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.7,
-        )
-        .featured(),
+        ui::param("pitch/a_level", "Octave Up", Range::linear(0.0, 1.0, Unit::None), 0.7).featured(),
+        ui::param("pitch/b_level", "Sub", Range::linear(0.0, 1.0, Unit::None), 0.7).featured(),
         ui::param("pitch/dry", "Dry", Range::linear(0.0, 1.0, Unit::None), 1.0),
         on(NS),
     ];
@@ -2126,26 +1574,13 @@ pub fn harmonizer_phone() -> Face {
     const NS: &str = "harm";
     const INK: &str = "#f5f3ff";
     const DIM: &str = "#a5a1c4";
-    const VOICES: [(&str, &str, &str, &str); 2] = [
-        ("semitones", "a_level", "A", "#a78bfa"),
-        ("b_semitones", "b_level", "B", "#22d3ee"),
-    ];
+    const VOICES: [(&str, &str, &str, &str); 2] = [("semitones", "a_level", "A", "#a78bfa"), ("b_semitones", "b_level", "B", "#22d3ee")];
     let w = HARMONY_PHONE_W;
     let scene = canvas("Harmonizer", |b, root| {
         let p = pitch_panel(b, root, w, "#1a1730", "#0e0c1c");
         let head = Lettering::family(family::INTER).weight(800.0);
         set(b, p, "HARMONIZER", 74.0, 22.0, 14.0, INK, &head, 0.2);
-        crate::rig_time::kit::nameplate(
-            b,
-            p,
-            NS,
-            (160.0, 8.0, 28.0),
-            0.0,
-            w - 160.0 - 60.0,
-            11.0,
-            (INK, DIM),
-            |_, _| {},
-        );
+        crate::rig_time::kit::nameplate(b, p, NS, (160.0, 8.0, 28.0), 0.0, w - 160.0 - 60.0, 11.0, (INK, DIM), |_, _| {});
         crate::rig_time::kit::bypass(b, p, NS, w - 26.0, 22.0, 26.0, "purple", "On");
         // The window.
         let (lx, ly, lw, lh) = (14.0, 46.0, w - 28.0, 96.0);
@@ -2182,14 +1617,7 @@ pub fn harmonizer_phone() -> Face {
             l,
             ui::glowing(
                 draw::rounded(
-                    draw::rect(
-                        "note",
-                        x_of(0.0) - 3.0,
-                        12.0,
-                        6.0,
-                        lh - 38.0,
-                        draw::solid("#f8fafc"),
-                    ),
+                    draw::rect("note", x_of(0.0) - 3.0, 12.0, 6.0, lh - 38.0, draw::solid("#f8fafc")),
                     3.0,
                 ),
                 "#ffffff",
@@ -2198,17 +1626,11 @@ pub fn harmonizer_phone() -> Face {
             ),
         );
         for (semis, level, _, color) in VOICES {
-            let bar = b.add(
-                l,
-                draw::frame(semis, x_of(0.0) - 5.0, 16.0, 10.0, lh - 46.0),
-            );
+            let bar = b.add(l, draw::frame(semis, x_of(0.0) - 5.0, 16.0, 10.0, lh - 46.0));
             b.add(
                 bar,
                 ui::glowing(
-                    draw::rounded(
-                        draw::rect("voice", 0.0, 0.0, 10.0, lh - 46.0, draw::solid(color)),
-                        4.0,
-                    ),
+                    draw::rounded(draw::rect("voice", 0.0, 0.0, 10.0, lh - 46.0, draw::solid(color)), 4.0),
                     color,
                     0.9,
                     8.0,
@@ -2218,9 +1640,7 @@ pub fn harmonizer_phone() -> Face {
                 b,
                 bar,
                 Motion::new(Target::X)
-                    .input(format!(
-                        "clamp(param({NS}/{semis}) / 24, -1, 1) * 0.5 + 0.5"
-                    ))
+                    .input(format!("clamp(param({NS}/{semis}) / 24, -1, 1) * 0.5 + 0.5"))
                     .range(-(lw - 32.0) / 2.0, (lw - 32.0) / 2.0)
                     .dynamics(Dynamics::spring(320.0, 30.0)),
             );
@@ -2228,9 +1648,7 @@ pub fn harmonizer_phone() -> Face {
                 b,
                 bar,
                 Motion::new(Target::Opacity)
-                    .input(format!(
-                        "(0.15 + 0.85 * param({NS}/{level})) * (0.4 + 0.6 * param({NS}/on))"
-                    ))
+                    .input(format!("(0.15 + 0.85 * param({NS}/{level})) * (0.4 + 0.6 * param({NS}/on))"))
                     .range(0.0, 1.0),
             );
         }
@@ -2250,63 +1668,18 @@ pub fn harmonizer_phone() -> Face {
             let o = opts(color);
             let o: Vec<&str> = o.iter().map(String::as_str).collect();
             let x0 = 14.0 + 196.0 * i as f64;
-            parts::print(
-                b,
-                p,
-                &format!("VOICE {name}"),
-                x0 + 90.0,
-                160.0,
-                10.0,
-                color,
-                800.0,
-                0.16,
-            );
-            crate::rig_time::kit::knob3d(
-                b,
-                p,
-                &format!("{NS}/{semis}"),
-                "Interval",
-                70.0,
-                (x0 + 52.0, ky),
-                &o,
-                INK,
-                DIM,
-            );
-            crate::rig_time::kit::knob3d(
-                b,
-                p,
-                &format!("{NS}/{level}"),
-                "Level",
-                48.0,
-                (x0 + 140.0, ky + 10.0),
-                &o,
-                INK,
-                DIM,
-            );
+            parts::print(b, p, &format!("VOICE {name}"), x0 + 90.0, 160.0, 10.0, color, 800.0, 0.16);
+            crate::rig_time::kit::knob3d(b, p, &format!("{NS}/{semis}"), "Interval", 70.0, (x0 + 52.0, ky), &o, INK, DIM);
+            crate::rig_time::kit::knob3d(b, p, &format!("{NS}/{level}"), "Level", 48.0, (x0 + 140.0, ky + 10.0), &o, INK, DIM);
         }
         let o = opts("#f8fafc");
         let o: Vec<&str> = o.iter().map(String::as_str).collect();
-        crate::rig_time::kit::knob3d(
-            b,
-            p,
-            &format!("{NS}/dry"),
-            "Dry",
-            48.0,
-            (w - 50.0, ky + 10.0),
-            &o,
-            INK,
-            DIM,
-        );
+        crate::rig_time::kit::knob3d(b, p, &format!("{NS}/dry"), "Dry", 48.0, (w - 50.0, ky + 10.0), &o, INK, DIM);
     });
     let interval = |addr: &str, name: &str, d: f64| {
         let labels: Vec<String> = (-24..=24).map(interval_name).collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let mut p = frame::surface::proto::ParamInfo::new(
-            addr,
-            name,
-            Range::linear(-24.0, 24.0, Unit::None),
-        )
-        .choice(&refs);
+        let mut p = frame::surface::proto::ParamInfo::new(addr, name, Range::linear(-24.0, 24.0, Unit::None)).choice(&refs);
         p.default = (d + 24.0) / 48.0;
         p.featured = true;
         p
@@ -2314,18 +1687,8 @@ pub fn harmonizer_phone() -> Face {
     let mut params = vec![
         interval("harm/semitones", "Voice A", 4.0),
         interval("harm/b_semitones", "Voice B", 7.0),
-        ui::param(
-            "harm/a_level",
-            "Voice A level",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.6,
-        ),
-        ui::param(
-            "harm/b_level",
-            "Voice B level",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
+        ui::param("harm/a_level", "Voice A level", Range::linear(0.0, 1.0, Unit::None), 0.6),
+        ui::param("harm/b_level", "Voice B level", Range::linear(0.0, 1.0, Unit::None), 0.5),
         ui::param("harm/dry", "Dry", Range::linear(0.0, 1.0, Unit::None), 1.0),
         on(NS),
     ];

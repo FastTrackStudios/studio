@@ -178,7 +178,11 @@ pub(super) fn place_system_lyrics(
     text_metrics: &TextFontMetrics,
     id_counter: &mut u64,
 ) -> Vec<SceneNode> {
-    let LineSpan { start_x: left_edge, staff_y, spatium } = system.span;
+    let LineSpan {
+        start_x: left_edge,
+        staff_y,
+        spatium,
+    } = system.span;
     let Some(right_edge) = system.bars.last().map(|bar| bar.x + bar.width) else {
         return Vec::new();
     };
@@ -244,14 +248,7 @@ pub(super) fn place_system_lyrics(
 /// Claim a full-width band for one lyric row below everything already under
 /// the staff, and return its baseline. The band — not the words — goes into
 /// the skyline, so a second row lands below the first.
-fn reserve_row(
-    skyline: &mut MeasureSkyline,
-    spatium: f64,
-    baseline: f64,
-    font_size: f64,
-    left_edge: f64,
-    right_edge: f64,
-) -> Option<f64> {
+fn reserve_row(skyline: &mut MeasureSkyline, spatium: f64, baseline: f64, font_size: f64, left_edge: f64, right_edge: f64) -> Option<f64> {
     let band = kurbo::Rect::new(left_edge, baseline - font_size * 0.8, right_edge, baseline + font_size * 0.25);
     let probe = SceneNode::leaf(
         SemanticId::new(ElementType::Lyrics, 0),

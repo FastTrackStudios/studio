@@ -27,7 +27,11 @@ fn every_tab_of_a_set_has_its_own_icon_and_ignition_is_the_stages() {
     use launcher_model::navigation::{More, Tab, TabSet};
     for set in [TabSet::Overview, TabSet::Session, TabSet::Signal, TabSet::Ignition] {
         for cued in [false, true] {
-            let icons: Vec<String> = set.tabs(cued).iter().map(|tab| format!("{:?}", crate::chrome::tab_icon(*tab))).collect();
+            let icons: Vec<String> = set
+                .tabs(cued)
+                .iter()
+                .map(|tab| format!("{:?}", crate::chrome::tab_icon(*tab)))
+                .collect();
             let mut distinct = icons.clone();
             distinct.sort();
             distinct.dedup();
@@ -85,14 +89,22 @@ fn the_pad_maps_its_corners_to_the_ends_and_back() {
 #[test]
 fn the_mode_switchs_settings_ride_inside_their_mode() {
     use launcher_model::device_mode::{DeviceMode, Mode};
-    let follow = DeviceMode { mode: Mode::Follow, ..DeviceMode::default() };
+    let follow = DeviceMode {
+        mode: Mode::Follow,
+        ..DeviceMode::default()
+    };
     let remote = crate::with_setting(follow, "remote", true);
-    assert!(remote.control_ableton && remote.mode == Mode::Follow, "Remote Ableton is a setting of Follow");
+    assert!(
+        remote.control_ableton && remote.mode == Mode::Follow,
+        "Remote Ableton is a setting of Follow"
+    );
     let detached = crate::with_setting(DeviceMode::default(), "detached", true);
-    assert!(detached.keep_ableton_link && detached.mode == Mode::Full, "Detached is a setting of Full");
+    assert!(
+        detached.keep_ableton_link && detached.mode == Mode::Full,
+        "Detached is a setting of Full"
+    );
     assert_eq!(crate::with_setting(follow, "nonsense", true), follow);
 }
-
 
 /// The phone's foot, laid out.
 mod foot {
@@ -133,12 +145,17 @@ mod foot {
 
     /// Whether the phone's pill at Home draws a button for `place`.
     fn pill_has(app: launcher_model::navigation::App, place: launcher_model::navigation::Place) -> bool {
-        let at = launcher_model::navigation::Where { app, ..launcher_model::navigation::Where::default() };
+        let at = launcher_model::navigation::Where {
+            app,
+            ..launcher_model::navigation::Where::default()
+        };
         let vdom = VirtualDom::new_with_props(FootAt, FootAtProps { at, low: None });
         let mut window = headless_window::Headless::new(vdom, (402, 874), 0.0);
         window.settle(0.0);
         window.settle(500.0);
-        window.find(&format!("[data-home-pill] [data-home-place={}]", place.name())).is_some()
+        window
+            .find(&format!("[data-home-pill] [data-home-place={}]", place.name()))
+            .is_some()
     }
 
     #[test]
@@ -154,7 +171,11 @@ mod foot {
     #[test]
     fn the_pill_sits_where_it_would_with_no_dots() {
         use launcher_model::navigation::{Opened, Place, Tab, Where};
-        let opened = |opened: Opened| Where { stack: vec![opened], tab: Some(Tab::Ignition), ..Where::at(Place::Setlists) };
+        let opened = |opened: Opened| Where {
+            stack: vec![opened],
+            tab: Some(Tab::Ignition),
+            ..Where::at(Place::Setlists)
+        };
         // The launcher's own place (14 over the edge), and a phone's laid
         // out over its home indicator's band (8 over it, the dots in those 8).
         for (low, over) in [(None, 14.0), (Some(8), 8.0)] {
@@ -163,9 +184,19 @@ mod foot {
             let (without, none) = foot_at(opened(Opened::Realtime), low);
             let dots = dots.expect("a setlist's foot has its sets' dots");
             assert!(none.is_none(), "Realtime's foot has no dots");
-            assert_eq!((with.1, with.3), (without.1, without.3), "the pill's top and height: the same with dots and without");
-            assert!((874.0 - (with.1 + with.3) - over).abs() < 0.5, "the pill ends {over} over the edge: {with:?}");
-            assert!(dots.1 >= with.1 + with.3, "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}");
+            assert_eq!(
+                (with.1, with.3),
+                (without.1, without.3),
+                "the pill's top and height: the same with dots and without"
+            );
+            assert!(
+                (874.0 - (with.1 + with.3) - over).abs() < 0.5,
+                "the pill ends {over} over the edge: {with:?}"
+            );
+            assert!(
+                dots.1 >= with.1 + with.3,
+                "the dots are under the pill, not beside or over it: {dots:?} vs {with:?}"
+            );
             assert!(dots.1 + dots.3 <= 874.5, "the dots are on the screen: {dots:?}");
         }
     }
@@ -179,20 +210,42 @@ fn now_playing_shows_at_a_phone_s_places_and_the_overview_tabs_but_chart_and_lyr
     let set = Where::at(Place::Setlists).push(Opened::Setlist(SetlistId("set".into())));
     assert!(shows_now_playing(&Where::at(Place::Home)));
     assert!(shows_now_playing(&set), "the setlist's first tab: Overview");
-    assert!(shows_now_playing(&Where { tab: Some(Tab::Teams), ..set.clone() }));
+    assert!(shows_now_playing(&Where {
+        tab: Some(Tab::Teams),
+        ..set.clone()
+    }));
     for tab in [Tab::Chart, Tab::Lyrics] {
-        assert!(!shows_now_playing(&Where { tab: Some(tab), ..set.clone() }), "{tab:?}: its transport takes the bar's place");
+        assert!(
+            !shows_now_playing(&Where {
+                tab: Some(tab),
+                ..set.clone()
+            }),
+            "{tab:?}: its transport takes the bar's place"
+        );
     }
     for tab in [Tab::Session, Tab::Signal, Tab::Ignition] {
-        assert!(!shows_now_playing(&Where { tab: Some(tab), ..set.clone() }), "{tab:?}: another set's page");
+        assert!(
+            !shows_now_playing(&Where {
+                tab: Some(tab),
+                ..set.clone()
+            }),
+            "{tab:?}: another set's page"
+        );
     }
 }
 
 #[test]
 fn now_playing_says_the_time_and_how_far_through() {
-    let now = crate::NowPlaying { seconds: 65.4, length: Some(220.0), ..crate::NowPlaying::default() };
+    let now = crate::NowPlaying {
+        seconds: 65.4,
+        length: Some(220.0),
+        ..crate::NowPlaying::default()
+    };
     assert_eq!(now.clock(), "1:05 / 3:40");
     assert!((now.through() - 65.4 / 220.0).abs() < 1e-9);
-    let unknown = crate::NowPlaying { seconds: 5.0, ..crate::NowPlaying::default() };
+    let unknown = crate::NowPlaying {
+        seconds: 5.0,
+        ..crate::NowPlaying::default()
+    };
     assert_eq!((unknown.clock().as_str(), unknown.through()), ("0:05", 0.0));
 }

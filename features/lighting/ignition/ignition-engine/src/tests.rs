@@ -16,7 +16,13 @@ fn room() -> Ignition {
 
 fn lit(ignition: &mut Ignition, at: f64) -> usize {
     let frame = ignition.frame(at);
-    frame.numbers.iter().zip(frame.levels.iter()).filter(|(n, _)| **n != 0).map(|(_, levels)| levels.iter().filter(|l| **l > 0).count()).sum()
+    frame
+        .numbers
+        .iter()
+        .zip(frame.levels.iter())
+        .filter(|(n, _)| **n != 0)
+        .map(|(_, levels)| levels.iter().filter(|l| **l > 0).count())
+        .sum()
 }
 
 #[test]
@@ -43,15 +49,23 @@ fn a_hit_lights_the_stage() {
     ignition.busk_press(BuskPress::Hold(Hold::BlackOut));
     let black = (1..=120).map(|i| lit(&mut ignition, f64::from(i) * 25.0)).last().unwrap_or(0);
     // The hits column's "Full" (what the app's palette of hits picks from).
-    let item = launcher_model::live_fx::Tagged { item: launcher_model::live_fx::FxItem::Entry("Full".to_owned()), tags: Vec::new() };
-    ignition.busk_press(BuskPress::Hit { item: Some(item), at: 3000.0 });
+    let item = launcher_model::live_fx::Tagged {
+        item: launcher_model::live_fx::FxItem::Entry("Full".to_owned()),
+        tags: Vec::new(),
+    };
+    ignition.busk_press(BuskPress::Hit {
+        item: Some(item),
+        at: 3000.0,
+    });
     let hit = (121..=140).map(|i| lit(&mut ignition, f64::from(i) * 25.0)).max().unwrap_or(0);
     assert!(hit > black, "the hit lit {hit} channels, black out {black}");
 }
 
 /// Every frame's levels from `from` to `to` (25 ms apart).
 fn frames(ignition: &mut Ignition, from: u32, to: u32) -> Vec<Vec<u8>> {
-    (from..=to).map(|i| ignition.frame(f64::from(i) * 25.0).levels.iter().flatten().copied().collect()).collect()
+    (from..=to)
+        .map(|i| ignition.frame(f64::from(i) * 25.0).levels.iter().flatten().copied().collect())
+        .collect()
 }
 
 /// The generic actions on a library look the desk has nothing tagged for
@@ -66,8 +80,14 @@ fn every_generic_action_changes_what_the_rig_does() {
     let look = "Groove Drive";
     let start = |ignition: &mut Ignition| {
         let _ = frames(ignition, 1, 4);
-        ignition.busk_press(BuskPress::Change { change: Change::Look(Some(look.to_owned())), at: 100.0 });
-        ignition.busk_press(BuskPress::Change { change: Change::Energy(0.8), at: 100.0 });
+        ignition.busk_press(BuskPress::Change {
+            change: Change::Look(Some(look.to_owned())),
+            at: 100.0,
+        });
+        ignition.busk_press(BuskPress::Change {
+            change: Change::Energy(0.8),
+            at: 100.0,
+        });
         let _ = frames(ignition, 5, 40);
     };
     for action in [Action::Hit, Action::Fill, Action::Build, Action::Stop, Action::Ending] {
@@ -75,7 +95,10 @@ fn every_generic_action_changes_what_the_rig_does() {
         start(&mut plain);
         start(&mut pressed);
         // The phone's case: a desk whose effect list wasn't read.
-        let desk = launcher_model::desk::PhoneDesk { library: Vec::new(), ..pressed.phone_desk() };
+        let desk = launcher_model::desk::PhoneDesk {
+            library: Vec::new(),
+            ..pressed.phone_desk()
+        };
         let kind = action.kind().unwrap_or(FxKind::Hit);
         let resolved = desk.action_choices(kind, Some(look), 0.8);
         assert_eq!(resolved.source.map(|s| s.word()), Some("Generic"), "{action:?}: {resolved:?}");
@@ -103,7 +126,11 @@ fn every_generic_action_changes_what_the_rig_does() {
 fn the_desk_offers_the_effect_library() {
     let ignition = room();
     let desk = ignition.phone_desk();
-    assert!(desk.library.iter().any(|(name, tags)| name == "flash" && tags.contains(&"hit".to_owned())));
+    assert!(
+        desk.library
+            .iter()
+            .any(|(name, tags)| name == "flash" && tags.contains(&"hit".to_owned()))
+    );
     let hit = desk.action_choices(launcher_model::live_fx::FxKind::Hit, Some("Groove Drive"), 0.8);
     assert_eq!(hit.source.map(|s| s.word()), Some(""), "{hit:?}");
 }
@@ -120,7 +147,16 @@ fn a_plan_of_library_looks_lights_the_rig() {
     for k in 0..320u32 {
         let at = f64::from(k) * 25.0;
         let beat = at / 500.0;
-        ignition.play_plan(&mut player, &Clock { beat, bar: beat / 4.0 + 1.0, beats_per_bar: 4.0, sections: Vec::new() }, at);
+        ignition.play_plan(
+            &mut player,
+            &Clock {
+                beat,
+                bar: beat / 4.0 + 1.0,
+                beats_per_bar: 4.0,
+                sections: Vec::new(),
+            },
+            at,
+        );
         lit_at.push(lit(&mut ignition, at));
     }
     assert!(ignition.desk().looks.iter().any(|l| l.name == "Tide"), "seeded");
@@ -138,12 +174,26 @@ fn a_song_s_show_plays_at_the_song_s_seconds() {
     let mut ignition = room();
     let items = ignition.play_song(song, show).unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(items, 1, "one lighting item");
-    let count = |frame: &show_cook::live::Frame| frame.numbers.iter().zip(frame.levels.iter()).filter(|(n, _)| **n != 0).map(|(_, levels)| levels.iter().filter(|l| **l > 0).count()).sum::<usize>();
+    let count = |frame: &show_cook::live::Frame| {
+        frame
+            .numbers
+            .iter()
+            .zip(frame.levels.iter())
+            .filter(|(n, _)| **n != 0)
+            .map(|(_, levels)| levels.iter().filter(|l| **l > 0).count())
+            .sum::<usize>()
+    };
     let before = count(ignition.song_frame(1.0).expect("a song plays"));
     // Beat 8 is 4 s in; a flash rings from it.
-    let during = (0..10).map(|k| count(ignition.song_frame(4.0 + f64::from(k) * 0.05).expect("a song plays"))).max().unwrap_or(0);
+    let during = (0..10)
+        .map(|k| count(ignition.song_frame(4.0 + f64::from(k) * 0.05).expect("a song plays")))
+        .max()
+        .unwrap_or(0);
     assert!(during > before, "the clip lit {during} channels, {before} before it");
-    let (a, b) = (ignition.song_frame(4.1).expect("a song plays").clone(), ignition.song_frame(4.1).expect("a song plays").clone());
+    let (a, b) = (
+        ignition.song_frame(4.1).expect("a song plays").clone(),
+        ignition.song_frame(4.1).expect("a song plays").clone(),
+    );
     assert_eq!(a, b, "the same seconds, the same lights");
     // The desk plays again once the song is let go of.
     ignition.leave_song();

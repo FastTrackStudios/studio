@@ -35,7 +35,9 @@ type Inner = (Vec<f64>, f64);
 impl Figures<'_> {
     /// Every figure's strokes put on its own lines.
     pub fn place(&self, fate: &[Fate], target: &mut [Option<Fit>]) {
-        let order: Vec<usize> = (0..self.hits.len()).filter(|i| !matches!(fate[*i], Fate::Removed | Fate::Rides(..))).collect();
+        let order: Vec<usize> = (0..self.hits.len())
+            .filter(|i| !matches!(fate[*i], Fate::Removed | Fate::Rides(..)))
+            .collect();
         let mut from = 0;
         while from + STROKES.start() <= order.len() {
             let found = STROKES
@@ -50,7 +52,9 @@ impl Figures<'_> {
                 continue;
             };
             for (i, (line, other)) in strokes.iter().zip(&lines) {
-                let Some(fit) = target[*i].as_mut().filter(|fit| (fit.line - line).abs() > 0.0005) else { continue };
+                let Some(fit) = target[*i].as_mut().filter(|fit| (fit.line - line).abs() > 0.0005) else {
+                    continue;
+                };
                 *fit = Fit {
                     line: *line,
                     reason: Reason::Grid,
@@ -82,7 +86,9 @@ impl Figures<'_> {
         let sixteenth = self.step(first, 16);
         // An end on the line its drum gave it, unless that pushed it away.
         let end = |i: usize, at: f64| {
-            let fit = target[i].as_ref().filter(|fit| fit.reason == Reason::Midi || (fit.line - at).abs() <= sixteenth / 2.0);
+            let fit = target[i]
+                .as_ref()
+                .filter(|fit| fit.reason == Reason::Midi || (fit.line - at).abs() <= sixteenth / 2.0);
             fit.map_or_else(|| nearest_line(self.beats, at, 16), |fit| fit.line)
         };
         let (start, stop) = (end(*strokes.first()?, first), end(*strokes.last()?, last));
@@ -104,7 +110,11 @@ impl Figures<'_> {
             (None, None) => return None,
         };
         let ends = (first - start).abs() + (last - stop).abs();
-        let lines = [(start, start)].into_iter().chain(lines.into_iter().zip(other)).chain([(stop, stop)]).collect();
+        let lines = [(start, start)]
+            .into_iter()
+            .chain(lines.into_iter().zip(other))
+            .chain([(stop, stop)])
+            .collect();
         Some((lines, far + ends))
     }
 
@@ -116,7 +126,9 @@ impl Figures<'_> {
         if !on_grid || (step - triplet).abs() > 0.02 * triplet {
             return None;
         }
-        let lines: Vec<f64> = (1..=between.len()).map(|k| nearest_line(self.beats, start + k as f64 * step, 24)).collect();
+        let lines: Vec<f64> = (1..=between.len())
+            .map(|k| nearest_line(self.beats, start + k as f64 * step, 24))
+            .collect();
         near(between, lines, triplet)
     }
 

@@ -293,13 +293,27 @@ fn linking_a_family_again_leaves_a_track_of_the_vca_alone_out_of_it() {
 fn a_balance_group_is_made_from_the_tracks_picked_and_switched_in_its_list() {
     let project = project();
     let unity = [KICK, SNARE].into_iter().fold(project, |project, track| {
-        project.apply(&MixerAction::SetVolume { id: track.into(), gain: 1.0 }.into()).expect("sets")
+        project
+            .apply(
+                &MixerAction::SetVolume {
+                    id: track.into(),
+                    gain: 1.0,
+                }
+                .into(),
+            )
+            .expect("sets")
     });
-    let made = after(&unity, choice(&groups::menu(&unity, KICK, &[KICK, SNARE]), "New balance group of them"));
+    let made = after(
+        &unity,
+        choice(&groups::menu(&unity, KICK, &[KICK, SNARE]), "New balance group of them"),
+    );
     let gains = |project: &ProjectState| {
         let moved = project
             .apply(&ProjectAction::Grouped {
-                grouped: MixerAction::SetVolume { id: KICK.into(), gain: 2.0 },
+                grouped: MixerAction::SetVolume {
+                    id: KICK.into(),
+                    gain: 2.0,
+                },
             })
             .expect("moves");
         [KICK, SNARE].map(|track| (moved.mixer.strip(track).gain * 1e6).round() / 1e6)

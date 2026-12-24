@@ -73,7 +73,14 @@ impl EngineTaps {
         }
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
         for place in places {
-            mix.taps.insert(place, Tapped { keep, reader: None, aligned: true });
+            mix.taps.insert(
+                place,
+                Tapped {
+                    keep,
+                    reader: None,
+                    aligned: true,
+                },
+            );
         }
         mix.follow(&state);
         Ok(())
@@ -94,7 +101,11 @@ impl LiveTapping for EngineTaps {
         }
         let keep = (keep_s.max(0.0) * f64::from(self.rate)).ceil() as usize;
         let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
-        mix.taps.entry(place).or_insert(Tapped { keep, reader: None, aligned: false });
+        mix.taps.entry(place).or_insert(Tapped {
+            keep,
+            reader: None,
+            aligned: false,
+        });
         mix.follow(&state);
         Ok(())
     }

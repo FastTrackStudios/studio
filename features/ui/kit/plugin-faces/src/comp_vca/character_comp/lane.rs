@@ -23,23 +23,8 @@ pub fn faces() -> Vec<Face> {
         .map(|shape| {
             let (w, h) = shape.size();
             let scene = match shape {
-                Shape::Lane => super::unit_phone(
-                    "charcomp",
-                    "Character",
-                    "charcomp/input",
-                    "charcomp/output",
-                    "charcomp/in",
-                    false,
-                ),
-                Shape::Tall => super::unit_box(
-                    "charcomp",
-                    "Character",
-                    "charcomp/input",
-                    "charcomp/output",
-                    "charcomp/in",
-                    w,
-                    h,
-                ),
+                Shape::Lane => super::unit_phone("charcomp", "Character", "charcomp/input", "charcomp/output", "charcomp/in", false),
+                Shape::Tall => super::unit_box("charcomp", "Character", "charcomp/input", "charcomp/output", "charcomp/in", w, h),
             };
             let scene = without_rig_parts(scene, &rack.params);
             let params = bound(&scene, &rack.params);
@@ -66,11 +51,7 @@ fn bound(scene: &frame::document::proto::Scene, params: &[ParamInfo]) -> Vec<Par
             _ => None,
         })
         .collect();
-    params
-        .iter()
-        .filter(|p| addrs.contains(&p.addr.0))
-        .cloned()
-        .collect()
+    params.iter().filter(|p| addrs.contains(&p.addr.0)).cloned().collect()
 }
 
 /// `scene` without the parts the rig draws round the unit: every top-level

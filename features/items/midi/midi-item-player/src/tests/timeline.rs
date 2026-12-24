@@ -2,9 +2,9 @@
 //! through the tempo map, items cut and muted as they play, the tempo map's
 //! points with their meters.
 
+use crate::timeline;
 use item::{Item, ItemId, Song};
 use midi_item::{MidiItem, Note, NoteId};
-use crate::timeline;
 use tempo_map::{TempoMap, TempoPoint, TempoShape, TimeSignature};
 use timebase::Timebases;
 use track::TrackId;
@@ -40,7 +40,10 @@ fn notes_are_in_quarter_notes_through_the_tempo_map_however_it_changes() {
         assert!(close(*got, want), "{starts:?}");
     }
     assert!(close(read.notes[2].end_qn, 2.5), "half a beat long at 60 too");
-    assert_eq!((read.notes[0].key, read.notes[0].velocity, read.notes[0].release_velocity), (60, 100, 64));
+    assert_eq!(
+        (read.notes[0].key, read.notes[0].velocity, read.notes[0].release_velocity),
+        (60, 100, 64)
+    );
     assert_eq!(read.tempo.len(), 3);
     assert!(close(read.tempo[1].qn, 2.0) && read.tempo[1].bpm == 60.0 && !read.tempo[1].ramp);
     assert!(read.tempo[2].ramp && (read.tempo[2].numerator, read.tempo[2].denominator) == (3, 4));
@@ -75,26 +78,48 @@ fn notes_keep_their_ids_articulations_and_expressions() {
         content.length = 2 * Q;
         content.notes.insert(NoteId(5), Note::new(0, Q, pitch, 100));
         content.notes.insert(NoteId(6), Note::new(Q, Q, 64, 100));
-        content.notation.insert(NoteId(6), vec![Notation::new(NotationKind::Articulation, "staccato")]);
-        content.events.insert(EventId(1), Event { at: Q / 2, body: Body::Expression { note: NoteId(5), dimension: Dimension::Tuning, value: -0.5 } });
+        content
+            .notation
+            .insert(NoteId(6), vec![Notation::new(NotationKind::Articulation, "staccato")]);
+        content.events.insert(
+            EventId(1),
+            Event {
+                at: Q / 2,
+                body: Body::Expression {
+                    note: NoteId(5),
+                    dimension: Dimension::Tuning,
+                    value: -0.5,
+                },
+            },
+        );
         let mut item = content.item(ItemId(9), TrackId(1), 0.0, if looped { 2.0 } else { 1.0 });
         item.loop_source = looped;
         item
     };
     let read = timeline(&[&build(60, false)], &song).expect("notes");
     let edited = timeline(&[&build(62, false)], &song).expect("notes");
-    assert_eq!(read.notes[0].id, edited.notes[0].id, "the same note, its pitch edited, keeps its id");
+    assert_eq!(
+        read.notes[0].id, edited.notes[0].id,
+        "the same note, its pitch edited, keeps its id"
+    );
     assert_ne!(read.notes[0].id, read.notes[1].id);
     assert_eq!(read.articulations, ["staccato"]);
     assert_eq!((read.notes[0].articulation, read.notes[1].articulation), (None, Some(0)));
     assert_eq!(read.expressions.len(), 1);
     let expression = read.expressions[0];
-    assert_eq!((expression.note, expression.kind, expression.value), (0, plugin_host::ExpressionKind::Tuning, -0.5));
+    assert_eq!(
+        (expression.note, expression.kind, expression.value),
+        (0, plugin_host::ExpressionKind::Tuning, -0.5)
+    );
     assert!(close(expression.qn, 0.5));
 
     let looped = timeline(&[&build(60, true)], &song).expect("notes");
     assert_eq!(looped.notes.len(), 4, "two laps");
     assert_ne!(looped.notes[0].id, looped.notes[2].id, "each lap its own id");
-    assert_eq!(looped.notes[3].articulation, Some(0), "the second lap's note keeps its articulation");
+    assert_eq!(
+        looped.notes[3].articulation,
+        Some(0),
+        "the second lap's note keeps its articulation"
+    );
     assert_eq!(looped.expressions.len(), 2, "each lap's expression");
 }

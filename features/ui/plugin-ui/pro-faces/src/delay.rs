@@ -86,7 +86,14 @@ fn build(b: &mut Builder<'_>, root: NodeId, sheet: &mut Sheet) {
 /// over, and the wet's pan and width.
 fn sides(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, f64, f64)) {
     let s = kit::section(b, page, "Sides", rect);
-    kit::segments(b, sheet, s, delay::id::STEREO, (14.0, 30.0, 250.0, 26.0), &["Stereo", "Ping-Pong L", "Ping-Pong R"]);
+    kit::segments(
+        b,
+        sheet,
+        s,
+        delay::id::STEREO,
+        (14.0, 30.0, 250.0, 26.0),
+        &["Stereo", "Ping-Pong L", "Ping-Pong R"],
+    );
     kit::toggle(b, sheet, s, delay::id::INVERT_LEFT, "INVERT L", (14.0, 70.0, 120.0, 28.0));
     kit::toggle(b, sheet, s, delay::id::INVERT_RIGHT, "INVERT R", (144.0, 70.0, 120.0, 28.0));
     let knobs = [
@@ -121,19 +128,39 @@ fn pages(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, 
 
     let filters = kit::shown_when(b, s, "Filters", inner, PAGE, &[0.0]);
     kit::cycle(b, sheet, filters, delay::id::FILTER_ROUTING, "JOINED", (852.0, 0.0, 170.0, 22.0));
-    kit::toggle(b, sheet, filters, delay::id::FILTER_AUTO_MUTE, "AUTO MUTE", (1030.0, 0.0, 136.0, 22.0));
+    kit::toggle(
+        b,
+        sheet,
+        filters,
+        delay::id::FILTER_AUTO_MUTE,
+        "AUTO MUTE",
+        (1030.0, 0.0, 136.0, 22.0),
+    );
     let each = (rect.2 - 20.0) / delay::filters::BANDS as f64;
     for band in 1..=delay::filters::BANDS {
         let id = |id: &str| delay::numbered(id, band);
         let w = each - 6.0;
         let column = kit::section(b, filters, "", (((band - 1) as f64).mul_add(each, 10.0), 28.0, w, 208.0));
-        kit::toggle(b, sheet, column, &id(delay::id::FILTER_ON), &format!("FILTER {band}"), (6.0, 6.0, 82.0, 22.0));
+        kit::toggle(
+            b,
+            sheet,
+            column,
+            &id(delay::id::FILTER_ON),
+            &format!("FILTER {band}"),
+            (6.0, 6.0, 82.0, 22.0),
+        );
         kit::step_chip(b, sheet, column, &id(delay::id::FILTER_SHAPE), (94.0, 6.0, w - 100.0, 22.0));
         kit::knob(b, sheet, column, &id(delay::id::FILTER_FREQUENCY), "Freq", (w * 0.27, 74.0), 40.0);
         kit::knob(b, sheet, column, &id(delay::id::FILTER_GAIN), "Gain", (w * 0.73, 74.0), 40.0);
         kit::knob(b, sheet, column, &id(delay::id::FILTER_Q), "Q", (w * 0.2, 164.0), 28.0);
         kit::knob(b, sheet, column, &id(delay::id::FILTER_PAN), "Pan", (w * 0.5, 164.0), 28.0);
-        kit::step_chip(b, sheet, column, &id(delay::id::FILTER_SLOPE), (w * 0.67, 152.0, w * 0.33 - 6.0, 22.0));
+        kit::step_chip(
+            b,
+            sheet,
+            column,
+            &id(delay::id::FILTER_SLOPE),
+            (w * 0.67, 152.0, w * 0.33 - 6.0, 22.0),
+        );
     }
 
     let taps = kit::shown_when(b, s, "Taps", inner, PAGE, &[1.0]);
@@ -146,10 +173,32 @@ fn pages(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, rect: (f64, f64, 
         let id = |id: &str| delay::numbered(id, tap);
         let x = ((tap - 1) as f64).mul_add(each, 108.0);
         kit::toggle(b, sheet, taps, &id(delay::id::TAP_ON), &tap.to_string(), (x, 8.0, each - 6.0, 26.0));
-        for (at, (which, name, centre)) in [(delay::id::TAP_TIME, "time", false), (delay::id::TAP_LEVEL, "level", false), (delay::id::TAP_PAN, "pan", true)].into_iter().enumerate() {
-            kit::lane(b, sheet, taps, &id(which), ((each - 26.0) / 2.0 + x, 52.0 + at as f64 * 64.0, 20.0, 42.0), centre);
+        for (at, (which, name, centre)) in [
+            (delay::id::TAP_TIME, "time", false),
+            (delay::id::TAP_LEVEL, "level", false),
+            (delay::id::TAP_PAN, "pan", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            kit::lane(
+                b,
+                sheet,
+                taps,
+                &id(which),
+                ((each - 26.0) / 2.0 + x, 52.0 + at as f64 * 64.0, 20.0, 42.0),
+                centre,
+            );
             if tap == 1 {
-                kit::label(b, taps, name, (x - 6.0, 42.0 + at as f64 * 64.0, each + 6.0), 7.5, FAINT, TextAlign::Center);
+                kit::label(
+                    b,
+                    taps,
+                    name,
+                    (x - 6.0, 42.0 + at as f64 * 64.0, each + 6.0),
+                    7.5,
+                    FAINT,
+                    TextAlign::Center,
+                );
             }
         }
     }
@@ -171,7 +220,12 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     // knobs show in theirs.
     let feedback = sheet.view("feedback_picture", delay::id::FEEDBACK, "@same", (0.0, 1.1));
     let mix = sheet.view("mix_picture", delay::id::MIX, "@same", (0.0, 1.0));
-    let time = sheet.synced_view("time_picture", delay::id::TIME_LEFT, (0.0, 10_000.0), (delay::id::TIME_SYNC, 1.0, delay::id::NOTE_LEFT));
+    let time = sheet.synced_view(
+        "time_picture",
+        delay::id::TIME_LEFT,
+        (0.0, 10_000.0),
+        (delay::id::TIME_SYNC, 1.0, delay::id::NOTE_LEFT),
+    );
     let bpm = sheet.tempo_view();
     let categories: Vec<(&str, &[&str])> = delay::profiles::CATEGORIES.iter().map(|c| (c.id, c.profiles)).collect();
     let families = ["digital", "tape", "analog", "pitch", "rhythmic", "special"];
@@ -197,12 +251,36 @@ fn picture(b: &mut Builder<'_>, sheet: &mut Sheet, page: NodeId, (x, y, w, h): (
     // The machine's family where the shader can't draw it.
     use crate::marks::{Family, Mark};
     let marks = [
-        Family { name: "digital", mark: Mark::Ticks, color: "#4cc9f0" },
-        Family { name: "tape", mark: Mark::Wow, color: "#f4a261" },
-        Family { name: "analog", mark: Mark::Hiss, color: "#e76f51" },
-        Family { name: "pitch", mark: Mark::Ladder, color: "#b388ff" },
-        Family { name: "rhythmic", mark: Mark::Beats, color: "#80ed99" },
-        Family { name: "special", mark: Mark::Sparks, color: "#ffd166" },
+        Family {
+            name: "digital",
+            mark: Mark::Ticks,
+            color: "#4cc9f0",
+        },
+        Family {
+            name: "tape",
+            mark: Mark::Wow,
+            color: "#f4a261",
+        },
+        Family {
+            name: "analog",
+            mark: Mark::Hiss,
+            color: "#e76f51",
+        },
+        Family {
+            name: "pitch",
+            mark: Mark::Ladder,
+            color: "#b388ff",
+        },
+        Family {
+            name: "rhythmic",
+            mark: Mark::Beats,
+            color: "#80ed99",
+        },
+        Family {
+            name: "special",
+            mark: Mark::Sparks,
+            color: "#ffd166",
+        },
     ];
     crate::marks::family_marks(b, id, (w, h), PROFILE, &marks, &of);
 }

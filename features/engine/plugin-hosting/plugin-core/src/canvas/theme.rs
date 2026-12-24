@@ -125,8 +125,7 @@ const SHARED_TEXT: &str = "#d4d4d8";
 const SHARED_TEXT_DIM: &str = "#737380";
 const SHARED_TEXT_BRIGHT: &str = "#eeeeef";
 const SHARED_FONT_FAMILY: &str = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-const SHARED_FONT_MONO: &str =
-    "'SF Mono', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace";
+const SHARED_FONT_MONO: &str = "'SF Mono', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace";
 
 // ═══════════════════════════════════════════════════════════════════
 //  CONSTRUCTORS

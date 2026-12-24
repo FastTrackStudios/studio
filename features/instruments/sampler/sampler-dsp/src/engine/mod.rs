@@ -1529,7 +1529,8 @@ impl SampleEngine {
     fn reread_release_times(&mut self, note: u8) {
         let line = self.cur_line;
         let (lines, ccs) = (&self.lines, &self.cc_values);
-        self.voices.reread_release_times(line as u8, note, |cc| line_cc(lines, ccs, line, cc));
+        self.voices
+            .reread_release_times(line as u8, note, |cc| line_cc(lines, ccs, line, cc));
     }
 
     /// Hand every insert chain the controllers' current values (once per
@@ -1690,7 +1691,12 @@ impl SampleEngine {
                     .enumerate()
                     .filter(|(i, _)| zones.get(*i).is_none_or(|z| z.mic.is_empty() || z.mic.eq_ignore_ascii_case(solo)))
                     .map(|(_, path)| path.as_path());
-                let rest = self.patch.groove_paths.iter().chain(self.patch.wavetable_paths.iter()).map(std::path::PathBuf::as_path);
+                let rest = self
+                    .patch
+                    .groove_paths
+                    .iter()
+                    .chain(self.patch.wavetable_paths.iter())
+                    .map(std::path::PathBuf::as_path);
                 self.cache.preload(heard.chain(rest))
             }
             None => self.cache.preload(self.patch.sample_paths().map(std::path::PathBuf::as_path)),
@@ -2283,7 +2289,9 @@ impl SampleEngine {
 
     /// The sample at `path`: resident, or (with decode-on-miss) decoded now.
     pub(crate) fn sample_for(&self, path: &std::path::Path) -> Option<Arc<SampleData>> {
-        self.cache.get_loaded(path).or_else(|| if self.decode_on_miss { self.cache.get(path).ok() } else { None })
+        self.cache
+            .get_loaded(path)
+            .or_else(|| if self.decode_on_miss { self.cache.get(path).ok() } else { None })
     }
 
     /// CSS "Releases on/off" (`$4p5kj`, spec §6). Default **off**. When on, a
@@ -2865,7 +2873,10 @@ fn amp_env_for(
             sample_rate,
         );
         let release_routes = kontakt_ahdsr::ReleaseRoutes::new(
-            k.routes.iter().filter(|r| r.stage.eq_ignore_ascii_case("release")).map(|r| (sources.of(r), r.intensity)),
+            k.routes
+                .iter()
+                .filter(|r| r.stage.eq_ignore_ascii_case("release"))
+                .map(|r| (sources.of(r), r.intensity)),
             settings.release,
             sample_rate,
         );
@@ -2966,7 +2977,11 @@ fn kontakt_flex_table(
         } else {
             f32::from((sources.cc)(r.cc).min(127)) / 127.0
         };
-        let x = if r.points.is_empty() { raw } else { crate::spec::kontakt_table_value(&r.points, raw) };
+        let x = if r.points.is_empty() {
+            raw
+        } else {
+            crate::spec::kontakt_table_value(&r.points, raw)
+        };
         let n = usize::from(r.point.saturating_sub(1));
         table.move_point(n, param, kontakt_flex::point_factor(x, r.intensity));
     }
@@ -3081,7 +3096,9 @@ fn run_loop_worker() {
         }
         for (key, data) in todo.drain(..) {
             #[allow(clippy::disallowed_methods, reason = "analysis worker, not the audio thread")]
-            let known = LOOP_REGIONS.lock().is_ok_and(|map| map.as_ref().is_some_and(|m| m.contains_key(&key)));
+            let known = LOOP_REGIONS
+                .lock()
+                .is_ok_and(|map| map.as_ref().is_some_and(|m| m.contains_key(&key)));
             if known {
                 continue;
             }

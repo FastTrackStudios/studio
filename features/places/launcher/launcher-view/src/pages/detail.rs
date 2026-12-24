@@ -179,9 +179,7 @@ pub fn ReviewView(title: String, on_press: EventHandler<Press>) -> Element {
 /// A setlist's notes, where and when.
 #[component]
 pub fn NotesView(order: Option<RunningOrder>, on_press: EventHandler<Press>) -> Element {
-    let (name, venue, notes) = order
-        .map(|order| (order.name, order.venue, order.notes))
-        .unwrap_or_default();
+    let (name, venue, notes) = order.map(|order| (order.name, order.venue, order.notes)).unwrap_or_default();
     rsx! {
         Page {
             Bar { back: back(on_press), title: "{name} · Notes" }

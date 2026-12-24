@@ -124,10 +124,7 @@ fn parse_zon(text: &str) -> Vec<ZoneOut> {
         let tokens: Vec<&str> = line.split_whitespace().collect();
 
         if tokens[0] == "Zone" {
-            let name = tokens
-                .get(1)
-                .map(|s| s.trim_matches('"'))
-                .unwrap_or("unnamed");
+            let name = tokens.get(1).map(|s| s.trim_matches('"')).unwrap_or("unnamed");
             cur = Some(ZoneOut {
                 key: zone_key(name),
                 original_name: name.to_string(),
@@ -224,9 +221,7 @@ fn convert_binding(zone: &mut ZoneOut, tokens: &[&str], original: &str) {
 
     // Skip modifier-declaration lines (`Shift Shift` etc.) — the
     // driver owns modifier keys.
-    if matches!(widget_name, "Shift" | "Option" | "Control" | "Alt")
-        && tokens.get(1) == Some(&widget_name)
-    {
+    if matches!(widget_name, "Shift" | "Option" | "Control" | "Alt") && tokens.get(1) == Some(&widget_name) {
         return;
     }
 
@@ -272,14 +267,7 @@ fn convert_binding(zone: &mut ZoneOut, tokens: &[&str], original: &str) {
 /// CSI allows duplicate widget lines (e.g. BankLeft bound for both
 /// Track and SelectedTrack navigators); our map keys are unique —
 /// keep the first, comment the rest.
-fn push_unique(
-    list: &mut Vec<(String, String)>,
-    key: String,
-    action: String,
-    _n: usize,
-    original: &str,
-    unsupported: &mut Vec<String>,
-) {
+fn push_unique(list: &mut Vec<(String, String)>, key: String, action: String, _n: usize, original: &str, unsupported: &mut Vec<String>) {
     if list.iter().any(|(k, _)| k == &key) {
         unsupported.push(format!("(duplicate) {original}"));
         return;
@@ -432,11 +420,7 @@ fn map_action(tokens: &[&str]) -> Option<String> {
 }
 
 fn emit_zone(out: &mut String, zone: &ZoneOut) {
-    let _ = writeln!(
-        out,
-        "    /// Converted from CSI zone \"{}\".",
-        zone.original_name
-    );
+    let _ = writeln!(out, "    /// Converted from CSI zone \"{}\".", zone.original_name);
     let _ = writeln!(out, "    {} {{", zone.key);
     if !zone.includes.is_empty() {
         let _ = writeln!(out, "        include ({})", zone.includes.join(" "));

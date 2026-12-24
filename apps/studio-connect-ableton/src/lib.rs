@@ -91,7 +91,11 @@ fn major(folder: &str) -> Option<u32> {
 
 /// XML's five entities, undone.
 fn unescape(text: &str) -> String {
-    text.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    text.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 /// The `Value` of the first `<name Value="..."/>` in `xml`.
@@ -128,7 +132,10 @@ pub fn libraries(home: &Home) -> Vec<Library> {
     fn add(found: &mut Vec<Library>, path: PathBuf, live: Option<String>) {
         match found.iter_mut().find(|library| library.path == path) {
             Some(library) => library.lives.extend(live),
-            None => found.push(Library { path, lives: live.into_iter().collect() }),
+            None => found.push(Library {
+                path,
+                lives: live.into_iter().collect(),
+            }),
         }
     }
     let mut found: Vec<Library> = Vec::new();
@@ -143,7 +150,9 @@ pub fn libraries(home: &Home) -> Vec<Library> {
     lives.sort();
     for live in lives {
         let cfg = home.preferences().map(|folder| home.library_cfg(&folder.join(&live)));
-        let named = cfg.and_then(|cfg| std::fs::read_to_string(cfg).ok()).and_then(|text| library_in_cfg(&text));
+        let named = cfg
+            .and_then(|cfg| std::fs::read_to_string(cfg).ok())
+            .and_then(|text| library_in_cfg(&text));
         add(&mut found, named.unwrap_or_else(|| home.default_library()), Some(live));
     }
     let default = home.default_library();
@@ -166,7 +175,12 @@ pub fn stamp(seconds_since_1970: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", of_day / 3_600, of_day / 60 % 60, of_day % 60)
+    format!(
+        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}",
+        of_day / 3_600,
+        of_day / 60 % 60,
+        of_day % 60
+    )
 }
 
 /// What an install or uninstall did in one library.
@@ -186,7 +200,13 @@ fn keep_earlier(library: &Path, why: &str, stamp: &str) -> io::Result<Option<Pat
         return Ok(None);
     }
     // Twice in one second: the second gets a number.
-    let named = |n: u32| library.join(BACKUPS).join(if n == 0 { format!("{why} {stamp}") } else { format!("{why} {stamp} ({n})") });
+    let named = |n: u32| {
+        library.join(BACKUPS).join(if n == 0 {
+            format!("{why} {stamp}")
+        } else {
+            format!("{why} {stamp} ({n})")
+        })
+    };
     let kept = (0..).map(named).find(|kept| !kept.exists()).expect("a free name");
     std::fs::create_dir_all(&kept)?;
     let to = kept.join(FOLDER);
@@ -207,13 +227,21 @@ pub fn install(library: &Path, stamp: &str) -> io::Result<Done> {
     if let Some(settings) = &earlier_settings {
         std::fs::copy(settings, script.join(SETTINGS))?;
     }
-    Ok(Done { script, kept, carried_settings: earlier_settings.is_some() })
+    Ok(Done {
+        script,
+        kept,
+        carried_settings: earlier_settings.is_some(),
+    })
 }
 
 /// Studio Link taken out of `library` (kept in its backups), if it was there.
 pub fn uninstall(library: &Path, stamp: &str) -> io::Result<Option<Done>> {
     let script = library.join("Remote Scripts").join(FOLDER);
-    Ok(keep_earlier(library, "removed", stamp)?.map(|kept| Done { script, kept: Some(kept), carried_settings: false }))
+    Ok(keep_earlier(library, "removed", stamp)?.map(|kept| Done {
+        script,
+        kept: Some(kept),
+        carried_settings: false,
+    }))
 }
 
 /// What the person does next, in Live.

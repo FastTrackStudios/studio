@@ -55,8 +55,18 @@ pub fn Timeline(
     // here and in the canvas below re-rendered the two without end.
     let panel = lanes.peek().panel;
     let (width, height) = *size.read();
-    let now = moved.read().clone().unwrap_or_else(|| View { zoom: gesture::fit(end, width - panel), ..View::default() });
-    aim.set(Camera { scroll: now.scroll, zoom: now.zoom, top: now.top, width: (width - panel).max(0.0), height, rows: 1.0 });
+    let now = moved.read().clone().unwrap_or_else(|| View {
+        zoom: gesture::fit(end, width - panel),
+        ..View::default()
+    });
+    aim.set(Camera {
+        scroll: now.scroll,
+        zoom: now.zoom,
+        top: now.top,
+        width: (width - panel).max(0.0),
+        height,
+        rows: 1.0,
+    });
     let camera = aim.get();
     rsx! {
         div {
