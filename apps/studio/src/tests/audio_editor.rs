@@ -141,6 +141,7 @@ fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
     use editing::{ClassLabel, EditGroup, EditGroupId, EditingAction, Event, EventId, GroupTrack, Origin};
     let mut room = room();
     let cody = room.join(1, "Cody");
+    room.pump();
     let kick = ClassLabel::new("Kick");
     let mut group = EditGroup::new(EditGroupId(1), "Drums", edit_classes_dsp::presets::drums());
     group.tracks = [(2, "Kick"), (3, "Snare")].map(|(track, class)| GroupTrack::new(TrackId(track), [ClassLabel::new(class)])).to_vec();
@@ -175,7 +176,9 @@ fn a_kits_hits_are_dragged_nudged_locked_deleted_and_undone() {
     assert!(near(hits()[0].0, 1.51), "nudged: {:?}", hits());
     assert!(key(&mut window, "<tab>"));
     window.settle();
-    assert!(near(f64::from(window.does(|screen| *screen.playhead.peek())), 3.0), "the playhead's on the next hit");
+    let drawn = window.does(|screen| screen.audio_remote.geometry()).expect("drawn");
+    let picked: Vec<bool> = drawn.of_kind("audio-hit").map(|hit| hit.flag("selected")).collect();
+    assert_eq!(picked, [false, true], "on to the next");
     assert!(key(&mut window, "l"));
     window.settle();
     assert_eq!(hits()[1].1, Origin::Approved);

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use audio_editor::{AudioEditorAction, AudioKey, AudioView, Camera, Extent, Side};
-use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, Lanes, Live, Meter, Over, Sheet, head_height};
+use audio_editor_canvas::{Aim, Arrived, Held, Hit, Lane, HIT_ROW, Lanes, Live, Meter, Over, RULER, Sheet, head_height};
 use components::{Menu, MenuRow};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -305,28 +305,26 @@ pub fn AudioEditor(
     let offered = {
         let chosen = chosen.clone();
         use_callback(move |offer: Offer| {
-            let opened = opened.peek();
-            let Some(shown) = opened.as_ref() else { return };
-            let project = project.peek();
-            match offer {
-                Offer::Lock => {
-                    if let Some((id, picked)) = chosen()
-                        && let Some(group) = project.editing.group(id)
-                    {
-                        send.call(Edit::Editing(hits::locked(group, &picked)));
-                    }
+            // Worked out first, sent with nothing held: the edit writes what
+            // this reads.
+            let edit = {
+                let (opened, project) = (opened.peek(), project.peek());
+                let Some(shown) = opened.as_ref() else { return };
+                match offer {
+                    Offer::Lock => chosen()
+                        .and_then(|(id, picked)| Some(hits::locked(project.editing.group(id)?, &picked)))
+                        .map(Edit::Editing),
+                    Offer::Remove => chosen().map(|(id, picked)| Edit::Editing(hits::removed(id, &picked))),
+                    Offer::Add(class, at) => Some(Edit::Engine(hits::added(&project, shown, side(), class, at))),
+                    Offer::Find(class) => Some(Edit::Engine(hits::find(&project, shown, Some(&class)))),
+                    Offer::Drum(track, class) => Some(Edit::Editing(hits::mic_changed(&project, shown, track, |held| {
+                        held.key &= class.is_some();
+                        held.classes = class.clone().into_iter().collect();
+                    }))),
                 }
-                Offer::Remove => {
-                    if let Some((id, picked)) = chosen() {
-                        send.call(Edit::Editing(hits::removed(id, &picked)));
-                    }
-                }
-                Offer::Add(class, at) => send.call(Edit::Engine(hits::added(&project, shown, side(), class, at))),
-                Offer::Find(class) => send.call(Edit::Engine(hits::find(&project, shown, Some(&class)))),
-                Offer::Drum(track, class) => send.call(Edit::Editing(hits::mic_changed(&project, shown, track, |held| {
-                    held.key &= class.is_some();
-                    held.classes = class.clone().into_iter().collect();
-                }))),
+            };
+            if let Some(edit) = edit {
+                send.call(edit);
             }
         })
     };
@@ -379,7 +377,8 @@ pub fn AudioEditor(
                 }
                 Act::Add(class, at) => offered.call(Offer::Add(class, at)),
                 Act::Remove(ids) => {
-                    if let Some(id) = opened.peek().as_ref().and_then(|shown| shown.group) {
+                    let group = opened.peek().as_ref().and_then(|shown| shown.group);
+                    if let Some(id) = group {
                         send.call(Edit::Editing(hits::removed(id, &ids)));
                     }
                 }
@@ -404,8 +403,9 @@ pub fn AudioEditor(
         })
     };
     let find = use_callback(move |()| {
-        if let Some(shown) = opened.peek().as_ref().filter(|_| !busy) {
-            send.call(Edit::Engine(hits::find(&project.peek(), shown, None)));
+        let asks = opened.peek().as_ref().filter(|_| !busy).map(|shown| hits::find(&project.peek(), shown, None));
+        if let Some(asks) = asks {
+            send.call(Edit::Engine(asks));
         }
     });
     let press_key = {
@@ -720,8 +720,9 @@ pub fn AudioEditor(
                             }
                         },
                         ontrigger: move |(track, on): (track::TrackId, bool)| {
-                            if let Some(shown) = opened.peek().as_ref() {
-                                send.call(Edit::Editing(hits::mic_changed(&project.peek(), shown, track, |held| held.key = on)));
+                            let edit = opened.peek().as_ref().map(|shown| hits::mic_changed(&project.peek(), shown, track, |held| held.key = on));
+                            if let Some(edit) = edit {
+                                send.call(Edit::Editing(edit));
                             }
                         },
                     }
@@ -731,7 +732,8 @@ pub fn AudioEditor(
                             drums,
                             busy: busy,
                             onsense: move |(class, db): (editing::ClassLabel, f64)| {
-                                if let Some(group) = opened.peek().as_ref().and_then(|shown| shown.group) {
+                                let group = opened.peek().as_ref().and_then(|shown| shown.group);
+                                if let Some(group) = group {
                                     send.call(Edit::Engine(hits::sensed(group, &class, db)));
                                 }
                             },
@@ -807,13 +809,30 @@ fn other_side(side: Side) -> AudioEditorAction {
     }
 }
 
-/// What's drawn where, by name: each track's lane, each item on it.
+/// What's drawn where, by name: each hit in its row, each track's lane,
+/// each item on it.
 fn published(scene: &Scene, shown: Option<&Shown>, (width, height): (f64, f64)) -> Geometry {
     let mut geometry = pointer::geometry(scene.head, (width, height));
     let (Some(camera), Some(shown)) = (scene.aim.with(|camera| *camera), shown) else {
         return geometry;
     };
     let (from, to) = camera.shown(width);
+    for mark in scene.marks.iter().filter(|mark| mark.at >= from && mark.at <= to) {
+        let Some(row) = scene.classes.iter().position(|class| *class == mark.class) else { continue };
+        let line = Rect {
+            x: camera.x_of(mark.at) - 5.0,
+            y: RULER + row as f64 * HIT_ROW,
+            w: 10.0,
+            h: HIT_ROW,
+        };
+        geometry.anchors.push(
+            Anchor::new(format!("audio-hit:{}", mark.id.0), "audio-hit", line)
+                .inside(pointer::HEAD)
+                .with("class", Value::Text(mark.class.0.as_str().into()))
+                .with("at", Value::Num(mark.at))
+                .with("selected", Value::Flag(scene.picked.contains(&mark.id))),
+        );
+    }
     for (n, (row, mic)) in scene.rows.iter().zip(&shown.mics).enumerate() {
         let y = scene.head + camera.y_of(n);
         if y + camera.lane < scene.head || y > height {
