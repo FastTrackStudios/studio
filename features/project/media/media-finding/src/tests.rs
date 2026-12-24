@@ -4,7 +4,11 @@ use super::*;
 use alloc::{borrow::ToOwned, vec};
 
 fn place(path: &str, bytes: u64, near: Near) -> Place {
-    Place { path: path.to_owned(), bytes, near }
+    Place {
+        path: path.to_owned(),
+        bytes,
+        near,
+    }
 }
 
 const WANTED: &str = "/old/disk/album-2026-10-08/set in stone/Media/12-Kick In.wav";
@@ -31,7 +35,10 @@ fn the_folder_the_song_named_wins_over_the_nearest() {
 
 #[test]
 fn agreeing_equally_the_songs_own_is_taken() {
-    let places = [place("/album/x/Media/12-Kick In.wav", 20, Near::Beside), place("/album/me/Media/12-Kick In.wav", 10, Near::Here)];
+    let places = [
+        place("/album/x/Media/12-Kick In.wav", 20, Near::Beside),
+        place("/album/me/Media/12-Kick In.wav", 10, Near::Here),
+    ];
     assert_eq!(choose(WANTED, &places), Some(&places[1]));
 }
 
@@ -39,7 +46,10 @@ fn agreeing_equally_the_songs_own_is_taken() {
 /// twice is no guess.
 #[test]
 fn two_different_files_that_agree_equally_are_neither() {
-    let mut places = [place("/album/b/Media/12-Kick In.wav", 20, Near::Beside), place("/album/a/Media/12-Kick In.wav", 10, Near::Beside)];
+    let mut places = [
+        place("/album/b/Media/12-Kick In.wav", 20, Near::Beside),
+        place("/album/a/Media/12-Kick In.wav", 10, Near::Beside),
+    ];
     assert_eq!(choose(WANTED, &places), None);
     places[0].bytes = 10;
     assert_eq!(choose(WANTED, &places), Some(&places[1]), "the first by path, each time the same");
@@ -49,9 +59,19 @@ fn two_different_files_that_agree_equally_are_neither() {
 #[test]
 fn what_is_found_and_what_is_not_are_both_said() {
     let finding = find([WANTED, "Media/gone.wav"], |name| {
-        if name == "12-kick in.wav" { vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)] } else { vec![] }
+        if name == "12-kick in.wav" {
+            vec![place("/album/set in stone/Media/12-Kick In.wav", 1, Near::Beside)]
+        } else {
+            vec![]
+        }
     });
-    assert_eq!(finding.found, [Found { from: WANTED.to_owned(), to: "/album/set in stone/Media/12-Kick In.wav".to_owned() }]);
+    assert_eq!(
+        finding.found,
+        [Found {
+            from: WANTED.to_owned(),
+            to: "/album/set in stone/Media/12-Kick In.wav".to_owned()
+        }]
+    );
     assert_eq!(finding.missing, ["Media/gone.wav"]);
     assert!(!finding.is_empty() && Finding::default().is_empty());
 }

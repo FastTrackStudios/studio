@@ -509,6 +509,8 @@ pub struct Bar {
     /// Whether the chart wrote a melody in it (`m{ }`): a bar without one
     /// is all rest here, and gets a melody when a note is entered.
     pub written: bool,
+    /// Another player's line, in small notes (`m{ cue … }`).
+    pub cue: bool,
     /// Why it cannot be edited here, when it cannot (a tuplet, a chord of
     /// notes, a line longer than the bar): the edit is refused rather than
     /// losing what the bar holds.
@@ -526,6 +528,7 @@ impl Bar {
             beat,
             events: rests(0, length, beat, length),
             written: false,
+            cue: false,
             locked: None,
         }
     }
@@ -548,6 +551,11 @@ impl Bar {
             return bar;
         }
         bar.written = true;
+        let mut cues = measure.melodies.iter().filter(|m| m.voice == voice).map(|m| m.cue);
+        bar.cue = cues.next().unwrap_or(false);
+        if cues.any(|cue| cue != bar.cue) {
+            bar.locked = Some("a cue and a line of its own, one after the other".to_owned());
+        }
         let mut events = Vec::new();
         for note in notes {
             match event_of(note) {
@@ -692,7 +700,7 @@ impl Bar {
     #[must_use]
     pub fn to_melody(&self) -> String {
         let notes: Vec<String> = self.events.iter().map(note_text).collect();
-        format!("m{{ {} }}", notes.join(" "))
+        format!("m{{ {}{} }}", if self.cue { "cue " } else { "" }, notes.join(" "))
     }
 }
 

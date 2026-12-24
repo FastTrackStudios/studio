@@ -26,10 +26,18 @@ fn a_file_is_found_in_the_song_beside() {
     let found = places(&song, true, &names);
     let kick = &found["kick in.wav"];
     assert_eq!((kick.len(), kick[0].near, kick[0].bytes), (1, Near::Beside, 4));
-    assert_eq!(found["own.wav"].len(), 1, "its own folder is looked through once: {:?}", found["own.wav"]);
+    assert_eq!(
+        found["own.wav"].len(),
+        1,
+        "its own folder is looked through once: {:?}",
+        found["own.wav"]
+    );
     let chosen = choose("/gone/set in stone/Media/Kick In.wav", kick).unwrap();
     assert_eq!(Path::new(&chosen.path), album.path().join("set in stone/Media/Kick In.wav"));
 
-    assert!(!places(&song, false, &names).contains_key("kick in.wav"), "only under the folder chosen");
+    assert!(
+        !places(&song, false, &names).contains_key("kick in.wav"),
+        "only under the folder chosen"
+    );
     assert!(places(&album.path().join("nowhere"), false, &names).is_empty());
 }

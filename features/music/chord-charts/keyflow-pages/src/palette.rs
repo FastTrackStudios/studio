@@ -8,6 +8,7 @@
 //! [`matching`] is the search.
 
 use app_frame::look::{DIM, FAINT, INK, PILL, RIM};
+use app_frame::song::NoteValue;
 use dioxus::prelude::*;
 use notation_view::PageState;
 use notation_view::gesture::Selected;
@@ -142,7 +143,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
             ],
         },
         Section { id: "dynamics", title: "Dynamics", cells: of(|m| matches!(m, Mark::Dynamic(_))).into_iter().chain(hairpins).collect() },
-        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
+        Section { id: "repeats", title: "Repeats and jumps", cells: of(|m| matches!(m, Mark::RepeatBar | Mark::RepeatStart | Mark::RepeatEnd(_) | Mark::Ending(_))) },
         Section {
             id: "signs",
             title: "Road signs",
@@ -394,7 +395,9 @@ pub fn Palette() -> Element {
                             }
                             if open && id == "tempo" {
                                 div { style: "display:flex; align-items:center; gap:6px; margin:0 2px 4px; font-size:12px; color:{DIM};",
-                                    "Tempo change at ♩ ="
+                                    "Tempo change at"
+                                    {NoteValue::counted_in(page.meter.0.into(), page.meter.1.into()).drawn(DIM)}
+                                    "="
                                     input {
                                         "data-palette-tempo": "",
                                         r#type: "text",

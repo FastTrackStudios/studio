@@ -11,7 +11,13 @@ use crate::screen::Screen;
 /// What the line says; none when nothing was missing.
 #[must_use]
 pub fn says(finding: &Finding) -> Option<String> {
-    let files = |n: usize| if n == 1 { "1 missing file".to_owned() } else { format!("{n} missing files") };
+    let files = |n: usize| {
+        if n == 1 {
+            "1 missing file".to_owned()
+        } else {
+            format!("{n} missing files")
+        }
+    };
     match (finding.found.len(), finding.missing.len()) {
         (0, 0) => None,
         (0, missing) => Some(files(missing)),
@@ -27,7 +33,9 @@ pub fn MissingMediaHere() -> Element {
     let mut told = screen.missing_media;
     let mut listing = use_signal(|| false);
     let now = told();
-    let Some((says, finding)) = now.as_ref().and_then(|finding| Some((says(finding)?, finding))) else { return rsx! {} };
+    let Some((says, finding)) = now.as_ref().and_then(|finding| Some((says(finding)?, finding))) else {
+        return rsx! {};
+    };
     let lacks = !finding.missing.is_empty();
     let dot = if lacks { "#f59e0b" } else { "#22c55e" };
     let hand = if lacks { "pointer" } else { "default" };

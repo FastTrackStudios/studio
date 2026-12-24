@@ -41,7 +41,15 @@ impl Search<'_> {
             let (path, name) = (entry.path(), entry.file_name());
             let name = name.to_string_lossy();
             // `metadata` follows a link: a song's `Media` can be one.
-            let Ok(kind) = entry.file_type().and_then(|kind| if kind.is_symlink() { std::fs::metadata(&path).map(|found| found.file_type()) } else { Ok(kind) }) else { continue };
+            let Ok(kind) = entry.file_type().and_then(|kind| {
+                if kind.is_symlink() {
+                    std::fs::metadata(&path).map(|found| found.file_type())
+                } else {
+                    Ok(kind)
+                }
+            }) else {
+                continue;
+            };
             if kind.is_dir() {
                 if deep > 0 && !name.starts_with('.') && skip != Some(path.as_path()) {
                     self.look(&path, deep - 1, near, skip);
@@ -53,7 +61,11 @@ impl Search<'_> {
             if self.names.contains(&name)
                 && let Ok(found) = std::fs::metadata(&path)
             {
-                let place = Place { path: path.to_string_lossy().into_owned(), bytes: found.len(), near };
+                let place = Place {
+                    path: path.to_string_lossy().into_owned(),
+                    bytes: found.len(),
+                    near,
+                };
                 self.found.entry(name).or_default().push(place);
             }
         }
@@ -64,7 +76,12 @@ impl Search<'_> {
 /// under `folder`; with `beside`, under the folders next to it too.
 #[must_use]
 pub fn places(folder: &Path, beside: bool, names: &HashSet<String>) -> HashMap<String, Vec<Place>> {
-    let mut search = Search { names, found: HashMap::new(), files: 0, until: Instant::now() + LONGEST };
+    let mut search = Search {
+        names,
+        found: HashMap::new(),
+        files: 0,
+        until: Instant::now() + LONGEST,
+    };
     if names.is_empty() {
         return search.found;
     }

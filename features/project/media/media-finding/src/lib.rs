@@ -104,7 +104,12 @@ pub fn name_of(path: &str) -> String {
 /// How many of the folders over the file `a` and `b` agree on, from the
 /// file up.
 fn shared_folders(a: &str, b: &str) -> usize {
-    parts(a).rev().skip(1).zip(parts(b).rev().skip(1)).take_while(|(a, b)| a.eq_ignore_ascii_case(b)).count()
+    parts(a)
+        .rev()
+        .skip(1)
+        .zip(parts(b).rev().skip(1))
+        .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+        .count()
 }
 
 /// Which of `places` (each of the wanted name) is the file the song calls
@@ -126,7 +131,10 @@ pub fn find<'a>(wanted: impl IntoIterator<Item = &'a str>, places: impl Fn(&str)
     let mut finding = Finding::default();
     for from in wanted {
         match choose(from, &places(&name_of(from))) {
-            Some(place) => finding.found.push(Found { from: from.into(), to: place.path.clone() }),
+            Some(place) => finding.found.push(Found {
+                from: from.into(),
+                to: place.path.clone(),
+            }),
             None => finding.missing.push(from.into()),
         }
     }

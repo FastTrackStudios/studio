@@ -12,14 +12,21 @@ use ::media_finding::{Finding, Found, MediaFindingAction, Refused};
 #[must_use]
 pub fn relinked(state: &ProjectState, found: &[Found]) -> Vec<project::ProjectAction> {
     let to: std::collections::HashMap<&str, &str> = found.iter().map(|found| (found.from.as_str(), found.to.as_str())).collect();
-    audio_item::sources_changed(state.items.all(), |source| to.get(source).map(|to| (*to).to_owned())).into_iter().map(Into::into).collect()
+    audio_item::sources_changed(state.items.all(), |source| to.get(source).map(|to| (*to).to_owned()))
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }
 
 impl Engine {
     /// [`run`](Self::run)'s media-finding actions.
     pub(crate) fn run_media_finding(&self, action: &actions::Action) -> Result<Option<serde_json::Value>, actions::Refusal> {
-        let actions::Action::MediaFinding(MediaFindingAction::FindMissing { folder, dry_run }) = action else { unreachable!("routed here by `run`") };
-        let finding = self.find_missing(folder.as_deref().map(Path::new)).map_err(actions::Refusal::MediaFinding)?;
+        let actions::Action::MediaFinding(MediaFindingAction::FindMissing { folder, dry_run }) = action else {
+            unreachable!("routed here by `run`")
+        };
+        let finding = self
+            .find_missing(folder.as_deref().map(Path::new))
+            .map_err(actions::Refusal::MediaFinding)?;
         if !dry_run {
             self.play_found(&finding)?;
             self.media_found(finding.clone());
@@ -40,7 +47,11 @@ impl Engine {
                 _ => None,
             })
             .collect();
-        sources.into_iter().filter(|source| self.media.availability(media::MediaId((*source).to_owned())) == media::Availability::Offline).map(str::to_owned).collect()
+        sources
+            .into_iter()
+            .filter(|source| self.media.availability(media::MediaId((*source).to_owned())) == media::Availability::Offline)
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Every missing file looked for in `folder`, else beside the song and
@@ -49,7 +60,11 @@ impl Engine {
         let missing = self.missing_media();
         let song = PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone());
         let (within, beside) = match folder {
-            Some(folder) if !folder.is_dir() => return Err(Refused::NoFolder { folder: folder.display().to_string() }),
+            Some(folder) if !folder.is_dir() => {
+                return Err(Refused::NoFolder {
+                    folder: folder.display().to_string(),
+                });
+            }
             Some(folder) => (folder, false),
             None if missing.is_empty() => return Ok(Finding::default()),
             None if song == Path::new(".") => return Err(Refused::NoSongFolder),
@@ -57,7 +72,9 @@ impl Engine {
         };
         let names: HashSet<String> = missing.iter().map(|path| ::media_finding::name_of(path)).collect();
         let places = media_store::finding::places(within, beside, &names);
-        Ok(::media_finding::find(missing.iter().map(String::as_str), |name| places.get(name).cloned().unwrap_or_default()))
+        Ok(::media_finding::find(missing.iter().map(String::as_str), |name| {
+            places.get(name).cloned().unwrap_or_default()
+        }))
     }
 
     /// Every item playing a file of `finding`'s plays it where it was found:
@@ -76,12 +93,23 @@ impl Engine {
     /// share it, and a file not here yet may be on its way.
     pub(crate) fn find_opened_media(&self, relink: bool) {
         let finding = if relink {
-            self.find_missing(None).unwrap_or_else(|_| Finding { missing: self.missing_media().into_iter().collect(), ..Finding::default() })
+            self.find_missing(None).unwrap_or_else(|_| Finding {
+                missing: self.missing_media().into_iter().collect(),
+                ..Finding::default()
+            })
         } else {
-            Finding { missing: self.missing_media().into_iter().collect(), ..Finding::default() }
+            Finding {
+                missing: self.missing_media().into_iter().collect(),
+                ..Finding::default()
+            }
         };
         for gone in &finding.missing {
-            self.loading.problem_once(loading::Stage::Media, &crate::load_feed::file_name(&media::MediaId(gone.clone())), loading::ProblemKind::Missing, gone.clone());
+            self.loading.problem_once(
+                loading::Stage::Media,
+                &crate::load_feed::file_name(&media::MediaId(gone.clone())),
+                loading::ProblemKind::Missing,
+                gone.clone(),
+            );
         }
         if let Err(why) = self.play_found(&finding) {
             tracing::warn!(%why, "the song's media was found and couldn't be relinked");

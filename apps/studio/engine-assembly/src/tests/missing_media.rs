@@ -12,12 +12,22 @@ use project::{Project, ProjectState};
 use track::{Track, TrackAction, TrackId};
 
 fn engine() -> Engine {
-    studio_parts::start(Config { output: Output::Offline, block_frames: 512, ..Config::default() }).unwrap()
+    studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: 512,
+        ..Config::default()
+    })
+    .unwrap()
 }
 
 fn wav(path: &Path, frames: usize) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
     let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for n in 0..frames {
         writer.write_sample((n % 1_000) as i16 * 16).unwrap();
@@ -27,7 +37,12 @@ fn wav(path: &Path, frames: usize) {
 
 /// An item of each of `sources` on one track, as adding them.
 fn playing(sources: &[&str]) -> Vec<project::ProjectAction> {
-    let track = std::iter::once(TrackAction::AddTrack { track: Track::new(TrackId(1), "Trigger") }.into());
+    let track = std::iter::once(
+        TrackAction::AddTrack {
+            track: Track::new(TrackId(1), "Trigger"),
+        }
+        .into(),
+    );
     let items = sources.iter().enumerate().map(|(n, source)| {
         let mut item = Item::new(ItemId(n as u64 + 1), TrackId(1), audio_item::KIND, n as f64, 1.0);
         item.data = AudioItem::new(*source).to_data();
@@ -74,11 +89,19 @@ fn album() -> Album {
     wav(&beside, 48_000);
     wav(&here, 24_000);
     let maker = engine();
-    maker.project.execute_all(playing(&["Media/Own.wav", GONE, "/gone/unbreakable/Media/Vox.wav", NOWHERE])).unwrap();
+    maker
+        .project
+        .execute_all(playing(&["Media/Own.wav", GONE, "/gone/unbreakable/Media/Vox.wav", NOWHERE]))
+        .unwrap();
     let state: ProjectState = maker.project.state();
     let song = folder.join("unbreakable/song.json");
     std::fs::write(&song, serde_json::to_string(&state).unwrap()).unwrap();
-    Album { _root: root, song, beside, here }
+    Album {
+        _root: root,
+        song,
+        beside,
+        here,
+    }
 }
 
 /// Every file found is played from where it is; the one nowhere is said, and
@@ -88,7 +111,15 @@ fn an_imported_song_plays_its_moved_files_from_where_they_are() {
     let album = album();
     let engine = engine();
     engine.open(&album.song).unwrap();
-    assert_eq!(sources(&engine), ["Media/Own.wav", &album.beside.display().to_string(), &album.here.display().to_string(), NOWHERE]);
+    assert_eq!(
+        sources(&engine),
+        [
+            "Media/Own.wav",
+            &album.beside.display().to_string(),
+            &album.here.display().to_string(),
+            NOWHERE
+        ]
+    );
     let (look, finding) = engine.media_finding_after(0).expect("it looked");
     assert_eq!((finding.found.len(), finding.missing.as_slice()), (2, &[NOWHERE.to_owned()][..]));
     assert_eq!(engine.media_finding_after(look), None, "each look is told once");
@@ -106,7 +137,13 @@ fn a_folder_chosen_finds_the_rest_and_a_dry_run_changes_nothing() {
     wav(&lost, 100);
     let ask = |dry_run: bool| {
         let folder = Some(chosen.path().canonicalize().unwrap().display().to_string());
-        let answer = engine.run(actions::Request { by: session::Author::LOCAL, action: MediaFindingAction::FindMissing { folder, dry_run }.into() }).unwrap().expect("an answer");
+        let answer = engine
+            .run(actions::Request {
+                by: session::Author::LOCAL,
+                action: MediaFindingAction::FindMissing { folder, dry_run }.into(),
+            })
+            .unwrap()
+            .expect("an answer");
         serde_json::from_value::<Finding>(answer).unwrap()
     };
     let before = sources(&engine);

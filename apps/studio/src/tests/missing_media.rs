@@ -16,7 +16,12 @@ use crate::missing_media::says;
 #[test]
 fn the_line_counts_what_was_found_and_what_is_still_missing() {
     let finding = |found: usize, missing: usize| Finding {
-        found: (0..found).map(|n| Found { from: format!("/a/{n}.wav"), to: format!("/b/{n}.wav") }).collect(),
+        found: (0..found)
+            .map(|n| Found {
+                from: format!("/a/{n}.wav"),
+                to: format!("/b/{n}.wav"),
+            })
+            .collect(),
         missing: (0..missing).map(|n| format!("/c/{n}.wav")).collect(),
     };
     assert_eq!(says(&finding(0, 0)), None);
@@ -28,12 +33,26 @@ fn the_line_counts_what_was_found_and_what_is_still_missing() {
 
 #[test]
 fn a_first_save_takes_a_new_folder_of_the_songs_name() {
-    let save = |name: &str| Pick { what: For::FirstSave { name: name.into() }, at: "/songs".into() }.takes();
+    let save = |name: &str| {
+        Pick {
+            what: For::FirstSave { name: name.into() },
+            at: "/songs".into(),
+        }
+        .takes()
+    };
     assert_eq!(save(" Unbreakable ").as_deref(), Some(Path::new("/songs/Unbreakable")));
     for unsound in ["", "  ", "..", "a/b"] {
         assert_eq!(save(unsound), None, "{unsound:?}");
     }
-    assert_eq!(Pick { what: For::MissingMedia, at: "/songs".into() }.takes().as_deref(), Some(Path::new("/songs")));
+    assert_eq!(
+        Pick {
+            what: For::MissingMedia,
+            at: "/songs".into()
+        }
+        .takes()
+        .as_deref(),
+        Some(Path::new("/songs"))
+    );
 }
 
 #[test]
@@ -64,26 +83,41 @@ fn a_file_found_is_this_windows_step_and_the_first_save_asks_where() {
     let mut item = Item::new(ItemId(1), TrackId(1), audio_item::KIND, 0.0, 1.0);
     item.data = AudioItem::new("/gone/Media/Kick.wav").to_data();
     window.does(|screen| {
-        screen.run_actions(vec![TrackAction::AddTrack { track: Track::new(TrackId(1), "Kick") }.into(), ItemAction::AddItem { item }.into()]);
+        screen.run_actions(vec![
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Kick"),
+            }
+            .into(),
+            ItemAction::AddItem { item }.into(),
+        ]);
     });
     room.pump();
     window.settle();
     let source = |window: &mut Window| {
-        window.does(|screen| match screen.project.peek().items.get(ItemId(1)).unwrap().data.get(audio_item::SOURCE) {
-            Some(KindValue::Text(source)) => source.clone(),
-            other => panic!("no source: {other:?}"),
-        })
+        window.does(
+            |screen| match screen.project.peek().items.get(ItemId(1)).unwrap().data.get(audio_item::SOURCE) {
+                Some(KindValue::Text(source)) => source.clone(),
+                other => panic!("no source: {other:?}"),
+            },
+        )
     };
 
     window.does(|screen| screen.folder_picked(&For::MissingMedia, &folder));
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while window.does(|screen| screen.missing_media.peek().is_none()) {
-        assert!(std::time::Instant::now() < until, "the engine never answered: {:?}", window.does(|screen| screen.refused.peek().clone()));
+        assert!(
+            std::time::Instant::now() < until,
+            "the engine never answered: {:?}",
+            window.does(|screen| screen.refused.peek().clone())
+        );
         room.pump();
         window.settle();
     }
     assert_eq!(source(&mut window), file.display().to_string());
-    assert_eq!(window.does(|screen| says(screen.missing_media.peek().as_ref().unwrap())).as_deref(), Some("1 missing file found"));
+    assert_eq!(
+        window.does(|screen| says(screen.missing_media.peek().as_ref().unwrap())).as_deref(),
+        Some("1 missing file found")
+    );
     window.does(|screen| screen.run_named("history.undo"));
     window.settle();
     assert_eq!(source(&mut window), "/gone/Media/Kick.wav");
