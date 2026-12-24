@@ -506,6 +506,17 @@ impl Held {
                     },
                 )
             }
+            // Where it goes, on the staff there.
+            Held::Moving {
+                shown,
+                carried: Some((to, line)),
+                ..
+            } => Some(Shadow {
+                at: *to,
+                x: line.x + line.w / 2.0,
+                top: line.y + line.h / 4.0,
+                ..shown.clone()
+            }),
             Held::Moving { shown, .. } => Some(shown.clone()),
             Held::Chord { .. } | Held::Selecting { .. } => None,
         }

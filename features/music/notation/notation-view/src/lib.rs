@@ -547,6 +547,9 @@ pub fn EngravedPage(
     let size = geometry.size;
     // Last pressed by a finger or a pencil, not a mouse.
     let mut touched = use_signal(|| false);
+    // The finger has come up since: what's around the page may move for it
+    // now, not from under it.
+    let mut lifted = use_signal(|| false);
     let _ = moved();
     let status = match (refused.read().clone(), &problem) {
         (Some(why), _) => why,
@@ -596,7 +599,7 @@ pub fn EngravedPage(
         notes: tools.context.borrow().in_common(),
         status: status.clone(),
         hovered: tools.context.borrow().hovered,
-        touched: touched(),
+        touched: touched() && lifted(),
     };
     use_effect(use_reactive!(|state| {
         if let Some(told) = onstate {
@@ -1277,6 +1280,7 @@ pub fn EngravedPage(
                             let by_mouse = event.pointer_type() == "mouse";
                             if *touched.peek() == by_mouse {
                                 touched.set(!by_mouse);
+                                lifted.set(false);
                             }
                             let (client, on, near) = (event.client_coordinates(), event.element_coordinates(), pinched.peek().unwrap_or(unpinched));
                             finger_corner.corner.set((client.x - on.x * near, client.y - on.y * near));
@@ -1334,10 +1338,16 @@ pub fn EngravedPage(
                                 focus();
                             }
                             finger_up.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         ontouchcancel: move |_| {
                             let said = finger_gone.fingers.borrow_mut().cancelled();
                             finger_gone.act(said);
+                            if !*lifted.peek() {
+                                lifted.set(true);
+                            }
                         },
                         // A right click takes a note away in note input: no
                         // menu over it. Elsewhere the window's, on what's there.
