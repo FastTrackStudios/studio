@@ -242,6 +242,27 @@ fn strokes_too_near_to_cut_between_are_never_pulled_apart() {
 }
 
 #[test]
+fn a_moment_moves_though_its_loudest_stroke_rides_a_quieter_one() {
+    // A tom struck with the first kick and louder: it rides the kick, so
+    // it has no line of its own to give the moment.
+    let (song, _, _, engine) = prepared();
+    let kick = first_kick(&song);
+    let mut tom = kick.clone();
+    tom.id = editing::EventId("Tom 1@with".into());
+    tom.class = ClassLabel::new("Tom 1");
+    tom.at += 0.002;
+    tom.peak_db = kick.peak_db + 6.0;
+    let mut song = song;
+    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: tom.clone() }).unwrap();
+    let off = |song: &Song| judge(&engine, song, on(Target::Planned)).timing;
+    let before = off(&song);
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Planned)));
+    let after = off(&edited);
+    assert_eq!(after.on_line, after.events, "{before:?} -> {after:?}");
+    assert!((plays(&edited, &tom.id) - plays(&edited, &kick.id) - 0.002).abs() < 1e-6, "the two stay as far apart as played");
+}
+
+#[test]
 fn a_stroke_sent_past_one_played_well_after_it_is_refused() {
     let (song, ..) = prepared();
     let kick = first_kick(&song);
