@@ -6,7 +6,7 @@
 //! that block. Where a head points stays as it was. What it publishes is what every output sends, whatever its
 //! kind.
 
-use crate::{DmxOutlet, DmxOutletProcessor};
+use crate::{DmxOutlet, DmxOutletProcessor, Source};
 use dmx::{Dmx, DmxEvent};
 use light_safety::OnStop;
 use processor::{Format, Rig};
@@ -248,4 +248,84 @@ fn processor_runs_without_a_timeline(processor: &mut DmxOutletProcessor) {
     }));
     rig.run(processor, &Block::new(0, FRAMES, SampleRate::constant(48_000)));
     assert_eq!(processor.lights().universe(1).unwrap()[0], 9);
+}
+
+/// An outlet whose show played at 200 and was stopped: its playhead back at a
+/// start where the show sends 90.
+fn stopped(on_stop: OnStop, before: impl Fn(&Source)) -> (Outlet, Source) {
+    let mut outlet = Outlet::new(on_stop);
+    let source = Source::default();
+    source.set_on_stop(on_stop);
+    source.set(Some(outlet.controller.clone()));
+    outlet.block(true, Some(200));
+    before(&source);
+    outlet.block(true, None);
+    outlet.block(false, Some(90));
+    outlet.block(false, None);
+    (outlet, source)
+}
+
+/// What the rule leaves lit of the 200.
+fn left(on_stop: OnStop) -> u8 {
+    if on_stop == OnStop::Hold { 200 } else { 0 }
+}
+
+#[test]
+fn black_out_and_panic_after_a_stop_are_dark_and_let_go_as_it_was() {
+    let presses: [fn(&Source, bool); 2] = [|source, on| source.set_hands(on, 0), |source, on| source.set_safety(on, true)];
+    for on_stop in [OnStop::Hold, OnStop::Black] {
+        for press in presses {
+            let (mut outlet, source) = stopped(on_stop, |_| {});
+            for _ in 0..2 {
+                press(&source, true);
+                // The players' dark comes a block later: never the 90 between.
+                assert_eq!(outlet.block(false, None), left(on_stop));
+                assert_eq!(outlet.block(false, Some(0)), 0, "dark, the transport stopped");
+                assert_eq!(outlet.stopped_for(50), 0);
+                press(&source, false);
+                assert_eq!(outlet.block(false, Some(90)), left(on_stop), "let go: as the stop left it");
+            }
+            assert_eq!(outlet.block(true, Some(120)), 120, "play: the show");
+            assert_eq!(
+                outlet.block(false, Some(30)),
+                if on_stop == OnStop::Hold { 120 } else { 0 },
+                "the next stop"
+            );
+        }
+    }
+}
+
+/// The players already send dark (the start is): nothing new comes from them.
+#[test]
+fn a_panic_with_nothing_new_to_send_is_dark_within_a_quarter_second() {
+    let mut outlet = Outlet::new(OnStop::Hold);
+    let source = Source::default();
+    source.set(Some(outlet.controller.clone()));
+    outlet.block(true, Some(200));
+    outlet.block(false, Some(0));
+    source.set_safety(true, true);
+    assert_eq!(outlet.stopped_for(26), 0);
+}
+
+#[test]
+fn a_look_pressed_after_a_stop_is_lit_and_one_from_before_it_is_not_news() {
+    for on_stop in [OnStop::Hold, OnStop::Black] {
+        let (mut outlet, source) = stopped(on_stop, |source| source.set_hands(false, 7));
+        assert_eq!(outlet.block(false, None), left(on_stop), "pressed in the song: the rule holds");
+        source.set_hands(false, 8);
+        assert_eq!(outlet.block(false, Some(60)), 60);
+        assert_eq!(outlet.block(false, Some(70)), 70, "and goes on being lit");
+        source.set_hands(false, 7);
+        assert_eq!(outlet.block(false, Some(90)), left(on_stop));
+    }
+}
+
+/// Black out in the song, the song stopped under it, then let go.
+#[test]
+fn a_black_out_a_stop_was_made_under_lets_go_under_hold_and_stays_dark_under_black() {
+    for on_stop in [OnStop::Hold, OnStop::Black] {
+        let (mut outlet, source) = stopped(on_stop, |source| source.set_hands(true, 0));
+        source.set_hands(false, 0);
+        assert_eq!(outlet.block(false, Some(90)), if on_stop == OnStop::Hold { 90 } else { 0 });
+    }
 }

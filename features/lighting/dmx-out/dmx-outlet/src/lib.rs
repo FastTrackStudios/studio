@@ -25,6 +25,11 @@
 //! the way down, lit. An engine that never played has had no stop: its
 //! lights (a cue taken by hand) are as they are.
 //!
+//! **A hand after a stop** ([`Hands`]) isn't kept waiting for Play: with a
+//! panic or a hold over the show (BLACK OUT, Walk-in) on, or something pressed
+//! on the desk that wasn't at the stop, what's lit is what the players send
+//! now. Let go again, the stop's frame (or its dark) is back.
+//!
 //! The **control side** ([`Forwarding`]) is one thread that offers the
 //! latest universes to the DMX output service (`dmx_out::DmxOut::send`)
 //! `hz` times a second, stamped with the clock's time; each universe's
@@ -179,6 +184,16 @@ pub struct DmxOutlet {
     #[value]
     #[init(Steady::default())]
     pub steady: Steady,
+    /// What hands have on the lights now.
+    #[value]
+    #[init(Hands::default())]
+    pub hands: Hands,
+    /// What they had when the transport stopped.
+    #[init(Hands::default())]
+    hands_at_stop: Hands,
+    /// Frames since a hand took the lights from the stop, while it has them.
+    #[init(None)]
+    in_hand: Option<u64>,
     /// The transport played on the last block that said.
     #[init(false)]
     was_playing: bool,
@@ -218,6 +233,30 @@ pub fn gain(on_stop: OnStop, frames: u64, hz: u32) -> f32 {
     }
 }
 
+/// What hands have on the lights: a value, given from the control side.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Hands {
+    /// A panic is on, or a hold over the show.
+    pub over: bool,
+    /// What's pressed on the desk by hand, as one number; 0: nothing.
+    pub pressed: u64,
+}
+
+impl Hands {
+    /// Whether they have the lights while the transport is stopped, since it
+    /// stopped with `at_stop`. What they only let go of shows under
+    /// [`OnStop::Hold`] (the frame held has it); it lights nothing a stop made
+    /// dark.
+    fn take(self, at_stop: Hands, on_stop: OnStop) -> bool {
+        let holds = on_stop == OnStop::Hold;
+        self.over || (holds && at_stop.over) || (self.pressed != at_stop.pressed && (holds || self.pressed != 0))
+    }
+}
+
+/// The part of a second a hand waits for the players, at most, when they send
+/// nothing new (it's already what they sent).
+const HAND_WAITS: u64 = 4;
+
 impl Processor for DmxOutletProcessor {
     fn name(&self) -> &'static str {
         "lighting outlet"
@@ -234,7 +273,19 @@ impl Processor for DmxOutletProcessor {
         // start's frame with it).
         let dimming = self.follow_transport(block, inputs);
         let changed = self.apply(inputs);
-        let Some(gain) = dimming else {
+        let in_hand = dimming.is_some() && self.hands.read().take(self.hands_at_stop, *self.on_stop.read());
+        if in_hand {
+            // The stop's frame until the players send what was pressed: they
+            // may have been sending another place's all along.
+            let frames = self.in_hand.map_or(0, |frames| frames.saturating_add(u64::from(block.frames)));
+            self.in_hand = Some(frames);
+            if !changed && self.dimmed.is_some() && frames < u64::from(block.rate.hz()) / HAND_WAITS {
+                return;
+            }
+        } else if self.in_hand.take().is_some() {
+            self.dimmed = None;
+        }
+        let Some(gain) = dimming.filter(|_| !in_hand) else {
             if changed || self.dimmed.is_some() {
                 self.lights.set(*self.held);
             }
@@ -314,6 +365,7 @@ impl DmxOutletProcessor {
                 self.stopped_for = Some(0);
                 *self.at_stop = *self.held;
                 self.steady_at_stop = *self.steady.read();
+                self.hands_at_stop = *self.hands.read();
             }
             (Some(false) | None, Some(frames)) => self.stopped_for = Some(frames + u64::from(block.frames)),
             (Some(false) | None, None) => {}
@@ -445,6 +497,20 @@ struct Outlet {
     current: Option<DmxOutletController>,
     on_stop: OnStop,
     steady: Steady,
+    /// A hold over the show, and what's pressed.
+    hands: Hands,
+    panic: bool,
+}
+
+impl Outlet {
+    fn tell_hands(&self) {
+        if let Some(outlet) = &self.current {
+            outlet.set_hands(Hands {
+                over: self.hands.over || self.panic,
+                ..self.hands
+            });
+        }
+    }
 }
 
 /// What's held over the show (a fixture under test), and what the safety
@@ -509,6 +575,16 @@ impl Source {
             outlet.set_steady(source.steady);
         }
         source.current = outlet;
+        source.tell_hands();
+    }
+
+    /// What hands have on the desk now: a hold `over` the show, and what's
+    /// `pressed` ([`Hands`]). From the next block, for a transport that has
+    /// stopped.
+    pub fn set_hands(&self, over: bool, pressed: u64) {
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        source.hands = Hands { over, pressed };
+        source.tell_hands();
     }
 
     /// What the rig does when the transport stops, from the next block on
@@ -602,6 +678,12 @@ impl Source {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         now.panic = panic;
         now.no_strobes = !strobes;
+        drop(now);
+        // The show is dark in a panic; a stop's frame isn't.
+        let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        if std::mem::replace(&mut source.panic, panic) != panic {
+            source.tell_hands();
+        }
     }
 }
 

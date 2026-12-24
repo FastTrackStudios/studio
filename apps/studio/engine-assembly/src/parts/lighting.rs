@@ -156,6 +156,8 @@ impl Engine {
                     self.lights.set_master(next.masters.intensity, channels);
                 }
                 lighting.set_live(next.clone());
+                // Lit though the transport has stopped.
+                self.lights.set_hands(next.over_show, pressed(&next));
                 Ok(answer(serde_json::to_value(next)))
             }
             // What's pressed on the desk now, the holds that have ended
@@ -925,7 +927,10 @@ pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, 
 
 /// The rig's moving heads as the wire has them, for the outlet to keep
 /// (`dmx_outlet::heads`): each at each of its addresses.
-pub(crate) fn wire_heads(stage: &show_cook::Stage, kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>) -> Vec<dmx_outlet::heads::Head> {
+pub(crate) fn wire_heads(
+    stage: &show_cook::Stage,
+    kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>,
+) -> Vec<dmx_outlet::heads::Head> {
     use dmx_outlet::heads::{Axis, Head};
     use fixture::Attribute as A;
     let mut heads = Vec::new();
@@ -941,10 +946,7 @@ pub(crate) fn wire_heads(stage: &show_cook::Stage, kept_out: &std::collections::
                 })
             };
             // As `dmx-encode` has them turn.
-            let axes = [
-                axis(A::Pan, A::PanFine, 540.0),
-                axis(A::Tilt, A::TiltFine, 270.0),
-            ];
+            let axes = [axis(A::Pan, A::PanFine, 540.0), axis(A::Tilt, A::TiltFine, 270.0)];
             if axes == [None, None] {
                 continue;
             }
@@ -967,6 +969,27 @@ pub(crate) fn wire_heads(stage: &show_cook::Stage, kept_out: &std::collections::
         }
     }
     heads
+}
+
+/// What hands have pressed on the desk, as one number (0: nothing): what a
+/// stopped transport's lights give way to (`dmx_outlet::Hands`).
+fn pressed(live: &playback::Live) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut any = false;
+    for (column, state) in &live.columns {
+        let selected: &[playback::EntryId] = match &state.owner {
+            playback::Owner::Hand { .. } => &state.live,
+            _ => &[],
+        };
+        if selected.is_empty() && state.held.is_empty() && state.effects.is_empty() {
+            continue;
+        }
+        any = true;
+        let params = serde_json::to_string(&state.params).unwrap_or_default();
+        (column, selected, &state.held, &state.effects, params).hash(&mut hasher);
+    }
+    if any { hasher.finish().max(1) } else { 0 }
 }
 
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
