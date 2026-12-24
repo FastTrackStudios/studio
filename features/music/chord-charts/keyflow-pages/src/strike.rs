@@ -57,3 +57,27 @@ impl Keyflow {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use notation_view::heard::Struck;
+
+    use super::notes;
+
+    /// A part for a B flat (2 up), E flat (9 up) or F (7 up) instrument, and
+    /// one for a capo (3 down): what is pressed on its page is heard as
+    /// played, not as written; a chord is the chart's in every part.
+    #[test]
+    fn a_transposed_part_sounds_the_charts_own_pitches() {
+        let chart = "Song\n120bpm 4/4 #C\n\nVS 2\nDm G7\n";
+        for moved in [0, 2, 9, 7, -3] {
+            let written = [60, 64, 67].map(|sounded: u8| sounded.checked_add_signed(moved).unwrap());
+            assert_eq!(notes(chart, moved, &Struck::Notes(written.into())), [60, 64, 67], "{moved}");
+            let chord = notes(chart, moved, &Struck::Chord { bar: 1, quarters: 0.0 });
+            let mut classes: Vec<u8> = chord.iter().map(|pitch| pitch % 12).collect();
+            classes.sort_unstable();
+            classes.dedup();
+            assert_eq!(classes, [2, 5, 9], "{moved}: D F A");
+        }
+    }
+}
