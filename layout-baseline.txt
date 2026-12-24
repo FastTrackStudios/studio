@@ -88,6 +88,7 @@
 3	features/lighting/stage/stage-feed-inprocess/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 3	features/music/chord-charts/keyflow-pages/src/phone.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 1	features/music/lyrics/lyrics-view/src/view.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
+5	features/music/notation/notation-view/src/ink.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 4	features/music/notation/notation-view/src/lib.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 2	features/places/launcher/launcher-view/src/chrome.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)
 17	features/places/launcher/launcher-view/src/pages/console.rs: handles inputs itself (a key or the pointer read outside the Action List: bind it in the keymap, or take it through the tool host)

@@ -20,6 +20,7 @@
   15 amp-sim-view
    9 analysis
    0 analysis-dsp
+  25 annotations
   10 app-frame
   26 arrangement-canvas
    0 arrangement-raw
