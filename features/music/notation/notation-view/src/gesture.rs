@@ -161,11 +161,13 @@ pub struct Editing {
 pub struct Outcome {
     pub editing: Editing,
     pub action: Option<ChartAction>,
+    /// The edit after `action`, in its undo step.
+    pub then: Option<ChartAction>,
 }
 
 impl Outcome {
     fn view(editing: Editing) -> Outcome {
-        Outcome { editing, action: None }
+        Outcome { editing, action: None, then: None }
     }
 }
 
@@ -530,6 +532,7 @@ pub fn run(page: &ChartPage, editing: &Editing, action: ChartViewAction) -> Outc
     let edit = |editing: Editing, action: ChartAction| Outcome {
         editing,
         action: Some(action),
+        then: None,
     };
     let kept = Editing { selected, typing: None };
     // Where a chord typed goes: the beat selected, else the first beat of the
@@ -751,17 +754,24 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
                 typing: None,
             },
             action: put(),
+            then: None,
         },
-        // Nothing typed on the last bar: one more after it.
-        ("Tab", Entry::Chord, Selected::Beat { bar, .. })
-            if bar_from(page, bar, 1) == bar && (typed.selected || text.is_empty()) && put().is_none() =>
-        {
+        // Past the last bar: one more, to go on typing in. What's typed next
+        // must not write over the chord just put. (A chord taken out there
+        // adds none.)
+        ("Tab", Entry::Chord, Selected::Beat { bar, .. }) if bar_from(page, bar, 1) == bar && !(text.is_empty() && put().is_some()) => {
+            let more = Some(ChartAction::AddBar { after: bar });
+            let (action, then) = match put() {
+                Some(chord) => (Some(chord), more),
+                None => (more, None),
+            };
             Outcome {
                 editing: Editing {
                     selected: Selected::Beat { bar: bar + 1, beat: 1 },
                     typing: Typing::new(Entry::Chord, ""),
                 },
-                action: Some(ChartAction::AddBar { after: bar }),
+                action,
+                then,
             }
         }
         // Put, and on: Space or `;` to the next beat, Shift+Space or `:` to
@@ -794,6 +804,7 @@ pub fn typing(page: &ChartPage, editing: &Editing, typed: &Typing, key: &str) ->
             Outcome {
                 editing: Editing { selected: to, typing },
                 action,
+                then: None,
             }
         }
         // Another field has no place before it: Shift+Space is a space.

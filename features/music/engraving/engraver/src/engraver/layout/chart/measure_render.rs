@@ -529,6 +529,15 @@ impl ChartLayoutEngine {
         let positions = beat_positions(result);
         for (k, (voice_index, segments)) in voices.iter().enumerate() {
             let id_base = id_base + 100_000 * (k as u64 + 1);
+            let over: Vec<_> = std::iter::once(data.segments.as_slice())
+                .chain(voices[..k].iter().map(|(_, voice)| *voice))
+                .collect();
+            let mut positions = positions.clone();
+            for (tick, by) in super::two_voices::aside(&over, segments, clef, data.key_signature) {
+                for (_, x) in positions.iter_mut().filter(|(at, _)| (at - tick).abs() <= 1) {
+                    *x += by * ctx.spatium();
+                }
+            }
             let mut built = self.voice_scene(
                 &positions,
                 data,

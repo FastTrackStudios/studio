@@ -6,7 +6,7 @@ use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::chart::types::Measure;
 use crate::text::chord::ChordRhythm;
 use crate::text::sections::SectionType;
-use crate::text::time::{MusicalDuration, MusicalPositionExt, TimeSignature};
+use crate::text::time::{MusicalDuration, TimeSignature};
 
 impl<'a> ChartParser<'a> {
     /// Resolve a phrase's repeat count (explicit `xN` or auto `x^`) and expand

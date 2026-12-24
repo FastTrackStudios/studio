@@ -321,11 +321,13 @@ fn tab_past_the_last_bar_adds_one() {
     };
     let put = key(&page, &on(chord("F")), "Tab", plain());
     assert!(matches!(put.action, Some(ChartAction::SetChord { bar, .. }) if bar == last));
-    assert_eq!(put.editing, on(over("F")));
-    let more = key(&page, &put.editing, "Tab", plain());
-    assert_eq!(more.action, Some(ChartAction::AddBar { after: last }));
-    assert_eq!(more.editing.selected, Selected::Beat { bar: last + 1, beat: 1 });
-    assert_eq!(more.editing.typing, chord(""));
+    assert_eq!(put.then, Some(ChartAction::AddBar { after: last }));
+    let empty = key(&page, &on(chord("")), "Tab", plain());
+    assert_eq!((empty.action, empty.then), (Some(ChartAction::AddBar { after: last }), None));
+    for out in [put.editing, empty.editing] {
+        assert_eq!(out.selected, Selected::Beat { bar: last + 1, beat: 1 });
+        assert_eq!(out.typing, chord(""), "what's typed next isn't over the chord just put");
+    }
 }
 
 #[test]

@@ -46,6 +46,7 @@ mod system_widths;
 pub mod tempo_mark;
 mod tie_pass;
 mod timeline;
+mod two_voices;
 pub mod types;
 mod vertical_spacing;
 pub mod width_dist;

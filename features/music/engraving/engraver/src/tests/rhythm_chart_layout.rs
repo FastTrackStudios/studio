@@ -847,12 +847,12 @@ fn an_accidental_lasts_to_the_barline_so_a_later_plain_note_gets_its_natural() {
 /// Repeat signs leave a bar of one chord the slashes it has without them.
 #[test]
 fn a_repeat_sign_keeps_the_slashes_of_its_bar() {
-    let slashes = |bars: &str| {
+    let bars = |bars: &str| {
         let result = render(&format!("TC\nbF 93bpm 4/4\n\nVS 2\n{bars}\n"));
-        count_glyphs(&result.scene, '\u{E101}')
+        [0, 1].map(|bar| beats(&result, bar).iter().map(|beat| beat.tick).collect::<Vec<_>>())
     };
-    let plain = slashes("F\nC");
-    assert!(plain > 0);
-    assert_eq!(slashes("|: F\nC :|"), plain);
-    assert!(slashes("F_1\nC") < plain, "a length written is a hold");
+    let plain = bars("F\nC");
+    assert_eq!(plain[0], [0, 480, 960, 1440]);
+    assert_eq!(bars("|: F\nC :|"), plain);
+    assert_eq!(bars("F_1\nC")[0], [0], "a length written is a hold");
 }

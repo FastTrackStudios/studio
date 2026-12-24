@@ -90,7 +90,14 @@ impl<'a> ChartParser<'a> {
 
         // Split by | to get segments
         let segments: Vec<&str> = line.split('|').collect();
-        let only_repeats = !line.replace("|:", "").replace(":|", "").contains('|');
+        // `normalize_repeat_barlines` has spelled `|:` and `:|` out by now.
+        let line_start = line.trim_start();
+        let opened = line_start.strip_prefix("| @repeat-start").unwrap_or(line_start);
+        let closed = opened.trim_end().strip_suffix('|').filter(|bar| {
+            let last = bar.split_whitespace().last();
+            last.is_some_and(|word| word.starts_with("@repeat-end"))
+        });
+        let only_repeats = !closed.unwrap_or(opened).contains('|');
         let mut result = String::new();
 
         // The meter in force: one written in the line is its bar's (`!T3/4`),
