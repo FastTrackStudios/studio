@@ -271,40 +271,72 @@ fn left(on_stop: OnStop) -> u8 {
 }
 
 #[test]
-fn black_out_and_panic_after_a_stop_are_dark_and_let_go_as_it_was() {
-    let presses: [fn(&Source, bool); 2] = [|source, on| source.set_hands(on, 0), |source, on| source.set_safety(on, true)];
+fn a_black_out_after_a_stop_is_dark_and_lets_go_as_it_was() {
     for on_stop in [OnStop::Hold, OnStop::Black] {
-        for press in presses {
-            let (mut outlet, source) = stopped(on_stop, |_| {});
-            for _ in 0..2 {
-                press(&source, true);
-                // The players' dark comes a block later: never the 90 between.
-                assert_eq!(outlet.block(false, None), left(on_stop));
-                assert_eq!(outlet.block(false, Some(0)), 0, "dark, the transport stopped");
-                assert_eq!(outlet.stopped_for(50), 0);
-                press(&source, false);
-                assert_eq!(outlet.block(false, Some(90)), left(on_stop), "let go: as the stop left it");
-            }
-            assert_eq!(outlet.block(true, Some(120)), 120, "play: the show");
-            assert_eq!(
-                outlet.block(false, Some(30)),
-                if on_stop == OnStop::Hold { 120 } else { 0 },
-                "the next stop"
-            );
+        let (mut outlet, source) = stopped(on_stop, |_| {});
+        for _ in 0..2 {
+            source.set_hands(true, 0);
+            // The players' dark comes a block later: never the 90 between.
+            assert_eq!(outlet.block(false, None), left(on_stop));
+            assert_eq!(outlet.block(false, Some(0)), 0, "dark, the transport stopped");
+            assert_eq!(outlet.stopped_for(50), 0);
+            source.set_hands(false, 0);
+            assert_eq!(outlet.block(false, Some(90)), left(on_stop), "let go: as the stop left it");
         }
+        assert_eq!(outlet.block(true, Some(120)), 120, "play: the show");
+        assert_eq!(
+            outlet.block(false, Some(30)),
+            if on_stop == OnStop::Hold { 120 } else { 0 },
+            "the next stop"
+        );
     }
 }
 
 /// The players already send dark (the start is): nothing new comes from them.
 #[test]
-fn a_panic_with_nothing_new_to_send_is_dark_within_a_quarter_second() {
+fn a_black_out_with_nothing_new_to_send_is_dark_within_a_quarter_second() {
     let mut outlet = Outlet::new(OnStop::Hold);
-    let source = Source::default();
-    source.set(Some(outlet.controller.clone()));
     outlet.block(true, Some(200));
     outlet.block(false, Some(0));
-    source.set_safety(true, true);
+    outlet.controller.set_hands(crate::Hands {
+        over: true,
+        ..crate::Hands::default()
+    });
     assert_eq!(outlet.stopped_for(26), 0);
+}
+
+/// What `source` gives the wire on the first channel.
+fn wire(source: &Source) -> u8 {
+    source.lights().unwrap().universe(1).unwrap()[0]
+}
+
+/// Dark on the next frame read, with no block run and nothing from the
+/// players, never lit on the way, and back at once.
+#[test]
+fn a_panic_is_dark_at_once_playing_or_stopped() {
+    for on_stop in [OnStop::Hold, OnStop::Black] {
+        let (mut outlet, source) = stopped(on_stop, |_| {});
+        source.set_dark(vec![(1, 0, 0), (2, 0, 0)]);
+        source.set_safety(true, true);
+        assert_eq!(wire(&source), 0, "stopped");
+        assert!(source.lights().unwrap().universe(2).is_none(), "no universe the show doesn't send");
+        outlet.block(false, Some(90));
+        assert_eq!(wire(&source), 0);
+        source.set_safety(false, true);
+        assert_eq!(wire(&source), left(on_stop), "as the stop left it");
+
+        outlet.block(true, Some(120));
+        assert_eq!(wire(&source), 120);
+        source.set_safety(true, true);
+        assert_eq!(wire(&source), 0, "playing");
+
+        // Stopped in the panic, the players dark, then cleared.
+        outlet.block(true, Some(0));
+        outlet.block(false, None);
+        source.set_safety(false, true);
+        outlet.block(false, Some(90));
+        assert_eq!(wire(&source), if on_stop == OnStop::Hold { 90 } else { 0 });
+    }
 }
 
 #[test]
@@ -328,4 +360,23 @@ fn a_black_out_a_stop_was_made_under_lets_go_under_hold_and_stays_dark_under_bla
         source.set_hands(false, 0);
         assert_eq!(outlet.block(false, Some(90)), if on_stop == OnStop::Hold { 90 } else { 0 });
     }
+}
+
+/// The room parked on a lit frame: a black out goes through, another hold
+/// over the show doesn't, and let go, the parked frame is back.
+#[test]
+fn a_black_out_goes_out_while_the_wire_is_parked() {
+    let (mut outlet, source) = stopped(OnStop::Hold, |_| {});
+    source.set_dark(vec![(1, 0, 0)]);
+    let target = crate::Target::default();
+    target.blind(source.lights());
+    let sent = |at: f64| target.kept(&source, source.lights(), at).unwrap().universe(1).unwrap()[0];
+    source.set_hands(true, 0);
+    outlet.block(false, Some(70));
+    assert_eq!(sent(1.0), 200, "a walk-in is parked");
+    outlet.block(false, Some(0));
+    assert_eq!(sent(2.0), 0);
+    source.set_hands(false, 0);
+    outlet.block(false, Some(90));
+    assert_eq!(sent(3.0), 200);
 }

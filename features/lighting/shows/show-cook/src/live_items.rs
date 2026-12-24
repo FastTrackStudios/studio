@@ -1327,6 +1327,50 @@ pub fn kept_out(stage: &Stage, rules: &light_safety::SafetyRules) -> std::collec
     heads
 }
 
+/// The rig dark as a panic under `rules` has it, by (universe, channel from
+/// 0, byte): the dimmer and the emitters (the shutter, with neither) of every
+/// fixture but the protected that stay lit through one.
+#[must_use]
+pub fn dark(stage: &Stage, rules: &light_safety::SafetyRules) -> Vec<(u16, u16, u8)> {
+    let kept = rules.protected.iter().filter(|protected| protected.survives_blackout);
+    let kept: std::collections::BTreeSet<ChanId> = kept
+        .flat_map(|protected| light_patch::selection::resolve_with(&protected.target, &stage.groups, &stage.rig, &stage.roles))
+        .collect();
+    let mut dark = std::collections::BTreeMap::new();
+    let mut lit = std::collections::BTreeSet::new();
+    for (chan, patched) in stage.table.iter() {
+        let levels = |(_, attr): &(u16, Attribute)| matches!(attr, Attribute::Dimmer | Attribute::ColorAdd { .. });
+        let has_level = patched.map.channels.iter().any(levels);
+        for (_, attr) in &patched.map.channels {
+            // A lamp of a fixture patched lamp by lamp has its own emitters;
+            // the dimmer and the shutter are all its lamps'.
+            let its = match attr {
+                Attribute::Dimmer => true,
+                Attribute::Strobe => !has_level,
+                Attribute::ColorAdd { .. } => patched.cell.as_ref().is_none_or(|(_, mine)| mine.contains(attr)),
+                _ => false,
+            };
+            if !its {
+                continue;
+            }
+            dmx_encode::each_byte(&patched.map, attr, 0.0, |offset, byte| {
+                for address in patched.addresses() {
+                    let at = (address.universe, address.start_channel.saturating_sub(1).saturating_add(offset));
+                    if kept.contains(&chan) {
+                        lit.insert(at);
+                    } else {
+                        dark.insert(at, byte);
+                    }
+                }
+            });
+        }
+    }
+    dark.into_iter()
+        .filter(|(at, _)| !lit.contains(at))
+        .map(|((universe, channel), byte)| (universe, channel, byte))
+        .collect()
+}
+
 /// What takes `patched`'s light away: its dimmer or emitters, else its
 /// shutter, where the type says it closes at 0: it rests (`rest`) lifted off
 /// 0, "the byte a shutter wants in order to be open", and 0 is the byte sent.

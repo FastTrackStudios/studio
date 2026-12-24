@@ -711,9 +711,6 @@ impl Mix {
         // What the rig does when the transport stops (#1159): the lighting
         // outlet applies it from the stop's block, for every output.
         self.lights.set_on_stop(project.safety.on_stop);
-        // A fixture under test obeys panic and strobes off too (held
-        // above the show, it skips the show's clamp).
-        self.lights.set_safety(project.safety.panic, project.safety.strobe.enabled);
         // A setlist's song coming in: its players swapped in, ready.
         if let Some(coming) = self.coming.take() {
             self.swap_players(coming);
@@ -947,6 +944,7 @@ impl Mix {
             let stage = self.lighting.get().stage.clone();
             let kept_out = show_cook::live_items::kept_out(&stage, &rig.safety);
             self.lights.set_heads(super::lighting::wire_heads(&stage, &kept_out));
+            self.lights.set_dark(show_cook::live_items::dark(&stage, &rig.safety));
             self.lighting.set_desk(&rig.show.desk, &rig.show.palettes);
         }
         // Every track's lighting player follows, then the show is built once.

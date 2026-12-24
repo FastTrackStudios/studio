@@ -26,9 +26,13 @@
 //! lights (a cue taken by hand) are as they are.
 //!
 //! **A hand after a stop** ([`Hands`]) isn't kept waiting for Play: with a
-//! panic or a hold over the show (BLACK OUT, Walk-in) on, or something pressed
-//! on the desk that wasn't at the stop, what's lit is what the players send
-//! now. Let go again, the stop's frame (or its dark) is back.
+//! hold over the show (BLACK OUT, Walk-in) on, or something pressed on the
+//! desk that wasn't at the stop, what's lit is what the players send now. Let
+//! go again, the stop's frame (or its dark) is back.
+//!
+//! **A panic** ([`Source::set_safety`]) is made dark here, on every frame as
+//! it's read ([`Source::set_dark`]): from the next one offered, playing or
+//! stopped, whatever the players are still making of it.
 //!
 //! The **control side** ([`Forwarding`]) is one thread that offers the
 //! latest universes to the DMX output service (`dmx_out::DmxOut::send`)
@@ -44,8 +48,9 @@
 //! the output service is parked, so the wire holds the parked frame and
 //! [`Source::lights`] is the live one. Back to live, the wire crossfades
 //! from the parked frame to the live one over [`BLIND_RETURN_SECONDS`]. A
-//! panic (the safety rules) is never parked: it goes out at once. Never
-//! remembered: a new engine is live.
+//! panic (the safety rules) is never parked, nor is a black out (a hold over
+//! the show with every light dark): it goes out at once. Never remembered: a
+//! new engine is live.
 //!
 //! **Held bytes** ([`Source::hold`]): a fixture under test (`playback`'s
 //! `Tests`) is a few channels held at bytes above everything, laid over
@@ -236,20 +241,23 @@ pub fn gain(on_stop: OnStop, frames: u64, hz: u32) -> f32 {
 /// What hands have on the lights: a value, given from the control side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Hands {
-    /// A panic is on, or a hold over the show.
+    /// A hold over the show is on.
     pub over: bool,
+    /// The safety rules' panic is on: the players send dark. The outlet's
+    /// frames are dark in it anyway ([`Source::lights`]).
+    pub panic: bool,
     /// What's pressed on the desk by hand, as one number; 0: nothing.
     pub pressed: u64,
 }
 
 impl Hands {
     /// Whether they have the lights while the transport is stopped, since it
-    /// stopped with `at_stop`. What they only let go of shows under
-    /// [`OnStop::Hold`] (the frame held has it); it lights nothing a stop made
-    /// dark.
+    /// stopped with `at_stop`. A hold or a panic the transport stopped under
+    /// is in the frame held, so under [`OnStop::Hold`] what plays now shows
+    /// once it's let go; it lights nothing a stop made dark.
     fn take(self, at_stop: Hands, on_stop: OnStop) -> bool {
         let holds = on_stop == OnStop::Hold;
-        self.over || (holds && at_stop.over) || (self.pressed != at_stop.pressed && (holds || self.pressed != 0))
+        self.over || (holds && (at_stop.over || at_stop.panic)) || (self.pressed != at_stop.pressed && (holds || self.pressed != 0))
     }
 }
 
@@ -425,11 +433,12 @@ impl Target {
     }
 
     /// What goes on the wire at `at` for `live` (what plays): the parked
-    /// frame while blind, a crossfade back from it, else `live`. A panic
-    /// goes out as it is, never parked.
+    /// frame while blind, a crossfade back from it, else `live`. One made
+    /// dark at once (`through`: a panic, a black out) goes out as it is,
+    /// never parked.
     #[must_use]
-    pub fn wire(&self, live: Option<Lights>, at: f64, panic: bool) -> Option<Lights> {
-        if panic {
+    pub fn wire(&self, live: Option<Lights>, at: f64, through: bool) -> Option<Lights> {
+        if through {
             return live;
         }
         {
@@ -458,9 +467,9 @@ impl Target {
     /// ([`heads`]): what goes out.
     #[must_use]
     pub fn kept(&self, source: &Source, live: Option<Lights>, at: f64) -> Option<Lights> {
-        let panic = source.panicked();
-        let parked = !panic && self.blinded().is_some();
-        let mut lights = self.wire(live, at, panic)?;
+        let through = source.panicked() || live.as_ref().is_some_and(|live| source.blacked_out(live));
+        let parked = !through && self.blinded().is_some();
+        let mut lights = self.wire(live, at, through)?;
         let held = source.1.read().unwrap_or_else(PoisonError::into_inner);
         if !held.heads.is_empty() {
             self.2.lock().unwrap_or_else(PoisonError::into_inner).keep(
@@ -497,18 +506,13 @@ struct Outlet {
     current: Option<DmxOutletController>,
     on_stop: OnStop,
     steady: Steady,
-    /// A hold over the show, and what's pressed.
     hands: Hands,
-    panic: bool,
 }
 
 impl Outlet {
     fn tell_hands(&self) {
         if let Some(outlet) = &self.current {
-            outlet.set_hands(Hands {
-                over: self.hands.over || self.panic,
-                ..self.hands
-            });
+            outlet.set_hands(self.hands);
         }
     }
 }
@@ -524,6 +528,8 @@ struct Held {
     /// strobes off.
     strobes: Vec<(u16, u16, u8)>,
     panic: bool,
+    /// What a panic leaves the rig's lights at, over the show's frame.
+    dark: Vec<(u16, u16, u8)>,
     no_strobes: bool,
     /// The grand master: these channels (intensities) scaled by the level,
     /// under what's held.
@@ -583,7 +589,11 @@ impl Source {
     /// stopped.
     pub fn set_hands(&self, over: bool, pressed: u64) {
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        source.hands = Hands { over, pressed };
+        source.hands = Hands {
+            over,
+            pressed,
+            ..source.hands
+        };
         source.tell_hands();
     }
 
@@ -630,7 +640,15 @@ impl Source {
             }
             (_, published) => published,
         };
-        if held.bytes.is_empty() || held.panic {
+        if held.panic {
+            let mut lights = published?;
+            // Not a universe the show doesn't send: it would be all zeroes.
+            let mut dark = held.dark.clone();
+            dark.retain(|(universe, _, _)| lights.numbers.contains(universe));
+            lights.hold(&dark);
+            return Some(lights);
+        }
+        if held.bytes.is_empty() {
             return published;
         }
         let mut lights = published.unwrap_or_default();
@@ -665,23 +683,41 @@ impl Source {
         self.1.write().unwrap_or_else(PoisonError::into_inner).heads = heads;
     }
 
+    /// The rig's lights dark (universe, channel from 0, byte), all but those
+    /// the safety rules keep lit in a panic, from the next frame.
+    pub fn set_dark(&self, dark: Vec<(u16, u16, u8)>) {
+        self.1.write().unwrap_or_else(PoisonError::into_inner).dark = dark;
+    }
+
     /// Whether the safety rules' panic is on.
     #[must_use]
     pub fn panicked(&self) -> bool {
         self.1.read().unwrap_or_else(PoisonError::into_inner).panic
     }
 
-    /// The safety rules over what's held, from the next frame: `panic`
-    /// lets none of it through (the show's own frame is dark then), and
-    /// with `strobes` off its strobe channels are closed.
+    /// Whether a hold over the show has every light of `lights` dark.
+    fn blacked_out(&self, lights: &Lights) -> bool {
+        if !self.0.read().unwrap_or_else(PoisonError::into_inner).hands.over {
+            return false;
+        }
+        let held = self.1.read().unwrap_or_else(PoisonError::into_inner);
+        let dark = |(universe, channel, byte): &(u16, u16, u8)| {
+            let sent = lights.universe(*universe).and_then(|levels| levels.get(usize::from(*channel)));
+            sent.is_none_or(|sent| sent == byte)
+        };
+        !held.dark.is_empty() && held.dark.iter().all(dark)
+    }
+
+    /// The safety rules, from the next frame: `panic` lets nothing held
+    /// through and has the show's lights dark ([`Source::set_dark`]), and with
+    /// `strobes` off what's held has its strobe channels closed.
     pub fn set_safety(&self, panic: bool, strobes: bool) {
         let mut now = self.1.write().unwrap_or_else(PoisonError::into_inner);
         now.panic = panic;
         now.no_strobes = !strobes;
         drop(now);
-        // The show is dark in a panic; a stop's frame isn't.
         let mut source = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        if std::mem::replace(&mut source.panic, panic) != panic {
+        if std::mem::replace(&mut source.hands.panic, panic) != panic {
             source.tell_hands();
         }
     }
