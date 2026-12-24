@@ -273,6 +273,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::TypeKeyChange
         | A::TypeWords
         | A::TypeCue
+        | A::TypeFrets
         | A::ToggleChordMark { .. }
         | A::ToggleSpelling
         | A::RegroupRhythms
