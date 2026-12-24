@@ -424,7 +424,8 @@ impl Keyflow {
                 Action::Mark(mark) => self.mark(mark).err(),
                 Action::Articulate(articulation) => self.articulate(articulation).err(),
                 Action::AddSection(kind) => self.add_section(kind).err(),
-                Action::CutNotes if !self.on_notes() => Some("Select the notes to cut".to_owned()),
+                Action::CutNotes if self.whole_bars().is_some() => self.cut_bars().err(),
+                Action::CutNotes if !self.on_notes() => Some("Select the notes or bars to cut".to_owned()),
                 Action::CopyBars | Action::CutNotes if self.on_notes() => {
                     // What is pasted next is these, not bars copied before.
                     let mut clipboard = self.clipboard;
@@ -443,6 +444,7 @@ impl Keyflow {
                     Err(why) => Some(why),
                 },
                 Action::PasteBars => self.paste_bars().err(),
+                Action::PasteAsNewBars => self.paste_as_new_bars().err(),
                 Action::Repeat => self.repeat().err(),
                 Action::LongRest => self.long_rest().err(),
                 Action::Transpose(by) => self.transpose(by).err(),
@@ -688,6 +690,42 @@ impl Keyflow {
         let mut refused = None;
         self.change(|chart| refused = chart.apply(&chart::ChartAction::WriteBars { bar, bars }).err());
         refused.map_or(Ok(()), |why| Err(why.to_string()))
+    }
+
+    /// The selected bars kept to paste, then taken out: one step.
+    fn cut_bars(self) -> Result<(), String> {
+        let (from, to) = self.whole_bars().ok_or("Select the bars to cut")?;
+        let had = self.clipboard.peek().clone();
+        self.copy_bars()?;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::RemoveBars { from, to }).err());
+        if let Some(why) = refused {
+            // Nothing cut: nothing kept either.
+            let mut clipboard = self.clipboard;
+            clipboard.set(had);
+            return Err(why.to_string());
+        }
+        let last = u32::try_from(self.last_page.peek().bars().count()).unwrap_or(from);
+        self.select(notation_view::gesture::Selected::Bar(from.min(last)));
+        let mut note = self.note;
+        note.set(Some(if from == to { format!("Cut bar {from}") } else { format!("Cut bars {from}–{to}") }));
+        Ok(())
+    }
+
+    /// The bars kept put in as new bars before the selection, which moves
+    /// along; they are selected then.
+    fn paste_as_new_bars(self) -> Result<(), String> {
+        use notation_view::gesture::Selected;
+        let bars = self.clipboard.peek().clone().ok_or("Copy some bars first (Ctrl+C)")?;
+        let (before, _) = self.selected_bars().ok_or("Select the bar to put them before")?;
+        let last = before + chart_editing::bars_put(&bars) - 1;
+        let mut refused = None;
+        self.change(|chart| refused = chart.apply(&chart::ChartAction::InsertBars { before, bars }).err());
+        if let Some(why) = refused {
+            return Err(why.to_string());
+        }
+        self.select(if before == last { Selected::Bar(before) } else { Selected::Bars { from: before, to: last } });
+        Ok(())
     }
 
     /// In note input the last note again; else the selected bars written over
@@ -978,6 +1016,13 @@ impl Keyflow {
         page.notes.is_some() && matches!(page.selected, notation_view::gesture::Selected::Beat { .. })
     }
 
+    /// The bars selected as bars, not a chord or note in one.
+    fn whole_bars(self) -> Option<(u32, u32)> {
+        use notation_view::gesture::Selected;
+        let selected = self.page.peek().selected;
+        self.selected_bars().filter(|_| matches!(selected, Selected::Bar(_) | Selected::Bars { .. }))
+    }
+
     /// The selected bars, first to last.
     fn selected_bars(self) -> Option<(u32, u32)> {
         use notation_view::gesture::Selected;
@@ -1154,8 +1199,8 @@ impl Keyflow {
         if *self.text_focused.peek() && !ctrl && !alt {
             return false;
         }
-        // ⌘⇧↑ selects to the top in a Mac's text: not a transpose there.
-        if *self.text_focused.peek() && matches!(Action::for_window_key(name, ctrl, alt, shift), Some(Action::Transpose(_))) {
+        // ⌘⇧↑ selects to the top in a Mac's text, ⌘⇧V pastes plain: the text's there.
+        if *self.text_focused.peek() && matches!(Action::for_window_key(name, ctrl, alt, shift), Some(Action::Transpose(_) | Action::PasteAsNewBars)) {
             return false;
         }
         self.press(name, ctrl, alt, shift)

@@ -111,10 +111,10 @@ bindings (
     {keys "T", action "chart_view.toggle_tie", context @Custom"chart", desc "Tie"}
     {keys "<delete>", action "chart_view.chart_delete", context @Custom"chart", desc "Delete"}
     {keys "<backspace>", action "chart_view.chart_delete", context @Custom"chart", desc "Delete"}
-    {keys "<C-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
-    {keys "<C-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
-    {keys "<D-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
-    {keys "<D-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bar"}
+    {keys "<C-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
+    {keys "<C-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
+    {keys "<D-delete>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
+    {keys "<D-backspace>", action "chart_view.chart_remove_bar", context @Custom"chart", desc "Remove the bars"}
     {keys "a", action "chart_view.chart_letter letter=A", context @Custom"chart", desc "A"}
     {keys "b", action "chart_view.chart_letter letter=B", context @Custom"chart", desc "B"}
     {keys "c", action "chart_view.chart_letter letter=C", context @Custom"chart", desc "C"}
@@ -141,5 +141,6 @@ bindings (
     {keys "<D-e>", action "chart_view.type_cue", context @Custom"chart", desc "Type a cue"}
     {keys "'", action "chart_view.toggle_push", context @Custom"chart", desc "Push"}
     {keys "<insert>", action "chart_view.insert_bar", context @Custom"chart", desc "Add a bar"}
+    {keys "<S-insert>", action "chart_view.insert_bar_before", context @Custom"chart", desc "Add a bar before"}
     {keys "<enter>", action "chart_view.rename_section", context @Custom"chart", desc "Rename the section"}
 )

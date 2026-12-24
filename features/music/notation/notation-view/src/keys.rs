@@ -78,6 +78,7 @@ pub fn action_for(key: &str, held: Held) -> Option<A> {
         ("Delete" | "Backspace", true, false, false) => Some(A::ChartRemoveBar),
         ("Delete" | "Backspace", false, false, false) => Some(A::ChartDelete),
         ("Insert", false, false, false) => Some(A::InsertBar),
+        ("Insert", false, false, true) => Some(A::InsertBarBefore),
         ("Enter", false, false, false) => Some(A::RenameSection),
         _ => None,
     }
@@ -226,6 +227,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleSpelling
         | A::TogglePush { .. }
         | A::InsertBar
+        | A::InsertBarBefore
         | A::RenameSection => None,
     }
 }

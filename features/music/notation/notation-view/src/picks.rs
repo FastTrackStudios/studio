@@ -398,8 +398,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             A::ChartLetter { .. } => return Some(enter(context, &model, first, action)),
             _ => {}
         }
-    } else if notes_of.is_empty() {
-        // A bar with nothing but rests and chord symbols: a bar.
+    } else if notes_of.is_empty() || (action == A::ChartDelete && matches!(context.editing.selected, Selected::Bars { .. })) {
+        // A bar with nothing but rests and chord symbols: a bar. Bars
+        // deleted: the bars, whatever is in them.
         return None;
     }
     let all = |alter: i8| notes_of.iter().all(|pitch| pitch.alter == alter);

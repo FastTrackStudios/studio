@@ -160,6 +160,15 @@ pub enum ChartAction {
     /// Bar `bar` gone, the bars after it closing up. A section's only bar
     /// stays.
     RemoveBar { bar: u32 },
+    /// Bars `from` to `to` gone, both of them too, the bars after them
+    /// closing up; a section with no bar left goes with them. A key, meter
+    /// or tempo that began in them begins on the bar after instead. The
+    /// chart keeps at least one bar.
+    RemoveBars { from: u32, to: u32 },
+    /// `bars` (as [`ChartAction::WriteBars`] writes them; blank: one empty
+    /// bar) put in before bar `before`, in its section, the bars from there
+    /// on moving along.
+    InsertBars { before: u32, bars: String },
     /// Section `section` called `name` (`Verse`, `Chorus`, `Tag`: a name a
     /// chart has is written as that kind of section, any other as itself).
     NameSection { section: u32, name: String },
@@ -617,6 +626,15 @@ impl ChartPage {
                 }
                 Ok(())
             }
+            ChartAction::RemoveBars { from, to } => {
+                bar(*from)?;
+                bar(*to)?;
+                if from.abs_diff(*to) as usize + 1 >= self.bars().count() {
+                    return Err(ChartRefusal::CannotEdit { bar: *from, why: String::from("a chart keeps at least one bar") });
+                }
+                Ok(())
+            }
+            ChartAction::InsertBars { before, .. } => bar(*before).map(|_| ()),
             ChartAction::NameSection { section: number, name } => {
                 section(*number)?;
                 if name.trim().is_empty() || name.contains(['[', ']', '\n']) {

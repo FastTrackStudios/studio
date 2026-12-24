@@ -144,13 +144,13 @@ pub(crate) fn span(text: &str, chart: &Chart, bar: u32) -> Result<(usize, usize)
 }
 
 /// Where the line holding byte `at` starts.
-fn line_start(text: &str, at: usize) -> usize {
+pub(crate) fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind('\n').map_or(0, |n| n + 1)
 }
 
 /// What a line that sets a bar's dynamic opens with, and one with a hairpin.
 const DYNAMIC: &str = "dyn ";
-const HAIRPIN: &str = "hairpin ";
+pub(crate) const HAIRPIN: &str = "hairpin ";
 
 /// The dynamic a line sets, and the beat it is on (`dyn f@3 above`).
 fn read_dynamic(line: &str) -> Option<(&str, u8)> {
@@ -162,7 +162,7 @@ fn read_dynamic(line: &str) -> Option<(&str, u8)> {
 }
 
 /// The beat the hairpin written on `line` starts on.
-fn hairpin_from(line: &str) -> Option<u8> {
+pub(crate) fn hairpin_from(line: &str) -> Option<u8> {
     let over = line.strip_prefix(HAIRPIN)?.split_whitespace().nth(1)?;
     over.split("..").next()?.trim_start_matches('@').parse().ok()
 }
@@ -284,7 +284,7 @@ fn repeat_start(text: &str, start: usize, on: bool) -> String {
 
 /// Where a `:|` (`:|x3`) right after bar text `end` is (its byte range,
 /// with the spaces before it) and how many times it plays.
-fn repeat_end_at(text: &str, end: usize) -> Option<((usize, usize), u8)> {
+pub(crate) fn repeat_end_at(text: &str, end: usize) -> Option<((usize, usize), u8)> {
     let after = &text[end..];
     let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
     let sign = after[gap..].strip_prefix(":|")?;
@@ -368,7 +368,7 @@ fn repeat_bar(text: &str, chart: &Chart, bar: u32, on: bool) -> Result<String, C
 /// The tokens written before a bar's first chord (byte range in `bar`, and
 /// the token): what a bar's text opens with that isn't music (its marks,
 /// a key, a cue), a quoted one whole.
-fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
+pub(crate) fn leading(bar: &str) -> Vec<((usize, usize), &str)> {
     let mut out = Vec::new();
     let mut at = 0;
     loop {
@@ -431,7 +431,7 @@ fn is_key_token(word: &str) -> bool {
 
 /// The mark a bar's leading token writes, if it's one of those written
 /// in the bar's text.
-fn read_prefix(token: &str) -> Option<BarMark> {
+pub(crate) fn read_prefix(token: &str) -> Option<BarMark> {
     if let Some(inner) = token.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
         // `[1]`, `[1:2]` (two bars of it), `[1,2]` (both times: its first).
         let numbers = inner.split_once(':').map_or(inner, |(numbers, _)| numbers);

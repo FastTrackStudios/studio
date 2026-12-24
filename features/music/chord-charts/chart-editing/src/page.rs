@@ -165,7 +165,7 @@ fn tempo_change(chart: &Chart, section: usize, index: usize) -> Option<f64> {
 
 /// The words sung in each bar of a section (by its index in the section):
 /// its lyric lane's syllables, a hyphenated one joined to the next.
-fn words_by_bar(line: &chord_chart::chart::LyricLine) -> std::collections::BTreeMap<usize, String> {
+pub(crate) fn words_by_bar(line: &chord_chart::chart::LyricLine) -> std::collections::BTreeMap<usize, String> {
     let mut out: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
     for syllable in &line.syllables {
         if syllable.text == "_" || syllable.text.is_empty() {

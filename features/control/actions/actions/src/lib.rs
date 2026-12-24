@@ -1637,6 +1637,7 @@ actions! {
         ToggleSpelling "toggle_spelling" Changes,
         TogglePush "toggle_push" Changes,
         InsertBar "insert_bar" Changes,
+        InsertBarBefore "insert_bar_before" Changes,
         RenameSection "rename_section" Changes,
     }
     MidiItem("midi_item", midi_item::MidiItemAction, midi_item::MidiItemAction) {

@@ -17,6 +17,7 @@
 //! The chord band in the arrangement, the chart view and a named action
 //! all come here, so an edit is the same edit wherever it's made.
 
+mod bars;
 mod lines;
 mod marks;
 mod page;
@@ -24,6 +25,7 @@ mod snippet;
 mod text;
 mod transpose;
 
+pub use bars::bars_put;
 pub use lines::{Header, header_of, retitled};
 pub use marks::bar_marks;
 pub use snippet::{bars_text, snippet_of};
@@ -155,7 +157,7 @@ struct Relays {
 impl Relays {
     fn of(action: &ChartAction) -> Relays {
         match action {
-            ChartAction::AddBar { .. } | ChartAction::RemoveBar { .. } | ChartAction::NameSection { .. } | ChartAction::MoveSection { .. } => {
+            ChartAction::AddBar { .. } | ChartAction::RemoveBar { .. } | ChartAction::InsertBars { .. } | ChartAction::RemoveBars { .. } | ChartAction::NameSection { .. } | ChartAction::MoveSection { .. } => {
                 Relays { sections: true, key: true }
             }
             ChartAction::SetKey { .. } => Relays { sections: false, key: true },

@@ -134,7 +134,7 @@ pub enum ChartViewAction {
     /// In note input the note before the cursor out; in Normal mode a rest
     /// on the beat, or the bar out (Delete).
     ChartDelete,
-    /// The selected bar out (Ctrl+Delete; MuseScore's "remove selected measures").
+    /// The selected bars out (Ctrl+Delete; MuseScore's "remove selected measures").
     ChartRemoveBar,
     /// A note `letter` (A to G) in note input; on a beat in Normal mode, a
     /// chord symbol begun with it.
@@ -171,6 +171,8 @@ pub enum ChartViewAction {
     },
     /// A bar added after the selected one (Insert).
     InsertBar,
+    /// A bar added before the selected one, in its section (Shift+Insert).
+    InsertBarBefore,
     /// The selected section's name typed (Enter).
     RenameSection,
 }
