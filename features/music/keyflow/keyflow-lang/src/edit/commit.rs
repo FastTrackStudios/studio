@@ -154,13 +154,26 @@ fn with_chords(cell: &str, chords: &str) -> String {
 /// one put beside its chords (`<< chords ; m{ … } >>`).
 fn with_melody(cell: &str, melody: &str) -> String {
     if let Some((a, b)) = melody_range(cell) {
-        return format!("{}{melody}{}", &cell[..a], &cell[b..]);
+        return format!("{}{melody}{}", &cell[..a], without_melodies(&cell[b..]));
     }
     let trimmed = cell.trim();
     if let Some(inner) = trimmed.strip_prefix("<<").and_then(|t| t.strip_suffix(">>")) {
         return format!("<< {} ; {melody} >>", inner.trim());
     }
     format!("<< {trimmed} ; {melody} >>")
+}
+
+/// `rest` (what follows a melody in its cell) without the melodies that
+/// run on from it (`C m{ … } G m{ … }`): the one before them has their
+/// notes now. Those past a `;` are other voices.
+fn without_melodies(rest: &str) -> String {
+    let mut out = String::new();
+    let mut rest = rest;
+    while let Some((a, b)) = melody_range(rest).filter(|(a, _)| !rest[..*a].contains(';')) {
+        out.push_str(rest[..a].trim_end());
+        rest = &rest[b..];
+    }
+    out + rest
 }
 
 /// The lanes of `inner` (a `<< >>` block's inside), split at the `;`s
@@ -201,7 +214,7 @@ fn with_voice(cell: &str, voice: u8, melody: &str, filler: &str) -> String {
     let v = usize::from(voice);
     if let Some(&i) = with_melody_at.get(v) {
         let (a, b) = melody_range(&parts[i]).expect("a melody");
-        parts[i] = format!("{}{melody}{}", &parts[i][..a], &parts[i][b..]);
+        parts[i] = format!("{}{melody}{}", &parts[i][..a], without_melodies(&parts[i][b..]));
     } else {
         for _ in with_melody_at.len()..v {
             parts.push(filler.to_owned());

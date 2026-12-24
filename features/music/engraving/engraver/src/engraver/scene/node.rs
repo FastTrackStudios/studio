@@ -32,6 +32,12 @@ pub mod metadata_keys {
     pub const MEASURE: &str = "measure";
     /// Beat index
     pub const BEAT: &str = "beat";
+    /// Where a note, a chord of notes or a rest starts in its bar, in the
+    /// engraver's ticks.
+    pub const TICK: &str = "tick";
+    /// Where a notehead is in its node, without its accidental, dots and
+    /// ledger lines: `x,width,space`, a space high around its staff line.
+    pub const HEAD: &str = "head";
     /// Voice number
     pub const VOICE: &str = "voice";
     /// Section type
