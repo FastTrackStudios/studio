@@ -104,6 +104,7 @@ pub mod show_follow;
 pub mod showcase;
 pub mod signal_live;
 pub mod song_views;
+mod touch_session;
 pub mod stage;
 pub mod stage_pane;
 pub mod status_icons;

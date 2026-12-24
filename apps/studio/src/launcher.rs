@@ -897,7 +897,7 @@ pub fn LauncherPanel() -> Element {
             }
         }
     } else {
-        sheet_page(at.read().tab(), chart.read().as_ref(), launcher_view::page_width(width()), live, blind(), width() > launcher_view::PHONE_WIDTH)
+        sheet_page(at.read().tab(), chart.read().as_ref(), width(), live, blind())
     };
     // The song's bar, the arrangement's own: the session's when it's the
     // one playing, else as its file has it, at its start.
@@ -912,7 +912,7 @@ pub fn LauncherPanel() -> Element {
     });
     rsx! {
         // The desktop's title bar has the set's switcher (setlist-bar); a phone's has none.
-        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone }
+        launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, set_in_title: !cfg!(feature = "phone"), foot: !alone, touch: crate::touch_session::is_touched(width()).then_some(launcher_view::TouchTabs { records: true }) }
     }
 }
 
@@ -997,8 +997,9 @@ fn take_song(arrived: Arrived, mut order: Signal<Option<RunningOrder>>, mut read
 /// place; else as its `.session` file has them (a project of its own open
 /// in the window), or why there's none. On Lights, the 3D stage on the
 /// venue the song's session is paired with (the visualizer-3d pane), its view kept still in BLIND (`blind`).
-fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool, blind: bool, wide: bool) -> Element {
-    let width = width as f32;
+fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, window: f64, live: bool, blind: bool) -> Element {
+    let wide = window > launcher_view::PHONE_WIDTH;
+    let width = launcher_view::page_width(window) as f32;
     // The page each tab shows: the table the phone app routes by too.
     match (live, PhonePage::of(tab)) {
         (true, PhonePage::Chart) => return rsx! { div { "data-home-chart": "live", crate::screen::ChartSheet { width, height: None, stand: false, bare: true } } },
@@ -1015,6 +1016,7 @@ fn sheet_page(tab: Option<Tab>, read: Option<&SongRead>, width: f64, live: bool,
         // its mixer, clear of the pill; the selected track's effect chain
         // (the first track's when none is), as the Signal pane has it; the
         // MIDI item selected, edited.
+        (_, PhonePage::Session(page)) if crate::touch_session::is_touched(window) => return rsx! { crate::touch_session::TouchedSession { page, width: window } },
         (_, PhonePage::Session(view)) => {
             return rsx! {
                 div { "data-home-session": session_name(view), style: "flex:1; min-width:0; display:flex; padding-bottom:96px;",

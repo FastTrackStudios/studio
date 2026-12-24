@@ -381,6 +381,7 @@ pub fn Foot(
     at: Where,
     phone: bool,
     #[props(default)] cued: bool,
+    #[props(default)] touch: Option<crate::TouchTabs>,
     #[props(default)] playing: bool,
     #[props(default)] guide: bool,
     /// The song the engine has, for the now-playing bar.
@@ -422,14 +423,19 @@ pub fn Foot(
     let (tabs, round): (Vec<TabPill>, Option<RoundPill<'_>>) = match at.top() {
         Some(top) if !top.tabs().is_empty() => {
             let showing = at.tab();
-            let tabs = at
+            let mut tabs: Vec<TabPill> = at
                 .pill(cued)
                 .into_iter()
                 .map(|tab| {
                     let on = showing == Some(tab) || (tab == Tab::More && at.sheet);
-                    (tab.name().to_owned(), tab_icon(tab), on, Press::Tab(tab), lead_class(tab))
+                    let (name, icon) = touch.and_then(|touch| touch_tab(tab, touch)).unwrap_or((tab.name(), tab_icon(tab)));
+                    (name.to_owned(), icon, on, Press::Tab(tab), lead_class(tab))
                 })
                 .collect();
+            if touch.is_some() {
+                // Moving through the song before its takes.
+                tabs.sort_by_key(|(name, ..)| ["Play", "Mixer", "Arrange"].iter().position(|first| first == name).unwrap_or(3));
+            }
             // The tab's own round button: Play, the guide (Chart and
             // Lyrics, their transport playing), Lighting settings, or More.
             let round = at.round().map(|round| {
@@ -583,6 +589,17 @@ pub struct SetOpen {
     pub name: Option<String>,
     /// Told when the button is pressed: the sets to load put up.
     pub on_choose: EventHandler<()>,
+}
+
+/// What a Session tab is over a thumb's pages, and its picture.
+fn touch_tab(tab: Tab, touch: crate::TouchTabs) -> Option<(&'static str, I)> {
+    match tab {
+        Tab::Session => Some(("Play", I::Play)),
+        Tab::Mixer => Some(("Mixer", tab_icon(tab))),
+        Tab::Editor => Some(("Arrange", tab_icon(Tab::Session))),
+        Tab::SessionFx => Some((if touch.records { "Record" } else { "Takes" }, I::Disc)),
+        _ => None,
+    }
 }
 
 /// Whether the sets sheet is up, shared down the page of an app that is

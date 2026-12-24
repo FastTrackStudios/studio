@@ -23,12 +23,17 @@ pub type Forward = Rc<dyn Fn(&ProjectAction)>;
 /// Where an edited session is kept: its file written and saved to Drive.
 pub type Keep = Rc<dyn Fn(&ProjectState)>;
 
+/// Each strip's meter now.
+pub type Levels = Rc<dyn Fn() -> Vec<(mixer::StripId, mixer::Levels)>>;
+
 /// What plays the set, and where edits go too: compared by reference (a prop).
 #[derive(Clone)]
 pub struct Played {
     pub player: Rc<dyn ShowPlayer>,
     pub forward: Option<Forward>,
     pub keep: Option<Keep>,
+    /// The meters of what plays, where something sounds here.
+    pub levels: Option<Levels>,
 }
 
 impl PartialEq for Played {
@@ -36,6 +41,7 @@ impl PartialEq for Played {
         Rc::ptr_eq(&self.player, &other.player)
             && self.forward.as_ref().map(Rc::as_ptr) == other.forward.as_ref().map(Rc::as_ptr)
             && self.keep.as_ref().map(Rc::as_ptr) == other.keep.as_ref().map(Rc::as_ptr)
+            && self.levels.as_ref().map(Rc::as_ptr) == other.levels.as_ref().map(Rc::as_ptr)
     }
 }
 
@@ -59,6 +65,9 @@ mod views {
 
     use super::{Forward, Keep, Played};
 
+    /// The loop turns this long before its end, so a late frame doesn't miss it.
+    const ROUND_AHEAD: f64 = 0.04;
+
     /// A song's session, shown and edited by the views.
     pub struct SessionSource {
         project: ProjectState,
@@ -67,11 +76,14 @@ mod views {
         player: Rc<dyn ShowPlayer>,
         forward: Option<Forward>,
         keep: Option<Keep>,
+        /// Seconds played round and round, and whether they are.
+        round: Option<(f64, f64)>,
+        looping: bool,
     }
 
     impl SessionSource {
         pub fn new(project: ProjectState, song: SongOf, played: Played) -> SessionSource {
-            SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep }
+            SessionSource { project, timeline: Timeline::default(), song, player: played.player, forward: played.forward, keep: played.keep, round: None, looping: false }
         }
 
         /// Whether the player is on this song.
@@ -82,6 +94,11 @@ mod views {
         /// `action` for the player, refused or not (the views show the result).
         fn act(&self, action: ShowAction) {
             let _ = self.player.act(&action);
+        }
+
+        /// The session as Drive has it now, changed elsewhere.
+        pub fn read_again(&mut self, project: ProjectState) {
+            self.project = project;
         }
 
         fn step(&mut self, next: ProjectState, actions: &[ProjectAction]) {
@@ -110,7 +127,7 @@ mod views {
         }
 
         fn shown(&self) -> Shown {
-            Shown { playing: self.on_it() && self.player.position().playing, looping: false }
+            Shown { playing: self.on_it() && self.player.position().playing, looping: self.looping }
         }
 
         fn execute(&mut self, edit: Edit, _now_ms: f64) -> Result<(), Refusal> {
@@ -136,12 +153,25 @@ mod views {
                             true => self.act(ShowAction::Seek { seconds: seconds.max(0.0) }),
                             false => self.act(ShowAction::Cue { song, seconds: seconds.max(0.0) }),
                         },
-                        // Tempo, loops, the click and the rate are the session's, not the set's.
+                        TransportAction::SetLoopRange { start, end } => self.round = (end - start >= transport::MIN_LOOP_SECONDS).then_some((start, end)),
+                        TransportAction::SetLooping { on } => self.looping = on && self.round.is_some(),
+                        // Tempo, the click and the rate are the session's, not the set's.
                         _ => {}
                     }
                 }
             }
             Ok(())
+        }
+
+        /// The loop taken round: back by its length as its end comes, so the
+        /// beat keeps on.
+        fn tick(&mut self, now_ms: f64) {
+            let Some((start, end)) = self.round.filter(|_| self.looping && self.shown().playing) else { return };
+            let at = self.playhead(now_ms);
+            // Past it on purpose (sought there) is left alone.
+            if (end - ROUND_AHEAD..end + 1.0).contains(&at) {
+                self.act(ShowAction::Seek { seconds: (at - (end - start)).max(0.0) });
+            }
         }
     }
 
@@ -159,7 +189,20 @@ mod views {
 
     /// The views of song `song` (its session `project`) for `tab`.
     #[component]
-    pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
+    pub fn SessionViews(tab: Tab, project: ProjectState, song: SongOf, played: Played, touch: Option<crate::session_touched::Touched>) -> Element {
+        if let Some(touch) = touch {
+            let key = format!("{}-{}", song.setlist, song.song);
+            return rsx! {
+                for key in [key] {
+                    crate::session_touched::TouchedSession { key: "{key}", tab, project: project.clone(), song: song.clone(), played: played.clone(), touch: touch.clone() }
+                }
+            };
+        }
+        rsx! { DeskViews { tab, project, song, played } }
+    }
+
+    #[component]
+    fn DeskViews(tab: Tab, project: ProjectState, song: SongOf, played: Played) -> Element {
         // Made again for each song and view: a one-item keyed list remounts. And again when
         // the project handed down changes: that is another device's edit, read from Drive
         // (the page's own edits are the view's and don't change it), which an open view
@@ -207,7 +250,7 @@ mod views {
             let kept = Rc::new(RefCell::new(0));
             let keeping = kept.clone();
             let keep: Keep = Rc::new(move |_| *keeping.borrow_mut() += 1);
-            let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep) });
+            let mut source = SessionSource::new(ProjectState::default(), song.clone(), Played { player: player.clone(), forward: Some(forward), keep: Some(keep), levels: None });
             source.execute(Edit::Transport(TransportAction::Seek { seconds: 12.0 }), 0.0).unwrap();
             assert_eq!((player.position().song, player.position().seconds), (Some(song.clone()), 12.0), "cued where the views asked");
             source.execute(Edit::Transport(TransportAction::Play), 0.0).unwrap();
@@ -220,6 +263,25 @@ mod views {
             let track = track::Track::new(track::TrackId(1), "Keys");
             source.execute(Edit::Project(track::TrackAction::AddTrack { track }.into()), 0.0).unwrap();
             assert!(*kept.borrow() >= 1, "an edit is kept (saved to Drive)");
+        }
+
+        #[test]
+        fn a_loop_turns_at_its_end_and_a_seek_past_it_is_left() {
+            let player: Rc<dyn ShowPlayer> = Rc::new(crate::show::ClockPlayer::default());
+            let song = SongOf { setlist: "s".into(), song: 0 };
+            let mut source = SessionSource::new(ProjectState::default(), song, Played { player, forward: None, keep: None, levels: None });
+            let mut does = |action| source.execute(Edit::Transport(action), 0.0).unwrap();
+            does(TransportAction::Seek { seconds: 7.99 });
+            does(TransportAction::Play);
+            does(TransportAction::SetLoopRange { start: 4.0, end: 8.0 });
+            does(TransportAction::SetLooping { on: true });
+            assert!(source.shown().looping);
+            let now = crate::show::now_ms();
+            source.tick(now);
+            assert!((3.9..4.5).contains(&source.playhead(crate::show::now_ms())), "round to its start");
+            source.execute(Edit::Transport(TransportAction::Seek { seconds: 20.0 }), 0.0).unwrap();
+            source.tick(crate::show::now_ms());
+            assert!(source.playhead(crate::show::now_ms()) >= 20.0);
         }
     }
 }

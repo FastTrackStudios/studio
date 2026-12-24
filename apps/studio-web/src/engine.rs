@@ -126,6 +126,16 @@ impl EnginePlayer {
         })
     }
 
+    /// Each strip's meter as the engine last said it; none before it's open.
+    #[cfg(feature = "session-pages")]
+    pub fn levels(&self) -> Vec<(mixer::StripId, mixer::Levels)> {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(js) = &self.engine.borrow().js {
+            return web::levels(js);
+        }
+        Vec::new()
+    }
+
     /// The session of `song`, as JSON for the engine, each item's media
     /// named by its id ([`media_id`]).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code, reason = "only a browser's engine loads it"))]
@@ -441,6 +451,21 @@ mod web {
     }
 
     /// An edit on the engine's copy of the session.
+    /// The meters in the engine's last report (`studio-engine.js`'s `report`).
+    #[cfg(feature = "session-pages")]
+    pub fn levels(js: &JsValue) -> Vec<(mixer::StripId, mixer::Levels)> {
+        #[derive(serde::Deserialize)]
+        struct Heard {
+            master: mixer::Levels,
+            tracks: std::collections::BTreeMap<u64, mixer::Levels>,
+        }
+        let heard = Reflect::get(js, &"report".into()).ok().filter(JsValue::is_object);
+        let text = heard.and_then(|report| js_sys::JSON::stringify(&report).ok()).and_then(|text| text.as_string());
+        let Some(Heard { master, tracks }) = text.and_then(|text| serde_json::from_str(&text).ok()) else { return Vec::new() };
+        let tracks = tracks.into_iter().map(|(id, levels)| (mixer::StripId::Track(track::TrackId(id)), levels));
+        std::iter::once((mixer::StripId::MASTER, master)).chain(tracks).collect()
+    }
+
     pub fn act(js: &JsValue, action: &ProjectAction) {
         if let Ok(json) = serde_json::to_string(action)
             && let Ok(action) = js_sys::JSON::parse(&json)

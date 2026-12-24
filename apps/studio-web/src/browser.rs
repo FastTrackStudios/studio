@@ -93,6 +93,16 @@ pub fn use_width() -> Signal<f64> {
     use_side(inner_width)
 }
 
+/// A finger is what points at this page (a phone, a tablet).
+pub fn touched() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().and_then(|window| window.match_media("(pointer: coarse)").ok().flatten()).is_some_and(|query| query.matches())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
 /// Its height, the same way.
 pub fn use_height() -> Signal<f64> {
     use_side(inner_height)

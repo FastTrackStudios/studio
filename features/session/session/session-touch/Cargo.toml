@@ -1,0 +1,32 @@
+[package]
+name = "session-touch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Session under a thumb, on a phone and a tablet: Play (the section now and next, the transport, a section looped), the mixer (a row a strip, groups first, a monitor mix's sends), the arrangement to move through, and recording"
+
+[package.metadata.style]
+kind = "ui"
+
+[dependencies]
+dioxus.workspace = true
+# What the pages draw, and the edits they ask for.
+project.workspace = true
+timeline-view-model.workspace = true
+mixer-view-model.workspace = true
+progress-view-model.workspace = true
+mixer.workspace = true
+routing.workspace = true
+track.workspace = true
+item.workspace = true
+# A track's takes, and which is heard.
+comping.workspace = true
+marker.workspace = true
+tempo-map.workspace = true
+time.workspace = true
+song-key.workspace = true
+transport.workspace = true
+
+[dev-dependencies]
+dioxus-ssr.workspace = true

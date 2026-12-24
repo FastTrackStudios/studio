@@ -62,8 +62,8 @@ impl Chunk {
 #[cfg(feature = "session-pages")]
 fn session_entry(props: crate::session_view::SessionViewsProps) -> Element {
     mark("session");
-    let crate::session_view::SessionViewsProps { tab, project, song, played } = props;
-    rsx! { crate::session_view::SessionViews { tab, project, song, played } }
+    let crate::session_view::SessionViewsProps { tab, project, song, played, touch } = props;
+    rsx! { crate::session_view::SessionViews { tab, project, song, played, touch } }
 }
 
 #[cfg(feature = "signal-pages")]
