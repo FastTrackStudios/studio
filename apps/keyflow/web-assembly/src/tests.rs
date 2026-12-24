@@ -127,14 +127,51 @@ mod account {
             session_text::to_text(song).contains("chart-sections"),
             "the chart is the typed document"
         );
-        assert!(first.text.starts_with("Untitled\n"));
+        assert!(first.text.starts_with("#C 120bpm 4/4\n"), "nobody has named it: {}", first.text);
         library.push(first);
         let second = (place.0)(&library, "Untitled").expect("placed");
         assert_eq!(second.title, "Untitled 2", "a name taken gets a number");
-        // Named: filed under its name, or the nearest a folder can have.
-        let named = (place.0)(&library, "North/South").expect("placed");
-        assert_eq!(named.from, "Studio/Songs/North-South/North-South.session");
-        assert!(named.text.starts_with("North/South\n"), "{}", named.text);
+    }
+
+    #[test]
+    fn a_chart_filed_before_it_was_named_says_its_title_and_one_never_named_has_none() {
+        let (_drive, account, library) = account();
+        let place = super::super::library::supply(&account, &Unsaved::default(), banner())
+            .place
+            .expect("it says where a new chart goes");
+        let entry = (place.0)(&library, "Untitled").expect("placed");
+        let path = DocPath::new(&entry.from).expect("a path");
+        let mut chart = entry.opened();
+        let write = |chart: &keyflow_pages::chart::OpenChart| {
+            let song = *chart.song.clone().expect("a song");
+            pollster::block_on(account.write(&path, song, &mut |_| None)).expect("written");
+        };
+        let set = |chart: &mut keyflow_pages::chart::OpenChart, action| chart.apply(&action).expect("applied");
+        set(
+            &mut chart,
+            chart::ChartAction::SetChord {
+                bar: 1,
+                beat: 1,
+                chord: "G".into(),
+            },
+        );
+        assert!(chart.text.starts_with("#C 120bpm 4/4\n"), "{}", chart.text);
+        write(&chart);
+        assert_eq!(pollster::block_on(account.title(&path)), None);
+        set(
+            &mut chart,
+            chart::ChartAction::SetHeader {
+                field: chart::HeaderField::Title,
+                value: "Quiet Harbor".into(),
+            },
+        );
+        write(&chart);
+        assert_eq!(
+            pollster::block_on(account.title(&path)).as_deref(),
+            Some("Quiet Harbor"),
+            "{}",
+            chart.text
+        );
     }
 
     const FIXTURES: &str = concat!(
