@@ -870,3 +870,37 @@ fn an_effects_own_bypass_envelope_is_written_with_it() {
     assert_eq!(second.effects, first.effects, "the same chain:\n{text}");
     assert_eq!(write(&second).text, written.text, "written again, the same text");
 }
+
+/// A project REAPER saved (`rpp`'s `tests/fixtures/envelopes`), items in
+/// beats by default (`TIMELOCKMODE 1`), two tracks with their settings
+/// moved: A coloured, in beats (position only), dual pan, armed on the
+/// pair 3/4, monitoring auto, recording nothing (monitoring only), MIDI to
+/// device 2 channel 5, its item at 1.5× and 2 semitones up, its pitch
+/// kept, in time; B coloured, on mono input 2, monitoring off, its item at
+/// 0.75×, its pitch not kept, in beats; the master in REAPER's balance
+/// pan mode. Every one is written and reads back as it was.
+#[test]
+fn a_tracks_and_an_items_settings_are_written() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../import/rpp/tests/fixtures/envelopes/reaper-saved-track-and-item-settings.RPP");
+    let first = read(&std::fs::read_to_string(path).expect("the fixture"));
+    let [a, b] = [0, 1].map(|n| first.tracks.all()[n].id);
+    let strip = first.mixer.strip(a);
+    assert!(strip.armed && strip.monitoring == mixer::Monitoring::Auto && strip.record == mixer::Record::MonitorOnly, "{strip:?}");
+    assert_eq!(strip.input, Some(mixer::Input::Stereo { channel: 2 }));
+    assert_eq!(first.mixer.strip(b).input, Some(mixer::Input::Audio { channel: 1 }));
+    assert!(first.items.all().iter().any(|item| item.rate == 1.5 && item.pitch == 2.0 && item.preserve_pitch), "{:?}", first.items.all());
+
+    let written = write(&first);
+    let said: Vec<&What> = written.not_written.iter().map(|entry| &entry.what).collect();
+    assert!(!said.iter().any(|what| matches!(what, What::TrackSettings | What::ItemSettings | What::MasterStrip)), "every setting is written: {said:?}");
+    let text = &written.text;
+    for line in ["  TIMELOCKMODE 1\n", "    PEAKCOL 22685896\n", "    BEAT 2\n", "    PANMODE 6\n", "    VOLPAN 1 0 -1 -0.5 0.8\n", "    REC 1 1026 2 2 0 0 0 0\n", "    MIDIOUT 69 -1\n", "      BEAT 0\n", "      PLAYRATE 1.5 1 2 -1 0 0.0025\n", "      BEAT 1\n", "      PLAYRATE 0.75 0 0 -1 0 0.0025\n", "    REC 0 1 0 0 0 0 0 0\n"] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+
+    let second = read(text);
+    assert_eq!(second.mixer, first.mixer, "the same strips, the master's too:\n{text}");
+    assert_eq!(second.timebases, first.timebases, "the same timebases:\n{text}");
+    assert_eq!(second.items, first.items, "the same items:\n{text}");
+    assert_eq!(write(&second).text, written.text, "written again, the same text");
+}

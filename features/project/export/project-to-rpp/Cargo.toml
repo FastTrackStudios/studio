@@ -19,6 +19,8 @@ marker.workspace = true
 mixer.workspace = true
 tempo-map.workspace = true
 time.workspace = true
+# Timebases, written as `BEAT` and `TIMELOCKMODE`.
+timebase.workspace = true
 effect-chains.workspace = true
 # Envelopes and automation items, written as REAPER's chunks (`rpp` writes them).
 automation.workspace = true
