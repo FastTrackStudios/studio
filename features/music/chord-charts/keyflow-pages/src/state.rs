@@ -1262,6 +1262,25 @@ impl Keyflow {
         if self.space() == SpaceId::Chart && self.keys.peek().type_key(name, notation_view::keys::Held { shift, ctrl, alt }) {
             return true;
         }
+        // Pasted into that field, what the system's clipboard holds: words
+        // copied anywhere. The field takes no notice of the question.
+        if self.space() == SpaceId::Chart
+            && ctrl
+            && !alt
+            && !shift
+            && name.eq_ignore_ascii_case("v")
+            && self.keys.peek().type_key("Paste", notation_view::keys::Held::default())
+        {
+            let keys = self.keys;
+            crate::clipboard::read(move |text| {
+                // The field may have closed since: then it goes nowhere.
+                let _ = keys.peek().type_key(
+                    &format!("{}{text}", notation_view::keys::PASTED),
+                    notation_view::keys::Held::default(),
+                );
+            });
+            return true;
+        }
         // Escape closes the sheet over the chart (a phone's panel) first.
         if name == "Escape" && self.sheet.peek().is_some() {
             self.run(Action::CloseSheet);
