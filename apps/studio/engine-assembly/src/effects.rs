@@ -415,7 +415,6 @@ fn hosted(id: PluginId, state: Option<&str>, hosting: &Hosting, making: Making) 
     }
     let started = host
         .execute(InstanceAction::Activate {
-            chords: None,
             instance,
             rate: making.rate.hz(),
             max_frames: making.max_frames,

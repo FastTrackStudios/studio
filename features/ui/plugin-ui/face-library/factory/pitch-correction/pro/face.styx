@@ -24,7 +24,7 @@ controls {
         label "Voice"
         range (0 3)
         default 0
-        labels ("Soprano" "Alto, tenor" "Low male" "Instrument")
+        labels ("Alto, tenor" "Soprano" "Low male" "Instrument")
         writes ({param voice})
     }
     "tune/latency" {
@@ -45,7 +45,7 @@ controls {
         label "Key"
         range (0 11)
         default 0
-        labels ("C" "C♯" "D" "E♭" "E" "F" "F♯" "G" "A♭" "A" "B♭" "B")
+        labels ("C" "C#" "D" "Eb" "E" "F" "F#" "G" "Ab" "A" "Bb" "B")
         writes ({param key})
     }
     "tune/scale" {
@@ -63,7 +63,7 @@ controls {
         writes ({param note-c})
     }
     "tune/note-cs" {
-        label "C♯"
+        label "C#"
         range (0 2)
         default 0
         labels ("Key" "On" "Off")
@@ -77,7 +77,7 @@ controls {
         writes ({param note-d})
     }
     "tune/note-ds" {
-        label "E♭"
+        label "Eb"
         range (0 2)
         default 0
         labels ("Key" "On" "Off")
@@ -98,7 +98,7 @@ controls {
         writes ({param note-f})
     }
     "tune/note-fs" {
-        label "F♯"
+        label "F#"
         range (0 2)
         default 0
         labels ("Key" "On" "Off")
@@ -112,7 +112,7 @@ controls {
         writes ({param note-g})
     }
     "tune/note-gs" {
-        label "A♭"
+        label "Ab"
         range (0 2)
         default 0
         labels ("Key" "On" "Off")
@@ -126,7 +126,7 @@ controls {
         writes ({param note-a})
     }
     "tune/note-as" {
-        label "B♭"
+        label "Bb"
         range (0 2)
         default 0
         labels ("Key" "On" "Off")

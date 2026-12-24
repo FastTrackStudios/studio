@@ -19,7 +19,7 @@ pub const COUNT: usize = 25;
 /// Where the notes' own switches begin, C first.
 pub const SWITCHES: usize = 13;
 
-pub const KEYS: [&str; 12] = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+pub const KEYS: [&str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
 const SCALES: [&str; ScaleKind::ALL.len()] = [
     "Chromatic",
@@ -39,7 +39,7 @@ const SCALES: [&str; ScaleKind::ALL.len()] = [
 
 /// Who sings: the lowest note looked for, in Hz. The higher it is, the
 /// shorter the wait and the surer the pitch.
-pub const VOICES: [(&str, f64); 4] = [("Soprano", 170.0), ("Alto, tenor", 100.0), ("Low male", 65.0), ("Instrument", 40.0)];
+pub const VOICES: [(&str, f64); 4] = [("Alto, tenor", 100.0), ("Soprano", 170.0), ("Low male", 65.0), ("Instrument", 40.0)];
 
 const VOICE_NAMES: [&str; VOICES.len()] = [VOICES[0].0, VOICES[1].0, VOICES[2].0, VOICES[3].0];
 
@@ -230,7 +230,7 @@ mod tests {
         };
         assert_eq!(named(0, 1), ["C", "D", "E", "F", "G", "A", "B"]);
         assert_eq!(named(9, 2), ["C", "D", "E", "F", "G", "A", "B"]);
-        assert_eq!(named(2, 1), ["C♯", "D", "E", "F♯", "G", "A", "B"]);
+        assert_eq!(named(2, 1), ["C#", "D", "E", "F#", "G", "A", "B"]);
         assert_eq!(named(5, 0).len(), 12);
     }
 
