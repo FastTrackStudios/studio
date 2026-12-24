@@ -73,7 +73,11 @@ impl Gesture {
     #[must_use]
     pub fn moved(self, now_y: f64) -> Gesture {
         match self {
-            Gesture::Held { y, at, .. } => Gesture::Held { y, at, armed: y - now_y >= LOCK_DISTANCE },
+            Gesture::Held { y, at, .. } => Gesture::Held {
+                y,
+                at,
+                armed: y - now_y >= LOCK_DISTANCE,
+            },
             Gesture::Locked => Gesture::Locked,
         }
     }

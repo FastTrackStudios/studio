@@ -29,10 +29,10 @@
 //! module's memory: no bindings, so the worklet's scope needs nothing but
 //! `WebAssembly`). Natively it is the same code, which is how its tests run.
 
-#[path = "../../desktop-assembly/src/chain.rs"]
-mod chain;
 #[cfg(target_arch = "wasm32")]
 mod abi;
+#[path = "../../desktop-assembly/src/chain.rs"]
+mod chain;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -174,7 +174,14 @@ impl KeyflowEngine {
         let (references, references_processor) = AudioItemPlayer::pair();
         let (metronome, metronome_processor) = chain::click(rate);
         let mix = Arc::new(Mix::default());
-        let chain = Chain::new(transport_processor, items_processor, sampler_processor, references_processor, metronome_processor, mix.clone());
+        let chain = Chain::new(
+            transport_processor,
+            items_processor,
+            sampler_processor,
+            references_processor,
+            metronome_processor,
+            mix.clone(),
+        );
         Ok(KeyflowEngine {
             rate,
             chain,
@@ -234,8 +241,11 @@ impl KeyflowEngine {
     /// megabytes, and a page is left open over many songs.
     pub fn follow(&mut self, follow: Follow) -> Vec<String> {
         let timebases = Timebases::default();
-        self.items
-            .play(midi_item_player::schedule(&[&follow.item], &Song::new(&follow.tempo, &timebases), self.rate));
+        self.items.play(midi_item_player::schedule(
+            &[&follow.item],
+            &Song::new(&follow.tempo, &timebases),
+            self.rate,
+        ));
         chain::count_in(&self.metronome, &follow.tempo, follow.count_in);
         if follow.click {
             self.metronome.only_between(None);
@@ -261,18 +271,30 @@ impl KeyflowEngine {
     /// The recordings the followed chart plays that haven't landed.
     fn missing(&self) -> Vec<String> {
         let Some(followed) = &self.followed else { return Vec::new() };
-        followed.media().into_iter().filter(|id| !self.media.contains_key(*id)).map(str::to_owned).collect()
+        followed
+            .media()
+            .into_iter()
+            .filter(|id| !self.media.contains_key(*id))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Every recording of the followed chart that has landed, on the
     /// timeline (and none that went).
     fn put_recordings_on_the_timeline(&mut self) {
         let Some(followed) = &self.followed else { return };
-        let held: Vec<Recording> = followed.references.iter().filter(|recording| self.media.contains_key(&recording.media)).cloned().collect();
+        let held: Vec<Recording> = followed
+            .references
+            .iter()
+            .filter(|recording| self.media.contains_key(&recording.media))
+            .cloned()
+            .collect();
         if held == self.played {
             return;
         }
-        let clips = held.iter().filter_map(|recording| chain::clip_of(&recording.item, self.media.get(&recording.media)?, self.rate));
+        let clips = held
+            .iter()
+            .filter_map(|recording| chain::clip_of(&recording.item, self.media.get(&recording.media)?, self.rate));
         self.references.play(clips);
         self.played = held;
     }
@@ -310,10 +332,15 @@ impl KeyflowEngine {
     /// No recording begun.
     pub fn media_end(&mut self) -> Result<(), Refused> {
         let Landing { id, channels } = self.landing.take().ok_or(Refused::Media { why: "none begun" })?;
-        if self.followed.as_ref().is_some_and(|followed| !followed.media().contains(&id.as_str())) {
+        if self
+            .followed
+            .as_ref()
+            .is_some_and(|followed| !followed.media().contains(&id.as_str()))
+        {
             return Ok(());
         }
-        self.media.insert(id, Arc::new(Decoded::new(self.rate.hz(), self.rate.hz(), channels)));
+        self.media
+            .insert(id, Arc::new(Decoded::new(self.rate.hz(), self.rate.hz(), channels)));
         self.put_recordings_on_the_timeline();
         Ok(())
     }

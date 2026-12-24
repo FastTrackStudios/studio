@@ -25,7 +25,11 @@ fn play_and_check_meters(room: &mut Room, window: &mut Window, frames: u64) {
     // took the Play is the engine's: about 1 action in 20 sent to a fresh
     // offline engine is never applied; reported.)
     let engine_playing = room.engine.transport.state().playing;
-    assert_eq!(window.does(|screen| screen.transport.peek().playing), engine_playing, "the transport bar shows the engine's transport");
+    assert_eq!(
+        window.does(|screen| screen.transport.peek().playing),
+        engine_playing,
+        "the transport bar shows the engine's transport"
+    );
     let meters = room.engine.meters();
     let graph = meters.iter().find(|meter| meter.name == "graph").expect("the graph's meter");
     assert!(graph.stats.blocks > 0, "blocks ran: {:?}", graph.stats);
@@ -45,7 +49,12 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
         maker.new_session(folder.path()).expect("a new session");
         for (id, name) in [(1, "Drums"), (2, "Bass")] {
             maker
-                .execute(EngineAction::Project(TrackAction::AddTrack { track: Track::new(TrackId(id), name) }.into()))
+                .execute(EngineAction::Project(
+                    TrackAction::AddTrack {
+                        track: Track::new(TrackId(id), name),
+                    }
+                    .into(),
+                ))
                 .expect("a track");
         }
         maker
@@ -74,11 +83,21 @@ fn the_app_opens_a_session_folder_made_by_actions_and_plays_it() {
         assert!(lanes.iter().any(|lane| lane == name), "{name} is on screen: {lanes:?}");
     }
     assert!(items.iter().any(|item| item == "kick"), "kick is on screen: {items:?}");
-    assert!(window.html().contains("measuring"), "the performance line is there from the first frame");
+    assert!(
+        window.html().contains("measuring"),
+        "the performance line is there from the first frame"
+    );
     play_and_check_meters(&mut room, &mut window, 48_000);
 
     // An edit in the window is in the engine's session, and saved with it.
-    run(&cody, TrackAction::RenameTrack { id: TrackId(2), name: "Bass DI".into() }).expect("a rename");
+    run(
+        &cody,
+        TrackAction::RenameTrack {
+            id: TrackId(2),
+            name: "Bass DI".into(),
+        },
+    )
+    .expect("a rename");
     room.network.settle();
     window.tick();
     let saved = room.engine.save().expect("saved");
@@ -104,7 +123,10 @@ fn the_app_opens_a_reaper_project_and_plays_it() {
         assert!(lanes.contains(&track.name), "{} is on screen: {lanes:?}", track.name);
     }
     for section in ["Intro", "Verse 1", "Chorus 1"] {
-        assert!(regions.iter().any(|region| region == section), "the {section} region is on the ruler: {regions:?}");
+        assert!(
+            regions.iter().any(|region| region == section),
+            "the {section} region is on the ruler: {regions:?}"
+        );
     }
     play_and_check_meters(&mut room, &mut window, 96_000);
 }
@@ -125,21 +147,41 @@ fn a_refused_action_is_said_on_the_window_and_changes_nothing() {
 /// The meters every view in the window reads (the track panel's, the
 /// mixer's): the window's own, fed from the engine's.
 fn window_meters(window: &mut Window) -> mixer_store::Meters {
-    window.does(|_| dioxus::dioxus_vdom::consume_context_from_scope::<mixer_store::Meters>(ScopeId::APP)).expect("the window provides its meters")
+    window
+        .does(|_| dioxus::dioxus_vdom::consume_context_from_scope::<mixer_store::Meters>(ScopeId::APP))
+        .expect("the window provides its meters")
 }
 
 /// The loudest peak any track's meter shows in the window.
 fn loudest(window: &mut Window, meters: &mixer_store::Meters, project: &project::ProjectState) -> f32 {
-    let guids: Vec<String> = project.tracks.all().iter().map(|track| mixer_view_model::guid_of(mixer::StripId::Track(track.id))).collect();
-    window.does(|_| guids.iter().map(|guid| meters.levels(guid)).map(|levels| levels.peak_left.max(levels.peak_right)).fold(0.0, f32::max))
+    let guids: Vec<String> = project
+        .tracks
+        .all()
+        .iter()
+        .map(|track| mixer_view_model::guid_of(mixer::StripId::Track(track.id)))
+        .collect();
+    window.does(|_| {
+        guids
+            .iter()
+            .map(|guid| meters.levels(guid))
+            .map(|levels| levels.peak_left.max(levels.peak_right))
+            .fold(0.0, f32::max)
+    })
 }
 
 /// A second of a full-scale 1 kHz sine, written to `path`.
 fn sine(path: &Path) {
-    let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
     let mut writer = hound::WavWriter::create(path, spec).expect("the wav made");
     for n in 0..48_000 {
-        writer.write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32).expect("a sample written");
+        writer
+            .write_sample((f64::from(n) / 48.0 * std::f64::consts::TAU).sin() as f32)
+            .expect("a sample written");
     }
     writer.finalize().expect("the wav finished");
 }
@@ -153,9 +195,18 @@ fn the_windows_meters_show_what_plays_and_fall_to_rest_after_stop() {
     let wav = folder.path().join("sine.wav");
     sine(&wav);
     let engine = engine();
-    engine.execute(EngineAction::Project(TrackAction::AddTrack { track: Track::new(TrackId(1), "Sine") }.into())).expect("a track");
+    engine
+        .execute(EngineAction::Project(
+            TrackAction::AddTrack {
+                track: Track::new(TrackId(1), "Sine"),
+            }
+            .into(),
+        ))
+        .expect("a track");
     let item = audio_item::AudioItem::new(wav.display().to_string()).item(ItemId(10), TrackId(1), 0.0, 1.0);
-    engine.execute(EngineAction::Project(ItemAction::AddItem { item }.into())).expect("an item");
+    engine
+        .execute(EngineAction::Project(ItemAction::AddItem { item }.into()))
+        .expect("an item");
     let mut room = Room::new(engine, 0);
     let cody = room.join(1, "Cody");
     room.pump();
@@ -177,7 +228,11 @@ fn the_windows_meters_show_what_plays_and_fall_to_rest_after_stop() {
         window.settle();
         shown.push(loudest(&mut window, &meters, &project));
     }
-    assert!(shown[1] > 0.0 && shown[1] < playing, "a frame after Stop it has begun to fall: {:?}", &shown[..4]);
+    assert!(
+        shown[1] > 0.0 && shown[1] < playing,
+        "a frame after Stop it has begun to fall: {:?}",
+        &shown[..4]
+    );
     assert!(shown.windows(2).all(|pair| pair[1] <= pair[0]), "and only falls");
     assert_eq!(shown.last().copied(), Some(0.0), "at rest within four seconds");
 }

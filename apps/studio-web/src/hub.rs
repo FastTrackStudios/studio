@@ -54,14 +54,22 @@ impl At {
             },
             At::Play(id, song) => format!("/setlists/{}/chart?song={song}", id.0),
             At::Mine(id, person) => format!("/setlists/{}/for/{}", id.0, for_segment(person.as_ref())),
-            At::Sheet(id, person, pick) => format!("/setlists/{}/for/{}/sheet?song={}&chart={}", id.0, for_segment(person.as_ref()), pick.n, pick.chart),
+            At::Sheet(id, person, pick) => format!(
+                "/setlists/{}/for/{}/sheet?song={}&chart={}",
+                id.0,
+                for_segment(person.as_ref()),
+                pick.n,
+                pick.chart
+            ),
         }
     }
 }
 
 /// A number from the query (`song=3`).
 fn asked(query: &str, name: &str) -> Option<usize> {
-    query.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('=')?.parse().ok())
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('=')?.parse().ok())
 }
 
 /// Where the hub opens, from the page's path and the setlist `open` found
@@ -82,7 +90,9 @@ pub fn first(path: &str, query: &str, setlist: Option<SetlistId>, link: Option<O
     }
     // A link opens its own person's page, whatever the address names.
     let named = match segments.as_slice() {
-        [_, _, _, who, ..] if page.eq_ignore_ascii_case("for") && !who.eq_ignore_ascii_case("everyone") => Some(PersonKey((*who).to_owned())),
+        [_, _, _, who, ..] if page.eq_ignore_ascii_case("for") && !who.eq_ignore_ascii_case("everyone") => {
+            Some(PersonKey((*who).to_owned()))
+        }
         _ => None,
     };
     let person = match link {
@@ -91,9 +101,14 @@ pub fn first(path: &str, query: &str, setlist: Option<SetlistId>, link: Option<O
         None => None,
     };
     match (person, segments.get(4)) {
-        (Some(person), Some(sheet)) if sheet.eq_ignore_ascii_case("sheet") => {
-            At::Sheet(id, person, Pick { n: asked(query, "song").unwrap_or(0), chart: asked(query, "chart").unwrap_or(0) })
-        }
+        (Some(person), Some(sheet)) if sheet.eq_ignore_ascii_case("sheet") => At::Sheet(
+            id,
+            person,
+            Pick {
+                n: asked(query, "song").unwrap_or(0),
+                chart: asked(query, "chart").unwrap_or(0),
+            },
+        ),
         (Some(person), _) => At::Mine(id, person),
         (None, _) => At::Set(id, SetPage::from_segment(&page.to_ascii_lowercase())),
     }
@@ -494,13 +509,25 @@ mod tests {
         assert_eq!(first("/", "", None, None), At::Home);
         assert_eq!(first("/people", "", None, None), At::People);
         assert_eq!(first("/setlists/sunday", "", id(), None), At::Set(id().unwrap(), SetPage::Songs));
-        assert_eq!(first("/setlists/sunday/lineup", "", id(), None), At::Set(id().unwrap(), SetPage::Lineup));
-        assert_eq!(first("/setlists/sunday/send", "", id(), None), At::Set(id().unwrap(), SetPage::Send));
+        assert_eq!(
+            first("/setlists/sunday/lineup", "", id(), None),
+            At::Set(id().unwrap(), SetPage::Lineup)
+        );
+        assert_eq!(
+            first("/setlists/sunday/send", "", id(), None),
+            At::Set(id().unwrap(), SetPage::Send)
+        );
         assert_eq!(first("/setlists/sunday/chart", "song=3", id(), None), At::Play(id().unwrap(), 3));
         let ann = || Some(PersonKey("ann".into()));
         assert_eq!(first("/setlists/sunday/for/ann", "", id(), None), At::Mine(id().unwrap(), ann()));
-        assert_eq!(first("/setlists/sunday/for/everyone", "", id(), None), At::Mine(id().unwrap(), None));
-        assert_eq!(first("/setlists/sunday/for/ann/sheet", "song=2&chart=1", id(), None), At::Sheet(id().unwrap(), ann(), Pick { n: 2, chart: 1 }));
+        assert_eq!(
+            first("/setlists/sunday/for/everyone", "", id(), None),
+            At::Mine(id().unwrap(), None)
+        );
+        assert_eq!(
+            first("/setlists/sunday/for/ann/sheet", "song=2&chart=1", id(), None),
+            At::Sheet(id().unwrap(), ann(), Pick { n: 2, chart: 1 })
+        );
         // A link opens its own person's page, whatever the address says.
         assert_eq!(first("/s/org/token", "", id(), Some(ann())), At::Mine(id().unwrap(), ann()));
         assert_eq!(first("/setlists/sunday/send", "", id(), Some(None)), At::Mine(id().unwrap(), None));

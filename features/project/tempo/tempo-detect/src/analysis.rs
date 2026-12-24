@@ -110,10 +110,7 @@ pub fn analyse(features: &Features, options: &Options) -> Analysis {
     let hits = features.kit_hits();
     let (beats, sources) = track::snap(&pulse.beats, &hits, &options.track);
     let meter_guess = downbeat::guess_meter(features, &beats);
-    let layout = Layout::new(
-        options.meter.unwrap_or(meter_guess.meter),
-        options.changes.clone(),
-    );
+    let layout = Layout::new(options.meter.unwrap_or(meter_guess.meter), options.changes.clone());
     let (beats, sources, repair) = if options.no_repair {
         (beats, sources, Repair::default())
     } else {
@@ -161,11 +158,7 @@ impl Analysis {
     /// The beat nearest `time`.
     #[must_use]
     pub fn beat_near(&self, time: f64) -> Option<usize> {
-        (0..self.beats.len()).min_by(|a, b| {
-            (self.beats[*a] - time)
-                .abs()
-                .total_cmp(&(self.beats[*b] - time).abs())
-        })
+        (0..self.beats.len()).min_by(|a, b| (self.beats[*a] - time).abs().total_cmp(&(self.beats[*b] - time).abs()))
     }
 
     #[must_use]
@@ -211,8 +204,7 @@ impl Analysis {
             ));
         }
         self.bar1 = Some(beat);
-        self.edits
-            .push(format!("bar 1 at beat {beat} ({:.3} s)", self.beats[beat]));
+        self.edits.push(format!("bar 1 at beat {beat} ({:.3} s)", self.beats[beat]));
         Ok(())
     }
 
@@ -246,14 +238,7 @@ impl Analysis {
     /// # Errors
     ///
     /// A span the song does not have.
-    pub fn respace(
-        &mut self,
-        features: &Features,
-        from: usize,
-        to: usize,
-        intervals: usize,
-        snap: bool,
-    ) -> Result<(), String> {
+    pub fn respace(&mut self, features: &Features, from: usize, to: usize, intervals: usize, snap: bool) -> Result<(), String> {
         if from >= to || to >= self.beats.len() || intervals == 0 {
             return Err(format!(
                 "beats {from} to {to} in {intervals}: not a span of the song's {} beats",
@@ -263,10 +248,7 @@ impl Analysis {
         let was = to - from;
         let (beats, sources) = phase::respace(&self.beats, &self.beat_sources, from, to, intervals);
         if snap {
-            let params = TrackParams {
-                from: 0.0,
-                ..self.params
-            };
+            let params = TrackParams { from: 0.0, ..self.params };
             let (snapped, who) = track::snap(&beats, &features.kit_hits(), &params);
             self.beats = snapped;
             self.beat_sources = who;
@@ -312,15 +294,11 @@ impl Analysis {
         self.beats.truncate(from);
         self.beat_sources.truncate(from);
         self.beats.extend_from_slice(times);
-        self.beat_sources
-            .extend(std::iter::repeat_n("placed".to_owned(), times.len()));
+        self.beat_sources.extend(std::iter::repeat_n("placed".to_owned(), times.len()));
         if self.bar1.is_some_and(|b| b >= self.beats.len()) {
             self.bar1 = None;
         }
-        self.edits.push(format!(
-            "{} beats placed by hand from beat {from}",
-            times.len()
-        ));
+        self.edits.push(format!("{} beats placed by hand from beat {from}", times.len()));
         Ok(())
     }
 
@@ -328,10 +306,8 @@ impl Analysis {
     /// fits them all (`None`).
     pub fn set_raw_from(&mut self, bar: Option<u32>) {
         self.raw_from_bar = bar;
-        self.edits.push(bar.map_or_else(
-            || "every downbeat fitted".to_owned(),
-            |b| format!("as played from bar {b}"),
-        ));
+        self.edits
+            .push(bar.map_or_else(|| "every downbeat fitted".to_owned(), |b| format!("as played from bar {b}")));
     }
 
     /// Every kit piece's hits with where each falls on the map.
@@ -366,22 +342,13 @@ impl Analysis {
         let bar1 = self.bar1_beat();
         Summary {
             beats: self.beats.len(),
-            on_hits: self
-                .beat_sources
-                .iter()
-                .filter(|s| track::on_a_hit(s))
-                .count(),
+            on_hits: self.beat_sources.iter().filter(|s| track::on_a_hit(s)).count(),
             bars: map.bars.len(),
             meter: self.layout.meter.to_string(),
             tempo: map.tempo_range(),
             bar1,
             bar1_time: self.beats.get(bar1).copied().unwrap_or(0.0),
-            bar1_by: if self.bar1.is_some() {
-                "set"
-            } else {
-                "candidate"
-            }
-            .to_owned(),
+            bar1_by: if self.bar1.is_some() { "set" } else { "candidate" }.to_owned(),
             phase_line,
             backbeat: self.backbeat.clone(),
             irregular: phase::irregular(&self.beats, 0.04),

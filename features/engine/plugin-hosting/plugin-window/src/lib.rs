@@ -38,9 +38,20 @@ use winit::{
 
 /// What the windows' thread is asked.
 enum Ask {
-    Open { title: String, width: u32, height: u32, answer: SyncSender<Result<EditorWindow, PluginError>> },
-    Resize { id: u64, width: u32, height: u32 },
-    Close { id: u64 },
+    Open {
+        title: String,
+        width: u32,
+        height: u32,
+        answer: SyncSender<Result<EditorWindow, PluginError>>,
+    },
+    Resize {
+        id: u64,
+        width: u32,
+        height: u32,
+    },
+    Close {
+        id: u64,
+    },
 }
 
 /// Editor windows, made and kept on their own thread. A clone is the same
@@ -69,12 +80,19 @@ impl Windows {
                     return;
                 };
                 let _ = started.send(Some(event_loop.create_proxy()));
-                let mut app = App { windows: BTreeMap::new(), next: 1, closed: kept };
+                let mut app = App {
+                    windows: BTreeMap::new(),
+                    next: 1,
+                    closed: kept,
+                };
                 // Ends only with the process.
                 let _ = event_loop.run_app(&mut app);
             })
             .ok()?;
-        Some(Windows { proxy: proxy.recv().ok()??, closed })
+        Some(Windows {
+            proxy: proxy.recv().ok()??,
+            closed,
+        })
     }
 }
 
@@ -97,7 +115,14 @@ fn event_loop() -> Option<EventLoop<Ask>> {
 impl EditorWindows for Windows {
     fn open(&self, title: String, width: u32, height: u32) -> Result<EditorWindow, PluginError> {
         let (answer, answered) = mpsc::sync_channel(1);
-        self.proxy.send_event(Ask::Open { title, width, height, answer }).map_err(|_| PluginError::NoEditor)?;
+        self.proxy
+            .send_event(Ask::Open {
+                title,
+                width,
+                height,
+                answer,
+            })
+            .map_err(|_| PluginError::NoEditor)?;
         answered.recv().map_err(|_| PluginError::NoEditor)?
     }
 
@@ -164,7 +189,11 @@ impl App {
             .with_inner_size(LogicalSize::new(width, height))
             .with_resizable(false);
         let window = event_loop.create_window(attributes).map_err(|_| PluginError::NoEditor)?;
-        let parent = window.window_handle().ok().and_then(|handle| parent_of(handle.as_raw())).ok_or(PluginError::NoEditor)?;
+        let parent = window
+            .window_handle()
+            .ok()
+            .and_then(|handle| parent_of(handle.as_raw()))
+            .ok_or(PluginError::NoEditor)?;
         let id = self.next;
         self.next += 1;
         self.windows.insert(id, window);
@@ -181,10 +210,18 @@ impl App {
 #[allow(clippy::useless_conversion)]
 fn parent_of(handle: RawWindowHandle) -> Option<ParentWindow> {
     match handle {
-        RawWindowHandle::Xlib(xlib) => Some(ParentWindow::X11 { window: u64::from(xlib.window) }),
-        RawWindowHandle::Xcb(xcb) => Some(ParentWindow::X11 { window: u64::from(xcb.window.get()) }),
-        RawWindowHandle::Win32(win32) => Some(ParentWindow::Win32 { window: win32.hwnd.get() as usize }),
-        RawWindowHandle::AppKit(appkit) => Some(ParentWindow::Cocoa { view: appkit.ns_view.as_ptr() as usize }),
+        RawWindowHandle::Xlib(xlib) => Some(ParentWindow::X11 {
+            window: u64::from(xlib.window),
+        }),
+        RawWindowHandle::Xcb(xcb) => Some(ParentWindow::X11 {
+            window: u64::from(xcb.window.get()),
+        }),
+        RawWindowHandle::Win32(win32) => Some(ParentWindow::Win32 {
+            window: win32.hwnd.get() as usize,
+        }),
+        RawWindowHandle::AppKit(appkit) => Some(ParentWindow::Cocoa {
+            view: appkit.ns_view.as_ptr() as usize,
+        }),
         _ => None,
     }
 }
@@ -194,7 +231,12 @@ impl ApplicationHandler<Ask> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, ask: Ask) {
         match ask {
-            Ask::Open { title, width, height, answer } => {
+            Ask::Open {
+                title,
+                width,
+                height,
+                answer,
+            } => {
                 let _ = answer.send(self.open(event_loop, title, width, height));
             }
             Ask::Resize { id, width, height } => {
@@ -226,7 +268,10 @@ mod tests {
 
     #[test]
     fn a_windows_handle_is_named_as_its_platform_names_it_to_a_plug_in() {
-        assert_eq!(parent_of(RawWindowHandle::Xlib(XlibWindowHandle::new(0x1c00007))), Some(ParentWindow::X11 { window: 0x1c00007 }));
+        assert_eq!(
+            parent_of(RawWindowHandle::Xlib(XlibWindowHandle::new(0x1c00007))),
+            Some(ParentWindow::X11 { window: 0x1c00007 })
+        );
         let xcb = XcbWindowHandle::new(NonZeroU32::new(42).unwrap());
         assert_eq!(parent_of(RawWindowHandle::Xcb(xcb)), Some(ParentWindow::X11 { window: 42 }));
     }
@@ -238,7 +283,10 @@ mod tests {
     fn a_window_opens_at_the_size_asked_with_a_handle_a_plug_in_can_be_given() {
         let windows = Windows::start().expect("a display");
         let opened = windows.open("A plug-in".into(), 320, 200).unwrap();
-        assert!(matches!(opened.parent, ParentWindow::X11 { window } if window != 0) || !cfg!(target_os = "linux"), "{opened:?}");
+        assert!(
+            matches!(opened.parent, ParentWindow::X11 { window } if window != 0) || !cfg!(target_os = "linux"),
+            "{opened:?}"
+        );
         windows.resize(opened.id, 400, 300);
         windows.close(opened.id);
         assert!(windows.closed().is_empty(), "closed by the host, not by hand");

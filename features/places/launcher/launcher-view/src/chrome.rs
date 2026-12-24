@@ -248,7 +248,11 @@ pub fn swipe_by(dx: f64) -> isize {
 /// A set's main tab's class: drawn in its set's colour.
 pub fn lead_class(tab: Tab) -> &'static str {
     use launcher_model::navigation::Accent;
-    match tab.set().filter(|_| tab.leads()).and_then(launcher_model::navigation::TabSet::accent) {
+    match tab
+        .set()
+        .filter(|_| tab.leads())
+        .and_then(launcher_model::navigation::TabSet::accent)
+    {
         Some(Accent::Blue) => "tab fav lead blue",
         Some(Accent::Green) => "tab fav lead green",
         Some(Accent::Orange) => "tab fav lead orange",
@@ -296,7 +300,9 @@ pub struct NowPlaying {
 impl NowPlaying {
     /// How far through the song, 0 to 1.
     pub fn through(&self) -> f64 {
-        self.length.filter(|length| *length > 0.0).map_or(0.0, |length| (self.seconds / length).clamp(0.0, 1.0))
+        self.length
+            .filter(|length| *length > 0.0)
+            .map_or(0.0, |length| (self.seconds / length).clamp(0.0, 1.0))
     }
 
     /// "1:05 / 3:40", or "1:05" with no length.
@@ -330,7 +336,9 @@ pub enum NowPress {
 pub fn shows_now_playing(at: &Where) -> bool {
     match at.top() {
         None => true,
-        Some(Opened::Setlist(_) | Opened::Notes(_)) => at.set() == Some(TabSet::Overview) && !matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics)),
+        Some(Opened::Setlist(_) | Opened::Notes(_)) => {
+            at.set() == Some(TabSet::Overview) && !matches!(at.tab(), Some(Tab::Chart | Tab::Lyrics))
+        }
         Some(_) => false,
     }
 }
@@ -450,9 +458,22 @@ pub fn Foot(
                 .places()
                 .iter()
                 .copied()
-                .map(|place| (place.name().to_owned(), place_icon(place), at.place == place, Press::Place(place), "tab fav place"))
+                .map(|place| {
+                    (
+                        place.name().to_owned(),
+                        place_icon(place),
+                        at.place == place,
+                        Press::Place(place),
+                        "tab fav place",
+                    )
+                })
                 .collect();
-            (tabs, at.app.makes_projects().then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")))
+            (
+                tabs,
+                at.app
+                    .makes_projects()
+                    .then(|| ("New project".to_owned(), I::Plus, "new-project-round", "round prim ln-prim")),
+            )
         }
         None => (Vec::new(), None),
     };

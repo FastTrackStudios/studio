@@ -31,7 +31,11 @@ fn main() -> ExitCode {
         eprintln!("{} has no Songs folder", library.display());
         return ExitCode::FAILURE;
     };
-    let mut folders: Vec<PathBuf> = folders.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    let mut folders: Vec<PathBuf> = folders
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
     folders.sort();
     let mut failed = false;
     for folder in folders {
@@ -53,7 +57,9 @@ fn main() -> ExitCode {
 /// The song in `folder`: its reference sources and their proxies, the
 /// session rewritten to play the proxies. None when it has no session.
 fn point(folder: &Path) -> Result<BTreeMap<String, String>, String> {
-    let Some(name) = folder.file_name().and_then(|name| name.to_str()) else { return Ok(BTreeMap::new()) };
+    let Some(name) = folder.file_name().and_then(|name| name.to_str()) else {
+        return Ok(BTreeMap::new());
+    };
     let file = folder.join(format!("{name}.session"));
     if !file.is_file() {
         return Ok(BTreeMap::new());
@@ -75,7 +81,12 @@ fn point(folder: &Path) -> Result<BTreeMap<String, String>, String> {
 fn proxies_of(project: &ProjectState) -> BTreeMap<String, String> {
     let reference = set_performance::reference_tracks(project);
     let mut sources: Vec<String> = Vec::new();
-    for item in project.items.all().iter().filter(|item| reference.contains(&item.track) && item.kind == "audio") {
+    for item in project
+        .items
+        .all()
+        .iter()
+        .filter(|item| reference.contains(&item.track) && item.kind == "audio")
+    {
         let datas = std::iter::once(&item.data).chain(item.takes.iter().map(|take| &take.data));
         for data in datas {
             if let Some(KindValue::Text(source)) = data.get("source")
@@ -86,7 +97,11 @@ fn proxies_of(project: &ProjectState) -> BTreeMap<String, String> {
             }
         }
     }
-    sources.into_iter().enumerate().map(|(n, source)| (source, format!("Proxies/{}.m4a", n + 1))).collect()
+    sources
+        .into_iter()
+        .enumerate()
+        .map(|(n, source)| (source, format!("Proxies/{}.m4a", n + 1)))
+        .collect()
 }
 
 /// `text` with each `source "<source>"` of `proxies` naming its proxy.
@@ -111,10 +126,23 @@ mod tests {
         use track::{Track, TrackAction, TrackId};
         let mut project = ProjectState::default();
         let mut add = |action: ProjectAction| project.apply_mut(&action).unwrap();
-        add(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(10), "Reference") }));
-        add(ProjectAction::Track(TrackAction::AddTrack { track: Track { parent: Some(TrackId(10)), ..Track::new(TrackId(2), "SONG REFERENCE Reference +G:REFERENCE") } }));
-        add(ProjectAction::Track(TrackAction::AddTrack { track: Track::new(TrackId(3), "Drums") }));
-        for (id, track, at, source) in [(1, 2, 0.0, "/Volumes/x/Mix.wav"), (2, 2, 10.0, "/Volumes/x/Mix.wav"), (3, 3, 0.0, "/Volumes/x/Kick.wav")] {
+        add(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(10), "Reference"),
+        }));
+        add(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track {
+                parent: Some(TrackId(10)),
+                ..Track::new(TrackId(2), "SONG REFERENCE Reference +G:REFERENCE")
+            },
+        }));
+        add(ProjectAction::Track(TrackAction::AddTrack {
+            track: Track::new(TrackId(3), "Drums"),
+        }));
+        for (id, track, at, source) in [
+            (1, 2, 0.0, "/Volumes/x/Mix.wav"),
+            (2, 2, 10.0, "/Volumes/x/Mix.wav"),
+            (3, 3, 0.0, "/Volumes/x/Kick.wav"),
+        ] {
             let mut item = item::Item::new(item::ItemId(id), TrackId(track), "audio", at, 5.0);
             item.data.insert("source".into(), KindValue::Text(source.into()));
             add(ProjectAction::Item(item::ItemAction::AddItem { item }));
@@ -127,10 +155,16 @@ mod tests {
         let text = session();
         let project = session_text::from_text(&text).expect("the session reads");
         let proxies = proxies_of(&project);
-        assert_eq!(proxies.into_iter().collect::<Vec<_>>(), vec![("/Volumes/x/Mix.wav".to_owned(), "Proxies/1.m4a".to_owned())]);
+        assert_eq!(
+            proxies.into_iter().collect::<Vec<_>>(),
+            vec![("/Volumes/x/Mix.wav".to_owned(), "Proxies/1.m4a".to_owned())]
+        );
         let pointed = repoint(&text, &proxies_of(&project));
         assert_eq!(pointed.matches("source \"Proxies/1.m4a\"").count(), 2);
-        assert!(pointed.contains("/Volumes/x/Kick.wav"), "the drums aren't the reference: left as they were");
+        assert!(
+            pointed.contains("/Volumes/x/Kick.wav"),
+            "the drums aren't the reference: left as they were"
+        );
         let again = session_text::from_text(&pointed).expect("the rewritten session reads");
         assert!(proxies_of(&again).is_empty(), "pointed already: nothing more to do");
     }
@@ -139,7 +173,9 @@ mod tests {
     /// `light-show` line: its reference still found and pointed, the line kept.
     #[test]
     fn a_song_naming_its_light_show_is_pointed_and_keeps_naming_it() {
-        let song = std::env::temp_dir().join(format!("library-proxies-{}", std::process::id())).join("Fire");
+        let song = std::env::temp_dir()
+            .join(format!("library-proxies-{}", std::process::id()))
+            .join("Fire");
         std::fs::create_dir_all(&song).expect("made");
         let file = song.join("Fire.session");
         std::fs::write(&file, session_text::light_show::choosing(&session(), "Recital 2026")).expect("written");
@@ -147,7 +183,11 @@ mod tests {
         assert_eq!(proxies.len(), 1, "the reference's source");
         let pointed = std::fs::read_to_string(&file).expect("read");
         assert!(pointed.contains("source \"Proxies/1.m4a\""));
-        assert_eq!(session_text::light_show::chosen(&pointed).0.as_deref(), Some("Recital 2026"), "still names its show");
+        assert_eq!(
+            session_text::light_show::chosen(&pointed).0.as_deref(),
+            Some("Recital 2026"),
+            "still names its show"
+        );
         let _ = std::fs::remove_dir_all(song.parent().expect("its folder"));
     }
 }

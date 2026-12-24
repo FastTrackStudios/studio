@@ -8,12 +8,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::model::*;
+use crate::{Format, What};
 use automation::{Mode, Target};
 use comping::Choice;
 use effect_chains::Owner as Chain;
 use item::{FadeShape, KindValue};
-use crate::model::*;
-use crate::{Format, What};
 use project::ProjectState;
 use routing::{Destination, Tap};
 use track::TrackId;
@@ -554,14 +554,28 @@ fn an_items_start_offset_that_is_its_takes_is_not_reported() {
     for (name, _) in MODEL_FORMATS {
         let found = crate::find(&song_folder(name)).expect("an old session");
         let mut read = crate::folder::read(&found).expect("it reads");
-        let Source::Model(source) = &mut read.source else { panic!("{name} is a store") };
+        let Source::Model(source) = &mut read.source else {
+            panic!("{name} is a store")
+        };
         let kick = source.model.items.get_mut("{I-KICK}").expect("the kick");
         kick.timing.start_offset = kick.take.start_offset;
         let opened = crate::open_read(&read, &song_folder(name)).expect("it opens");
-        assert!(!opened.not_carried.iter().any(|entry| matches!(entry.what, What::StartOffset { .. })), "{name}");
+        assert!(
+            !opened
+                .not_carried
+                .iter()
+                .any(|entry| matches!(entry.what, What::StartOffset { .. })),
+            "{name}"
+        );
         let Source::Model(source) = &mut read.source else { unreachable!() };
         source.model.items.get_mut("{I-KICK}").expect("the kick").timing.start_offset = 0.25;
         let opened = crate::open_read(&read, &song_folder(name)).expect("it opens");
-        assert!(opened.not_carried.iter().any(|entry| entry.what == What::StartOffset { seconds: 0.25 }), "{name}");
+        assert!(
+            opened
+                .not_carried
+                .iter()
+                .any(|entry| entry.what == What::StartOffset { seconds: 0.25 }),
+            "{name}"
+        );
     }
 }

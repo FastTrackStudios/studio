@@ -82,12 +82,24 @@ pub struct TimelineRegion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "control", rename_all = "snake_case")]
 pub enum Control {
-    Cc { controller: u8, value: u8 },
+    Cc {
+        controller: u8,
+        value: u8,
+    },
     /// 0 to 16383, 8192 the centre.
-    PitchBend { value: u16 },
-    ChannelPressure { value: u8 },
-    PolyPressure { key: u8, value: u8 },
-    Program { program: u8 },
+    PitchBend {
+        value: u16,
+    },
+    ChannelPressure {
+        value: u8,
+    },
+    PolyPressure {
+        key: u8,
+        value: u8,
+    },
+    Program {
+        program: u8,
+    },
 }
 
 /// A controller event on `channel` at `qn`.

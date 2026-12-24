@@ -680,7 +680,8 @@ fn tones(melody: &Melody, from: Ticks, key: Option<&Key>) -> Vec<Tone> {
 fn note_length(note: &MelodyNote) -> Ticks {
     let plain = QUARTER * 4 / i64::from(note.duration.max(1));
     let dotted = if note.dotted { plain * 3 / 2 } else { plain };
-    note.tuplet.map_or(dotted, |ratio| dotted * i64::from(ratio.denominator) / i64::from(ratio.numerator))
+    note.tuplet
+        .map_or(dotted, |ratio| dotted * i64::from(ratio.denominator) / i64::from(ratio.numerator))
 }
 
 fn head(note: &MelodyNote, key: Option<&Key>) -> Head {

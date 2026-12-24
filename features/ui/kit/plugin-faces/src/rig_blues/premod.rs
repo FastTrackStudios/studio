@@ -57,10 +57,7 @@ pub fn premod_unit() -> Face {
         ui::fit_root(b, root, W, H);
         let mut p = draw::frame("Panel", 0.0, 0.0, W, H);
         p.fills = vec![draw::linear(180.0, &[(0.0, "#121b23"), (1.0, "#0a1016")])];
-        let p = b.add(
-            root,
-            draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let p = b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         let head = Lettering::family(family::INTER).weight(800.0);
         set(b, p, "PRE MOD", 44.0, 18.0, 12.0, SKY, &head, 0.3);
         ui::silk_left(b, p, "Into the amp", 130.0, 18.0, 6.5, DIM, 700.0);
@@ -89,10 +86,7 @@ pub fn premod_unit() -> Face {
             b.add(
                 row,
                 draw::stroked(
-                    draw::rounded(
-                        draw::rect("bucket", x + 1.5, 0.0, cw - 3.0, bh, draw::solid("#0b1720")),
-                        3.0,
-                    ),
+                    draw::rounded(draw::rect("bucket", x + 1.5, 0.0, cw - 3.0, bh, draw::solid("#0b1720")), 3.0),
                     "#1b2c38",
                     1.0,
                 ),
@@ -101,10 +95,7 @@ pub fn premod_unit() -> Face {
             b.add(
                 lit,
                 ui::glowing(
-                    draw::rounded(
-                        draw::rect("glow", 0.0, 0.0, cw - 3.0, bh, draw::solid(SKY)),
-                        3.0,
-                    ),
+                    draw::rounded(draw::rect("glow", 0.0, 0.0, cw - 3.0, bh, draw::solid(SKY)), 3.0),
                     SKY,
                     0.8,
                     6.0,
@@ -114,39 +105,22 @@ pub fn premod_unit() -> Face {
             let wave = format!(
                 "(0.5 + 0.5 * sin(time * 6.2832 * param({NS}/rate) - {phase:.3})) * (0.15 + 0.85 * norm({NS}/depth)) * param({NS}/on)"
             );
-            motion::add(
-                b,
-                lit,
-                Motion::new(Target::Opacity).input(wave).range(0.04, 0.95),
-            );
+            motion::add(b, lit, Motion::new(Target::Opacity).input(wave).range(0.04, 0.95));
         }
         ui::silk_left(b, s, "IN", 14.0, by + bh + 12.0, 6.5, DIM, 800.0);
         ui::silk_right(b, s, "OUT", sw - 14.0, by + bh + 12.0, 6.5, DIM, 800.0);
         // The sweep: the two voices' delay over time, left and right a
         // quarter-turn apart, scrolling — as tall as the depth.
-        let (vx, vy, vw, vh) = (
-            14.0,
-            by + bh + 26.0,
-            sw - 28.0,
-            sh - (by + bh + 26.0) - 12.0,
-        );
+        let (vx, vy, vw, vh) = (14.0, by + bh + 26.0, sw - 28.0, sh - (by + bh + 26.0) - 12.0);
         let view = b.add(s, draw::frame("sweep", vx, vy, vw, vh));
         if let Some(n) = b.scene.node_mut(view) {
             n.layout_child.resize_x = Some(ResizeX::Stretch);
         }
         b.add(
             view,
-            ui::strokes(
-                "centre",
-                &[vec![(0.0, vh / 2.0), (vw, vh / 2.0)]],
-                1.0,
-                draw::solid("#ffffff14"),
-            ),
+            ui::strokes("centre", &[vec![(0.0, vh / 2.0), (vw, vh / 2.0)]], 1.0, draw::solid("#ffffff14")),
         );
-        for (name, color, shift) in [
-            ("left", SKY, 0.0),
-            ("right", "#c4b5fd", std::f64::consts::FRAC_PI_2),
-        ] {
+        for (name, color, shift) in [("left", SKY, 0.0), ("right", "#c4b5fd", std::f64::consts::FRAC_PI_2)] {
             // Two periods drawn, twice the view wide, sliding left a period
             // a cycle of the LFO.
             let g = b.add(view, draw::frame(name, 0.0, 0.0, vw * 2.0, vh));
@@ -155,21 +129,14 @@ pub fn premod_unit() -> Face {
                     let t = f64::from(i) / 160.0;
                     (
                         t * vw * 2.0,
-                        vh / 2.0
-                            - (t * 4.0 * std::f64::consts::TAU / 2.0 + shift).sin()
-                                * (vh / 2.0 - 6.0),
+                        vh / 2.0 - (t * 4.0 * std::f64::consts::TAU / 2.0 + shift).sin() * (vh / 2.0 - 6.0),
                     )
                 })
                 .collect();
             let wave = b.add(g, draw::frame("wave", 0.0, 0.0, vw * 2.0, vh));
             b.add(
                 wave,
-                ui::glowing(
-                    ui::strokes("trace", &[pts], 1.8, draw::solid(color)),
-                    color,
-                    0.7,
-                    5.0,
-                ),
+                ui::glowing(ui::strokes("trace", &[pts], 1.8, draw::solid(color)), color, 0.7, 5.0),
             );
             motion::add(
                 b,
@@ -198,10 +165,7 @@ pub fn premod_unit() -> Face {
 
         // ── Its knobs, and the engine ───────────────────────────────────
         let ky = 236.0;
-        for (i, (id, legend)) in [("rate", "Rate"), ("depth", "Depth"), ("mix", "Mix")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, legend)) in [("rate", "Rate"), ("depth", "Depth"), ("mix", "Mix")].iter().enumerate() {
             knob(b, p, id, legend, 34.0, (40.0 + 66.0 * i as f64, ky));
         }
         // The engine: a stepped knob, its name read under it.
@@ -217,13 +181,7 @@ pub fn premod_unit() -> Face {
     engine.default = 5.0 / (MOD_ENGINES.len() - 1) as f64;
     let params = vec![
         ui::param(&a("rate"), "Rate", Range::log(0.05, 10.0, Unit::Hz), 0.6).featured(),
-        ui::param(
-            &a("depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        )
-        .featured(),
+        ui::param(&a("depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.4).featured(),
         ui::param(&a("mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 0.5),
         engine,
         ui::toggle(&a("on"), "Pre Mod", false),
@@ -247,32 +205,11 @@ fn params() -> Vec<ParamInfo> {
     engine.default = 5.0 / (MOD_ENGINES.len() - 1) as f64;
     let mut v = vec![
         ui::param(&a("rate"), "Rate", Range::log(0.05, 10.0, Unit::Hz), 0.6).featured(),
-        ui::param(
-            &a("depth"),
-            "Depth",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.4,
-        )
-        .featured(),
+        ui::param(&a("depth"), "Depth", Range::linear(0.0, 1.0, Unit::None), 0.4).featured(),
         ui::param(&a("mix"), "Mix", Range::linear(0.0, 1.0, Unit::None), 0.5),
-        ui::param(
-            &a("width"),
-            "Width",
-            Range::linear(0.0, 1.0, Unit::None),
-            1.0,
-        ),
-        ui::param(
-            &a("color"),
-            "Color",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.5,
-        ),
-        ui::param(
-            &a("feedback"),
-            "Feedback",
-            Range::linear(0.0, 1.0, Unit::None),
-            0.0,
-        ),
+        ui::param(&a("width"), "Width", Range::linear(0.0, 1.0, Unit::None), 1.0),
+        ui::param(&a("color"), "Color", Range::linear(0.0, 1.0, Unit::None), 0.5),
+        ui::param(&a("feedback"), "Feedback", Range::linear(0.0, 1.0, Unit::None), 0.0),
         engine,
         ui::toggle(&a("on"), "Pre Mod", false),
     ];
@@ -303,32 +240,14 @@ fn lane(
         ui::fit_root(b, root, w, kit::H);
         let mut p = draw::frame("Panel", 0.0, 0.0, w, kit::H);
         p.fills = vec![draw::linear(180.0, &[(0.0, "#121b23"), (1.0, "#0a1016")])];
-        let p = b.add(
-            root,
-            draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]),
-        );
+        let p = b.add(root, draw::with_effects(p, vec![draw::inner_shadow("#ffffff14", 0.0, 1.0, 0.0)]));
         build(b, p);
         let head = Lettering::family(family::INTER).weight(800.0);
-        let preset_w = if tier == kit::Tier::Ipad {
-            150.0
-        } else {
-            210.0
-        };
+        let preset_w = if tier == kit::Tier::Ipad { 150.0 } else { 210.0 };
         kit::head(b, p, NS, back, |b, layer| {
-            kit::nameplate_top_right(
-                b,
-                layer,
-                NS,
-                tier,
-                (8.0, 30.0),
-                110.0,
-                preset_w,
-                12.0,
-                (SKY, DIM),
-                |b, t| {
-                    set(b, t, "PRE MOD", 48.0, 15.0, 15.0, SKY, &head, 0.25);
-                },
-            );
+            kit::nameplate_top_right(b, layer, NS, tier, (8.0, 30.0), 110.0, preset_w, 12.0, (SKY, DIM), |b, t| {
+                set(b, t, "PRE MOD", 48.0, 15.0, 15.0, SKY, &head, 0.25);
+            });
         });
         kit::face_bypass(b, p, NS, tier, "blue", "On");
         kit::flip_arrow(b, p, NS, tier, back, (INK, "#ffffff18"));
@@ -351,10 +270,7 @@ fn picture(b: &mut Builder<'_>, v: frame::document::proto::NodeId, vw: f64, vh: 
         b.add(
             row,
             draw::stroked(
-                draw::rounded(
-                    draw::rect("bucket", x + 1.5, 0.0, cw - 3.0, bh, draw::solid("#0b1720")),
-                    3.0,
-                ),
+                draw::rounded(draw::rect("bucket", x + 1.5, 0.0, cw - 3.0, bh, draw::solid("#0b1720")), 3.0),
                 "#1b2c38",
                 1.0,
             ),
@@ -363,24 +279,16 @@ fn picture(b: &mut Builder<'_>, v: frame::document::proto::NodeId, vw: f64, vh: 
         b.add(
             lit,
             ui::glowing(
-                draw::rounded(
-                    draw::rect("glow", 0.0, 0.0, cw - 3.0, bh, draw::solid(SKY)),
-                    3.0,
-                ),
+                draw::rounded(draw::rect("glow", 0.0, 0.0, cw - 3.0, bh, draw::solid(SKY)), 3.0),
                 SKY,
                 0.8,
                 6.0,
             ),
         );
         let phase = f64::from(i) / f64::from(cells) * std::f64::consts::TAU;
-        let wave = format!(
-            "(0.5 + 0.5 * sin(time * 6.2832 * param({NS}/rate) - {phase:.3})) * (0.15 + 0.85 * norm({NS}/depth)) * param({NS}/on)"
-        );
-        motion::add(
-            b,
-            lit,
-            Motion::new(Target::Opacity).input(wave).range(0.04, 0.95),
-        );
+        let wave =
+            format!("(0.5 + 0.5 * sin(time * 6.2832 * param({NS}/rate) - {phase:.3})) * (0.15 + 0.85 * norm({NS}/depth)) * param({NS}/on)");
+        motion::add(b, lit, Motion::new(Target::Opacity).input(wave).range(0.04, 0.95));
     }
     let (sy, sh) = (by + bh + 12.0, vh - (by + bh + 12.0) - 10.0);
     let mut sweep = draw::frame("sweep", 10.0, sy, vw - 20.0, sh);
@@ -390,37 +298,23 @@ fn picture(b: &mut Builder<'_>, v: frame::document::proto::NodeId, vw: f64, vh: 
     let sw = vw - 20.0;
     b.add(
         view,
-        ui::strokes(
-            "centre",
-            &[vec![(0.0, sh / 2.0), (sw, sh / 2.0)]],
-            1.0,
-            draw::solid("#ffffff14"),
-        ),
+        ui::strokes("centre", &[vec![(0.0, sh / 2.0), (sw, sh / 2.0)]], 1.0, draw::solid("#ffffff14")),
     );
-    for (name, color, shift) in [
-        ("left", SKY, 0.0),
-        ("right", "#c4b5fd", std::f64::consts::FRAC_PI_2),
-    ] {
+    for (name, color, shift) in [("left", SKY, 0.0), ("right", "#c4b5fd", std::f64::consts::FRAC_PI_2)] {
         let g = b.add(view, draw::frame(name, 0.0, 0.0, sw * 2.0, sh));
         let pts: Vec<(f64, f64)> = (0..=120)
             .map(|i| {
                 let t = f64::from(i) / 120.0;
                 (
                     t * sw * 2.0,
-                    sh / 2.0
-                        - (t * 4.0 * std::f64::consts::TAU / 2.0 + shift).sin() * (sh / 2.0 - 4.0),
+                    sh / 2.0 - (t * 4.0 * std::f64::consts::TAU / 2.0 + shift).sin() * (sh / 2.0 - 4.0),
                 )
             })
             .collect();
         let wave = b.add(g, draw::frame("wave", 0.0, 0.0, sw * 2.0, sh));
         b.add(
             wave,
-            ui::glowing(
-                ui::strokes("trace", &[pts], 1.6, draw::solid(color)),
-                color,
-                0.7,
-                5.0,
-            ),
+            ui::glowing(ui::strokes("trace", &[pts], 1.6, draw::solid(color)), color, 0.7, 5.0),
         );
         motion::add(
             b,
@@ -461,22 +355,11 @@ pub fn premod_at(tier: kit::Tier) -> Face {
         picture(b, v, vw, vh);
         let (tx, ty, td) = kit::time_spot(tier);
         let ts = if tier == kit::Tier::Ipad { 10.0 } else { 11.0 };
-        kit::time_knob(
-            b,
-            p,
-            NS,
-            (tx, ty, td),
-            ts,
-            (INK, DIM, &ui::alpha(SKY, 0.45)),
-            |b, pp, addr| {
-                kit::knob3d_bare(b, pp, addr, td, (tx, ty), &KNOB);
-            },
-        );
+        kit::time_knob(b, p, NS, (tx, ty, td), ts, (INK, DIM, &ui::alpha(SKY, 0.45)), |b, pp, addr| {
+            kit::knob3d_bare(b, pp, addr, td, (tx, ty), &KNOB);
+        });
         let (xs, ky, kd) = kit::knob_row(tier);
-        for (i, (id, legend)) in [("depth", "Depth"), ("width", "Width"), ("mix", "Mix")]
-            .iter()
-            .enumerate()
-        {
+        for (i, (id, legend)) in [("depth", "Depth"), ("width", "Width"), ("mix", "Mix")].iter().enumerate() {
             kit::knob3d(b, p, &a(id), legend, kd, (xs[i], ky), &KNOB, INK, DIM);
         }
         kit::responsive(b, p, &[v]);

@@ -102,7 +102,10 @@ impl PlanPreset {
     /// else after them all (`rank`).
     #[must_use]
     pub fn rank(&self, class: &str) -> usize {
-        self.lead_order.iter().position(|w| Self::matches(w, class)).unwrap_or(self.lead_order.len())
+        self.lead_order
+            .iter()
+            .position(|w| Self::matches(w, class))
+            .unwrap_or(self.lead_order.len())
     }
 
     /// Whether the class marks the beat.

@@ -482,7 +482,9 @@ fn a_song_changed_elsewhere_at_every_try_ends_as_a_copy() {
         Some(page.clone())
     }))
     .expect("saved");
-    let Saved::Copied { path: copy, .. } = saved else { panic!("{saved:?}") };
+    let Saved::Copied { path: copy, .. } = saved else {
+        panic!("{saved:?}")
+    };
     assert_eq!(chart_text(&stored(&drive, &copy)), chart_text(&mine));
 }
 
@@ -544,10 +546,22 @@ fn a_write_that_failed_waits_again_unless_the_song_changed_since() {
 // ---- a chart brought in from a file is kept as written ----
 
 const FIXTURES: [(&str, &str); 4] = [
-    ("harbor-lights", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
-    ("paper-boats", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
-    ("steady-ground", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
-    ("two-roads", include_str!("../../../keyflow/keyflow-lang/fixtures/charts/two-roads.kf")),
+    (
+        "harbor-lights",
+        include_str!("../../../keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"),
+    ),
+    (
+        "paper-boats",
+        include_str!("../../../keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"),
+    ),
+    (
+        "steady-ground",
+        include_str!("../../../keyflow/keyflow-lang/fixtures/charts/steady-ground.kf"),
+    ),
+    (
+        "two-roads",
+        include_str!("../../../keyflow/keyflow-lang/fixtures/charts/two-roads.kf"),
+    ),
 ];
 
 #[test]
@@ -576,7 +590,6 @@ fn what_the_typed_document_writes_differently_is_a_note_and_the_music_is_the_sam
     assert_eq!(what_changed(plain, &made.held.state, "Plain"), Changes::default());
 }
 
-
 #[test]
 fn a_recording_beside_the_song_is_signed_by_the_hash_its_folder_lists() {
     let drive = drive();
@@ -585,7 +598,10 @@ fn a_recording_beside_the_song_is_signed_by_the_hash_its_folder_lists() {
     drive.put(&org(), &take, vec![1_u8, 2, 3, 4]);
     let account = Account::new(drive.clone(), org());
     let url = pollster::block_on(account.media_url(&take)).expect("signed");
-    assert!(url.ends_with(&drive_access_fake::hash_of(&[1, 2, 3, 4])), "the file's own hash: {url}");
+    assert!(
+        url.ends_with(&drive_access_fake::hash_of(&[1, 2, 3, 4])),
+        "the file's own hash: {url}"
+    );
     // A file that isn't there, a folder, and no folder at all are not recordings.
     let missing = pollster::block_on(account.media_url(&path("Studio/Songs/Harbor Lights/Media/gone.mp3")));
     assert!(matches!(missing, Err(DriveError::NotFound { .. })), "{missing:?}");
@@ -600,8 +616,18 @@ mod marks {
     use super::*;
 
     fn drawn(on: &Annotations, id: u64) -> Annotations {
-        let kind = Kind::Ink { points: vec![Point { across: 0.5, down: 0.0 }] };
-        let mark = Mark { id, on: Anchor { section: "Verse".into(), bar: 1 }, colour: Colour::Red, kind };
+        let kind = Kind::Ink {
+            points: vec![Point { across: 0.5, down: 0.0 }],
+        };
+        let mark = Mark {
+            id,
+            on: Anchor {
+                section: "Verse".into(),
+                bar: 1,
+            },
+            colour: Colour::Red,
+            kind,
+        };
         on.apply(&AnnotationAction::Draw { mark }).expect("drawn").annotations
     }
 
@@ -610,12 +636,16 @@ mod marks {
         let drive = drive();
         let song = put_song(&drive, "Harbor Lights").path;
         let (phone, tablet) = (Account::new(drive.clone(), org()), Account::new(drive.clone(), org()));
-        let keep = |on: &Account<FakeDrive>, who: &str, mine: &Annotations| pollster::block_on(on.keep_marks(&song, who, mine)).expect("kept");
+        let keep =
+            |on: &Account<FakeDrive>, who: &str, mine: &Annotations| pollster::block_on(on.keep_marks(&song, who, mine)).expect("kept");
         let none = Annotations::default();
         assert_eq!(keep(&phone, "ann", &none), none);
         let file = marks_path(&song, "ann").expect("a place");
         assert_eq!(file.as_str(), "Studio/Songs/Harbor Lights/Harbor Lights.ann.annotations.json");
-        assert!(matches!(pollster::block_on(drive.read(&org(), &file)), Err(DriveError::NotFound { .. })), "nothing marked: no file");
+        assert!(
+            matches!(pollster::block_on(drive.read(&org(), &file)), Err(DriveError::NotFound { .. })),
+            "nothing marked: no file"
+        );
         keep(&phone, "ann", &drawn(&none, 1));
         assert_eq!(keep(&tablet, "ann", &drawn(&none, 2)).marks().len(), 2);
         assert_eq!(keep(&phone, "ann", &none).marks().len(), 2, "the phone reads the tablet's");

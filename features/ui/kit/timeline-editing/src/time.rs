@@ -233,18 +233,12 @@ impl TempoMap {
     }
 
     fn segment_at(&self, t: f64) -> &Segment {
-        let i = self
-            .segments
-            .partition_point(|s| s.point.at <= t + 1e-9)
-            .saturating_sub(1);
+        let i = self.segments.partition_point(|s| s.point.at <= t + 1e-9).saturating_sub(1);
         &self.segments[i]
     }
 
     fn segment_at_beats(&self, beats: f64) -> &Segment {
-        let i = self
-            .segments
-            .partition_point(|s| s.beats <= beats + 1e-9)
-            .saturating_sub(1);
+        let i = self.segments.partition_point(|s| s.beats <= beats + 1e-9).saturating_sub(1);
         &self.segments[i]
     }
 
@@ -257,10 +251,7 @@ impl TempoMap {
     pub fn beats(&self, to: f64, limit: usize) -> Vec<Beat> {
         let mut out = Vec::new();
         for (i, seg) in self.segments.iter().enumerate() {
-            let end = self
-                .segments
-                .get(i + 1)
-                .map_or(f64::INFINITY, |n| n.point.at);
+            let end = self.segments.get(i + 1).map_or(f64::INFINITY, |n| n.point.at);
             let per_bar = seg.point.beats_per_bar.max(1);
             let (mut measure, mut beat) = (seg.measure, seg.beat);
             let mut k = 0.0_f64;
@@ -289,9 +280,7 @@ impl TempoMap {
     /// The beats between `t0` and `t1` (inclusive), counted from the
     /// start of the map.
     pub fn beats_between(&self, t0: f64, t1: f64, limit: usize) -> impl Iterator<Item = Beat> {
-        self.beats(t1, limit)
-            .into_iter()
-            .filter(move |b| b.at >= t0)
+        self.beats(t1, limit).into_iter().filter(move |b| b.at >= t0)
     }
 }
 
@@ -371,14 +360,7 @@ mod tests {
         let labels: Vec<_> = beats.iter().map(|b| (b.at, b.measure, b.beat)).collect();
         assert_eq!(
             labels,
-            vec![
-                (0.0, 1, 1),
-                (0.5, 1, 2),
-                (1.0, 1, 3),
-                (2.0, 1, 4),
-                (3.0, 2, 1),
-                (4.0, 2, 2)
-            ]
+            vec![(0.0, 1, 1), (0.5, 1, 2), (1.0, 1, 3), (2.0, 1, 4), (3.0, 2, 1), (4.0, 2, 2)]
         );
         assert_eq!(map.beats_at(3.0), 4.0);
         assert_eq!(map.time_at_beats(4.0), 3.0);

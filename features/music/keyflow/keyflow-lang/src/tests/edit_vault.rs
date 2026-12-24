@@ -14,11 +14,11 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
-use chord_chart::Chart;
-use chord_chart::chart::types::Measure;
 use crate::edit::commit::{bar_text, same_music, splice_syntax, write_bars};
 use crate::edit::{InputState, Mode, Op, Pos, Score, Target, Value};
 use crate::text::chart::parse_chart;
+use chord_chart::Chart;
+use chord_chart::chart::types::Measure;
 
 fn charts() -> Vec<(String, String)> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

@@ -411,7 +411,13 @@ impl JsfxHost {
                 return Err(PluginError::AlreadyProcessing);
             }
             hosted.sounding = true;
-            Ok(crate::sound::JsfxSound::new(Arc::clone(&hosted.fx), &hosted.ports, Arc::clone(&hosted.parameters), rate, max_frames))
+            Ok(crate::sound::JsfxSound::new(
+                Arc::clone(&hosted.fx),
+                &hosted.ports,
+                Arc::clone(&hosted.parameters),
+                rate,
+                max_frames,
+            ))
         })
     }
 }

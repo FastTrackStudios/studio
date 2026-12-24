@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use drive_access::{DriveAccess as _, Level, OrgId, ShareLink, SignIn};
-use launcher_model::navigation::{Tab, Where};
 use launcher_model::device_mode::DeviceMode;
+use launcher_model::navigation::{Tab, Where};
 use launcher_model::{Does, RowKind, RunningOrder, SessionFacts, SongSheet};
 use show_position::{ShowAction, ShowPlayer, SongOf};
 use studio_web_assembly::AnyDrive;
@@ -56,7 +56,10 @@ const WEB_CSS: &str = "
 
 /// Whether `tab` shows the song: Chart, Lyrics, and the Session set's views.
 fn reads_song(tab: Tab) -> bool {
-    matches!(tab, Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx)
+    matches!(
+        tab,
+        Tab::Chart | Tab::Lyrics | Tab::Session | Tab::Mixer | Tab::Editor | Tab::SessionFx
+    )
 }
 
 /// Why the page didn't open.
@@ -121,7 +124,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             };
             (AnyDrive::Web(drive), None)
         }
-        None => (AnyDrive::Fake(fixture::drive(browser::today_days())?), Some("The made-up library: no Drive is configured here.".to_owned())),
+        None => (
+            AnyDrive::Fake(fixture::drive(browser::today_days())?),
+            Some("The made-up library: no Drive is configured here.".to_owned()),
+        ),
     };
     let (org, shared) = match (&sandbox, &link) {
         (Some(sandbox), _) => (OrgId(sandbox.space.clone()), None),
@@ -133,7 +139,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             let session = drive.session().await?;
             if !session.signed_in {
                 return Err(match (session.sign_in, &config) {
-                    (Some(issuer), Some(config)) => Refused::SignIn { issuer, callback: config.callback.clone() },
+                    (Some(issuer), Some(config)) => Refused::SignIn {
+                        issuer,
+                        callback: config.callback.clone(),
+                    },
                     _ => "Drive here has no sign-in: open a share link".into(),
                 });
             }
@@ -143,7 +152,9 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
             };
             let why = match (&opening.org, session.orgs.is_empty()) {
                 // A new account: Drive's organizations come with the sign-in.
-                (_, true) => "you're signed in, but not in an organization yet. Ask its owner to add you, or open a share link you were sent",
+                (_, true) => {
+                    "you're signed in, but not in an organization yet. Ask its owner to add you, or open a share link you were sent"
+                }
                 (Some(_), false) => "you're not in the organization this address names. Open the app without ?org= for your own",
                 (None, false) => "no organization to open",
             };
@@ -169,7 +180,10 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     // Sound only in the modes that need it: the engine, following a show
     // link itself when asked; else the clock, or another device's player.
     let media = match &config {
-        Some(config) => crate::engine::Media::Drive { api: sandbox.as_ref().map_or_else(|| config.drive.clone(), |sandbox| sandbox.api.clone()), org: library.org.0.clone() },
+        Some(config) => crate::engine::Media::Drive {
+            api: sandbox.as_ref().map_or_else(|| config.drive.clone(), |sandbox| sandbox.api.clone()),
+            org: library.org.0.clone(),
+        },
         None => crate::engine::Media::Plain(format!("{}media/", crate::engine::engine_base())),
     };
     let follow = opening.follow.clone();
@@ -196,7 +210,13 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
         (false, true, launcher_model::device_mode::Mode::Synced) => launcher_model::device_mode::Mode::Synced,
         _ => launcher_model::device_mode::Mode::Control,
     };
-    let players = crate::players::Players::new(DeviceMode { mode, ..DeviceMode::default() }, make);
+    let players = crate::players::Players::new(
+        DeviceMode {
+            mode,
+            ..DeviceMode::default()
+        },
+        make,
+    );
     // A link writes nothing yet (Drive's "not built yet" 2); the made-up library writes to memory.
     let writes = shared.is_none();
     // A split app lands on a set (docs/apps.md; Ignition on its live page): the one asked
@@ -213,24 +233,57 @@ pub async fn open(opening: Opening, progress: library::Progress) -> Result<Ready
     }
     let start = opening.in_app(product.app, setlist);
     // The demo is no device an agent reaches.
-    let relay = opening.device.clone().or_else(|| config.as_ref().and_then(|config| config.devices.clone())).filter(|_| sandbox.is_none());
-    let shared = sandbox.as_ref().map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
+    let relay = opening
+        .device
+        .clone()
+        .or_else(|| config.as_ref().and_then(|config| config.devices.clone()))
+        .filter(|_| sandbox.is_none());
+    let shared = sandbox
+        .as_ref()
+        .map(|sandbox| crate::demo::Shared::join(players.clone(), &library.drive, sandbox));
     let link_for = link_person.map(|person| person.map(people::PersonKey));
-    Ok(Ready { start, library, players, note, writes, relay, sandbox, shared, link_for })
+    Ok(Ready {
+        start,
+        library,
+        players,
+        note,
+        writes,
+        relay,
+        sandbox,
+        shared,
+        link_for,
+    })
 }
 
 /// The setlist a split app lands on: the first Home lists from today
 /// on (not studio work), else the last before it.
 fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
     let today = launcher_model::date_of(today);
-    let sets: Vec<_> = library::home(&library.store, today).setlists.into_iter().filter(|card| !card.studio).collect();
-    sets.iter().find(|card| card.date.is_none_or(|date| date >= today)).or(sets.last()).map(|card| card.id.clone())
+    let sets: Vec<_> = library::home(&library.store, today)
+        .setlists
+        .into_iter()
+        .filter(|card| !card.studio)
+        .collect();
+    sets.iter()
+        .find(|card| card.date.is_none_or(|date| date >= today))
+        .or(sets.last())
+        .map(|card| card.id.clone())
 }
 
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
-    let Ready { library, start, players, note, writes, relay, sandbox, shared, .. } = ready;
+    let Ready {
+        library,
+        start,
+        players,
+        note,
+        writes,
+        relay,
+        sandbox,
+        shared,
+        ..
+    } = ready;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = relay; // Only a browser links.
     #[cfg(not(feature = "session-pages"))]
@@ -242,7 +295,10 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(feature = "session-pages")]
     let forward = Some(players.forward());
-    #[cfg_attr(not(feature = "session-pages"), expect(unused_mut, reason = "only the Session views' mode switch changes it"))]
+    #[cfg_attr(
+        not(feature = "session-pages"),
+        expect(unused_mut, reason = "only the Session views' mode switch changes it")
+    )]
     let mut mode = use_signal(|| players.mode());
     let width = browser::use_width();
     // Ignition's busk, one for its tabs (the Console's and the pages'): its
@@ -255,7 +311,10 @@ pub fn Studio(ready: Ready) -> Element {
         let store = store.clone();
         move || library::home(&store, today)
     });
-    let mut at = use_signal(|| Where { app: crate::product::get().app, ..Where::default() });
+    let mut at = use_signal(|| Where {
+        app: crate::product::get().app,
+        ..Where::default()
+    });
     let mut order = use_signal(|| None::<RunningOrder>);
     let session = use_signal(|| None::<SessionFacts>);
     let mut song = use_signal(|| None::<SongSheet>);
@@ -321,7 +380,12 @@ pub fn Studio(ready: Ready) -> Element {
     // lets agents in (src/device.rs): kept for the page's life.
     #[cfg(target_arch = "wasm32")]
     use_hook({
-        let page: Rc<dyn crate::device::Page> = Rc::new(DevicePage { player: player.clone(), store: store.clone(), order, runtime: runtime.clone() });
+        let page: Rc<dyn crate::device::Page> = Rc::new(DevicePage {
+            player: player.clone(),
+            store: store.clone(),
+            order,
+            runtime: runtime.clone(),
+        });
         move || {
             spawn(async move {
                 let token = studio_web_assembly::sign_in::fresh_token(60_000.0).await;
@@ -360,13 +424,17 @@ pub fn Studio(ready: Ready) -> Element {
             Rc::new(move |project: &project::ProjectState| {
                 library.store.files().fill(&file, session_text::to_text(project));
                 let (refresh, runtime) = (refresh.clone(), runtime.clone());
-                library::save_soon(&library, move |saved| match (saved, said, dioxus::core::RuntimeGuard::new(runtime.clone())) {
-                    (Ok(saved), mut said, _inside) if !saved.conflicts.is_empty() => {
-                        said.set(Some("Changed elsewhere first: read again from Drive. Make the edit again.".to_owned()));
-                        refresh();
+                library::save_soon(&library, move |saved| {
+                    match (saved, said, dioxus::core::RuntimeGuard::new(runtime.clone())) {
+                        (Ok(saved), mut said, _inside) if !saved.conflicts.is_empty() => {
+                            said.set(Some(
+                                "Changed elsewhere first: read again from Drive. Make the edit again.".to_owned(),
+                            ));
+                            refresh();
+                        }
+                        (Ok(_), _, _inside) => {}
+                        (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
                     }
-                    (Ok(_), _, _inside) => {}
-                    (Err(why), mut said, _inside) => said.set(Some(format!("Not saved to Drive: {why}"))),
                 });
             })
         }
@@ -384,14 +452,19 @@ pub fn Studio(ready: Ready) -> Element {
                     // A song played to its end rolls on to the next (the last stops).
                     if here.playing
                         && let Some(playing) = &here.song
-                        && let Some((length, songs)) = order.peek().as_ref().filter(|order| order.id.0 == playing.setlist).and_then(|order| {
-                            let songs = order.songs();
-                            let length = songs.get(playing.song).and_then(|row| match &row.what {
-                                RowKind::Song { length, .. } => *length,
-                                _ => None,
-                            })?;
-                            Some((length, songs.len()))
-                        })
+                        && let Some((length, songs)) =
+                            order
+                                .peek()
+                                .as_ref()
+                                .filter(|order| order.id.0 == playing.setlist)
+                                .and_then(|order| {
+                                    let songs = order.songs();
+                                    let length = songs.get(playing.song).and_then(|row| match &row.what {
+                                        RowKind::Song { length, .. } => *length,
+                                        _ => None,
+                                    })?;
+                                    Some((length, songs.len()))
+                                })
                         && here.at(now) >= length
                     {
                         let _ = player.act(&ShowAction::Ended { length, songs });
@@ -400,8 +473,15 @@ pub fn Studio(ready: Ready) -> Element {
                     if *position.peek() != here {
                         position.set(here.clone());
                     }
-                    let shown = library::setlist_of(&at.peek().stack).map(|id| SongOf { setlist: id.0, song: at.peek().song });
-                    let now_at = if shown.is_some() && here.song == shown { here.at(now) } else { -1.0 };
+                    let shown = library::setlist_of(&at.peek().stack).map(|id| SongOf {
+                        setlist: id.0,
+                        song: at.peek().song,
+                    });
+                    let now_at = if shown.is_some() && here.song == shown {
+                        here.at(now)
+                    } else {
+                        -1.0
+                    };
                     if (*seconds.peek() - now_at).abs() > 1e-4 {
                         seconds.set(now_at);
                     }
@@ -417,7 +497,10 @@ pub fn Studio(ready: Ready) -> Element {
             let here = at.peek().clone();
             let shows = library::setlist_of(&here.stack).is_some_and(|id| id.0 == playing.setlist);
             if shows && matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != playing.song {
-                go.clone()(Where { song: playing.song, ..here });
+                go.clone()(Where {
+                    song: playing.song,
+                    ..here
+                });
             }
         });
     }
@@ -436,11 +519,17 @@ pub fn Studio(ready: Ready) -> Element {
         let (player, act) = (player.clone(), act.clone());
         move |setlist: &setlist::SetlistId, n: usize| {
             let here = player.position();
-            let wanted = SongOf { setlist: setlist.0.clone(), song: n };
+            let wanted = SongOf {
+                setlist: setlist.0.clone(),
+                song: n,
+            };
             act.clone()(match here.song == Some(wanted.clone()) {
                 true if here.playing => ShowAction::Pause,
                 true => ShowAction::Play,
-                false => ShowAction::PlayFrom { song: wanted, seconds: 0.0 },
+                false => ShowAction::PlayFrom {
+                    song: wanted,
+                    seconds: 0.0,
+                },
             });
         }
     };
@@ -449,17 +538,25 @@ pub fn Studio(ready: Ready) -> Element {
         let (player, act) = (player.clone(), act.clone());
         Callback::new(move |to: f64| {
             let Some(id) = library::setlist_of(&at.peek().stack) else { return };
-            let shown = SongOf { setlist: id.0, song: at.peek().song };
+            let shown = SongOf {
+                setlist: id.0,
+                song: at.peek().song,
+            };
             act.clone()(match player.position().song == Some(shown.clone()) {
                 true => ShowAction::Seek { seconds: to.max(0.0) },
-                false => ShowAction::Cue { song: shown, seconds: to.max(0.0) },
+                false => ShowAction::Cue {
+                    song: shown,
+                    seconds: to.max(0.0),
+                },
             });
         })
     };
     let on_does = {
         let (mut go, act, listen) = (go.clone(), act.clone(), listen.clone());
         move |does: Does| {
-            let index = |from: Option<setlist::EntryId>| from.and_then(|from| order.peek().as_ref()?.songs().iter().position(|row| row.entry == from));
+            let index = |from: Option<setlist::EntryId>| {
+                from.and_then(|from| order.peek().as_ref()?.songs().iter().position(|row| row.entry == from))
+            };
             match does {
                 Does::Go(next) => go(next),
                 Does::Listen { setlist, from, then } => {
@@ -481,13 +578,18 @@ pub fn Studio(ready: Ready) -> Element {
                     go(next);
                 }
                 Does::Section(by) => {
-                    let to = chart.peek().as_ref().and_then(|read| library::section_step(&library::section_starts(&read.page), seconds.peek().max(0.0), by));
+                    let to = chart
+                        .peek()
+                        .as_ref()
+                        .and_then(|read| library::section_step(&library::section_starts(&read.page), seconds.peek().max(0.0), by));
                     if let Some(to) = to {
                         seek.call(to);
                     }
                 }
                 Does::NewProject | Does::Open(_) | Does::Project | Does::LightingSettings | Does::AddPeople => {
-                    said.set(Some("Making and editing projects is a desktop Studio's for now: this page reads the set.".to_owned()));
+                    said.set(Some(
+                        "Making and editing projects is a desktop Studio's for now: this page reads the set.".to_owned(),
+                    ));
                 }
                 Does::Nothing => {}
             }
@@ -502,7 +604,8 @@ pub fn Studio(ready: Ready) -> Element {
         let does = launcher_model::press(&listed.peek(), &at.peek(), order.peek().as_ref(), pressed);
         on_does.call(does);
     });
-    let shows_playing = library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
+    let shows_playing =
+        library::setlist_of(&at.read().stack).is_some_and(|id| position.read().song.as_ref().is_some_and(|song| song.setlist == id.0));
     let playing = shows_playing && position.read().playing;
     let guide = position.read().guide;
     let tab = at.read().tab();
@@ -523,8 +626,17 @@ pub fn Studio(ready: Ready) -> Element {
                 });
                 let keep = file.filter(|_| writes).map(keep_session.clone());
                 let song = SongOf { setlist: id.0, song: n };
-                let played = crate::session_view::Played { player: player.clone(), forward: forward.clone(), keep };
-                let props = crate::session_view::SessionViewsProps { tab, project: read.project.clone(), song, played };
+                let played = crate::session_view::Played {
+                    player: player.clone(),
+                    forward: forward.clone(),
+                    keep,
+                };
+                let props = crate::session_view::SessionViewsProps {
+                    tab,
+                    project: read.project.clone(),
+                    song,
+                    played,
+                };
                 let players = players.clone();
                 rsx! {
                     div { style: "position:absolute; inset:0;",
@@ -543,7 +655,12 @@ pub fn Studio(ready: Ready) -> Element {
         },
         #[cfg(feature = "signal-pages")]
         Some(tab @ (Tab::Signal | Tab::Switches | Tab::Macros | Tab::Browser)) => {
-            let props = crate::signal::SignalTabProps { tab, library: Some(library.clone()), door: Some(crate::players::Door(players.clone())), whole: false };
+            let props = crate::signal::SignalTabProps {
+                tab,
+                library: Some(library.clone()),
+                door: Some(crate::players::Door(players.clone())),
+                whole: false,
+            };
             rsx! { crate::split::Split { chunk: crate::split::Chunk::Signal(props) } }
         }
         #[cfg(feature = "lights-pages")]
@@ -562,7 +679,13 @@ pub fn Studio(ready: Ready) -> Element {
                     on_press.call(launcher_model::Press::PlaySong);
                 }
             });
-            let arranged = wide.then(|| crate::lights::Arranged { project: project.into(), position: song_at.into(), playing, on_seek: seek, on_play });
+            let arranged = wide.then(|| crate::lights::Arranged {
+                project: project.into(),
+                position: song_at.into(),
+                playing,
+                on_seek: seek,
+                on_play,
+            });
             let on_open = EventHandler::new(move |tab: Tab| {
                 // Read before the call: it writes `at`.
                 let there = at.peek().show_tab(tab);
@@ -574,7 +697,9 @@ pub fn Studio(ready: Ready) -> Element {
                 seconds: song,
                 at: song_at.into(),
                 playing,
-                progress: Some(rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true } }),
+                progress: Some(
+                    rsx! { progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true } },
+                ),
                 folder,
                 arranged,
                 on_open: Some(on_open),
@@ -583,7 +708,9 @@ pub fn Studio(ready: Ready) -> Element {
         }
         #[cfg(feature = "chart-pages")]
         Some(Tab::Chart | Tab::Lyrics) => match chart() {
-            Some(read) => rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } },
+            Some(read) => {
+                rsx! { crate::sheet::SheetPage { tab: tab.unwrap_or(Tab::Chart), read, width: launcher_view::page_width(width()), seconds, on_seek: seek } }
+            }
             None => rsx! {},
         },
         _ => rsx! {},
@@ -604,7 +731,11 @@ pub fn Studio(ready: Ready) -> Element {
     };
     #[cfg(not(all(feature = "lights-pages", not(feature = "split"))))]
     let body = launcher(true);
-    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH { 60 } else { 8 };
+    let note_top = if crate::product::get().app == launcher_model::navigation::App::Ignition && width() <= launcher_view::PHONE_WIDTH {
+        60
+    } else {
+        8
+    };
     rsx! {
         div {
             "data-studio-web": "",
@@ -643,7 +774,12 @@ pub fn App() -> Element {
     #[cfg(feature = "signal-pages")]
     if crate::product::get().app == launcher_model::navigation::App::Signal && opening.wants_rig_first() {
         let theme = crate::product::get().theme_css();
-        let props = crate::signal::SignalTabProps { tab: launcher_model::navigation::Tab::Signal, library: None, door: None, whole: true };
+        let props = crate::signal::SignalTabProps {
+            tab: launcher_model::navigation::Tab::Signal,
+            library: None,
+            door: None,
+            whole: true,
+        };
         return rsx! {
             style { {theme} }
             div { "data-studio-web": "", "data-signal-rig-first": "", style: "position:fixed; inset:0; background:var(--desk, #000); display:flex;",
@@ -669,7 +805,10 @@ pub fn App() -> Element {
             let limit = Box::pin(browser::sleep(GIVE_UP_SECS * 1000));
             match futures_util::future::select(work, limit).await {
                 futures_util::future::Either::Left((done, _)) => done,
-                futures_util::future::Either::Right(_) => Err(Refused::Said(format!("it took longer than {GIVE_UP_SECS} s (last step: {})", progress.peek()))),
+                futures_util::future::Either::Right(_) => Err(Refused::Said(format!(
+                    "it took longer than {GIVE_UP_SECS} s (last step: {})",
+                    progress.peek()
+                ))),
             }
         }
     });
@@ -707,7 +846,9 @@ pub fn App() -> Element {
         },
         // FastTrackStudio is the hub: its own pages, the Launcher's Chart under a song.
         #[cfg(feature = "hub-pages")]
-        Some(Ok(ready)) if crate::product::get().app == launcher_model::navigation::App::FastTrackStudio => rsx! { crate::hub::Hub { ready: ready.clone() } },
+        Some(Ok(ready)) if crate::product::get().app == launcher_model::navigation::App::FastTrackStudio => {
+            rsx! { crate::hub::Hub { ready: ready.clone() } }
+        }
         Some(Ok(ready)) => rsx! { Studio { ready: ready.clone() } },
     };
     rsx! {

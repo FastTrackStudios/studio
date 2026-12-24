@@ -85,7 +85,9 @@ impl Rack {
         let tops = self.tops(column);
         let within = |top: f64| (top..top + ROW).contains(&y);
         let row = tops.iter().position(|top| within(*top))?;
-        let Some(insert) = column.rows.get(row) else { return Some(Spot::Add(column.owner)) };
+        let Some(insert) = column.rows.get(row) else {
+            return Some(Spot::Add(column.owner));
+        };
         let x = x - index as f64 * self.width;
         Some(match x {
             x if x < LAMP => Spot::Lamp(insert.slot),
@@ -118,14 +120,23 @@ pub struct Held {
 impl Held {
     #[must_use]
     pub fn new(spot: Spot, at: (f64, f64)) -> Held {
-        Held { spot, from: at, at, dragging: false }
+        Held {
+            spot,
+            from: at,
+            at,
+            dragging: false,
+        }
     }
 
     /// The pointer now at `at`. Only a row is dragged, not its buttons.
     #[must_use]
     pub fn moved(self, at: (f64, f64)) -> Held {
         let far = (at.0 - self.from.0).hypot(at.1 - self.from.1) > SLOP;
-        Held { at, dragging: self.dragging || (far && matches!(self.spot, Spot::Name(_))), ..self }
+        Held {
+            at,
+            dragging: self.dragging || (far && matches!(self.spot, Spot::Name(_))),
+            ..self
+        }
     }
 }
 
@@ -172,14 +183,25 @@ mod tests {
     fn song() -> ProjectState {
         let mut song = ProjectState::from_parts([Track::new(TrackId(1), "Kick"), Track::new(TrackId(2), "Snare")], []);
         for (owner, effect) in [(KICK, "fts:eq"), (KICK, "fts:comp"), (SNARE, "fts:gate")] {
-            let Some((_, Edit::Project(add))) = inserts::add(&song, owner, effect) else { panic!("added") };
+            let Some((_, Edit::Project(add))) = inserts::add(&song, owner, effect) else {
+                panic!("added")
+            };
             song = song.apply(&add).expect("allowed");
         }
         song
     }
 
     fn rack(song: &ProjectState, open: Vec<BlockId>) -> Rack {
-        Rack { columns: [KICK, SNARE].map(|owner| Column { owner, rows: crate::fx_rows(song, owner) }).to_vec(), width: 86.0, open }
+        Rack {
+            columns: [KICK, SNARE]
+                .map(|owner| Column {
+                    owner,
+                    rows: crate::fx_rows(song, owner),
+                })
+                .to_vec(),
+            width: 86.0,
+            open,
+        }
     }
 
     fn does(song: &ProjectState, from: (f64, f64), to: (f64, f64), copy: bool) -> Option<Does> {
@@ -188,8 +210,13 @@ mod tests {
     }
 
     fn names(song: &ProjectState, does: Option<Does>, owner: Owner) -> Vec<String> {
-        let Some(Does::Edit(Edit::Project(action))) = does else { panic!("an edit: {does:?}") };
-        crate::fx_rows(&song.apply(&action).expect("allowed"), owner).into_iter().map(|row| row.name).collect()
+        let Some(Does::Edit(Edit::Project(action))) = does else {
+            panic!("an edit: {does:?}")
+        };
+        crate::fx_rows(&song.apply(&action).expect("allowed"), owner)
+            .into_iter()
+            .map(|row| row.name)
+            .collect()
     }
 
     #[test]
@@ -198,20 +225,41 @@ mod tests {
         let press = |x: f64, y: f64| does(&song, (x, y), (x, y), false);
         assert_eq!(press(40.0, 30.0), Some(Does::Open(BlockId(2))));
         assert_eq!(press(80.0, 10.0), Some(Does::List(BlockId(1))));
-        assert_eq!((press(40.0, 50.0), press(100.0, 30.0)), (Some(Does::Add(KICK)), Some(Does::Add(SNARE))), "the slot under each strip's last");
-        assert_eq!((press(100.0, 50.0), press(300.0, 10.0)), (None, None), "under it, and past the last strip");
-        let Some(Does::Edit(Edit::Project(bypass))) = press(5.0, 10.0) else { panic!("the lamp") };
+        assert_eq!(
+            (press(40.0, 50.0), press(100.0, 30.0)),
+            (Some(Does::Add(KICK)), Some(Does::Add(SNARE))),
+            "the slot under each strip's last"
+        );
+        assert_eq!(
+            (press(100.0, 50.0), press(300.0, 10.0)),
+            (None, None),
+            "under it, and past the last strip"
+        );
+        let Some(Does::Edit(Edit::Project(bypass))) = press(5.0, 10.0) else {
+            panic!("the lamp")
+        };
         assert!(!crate::fx_rows(&song.apply(&bypass).expect("allowed"), KICK)[0].enabled);
     }
 
     #[test]
     fn a_row_dragged_lands_between_rows_and_on_other_strips() {
         let song = song();
-        assert_eq!(names(&song, does(&song, (40.0, 10.0), (40.0, 35.0), false), KICK), ["Compressor", "EQ"]);
+        assert_eq!(
+            names(&song, does(&song, (40.0, 10.0), (40.0, 35.0), false), KICK),
+            ["Compressor", "EQ"]
+        );
         assert_eq!(names(&song, does(&song, (40.0, 10.0), (120.0, 5.0), false), SNARE), ["EQ", "Gate"]);
-        assert_eq!(names(&song, does(&song, (40.0, 10.0), (120.0, 90.0), true), KICK), ["EQ", "Compressor"].map(String::from), "copied: it stays");
+        assert_eq!(
+            names(&song, does(&song, (40.0, 10.0), (120.0, 90.0), true), KICK),
+            ["EQ", "Compressor"].map(String::from),
+            "copied: it stays"
+        );
         assert_eq!(does(&song, (40.0, 10.0), (40.0, 15.0), false), None, "let go on itself");
-        assert_eq!(does(&song, (5.0, 10.0), (40.0, 35.0), false), None, "a lamp isn't dragged, and was left");
+        assert_eq!(
+            does(&song, (5.0, 10.0), (40.0, 35.0), false),
+            None,
+            "a lamp isn't dragged, and was left"
+        );
         let wobble = does(&song, (40.0, 10.0), (42.0, 11.0), false);
         assert_eq!(wobble, Some(Does::Open(BlockId(1))), "a hand isn't still");
     }

@@ -44,7 +44,13 @@ impl StageFiles {
     /// In `resources` (the .app's folder), as `scripts/bundle/ios.sh` lays them out.
     pub fn bundled(resources: &Path) -> StageFiles {
         let stage = resources.join("stage");
-        StageFiles { name: VENUE.to_owned(), venue: stage.join("venue"), gdtf: stage.join("gdtf"), assets: stage.join("assets"), recording: stage.join(RECORDING.0) }
+        StageFiles {
+            name: VENUE.to_owned(),
+            venue: stage.join("venue"),
+            gdtf: stage.join("gdtf"),
+            assets: stage.join("assets"),
+            recording: stage.join(RECORDING.0),
+        }
     }
 
     /// The bundle's if it's there, else the checkout's (a desktop run).
@@ -91,7 +97,11 @@ impl Stage {
         if page.replace(shown) == shown {
             return;
         }
-        let now = if shown { self.showing.get() + 1 } else { self.showing.get().saturating_sub(1) };
+        let now = if shown {
+            self.showing.get() + 1
+        } else {
+            self.showing.get().saturating_sub(1)
+        };
         self.showing.set(now);
         self.offscreen.shown(now > 0);
     }
@@ -109,7 +119,13 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     let gdtf = stage_3d::gdtf_geometry::GdtfLibrary::load_dir(&files.gdtf)
         .inspect_err(|why| tracing::warn!(dir = %files.gdtf.display(), error = %why, "phone: no fixture profiles; each fixture draws from its category's mesh"))
         .ok();
-    let most = venue.fixtures.iter().filter_map(|fixture| fixture.universe).max().unwrap_or(1).max(1);
+    let most = venue
+        .fixtures
+        .iter()
+        .filter_map(|fixture| fixture.universe)
+        .max()
+        .unwrap_or(1)
+        .max(1);
     let (stage, live) = (stage_3d::DmxUniverses::new(), stage_3d::DmxUniverses::new());
     stage_3d::dmx::spawn_sacn_listener(live.clone(), most, sacn_port);
     // And on sACN's own port: what a lights machine the phone is linked to
@@ -128,20 +144,48 @@ pub fn start(files: &StageFiles, sacn_port: u16, shown: (u32, u32)) -> Result<St
     // The player runs as long as the app does.
     let held = stage_3d::recording::Held::default();
     let house = stage_3d::look::Look::HOUSE.bytes(venue.patch());
-    drop(stage_3d::recording::play(stage.clone(), live, recording.ok(), held.clone(), Arc::default(), lights.clone()));
+    drop(stage_3d::recording::play(
+        stage.clone(),
+        live,
+        recording.ok(),
+        held.clone(),
+        Arc::default(),
+        lights.clone(),
+    ));
     let spend = spend_asked(std::env::var("STUDIO_IOS_STAGE").ok().as_deref()).unwrap_or_else(|| Spend::on(Screen::Phone));
-    tracing::info!(scale = spend.scale, fps = spend.fps, taa = spend.quality.taa, fog_steps = spend.quality.fog_steps, "phone: the stage's spend");
+    tracing::info!(
+        scale = spend.scale,
+        fps = spend.fps,
+        taa = spend.quality.taa,
+        fog_steps = spend.quality.fog_steps,
+        "phone: the stage's spend"
+    );
     let (min, max) = venue.bounds();
     let cameras = stage_3d::Cameras::load_or_builtin(&files.venue, min, max);
-    let mut config = stage_3d::VizConfig { cameras, ..stage_3d::VizConfig::headless(venue, shown.0, shown.1) };
+    let mut config = stage_3d::VizConfig {
+        cameras,
+        ..stage_3d::VizConfig::headless(venue, shown.0, shown.1)
+    };
     config.assets_dir = files.assets.display().to_string();
     config.venue_dir = Some(files.venue.clone());
     look(&files.venue, &mut config);
     let venue_name = files.name.clone();
     // On Apple GPUs the stage's textures are drawn as they are (`gpu`): no
     // picture leaves the GPU. Elsewhere (a desktop run) each is read back.
-    let offscreen = if cfg!(target_vendor = "apple") { Offscreen::start_textures(config, stage, gdtf, spend, shown) } else { Offscreen::start(config, stage, gdtf, spend, shown) };
-    Ok(Stage { offscreen, lights, live: heard, held, house, venue_name, showing: std::cell::Cell::new(0) })
+    let offscreen = if cfg!(target_vendor = "apple") {
+        Offscreen::start_textures(config, stage, gdtf, spend, shown)
+    } else {
+        Offscreen::start(config, stage, gdtf, spend, shown)
+    };
+    Ok(Stage {
+        offscreen,
+        lights,
+        live: heard,
+        held,
+        house,
+        venue_name,
+        showing: std::cell::Cell::new(0),
+    })
 }
 
 /// The stage's spend asked for by `STUDIO_IOS_STAGE`, `preset:scale:fps`
@@ -157,7 +201,13 @@ fn spend_asked(asked: Option<&str>) -> Option<Spend> {
     };
     let scale = parts.next()?.parse::<f32>().ok()?;
     let fps = parts.next()?.parse::<u32>().ok()?;
-    let quality = stage_3d::app::RenderQuality { shadow_maps: 0, ssr: false, ssao: false, dof: false, ..stage_3d::app::RenderQuality::preset(preset) };
+    let quality = stage_3d::app::RenderQuality {
+        shadow_maps: 0,
+        ssr: false,
+        ssao: false,
+        dof: false,
+        ..stage_3d::app::RenderQuality::preset(preset)
+    };
     Some(Spend { quality, scale, fps })
 }
 
@@ -169,7 +219,12 @@ fn look(venue: &Path, config: &mut stage_3d::VizConfig) {
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|doc| doc.get("look").cloned());
     #[expect(clippy::cast_possible_truncation, reason = "a look's dials are small")]
-    let number = |key: &str| look.as_ref().and_then(|look| look.get(key)).and_then(serde_json::Value::as_f64).map(|v| v as f32);
+    let number = |key: &str| {
+        look.as_ref()
+            .and_then(|look| look.get(key))
+            .and_then(serde_json::Value::as_f64)
+            .map(|v| v as f32)
+    };
     if let Some(haze) = number("haze") {
         config.haze = haze;
     }
@@ -206,7 +261,13 @@ fn stage_on(venue: &Path, port: u16, shown: (u32, u32)) -> (u16, Rc<Result<Stage
             return (*port, stage.clone());
         }
         let resources = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let files = StageFiles { name: venue.file_stem().map_or_else(|| VENUE.to_owned(), |name| name.to_string_lossy().into_owned()), venue: venue.to_path_buf(), ..StageFiles::find(resources.as_deref()) };
+        let files = StageFiles {
+            name: venue
+                .file_stem()
+                .map_or_else(|| VENUE.to_owned(), |name| name.to_string_lossy().into_owned()),
+            venue: venue.to_path_buf(),
+            ..StageFiles::find(resources.as_deref())
+        };
         tracing::info!(venue = %files.name, width = shown.0, height = shown.1, "the stage started");
         let stage = Rc::new(start(&files, port, shown));
         *slot = Some((venue.to_path_buf(), port, stage.clone()));
@@ -376,7 +437,17 @@ pub fn StageFeed(venue: PathBuf, port: u16, shown: (u32, u32), #[props(default)]
     let widget = {
         let mut made = made.borrow_mut();
         if made.as_ref().is_none_or(|(at, _)| *at != now) {
-            let fresh = StageWidget { stage: stage.clone(), gpu: None, textures: Vec::new(), shown: None, said: (false, false), generation: now, dropped: dropped.clone(), holds: Vec::new(), meter: meter.clone() };
+            let fresh = StageWidget {
+                stage: stage.clone(),
+                gpu: None,
+                textures: Vec::new(),
+                shown: None,
+                said: (false, false),
+                generation: now,
+                dropped: dropped.clone(),
+                holds: Vec::new(),
+                meter: meter.clone(),
+            };
             *made = Some((now, CustomWidgetAttr::new(fresh)));
         }
         made.as_ref().map(|(_, attr)| attr.clone()).expect("made just now")
@@ -450,7 +521,11 @@ struct Meter {
 
 impl Meter {
     fn on(&self) -> bool {
-        *self.on.get_or_init(|| std::env::var_os("STUDIO_STAGE_FPS").or_else(|| std::env::var_os("STUDIO_IOS_STAGE_FPS")).is_some())
+        *self.on.get_or_init(|| {
+            std::env::var_os("STUDIO_STAGE_FPS")
+                .or_else(|| std::env::var_os("STUDIO_IOS_STAGE_FPS"))
+                .is_some()
+        })
     }
 
     /// A new picture shown.
@@ -530,12 +605,21 @@ impl StageWidget {
     /// The newest frame's number, whichever way the stage gives it.
     fn newest(&self) -> Option<u64> {
         let offscreen = self.offscreen()?;
-        offscreen.latest_gpu().map(|picture| picture.number).or_else(|| offscreen.latest().map(|picture| picture.number))
+        offscreen
+            .latest_gpu()
+            .map(|picture| picture.number)
+            .or_else(|| offscreen.latest().map(|picture| picture.number))
     }
 
     /// The renderer's resource for `slot`'s texture at `size`, registered
     /// with `make` the first time.
-    fn resource(&mut self, ctx: &mut dyn anyrender::RenderContext, slot: usize, size: (u32, u32), make: impl FnOnce() -> Option<wgpu::Texture>) -> Option<(anyrender::ResourceId, bool)> {
+    fn resource(
+        &mut self,
+        ctx: &mut dyn anyrender::RenderContext,
+        slot: usize,
+        size: (u32, u32),
+        make: impl FnOnce() -> Option<wgpu::Texture>,
+    ) -> Option<(anyrender::ResourceId, bool)> {
         if let Some((_, _, _, id)) = self.textures.iter().find(|(s, z, _, _)| *s == slot && *z == size) {
             return Some((*id, false));
         }
@@ -566,7 +650,8 @@ impl blitz_dom::Widget for StageWidget {
     }
 
     fn requires_redraw(&self) -> bool {
-        self.newest().is_some_and(|number| self.shown.is_none_or(|(shown, _)| shown != number))
+        self.newest()
+            .is_some_and(|number| self.shown.is_none_or(|(shown, _)| shown != number))
     }
 
     fn needs_redraw(&self) -> bool {
@@ -579,7 +664,14 @@ impl blitz_dom::Widget for StageWidget {
         self.shown.map(|(_, id)| id)
     }
 
-    fn paint(&mut self, ctx: &mut dyn anyrender::RenderContext, _styles: &blitz_dom::node::ComputedStyles, width: u32, height: u32, _scale: f64) -> anyrender::Scene {
+    fn paint(
+        &mut self,
+        ctx: &mut dyn anyrender::RenderContext,
+        _styles: &blitz_dom::node::ComputedStyles,
+        width: u32,
+        height: u32,
+        _scale: f64,
+    ) -> anyrender::Scene {
         self.meter.painted.set(self.meter.painted.get() + 1);
         use anyrender::PaintScene as _;
         let mut scene = anyrender::Scene::new();
@@ -589,7 +681,10 @@ impl blitz_dom::Widget for StageWidget {
         if !self.said.0 {
             self.said.0 = true;
             tracing::info!(width, height, gpu = self.gpu.is_some(), "phone: the stage's widget paints");
-            let picture = self.offscreen().and_then(Offscreen::latest_gpu).map(|picture| (picture.slot, picture.width, picture.height));
+            let picture = self
+                .offscreen()
+                .and_then(Offscreen::latest_gpu)
+                .map(|picture| (picture.slot, picture.width, picture.height));
             tracing::info!(width, height, gpu = self.gpu.is_some(), picture = ?picture, "the stage widget's first paint");
         }
         let Some((device, queue)) = self.gpu.clone() else {
@@ -610,10 +705,11 @@ impl blitz_dom::Widget for StageWidget {
             // The stage's own texture, as it is.
             let size = (picture.width, picture.height);
             let hold = offscreen.hold(picture.slot);
-            self.resource(ctx, picture.slot, size, || gpu::import(&device, &picture)).map(|(id, _)| {
-                self.holds.push(hold);
-                (picture.number, id, size)
-            })
+            self.resource(ctx, picture.slot, size, || gpu::import(&device, &picture))
+                .map(|(id, _)| {
+                    self.holds.push(hold);
+                    (picture.number, id, size)
+                })
         } else if let Some(picture) = offscreen.latest() {
             // Read back (not an Apple GPU): written into the one texture.
             let size = (picture.width, picture.height);
@@ -629,7 +725,11 @@ impl blitz_dom::Widget for StageWidget {
             None
         };
         let Some((number, id, size)) = drawn else {
-            self.say_nothing(if gpu_picture || read_back { "the picture's texture didn't register" } else { "no picture yet" });
+            self.say_nothing(if gpu_picture || read_back {
+                "the picture's texture didn't register"
+            } else {
+                "no picture yet"
+            });
             return scene;
         };
         if self.shown.is_none_or(|(was, _)| was != number) {
@@ -643,7 +743,10 @@ impl blitz_dom::Widget for StageWidget {
         scene.fill(
             peniko::Fill::NonZero,
             kurbo::Affine::IDENTITY,
-            anyrender::Paint::Resource(peniko::ImageBrush { image: id, sampler: peniko::ImageSampler::default() }),
+            anyrender::Paint::Resource(peniko::ImageBrush {
+                image: id,
+                sampler: peniko::ImageSampler::default(),
+            }),
             Some(kurbo::Affine::scale_non_uniform(w / f64::from(size.0), h / f64::from(size.1))),
             &kurbo::Rect::new(0.0, 0.0, w, h),
         );
@@ -669,7 +772,11 @@ mod gpu {
         // SAFETY: the stage's texture is a Metal texture (an Apple GPU), alive
         // as long as `picture` holds it; the raw handle is retained.
         let raw = unsafe { picture.texture.as_hal::<Metal>() }?.raw_handle().retain();
-        let size = wgpu::Extent3d { width: picture.width, height: picture.height, depth_or_array_layers: 1 };
+        let size = wgpu::Extent3d {
+            width: picture.width,
+            height: picture.height,
+            depth_or_array_layers: 1,
+        };
         // SAFETY: `raw` is a 2D RGBA8 texture of `size`, one layer, one mip,
         // made on the same MTLDevice as `device`'s (one GPU).
         let hal = unsafe {
@@ -679,7 +786,11 @@ mod gpu {
                 objc2_metal::MTLTextureType::Type2D,
                 1,
                 1,
-                wgpu::hal::CopyExtent { width: picture.width, height: picture.height, depth: 1 },
+                wgpu::hal::CopyExtent {
+                    width: picture.width,
+                    height: picture.height,
+                    depth: 1,
+                },
                 None,
             )
         };
@@ -706,7 +817,11 @@ mod gpu {
     pub fn texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("stage-3d picture"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -719,10 +834,23 @@ mod gpu {
     /// `picture`, read back, written into `texture`.
     pub fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, picture: &Picture) {
         queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &picture.rgba,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(picture.width * 4), rows_per_image: Some(picture.height) },
-            wgpu::Extent3d { width: picture.width, height: picture.height, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(picture.width * 4),
+                rows_per_image: Some(picture.height),
+            },
+            wgpu::Extent3d {
+                width: picture.width,
+                height: picture.height,
+                depth_or_array_layers: 1,
+            },
         );
     }
 }

@@ -101,7 +101,11 @@ impl Gate {
         } else {
             self.left = self.left.saturating_sub(1);
         }
-        let (goal, pole) = if !self.on || self.left > 0 { (1.0, self.opens) } else { (0.0, self.shuts) };
+        let (goal, pole) = if !self.on || self.left > 0 {
+            (1.0, self.opens)
+        } else {
+            (0.0, self.shuts)
+        };
         self.gain = pole.mul_add(self.gain - goal, goal);
         // Land, so it is really shut and really open.
         if (self.gain - goal).abs() < 1e-5 {

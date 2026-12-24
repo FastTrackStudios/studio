@@ -61,5 +61,10 @@ pub fn curve(canvas: &mut dyn Canvas, slot: &SlotAt<'_>, points: &[(f32, f32)], 
     if points.is_empty() {
         return;
     }
-    canvas.stroke(slot.at, &Stroke::new(1.2), &Brush::Solid(slot.ink), &curve_path(points, slot.rect, pixels_per_second));
+    canvas.stroke(
+        slot.at,
+        &Stroke::new(1.2),
+        &Brush::Solid(slot.ink),
+        &curve_path(points, slot.rect, pixels_per_second),
+    );
 }

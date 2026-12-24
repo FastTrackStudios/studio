@@ -11,8 +11,8 @@ use dsp_core::audio::AudioConfig;
 use dsp_core::num;
 
 use crate::comp::model::{
-    CompressorConfig, CompressorProcessor, MeterSnapshot, Model, PreparedCompressor, ProCControls, ProcessSpec, SidechainBand,
-    KeyPath, SidechainFilterBank,
+    CompressorConfig, CompressorProcessor, KeyPath, MeterSnapshot, Model, PreparedCompressor, ProCControls, ProcessSpec, SidechainBand,
+    SidechainFilterBank,
 };
 
 pub const SC_EQ_BANDS_COUNT: usize = SC_EQ_BANDS;
@@ -184,7 +184,9 @@ impl CompChain {
     #[must_use]
     pub fn gain_reduction_db(&self) -> f64 {
         let [l, r] = if self.override_enabled {
-            self.override_model.as_ref().map_or([0.0; 2], CompressorProcessor::gain_reduction_db)
+            self.override_model
+                .as_ref()
+                .map_or([0.0; 2], CompressorProcessor::gain_reduction_db)
         } else {
             self.pro_c.gain_reduction_db()
         };
@@ -195,7 +197,9 @@ impl CompChain {
     #[must_use]
     pub fn meter(&self) -> MeterSnapshot {
         if self.override_enabled {
-            self.override_model.as_ref().map_or_else(MeterSnapshot::default, CompressorProcessor::meter)
+            self.override_model
+                .as_ref()
+                .map_or_else(MeterSnapshot::default, CompressorProcessor::meter)
         } else {
             self.pro_c.meter()
         }

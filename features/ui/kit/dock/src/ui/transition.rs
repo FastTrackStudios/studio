@@ -52,11 +52,7 @@ impl LayoutTransition {
 }
 
 /// Compute logical transition params from one layout to another.
-pub fn compute_transition(
-    from: &DockLayout,
-    to: &DockLayout,
-    duration_ms: u64,
-) -> LayoutTransition {
+pub fn compute_transition(from: &DockLayout, to: &DockLayout, duration_ms: u64) -> LayoutTransition {
     let from_rects = panel_rects(from);
     let to_rects = panel_rects(to);
     let diff = DockLayout::diff(from, to);
@@ -81,14 +77,8 @@ pub fn compute_transition(
 
     let mut panels = Vec::new();
     for panel in all {
-        let from_rect = from_rects
-            .get(&panel)
-            .copied()
-            .unwrap_or_else(TransitionRect::centered);
-        let to_rect = to_rects
-            .get(&panel)
-            .copied()
-            .unwrap_or_else(TransitionRect::centered);
+        let from_rect = from_rects.get(&panel).copied().unwrap_or_else(TransitionRect::centered);
+        let to_rect = to_rects.get(&panel).copied().unwrap_or_else(TransitionRect::centered);
 
         let kind = if added.contains(&panel) {
             TransitionKind::Added
@@ -107,10 +97,7 @@ pub fn compute_transition(
         });
     }
 
-    LayoutTransition {
-        panels,
-        duration_ms,
-    }
+    LayoutTransition { panels, duration_ms }
 }
 
 fn panel_rects(layout: &DockLayout) -> HashMap<PanelId, TransitionRect> {

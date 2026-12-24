@@ -4,8 +4,8 @@
 //! the arrangement's view model, so neither knows the other: editing the
 //! session recompiles this and the windows, not the views.
 
-use timeline_view_model::people::{IDLE_AFTER, Someone, initials};
 use timeline::Spot;
+use timeline_view_model::people::{IDLE_AFTER, Someone, initials};
 
 /// When each person's presence last changed, by key: what makes someone
 /// idle (being heard from, a heartbeat, isn't doing anything).
@@ -60,7 +60,10 @@ pub fn someone(session: &session::Session, device: &session::Device, is_me: bool
     let author = device.author;
     let person = session.person(author.person);
     let name = person.map_or_else(String::new, |person| person.name.clone());
-    let following = session.follows(author.person).and_then(|leader| session.person(leader)).map_or_else(String::new, |leader| leader.name.clone());
+    let following = session
+        .follows(author.person)
+        .and_then(|leader| session.person(leader))
+        .map_or_else(String::new, |leader| leader.name.clone());
     let presence = &device.presence;
     Someone {
         key: format!("{}-{}", author.person.0, author.device.0),
@@ -73,7 +76,16 @@ pub fn someone(session: &session::Session, device: &session::Device, is_me: bool
         idle_seconds,
         following,
         presence: presence.timeline.clone(),
-        pointer: presence.pointer.map(|pointer| (Spot { seconds: pointer.seconds, track: pointer.track, down: pointer.down }, pointer.tool)),
+        pointer: presence.pointer.map(|pointer| {
+            (
+                Spot {
+                    seconds: pointer.seconds,
+                    track: pointer.track,
+                    down: pointer.down,
+                },
+                pointer.tool,
+            )
+        }),
         gesture: presence.gesture.clone(),
     }
 }
@@ -116,7 +128,6 @@ pub fn me(session: &session::Session, me: session::Author) -> Someone {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +143,4 @@ mod tests {
         seen.keep(&[]);
         assert_eq!(seen.idle("1-1", &presence, 90_000.0), 0.0, "forgotten when gone");
     }
-
 }

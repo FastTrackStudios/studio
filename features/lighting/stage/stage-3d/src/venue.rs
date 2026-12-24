@@ -41,12 +41,7 @@ impl Quat {
 }
 
 fn euler_to_quat(e: Vec3) -> Rotation {
-    Rotation::from_euler(
-        EulerRot::ZYX,
-        e.z.to_radians(),
-        e.y.to_radians(),
-        e.x.to_radians(),
-    )
+    Rotation::from_euler(EulerRot::ZYX, e.z.to_radians(), e.y.to_radians(), e.x.to_radians())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,11 +249,7 @@ impl FixtureRecord {
 
     #[must_use]
     pub fn kind(&self) -> FixtureKind {
-        if self
-            .tags
-            .iter()
-            .any(|t| t.contains("Yoke") || t.contains("Mover"))
-        {
+        if self.tags.iter().any(|t| t.contains("Yoke") || t.contains("Mover")) {
             FixtureKind::Mover
         } else if self.tags.iter().any(|t| t.contains("Wash")) {
             FixtureKind::Wash
@@ -505,12 +496,7 @@ impl Venue {
             .fixtures
             .iter()
             .filter(|f| f.patched)
-            .flat_map(|f| {
-                f.dmx_address()
-                    .into_iter()
-                    .chain(f.mirrors.iter().copied())
-                    .map(|a| a.universe)
-            })
+            .flat_map(|f| f.dmx_address().into_iter().chain(f.mirrors.iter().copied()).map(|a| a.universe))
             .collect();
         universes.sort_unstable();
         universes.dedup();
@@ -606,13 +592,9 @@ pub struct PatchTable {
 fn address_gaps(venue: &Venue) -> Vec<Option<u16>> {
     // Addresses per universe, sorted and deduplicated, so "the next one
     // above" is a scan of a short sorted list rather than of the rig.
-    let mut by_universe: std::collections::HashMap<u16, Vec<u16>> =
-        std::collections::HashMap::new();
+    let mut by_universe: std::collections::HashMap<u16, Vec<u16>> = std::collections::HashMap::new();
     for address in venue.fixtures.iter().filter_map(FixtureRecord::dmx_address) {
-        by_universe
-            .entry(address.universe)
-            .or_default()
-            .push(address.start_channel);
+        by_universe.entry(address.universe).or_default().push(address.start_channel);
     }
     for addresses in by_universe.values_mut() {
         addresses.sort_unstable();
@@ -624,10 +606,7 @@ fn address_gaps(venue: &Venue) -> Vec<Option<u16>> {
         .map(|f| {
             let address = f.dmx_address()?;
             let addresses = by_universe.get(&address.universe)?;
-            let next = addresses
-                .iter()
-                .copied()
-                .find(|a| *a > address.start_channel)?;
+            let next = addresses.iter().copied().find(|a| *a > address.start_channel)?;
             Some(next.saturating_sub(address.start_channel))
         })
         .collect()
@@ -706,16 +685,8 @@ fn keep_cell(map: &mut fixture::ChannelMap, cell: u8) -> Vec<fixture::Attribute>
     // The renderer writes, for cell 0, only what is *not* in this list
     // (show.rs, `scaled`): the shared copy is the fixture's own, so it
     // stays off cell 0's list, or the tower never sends its bar colour.
-    let own: Vec<bool> = counts
-        .iter()
-        .map(|(_, n)| cell == 0 && shared(*n))
-        .collect();
-    counts
-        .into_iter()
-        .zip(own)
-        .filter(|(_, own)| !own)
-        .map(|((a, _), _)| a)
-        .collect()
+    let own: Vec<bool> = counts.iter().map(|(_, n)| cell == 0 && shared(*n)).collect();
+    counts.into_iter().zip(own).filter(|(_, own)| !own).map(|((a, _), _)| a).collect()
 }
 
 impl PatchTable {
@@ -738,9 +709,7 @@ impl PatchTable {
                     crate::fixture_library::profile_for("", &f.wired_as, gap)?
                 };
                 let wide = f.cell.filter(|cell| *cell > 0).map(|_| wide_colour(&found.profile.map));
-                let cell = f
-                    .cell
-                    .map(|cell| (cell, keep_cell(&mut found.profile.map, cell)));
+                let cell = f.cell.map(|cell| (cell, keep_cell(&mut found.profile.map, cell)));
                 Some(Patch {
                     address,
                     mirrors: f.mirrors.clone(),
@@ -778,9 +747,7 @@ impl PatchTable {
 
     /// Every patched `(chan, patch)`.
     pub fn iter(&self) -> impl Iterator<Item = (u32, &Patch)> {
-        self.by_chan
-            .iter()
-            .filter_map(|(chan, i)| Some((*chan, self.get(*i)?)))
+        self.by_chan.iter().filter_map(|(chan, i)| Some((*chan, self.get(*i)?)))
     }
 
     /// The rest value of every attribute of every patched fixture — the
@@ -818,10 +785,10 @@ fn inherit_colors(
     if binding.profile.is_empty() {
         return alias_focus(palettes, binding);
     }
-    let path = venue_dir.parent().and_then(|p| p.parent()).map(|root| {
-        root.join("profiles")
-            .join(format!("{}.ig-profile", binding.profile.to_lowercase()))
-    });
+    let path = venue_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|root| root.join("profiles").join(format!("{}.ig-profile", binding.profile.to_lowercase())));
     let Some(path) = path else {
         return alias_focus(palettes, binding);
     };
@@ -903,29 +870,17 @@ fn inherit_colors_from_str(
 /// called `Stage` keeps it, because the venue is the authority on its
 /// own room and a profile role is a request, not a claim.
 // r[impl profile.venue-binds] - focus roles bound to the venue's own points
-fn alias_focus(
-    mut palettes: light_colour::Palettes,
-    binding: &light_show::profile::VenueProfile,
-) -> light_colour::Palettes {
+fn alias_focus(mut palettes: light_colour::Palettes, binding: &light_show::profile::VenueProfile) -> light_colour::Palettes {
     let mut added = 0usize;
     for (role, own_name) in &binding.focus {
         if palettes.focus.iter().any(|f| &f.name == role) {
             continue;
         }
-        let Some(target) = palettes
-            .focus
-            .iter()
-            .find(|f| &f.name == own_name)
-            .map(|f| f.target)
-        else {
+        let Some(target) = palettes.focus.iter().find(|f| &f.name == own_name).map(|f| f.target) else {
             // A binding naming a point the venue does not have. Not
             // fatal — the role simply stays unresolved, and the static
             // check is where that gets reported by name.
-            tracing::warn!(
-                role,
-                own_name,
-                "venue: focus binding points at a missing palette entry"
-            );
+            tracing::warn!(role, own_name, "venue: focus binding points at a missing palette entry");
             continue;
         };
         palettes.focus.push(light_colour::FocusPointPreset {
@@ -1002,10 +957,7 @@ impl Venue {
             }
             let width = patch.get(index).map_or(1, |p| p.map.footprint).max(1);
             for offset in 0..width {
-                let slot = address
-                    .start_channel
-                    .saturating_add(offset)
-                    .saturating_sub(1);
+                let slot = address.start_channel.saturating_add(offset).saturating_sub(1);
                 if let Some(cell) = taken.get_mut(usize::from(slot)) {
                     *cell = true;
                 }
@@ -1045,12 +997,7 @@ impl Venue {
     /// if it cannot be written.
     // r[impl patch.new-venue] - a room from nothing, in the studio
     // r[impl files.directory-or-archive] - a directory with a manifest
-    pub fn create(
-        dir: impl AsRef<Path>,
-        name: &str,
-        profile: &str,
-        (width, depth, height): (f32, f32, f32),
-    ) -> anyhow::Result<()> {
+    pub fn create(dir: impl AsRef<Path>, name: &str, profile: &str, (width, depth, height): (f32, f32, f32)) -> anyhow::Result<()> {
         let dir = dir.as_ref();
         if dir.join("fixtures.json").exists() {
             anyhow::bail!("{} already holds a venue", dir.display());
@@ -1145,8 +1092,7 @@ impl Venue {
         let manifest = VenueManifest::load_dir(dir).map_err(|e| anyhow::anyhow!("{e}"))?;
         let file = |key: &str| manifest.file(dir, key);
         let read = |key: &str| -> anyhow::Result<String> {
-            std::fs::read_to_string(file(key))
-                .map_err(|e| anyhow::anyhow!("reading {}: {e}", file(key).display()))
+            std::fs::read_to_string(file(key)).map_err(|e| anyhow::anyhow!("reading {}: {e}", file(key).display()))
         };
         let optional = |key: &str| std::fs::read_to_string(file(key)).ok();
 
@@ -1198,11 +1144,8 @@ impl Venue {
             Some(raw) => serde_json::from_str(raw)?,
             None => light_colour::Palettes::default(),
         };
-        let profile = light_show::show_file::venue_binding_from_str(
-            files.profile.as_deref(),
-            files.areas.as_deref(),
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let profile = light_show::show_file::venue_binding_from_str(files.profile.as_deref(), files.areas.as_deref())
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         let dmx = files.dmx.clone();
 
         let mut venue = Self {
@@ -1232,10 +1175,7 @@ impl Venue {
             let layer = crate::venue_layer::VenueLayer::from_str(raw)?;
             venue.overridden = layer.apply(&mut venue);
             if !venue.overridden.is_empty() {
-                tracing::info!(
-                    fixtures = venue.overridden.len(),
-                    "a venue-local layer is overriding this room"
-                );
+                tracing::info!(fixtures = venue.overridden.len(), "a venue-local layer is overriding this room");
             }
         }
         Ok(venue)
@@ -1250,9 +1190,7 @@ impl Venue {
     // r[impl files.venue.assets] - resolved relative to the venue, never absolute
     pub fn assets_dir(dir: impl AsRef<Path>) -> std::path::PathBuf {
         let dir = dir.as_ref();
-        VenueManifest::load_dir(dir)
-            .unwrap_or_default()
-            .assets_dir(dir)
+        VenueManifest::load_dir(dir).unwrap_or_default().assets_dir(dir)
     }
 
     /// The venue's real groups, resolved into `light_patch::Group`'s
@@ -1295,10 +1233,7 @@ impl Venue {
     /// Focus Point expansion — `None` for a channel with no matching
     /// fixture (an unpatched or out-of-range `chan`).
     pub fn placement_of(&self, chan: u32) -> Option<patch::Placement> {
-        self.fixtures
-            .iter()
-            .find(|f| f.chan == Some(chan))
-            .map(FixtureRecord::placement)
+        self.fixtures.iter().find(|f| f.chan == Some(chan)).map(FixtureRecord::placement)
     }
 
     /// Axis-aligned bounds over every object's centre — used to auto-frame
@@ -1319,9 +1254,7 @@ impl Venue {
         // (frame_house_view etc.), which assumes `bounds()` describes the
         // performance space. Excluded from framing; still rendered
         // normally, just not used to size/aim the default cameras.
-        let is_annex = |name: &str| {
-            name.contains("Alcove") || name.contains("Closet") || name.contains("Booth")
-        };
+        let is_annex = |name: &str| name.contains("Alcove") || name.contains("Closet") || name.contains("Booth");
         for g in self
             .room
             .iter()
@@ -1358,4 +1291,3 @@ impl Venue {
         (min, max)
     }
 }
-

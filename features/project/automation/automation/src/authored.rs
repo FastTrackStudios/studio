@@ -77,7 +77,10 @@ pub fn plan_authored(envelope: &Envelope, author: &Author, points: &[Point], kee
         }
         index += 1;
     }
-    for point in points.iter().filter(|point| !shaped.iter().any(|(a, b)| point.at > *a && point.at < *b)) {
+    for point in points
+        .iter()
+        .filter(|point| !shaped.iter().any(|(a, b)| point.at > *a && point.at < *b))
+    {
         let id = next.next_point_id();
         next.insert(id, *point);
         if *author != Author::User {

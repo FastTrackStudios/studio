@@ -1,11 +1,11 @@
 //! The fader by hand: frames in, frames out, compared; no allocation while
 //! the control side changes the mix; latency by impulse.
 
+use crate::TrackFader;
 use audio::Audio;
+use mixer::Mix;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
-use mixer::Mix;
-use crate::TrackFader;
 
 architect::rt::count_allocations!();
 

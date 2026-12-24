@@ -8,9 +8,7 @@
 //!
 //! Run with `cargo test -p dawfile-dawproject -- --nocapture` to see summaries.
 
-use crate::dawproject::{
-    ClipContent, ContentType, DawProject, ExpressionType, LaneContent, TimeUnit, parse_project_bytes, read_project,
-};
+use crate::dawproject::{ClipContent, ContentType, DawProject, ExpressionType, LaneContent, TimeUnit, parse_project_bytes, read_project};
 use std::path::{Path, PathBuf};
 
 const FIXTURE_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/dawproject");

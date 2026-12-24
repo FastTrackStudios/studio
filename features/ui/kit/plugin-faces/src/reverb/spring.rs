@@ -37,75 +37,38 @@ const DIM: &str = "#a7b29c";
 /// reverb off; TENSION tunes them and DWELL / DAMPING set how long they
 /// ring. The three strokes are redrawn from the `coil` shape provider.
 #[allow(clippy::too_many_arguments)]
-fn spring(
-    b: &mut Builder<'_>,
-    tank: NodeId,
-    a: &Springs,
-    i: usize,
-    (w, h): (f64, f64),
-    x0: f64,
-    x1: f64,
-    y: f64,
-    r: f64,
-) {
-    let frame = b.add(
-        tank,
-        draw::frame(&format!("Spring {}", i + 1), 0.0, 0.0, w, h),
-    );
+fn spring(b: &mut Builder<'_>, tank: NodeId, a: &Springs, i: usize, (w, h): (f64, f64), x0: f64, x1: f64, y: f64, r: f64) {
+    let frame = b.add(tank, draw::frame(&format!("Spring {}", i + 1), 0.0, 0.0, w, h));
     // Each spring a little apart in pitch, as real ones are.
     let k = 1.0 + 0.13 * i as f64;
     let freq = format!("{:.3} + {:.3}*norm({})", 2.2 * k, 4.5 * k, a.tension);
-    let decay = format!(
-        "(0.35 + 2.8*norm({})) * (1.15 - norm({}))",
-        a.dwell, a.damping
-    );
+    let decay = format!("(0.35 + 2.8*norm({})) * (1.15 - norm({}))", a.dwell, a.damping);
     let excite = format!(
         "(or(level({}), 0) + 0.5*or(level({}), 0)) * (0.35 + norm({})) * norm({})",
         a.input, a.output, a.dwell, a.on
     );
     let excite = excite.as_str();
     let resonator = |name: &str, freq: String, decay: String, gain: f64| {
-        Motion::new(Target::None)
-            .named(name)
-            .dynamics(Dynamics::Oscillator {
-                freq: Num::Expr(freq),
-                decay: Some(Num::Expr(decay)),
-                damping: None,
-                excite: excite.into(),
-                gain: Num::Value(gain),
-            })
+        Motion::new(Target::None).named(name).dynamics(Dynamics::Oscillator {
+            freq: Num::Expr(freq),
+            decay: Some(Num::Expr(decay)),
+            damping: None,
+            excite: excite.into(),
+            gain: Num::Value(gain),
+        })
     };
+    motion::add(b, frame, resonator("ring", freq.clone(), decay.clone(), 1.0));
     motion::add(
         b,
         frame,
-        resonator("ring", freq.clone(), decay.clone(), 1.0),
-    );
-    motion::add(
-        b,
-        frame,
-        resonator(
-            "ripple",
-            format!("2.6 * ({freq})"),
-            format!("0.5 * {decay}"),
-            0.6,
-        ),
+        resonator("ripple", format!("2.6 * ({freq})"), format!("0.5 * {decay}"), 0.6),
     );
 
     // Its shadow on the floor, then the coil.
     b.add(
         frame,
         draw::with_opacity(
-            draw::rounded(
-                draw::rect(
-                    "shadow",
-                    x0,
-                    y + 7.0,
-                    x1 - x0,
-                    5.0,
-                    draw::solid("#00000040"),
-                ),
-                2.5,
-            ),
+            draw::rounded(draw::rect("shadow", x0, y + 7.0, x1 - x0, 5.0, draw::solid("#00000040")), 2.5),
             1.0,
         ),
     );
@@ -127,9 +90,7 @@ fn spring(
         };
         n
     };
-    let part = |name: &str, part: &str| {
-        animate::shape_node(name, "coil", part, (w, h), &fixed, &live, &rest)
-    };
+    let part = |name: &str, part: &str| animate::shape_node(name, "coil", part, (w, h), &fixed, &live, &rest);
     b.add(frame, stroke(part("coil back", "back"), 1.2, "#5e6368"));
     // The front halves: steel, with the light running along their tops.
     b.add(frame, stroke(part("coil front", "front"), 1.6, "#9aa0a5"));
@@ -145,17 +106,11 @@ fn transducer(b: &mut Builder<'_>, tank: NodeId, cx: f64, cy: f64, label: &str) 
             cy - 30.0,
             52.0,
             60.0,
-            draw::linear(
-                90.0,
-                &[(0.0, "#1b1c1e"), (0.45, "#3a3c40"), (1.0, "#101112")],
-            ),
+            draw::linear(90.0, &[(0.0, "#1b1c1e"), (0.45, "#3a3c40"), (1.0, "#101112")]),
         ),
         4.0,
     );
-    b.add(
-        tank,
-        draw::with_effects(can, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 5.0)]),
-    );
+    b.add(tank, draw::with_effects(can, vec![draw::drop_shadow("#000000a0", 0.0, 3.0, 5.0)]));
     let wind = draw::rounded(
         draw::rect(
             "winding",
@@ -163,15 +118,7 @@ fn transducer(b: &mut Builder<'_>, tank: NodeId, cx: f64, cy: f64, label: &str) 
             cy - 18.0,
             24.0,
             36.0,
-            draw::linear(
-                90.0,
-                &[
-                    (0.0, "#7a3f16"),
-                    (0.3, "#e0a266"),
-                    (0.55, "#b8753a"),
-                    (1.0, "#6a3410"),
-                ],
-            ),
+            draw::linear(90.0, &[(0.0, "#7a3f16"), (0.3, "#e0a266"), (0.55, "#b8753a"), (1.0, "#6a3410")]),
         ),
         3.0,
     );
@@ -211,27 +158,11 @@ impl Springs {
 }
 
 fn tank_art(b: &mut Builder<'_>, tank: NodeId, w: f64, h: f64, springs: usize) {
-    tank_art_with(
-        b,
-        tank,
-        &Springs::FACE,
-        w,
-        h,
-        springs,
-        "Type 4  ·  Long decay  ·  Horizontal",
-    );
+    tank_art_with(b, tank, &Springs::FACE, w, h, springs, "Type 4  ·  Long decay  ·  Horizontal");
 }
 
 /// The open tank, `w × h`, its springs ringing from `a`.
-pub fn tank_art_with(
-    b: &mut Builder<'_>,
-    tank: NodeId,
-    a: &Springs,
-    w: f64,
-    h: f64,
-    springs: usize,
-    caption: &str,
-) {
+pub fn tank_art_with(b: &mut Builder<'_>, tank: NodeId, a: &Springs, w: f64, h: f64, springs: usize, caption: &str) {
     // The pan: galvanised steel with a rolled lip.
     let pan = draw::rounded(
         draw::rect(
@@ -268,19 +199,9 @@ pub fn tank_art_with(
         ));
         spangle.push(' ');
     }
-    b.add(
-        tank,
-        ui::area("spangle", spangle, w, h, draw::solid("#ffffff14")),
-    );
-    let lip = draw::stroked(
-        draw::rounded(draw::frame("lip", 3.0, 3.0, w - 6.0, h - 6.0), 5.0),
-        "#eef0f1",
-        2.0,
-    );
-    b.add(
-        tank,
-        draw::with_effects(lip, vec![draw::drop_shadow("#00000040", 0.0, 1.0, 1.0)]),
-    );
+    b.add(tank, ui::area("spangle", spangle, w, h, draw::solid("#ffffff14")));
+    let lip = draw::stroked(draw::rounded(draw::frame("lip", 3.0, 3.0, w - 6.0, h - 6.0), 5.0), "#eef0f1", 2.0);
+    b.add(tank, draw::with_effects(lip, vec![draw::drop_shadow("#00000040", 0.0, 1.0, 1.0)]));
     let floor = draw::rounded(
         draw::rect(
             "floor",
@@ -297,12 +218,7 @@ pub fn tank_art_with(
         draw::with_effects(floor, vec![draw::inner_shadow("#00000070", 0.0, 3.0, 6.0)]),
     );
     // Grommets.
-    for (x, y) in [
-        (9.0, 9.0),
-        (w - 9.0, 9.0),
-        (9.0, h - 9.0),
-        (w - 9.0, h - 9.0),
-    ] {
+    for (x, y) in [(9.0, 9.0), (w - 9.0, 9.0), (9.0, h - 9.0), (w - 9.0, h - 9.0)] {
         b.add(
             tank,
             draw::circle(
@@ -313,10 +229,7 @@ pub fn tank_art_with(
                 draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#3a3a3c"), (1.0, "#0b0b0c")]),
             ),
         );
-        b.add(
-            tank,
-            draw::circle("eyelet", x, y, 2.4, draw::solid("#c9ccce")),
-        );
+        b.add(tank, draw::circle("eyelet", x, y, 2.4, draw::solid("#c9ccce")));
     }
     // Springs between the transducers.
     let (tx0, tx1) = (64.0, w - 64.0);
@@ -324,34 +237,10 @@ pub fn tank_art_with(
     for i in 0..springs {
         let y = 30.0 + gap * (i as f64 + 0.5);
         // Hooks from the transducers.
-        ui::line(
-            b,
-            tank,
-            "hook",
-            &[(tx0 + 24.0, y), (tx0 + 46.0, y)],
-            1.6,
-            "#e2e5e7",
-        );
-        ui::line(
-            b,
-            tank,
-            "hook",
-            &[(tx1 - 46.0, y), (tx1 - 24.0, y)],
-            1.6,
-            "#e2e5e7",
-        );
+        ui::line(b, tank, "hook", &[(tx0 + 24.0, y), (tx0 + 46.0, y)], 1.6, "#e2e5e7");
+        ui::line(b, tank, "hook", &[(tx1 - 46.0, y), (tx1 - 24.0, y)], 1.6, "#e2e5e7");
         // The spring: shadow and coil, ringing.
-        spring(
-            b,
-            tank,
-            a,
-            i,
-            (w, h),
-            tx0 + 44.0,
-            tx1 - 44.0,
-            y,
-            (gap * 0.3).min(13.0),
-        );
+        spring(b, tank, a, i, (w, h), tx0 + 44.0, tx1 - 44.0, y, (gap * 0.3).min(13.0));
     }
     transducer(b, tank, tx0, h / 2.0, "Input");
     transducer(b, tank, tx1, h / 2.0, "Output");
@@ -366,16 +255,7 @@ pub fn face() -> Face {
         // ── The tank ───────────────────────────────────────────────────
         let (tx, ty, tw, th) = (64.0, 44.0, 832.0, 150.0);
         ui::plain(b, panel, "Spring Reverb", 146.0, 26.0, 14.0, INK, 800.0);
-        ui::silk_right(
-            b,
-            panel,
-            "Two-spring tank · tube driven",
-            tx + tw,
-            26.0,
-            6.5,
-            DIM,
-            700.0,
-        );
+        ui::silk_right(b, panel, "Two-spring tank · tube driven", tx + tw, 26.0, 6.5, DIM, 700.0);
         let mut tank = draw::frame("Tank", tx, ty, tw, th);
         tank.clips_content = true;
         tank.corner_radii = frame::document::proto::CornerRadii::uniform(6.0);

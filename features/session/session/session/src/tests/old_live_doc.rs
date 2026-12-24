@@ -23,7 +23,14 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 
 use crate::{Person, PersonId, PersonKind, Role};
 

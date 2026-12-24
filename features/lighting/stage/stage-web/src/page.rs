@@ -63,7 +63,12 @@ pub fn use_engine(universes: stage_3d::DmxUniverses) {
 /// song playing is (seconds; none, no song playing), `remote` a WebSocket
 /// carrying a Lights holder's frames.
 #[component]
-pub fn Stage(reader: StageReader, #[props(default = files::VENUE.to_owned())] venue: String, #[props(default)] song: Option<f64>, #[props(default)] remote: Option<String>) -> Element {
+pub fn Stage(
+    reader: StageReader,
+    #[props(default = files::VENUE.to_owned())] venue: String,
+    #[props(default)] song: Option<f64>,
+    #[props(default)] remote: Option<String>,
+) -> Element {
     if !HOSTED.get() {
         SONG.set(song);
     }
@@ -104,13 +109,20 @@ pub fn Stage(reader: StageReader, #[props(default = files::VENUE.to_owned())] ve
 
 /// One frame of the feed; the words the tab says.
 fn step() -> String {
-    let now = web_sys::window().and_then(|window| window.performance()).map_or(0.0, |performance| performance.now());
+    let now = web_sys::window()
+        .and_then(|window| window.performance())
+        .map_or(0.0, |performance| performance.now());
     let (lit, channels) = FEED.with(|feed| {
         let mut feed = feed.borrow_mut();
         let Some(feed) = feed.as_mut() else { return (Lit::Dark, 0) };
         crate::ignition::step(now);
         let lit = feed.step(now, SONG.get());
-        let channels: usize = feed.stage.snapshot().values().map(|levels| levels.iter().filter(|level| **level > 0).count()).sum();
+        let channels: usize = feed
+            .stage
+            .snapshot()
+            .values()
+            .map(|levels| levels.iter().filter(|level| **level > 0).count())
+            .sum();
         (lit, channels)
     });
     LIT.set(lit);
@@ -118,7 +130,10 @@ fn step() -> String {
     mark("data-pictures", &pictures.to_string());
     mark("data-lit", &channels.to_string());
     // Where the holding page says the song is, to a tenth of a second.
-    mark("data-song", &SONG.get().map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.1}")));
+    mark(
+        "data-song",
+        &SONG.get().map_or_else(|| "none".to_owned(), |seconds| format!("{seconds:.1}")),
+    );
     mark("data-fed", lit.key());
     if pictures > 0 {
         mark("data-stage", "drawn");
@@ -129,7 +144,10 @@ fn step() -> String {
 
 /// Sets an attribute on the host element.
 pub(crate) fn mark(name: &str, value: &str) {
-    if let Some(host) = web_sys::window().and_then(|window| window.document()).and_then(|document| document.get_element_by_id(HOST)) {
+    if let Some(host) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(HOST))
+    {
         if host.get_attribute(name).as_deref() != Some(value) {
             let _ = host.set_attribute(name, value);
         }
@@ -161,7 +179,10 @@ async fn start(reader: &StageReader, venue: &str) -> Result<(), String> {
     crate::ignition::keep(venue, files.texts.clone(), files.profile.clone());
     let spend = stage_3d::budget::Spend::on(stage_3d::budget::Screen::Browser);
     let stage = stage_3d::DmxUniverses::new();
-    let mut config = stage_3d::VizConfig { cameras: files.cameras, ..stage_3d::VizConfig::headless(files.venue, 1280, 720) };
+    let mut config = stage_3d::VizConfig {
+        cameras: files.cameras,
+        ..stage_3d::VizConfig::headless(files.venue, 1280, 720)
+    };
     if let Some(haze) = files.look.haze {
         config.haze = haze;
     }
@@ -174,7 +195,11 @@ async fn start(reader: &StageReader, venue: &str) -> Result<(), String> {
     if let Some(output) = files.look.output {
         stage_3d::fixture_profile::set_output_scale(output);
     }
-    let target = stage_3d::web::WebTarget { canvas: format!("#{CANVAS}"), assets: assets_url(), model: files.model.clone() };
+    let target = stage_3d::web::WebTarget {
+        canvas: format!("#{CANVAS}"),
+        assets: assets_url(),
+        model: files.model.clone(),
+    };
     FEED.with(|feed| *feed.borrow_mut() = Some(Feed::new(stage.clone(), files.recording)));
     stage_3d::web::run_web(config, stage, files.gdtf, spend, &target, |app| {
         app.add_systems(bevy::app::Last, || {
@@ -186,7 +211,10 @@ async fn start(reader: &StageReader, venue: &str) -> Result<(), String> {
 
 /// Where the stage's own meshes are served: `stage/meshes/` under the app.
 fn assets_url() -> String {
-    let base = web_sys::window().and_then(|window| window.document()).and_then(|document| document.base_uri().ok().flatten()).unwrap_or_default();
+    let base = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.base_uri().ok().flatten())
+        .unwrap_or_default();
     let base = base.split(['?', '#']).next().unwrap_or_default();
     // The app's folder (`…/studio/`, `…/ignition/`): the stage's page is its `stage/`.
     let folder = base.rfind("/stage/").map_or(base, |at| &base[..=at]);
@@ -196,7 +224,9 @@ fn assets_url() -> String {
 /// The stage's canvas, made the first time and moved into the host element.
 fn attach() -> Result<(), String> {
     let document = web_sys::window().and_then(|window| window.document()).ok_or("no document")?;
-    let host = document.get_element_by_id(HOST).ok_or("the stage's element is not in the page yet")?;
+    let host = document
+        .get_element_by_id(HOST)
+        .ok_or("the stage's element is not in the page yet")?;
     let canvas = match CANVAS_EL.with(|canvas| canvas.borrow().clone()) {
         Some(canvas) => canvas,
         None => {
@@ -213,7 +243,8 @@ fn attach() -> Result<(), String> {
         }
     };
     if canvas.parent_element().as_ref() != Some(&host) {
-        host.append_child(&canvas).map_err(|_| "the page would not take the stage's canvas".to_owned())?;
+        host.append_child(&canvas)
+            .map_err(|_| "the page would not take the stage's canvas".to_owned())?;
     }
     Ok(())
 }
@@ -232,8 +263,14 @@ async fn webgpu() -> Result<(), String> {
         .ok()
         .and_then(|function| function.dyn_into::<js_sys::Function>().ok())
         .ok_or_else(|| NO_WEBGPU.to_owned())?;
-    let promise = request.call0(&gpu).ok().and_then(|promise| promise.dyn_into::<js_sys::Promise>().ok()).ok_or_else(|| NO_ADAPTER.to_owned())?;
-    let adapter = wasm_bindgen_futures::JsFuture::from(promise).await.map_err(|_| NO_ADAPTER.to_owned())?;
+    let promise = request
+        .call0(&gpu)
+        .ok()
+        .and_then(|promise| promise.dyn_into::<js_sys::Promise>().ok())
+        .ok_or_else(|| NO_ADAPTER.to_owned())?;
+    let adapter = wasm_bindgen_futures::JsFuture::from(promise)
+        .await
+        .map_err(|_| NO_ADAPTER.to_owned())?;
     if adapter.is_null() || adapter.is_undefined() {
         return Err(NO_ADAPTER.to_owned());
     }
@@ -248,9 +285,13 @@ fn listen(url: &str) {
     };
     socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
     let heard = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
-        let Ok(buffer) = event.data().dyn_into::<js_sys::ArrayBuffer>() else { return };
+        let Ok(buffer) = event.data().dyn_into::<js_sys::ArrayBuffer>() else {
+            return;
+        };
         let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
-        let now = web_sys::window().and_then(|window| window.performance()).map_or(0.0, |performance| performance.now());
+        let now = web_sys::window()
+            .and_then(|window| window.performance())
+            .map_or(0.0, |performance| performance.now());
         FEED.with(|feed| {
             if let Some(feed) = feed.borrow_mut().as_mut() {
                 feed.heard(&bytes, now);
@@ -274,7 +315,9 @@ fn listen_to_host() {
         }
         if let Ok(buffer) = data.clone().dyn_into::<js_sys::ArrayBuffer>() {
             let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
-            let now = web_sys::window().and_then(|window| window.performance()).map_or(0.0, |performance| performance.now());
+            let now = web_sys::window()
+                .and_then(|window| window.performance())
+                .map_or(0.0, |performance| performance.now());
             FEED.with(|feed| {
                 if let Some(feed) = feed.borrow_mut().as_mut() {
                     feed.heard_engine(&bytes, now);

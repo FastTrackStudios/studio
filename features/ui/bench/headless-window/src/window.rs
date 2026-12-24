@@ -13,8 +13,8 @@ use std::sync::Arc;
 use blitz_dom::node::{ImageData, SpecialElementData, SvgImageData};
 use blitz_dom::{BaseDocument, Document as _, DocumentConfig, Node, NodeId};
 use blitz_traits::events::{
-    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers, MouseEventButton,
-    MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
+    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, Code, Key, KeyState, Location, Modifiers,
+    MouseEventButton, MouseEventButtons, PointerCoords, PointerDetails, UiEvent,
 };
 use blitz_traits::shell::{ColorScheme, Viewport};
 use dioxus::prelude::VirtualDom;
@@ -117,7 +117,9 @@ impl blitz_traits::net::NetProvider for DataUrls {
         if request.url.scheme() != "data" {
             return;
         }
-        let Some(bytes) = data_url_bytes(request.url.as_str()) else { return };
+        let Some(bytes) = data_url_bytes(request.url.as_str()) else {
+            return;
+        };
         handler.bytes(request.url.to_string(), blitz_traits::net::Bytes::from(bytes));
     }
 }
@@ -136,7 +138,11 @@ fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
         b'/' | b'_' => Some(63),
         _ => None,
     };
-    let digits: Vec<u8> = body.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').map(value).collect::<Option<_>>()?;
+    let digits: Vec<u8> = body
+        .bytes()
+        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
+        .map(value)
+        .collect::<Option<_>>()?;
     let mut out = Vec::with_capacity(digits.len() * 3 / 4);
     for chunk in digits.chunks(4) {
         let n = chunk.iter().enumerate().fold(0u32, |n, (i, d)| n | (u32::from(*d) << (18 - 6 * i)));
@@ -282,7 +288,9 @@ impl Headless {
     /// False when a modifier's name isn't one.
     pub fn press(&mut self, combo: &str, now_ms: f64) -> bool {
         let mut parts: Vec<&str> = combo.split('+').map(str::trim).collect();
-        let Some(key) = parts.pop().filter(|key| !key.is_empty()) else { return false };
+        let Some(key) = parts.pop().filter(|key| !key.is_empty()) else {
+            return false;
+        };
         let mut held = Modifiers::empty();
         for part in parts {
             held |= match part.to_ascii_lowercase().as_str() {
@@ -345,9 +353,9 @@ impl Headless {
     /// is moved a few pixels, so separate steps never make one however long
     /// the frames between them took to draw.
     pub fn down(&mut self, at: At, now_ms: f64) {
-        let again = self.pressed.is_some_and(|(was, when)| {
-            when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX
-        });
+        let again = self
+            .pressed
+            .is_some_and(|(was, when)| when != now_ms && (was.0 - at.0).abs() <= SAME_SPOT_PX && (was.1 - at.1).abs() <= SAME_SPOT_PX);
         self.nudged = if again { (SAME_SPOT_PX + 1.0, 0.0) } else { (0.0, 0.0) };
         let at = self.moved(at);
         self.pressed = Some((at, now_ms));
@@ -363,7 +371,11 @@ impl Headless {
     pub fn move_to(&mut self, at: At, pressed: bool, now_ms: f64) {
         let at = if pressed { self.moved(at) } else { at };
         self.pointer = Some(at);
-        let buttons = if pressed { MouseEventButtons::Primary } else { MouseEventButtons::None };
+        let buttons = if pressed {
+            MouseEventButtons::Primary
+        } else {
+            MouseEventButtons::None
+        };
         self.send(UiEvent::PointerMove(self.pointer_event(at, buttons)), now_ms);
     }
 
@@ -456,7 +468,11 @@ impl Headless {
 
     fn key_as(&mut self, name: &str, states: &[KeyState], now_ms: f64) {
         let single = name.chars().count() == 1;
-        let key = if single { Key::Character(name.into()) } else { name.parse().unwrap_or_else(|_| Key::Character(name.into())) };
+        let key = if single {
+            Key::Character(name.into())
+        } else {
+            name.parse().unwrap_or_else(|_| Key::Character(name.into()))
+        };
         for &state in states {
             let event = BlitzKeyEvent {
                 key: key.clone(),
@@ -468,7 +484,14 @@ impl Headless {
                 state,
                 text: single.then(|| name.into()),
             };
-            self.send(if state == KeyState::Pressed { UiEvent::KeyDown(event) } else { UiEvent::KeyUp(event) }, now_ms);
+            self.send(
+                if state == KeyState::Pressed {
+                    UiEvent::KeyDown(event)
+                } else {
+                    UiEvent::KeyUp(event)
+                },
+                now_ms,
+            );
             // On macOS a text field edits by AppKit's standard key bindings,
             // which a real window sends beside the key (Blitz leaves
             // Backspace to them there): sent as AppKit would.
@@ -559,7 +582,13 @@ impl Headless {
             let mut inner = self.document.inner_mut();
             blitz_paint::paint_scene(&mut scene, &mut inner, 1.0, w, h, 0, 0);
         }
-        FrameCost { work, resolve, scene: started.elapsed(), commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(), page_changed }
+        FrameCost {
+            work,
+            resolve,
+            scene: started.elapsed(),
+            commands: scene.commands.len() + scene.shared.iter().map(|part| part.commands.len()).sum::<usize>(),
+            page_changed,
+        }
     }
 
     /// What's due run and the page laid out, as a frame begins: the time
@@ -632,7 +661,11 @@ impl Headless {
             },
             &mut buffer,
         );
-        Picture { width: w, height: h, rgba: buffer }
+        Picture {
+            width: w,
+            height: h,
+            rgba: buffer,
+        }
     }
 }
 
@@ -717,8 +750,12 @@ fn transformed(doc: &BaseDocument, node: &Node, rect: Rect) -> Rect {
     if !moved {
         return rect;
     }
-    let (left, right) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.0), hi.max(corner.0)));
-    let (top, bottom) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.1), hi.max(corner.1)));
+    let (left, right) = corners
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.0), hi.max(corner.0)));
+    let (top, bottom) = corners
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(lo, hi), corner| (lo.min(corner.1), hi.max(corner.1)));
     (left as f32, top as f32, (right - left) as f32, (bottom - top) as f32)
 }
 
@@ -732,7 +769,13 @@ pub fn missing_glyphs(tree: &Tree) -> Vec<(String, char)> {
     let charmap = font.charmap();
     tree.elements
         .iter()
-        .flat_map(|element| element.text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).map(move |c| (element.text.clone(), c)))
+        .flat_map(|element| {
+            element
+                .text
+                .chars()
+                .filter(|c| !c.is_whitespace() && !c.is_control())
+                .map(move |c| (element.text.clone(), c))
+        })
         .filter(|(_, c)| charmap.map(*c).is_none())
         .collect()
 }
@@ -904,8 +947,16 @@ mod tests {
         let mut screen = Headless::new(VirtualDom::new(Clicks), (300, 300), 0.0);
         let counts = |screen: &Headless| {
             let tree = screen.tree();
-            let button = tree.elements.iter().find(|e| e.attr("data-clicks").is_some()).expect("the button").clone();
-            (button.attr("data-clicks").unwrap().to_owned(), button.attr("data-doubles").unwrap().to_owned())
+            let button = tree
+                .elements
+                .iter()
+                .find(|e| e.attr("data-clicks").is_some())
+                .expect("the button")
+                .clone();
+            (
+                button.attr("data-clicks").unwrap().to_owned(),
+                button.attr("data-doubles").unwrap().to_owned(),
+            )
         };
         let click = |screen: &mut Headless, now_ms: f64| {
             screen.down((50.0, 50.0), now_ms);
@@ -931,7 +982,11 @@ mod tests {
         assert_eq!(header.shown, header.rect, "the header itself is seen");
         let below = header.rect.1 + header.rect.3;
         assert_eq!(below - row.rect.1, 20.0, "the row starts under the header");
-        assert_eq!((row.shown.1, row.shown.3), (below, 10.0), "only the row's part below the header is seen");
+        assert_eq!(
+            (row.shown.1, row.shown.3),
+            (below, 10.0),
+            "only the row's part below the header is seen"
+        );
     }
 }
 

@@ -38,7 +38,11 @@ impl Recording {
         if raw.is_empty() || !raw.len().is_multiple_of(frame) {
             return Err(format!("{} bytes aren't whole frames of {frame}", raw.len()));
         }
-        Ok(Recording { hz, universes: universes.to_vec(), raw })
+        Ok(Recording {
+            hz,
+            universes: universes.to_vec(),
+            raw,
+        })
     }
 
     /// A recording packed with zlib, as the goldens are.
@@ -48,7 +52,9 @@ impl Recording {
     /// It doesn't inflate, or [`Recording::from_raw`]'s.
     pub fn from_packed(packed: &[u8], hz: u32, universes: &[u16]) -> Result<Recording, String> {
         let mut raw = Vec::new();
-        flate2::read::ZlibDecoder::new(packed).read_to_end(&mut raw).map_err(|why| format!("the recording doesn't inflate: {why}"))?;
+        flate2::read::ZlibDecoder::new(packed)
+            .read_to_end(&mut raw)
+            .map_err(|why| format!("the recording doesn't inflate: {why}"))?;
         Recording::from_raw(raw, hz, universes)
     }
 
@@ -120,7 +126,14 @@ pub fn held_frames(bytes: &[(u16, u16, u8)]) -> std::collections::BTreeMap<u16, 
 /// Plays `recording` into `stage` at its rate while `live` (what the wire
 /// writes) has had nothing, and `live`'s frames once it has, unless a look
 /// is `held`; until `stop`. What it shows now is in `showing`.
-pub fn play(stage: DmxUniverses, live: DmxUniverses, recording: Option<Recording>, held: Held, stop: Arc<AtomicBool>, showing: Arc<std::sync::Mutex<Lights>>) -> std::thread::JoinHandle<()> {
+pub fn play(
+    stage: DmxUniverses,
+    live: DmxUniverses,
+    recording: Option<Recording>,
+    held: Held,
+    stop: Arc<AtomicBool>,
+    showing: Arc<std::sync::Mutex<Lights>>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let began = Instant::now();
         let tick = Duration::from_secs(1) / recording.as_ref().map_or(40, |recording| recording.hz);

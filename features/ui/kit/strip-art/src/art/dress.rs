@@ -106,11 +106,7 @@ pub fn label_legend(panel: Panel, lit: bool, solo: bool) -> Option<Color> {
 /// The track panel's buttons occupy rows 1..20 of a 24-row cell; the
 /// mixer's fill theirs.
 pub fn label_body(panel: Panel) -> (f32, f32) {
-    if panel.is_track() {
-        (1.0 / 24.0, 20.0 / 24.0)
-    } else {
-        (0.0, 1.0)
-    }
+    if panel.is_track() { (1.0 / 24.0, 20.0 / 24.0) } else { (0.0, 1.0) }
 }
 
 /// Everything a mute button needs, for the image `art` names.

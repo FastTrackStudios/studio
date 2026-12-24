@@ -107,7 +107,10 @@ fn arrivals(audio: &[f32], starts: &[(u8, usize)]) -> Vec<Option<f64>> {
             let near = |frame: usize| f0(&left, frame).is_some_and(|f| (1200.0 * (f / want).log2()).abs() < 40.0);
             let from = grid.saturating_sub(RATE as usize * 2 / 5);
             let to = grid + RATE as usize * 3 / 5;
-            (from..to).step_by(hop).find(|&frame| (0..6).all(|k| near(frame + k * hop))).map(|frame| (frame as f64 - grid as f64) * 1000.0 / f64::from(RATE))
+            (from..to)
+                .step_by(hop)
+                .find(|&frame| (0..6).all(|k| near(frame + k * hop)))
+                .map(|frame| (frame as f64 - grid as f64) * 1000.0 / f64::from(RATE))
         })
         .collect()
 }
@@ -346,12 +349,21 @@ fn main() {
         ])
         .expect("the renders");
     // When each note's pitch arrives, timeline and live, against its grid.
-    let grid: Vec<(u8, usize)> = PHRASE.iter().skip(1).map(|(pitch, start, ..)| (*pitch, (start * QN as f64).round() as usize)).collect();
+    let grid: Vec<(u8, usize)> = PHRASE
+        .iter()
+        .skip(1)
+        .map(|(pitch, start, ..)| (*pitch, (start * QN as f64).round() as usize))
+        .collect();
     let (on_timeline, played_live) = (arrivals(&played, &grid), arrivals(&live, &grid));
     let mut table = String::from("| note | grid (s) | timeline: pitch arrives | live: pitch arrives |\n|---|---|---|---|\n");
     let shown = |at: Option<f64>| at.map_or("(not found)".to_owned(), |ms| format!("{ms:+.0} ms"));
     for (((pitch, grid), timeline), live) in grid.iter().zip(&on_timeline).zip(&played_live) {
-        table.push_str(&format!("| {pitch} | {:.2} | {} | {} |\n", *grid as f64 / f64::from(RATE), shown(*timeline), shown(*live)));
+        table.push_str(&format!(
+            "| {pitch} | {:.2} | {} | {} |\n",
+            *grid as f64 / f64::from(RATE),
+            shown(*timeline),
+            shown(*live)
+        ));
     }
     print!("{table}");
     std::fs::write(folder.join("arrivals.md"), &table).expect("the table writes");

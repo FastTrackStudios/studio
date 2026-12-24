@@ -3,10 +3,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::transport;
 use processor::{Format, Rig};
 use time::{Block, SampleRate};
 use transport::{TransportAction::*, TransportState};
-use crate::transport;
 
 architect::rt::count_allocations!();
 

@@ -37,7 +37,12 @@ impl Measure {
     /// `item`'s, on `tempo`.
     pub fn of(item: &Item, tempo: &TempoMap) -> Measure {
         match item.ruler.own_map() {
-            Some(map) => Measure { map, start: 0.0, offset: 0.0, rate: 1.0 },
+            Some(map) => Measure {
+                map,
+                start: 0.0,
+                offset: 0.0,
+                rate: 1.0,
+            },
             None => {
                 let at = Seconds(item.position);
                 Measure {
@@ -97,11 +102,15 @@ pub fn seconds_of(item: &Item, tempo: &TempoMap, timebase: Timebase, ticks: f64)
     if item.ruler == Ruler::Time {
         return None;
     }
-    item.placed(timebase).time_of_content_beats(tempo, Beats(ticks / TPQ)).map(|at| at.0)
+    item.placed(timebase)
+        .time_of_content_beats(tempo, Beats(ticks / TPQ))
+        .map(|at| at.0)
 }
 
 /// The content tick of `item` playing at project second `seconds`:
 /// [`seconds_of`]'s inverse, for drawing someone else's pointer.
 pub fn ticks_at(item: &Item, tempo: &TempoMap, timebase: Timebase, seconds: f64) -> Option<f64> {
-    item.placed(timebase).content_beats_at(tempo, Seconds(seconds)).map(|beats| beats.0 * TPQ)
+    item.placed(timebase)
+        .content_beats_at(tempo, Seconds(seconds))
+        .map(|beats| beats.0 * TPQ)
 }

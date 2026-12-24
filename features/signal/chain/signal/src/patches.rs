@@ -56,7 +56,11 @@ impl Patches {
     #[must_use]
     pub fn picked(&self, value: f64) -> Option<usize> {
         let last = self.patches.len().checked_sub(1)?;
-        let at = if value.is_finite() && value > 0.0 { (value + 0.5) as usize } else { 0 };
+        let at = if value.is_finite() && value > 0.0 {
+            (value + 0.5) as usize
+        } else {
+            0
+        };
         Some(at.min(last))
     }
 }

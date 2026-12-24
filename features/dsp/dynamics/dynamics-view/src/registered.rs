@@ -3,11 +3,11 @@
 //! the `comp` contract's parameters, with the curve its threshold, ratio
 //! and knee set ([`curve`]) as its picture.
 
+use comp::id;
 use dioxus::prelude::*;
 use face::hardware::{self, Design};
 use face::{FaceProps, ProcessorFaces};
 use face_form::FormFactor;
-use comp::id;
 
 /// The compressor's processor id.
 pub const PROCESSOR: &str = "fts:comp";
@@ -69,15 +69,39 @@ fn picture(face: &FaceProps, width: f64, height: f64) -> Element {
 fn comp(props: FaceProps) -> Element {
     // The compact face edits the same note divisions as the full panel.
     static ATTACK_SYNC: Design = Design {
-        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK_NOTE, id::RELEASE, id::KNEE, id::MAKEUP, id::MIX],
+        knobs: &[
+            id::THRESHOLD,
+            id::RATIO,
+            id::ATTACK_NOTE,
+            id::RELEASE,
+            id::KNEE,
+            id::MAKEUP,
+            id::MIX,
+        ],
         ..DESIGN
     };
     static RELEASE_SYNC: Design = Design {
-        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK, id::RELEASE_NOTE, id::KNEE, id::MAKEUP, id::MIX],
+        knobs: &[
+            id::THRESHOLD,
+            id::RATIO,
+            id::ATTACK,
+            id::RELEASE_NOTE,
+            id::KNEE,
+            id::MAKEUP,
+            id::MIX,
+        ],
         ..DESIGN
     };
     static BOTH_SYNC: Design = Design {
-        knobs: &[id::THRESHOLD, id::RATIO, id::ATTACK_NOTE, id::RELEASE_NOTE, id::KNEE, id::MAKEUP, id::MIX],
+        knobs: &[
+            id::THRESHOLD,
+            id::RATIO,
+            id::ATTACK_NOTE,
+            id::RELEASE_NOTE,
+            id::KNEE,
+            id::MAKEUP,
+            id::MIX,
+        ],
         ..DESIGN
     };
     let synced = |key| hardware::plain_of(&props, key, 0.0) >= 0.5;

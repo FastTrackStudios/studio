@@ -153,13 +153,20 @@ impl BarrLoop {
     /// What a trip loses at `hz`, dB, without the Decay Rate EQ.
     fn natural_loss_db(&self, hz: f64) -> f64 {
         let z = loop_eq::unit_delay(hz, self.sample_rate);
-        self.sections.iter().map(|s| loop_eq::loss_db(self.gain * s.damp.response(z).norm())).sum()
+        self.sections
+            .iter()
+            .map(|s| loop_eq::loss_db(self.gain * s.damp.response(z).norm()))
+            .sum()
     }
 
     /// How long the ring rings at `hz`, s.
     #[must_use]
     pub fn tail_t60(&self, hz: f64) -> f64 {
-        let trip: f64 = self.sections.iter().map(|s| s.ap.iter().fold(num::count_to_f64(s.len), |len, ap| len + ap.len)).sum();
+        let trip: f64 = self
+            .sections
+            .iter()
+            .map(|s| s.ap.iter().fold(num::count_to_f64(s.len), |len, ap| len + ap.len))
+            .sum();
         let loss = self.natural_loss_db(hz) - self.decay_eq.db_at(hz, self.sample_rate);
         loop_eq::loop_t60(trip / self.sample_rate, loss)
     }

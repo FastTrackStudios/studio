@@ -53,7 +53,14 @@ const KNOBS: [(&str, &[Aim]); 16] = [
     // The drive board, every stage: a capture's input, a saturator's drive.
     (
         "Drive",
-        &[(&["boost-pedal", "drive-1", "drive-2", "drive-3", "kilt"], "input_db", Move::Add(12.0)), (&["drive"], "drive", Move::Lin)],
+        &[
+            (
+                &["boost-pedal", "drive-1", "drive-2", "drive-3", "kilt"],
+                "input_db",
+                Move::Add(12.0),
+            ),
+            (&["drive"], "drive", Move::Lin),
+        ],
     ),
     // The amps' drive: their captures' input.
     ("Gain", &[(&["amp", "amp-r", "hammer"], "input_db", Move::Add(12.0))]),
@@ -65,7 +72,10 @@ const KNOBS: [(&str, &[Aim]); 16] = [
     // The tremolo's depth.
     ("Motion", &[(&["trem"], "depth", Move::Lin)]),
     // The boost's level, ±6 dB.
-    ("Boost", &[(&["boost"], "output_gain", Move::Add(6.0)), (&["boost"], "gain_db", Move::Add(6.0))]),
+    (
+        "Boost",
+        &[(&["boost"], "output_gain", Move::Add(6.0)), (&["boost"], "gain_db", Move::Add(6.0))],
+    ),
     // How strong: the delays' feedback and level.
     ("Delay", &[(DELAYS, "feedback", Move::Some(0.65)), (DELAYS, "mix", Move::Wet)]),
     // How big: the reverbs' decay and level.
@@ -73,14 +83,22 @@ const KNOBS: [(&str, &[Aim]); 16] = [
     // The whole wash: wet levels, a little feedback and decay.
     (
         "Space",
-        &[(DELAYS, "mix", Move::Wet), (VERBS, "mix", Move::Wet), (DELAYS, "feedback", Move::Some(0.3)), (VERBS, "decay", Move::Some(0.3))],
+        &[
+            (DELAYS, "mix", Move::Wet),
+            (VERBS, "mix", Move::Wet),
+            (DELAYS, "feedback", Move::Some(0.3)),
+            (VERBS, "decay", Move::Some(0.3)),
+        ],
     ),
     // The wet ducking under the playing.
     ("Clarity", &[(DELAYS, "duck", Move::Lin), (VERBS, "duck", Move::Lin)]),
     // 0 = mono: the reverbs' and the modulation's width.
     ("Width", &[(VERBS, "width", Move::Wet), (POST_MOD, "width", Move::Wet)]),
     // The patch's level, ±6 dB.
-    ("Output", &[(&["limit"], "in_gain", Move::Add(6.0)), (&["trim"], "gain_db", Move::Add(6.0))]),
+    (
+        "Output",
+        &[(&["limit"], "in_gain", Move::Add(6.0)), (&["trim"], "gain_db", Move::Add(6.0))],
+    ),
 ];
 
 /// The knob names, in the bar's order.
@@ -115,7 +133,14 @@ fn aim(block: &Block, param: &str, how: Move) -> Option<MacroTarget> {
     if (max - min).abs() < f32::EPSILON {
         return None;
     }
-    Some(MacroTarget { lane: "Main".into(), block: block.id.clone(), param: param.into(), mode: MacroMode::Set, min, max })
+    Some(MacroTarget {
+        lane: "Main".into(),
+        block: block.id.clone(),
+        param: param.into(),
+        mode: MacroMode::Set,
+        min,
+        max,
+    })
 }
 
 /// The Amp EQ's tilt: its lowest band down as its highest comes up.
@@ -147,14 +172,20 @@ pub fn old_macros(blocks: &[Block]) -> Vec<Macro> {
             } else {
                 aims.iter()
                     .flat_map(|&(ids, param, how)| {
-                        ids.iter().filter_map(move |id| blocks.iter().find(|b| b.id == *id)).filter_map(move |b| aim(b, param, how))
+                        ids.iter()
+                            .filter_map(move |id| blocks.iter().find(|b| b.id == *id))
+                            .filter_map(move |b| aim(b, param, how))
                     })
                     .collect()
             };
             // At rest, its middle; with nothing to move, a level knob off.
             let level = !matches!(name, "Gain" | "Tone" | "Width" | "Output" | "Delay" | "Reverb" | "Space");
             let rest = if targets.is_empty() && level { 0.0 } else { 0.5 };
-            Macro { name: name.into(), targets, value: parameters::Normalized::new(rest) }
+            Macro {
+                name: name.into(),
+                targets,
+                value: parameters::Normalized::new(rest),
+            }
         })
         .collect()
 }
@@ -192,7 +223,11 @@ pub fn set_offset(chain: &mut Chain, name: &str, offset: f64) -> bool {
     let m = offset.clamp(-1.0, 1.0);
     let value = if m >= 0.0 { rest + (1.0 - rest) * m } else { rest + rest * m };
     knob.value = parameters::Normalized::new(value);
-    let moved: Vec<(String, String, f32)> = knob.targets.iter().map(|t| (t.block.clone(), t.param.clone(), t.at(knob.value))).collect();
+    let moved: Vec<(String, String, f32)> = knob
+        .targets
+        .iter()
+        .map(|t| (t.block.clone(), t.param.clone(), t.at(knob.value)))
+        .collect();
     for (block, param, plain) in moved {
         if let Some(b) = chain.lanes.iter_mut().flat_map(|l| l.blocks.iter_mut()).find(|b| b.id == block) {
             b.params.insert(param, f64::from(plain));
