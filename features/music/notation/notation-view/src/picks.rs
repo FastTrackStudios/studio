@@ -12,7 +12,7 @@ use chart::{Articulation, ChartAction, ChartPage, ChartViewAction, NoteMark};
 use keyflow_lang::edit::close_up::{close_up, whole_bars};
 use keyflow_lang::edit::music::{Event, MARKS};
 use keyflow_lang::edit::notes::{self, Change, Phrase, Pick};
-use keyflow_lang::edit::{Duration, EventKind, Mode, Outcome, Pos, Score, Target, Value};
+use keyflow_lang::edit::{Duration, EventKind, Mode, Outcome, Pos, Score, Target, Value, slashes};
 use tool::{Anchor, Geometry, Point, Rect};
 
 use crate::gesture::{self, Editing, Selected};
@@ -34,8 +34,8 @@ pub enum Drag {
     Box(Rect),
 }
 
-/// The note or rest `anchor` is. A slash isn't one: it is its beat, where a
-/// chord symbol goes.
+/// The note, rest or melody's slash `anchor` is. A bar of chords' slash is
+/// none of them: it is its beat, where a chord symbol goes.
 fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     let nth = match anchor.kind.as_str() {
         "note" => Some(anchor.num("nth") as u8),
@@ -51,15 +51,16 @@ fn pick_of(score: &Score, anchor: &Anchor) -> Option<Pick> {
     // Under a bar of chords with no line written is a bar's rest: what's
     // drawn there is the chords' slashes and rests, not it.
     let chords_own = match nth {
-        Some(_) => !is_pitched(score, pick),
+        Some(_) => notes::event_of(score, pick).is_none_or(|event| event.kind == EventKind::Rest),
         None => pick.tick != at.tick && score.voice_bars(pick.voice).get(pick.bar).is_some_and(|bar| !bar.written),
     };
     (!chords_own && is_note(score, pick)).then_some(pick)
 }
 
-/// Whether `pick` is a note or a rest, not a slash.
+/// Whether `pick` is a note or a rest, or a slash of a melody: not the
+/// chords' slash.
 fn is_note(score: &Score, pick: Pick) -> bool {
-    notes::event_of(score, pick).is_some_and(|event| event.kind != EventKind::Slash)
+    notes::event_of(score, pick).is_some_and(|event| event.kind != EventKind::Slash || slashes::of_melody(score, pick))
 }
 
 /// Whether `pick` is a note, not a rest.
@@ -140,7 +141,7 @@ fn beat_of(page: &ChartPage, pick: Pick) -> Selected {
     }
 }
 
-/// The notes and rests of `picks`, the slashes among them left out.
+/// The notes and rests of `picks`, the chords' slashes among them left out.
 fn only_notes(score: &Score, mut picks: Vec<Pick>) -> Vec<Pick> {
     picks.retain(|pick| is_note(score, *pick));
     picks
@@ -359,6 +360,12 @@ std::thread_local! {
     static KEPT: std::cell::RefCell<Option<Phrase>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Whether notes have been copied: there is something to paste.
+#[must_use]
+pub fn copied() -> bool {
+    KEPT.with_borrow(Option::is_some)
+}
+
 /// The notes selected copied, cut, or written again after themselves, or
 /// those copied before pasted at what is selected. None when it isn't one
 /// of these.
@@ -458,6 +465,43 @@ fn clipboard(context: &mut Context, action: ChartViewAction) -> Option<Option<Ch
     }
 }
 
+/// Every bar taken out that the notes selected fill, or that is selected,
+/// when they are several: the last one's edit, those of the others left in
+/// [`Context::more`]. All of them or none, with why. None when it's another
+/// action, one bar, or part of one.
+fn remove_bars(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
+    if action != ChartViewAction::ChartRemoveBar || context.input.mode().is_input() || context.editing.typing.is_some() {
+        return None;
+    }
+    let model = context.model.clone()?;
+    let picks = &context.input.state.picks;
+    let (from, to) = match context.editing.selected {
+        Selected::Bars { from, to } => (from.min(to), from.max(to)),
+        Selected::Beat { .. } if whole_bars(&model.score, picks) => (picks.first()?.bar as u32 + 1, picks.last()?.bar as u32 + 1),
+        _ => return None,
+    };
+    if from == to {
+        return None;
+    }
+    // The last first: those before it keep their numbers.
+    let mut edits = (from..=to).rev().map(|bar| ChartAction::RemoveBar { bar }).collect::<Vec<_>>();
+    let tried = edits
+        .iter()
+        .try_fold(model.text.clone(), |text, edit| chart_editing::edit_text(&text, edit));
+    if let Err(why) = tried {
+        context.said = Some(why.to_string());
+        return Some(None);
+    }
+    context.more = edits.split_off(1);
+    context.editing = Editing {
+        selected: Selected::Bar(from),
+        typing: None,
+    };
+    context.pick_bars();
+    context.said = None;
+    Some(edits.pop())
+}
+
 /// `action` on the notes selected in Normal mode: them moved, changed, or
 /// others selected instead. None when it isn't theirs: Normal mode's own.
 pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<ChartAction>> {
@@ -468,7 +512,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
     if crate::similar::run(context, action).is_some() {
         return Some(None);
     }
-    if let Some(done) = crate::regroup::run(context, action) {
+    if let Some(done) = crate::regroup::run(context, action).or_else(|| remove_bars(context, action)) {
         return Some(done);
     }
     if context.input.mode().is_input() || context.editing.typing.is_some() || context.input.state.picks.is_empty() {
@@ -517,7 +561,7 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             }
             // A note's name: note input begins here with it, as MuseScore's.
             A::ChartLetter { .. } => return Some(enter(context, &model, first, action)),
-            // Whole bars are the bar's own to take out.
+            // A whole bar is the bar's own to take out.
             A::ChartRemoveBar if !whole_bars(score, picks) => return Some(context.edit(|picks, score| close_up(score, picks))),
             _ => {}
         }
@@ -564,6 +608,9 @@ pub fn run(context: &mut Context, action: ChartViewAction) -> Option<Option<Char
             mark: NoteMark::Staccatissimo,
         } => Change::Mark(mark("staccatissimo")?),
         A::ToggleNoteMark { mark: NoteMark::Fall } => Change::Mark(mark("fall")?),
+        A::ToggleNoteMark { mark: NoteMark::Flam } => Change::Mark(mark("flam")?),
+        A::ToggleNoteMark { mark: NoteMark::Drag } => Change::Mark(mark("drag")?),
+        A::AddGraceNote => Change::Grace,
         // The band's stop is a chord's.
         A::ToggleChordMark { articulation } => Change::Mark(mark(mark_name(articulation)?)?),
         A::ChartDelete | A::EnterRest => Change::Delete,
@@ -590,7 +637,7 @@ fn mark(name: &str) -> Option<u8> {
     MARKS.iter().position(|known| *known == name).and_then(|i| u8::try_from(i).ok())
 }
 
-/// The note or rest beside `pick`, slashes passed over.
+/// The note or rest beside `pick`, the chords' slashes passed over.
 fn beside(score: &Score, pick: Pick, forward: bool) -> Option<Pick> {
     std::iter::successors(notes::beside(score, pick, forward), |at| notes::beside(score, *at, forward)).find(|at| is_note(score, *at))
 }

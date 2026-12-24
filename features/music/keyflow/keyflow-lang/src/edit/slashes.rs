@@ -42,6 +42,7 @@ pub(super) fn toggle(score: &mut Score, picks: &mut Vec<Pick>) -> Result<Outcome
         for pick in notes {
             replace(score, pick, |event| Event {
                 marks: event.marks,
+                grace: event.grace,
                 ..slash(event.duration)
             });
             changed.insert(pick.bar);
@@ -52,6 +53,7 @@ pub(super) fn toggle(score: &mut Score, picks: &mut Vec<Pick>) -> Result<Outcome
             let pitch = pitch_near(score, pick);
             replace(score, pick, |event| Event {
                 marks: event.marks,
+                grace: event.grace,
                 ..Event::note(pitch, event.duration)
             });
             changed.insert(pick.bar);

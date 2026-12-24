@@ -1883,11 +1883,18 @@ impl InputState {
         let Some((bar, i)) = self.selected_event(score) else {
             return Outcome::refuse("Nothing selected to change");
         };
+        let key = score.key;
         let b = &mut score.bars[bar];
         let Some(old) = b.events[i].pitch() else {
             return Outcome::refuse("A rest has no pitch");
         };
         let new = to(old);
+        // Its grace notes go as many steps as it does, in the key.
+        b.events[i].grace = b.events[i].grace.map(|grace| {
+            let grace = Pitch::from_step(grace?.step() + new.step() - old.step());
+            let alter = key[grace.step().rem_euclid(7) as usize];
+            Some(Pitch::new(grace.letter, alter, grace.octave))
+        });
         let mut j = i;
         loop {
             b.events[j].kind = EventKind::Note(new);

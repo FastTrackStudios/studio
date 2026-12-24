@@ -1,0 +1,132 @@
+// Keyflow edited by finger, in headless Chrome with touch events, at a phone's
+// size and a tablet's at once: the bar at the chart's foot (every key 44 px,
+// the bar edited clear of it), tapping, extending and the handles, the chord
+// pad and a chord carried to another beat, notes by tap, by the loupe and by
+// the piano, two- and three-finger undo and redo, a pinch, and a swipe that
+// only scrolls. Screenshots go to the shots folder.
+//
+//   node tests/web/keyflow-touch.mjs <public dir> <shots dir> [phone|tablet]
+
+import { mkdir, writeFile } from "node:fs/promises"; import { join } from "node:path";
+import { browser, serve } from "./hub-check.mjs";
+
+const [, , root, out, only] = process.argv; await mkdir(out, { recursive: true });
+const server = await serve(root), origin = `http://127.0.0.1:${server.address().port}`, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+let bad = 0;
+const run = async ([name, width, height]) => {
+  const { page, errors, close } = await browser();
+  const check = (what, ok, more = "") => { if (!ok) bad++; console.log(ok ? "ok  " : "FAIL", name, what, ok ? "" : more); };
+  const ev = async (e) => (await page("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result.value;
+  const until = async (e, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(60)) if (await ev(`!!(${e})`)) return true; return false; };
+  const shot = async (n) => writeFile(join(out, `${name}-${n}.png`), Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  const touch = (type, points) => page("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  const tap = async (x, y) => { await touch("touchStart", [[x, y]]); await wait(30); await touch("touchEnd", []); await wait(250); };
+  const rect = (s) => ev(`(() => { const e = document.querySelector(${JSON.stringify(s)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
+  const on = async (s) => { const r = await rect(s); if (!r) { check(`there is ${s}`, false); return; } await tap(r.cx, r.cy); };
+  const key = (k) => on(`[data-touch-key="${k}"]`);
+  const lit = (k) => ev(`document.querySelector('[data-touch-key="${k}"]')?.dataset.lit === "true"`);
+  const count = (kind) => ev(`document.querySelectorAll('[data-anchor][data-kind="${kind}"]').length`);
+  const names = (kind) => ev(`[...document.querySelectorAll('[data-anchor][data-kind="${kind}"]')].map((e) => e.getAttribute("aria-label")).join("|")`);
+  const drawn = () => until(`document.querySelector('[data-engraved-drawing="false"]')`);
+  const status = () => ev(`(() => { const t = document.body.innerText.match(/Bars? \\d+(( to |, |–)[^\\n]*)?/g); return t ? t.at(-1) : ""; })()`);
+  const scroll = () => ev(`(() => { let e = document.querySelector("[data-engraved-press]"); while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) e = e.parentElement; return e ? [e.scrollLeft, e.scrollTop] : null; })()`);
+  // Held, dragged, looked at while held, lifted.
+  const hold = async (x, y, dx, dy, look) => {
+    await touch("touchStart", [[x, y]]); await wait(320);
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[x + (dx * i) / 8, y + (dy * i) / 8]]); await wait(16); }
+    await wait(120); const seen = look ? await look() : null;
+    await touch("touchEnd", []); await wait(350); await drawn(); return seen;
+  };
+  const step = async (what, f) => { try { await f(); } catch (e) { check(what, false, String(e).slice(0, 200)); } };
+  try {
+    await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+    await page("Page.navigate", { url: `${origin}/?fixture` });
+    await until(`document.querySelector('[data-library-kind="chart"], [data-engraved-press]')`, 30000);
+    if (name === "phone") await on('[data-library-chart="Paper Boats"], [data-library-kind="chart"]');
+    await until(`document.querySelector('[data-anchor][data-kind="bar"]')`, 30000); await wait(500);
+    const bar = (n) => rect(`[data-anchor][data-kind="bar"][data-bar="${n}"]`);
+    if (name === "phone") { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
+    check("the bar is at the foot", await until(`document.querySelector('[data-touch-bar="Select"]')`)); await wait(400); await shot("1-select");
+    if (name === "tablet") {
+      const wide = async () => (await rect("[data-touch-bar]")).w > width * 0.95;
+      check("the palette gives its room to the chart", await wide()); const inside = await ev(`(() => { const e = document.querySelector('[data-title-button="palette"]'), r = e.getBoundingClientRect(); return [r.x + 2, r.right - 2].every((x) => e.contains(document.elementFromPoint(x, r.y + r.height / 2))); })()`); check("the palette's button is clear of the transport", inside); await on('[data-title-button="palette"]'); await wait(400);
+      check("its button brings it back", !(await wide())); await on('[data-title-button="palette"]'); await wait(400);
+      check("and puts it away", await wide()); await drawn();
+    }
+    const keys = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, Math.round(r.width * 10) / 10, r.height, r.right]; })`);
+    const small = keys.filter((k) => k[1] < 43.9 || k[2] < 44); check("select: every key is 44 px", !small.length, JSON.stringify(small));
+    check("nothing wider than the page", keys.every((k) => k[3] <= width + 0.5));
+    await step("selecting", async () => {
+      const b = await bar(2); await tap(b.x + b.w * 0.55, b.cy); await wait(200);
+      check("a tap selects, with handles", (await status()) !== "" && !!(await rect('[data-touch="handle-last"]')), await status());
+      const h = await rect('[data-touch="handle-last"]'), to = await bar(3);
+      await touch("touchStart", [[h.cx, h.y + h.h - 3]]); await wait(40);
+      for (let i = 1; i <= 8; i++) { await touch("touchMove", [[h.cx + ((to.x + to.w * 0.8 - h.cx) * i) / 8, h.y + h.h]]); await wait(16); }
+      await touch("touchEnd", []); await wait(300); await shot("2-handles");
+      check("a handle draws the selection to bar 3", /3/.test(await status()), await status());
+      const far = await bar(4); await key("extend"); check("extend is lit", await lit("extend")); await tap(far.x + far.w * 0.6, far.cy);
+      check("a tap extends to bar 4", /4/.test(await status()), await status()); await key("extend");
+      const before = await scroll(); await touch("touchStart", [[width / 2, height * 0.5]]);
+      for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 - i * 12]]); await wait(16); }
+      await touch("touchEnd", []); await wait(500); const said = await status();
+      check("a swipe scrolls and selects nothing", (await scroll())[1] !== before[1] && /4/.test(said), `${before} ${await scroll()} ${said}`);
+      await touch("touchStart", [[width / 2, height * 0.5]]); for (let i = 1; i <= 10; i++) { await touch("touchMove", [[width / 2, height * 0.5 + i * 14]]); await wait(16); } await touch("touchEnd", []); await wait(500);
+    });
+    await step("chords", async () => {
+      await key("pane-Chords"); await until(`document.querySelector('[data-touch-bar="Chords"]')`); const b = await bar(2); await tap(b.x + 4, b.cy); await wait(150);
+      const was = await names("chord");
+      for (const k of ["root-2", "sign-♯", "quality-m7", "quality-9"]) { await key(k); await drawn(); }
+      await key("bass"); await key("root-3"); await drawn(); await wait(200); await shot("3-chords");
+      const wide = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
+      check("chords: every key is 44 px", !wide.length, JSON.stringify(wide));
+      const now = await names("chord"); check("the pad wrote #2m9/3", /#2m9\/3/.test(now), now.slice(0, 200));
+      const c = await rect(`[data-anchor][data-kind="chord"][data-bar="2"]`), to = await bar(3);
+      const seen = await hold(c.cx, c.cy, to.x + to.w * 0.55 - c.cx, 0, async () => { await shot("4-chord-carried"); return ev(`!!document.querySelector('[data-touch="goes"]') && !!document.querySelector('[data-touch="carried"]')`); });
+      check("a chord held shows where it goes", seen); const moved = await names("chord"); check("and is moved there", moved !== now, moved.slice(0, 200));
+      const two = async (n) => { await touch("touchStart", [[width - 280, 330], [width - 200, 330], [width - 120, 330]].slice(0, n)); await wait(40); await touch("touchEnd", []); await wait(400); await drawn(); };
+      await two(2); check("two fingers undo the move in one step", (await names("chord")) === now, (await names("chord")).slice(0, 200));
+      await two(3); check("three fingers redo it", (await names("chord")) === moved);
+      for (let i = 0; i < 8 && (await names("chord")) !== was; i++) await two(2);
+      check("and undo goes all the way back", (await names("chord")) === was);
+    });
+    await step("notes", async () => {
+      const b0 = await bar(3); await tap(b0.x + b0.w * 0.3, b0.cy);
+      await key("pane-Notes"); await until(`document.querySelector('[data-touch-bar="Notes"]')`); await wait(700); await drawn(); await shot("5-notes");
+      const small = await ev(`[...document.querySelectorAll("[data-touch-key]")].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.touchKey, r.width, r.height]; }).filter((k) => k[1] < 43.9 || k[2] < 44)`);
+      check("notes: every key is 44 px", !small.length, JSON.stringify(small));
+      const foot = await rect("[data-touch-bar]"), b = await bar(3); check("the bar edited is clear of the keys", b && b.y + b.h < foot.y && b.x > -2 && b.x < width, JSON.stringify([b, foot]));
+      check("a staff space is big enough to aim at", b.h / 4 >= 7.5, String(b.h / 4));
+      await key("note.eighth"); check("the eighth is lit", await lit("note.eighth"));
+      const had = await names("note"); await tap(b.x + 12, b.y + b.h / 2); await drawn(); await wait(200);
+      const one = await count("note"); check("a tap puts a note", (await names("note")) !== had);
+      const seen = await hold(b.x + b.w * 0.6, b.y + b.h / 2, 0, -36, async () => { await shot("6-loupe"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
+      check("held, the loupe names the note", /^[A-G]/.test(seen), seen); check("and it's put", (await count("note")) > one, String(await count("note")));
+      await wait(200); await shot("7-put"); check("the loupe is gone", !(await rect('[data-touch="loupe"]')));
+      let n = await names("note"); await key("piano"); await wait(300);
+      check("the piano is there", !!(await rect('[data-touch-bar="piano"]')));
+      const k = await ev(`(() => { const p = document.querySelector('[data-touch-bar="piano"]').getBoundingClientRect(); return [...document.querySelectorAll("[data-key]")].filter((e) => { const r = e.getBoundingClientRect(); return r.x > p.x + 60 && r.right < p.right - 60 && r.height > 100; }).slice(0, 3).map((e) => e.dataset.key); })()`);
+      const press = async (m) => { const r = await rect(`[data-key="${m}"]`); await tap(r.cx, r.y + r.h - 16); await drawn(); };
+      await press(k[0]); await press(k[1]); await wait(200); check("piano keys put notes", (await names("note")) !== n); n = await count("note");
+      await key("joins"); await press(k[2]); await wait(200); check("and join a chord", (await count("note")) > n, `${n} ${await count("note")}`); await shot("8-piano");
+      await key("open-3:2"); await shot("9-tuplets"); await key("note.triplet"); check("the triplet is lit", await lit("note.triplet"));
+    });
+    await step("notes carried", async () => {
+      await key("pane-Select"); await until(`document.querySelector('[data-touch-bar="Select"]')`); await wait(500); await drawn();
+      check("the page goes back after note input", !(await ev(`/scale/.test(document.querySelector("[data-engraved-press]").parentElement.style.transform)`)));
+      const places = () => ev(`JSON.stringify([...document.querySelectorAll('[data-anchor][data-kind="note"]')].map((e) => [e.dataset.anchor, e.dataset.bar, e.dataset.beat]))`);
+      const note = await rect('[data-anchor][data-kind="note"][data-bar="3"]'), was = await places(), b = await bar(3); await tap(note.cx, note.cy);
+      const seen = await hold(note.cx, note.cy, b.x + b.w * 0.8 - note.cx, 0, async () => { await shot("12-note-carried"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
+      check("a note carried says where it goes", /Bar \d+, beat \d/.test(seen), seen); check("and goes there", (await places()) !== was, was.slice(0, 200));
+    });
+    await step("pinch", async () => {
+      const w0 = (await bar(3)).w, cy = height * 0.35;
+      await touch("touchStart", [[width / 2 - 40, cy], [width / 2 + 40, cy]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 - 40 - i * 6, cy], [width / 2 + 40 + i * 6, cy]]); await wait(20); }
+      await touch("touchEnd", []); await wait(300); const w1 = (await bar(3)).w; check("a pinch brings the page nearer", w1 > w0 * 1.5, `${w0} ${w1}`); await shot("10-near");
+    });
+    await key("done"); await wait(500); check("Done puts the bar away", !(await rect("[data-touch-bar]"))); await shot("11-done");
+    check("no errors", !errors.length, errors.slice(0, 3).join(" | "));
+  } catch (e) { check("ran to its end", false, String(e.stack).slice(0, 400)); } finally { await close(); }
+};
+await Promise.all([["phone", 402, 874], ["tablet", 820, 1180]].filter((s) => !only || s[0] === only).map(run));
+console.log(bad ? `${bad} FAILED` : "ALL OK"); server.close(); process.exit(bad ? 1 : 0);

@@ -356,6 +356,33 @@ fn the_frame_draws_each_slot_as_its_layout_says() {
 }
 
 #[test]
+fn the_last_sidebar_hidden_leaves_the_centre_as_it_was_built() {
+    use std::cell::Cell;
+    thread_local! {
+        static BUILT: Cell<u32> = const { Cell::new(0) };
+        static HIDDEN: Cell<bool> = const { Cell::new(false) };
+    }
+    #[component]
+    fn Centre() -> Element {
+        use_hook(|| BUILT.set(BUILT.get() + 1));
+        rsx! { span { "the engraved chart" } }
+    }
+    fn window() -> Element {
+        let layout = if HIDDEN.get() { Layout::CENTRE_ONLY } else { chart() };
+        rsx! {
+            Frame { title: "Keyflow", layout, registry: registry(), control_bar: rsx! {}, Centre {} }
+        }
+    }
+    let mut dom = VirtualDom::new(window);
+    dom.rebuild_in_place();
+    HIDDEN.set(true);
+    dom.mark_dirty(ScopeId::APP);
+    dom.render_immediate(&mut dioxus::core::NoOpMutations);
+    assert!(!dioxus_ssr::render(&dom).contains("data-slot"), "the sidebars are gone");
+    assert_eq!(BUILT.get(), 1, "built once");
+}
+
+#[test]
 fn the_centre_alone_is_drawn_with_no_slots() {
     let html = drawn(Layout::CENTRE_ONLY);
     assert!(html.contains("the engraved chart"));

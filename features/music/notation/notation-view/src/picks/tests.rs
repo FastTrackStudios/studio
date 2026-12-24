@@ -58,7 +58,11 @@ fn geometry(model: &Model) -> Geometry {
                 .with("voice", Field::Num(0.0))
             };
             if event.pitch().is_none() {
-                anchors.push(at("rest", format!("rest:{}.0.{tick}", n + 1), 115.0));
+                // A slash is drawn as a head, on the middle line.
+                let slash = event.kind == EventKind::Slash;
+                let kind = if slash { "note" } else { "rest" };
+                let nth = if slash { ".0" } else { "" };
+                anchors.push(at(kind, format!("{kind}:{}.0.{tick}{nth}", n + 1), 115.0).with("nth", Field::Num(0.0)));
             }
             for (nth, note) in event.notes().into_iter().enumerate() {
                 let y = 200.0 - f64::from(note.step() - 28) * STEP;
@@ -344,6 +348,32 @@ fn escape_in_a_drag_puts_it_all_back() {
     page.send(&Input::Cancel);
     assert_eq!((page.up(from), page.bar(1)), (0, was));
     assert_eq!(page.picked(), ["1.0"]);
+}
+
+#[test]
+fn notes_carried_sideways_by_touch_go_to_another_place() {
+    use crate::touch::{Held, Made};
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44", "r1"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let (from, to) = (page.on("note:1.0.96.0"), page.on("rest:2.0.0"));
+    let geometry = geometry(&page.model());
+    let made = {
+        let mut context = page.context.borrow_mut();
+        let mut held = Held::begin(&mut context, &geometry, from, 20.0).expect("holds the note");
+        let by = |x, y| Point { x, y };
+        held.moved(&mut context, &geometry, by(to.x - from.x, 5.0), 1.0);
+        assert!(held.goes_to(&geometry).is_some());
+        held.lifted(&mut context, None)
+    };
+    let Made::Edit(chart::ChartAction::SetChartText { text }) = made else {
+        panic!("one edit, not {made:?}")
+    };
+    page.read(&text);
+    assert_eq!(
+        (page.bar(1).as_str(), page.bar(2).as_str()),
+        ("r:192 E4:96 C4:96", "D4:96 r:96 r:192")
+    );
 }
 
 #[test]
@@ -633,6 +663,24 @@ fn a_drum_note_s_marks_go_on_the_notes_selected_and_off() {
 }
 
 #[test]
+fn flams_drags_and_grace_notes_take_each_other_s_place_on_the_notes_selected() {
+    let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    let flam = ChartViewAction::ToggleNoteMark { mark: NoteMark::Flam };
+    let drag = ChartViewAction::ToggleNoteMark { mark: NoteMark::Drag };
+    for (action, written) in [
+        (flam, "C:44-flam D:44-flam"),
+        (drag, "C:44-drag D:44-drag"),
+        (ChartViewAction::AddGraceNote, "C:44-grace:B3 D:44-grace:C4"),
+        (ChartViewAction::AddGraceNote, "C:44 D:44"),
+    ] {
+        assert_eq!(page.run(action), 1);
+        assert_eq!(page.model().score.bars[0].to_melody(), format!("m{{ {written} E:44 F:44 }}"));
+    }
+}
+
+#[test]
 fn a_fall_and_a_staccatissimo_go_on_a_note_and_off() {
     let mut page = Page::new(&["C:44 D:44 E:44 F:44"]);
     page.click("note:1.0.96.0", PLAIN);
@@ -656,6 +704,47 @@ fn ctrl_delete_on_part_of_a_bar_closes_up_and_on_a_whole_one_removes_it() {
     page.click("note:1.0.288.0", SHIFT);
     let out = tools::run(&mut page.context.borrow_mut(), ChartViewAction::ChartRemoveBar);
     assert_eq!(out, Some(ChartAction::RemoveBar { bar: 1 }));
+}
+
+#[test]
+fn ctrl_delete_on_notes_that_fill_several_bars_removes_them_all() {
+    let bars = ["C:44 D:44 E:44 F:44", "G:41", "A:42 B:42", "C:41"];
+    let lines: Vec<String> = bars.iter().map(|bar| format!("<< C ; m{{ {bar} }} >>\n")).collect();
+    let text = format!("Song\n120bpm 4/4 #C\n\nvs 4\n{}", lines.concat());
+    let mut page = Page::new(&["C:41"]);
+    page.read(&text);
+    page.click("note:2.0.0.0", PLAIN);
+    page.click("note:3.0.192.0", SHIFT);
+    let removed = |bar: u32| ChartAction::RemoveBar { bar };
+    {
+        let mut context = page.context.borrow_mut();
+        assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), Some(removed(3)));
+        assert_eq!(std::mem::take(&mut context.more), [removed(2)]);
+        assert_eq!(context.editing.selected, Selected::Bar(2));
+        // Every bar of a section can't go: none does.
+        context.editing.selected = Selected::Bars { from: 1, to: 4 };
+        assert_eq!(tools::run(&mut context, ChartViewAction::ChartRemoveBar), None);
+        assert!(context.more.is_empty() && context.said.is_some());
+    }
+}
+
+#[test]
+fn notes_made_slashes_stay_selected_and_a_press_picks_one() {
+    let mut page = Page::new(&["C:44 D:44 E:42"]);
+    page.click("note:1.0.0.0", PLAIN);
+    page.click("note:1.0.96.0", SHIFT);
+    assert_eq!(page.run(ChartViewAction::ToggleSpelling), 1);
+    assert_eq!(page.model().score.bars[0].to_melody(), "m{ /4 /4 E:42 }");
+    let model = page.model();
+    let geometry = geometry(&model);
+    let picks = page.context.borrow().input.state.picks.clone();
+    let marked: Vec<&str> = drawn(&geometry, &model.score, &picks)
+        .iter()
+        .map(|anchor| anchor.id.as_str())
+        .collect();
+    assert_eq!(marked, ["note:1.0.0.0", "note:1.0.96.0"]);
+    page.click("note:1.0.96.0", PLAIN);
+    assert_eq!(page.picked(), ["1.96"]);
 }
 
 #[test]

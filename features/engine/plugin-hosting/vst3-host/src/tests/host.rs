@@ -181,3 +181,54 @@ fn with_editors_off_there_is_none() {
     let instance = host.instantiate(gain_delay()).unwrap();
     assert_eq!(host.open_editor(instance), Err(PluginError::NoEditor));
 }
+
+/// A host whose folder holds a link to the test bundle, to take away as a
+/// failed build does; the link and an instance of it.
+#[cfg(unix)]
+fn host_of_a_link(test: &str) -> (Vst3Host, std::path::PathBuf, plugin_host::InstanceId) {
+    let real = &test_plugins::vst3().gain_delay;
+    let folder = std::env::temp_dir().join(format!("vst3-host-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let link = folder.join(real.file_name().unwrap());
+    std::os::unix::fs::symlink(real, &link).unwrap();
+    let host = Vst3Host::new(Setup {
+        folders: vec![folder],
+        ..Setup::default()
+    });
+    let instance = host.instantiate(gain_delay()).unwrap();
+    (host, link, instance)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bundle_that_cant_be_copied_keeps_the_old_build_and_says_why() {
+    use plugin_host::Reloading as _;
+    let (host, link, instance) = host_of_a_link("uncopied");
+    let path = link.display().to_string();
+    std::fs::remove_file(&link).unwrap();
+    let reason = std::fs::File::open(&link).unwrap_err().to_string();
+    let report = host.reload(path.clone()).unwrap();
+    assert_eq!((report.instances, report.reloaded, report.copy.as_str()), (1, 0, ""));
+    let [(failed, why)] = report.failed.as_slice() else {
+        panic!("{report:?}")
+    };
+    assert_eq!(*failed, instance);
+    assert!(why.contains(&path) && why.contains(&reason), "{why}");
+    assert!(host.instance(instance).is_ok(), "the old build is kept");
+    let _ = std::fs::remove_dir_all(link.parent().unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reloads_copy_is_removed_once_nothing_is_loaded_from_it() {
+    use plugin_host::Reloading as _;
+    let (host, link, instance) = host_of_a_link("copied");
+    let report = host.reload(link.display().to_string()).unwrap();
+    assert_eq!(report.reloaded, 1, "{report:?}");
+    let copy = std::path::PathBuf::from(report.copy);
+    assert!(copy.exists(), "kept while its instance lives");
+    host.release(instance).unwrap();
+    assert!(!copy.exists());
+    let _ = std::fs::remove_dir_all(link.parent().unwrap());
+}

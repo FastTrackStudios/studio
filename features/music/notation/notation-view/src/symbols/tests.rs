@@ -58,6 +58,8 @@ fn a_chord_symbol_is_copied_pasted_and_cut_alone() {
     assert_eq!(chords(&context, 1), "");
     assert_eq!(on(&context, 3, 1, A::ChartPaste), 1);
     assert_eq!(chords(&context, 3), "C#7@1", "what was cut last, in the place of the one there");
+    assert_eq!(on(&context, 3, 1, A::ChartCut), 1);
+    assert_eq!(chords(&context, 3), "F#/A#@1", "the bar before's carries on");
 }
 
 #[test]
