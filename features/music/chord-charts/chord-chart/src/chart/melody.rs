@@ -1002,6 +1002,11 @@ pub struct Melody {
     /// G m{ … }`) are one voice that runs on.
     #[facet(default)]
     pub voice: u8,
+
+    /// Cue notes: another player's line, drawn small over this one's bar so
+    /// they know where they are (`m{ cue E:48 … }`).
+    #[facet(default)]
+    pub cue: bool,
 }
 
 impl Melody {
@@ -1011,6 +1016,7 @@ impl Melody {
             notes: Vec::new(),
             name: None,
             voice: 0,
+            cue: false,
         }
     }
 
@@ -1020,6 +1026,7 @@ impl Melody {
             notes,
             name: None,
             voice: 0,
+            cue: false,
         }
     }
 
@@ -1163,6 +1170,7 @@ impl Melody {
             notes,
             name: None,
             voice: 0,
+            cue: false,
         };
         if let Some(octave) = default_octave {
             melody.resolve_absolute_octaves_from(0, octave);
@@ -1214,8 +1222,11 @@ impl Melody {
         let close_brace = melody_part.rfind('}').ok_or("Missing closing brace in melody block")?;
 
         let content = &melody_part[2..close_brace];
-        let mut melody = Self::parse_with_defaults(content, default_duration, default_octave)?;
+        // `cue` first: cue notes.
+        let notes = content.trim_start().strip_prefix("cue").filter(|rest| rest.starts_with(char::is_whitespace));
+        let mut melody = Self::parse_with_defaults(notes.unwrap_or(content), default_duration, default_octave)?;
         melody.name = name.clone();
+        melody.cue = notes.is_some();
 
         Ok((name, melody))
     }
@@ -1249,7 +1260,7 @@ impl fmt::Display for Melody {
         if let Some(name) = &self.name {
             write!(f, "{} = ", name)?;
         }
-        write!(f, "m{{ ")?;
+        write!(f, "m{{ {}", if self.cue { "cue " } else { "" })?;
         let notes: Vec<String> = self.notes.iter().map(|n| n.to_string()).collect();
         write!(f, "{}", notes.join(" "))?;
         write!(f, " }}")
@@ -1400,6 +1411,15 @@ mod tests {
 
         let named = melody.with_name("riff");
         assert_eq!(format!("{}", named), "riff = m{ C8 D8 E4 }");
+    }
+
+    #[test]
+    fn cue_notes_say_so_first_and_are_written_back() {
+        let (_, cue) = Melody::parse_block("m{ cue E:48 F:48 G:44 }").unwrap();
+        assert!(cue.cue);
+        assert_eq!(cue.notes.len(), 3);
+        assert_eq!(cue.to_string(), "m{ cue E:48 F:48 G:44 }");
+        assert!(!Melody::parse_block("m{ C:44 }").unwrap().1.cue);
     }
 
     #[test]

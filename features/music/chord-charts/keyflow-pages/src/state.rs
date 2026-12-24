@@ -687,11 +687,15 @@ impl Keyflow {
         let bar = if matches!(written, BarMark::RepeatEnd { .. }) { to } else { from };
         let on = !mark.on(&crate::palette::marks_on(&text, bar, at));
         let mut actions = vec![ChartAction::SetBarMark { bar, mark: written.clone(), on }];
+        if written == BarMark::RepeatBar {
+            // Every bar selected.
+            actions.extend((from + 1..=to).map(|bar| ChartAction::SetBarMark { bar, mark: BarMark::RepeatBar, on }));
+        }
         if on && range {
             match written {
                 BarMark::RepeatStart => actions.push(ChartAction::SetBarMark { bar: to, mark: BarMark::RepeatEnd { times: 2 }, on }),
                 BarMark::RepeatEnd { .. } => actions.push(ChartAction::SetBarMark { bar: from, mark: BarMark::RepeatStart, on }),
-                BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
+                BarMark::RepeatBar | BarMark::Dynamic { .. } | BarMark::Tempo { .. } | BarMark::Meter { .. } | BarMark::Ending { .. } | BarMark::Navigation { .. } | BarMark::Break { .. } | BarMark::Hairpin { .. } => {}
             }
         }
         let mut refused = None;

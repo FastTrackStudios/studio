@@ -734,6 +734,8 @@ pub struct MeasureMelodyData {
     /// Voices 2 to 4 (`voices[0]` is voice 2), sounding with `segments`:
     /// drawn in the same bar, voice 1's stems up and the others' down.
     pub voices: Vec<Vec<MelodyNoteSegment>>,
+    /// The bar's cue notes, drawn small over whatever else it has.
+    pub cues: Vec<MelodyNoteSegment>,
 }
 
 impl MeasureMelodyData {
@@ -1060,11 +1062,11 @@ pub fn expand_melodies_across_measures(
     beats_per_measure: f64,
     key_signature: i8,
 ) -> HashMap<usize, MeasureMelodyData> {
-    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, 0);
+    let mut result = expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(0));
     // Voices 2 to 4 sound with the first, each its own line through the
     // bar (and on over the barline, as the first does).
     for voice in 1..=3u8 {
-        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, voice) {
+        for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |measure, melody| own_voice(measure, melody) == Some(voice)) {
             let entry = result.entry(m).or_default();
             entry.key_signature = key_signature;
             let slot = usize::from(voice) - 1;
@@ -1074,17 +1076,29 @@ pub fn expand_melodies_across_measures(
             entry.voices[slot] = data.segments;
         }
     }
+    for (m, data) in expand_voice(section_measures, beats_per_measure, key_signature, |_, melody| melody.cue) {
+        let entry = result.entry(m).or_default();
+        entry.key_signature = key_signature;
+        entry.cues = data.segments;
+    }
     center_melody_octaves(section_measures, &mut result);
     result
 }
 
-/// One voice's melodies (`Melody::voice`), expanded across the section's
+/// Which voice of `measure` `melody` is, from 0, its cue notes not counted
+/// (they are none of its voices).
+fn own_voice(measure: &crate::chart::types::Measure, melody: &crate::chart::melody::Melody) -> Option<u8> {
+    let cues_before = (0..melody.voice).filter(|voice| measure.melodies.iter().any(|other| other.cue && other.voice == *voice)).count();
+    (!melody.cue).then(|| melody.voice - cues_before as u8)
+}
+
+/// The melodies `which` picks (one voice's, or the cue notes), expanded across the section's
 /// measures.
 fn expand_voice(
     section_measures: &[crate::chart::types::Measure],
     beats_per_measure: f64,
     key_signature: i8,
-    voice: u8,
+    which: impl Fn(&crate::chart::types::Measure, &crate::chart::melody::Melody) -> bool,
 ) -> HashMap<usize, MeasureMelodyData> {
     let mut result: HashMap<usize, MeasureMelodyData> = HashMap::new();
 
@@ -1096,7 +1110,7 @@ fn expand_voice(
         tracing::debug!("[melody-spillover] Measure {} has {} melodies", measure_idx, measure.melodies.len());
 
         // Process each melody of this voice attached to this measure
-        for melody in measure.melodies.iter().filter(|m| m.voice == voice) {
+        for melody in measure.melodies.iter().filter(|melody| which(measure, melody)) {
             tracing::debug!(
                 "[melody-spillover]   Processing melody with {} notes, total_beats: {:.2}",
                 melody.notes.len(),
@@ -1207,7 +1221,7 @@ fn center_melody_octaves(section_measures: &[crate::chart::types::Measure], resu
         let mut has_explicit_octave = false;
 
         for data in result.values() {
-            for seg in data.segments.iter().chain(data.voices.iter().flatten()) {
+            for seg in data.segments.iter().chain(data.voices.iter().flatten()).chain(&data.cues) {
                 if seg.is_rest {
                     continue;
                 }
@@ -1265,7 +1279,7 @@ fn center_melody_octaves(section_measures: &[crate::chart::types::Measure], resu
                         range
                     );
                     for data in result.values_mut() {
-                        for seg in data.segments.iter_mut().chain(data.voices.iter_mut().flatten()) {
+                        for seg in data.segments.iter_mut().chain(data.voices.iter_mut().flatten()).chain(&mut data.cues) {
                             if let Some(ref mut oct) = seg.octave {
                                 *oct = (*oct as i8 + octave_shift).max(0) as u8;
                             }

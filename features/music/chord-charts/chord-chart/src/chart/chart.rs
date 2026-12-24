@@ -335,8 +335,8 @@ impl Chart {
             if !melody_vars_output {
                 for (name, melody) in self.melody_variables.iter() {
                     // Output just the notes part, since the name is stored separately
-                    let notes_str: Vec<String> = melody.notes.iter().map(|n| n.to_string()).collect();
-                    output.push_str(&format!("{} = m{{ {} }}\n", name, notes_str.join(" ")));
+                    let nameless = crate::chart::melody::Melody { name: None, ..melody.clone() };
+                    output.push_str(&format!("{name} = {nameless}\n"));
                 }
                 melody_vars_output = true;
             }
@@ -361,8 +361,8 @@ impl Chart {
                     TrackType::Melody => {
                         // Output melody content
                         if let Some(melody) = &track.melody {
-                            let notes_str: Vec<String> = melody.notes.iter().map(|n| n.to_string()).collect();
-                            output.push_str(&format!("m{{ {} }}\n", notes_str.join(" ")));
+                            let nameless = crate::chart::melody::Melody { name: None, ..melody.clone() };
+                            output.push_str(&format!("{nameless}\n"));
                         }
                     }
                     TrackType::Chords | TrackType::Rhythm => {

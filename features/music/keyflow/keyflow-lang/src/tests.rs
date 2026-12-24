@@ -52,6 +52,7 @@ mod contextual_notation;
 mod chordsheet_corpus;
 mod convert;
 mod edit_vault;
+mod chord_spellings;
 mod golden_round_trip;
 mod lrc_lyric_lane;
 mod midi_song_bennie_and_the_jets;

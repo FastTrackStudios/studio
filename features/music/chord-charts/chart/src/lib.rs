@@ -355,6 +355,9 @@ pub enum BarMark {
     /// Louder or softer little by little, from this bar's start to the end
     /// of the last of `bars` bars, all in its section.
     Hairpin { swell: Swell, bars: u8 },
+    /// The bar plays the one before it again, and is drawn as the sign that
+    /// says so (`%`). Off: its chords are written out.
+    RepeatBar,
 }
 
 fn first_beat() -> u8 {
@@ -707,7 +710,8 @@ pub fn check_mark(mark: &BarMark) -> Result<(), ChartRefusal> {
         | BarMark::Ending { .. }
         | BarMark::Navigation { .. }
         | BarMark::Break { .. }
-        | BarMark::Hairpin { .. } => Ok(()),
+        | BarMark::Hairpin { .. }
+        | BarMark::RepeatBar => Ok(()),
     }
 }
 

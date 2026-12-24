@@ -338,9 +338,13 @@ impl ChartLayoutEngine {
         // including the `x2` a bare repeat implies. Strictly, engraving
         // leaves that one off. But the count is the thing a player is
         // scanning for, and it is easier to find in the same place every
-        // time than to notice an absence and know what it means.
-        if matches!(measure.end_repeat, crate::chart::notations::RepeatMark::Backward) {
-            let label = self.create_repeat_count_label(measure.repeat_count.max(2), bar_end, staff_y, *id_counter);
+        // time than to notice an absence and know what it means. An ending's
+        // bracket already says which pass it is, so there it is left off.
+        let passes = measure.repeat_count.max(2);
+        let counted = volta_at(chart_section.measures(), measure_idx, true)
+            .is_some_and(|span| span.volta.numbers.iter().max().is_some_and(|&last| usize::from(passes) <= usize::from(last) + 1));
+        if matches!(measure.end_repeat, crate::chart::notations::RepeatMark::Backward) && !counted {
+            let label = self.create_repeat_count_label(passes, bar_end, staff_y, *id_counter);
             *id_counter += 1;
             line.over.push((label, "repeat_count"));
         }
@@ -408,7 +412,18 @@ impl ChartLayoutEngine {
             line.draw(root, node, what);
         }
 
-        for (node, what) in std::mem::take(&mut line.over) {
+        // A line's endings stand at one height, as high as the highest needs.
+        let (mut voltas, over): (Vec<_>, Vec<_>) = std::mem::take(&mut line.over).into_iter().partition(|(_, what)| *what == "volta");
+        let brackets: Vec<&SceneNode> = voltas.iter().map(|(node, _)| node).collect();
+        let lift = notation_renderer::lift_over(&line.skyline, &brackets, clearance(true));
+        for (node, _) in &mut voltas {
+            node.transform = Affine::translate((0.0, -lift)) * node.transform;
+            notation_renderer::add_scene_obstacles(&mut line.skyline, node, Affine::IDENTITY, true, true);
+        }
+        for (node, what) in voltas {
+            line.draw(root, node, what);
+        }
+        for (node, what) in over {
             if let Some(node) = notation_renderer::autoplace_node(&mut line.skyline, node, true, clearance(true)) {
                 line.draw(root, node, what);
             }
