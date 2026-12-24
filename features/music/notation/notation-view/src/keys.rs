@@ -121,6 +121,7 @@ fn character(c: char, ctrl: bool, alt: bool) -> Option<A> {
         // Shift held too: Ctrl+A, C and E are others.
         ('A'..='G', true, false) => Some(A::InsertNote { letter: c }),
         ('s', false, false) => Some(A::ToggleSlur),
+        ('x' | 'X', false, false) => Some(A::FlipStem),
         ('S', false, false) => Some(A::ToggleChordMark {
             articulation: Articulation::Staccato,
         }),
@@ -252,6 +253,7 @@ pub fn op_for(action: A, mode: Mode) -> Option<Op> {
         | A::ToggleTenuto
         | A::ToggleNoteMark { .. }
         | A::AddGraceNote
+        | A::FlipStem
         | A::SwitchNoteTarget
         | A::ChartRemoveBar
         | A::TypeChord
@@ -414,7 +416,8 @@ mod tests {
         assert_eq!(action_for("k", CTRL), Some(A::TypeChord));
         assert_eq!(action_for("Insert", NONE), Some(A::InsertBar));
         assert_eq!(action_for("Delete", CTRL), Some(A::ChartRemoveBar));
-        assert_eq!(action_for("x", NONE), None, "not the chart's: the window's");
+        assert_eq!(action_for("x", NONE), Some(A::FlipStem));
+        assert_eq!(action_for("z", NONE), None, "not the chart's: the window's");
         assert!(is_typing(NONE) && is_typing(SHIFT));
         assert!(!is_typing(CTRL), "Ctrl+T leaves the syntax mode: the keymap's");
         assert!(!is_typing(ALT));

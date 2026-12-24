@@ -1,5 +1,5 @@
 {
-"version": "1.7",
+"version": "1.8",
 "contracts": {
 "account": {
  "actions": {
@@ -298,6 +298,7 @@
   "extend_chart_to_first": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "extend_chart_to_last": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.2"},
   "extend_to_next_note": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.6"},
+  "flip_stem": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.8"},
   "halve_duration": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_bar": {"effect":"changes","input":{"properties":{},"required":[],"type":"object"},"since":"1.0"},
   "insert_note": {"effect":"changes","input":{"properties":{"letter":{"maxLength":1,"minLength":1,"type":"string"}},"required":["letter"],"type":"object"},"since":"1.5"},
@@ -342,7 +343,7 @@
  },
  "definitions": {
   "Articulation": {"oneOf":[{"const":"accent","type":"string"},{"const":"staccato","type":"string"},{"const":"marcato","type":"string"},{"const":"fermata","type":"string"},{"const":"stop","type":"string"}]},
-  "NoteMark": {"oneOf":[{"const":"cross","type":"string"},{"const":"ghost","type":"string"},{"const":"tremolo","type":"string"},{"const":"staccatissimo","type":"string"},{"const":"fall","type":"string"},{"const":"flam","type":"string"},{"const":"drag","type":"string"}]},
+  "NoteMark": {"oneOf":[{"const":"cross","type":"string"},{"const":"ghost","type":"string"},{"const":"tremolo","type":"string"},{"const":"staccatissimo","type":"string"},{"const":"fall","type":"string"},{"const":"flam","type":"string"},{"const":"drag","type":"string"},{"const":"let_ring","type":"string"}]},
   "Push": {"oneOf":[{"const":"eighth","type":"string"},{"const":"sixteenth","type":"string"},{"const":"late_eighth","type":"string"},{"const":"late_sixteenth","type":"string"}]}
  }
 },

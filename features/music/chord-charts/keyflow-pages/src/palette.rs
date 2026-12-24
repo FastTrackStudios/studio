@@ -120,6 +120,7 @@ pub fn sections(key: Option<Key>, numbers: bool, tempo: u32, snippets: &[String]
         text(Action::NoteMark(NoteMark::Tremolo), "///"),
         text(Action::NoteMark(NoteMark::Flam), "Flam"),
         text(Action::NoteMark(NoteMark::Drag), "Drag"),
+        text(Action::NoteMark(NoteMark::LetRing), "l.v."),
         text(Action::GraceNote, "Grace"),
         icon(Action::Input(InputMode::Note), "M5 19l1-4L16 5l3 3L9 18z"),
     ]);
@@ -410,6 +411,7 @@ pub fn lit(action: Action, page: &PageState, marks: &[BarMark]) -> bool {
         Action::NoteMark(NoteMark::Fall) => notes.marked("fall"),
         Action::NoteMark(NoteMark::Flam) => notes.marked("flam"),
         Action::NoteMark(NoteMark::Drag) => notes.marked("drag"),
+        Action::NoteMark(NoteMark::LetRing) => notes.marked("let-ring"),
         Action::GraceNote => notes.marked("grace"),
         Action::NoteMark(NoteMark::Tremolo) => ["tremolo1", "tremolo2", "tremolo3"].iter().any(|mark| notes.marked(mark)),
         Action::Articulate(articulation) => notation_view::picks::mark_name(articulation).is_some_and(|name| notes.marked(name)),

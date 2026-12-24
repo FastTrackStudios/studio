@@ -99,6 +99,7 @@ pub fn rows(page: &PageState, copied: Copied) -> Vec<Vec<Row>> {
                 Row::window("Staccato", Action::Articulate(Articulation::Staccato)),
             ),
             (pitched, Row::page("Respell", V::RespellNote, "notes.respell", "J")),
+            (pitched, Row::page("Flip the stem", V::FlipStem, "notes.flip-stem", "X")),
         ],
         rhythm_rows(page, pitched && alone, in_a_bar && !alone),
         vec![
