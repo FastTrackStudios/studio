@@ -264,7 +264,7 @@ impl Engine {
                 name: action.name().to_string(),
             })?;
             // A batch comes from outside the app only (`parts::outside`).
-            self.check_effects(&state, action).map_err(|why| refused(step, why))?;
+            self.check_effects(&state.effects, action).map_err(|why| refused(step, why))?;
             let mine = document_actions(&self.parts(), &state, &engine_action).map_err(|why| refused(step, why.into()))?;
             state = state.apply_all(&mine).map_err(|why| refused(step, why.into()))?;
             all.extend(mine);

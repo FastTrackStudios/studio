@@ -244,21 +244,23 @@ fn batch(ids: std::ops::RangeInclusive<u64>) -> actions::Batch {
     actions::Batch::from_value(serde_json::from_value(body).expect("an object")).expect("a batch")
 }
 
+/// An engine only an agent edits.
+struct Engined(Engine);
+impl action_surface::Runner for Engined {
+    fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
+        self.0.run(request)
+    }
+    fn edits_alone(&self) -> bool {
+        true
+    }
+}
+
 /// The same over an agent's tools (`action-surface`), where each batch is a
 /// group: they join the step it opened, and one that's refused part way
 /// takes back its own part alone.
 #[test]
 fn an_agents_batches_join_the_step_it_opened_and_a_failed_one_takes_back_its_own() {
     use architect_surface::Surface as _;
-    struct Engined(Engine);
-    impl action_surface::Runner for Engined {
-        fn run(&self, request: Request) -> Result<Option<Value>, Refusal> {
-            self.0.run(request)
-        }
-        fn edits_alone(&self) -> bool {
-            true
-        }
-    }
     let surface = action_surface::ActionSurface::new(Engined(offline()), Author::LOCAL);
     let add = |id: u64| surface.call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }));
     let tracks = || {
@@ -298,4 +300,33 @@ fn an_agents_batches_join_the_step_it_opened_and_a_failed_one_takes_back_its_own
         .expect("ended");
     surface.call("history.undo", json!({})).expect("one undo");
     assert_eq!(tracks(), [1]);
+}
+
+/// A batch left so long that its step closed by itself is in more than one
+/// undo: refused after that, it still goes back to where it began.
+#[test]
+fn a_failed_batch_whose_step_closed_by_itself_is_taken_back_whole() {
+    use architect_surface::Surface as _;
+    let surface = action_surface::ActionSurface::new(Engined(offline()), Author::LOCAL);
+    let add = |id: u64| {
+        surface
+            .call("track.add_track", json!({ "track": { "id": id, "name": "Kick" } }))
+            .expect("a track");
+    };
+    add(1);
+    surface.begin_group("Batch").expect("begun");
+    add(2);
+    // As the history closes one left past its time.
+    run(
+        &surface.runner().0,
+        "project_history.end_history_step",
+        json!({ "name": "Batch", "unfinished": true }),
+        1,
+    )
+    .expect("closed");
+    add(3);
+    surface.end_group("Batch", false).expect("taken back");
+    let state = surface.runner().0.project.state();
+    let tracks: Vec<u64> = state.tracks.all().iter().map(|track| track.id.0).collect();
+    assert_eq!(tracks, [1]);
 }

@@ -13,6 +13,10 @@ use crate::{ActionSurface, NO_WINDOW, Runner, WINDOWS_OWN, fault_of, fault_of_ba
 struct Fake {
     window: bool,
     alone: bool,
+    /// Its person edits in every step, as a window says when one ends.
+    others_edit: bool,
+    /// Every step has closed by itself before it's ended.
+    closes_early: bool,
     log: Mutex<Vec<String>>,
     changes: Mutex<Vec<String>>,
 }
@@ -38,6 +42,13 @@ impl Runner for Fake {
                 json!({ "edits": changes.iter().filter(|name| !name.starts_with("project_history.")).count() }),
             )),
             Action::ProjectHistoryRead(_) => Ok(Some(json!({ "changes": { "revision": changes.len() } }))),
+            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { name, .. }) if self.closes_early => {
+                Err(Refusal::ProjectHistory(history::HistoryError::NoOpenStep { name: name.clone() }))
+            }
+            Action::ProjectHistory(history::HistoryAction::EndHistoryStep { .. }) if self.others_edit => {
+                changes.push(name);
+                Ok(Some(json!({ "undo_is_this_step": false })))
+            }
             Action::Mixer(_) => Err(Refusal::Mixer(mixer::MixerError::NoSuchTrack { id: track::TrackId(4) })),
             action if action.is_document_edit() || matches!(action, Action::ProjectHistory(_) | Action::History(_)) => {
                 changes.push(name);
@@ -352,4 +363,61 @@ fn a_group_where_others_edit_never_joins_a_step() {
         (ran("project_history.begin_history_step"), ran("project_history.restore_history")),
         (2, 0)
     );
+}
+
+/// A group discarded by `runner`, with the fault it gave and what ran: of
+/// one track added, or of nothing, and an edit of the owner's in it.
+fn discarded(runner: Fake, adds: bool) -> (Result<(), architect_surface::Fault>, Vec<String>) {
+    let surface = ActionSurface::new(runner, Author::LOCAL);
+    surface.begin_group("Batch").unwrap();
+    if adds {
+        surface
+            .call("track.add_track", json!({ "track": { "id": 1, "name": "Kick" } }))
+            .unwrap();
+    }
+    surface.runner().changes.lock().unwrap().push("mixer.set_volume".into());
+    let ended = surface.end_group("Batch", false);
+    let log = surface.runner().log.lock().unwrap().clone();
+    (ended, log)
+}
+
+#[test]
+fn a_discarded_group_somebody_else_edited_in_is_never_undone() {
+    let edited = || Fake {
+        others_edit: true,
+        ..Fake::default()
+    };
+    let (ended, log) = discarded(edited(), true);
+    let fault = ended.unwrap_err();
+    assert_eq!(
+        (fault.class, &fault.detail),
+        (
+            Class::Conflict,
+            &json!({ "error": "edited_meanwhile", "left_in_place": ["track.add_track"] })
+        )
+    );
+    assert!(fault.message.contains("track.add_track"), "{}", fault.message);
+    assert!(!log.contains(&"history.undo".to_owned()), "{log:?}");
+    // One that did nothing left nothing: the owner's edit is theirs.
+    let (ended, log) = discarded(edited(), false);
+    assert_eq!(ended, Ok(()));
+    assert!(!log.contains(&"history.undo".to_owned()), "{log:?}");
+}
+
+#[test]
+fn a_discarded_group_whose_step_closed_early_goes_back_whole_or_says_it_didnt() {
+    let closed = |alone| Fake {
+        alone,
+        closes_early: true,
+        ..Fake::default()
+    };
+    let (ended, log) = discarded(closed(true), true);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(log.last().map(String::as_str), Some("project_history.restore_history"));
+    let (ended, log) = discarded(closed(false), true);
+    assert_eq!(
+        ended.unwrap_err().detail,
+        json!({ "error": "closed_early", "left_in_place": ["track.add_track"] })
+    );
+    assert!(!log.contains(&"history.undo".to_owned()), "{log:?}");
 }

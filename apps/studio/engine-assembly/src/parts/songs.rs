@@ -166,7 +166,7 @@ impl Engine {
                 }
                 // From outside the app, as every request on a song by name.
                 action @ Action::Effects(_) => {
-                    self.check_effects(&doc.state(), action)?;
+                    self.check_effects(&doc.state().effects, action)?;
                     run_document(&self.parts(), &doc, &target.folder, request)
                 }
                 _ => run_document(&self.parts(), &doc, &target.folder, request),
