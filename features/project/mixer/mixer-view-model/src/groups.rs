@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use group::{BANDS, Family, Group, GroupAction, GroupId, Member, Role, SLOTS};
+use group::{BANDS, Family, Group, GroupAction, GroupId, Member, Modifier, Role, SLOTS};
 use project::ProjectState;
 use track::TrackId;
 
@@ -174,6 +174,10 @@ fn group_rows(project: &ProjectState, id: GroupId, group: &Group, track: TrackId
         .filter(|family| *family != Family::Vca)
         .map(|family| link_row(id, group, family));
     rows.push(Row::Sub("Moves together".into(), links.collect()));
+    if group.linked.contains(&Family::Volume) {
+        let on = balances(group);
+        rows.push(pick("Balance the volumes", on, GroupAction::PutGroup { id, group: balanced(group, !on) }));
+    }
     rows.extend([
         Row::Separator,
         pick(
@@ -228,6 +232,34 @@ pub fn new_group(project: &ProjectState, tracks: &[TrackId]) -> Option<GroupActi
     })
 }
 
+/// Whether every member's volume makes room for the others'.
+fn balances(group: &Group) -> bool {
+    !group.members.is_empty() && group.members.values().all(|member| member.modifiers.contains(&Modifier::VolumeBalance))
+}
+
+/// `group` with its members' volumes balancing each other, or moving
+/// together again.
+fn balanced(group: &Group, on: bool) -> Group {
+    let mut next = group.clone();
+    for member in next.members.values_mut() {
+        if on {
+            member.modifiers.insert(Modifier::VolumeBalance);
+        } else {
+            member.modifiers.remove(&Modifier::VolumeBalance);
+        }
+    }
+    next
+}
+
+/// A balance group of `tracks`: one turned up, the others come down by as
+/// much between them. Only the volumes are linked.
+#[must_use]
+pub fn new_balance(project: &ProjectState, tracks: &[TrackId]) -> Option<GroupAction> {
+    let Some(GroupAction::PutGroup { id, group }) = new_group(project, tracks) else { return None };
+    let group = Group { linked: [Family::Volume].into(), ..group };
+    Some(GroupAction::PutGroup { id, group: balanced(&group, true) })
+}
+
 /// A VCA `lead` turns up and down over `tracks`, in one action.
 #[must_use]
 pub fn new_vca(project: &ProjectState, lead: TrackId, tracks: &[TrackId]) -> Option<GroupAction> {
@@ -278,6 +310,7 @@ pub fn menu(project: &ProjectState, track: TrackId, selected: &[TrackId]) -> Vec
     if picked.len() > 1 {
         let with = format!("New group of the {} selected tracks", picked.len());
         rows.extend(new_group(project, &picked).map(|action| offered(project, &with, false, action)));
+        rows.extend(new_balance(project, &picked).map(|action| offered(project, "New balance group of them", false, action)));
         let over = "New VCA: this fader over the others";
         rows.extend(new_vca(project, track, &picked).map(|action| offered(project, over, false, action)));
     } else {
