@@ -23,8 +23,12 @@
 //!    leader to a line after the lean: never two strokes on one line,
 //!    never out of order, a written note preferred within [`NOTE_WINDOW`],
 //!    a straight run kept on consecutive lines.
-//! 7. **Doubts**: only where the two best lines are close, or a move is
+//! 7. **Between drums** ([`settle`]): what two drums' lines ask of one
+//!    moment settled into what a cut of the whole kit can do.
+//! 8. **Doubts**: only where the two best lines are close, or a move is
 //!    long.
+
+mod settle;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -274,6 +278,7 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
         }
         tracing::info!(leaders = solved, "lines");
     }
+    settle::Settling { hits: &hits, beats: &beats, triplet: &triplet, lean_at: &lean_at, preset }.settle(&mut fate, &mut target);
 
     let _s = tracing::info_span!("rhythm.plan.answer").entered();
     let mut out = Plan::default();
@@ -287,6 +292,15 @@ pub fn plan(request: &PlanRequest, preset: &PlanPreset) -> Plan {
             Fate::Rides(lead, why) => {
                 let shift = lead_shift(*lead, &hits, &fate, &target);
                 let gap = (hits[*lead].time - h.time).abs();
+                if matches!(why, Reason::Rides(_)) && gap >= UNISON && !(preset.is_under_rider(&h.class) && preset.is_under_leader(&hits[*lead].class)) {
+                    out.doubts.push(Doubt {
+                        id: h.id.clone(),
+                        class: h.class.clone(),
+                        time: h.time,
+                        candidates: [h.time + shift, nearest_line(&beats, h.time - lean_at(h.time), 16)],
+                        why: format!("played {:.0} ms from the {} it was meant with", gap * 1000.0, hits[*lead].class.to_lowercase()),
+                    });
+                }
                 if matches!(why, Reason::Rides(_))
                     && h.class != hits[*lead].class
                     && (0.010..0.020).contains(&gap)

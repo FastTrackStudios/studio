@@ -1,0 +1,82 @@
+//! An edit group made from a folder of a song: every track under it that
+//! holds anything, each a source for the class its name and folders say
+//! (`Trig` under `Snare` is the snare's key), read against a preset.
+
+use editing::{ClassLabel, EditGroup, EditGroupId, GroupTrack, Preset, kit_kind_of};
+use track::{TrackId, Tracks};
+
+use crate::{class_of_any_token, class_of_name, is_group_folder, is_key_name, is_parked_name, lane_of_track, score_group};
+
+/// `track`'s folders, nearest first, up to `top` (left out).
+fn folders<'a>(tracks: &'a Tracks, track: TrackId, top: TrackId) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut at = tracks.get(track).and_then(|t| t.parent);
+    // A song's tree is no deeper than its tracks are many.
+    for _ in 0..tracks.all().len() {
+        let Some(parent) = at.filter(|id| *id != top).and_then(|id| tracks.get(id)) else { break };
+        out.push(parent.name.as_str());
+        at = parent.parent;
+    }
+    out
+}
+
+fn is_under(tracks: &Tracks, track: TrackId, folder: TrackId) -> bool {
+    core::iter::successors(tracks.get(track), |t| tracks.get(t.parent?)).skip(1).take(tracks.all().len()).any(|t| t.id == folder)
+}
+
+/// The class a track is a source for: the one its lane's, named by the
+/// track (`T1 Trig` under `Toms` is tom 1's), else by its nearest folder.
+fn class_of_track(preset: &Preset, name: &str, folders: &[&str]) -> Option<ClassLabel> {
+    let lane = lane_of_track(preset, name, folders)?;
+    core::iter::once(name)
+        .chain(folders.iter().copied())
+        .flat_map(|name| [class_of_any_token(preset, name), class_of_name(preset, name)])
+        .flatten()
+        .find(|class| preset.lane_of(&class.label) == lane)
+        .map_or_else(|| Some(lane.clone()), |class| Some(class.label.clone()))
+}
+
+/// The folder of `tracks` that is the whole kit, if there is one: named so
+/// by the preset, the one with the most detected classes under it.
+#[must_use]
+pub fn kit_folder(preset: &Preset, tracks: &Tracks) -> Option<TrackId> {
+    let is_folder = |id: TrackId| tracks.all().iter().any(|t| t.parent == Some(id));
+    tracks
+        .all()
+        .iter()
+        .filter(|t| is_group_folder(preset, &t.name) && is_folder(t.id))
+        .map(|folder| {
+            let under: Vec<(&str, bool)> =
+                tracks.all().iter().filter(|t| is_under(tracks, t.id, folder.id)).map(|t| (t.name.as_str(), is_folder(t.id))).collect();
+            (folder.id, score_group(preset, &under))
+        })
+        .filter(|(_, score)| score.lanes > 0)
+        .max_by_key(|(_, score)| (score.lanes, score.sub_folders, score.members))
+        .map(|(id, _)| id)
+}
+
+/// The edit group of everything under `folder`: its tracks that hold
+/// anything (`holds`) and aren't folders, with their classes, keys and
+/// kinds. Its lanes aren't set up.
+#[must_use]
+pub fn group_of_folder(id: EditGroupId, preset: Preset, tracks: &Tracks, folder: TrackId, holds: &dyn Fn(TrackId) -> bool) -> EditGroup {
+    let is_folder = |id: TrackId| tracks.all().iter().any(|t| t.parent == Some(id));
+    let members = tracks
+        .all()
+        .iter()
+        .filter(|t| is_under(tracks, t.id, folder) && !is_folder(t.id) && holds(t.id))
+        .map(|t| {
+            let class = class_of_track(&preset, &t.name, &folders(tracks, t.id, folder)).filter(|_| !is_parked_name(&preset, &t.name));
+            GroupTrack {
+                key: is_key_name(&preset, &t.name),
+                kind: Some(kit_kind_of(&t.name, false)),
+                ..GroupTrack::new(t.id, class)
+            }
+        })
+        .collect();
+    let name = tracks.get(folder).map_or_else(String::new, |t| t.name.clone());
+    EditGroup {
+        tracks: members,
+        ..EditGroup::new(id, name, preset)
+    }
+}

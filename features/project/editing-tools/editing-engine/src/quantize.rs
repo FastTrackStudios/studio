@@ -14,6 +14,8 @@ use editing::{
     settings::Patch,
 };
 use slip_dsp::solve::Stroke;
+
+use crate::lines::{Lines, step, straight};
 use time::{Beats, Seconds};
 
 /// Events this close as they play are one moment (the solve's merge), s.
@@ -27,6 +29,7 @@ pub struct Asked<'a> {
     pub plan: &'a [PlanStep],
     /// Hand placements put back where the hand put them.
     pub keep_manual: bool,
+    pub lines: &'a Lines,
 }
 
 /// What a quantize comes to: event id → where it should play, and what a
@@ -34,18 +37,6 @@ pub struct Asked<'a> {
 pub struct Targets {
     pub targets: BTreeMap<String, f64>,
     pub notes: Vec<String>,
-}
-
-/// The grid step of a whole note's division, in beats (quarter notes).
-fn step(grid: u32) -> f64 {
-    4.0 / f64::from(grid.max(1))
-}
-
-/// The line of `grid` nearest `at`.
-pub(crate) fn line(song: &Song, grid: u32, at: f64) -> f64 {
-    let s = step(grid);
-    let beats = song.tempo.beats_at(Seconds(at)).0;
-    song.tempo.seconds_at(Beats((beats / s).round() * s)).0
 }
 
 fn inside(spans: &[Span], at: f64) -> bool {
@@ -112,18 +103,21 @@ pub fn targets(song: &Song, group: &EditGroup, strokes: &[Stroke], asked: &Asked
         } else if let Some(locked) = lock_lines.get(&lead.id) {
             *locked
         } else {
-            let line = line(song, grid, at);
+            let Some(line) = event(&lead.id).and_then(|e| asked.lines.of(song, &settings, grid, e)) else {
+                // No written note near: the player's own, left as played.
+                continue;
+            };
             match settings.target {
-                Target::Grid => {}
+                Target::Grid | Target::Reference | Target::Planned => {}
                 Target::Guided => {
                     if (line - at).abs() * 1000.0 > settings.sure_ms {
                         out.notes.push(format!("{} at {at:.3} s is {:.1} ms off its line: left, to be listened to", lead.id, (line - at) * 1000.0));
                         continue;
                     }
                 }
-                Target::Reference | Target::Pattern => {
+                Target::Pattern => {
                     return Err(RequestError::NotYet {
-                        why: "a quantize to the written part or the section's groove needs the written part, which an edit group doesn't hold yet".into(),
+                        why: "a quantize to the section's own groove isn't worked out yet: read the groove and give its lines as a plan".into(),
                     });
                 }
             }
@@ -180,7 +174,7 @@ fn locked(
 pub fn snap(song: &Song, at: f64) -> f64 {
     [32, 24]
         .into_iter()
-        .map(|grid| line(song, grid, at))
+        .map(|grid| straight(song, grid, at))
         .filter(|l| (l - at).abs() <= 0.012)
         .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
         .unwrap_or(at)

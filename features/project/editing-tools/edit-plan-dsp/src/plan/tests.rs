@@ -487,3 +487,31 @@ fn a_click_with_its_own_accent_class_is_planned_like_a_backbeat() {
     let unanchored = super::plan(&req, &PlanPreset::drums());
     assert!(!close(target(&unanchored, "a2.2"), at(2, 2.0)));
 }
+
+/// Where every stroke lands: its target, or as far from its leader as played.
+fn lands(plan: &Plan, hits: &[PlayedEvent], id: &str) -> f64 {
+    let time = |id: &str| hits.iter().find(|h| h.id == id).unwrap().time;
+    let mut at = id;
+    while let Some(next) = plan.rides.get(at) {
+        at = next;
+    }
+    plan.targets.get(at).map_or(time(id), |line| time(id) + line - time(at))
+}
+
+#[test]
+fn two_drums_near_one_line_never_meet_or_cross() {
+    // A tom and a kick around beat 3, from a flam to nearly a sixteenth apart.
+    for apart in [0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.23] {
+        for from in [2.90, 2.95, 3.0, 3.05] {
+            let mut hits = Vec::new();
+            (1..=4).for_each(|bar| groove(bar, 0.0, &mut hits));
+            hits.retain(|h| (h.time - at(3, 3.0)).abs() > 0.2);
+            hits.push(hit("tom", "Tom 1", at(3, from)));
+            hits.push(hit("kick", "Kick", at(3, from + apart)));
+            hits.sort_by(|a, b| a.time.total_cmp(&b.time));
+            let plan = plan(&request(hits.clone(), Vec::new()));
+            let gap = lands(&plan, &hits, "kick") - lands(&plan, &hits, "tom");
+            assert!(gap >= 0.0139, "{apart} beats apart from {from}: {:.1} ms apart after", gap * 1000.0);
+        }
+    }
+}

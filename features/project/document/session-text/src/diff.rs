@@ -761,7 +761,12 @@ impl Plan {
             if now.detect != group.detect {
                 let patch: DetectPatch =
                     serde_json::from_value(serde_json::to_value(group.detect).expect("settings serialize")).unwrap_or_default();
-                edits.push(E::SetDetectSettings { id, patch });
+                edits.push(E::SetDetectSettings { id, patch, classes: Vec::new(), reset: false });
+            }
+            let classes = group.class_detect.keys().chain(now.class_detect.keys().filter(|class| !group.class_detect.contains_key(*class)));
+            for class in classes.filter(|class| now.class_detect.get(*class) != group.class_detect.get(*class)) {
+                let patch = group.class_detect.get(class).copied().unwrap_or_default();
+                edits.push(E::SetDetectSettings { id, patch, classes: alloc::vec![class.clone()], reset: true });
             }
             if now.note_map != group.note_map {
                 let mut set: alloc_map::BTreeMap<editing::ClassLabel, u8> = group

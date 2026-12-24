@@ -187,12 +187,17 @@ impl ProjectState {
             ItemAction::SplitItem { id, .. } => Some(self.comping(Owner::Item(*id))),
             _ => None,
         };
-        // A move along its own track leaves every item and track there, so
-        // nothing hangs on one that's gone (a leveler lets go of an item
-        // moved to another track): no settling, which after each of a
-        // structure edit's 20,000 moves was most of it.
-        let along_its_track = match action {
+        // One of these leaves every item, take and track there, so nothing
+        // hangs on one that's gone (a leveler lets go of an item moved to
+        // another track): no settling, which after each of an edit's
+        // 20,000 moves or new pieces was most of it.
+        let all_still_there = match action {
             ItemAction::MoveItem { id, track, .. } => self.items.get(*id).is_some_and(|item| item.track == *track),
+            ItemAction::AddItem { .. }
+            | ItemAction::SplitItem { .. }
+            | ItemAction::TrimItem { .. }
+            | ItemAction::SetFades { .. }
+            | ItemAction::SetItemLane { .. } => true,
             _ => false,
         };
         self.items.apply_in_place(action)?;
@@ -208,13 +213,22 @@ impl ProjectState {
             _ => {}
         }
         // An item edit leaves the tracks as they were.
-        if !along_its_track {
+        if !all_still_there {
             let tracks = self.tracks.clone();
             *self = core::mem::take(self).settle(&tracks);
         }
-        let named = item_ids(action);
-        self.pin_items(None, |id| named.contains(&id));
+        let (timebases, tempo) = (&self.timebases, &self.tempo);
+        for id in item_ids(action) {
+            self.items.update_one(id, |item| pinned(item, None, timebases, tempo));
+        }
         Ok(())
+    }
+
+    /// Several items taken out, what hung on them let go of once.
+    fn remove_items(mut self, ids: impl IntoIterator<Item = item::ItemId>) -> Result<ProjectState, ProjectError> {
+        self.items.remove_all(ids)?;
+        let tracks = self.tracks.clone();
+        Ok(self.settle(&tracks))
     }
 
     /// `action` applied to this project in place, or why it's refused, the
@@ -309,7 +323,7 @@ impl ProjectState {
             ProjectAction::Tempo(action) => {
                 next.tempo = self.tempo.apply(action)?;
                 // Items that keep their beats move with them.
-                next.pin_items(Some(&self.tempo), |_| true);
+                next.pin_items(Some(&self.tempo));
             }
             ProjectAction::Timebase(action) => next.timebases = self.timebases.apply(&self.tracks, action)?,
             ProjectAction::Marker(action) => next.marks = self.marks.apply(action)?,
@@ -498,7 +512,7 @@ impl ProjectState {
         // track's, a timebase's, a lane's or a take's edit every item. The
         // rest leave every item where it was.
         match action {
-            ProjectAction::Track(_) | ProjectAction::Timebase(_) | ProjectAction::Lanes(_) | ProjectAction::Takes(_) => next.pin_items(None, |_| true),
+            ProjectAction::Track(_) | ProjectAction::Timebase(_) | ProjectAction::Lanes(_) | ProjectAction::Takes(_) => next.pin_items(None),
             ProjectAction::Item(_)
             | ProjectAction::Tempo(_)
             | ProjectAction::Marker(_)
@@ -540,56 +554,62 @@ impl ProjectState {
     /// and its seconds follow ([`timebase::Placed::retime`]); after any
     /// other change its beats are pinned again from its seconds, keeping
     /// the stored ones when they're within a hair. A time item has none.
-    pub(crate) fn pin_items(&mut self, was: Option<&TempoMap>, only: impl Fn(item::ItemId) -> bool) {
-        const SAME: f64 = 1e-9;
-        let close = |a: f64, b: f64| (a - b).abs() <= SAME;
+    pub(crate) fn pin_items(&mut self, was: Option<&TempoMap>) {
         let (timebases, tempo) = (&self.timebases, &self.tempo);
         // Only an item whose place changes is copied: an edit to one item
         // (or to none) leaves the rest shared with the project before it.
-        self.items.update(|item| {
-            if !only(item.id) {
-                return None;
-            }
-            let placed = item.placed(timebases.resolve(item.timebase, item.track));
-            match was {
-                Some(was) => {
-                    let pinned = Placed {
-                        beats: placed.beats.or_else(|| placed.pin(was)),
-                        ..placed
-                    };
-                    let retimed = pinned.retime(tempo);
-                    let moved = retimed != placed || item.snap_offset > retimed.length;
-                    moved.then(|| {
-                        let mut item = item.clone();
-                        item.set_placed(&retimed);
-                        item
-                    })
-                }
-                None => {
-                    let pin = placed.pin(tempo);
-                    let beats = match (item.beats, pin) {
-                        (Some(kept), Some(pin)) if close(kept.position, pin.position) && close(kept.length, pin.length) => Some(kept),
-                        (_, pin) => pin,
-                    };
-                    (beats != item.beats).then(|| {
-                        let mut item = item.clone();
-                        item.beats = beats;
-                        item
-                    })
-                }
-            }
-        });
+        self.items.update(|item| pinned(item, was, timebases, tempo));
     }
 
     /// Every action in turn, as one step: all of them, or the first refusal.
     /// The project being built is this one's alone, so an item edit (most
     /// of what an import is) changes it in place rather than a copy.
     pub fn apply_all(&self, actions: &[ProjectAction]) -> Result<ProjectState, ProjectError> {
-        actions.iter().try_fold(self.clone(), |project, action| match action {
-            ProjectAction::Item(item) => project.apply_item(item),
-            _ => project.apply(action),
-        })
+        let removes = |action: &ProjectAction| match action {
+            ProjectAction::Item(ItemAction::RemoveItem { id }) => Some(*id),
+            _ => None,
+        };
+        // Items taken out one after another go together: a run of them is
+        // what replacing a whole kit's pieces is.
+        actions
+            .chunk_by(|a, b| removes(a).is_some() && removes(b).is_some())
+            .try_fold(self.clone(), |project, run| match run {
+                [ProjectAction::Item(item)] => project.apply_item(item),
+                [action] => project.apply(action),
+                _ => project.remove_items(run.iter().filter_map(removes)),
+            })
     }
+}
+
+/// `item` with its place brought in step ([`ProjectState::pin_items`]), or
+/// none when it already is.
+fn pinned(item: &Item, was: Option<&TempoMap>, timebases: &Timebases, tempo: &TempoMap) -> Option<Item> {
+    const SAME: f64 = 1e-9;
+    let close = |a: f64, b: f64| (a - b).abs() <= SAME;
+    let placed = item.placed(timebases.resolve(item.timebase, item.track));
+    if let Some(was) = was {
+        let pinned = Placed {
+            beats: placed.beats.or_else(|| placed.pin(was)),
+            ..placed
+        };
+        let retimed = pinned.retime(tempo);
+        let moved = retimed != placed || item.snap_offset > retimed.length;
+        return moved.then(|| {
+            let mut item = item.clone();
+            item.set_placed(&retimed);
+            item
+        });
+    }
+    let pin = placed.pin(tempo);
+    let beats = match (item.beats, pin) {
+        (Some(kept), Some(pin)) if close(kept.position, pin.position) && close(kept.length, pin.length) => Some(kept),
+        (_, pin) => pin,
+    };
+    (beats != item.beats).then(|| {
+        let mut item = item.clone();
+        item.beats = beats;
+        item
+    })
 }
 
 /// The items an item action names: the one it edits, and a split's new part.

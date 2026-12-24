@@ -1,0 +1,204 @@
+//! What an edit is measured against, and how it stands: the lines (swing,
+//! a groove, the planner's), the timing before and after, the places
+//! worth a listen, and a preview that says what applying then does.
+
+use editing::{EditAnswer, EditQuery, Judged, Method, Origin, Previewed, SpotKind};
+
+use super::*;
+
+fn asked(settings: Patch) -> EditRequest {
+    EditRequest::QuantizeEvents {
+        group: GROUP,
+        place: Where::everywhere(),
+        settings: Patch {
+            strength: Some(1.0),
+            tolerance_ms: Some(0.5),
+            ..settings
+        },
+        lock: None,
+        plan: Vec::new(),
+    }
+}
+
+fn on(target: Target) -> Patch {
+    Patch {
+        grid: Some(16),
+        target: Some(target),
+        ..Patch::default()
+    }
+}
+
+fn judge(engine: &EditingEngine, song: &Song, settings: Patch) -> Judged {
+    let query = EditQuery::Judge {
+        group: GROUP,
+        place: Where::everywhere(),
+        settings,
+        kinds: Vec::new(),
+        limit: Some(1000),
+    };
+    match engine.read(song.clone(), query).unwrap() {
+        EditAnswer::Judge(judged) => judged,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn preview(engine: &EditingEngine, song: &Song, request: EditRequest) -> Previewed {
+    let query = EditQuery::Preview {
+        request: Box::new(request),
+        items: false,
+        limit: None,
+    };
+    match engine.read(song.clone(), query).unwrap() {
+        EditAnswer::Preview(previewed) => previewed,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Every track of the group cut by the same pieces.
+fn cut_alike(song: &Song) {
+    let group = group(song);
+    let first = cuts(song, &group.tracks[0]);
+    assert!(!first.is_empty());
+    for track in &group.tracks[1..] {
+        assert_eq!(cuts(song, track), first, "{:?}", track.track);
+    }
+}
+
+#[test]
+fn the_timing_is_what_was_played_and_an_edit_brings_it_in() {
+    let (song, _, _, engine) = prepared();
+    let before = judge(&engine, &song, on(Target::Grid));
+    let average = ERRORS_MS.iter().map(|e| e.abs()).sum::<f64>() / ERRORS_MS.len() as f64;
+    assert_eq!(before.timing.events, 14);
+    assert!((before.timing.average_ms - average).abs() < 0.5, "{:?} for {average}", before.timing);
+    assert!((before.timing.worst_ms - 11.5).abs() < 1.0, "{:?}", before.timing);
+    assert_eq!(before.classes.len(), 2);
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Grid)));
+    let after = judge(&engine, &edited, on(Target::Grid));
+    assert!(after.timing.worst_ms < 0.01, "{:?}", after.timing);
+    for kind in [SpotKind::Gap, SpotKind::Lost, SpotKind::Doubled, SpotKind::Off] {
+        assert_eq!(after.counts.get(&kind), None, "{kind:?}: {:?}", after.spots);
+    }
+}
+
+#[test]
+fn a_preview_says_what_applying_it_then_does() {
+    let (song, _, _, engine) = prepared();
+    let said = preview(&engine, &song, asked(on(Target::Grid)));
+    assert_eq!(said.moves.len(), 14);
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Grid)));
+    assert_eq!(said.before, judge(&engine, &song, on(Target::Grid)).timing);
+    assert_eq!(said.after, judge(&engine, &edited, on(Target::Grid)).timing);
+    for moved in &said.moves {
+        assert!((plays(&edited, &moved.id) - moved.to.unwrap()).abs() < 1e-9, "{moved:?}");
+        assert!((plays(&song, &moved.id) - moved.from.unwrap()).abs() < 1e-9, "{moved:?}");
+    }
+}
+
+#[test]
+fn a_place_judged_by_a_person_is_not_listed_again() {
+    let (song, _, _, engine) = prepared();
+    // Asked to be tighter than any player: every stroke but the approved is off.
+    let far = Patch { grid: Some(1), ..on(Target::Grid) };
+    let listed = judge(&engine, &song, far.clone());
+    let id = listed.spots.iter().find_map(|s| s.event.clone()).expect("some stroke is off its bar line");
+    let approve = EditingAction::MarkEvents {
+        id: GROUP,
+        ids: vec![id.clone()],
+        mark: editing::EventMark {
+            approve: Some(true),
+            ..Default::default()
+        },
+    };
+    let mut marked = song.clone();
+    marked.editing = marked.editing.apply(&approve).unwrap();
+    assert_eq!(group(&marked).event(&id).unwrap().origin, Origin::Approved);
+    let left = judge(&engine, &marked, far);
+    assert!(left.spots.iter().all(|s| s.event.as_ref() != Some(&id)));
+}
+
+#[test]
+fn swing_moves_the_lines_between_and_leaves_the_others() {
+    let song = Song::default();
+    let line = |at: f64, swing: f64| crate::lines::grid_line(&song, 8, swing, at).0;
+    // 120 bpm: a beat is half a second.
+    assert!((line(0.24, 50.0) - 0.25).abs() < 1e-9);
+    assert!((line(0.30, 200.0 / 3.0) - 1.0 / 3.0).abs() < 1e-9, "the triplet");
+    assert!((line(0.52, 200.0 / 3.0) - 0.5).abs() < 1e-9);
+}
+
+#[test]
+fn a_groove_is_played_with() {
+    let (mut song, _, kick, engine) = prepared();
+    song.tracks = song.tracks.apply(&track::TrackAction::AddTrack { track: Track::new(TrackId(9), "Shaker") }).unwrap();
+    song.items = song.items.apply(&item::ItemAction::AddItem { item: audio_item(900, 9, "shaker.wav", 9.0) }).unwrap();
+    let (edited, ..) = run(&engine, &song, asked(Patch { groove: Some(TrackId(9)), ..on(Target::Grid) }));
+    let first = first_kick(&edited);
+    let at = plays(&edited, &first.id);
+    assert!((at - (kick[0].0 + 0.015)).abs() < TOLERANCE, "played at {at}, the shaker's {}", kick[0].0 + 0.015);
+}
+
+#[test]
+fn a_kit_stretched_is_on_its_lines_cut_alike_with_no_gap() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, asked(Patch { method: Some(Method::Stretch), ..on(Target::Grid) }));
+    cut_alike(&edited);
+    let after = judge(&engine, &edited, on(Target::Grid));
+    assert!(after.timing.worst_ms < 0.01, "{:?}", after.timing);
+    assert_eq!(after.counts.get(&SpotKind::Gap), None);
+}
+
+#[test]
+fn the_planner_s_lines_are_a_target_and_stay_where_they_are_once_edited() {
+    let (song, _, _, engine) = prepared();
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Planned)));
+    cut_alike(&edited);
+    let after = judge(&engine, &edited, on(Target::Planned));
+    assert!(after.timing.worst_ms < 0.6, "{:?}", after.timing);
+    let again = engine.edit(edited, asked(on(Target::Planned))).unwrap();
+    assert_eq!(again.report.moved, 0, "{:?}", again.report);
+}
+
+/// The kit with a snare by hand 60 ms after its first kick.
+fn with_a_flam(song: &Song) -> (Song, editing::EventId) {
+    let mut flam = first_kick(song);
+    flam.id = editing::EventId("Snare@flam".into());
+    flam.class = ClassLabel::new("Snare");
+    flam.at += 0.060;
+    let id = flam.id.clone();
+    let mut song = song.clone();
+    song.editing = song.editing.apply(&EditingAction::AddEvent { id: GROUP, event: flam }).unwrap();
+    (song, id)
+}
+
+fn sent(song: &Song, to: &[(&editing::EventId, f64)]) -> (Vec<String>, Result<EditOutcome, editing::RequestError>) {
+    let group = group(song);
+    let mut edit = slip_dsp::solve::Edit::default();
+    for (id, at) in to {
+        edit.targets.insert(id.0.clone(), *at);
+    }
+    let base = crate::cut::Base::Now;
+    let (settled, said) = crate::cut::settled(song, &group, &group.settings, edit, base);
+    let cut = crate::cut::cut(song, &group, &group.settings, &settled, base, &mut crate::cut::Ids::of(song));
+    (said, cut)
+}
+
+#[test]
+fn a_loose_pair_sent_to_one_line_keeps_its_distance_and_is_said() {
+    let (song, flam) = with_a_flam(&prepared().0);
+    let kick = first_kick(&song);
+    let (said, cut) = sent(&song, &[(&kick.id, 1.030), (&flam, 1.030)]);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let edited = apply(&song, &cut.expect("nothing left to refuse"));
+    let apart = plays(&edited, &flam) - plays(&edited, &kick.id);
+    assert!((apart - 0.060).abs() < 1e-6, "{apart}");
+}
+
+#[test]
+fn a_stroke_sent_past_one_played_well_after_it_is_refused() {
+    let (song, ..) = prepared();
+    let kick = first_kick(&song);
+    let (said, cut) = sent(&song, &[(&kick.id, kick.at + 0.75)]);
+    assert!(said.is_empty(), "{said:?}");
+    assert!(matches!(cut, Err(editing::RequestError::Conflicts { .. })), "{cut:?}");
+}
