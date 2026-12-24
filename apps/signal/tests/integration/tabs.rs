@@ -97,6 +97,29 @@ fn rigs_open_in_tabs_from_home_and_by_keys() {
     run.until("it's back", SOON, |run| run.has("[data-signal-rig-choice=Bass]"));
 }
 
+/// A rig renamed on its own page is renamed in the library with it, and
+/// undoing another edit leaves its name.
+#[test]
+fn a_rig_renamed_on_its_page_is_one_rig() {
+    let root = tempfile::tempdir().expect("a folder");
+    let library = library(root.path());
+    let (host, _) = desktop_with(root.path(), &library, Mode::Standalone, None, true, Gate::default());
+    let mut run = Run::open(host.clone(), SIZE);
+    run.until("the rig", SOON, |_| plays(&host, "Worship Guitar"));
+    let live = host.0.live();
+    let mut profile = live.document.profile().expect("its profile");
+    profile.name = "Sunday".into();
+    live.document.edit(&profile).expect("renamed");
+    run.until("its tab, playing on", SOON, |run| {
+        plays(&host, "Sunday") && tab(run, "Sunday") == Some(true)
+    });
+    let named = |name: &str| host.0.library().iter().any(|card| card.name == name);
+    assert!(named("Sunday") && !named("Worship Guitar"), "one file, by its new name");
+    host.0.load_rig("Sunday");
+    run.frame();
+    assert_eq!(host.0.open_rigs().rigs().len(), 1, "the same tab");
+}
+
 /// The page's own keys, from the moment it's on screen: a patch added (the
 /// rig is made again with it) and taken back.
 #[test]
