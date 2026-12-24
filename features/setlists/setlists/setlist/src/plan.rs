@@ -1,0 +1,333 @@
+//! What this date does with a song beyond its key, arrangement and tempo
+//! ([`SongPlan`]): what's heard under the band, each seat's rig, its
+//! lights, its words, its capo and count-in, and where to hear it; and
+//! what a set still needs ([`gaps`]).
+//!
+//! These are the plan's words, not the engine's: whoever plays the song
+//! (the click to in-ears, the rigs, the lights) reads them from the
+//! setlist, or from `Followed` as each song comes up. A plan left at its
+//! default asks for nothing: the song as its session has it.
+
+use alloc::{string::String, vec::Vec};
+
+use people::SeatId;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use song::{Library, RelativePath, SongId, is_id};
+
+use crate::{Entry, EntryId, NotHere, Piece, Setlist, SetlistError};
+
+/// The highest fret a capo goes on.
+pub const CAPO_MAX: u8 = 11;
+/// The longest count-in, in bars.
+pub const COUNT_IN_MAX: u8 = 8;
+
+/// This date's choices for one song.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct SongPlan {
+    #[serde(default)]
+    pub hears: Hears,
+    /// The rig each seat plays it on, a seat once; a seat not here uses
+    /// what the song has.
+    #[serde(default)]
+    pub rigs: Vec<SeatRig>,
+    #[serde(default)]
+    pub show: ShowChoice,
+    #[serde(default)]
+    pub words: Words,
+    /// The guitars' capo, by fret (0: none). Two that differ say so in
+    /// their positions' notes.
+    #[serde(default)]
+    pub capo: u8,
+    /// Bars counted before it starts (0: none); not given: the song's own.
+    #[serde(default)]
+    pub count_in: Option<u8>,
+    /// Where to hear it: a link, what a song that isn't in the library yet
+    /// is learned from. Empty: none.
+    #[serde(default)]
+    pub reference: String,
+}
+
+/// What's heard with the band.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Hears {
+    pub click: bool,
+    /// The spoken guide: section names, cues.
+    pub guide: bool,
+    pub tracks: Tracks,
+}
+
+impl Default for Hears {
+    /// Everything the song's session has.
+    fn default() -> Hears {
+        Hears {
+            click: true,
+            guide: true,
+            tracks: Tracks::All,
+        }
+    }
+}
+
+impl Hears {
+    /// The band alone: no click, no guide, no tracks.
+    pub const NOTHING: Hears = Hears {
+        click: false,
+        guide: false,
+        tracks: Tracks::None,
+    };
+}
+
+/// The backing tracks that play.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "play", rename_all = "snake_case")]
+pub enum Tracks {
+    None,
+    #[default]
+    All,
+    /// Only these stem groups, by the names of their folders in the song
+    /// ("Keys", "BGVs").
+    Only {
+        groups: Vec<String>,
+    },
+}
+
+/// A seat's rig for one song.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct SeatRig {
+    pub seat: SeatId,
+    pub preset: PresetRef,
+}
+
+/// A preset, by the library it's in and its path there: the same on every
+/// machine with that library, wherever its folder is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PresetRef {
+    pub library: String,
+    pub path: RelativePath,
+}
+
+/// The lights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShowChoice {
+    /// No light show: whatever's up stays.
+    None,
+    /// The one programmed in the song.
+    #[default]
+    FromSong,
+    /// One generated for it.
+    Generated,
+    /// Run by hand.
+    Busk,
+}
+
+/// What's projected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Words {
+    None,
+    #[default]
+    Lyrics,
+    /// Its title and who it's by, then its lyrics.
+    LyricsAndTitles,
+}
+
+impl SongPlan {
+    /// Whether it asks for nothing.
+    pub fn is_default(&self) -> bool {
+        *self == SongPlan::default()
+    }
+
+    /// `seat`'s rig, when this date chooses one.
+    pub fn rig(&self, seat: &SeatId) -> Option<&PresetRef> {
+        self.rigs.iter().find(|rig| &rig.seat == seat).map(|rig| &rig.preset)
+    }
+
+    /// `seat` on `preset`; none: what the song has.
+    pub(crate) fn set_rig(&mut self, seat: &SeatId, preset: Option<PresetRef>) {
+        let at = self.rigs.iter().position(|rig| &rig.seat == seat);
+        match (at, preset) {
+            (Some(at), Some(preset)) => self.rigs[at].preset = preset,
+            (Some(at), None) => {
+                self.rigs.remove(at);
+            }
+            (None, Some(preset)) => self.rigs.push(SeatRig {
+                seat: seat.clone(),
+                preset,
+            }),
+            (None, None) => {}
+        }
+    }
+
+    /// Whether it holds what it may, or the first thing that doesn't.
+    pub(crate) fn check(&self) -> Result<(), SetlistError> {
+        if self.capo > CAPO_MAX {
+            return Err(SetlistError::NotACapo { fret: self.capo });
+        }
+        if let Some(bars) = self.count_in.filter(|bars| *bars > COUNT_IN_MAX) {
+            return Err(SetlistError::NotACountIn { bars });
+        }
+        if let Tracks::Only { groups } = &self.hears.tracks
+            && (groups.is_empty() || groups.iter().any(|name| name.trim().is_empty()))
+        {
+            return Err(SetlistError::NoTracksNamed);
+        }
+        for (at, SeatRig { seat, preset }) in self.rigs.iter().enumerate() {
+            if people::seat(seat).is_none() {
+                return Err(people::PeopleError::NoSuchSeat { seat: seat.clone() }.into());
+            }
+            if self.rigs[..at].iter().any(|other| &other.seat == seat) {
+                return Err(SetlistError::RigTwice { seat: seat.clone() });
+            }
+            if !is_id(&preset.library) {
+                return Err(SetlistError::NotAnId {
+                    id: preset.library.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Whether two titles are one song's: letter case, spaces and punctuation
+/// aside.
+pub(crate) fn same_title(one: &str, other: &str) -> bool {
+    let letters = |title: &str| {
+        title
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    match (letters(one), letters(other)) {
+        // Nothing but punctuation: only itself.
+        (one_letters, other_letters) if one_letters.is_empty() || other_letters.is_empty() => one.trim() == other.trim(),
+        (one, other) => one == other,
+    }
+}
+
+/// The id of an entry for a song called `title` that isn't in the library:
+/// `reference:<title>`, numbered past another title's in `entries`. It's
+/// no song's: a song's id has no `:` (`SongId::is_valid`), so the library
+/// refuses one. Whatever joins the library later, the entry is found by its
+/// title or not at all.
+pub(crate) fn reference_id(title: &str, library: &Library, entries: &[Entry]) -> SongId {
+    let mut base = alloc::format!("reference:{}", song::slug(title).unwrap_or_else(|| "song".into()));
+    // Room for its number, whatever the title's length.
+    base.truncate(song::ID_MAX - 8);
+    let anothers = |id: &SongId| {
+        let in_the_set = |entry: &Entry| entry.song() == Some(id) && !same_title(&entry.piece.title(), title);
+        library.get(id).is_some() || entries.iter().any(in_the_set)
+    };
+    let mut id = SongId(base.clone());
+    let mut n = 2;
+    while anothers(&id) {
+        id = SongId(alloc::format!("{base}-{n}"));
+        n += 1;
+    }
+    id
+}
+
+// ── what's missing ──────────────────────────────────────────────────────
+
+/// Something a set still needs. Shown as a sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "gap", rename_all = "snake_case")]
+pub enum Gap {
+    /// Nobody holds a position on these songs, of the `of` it's played on
+    /// (both none and 0 in a set with no songs yet).
+    OpenSeat { position: String, songs: Vec<EntryId>, of: usize },
+    /// A song that can't be played from the library as it is.
+    SongNotHere { entry: EntryId, title: String, why: NotHere },
+    /// Whoever holds a position has nothing to read on these songs, of the
+    /// `of` it's played on: the song has no master rhythm chart, and no
+    /// part for their seat.
+    NoChart { position: String, songs: Vec<EntryId>, of: usize },
+}
+
+impl core::fmt::Display for Gap {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Gap::OpenSeat { position, songs, of } if songs.len() == *of => write!(f, "{position}: nobody"),
+            Gap::OpenSeat { position, songs, of } => write!(f, "{position}: nobody on {} of {of} songs", songs.len()),
+            Gap::SongNotHere { title, why, .. } => match why {
+                NotHere::NotInLibrary => write!(f, "{title}: not in the library"),
+                NotHere::NoSession => write!(f, "{title}: no session yet"),
+                NotHere::Missing { folder } => write!(f, "{title}: {folder} isn't here"),
+                NotHere::NoSuchArrangement { name } => write!(f, "{title}: no arrangement called {name}"),
+            },
+            Gap::NoChart { position, songs, of } => write!(f, "{position}: {} of {of} songs have no chart", songs.len()),
+        }
+    }
+}
+
+/// What `setlist` still needs, from the plan and the library alone (what's
+/// on this machine's disk is `SetlistStore::resolve`'s): open seats, songs
+/// that aren't here, then charts missing from songs that are. Tech reads
+/// no charts.
+pub fn gaps(setlist: &Setlist, library: &Library) -> Vec<Gap> {
+    let positions = &setlist.details.lineup.positions;
+    let ids = |entries: Vec<&Entry>| entries.into_iter().map(|entry| entry.id).collect::<Vec<_>>();
+    let open = positions.iter().filter_map(|position| {
+        let played: Vec<&Entry> = setlist.songs().filter(|entry| position.plays_on(entry.id)).collect();
+        let of = played.len();
+        let nobody = |entry: &&Entry| position.holder_on(&setlist.entries, entry.id).is_none();
+        let songs = ids(played.into_iter().filter(nobody).collect());
+        (position.holders.is_empty() || !songs.is_empty()).then(|| Gap::OpenSeat {
+            position: position.name(),
+            songs,
+            of,
+        })
+    });
+    let missing = setlist.songs().filter_map(|entry| {
+        let why = not_here(&entry.piece, library)?;
+        Some(Gap::SongNotHere {
+            entry: entry.id,
+            title: entry.piece.title(),
+            why,
+        })
+    });
+    let reads = |seat: &SeatId| people::seat(seat).is_none_or(|seat| seat.family != people::Family::Tech);
+    let unread = positions.iter().filter(|position| reads(&position.seat)).filter_map(|position| {
+        let played: Vec<&Entry> = setlist.songs().filter(|entry| position.plays_on(entry.id)).collect();
+        let of = played.len();
+        let nothing_to_read = |entry: &&Entry| {
+            let Piece::Song { song, title, .. } = &entry.piece else {
+                return false;
+            };
+            // One that isn't in the library is said above, once.
+            let song = library.get_or_titled(song, title).map(|placed| &placed.song);
+            song.is_some_and(|song| song.chart.is_none() && !song.parts.iter().any(|part| part.seat == position.seat.0))
+        };
+        let songs = ids(played.into_iter().filter(nothing_to_read).collect());
+        (!songs.is_empty()).then(|| Gap::NoChart {
+            position: position.name(),
+            songs,
+            of,
+        })
+    });
+    open.chain(missing).chain(unread).collect()
+}
+
+/// Why a song can't be played, as far as the library knows.
+fn not_here(piece: &Piece, library: &Library) -> Option<NotHere> {
+    let Piece::Song {
+        song, title, arrangement, ..
+    } = piece
+    else {
+        return None;
+    };
+    let Some(placed) = library.get_or_titled(song, title) else {
+        return Some(NotHere::NotInLibrary);
+    };
+    match placed.session_folder(arrangement.as_deref()) {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(NotHere::NoSession),
+        Err(_) => Some(NotHere::NoSuchArrangement {
+            name: arrangement.clone().unwrap_or_default(),
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests;

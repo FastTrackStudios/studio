@@ -257,6 +257,7 @@ fn patch(
         name: p.name.clone(),
         chain,
         modules: Default::default(),
+        variations: Default::default(),
     }
 }
 
@@ -853,6 +854,7 @@ fn setlists(
                     key: key(&e.key).filter(|k| Some(*k) != own_key),
                     tempo: (e.bpm > 0 && e.bpm != own_bpm).then_some(f64::from(e.bpm)),
                     part: None,
+                    plan: setlist::SongPlan::default(),
                 },
                 notes: String::new(),
                 colour: None,

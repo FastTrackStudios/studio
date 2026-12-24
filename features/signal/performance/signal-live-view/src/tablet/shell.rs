@@ -229,12 +229,17 @@ pub const MODES: [&str; 3] = ["Preset", "Profile", "Setlist"];
 /// The mode tabs over the sidebar — Preset, Profile, Setlist — the one in
 /// play with the live green under it. `mode` past 2 reads as Setlist.
 /// `aria` names what a tab does with its mode's name (`"Footswitches play
-/// the %"`); without it, the name.
+/// the %"`); without it, the name. `tabs`: the modes with something to list.
 #[component]
-pub fn ModeTabs(mode: u32, on_pick: EventHandler<u32>, #[props(default)] aria: Option<&'static str>) -> Element {
+pub fn ModeTabs(
+    mode: u32,
+    #[props(default = &[0, 1, 2])] tabs: &'static [u32],
+    on_pick: EventHandler<u32>,
+    #[props(default)] aria: Option<&'static str>,
+) -> Element {
     let on = mode.min(2);
     rsx! {
-        for (m, label) in (0u32..).zip(MODES) {
+        for (m, label) in (0u32..).zip(MODES).filter(|(m, _)| tabs.contains(m)) {
             SideTab {
                 key: "{m}",
                 label: label.to_string(),

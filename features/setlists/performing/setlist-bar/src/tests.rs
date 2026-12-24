@@ -371,6 +371,7 @@ fn a_part_of_a_show_shows_its_part_of_the_show() {
         key: None,
         tempo: None,
         part: Some(setlist::Part { start, end }),
+        plan: setlist::SongPlan::default(),
     };
     let resolved = Resolved {
         setlist: Setlist {
@@ -412,6 +413,7 @@ fn a_part_of_a_session_with_no_regions_still_fills_as_it_plays() {
         key: None,
         tempo: None,
         part: Some(setlist::Part { start: 100.0, end: 300.0 }),
+        plan: setlist::SongPlan::default(),
     };
     let resolved = Resolved {
         setlist: Setlist {

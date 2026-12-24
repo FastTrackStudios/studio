@@ -19,6 +19,8 @@ dioxus.workspace = true
 # The family's window: its slots, bars and transport.
 app-frame.workspace = true
 app-shell.workspace = true
+# The Settings button (the telemetry switch), drawn where the app has it to show.
+telemetry-view.workspace = true
 # The look the page's marks are drawn in: the family's, in Keyflow's accent.
 theme.workspace = true
 fts-theme.workspace = true
@@ -64,6 +66,10 @@ track.workspace = true
 # The playhead read at the screen's pace while the chart plays.
 futures-timer.workspace = true
 tracing.workspace = true
+
+# Words copied elsewhere, pasted under the notes.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+arboard.workspace = true
 
 [dev-dependencies]
 # The Text panel as the window draws it (without this the editor waits for a

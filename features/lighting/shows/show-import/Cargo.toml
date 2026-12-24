@@ -20,6 +20,8 @@ fixture.workspace = true
 patch.workspace = true
 project.workspace = true
 show-cook.workspace = true
+# What a venue's safety rules name, picked from its rig.
+light-patch.workspace = true
 light-show.workspace = true
 show.workspace = true
 light-fixture.workspace = true
@@ -52,8 +54,6 @@ midi-conventions.workspace = true
 drum-hits.workspace = true
 # What the rig shows, read as the stage reads it.
 stage-picture.workspace = true
-# Whether a head can reach a focus point (the venue's audience).
-light-patch.workspace = true
 session-text.workspace = true
 loro-project.workspace = true
 flate2 = "1"

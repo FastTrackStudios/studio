@@ -854,6 +854,7 @@ fn start_shared(
         players: BTreeMap::new(),
         rate: config.rate,
         effects: BTreeMap::new(),
+        chords: None,
         unheard: std::collections::BTreeSet::new(),
         quiet: std::collections::BTreeSet::new(),
         parked_effects: BTreeMap::new(),
@@ -884,6 +885,13 @@ fn start_shared(
     {
         let feed = feed.clone();
         session.on_change(move |project| feed.plan(project));
+    }
+    // A panic goes out at once: before the mix makes the show again. A
+    // fixture under test obeys it and strobes off too (held above the show,
+    // it skips the show's clamp).
+    {
+        let lights = lights.clone();
+        session.on_change(move |project| lights.set_safety(project.safety.panic, project.safety.strobe.enabled));
     }
     let following = mix.clone();
     // Parking saves live play's cores, a second after a track goes quiet.

@@ -22,6 +22,8 @@ dioxus.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Where spans and metrics go: one setup function, called first in `main`.
 telemetry = { workspace = true, features = ["setup"] }
+# The first-run telemetry notice, and the settings switch.
+telemetry-view.workspace = true
 tracing.workspace = true
 # A song's session, read and written as text; its chart as typed data.
 session-text.workspace = true
@@ -40,6 +42,8 @@ dioxus-native.workspace = true
 futures-util.workspace = true
 # A person's marks written on a thread of their own, and answered.
 futures-channel = "0.3"
+# A chart written beside its file, then put in its place whole.
+tempfile = "3"
 # Where the Documents folder is (charts kept when none are named).
 dirs = "7"
 # The chart heard: the piano on the sound card.
@@ -64,5 +68,3 @@ fontique.workspace = true
 [dev-dependencies]
 # tests/integration.rs: the first-run journeys (docs/onboarding/), timed on a ManualClock.
 deterministic.workspace = true
-# The saver's tests write real files.
-tempfile = "3"

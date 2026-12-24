@@ -67,7 +67,8 @@ pub enum ChartViewAction {
     /// The note spelled the other way (J: C♯ for D♭).
     RespellNote,
     /// A digit (1 to 7): in note input the duration (1 a 64th, 5 a
-    /// quarter, 7 a whole); on a beat in Normal mode a chord by degree.
+    /// quarter, 7 a whole); in Normal mode the length of the notes selected,
+    /// a kick on a beat of slashes, or a chord by degree on an empty beat.
     ChartDigit { digit: u8 },
     /// Notes into voice `voice`, from 1 (Ctrl+Alt+1 to 4); the notes selected
     /// moved to it.
@@ -102,8 +103,14 @@ pub enum ChartViewAction {
     ToggleTenuto,
     /// A note's own `mark` on the notes selected, or away: an X for a head,
     /// a ghost note's parentheses, a tremolo (one stroke, two, three, then
-    /// none), a staccatissimo's wedge, or a fall.
+    /// none), a staccatissimo's wedge, a fall, a drum's flam or drag (one
+    /// in place of the other), or a cymbal left to ring.
     ToggleNoteMark { mark: crate::NoteMark },
+    /// A grace note a step below each note selected, or away.
+    AddGraceNote,
+    /// The stems of the notes selected turned the other way, or back (X);
+    /// notes under one beam turn together.
+    FlipStem,
     /// Re-pitch on or off (Ctrl+Shift+I): letters give the notes from the
     /// cursor new pitches, their rhythm kept.
     ToggleRepitch,
@@ -167,9 +174,9 @@ pub enum ChartViewAction {
     /// In note input, the selected chord accented or short, or not (Shift+V,
     /// Shift+S): what's on comes off.
     ToggleChordMark { articulation: crate::Articulation },
-    /// In note input, the selected chord written in beat slashes or in its
-    /// note value, whichever it isn't (/); of notes selected, rhythmic
-    /// slashes as long, and back.
+    /// The selected chord, or every chord of the bars selected, written in
+    /// beat slashes or in its note value, whichever it isn't (/); of notes
+    /// selected, rhythmic slashes as long, and back.
     ToggleSpelling,
     /// The bars of the notes selected with their values split, tied, where
     /// the meter groups its beats, sounding the same.

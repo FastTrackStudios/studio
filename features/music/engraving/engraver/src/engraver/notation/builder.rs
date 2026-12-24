@@ -3,15 +3,18 @@
 use kurbo::{Affine, Point};
 use peniko::Color;
 
+use crate::chart::melody::stem_up;
 use crate::engraver::layout::chart::rhythm_builder::simple_beat;
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::{Segment, SegmentType};
 use crate::engraver::layout::segment_list::SegmentList;
 use crate::engraver::layout::spacing::HorizontalSpacing;
+use crate::engraver::layout::tlayout::note_marks::{self, STEM_LENGTH};
 use crate::engraver::layout::tlayout::{
     Accidental, BarlineParams, BarlineType, BeamLayoutConfig, BeamNote, ChordNote, ChordParams, ClefParams, ClefType, NoteHeadType,
-    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote,
-    TupletRatio, layout_barline, layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
+    NoteMarks, NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig,
+    TupletNote, TupletRatio, layout_barline, layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig,
+    layout_tuplet,
 };
 use crate::engraver::quantize::{QuantizeConfig, QuantizedDuration, detect_tuplet_groups};
 use crate::engraver::scene::id::{ElementType, SemanticId};
@@ -76,6 +79,9 @@ impl RhythmEntry {
 /// The room an accidental takes left of its notehead, in spaces: a sharp or
 /// a natural, and the gap to the head.
 const ACCIDENTAL_ROOM_SP: f64 = 1.4;
+
+/// The room a notehead takes, with a gap after it, in spaces.
+const HEAD_ROOM_SP: f64 = 1.6;
 
 /// Specification for a tuplet group within a measure.
 #[derive(Debug, Clone)]
@@ -144,6 +150,8 @@ pub struct MeasureBuilder {
     tuplet_groups: Vec<TupletSpec>,
     /// See [`Self::opens_altered`].
     opens_altered: bool,
+    /// See [`Self::left_rooms`].
+    left_rooms: Vec<f64>,
     /// Compact mode: use minimal left margin for tight spaces (count-in, etc.)
     compact: bool,
     /// Minimum widths for chord/rest segments (e.g., from chord symbol widths).
@@ -157,6 +165,9 @@ pub struct MeasureBuilder {
     /// `note_pitches` when set, each entry holding the secondary heads
     /// (octave doublings, double-stops). All share the primary's stem.
     note_pitch_stacks: Vec<Vec<(i32, Accidental)>>,
+    /// The marks of each rhythm entry's note that it makes room for
+    /// (a tremolo's strokes, a ghost note's parentheses).
+    note_marks: Vec<NoteMarks>,
     /// Beam-grouping strategy for flagged notes. Default `Standard` (break
     /// at every beat/pulse boundary); `JazzHalfBar` and `FullBar` widen the
     /// pulse windows — see [`TimeSignature::beam_pulses`].
@@ -210,10 +221,12 @@ impl MeasureBuilder {
             beat_slashes: Vec::new(),
             tuplet_groups: Vec::new(),
             opens_altered: false,
+            left_rooms: Vec::new(),
             compact: false,
             segment_min_widths: Vec::new(),
             note_pitches: Vec::new(),
             note_pitch_stacks: Vec::new(),
+            note_marks: Vec::new(),
             beam_grouping: BeamGroupingMode::default(),
             beams: Vec::new(),
             middle_line_stem_down: false,
@@ -599,6 +612,18 @@ impl MeasureBuilder {
         self
     }
 
+    /// The marks each rhythm entry's note makes room for.
+    #[must_use]
+    pub fn note_marks(mut self, marks: Vec<NoteMarks>) -> Self {
+        self.note_marks = marks;
+        self
+    }
+
+    /// The marks of rhythm entry `index`'s note.
+    fn marks_of(&self, index: usize) -> NoteMarks {
+        self.note_marks.get(index).copied().unwrap_or_default()
+    }
+
     /// Set per-note head type overrides.
     ///
     /// Each entry corresponds to a note in the rhythm array by index.
@@ -824,6 +849,7 @@ impl MeasureBuilder {
                     // Resolve Auto here (not inside layout_chord) so the
                     // direction drawn is the direction reported.
                     let line_sum: i32 = chord_notes.iter().map(|n| n.line).sum();
+                    let stem_dir = self.marks_of(rhythm_index).stem.unwrap_or(stem_dir);
                     let chord_stem_dir = if self.middle_line_stem_down
                         && line_sum == 0
                         && stem_dir == StemDirection::Auto
@@ -843,6 +869,7 @@ impl MeasureBuilder {
                             dots: dur.dots(),
                             beamed: false,
                             stemless: note_stemless,
+                            marks: self.marks_of(rhythm_index),
                         },
                         ctx,
                     );
@@ -908,22 +935,17 @@ impl MeasureBuilder {
                 // written notes would otherwise flip a middle-line group up
                 // (`m{ s8 s8~ ~s2 r16 Eb:316 … }`).
                 let auto_stem_dir =
-                    if beam_head_type == NoteHeadType::Slash || line_sum > 0 || (self.middle_line_stem_down && line_sum == 0) {
+                    if beam_head_type == NoteHeadType::Slash || !stem_up(line_sum) || (self.middle_line_stem_down && line_sum == 0) {
                         StemDirection::Down
                     } else {
                         StemDirection::Up
                     };
-                let group_stem_dir = match stem_dir {
+                // The first stem turned by hand turns them all.
+                let by_hand = beam_notes.iter().find_map(|n| self.marks_of(n.rhythm_index).stem);
+                let group_stem_dir = match by_hand.unwrap_or(stem_dir) {
                     StemDirection::Auto => auto_stem_dir,
                     explicit => explicit,
                 };
-                // Apply chosen direction to every beam note so beam
-                // layout positions stems on the correct side.
-                for bn in beam_notes.iter_mut() {
-                    // nothing per-note today, but reserved for future
-                    // explicit per-note overrides from MusicXML <stem>.
-                    let _ = bn;
-                }
                 scene_elements.push(SceneElement::BeamGroup {
                     notes: beam_notes,
                     head_type: beam_head_type,
@@ -962,6 +984,7 @@ impl MeasureBuilder {
                             tie: false,
                         });
                     }
+                    let stem_dir = self.marks_of(rhythm_index).stem.unwrap_or(stem_dir);
                     let (_, chord_node) = layout_chord(
                         &ChordParams {
                             id,
@@ -972,6 +995,7 @@ impl MeasureBuilder {
                             dots: dur.dots(),
                             beamed: false,
                             stemless: note_stemless,
+                            marks: self.marks_of(rhythm_index),
                         },
                         ctx,
                     );
@@ -1037,7 +1061,14 @@ impl MeasureBuilder {
             // An accidental on the first note stands clear of the barline too.
             let opens_altered = accidentals.next().unwrap_or(false) || self.opens_altered;
             let accidental = if opens_altered { (ACCIDENTAL_ROOM_SP + 0.5) * spatium } else { 0.0 };
-            first_chord.extra_leading_space = bar_note_distance.max(accidental);
+            let left = self.left_rooms.first().copied().unwrap_or(0.0);
+            let left = if left > 0.0 { (left + 0.5) * spatium } else { 0.0 };
+            first_chord.extra_leading_space = bar_note_distance.max(accidental).max(left);
+        }
+        // The others stand that far off the head before them.
+        let notes = segments.iter_mut().filter(|s| s.seg_type.is_chord_rest());
+        for (before, room) in notes.zip(self.left_rooms.iter().skip(1)).filter(|(_, room)| **room > 0.0) {
+            before.min_width = before.min_width.max((HEAD_ROOM_SP + room) * spatium);
         }
         if let Some(meter) = segments.iter_mut().next().filter(|s| s.seg_type.contains(SegmentType::TIME_SIG)) {
             meter.extra_leading_space = 0.6 * spatium;
@@ -1101,6 +1132,17 @@ impl MeasureBuilder {
                 *slot = Some(!matches!(stem_direction, StemDirection::Down));
             }
         }
+        // Beamed notes' too in a bar with a stem turned by hand, which their
+        // lines no longer tell.
+        if self.note_marks.iter().any(|marks| marks.stem.is_some()) {
+            for element in &scene_elements {
+                if let SceneElement::BeamGroup { notes, stem_dir, .. } = element {
+                    for note in notes {
+                        entry_stem_up[note.rhythm_index] = Some(*stem_dir != StemDirection::Down);
+                    }
+                }
+            }
+        }
 
         MeasureScene {
             scene,
@@ -1119,6 +1161,13 @@ impl MeasureBuilder {
     #[must_use]
     pub fn opens_altered(mut self, altered: bool) -> Self {
         self.opens_altered = altered;
+        self
+    }
+
+    /// The room each note keeps left of its head, in spaces: its grace notes'.
+    #[must_use]
+    pub fn left_rooms(mut self, rooms: Vec<f64>) -> Self {
+        self.left_rooms = rooms;
         self
     }
 
@@ -1363,6 +1412,7 @@ impl MeasureBuilder {
                                 duration: info.duration.to_note_duration(),
                                 stem_direction: *stem_dir,
                                 head_type: *head_type,
+                                strokes: self.marks_of(info.rhythm_index).strokes,
                             }
                         })
                         .collect();
@@ -1375,6 +1425,7 @@ impl MeasureBuilder {
                     for info in notes {
                         let x = find_chord_x(info.tick);
                         let has_pitch = info.line != note_line || info.accidental != Accidental::None;
+                        let marks = self.marks_of(info.rhythm_index);
                         let (_, note_node) = layout_note(
                             &NoteParams {
                                 id: info.id,
@@ -1384,6 +1435,7 @@ impl MeasureBuilder {
                                 accidental: info.accidental,
                                 dots: info.duration.dots(),
                                 ledger_lines: has_pitch,
+                                accidental_column_width: Some(marks.accidental_room(info.accidental.width())),
                                 ..Default::default()
                             },
                             ctx,
@@ -1404,6 +1456,7 @@ impl MeasureBuilder {
                                     accidental: *extra_acc,
                                     dots: info.duration.dots(),
                                     ledger_lines: true,
+                                    accidental_column_width: Some(marks.accidental_room(extra_acc.width())),
                                     // layout_note draws only the notehead +
                                     // accidental + ledger lines (no stem),
                                     // so the beam's primary stem isn't
@@ -1532,7 +1585,10 @@ impl MeasureBuilder {
                         // Calculate Y positions based on staff line and stem direction
                         let line = self.note_pitches.get(idx).copied().flatten().map_or(note_line, |(line, _)| line);
                         let y_head = -(f64::from(line) * spatium / 2.0);
-                        let stem_length = spatium * 3.5; // Standard stem length
+                        // As long as its flags and a tremolo's strokes need.
+                        let flags = self.rhythm.get(idx).map_or(0, |duration| duration.to_note_duration().flag_count());
+                        let hang = note_marks::flags_hang(flags, *stem_dir != StemDirection::Down);
+                        let stem_length = STEM_LENGTH.max(note_marks::stem_for(self.marks_of(idx).strokes, hang)) * spatium;
 
                         // For rests in tuplets, use a virtual stem tip so the bracket
                         // stays horizontal. This matches MuseScore behavior.
@@ -2143,6 +2199,29 @@ mod tests {
             .rhythm(vec![Duration::Sixteenth; 8]);
         let groups = builder.compute_beam_groups();
         assert_eq!(groups.len(), 2);
+    }
+
+    #[test]
+    fn eighths_beam_by_the_meters_groups() {
+        let sizes = |top: u8, bottom: u8, note: Duration| -> Vec<usize> {
+            let notes = TimeSignature::new(top, bottom).measure_ticks() / note.ticks();
+            let builder = MeasureBuilder::new()
+                .time_signature(top, bottom)
+                .beam_grouping(BeamGroupingMode::HalfBarEighths)
+                .rhythm(vec![note; notes as usize]);
+            builder.compute_beam_groups().iter().map(|group| group.notes.len()).collect()
+        };
+        assert_eq!(sizes(3, 8, Duration::Eighth), [3]);
+        assert_eq!(sizes(6, 8, Duration::Eighth), [3, 3]);
+        assert_eq!(sizes(9, 8, Duration::Eighth), [3, 3, 3]);
+        assert_eq!(sizes(12, 8, Duration::Eighth), [3, 3, 3, 3]);
+        assert_eq!(sizes(7, 8, Duration::Eighth), [2, 2, 3]);
+        assert_eq!(sizes(5, 8, Duration::Eighth), [3, 2]);
+        assert_eq!(sizes(8, 8, Duration::Eighth), [2, 2, 2, 2]);
+        assert_eq!(sizes(12, 8, Duration::Sixteenth), [6, 6, 6, 6]);
+        assert_eq!(sizes(6, 16, Duration::Sixteenth), [3, 3]);
+        assert_eq!(sizes(5, 4, Duration::Eighth), [2, 2, 2, 2, 2]);
+        assert_eq!(sizes(4, 4, Duration::Eighth), [4, 4]);
     }
 
     #[test]

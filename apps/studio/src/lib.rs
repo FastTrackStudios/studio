@@ -115,6 +115,7 @@ pub mod sync_check;
 pub mod tab_strip;
 pub mod title_bar;
 pub mod toolbars;
+mod touch_session;
 #[cfg(feature = "showcase")]
 pub mod trace;
 pub mod tune;

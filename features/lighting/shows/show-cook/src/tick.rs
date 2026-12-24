@@ -48,6 +48,10 @@ pub trait Evaluate: Send + 'static {
     /// Work out timeline frame `k`, `wall_dt` seconds of the engine's
     /// clock after the frame evaluated before. Allocates nothing.
     fn evaluate(&mut self, k: u64, wall_dt: f32) -> &Frame;
+    /// The next frame evaluated shows engine sample `shows`: those evaluated
+    /// before that show it or later were dropped, never shown. What remembers
+    /// what was sent (the safety stage) takes them back. Allocates nothing.
+    fn showing(&mut self, _shows: u64) {}
     /// Carry what plays on (a hand take, hits ringing, where it was) from
     /// `older`, which this replaces. Allocates nothing.
     fn carry_from(&mut self, older: &mut Self);
@@ -584,6 +588,7 @@ impl<E: Evaluate> Tick<E> {
         let wall_dt = self
             .last_shows
             .map_or(0.0, |last| shows.saturating_sub(last) as f32 / self.rate as f32);
+        lights.showing(shows);
         let frame = lights.evaluate(k, wall_dt);
         out.frame.numbers = frame.numbers;
         *out.frame.levels = *frame.levels;

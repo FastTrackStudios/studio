@@ -4,6 +4,7 @@
 use crate::text::chart::parser::ChartParser;
 use crate::text::chart::parser::helpers::RepeatCount;
 use crate::text::parsing::TextSpan;
+use crate::text::rests;
 
 impl<'a> ChartParser<'a> {
     /// Normalize chord case - capitalize first letter for note names
@@ -110,7 +111,7 @@ impl<'a> ChartParser<'a> {
         if (last_token.starts_with('x') || last_token.starts_with('X'))
             && last_token.len() > 1
             && let Ok(count) = last_token[1..].parse::<usize>()
-            && count > 0
+            && (1..=rests::MOST_BARS).contains(&count)
         {
             // Find where the last token starts in the original line
             if let Some(pos) = line.rfind(last_token) {
@@ -195,44 +196,28 @@ impl<'a> ChartParser<'a> {
 /// Walk `line` and return a `TextSpan` for each whitespace-separated token,
 /// in order. Spans are byte offsets relative to `line` (line/column = 0).
 pub(super) fn tokenize_with_spans(line: &str) -> Vec<TextSpan> {
-    let bytes = line.as_bytes();
     let mut spans = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        // Skip whitespace
-        while i < bytes.len() && (bytes[i] as char).is_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let start = i;
-        let mut in_quote = false;
-        let mut escaped = false;
-        while i < bytes.len() {
-            let ch = bytes[i] as char;
-            if escaped {
-                escaped = false;
-                i += 1;
+    let mut start = None;
+    let (mut in_quote, mut escaped) = (false, false);
+    for (at, ch) in line.char_indices() {
+        if start.is_none() {
+            if ch.is_whitespace() {
                 continue;
             }
-            if ch == '\\' && in_quote {
-                escaped = true;
-                i += 1;
-                continue;
-            }
-            if ch == '"' {
-                in_quote = !in_quote;
-                i += 1;
-                continue;
-            }
-            if !in_quote && ch.is_whitespace() {
-                break;
-            }
-            i += 1;
+            start = Some(at);
+            (in_quote, escaped) = (false, false);
         }
-        spans.push(TextSpan::new(start, i - start));
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' && in_quote {
+            escaped = true;
+        } else if ch == '"' {
+            in_quote = !in_quote;
+        } else if !in_quote && ch.is_whitespace() {
+            spans.extend(start.take().map(|start| TextSpan::new(start, at - start)));
+        }
     }
+    spans.extend(start.map(|start| TextSpan::new(start, line.len() - start)));
     spans
 }
 
