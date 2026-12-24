@@ -164,6 +164,20 @@ fn vocal(channel: u32) -> Armed {
     }
 }
 
+/// Track `id` armed for MIDI from anywhere.
+fn midi_keys(id: u64) -> Armed {
+    Armed {
+        track: TrackId(id),
+        name: "Keys".into(),
+        input: Input::Midi {
+            device: None,
+            channel: None,
+        },
+        port: None,
+        midi_slot: None,
+    }
+}
+
 fn seconds(frames: i64) -> f64 {
     frames as f64 / f64::from(RATE)
 }
@@ -532,25 +546,99 @@ impl Files for Small {
 }
 
 #[test]
-fn a_full_disk_stops_the_recording_with_a_typed_error_and_places_nothing() {
-    // Room for the header and about 4,000 frames.
-    let mut bench = Bench::with(SETUP, Arc::new(Small { room: 16_000 }));
-    bench.start(&RecordingSettings::default(), vec![vocal(0)], 0.0).unwrap();
-    // 30,000 frames: past the room, and past a flush (which is where a
-    // buffered writer meets the full disk).
-    for n in 0..118 {
+fn a_full_disk_ends_the_take_where_the_file_does_and_says_why() {
+    // Room for the header and about 25,000 frames: two flushes, not three.
+    let mut bench = Bench::with(SETUP, Arc::new(Small { room: 100_000 }));
+    let keys = midi_keys(2);
+    bench.start(&RecordingSettings::default(), vec![vocal(0), keys], 0.0).unwrap();
+    for n in 0..160 {
+        if n == 150 {
+            // After the disk is full: in no file, and not lost.
+            assert!(bench.midi.push(bench.clock, 0, [0x90, 60, 100]));
+        }
         bench.block(i64::from(n * BLOCK), true, None);
     }
-    let stopped = bench.stop(Compensation::default(), LanePolicy::LowestFree);
-    let Err(RecorderError::Write(failed)) = stopped else {
-        panic!("{stopped:?}")
-    };
+    for _ in 0..200 {
+        if bench.recorder.failed() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(bench.recorder.failed(), "said while it runs: the engine stops it");
+    let done = bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap();
+    let failed = done.failed.clone().expect("why it stopped");
     assert!(failed.why.contains("no space"), "{failed}");
+    assert_eq!(done.takes.len(), 2, "{:?}", done.takes);
+    let sung = done.takes.iter().find(|take| take.track == TrackId(1)).unwrap();
+    let frames = (sung.length * f64::from(RATE)).round() as u32;
+    assert!((12_000..=25_000).contains(&frames), "as long as what is whole on disk: {frames}");
+    let played = done.takes.iter().find(|take| take.track == TrackId(2)).unwrap();
+    assert_eq!((played.length * f64::from(RATE)).round() as i32, 160 * BLOCK as i32, "the MIDI all of it");
     assert_eq!(
         bench.recorder.state(),
         recording::Recorder::Idle,
         "stopped cleanly: ready for the next"
     );
+}
+
+/// The app ends while it records (nothing stops it): its files and its log
+/// give the same takes a stop would, up to the last flush, MIDI too.
+#[test]
+fn a_recording_never_stopped_is_found_and_placed() {
+    let mut bench = Bench::new();
+    bench.start(&RecordingSettings::default(), vec![vocal(0), midi_keys(2)], 0.0).unwrap();
+    assert!(bench.midi.push(10, 0, [0x90, 60, 100]));
+    assert!(bench.midi.push(9_000, 0, [0x80, 60, 0]));
+    bench.play(0, 100);
+    let log = bench.folder.path().join(".session-recording");
+    // Until the writer brought the files up to date twice (24,000 frames).
+    for _ in 0..400 {
+        if std::fs::read_to_string(&log).unwrap().lines().count() >= 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // As the crash leaves it, a line cut short at its end.
+    let after = tempfile::tempdir().unwrap();
+    for name in [".session-recording", "Vocal-01.wav"] {
+        std::fs::copy(bench.folder.path().join(name), after.path().join(name)).unwrap();
+    }
+    let cut = after.path().join(".session-recording");
+    let whole = std::fs::read_to_string(&cut).unwrap();
+    std::fs::write(&cut, format!("{whole}{{\"from\":0,\"pas")).unwrap();
+
+    let mut found = crate::left_over(after.path());
+    assert_eq!(found.len(), 1);
+    let done = found.remove(0).place(StopContext {
+        compensation: Compensation::default(),
+        policy: LanePolicy::LowestFree,
+        lanes: &|_| Comping::default(),
+        items: &|_| Vec::new(),
+        next_item: &mut || ItemId(1),
+        next_lane: &mut || LaneId(1),
+        ticks: &|seconds| (seconds * 960.0) as i64,
+        midi_slot: &|_, _| None,
+    });
+    assert_eq!(done.media, ["Vocal-01.wav"]);
+    let frames = |take: &recording::Take| (take.length * f64::from(RATE)).round() as u32;
+    let sung = done.takes.iter().find(|take| take.track == TrackId(1)).unwrap();
+    assert!(frames(sung) >= 24_000, "{}", frames(sung));
+    let on_disk = hound::WavReader::open(after.path().join("Vocal-01.wav")).unwrap().duration();
+    assert!(frames(sung) <= on_disk, "no longer than its file");
+    let notes = done
+        .actions
+        .iter()
+        .find_map(|action| match action {
+            TakeAction::Item(ItemAction::AddItem { item }) if item.track == TrackId(2) => midi_item::MidiItem::from_data(&item.data),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(notes.notes.len(), 1, "the MIDI, which is in no file");
+    done.placed();
+    assert!(crate::left_over(after.path()).is_empty(), "found once");
+    // Stopped as usual, nothing is left to find once the takes are placed.
+    bench.stop(Compensation::default(), LanePolicy::LowestFree).unwrap().placed();
+    assert!(crate::left_over(bench.folder.path()).is_empty());
 }
 
 /// A disk that holds every write until let go: a writer running late.

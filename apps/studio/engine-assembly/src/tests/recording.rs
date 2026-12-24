@@ -422,3 +422,97 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     }
     found
 }
+
+/// Another song opened while it records: the takes are the song's they were
+/// recorded in, and the one opened has none of them.
+#[test]
+fn opening_another_song_leaves_the_takes_in_the_one_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    let (first, second) = (root.path().join("First"), root.path().join("Second"));
+    let engine = engine(&second);
+    engine.new_session(&first).unwrap();
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    engine.open(&second).unwrap();
+    assert!(!engine.recorder_state().recording(), "stopped with the song left");
+    assert_eq!(engine.project.state().items.all().len(), 0, "nothing of it here");
+    engine.open(&first).unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1, "the take is where it was sung");
+}
+
+/// The setlist's own way to another song doesn't stop anything first: what
+/// was recorded still goes in the song it was recorded in.
+#[test]
+fn a_song_swapped_in_while_recording_gets_none_of_the_takes() {
+    let root = tempfile::tempdir().unwrap();
+    let (first, second) = (root.path().join("First"), root.path().join("Second"));
+    let engine = engine(&second);
+    click_and_mic(&engine);
+    engine.new_session(&first).unwrap();
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    engine.session.open(&second).unwrap();
+    engine.link_tick(engine.midi_now_us());
+    assert!(!engine.recorder_state().recording(), "the tick stopped it");
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 0, "the same track here has nothing new");
+    engine.open(&first).unwrap();
+    assert_eq!(engine.project.state().items.on(TrackId(2)).count(), 1);
+}
+
+#[test]
+fn a_track_taken_away_while_it_records_comes_back_for_its_take() {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(folder.path());
+    click_and_mic(&engine);
+    run(&engine, "recorder.start_recording", json!({})).unwrap();
+    engine.render_wav(4 * u64::from(BLOCK)).unwrap();
+    engine
+        .project
+        .execute(TrackAction::RemoveTrack { id: TrackId(2) }.into())
+        .unwrap();
+    run(&engine, "recorder.stop_recording", json!({})).unwrap();
+    let state = engine.project.state();
+    assert_eq!(state.tracks.get(TrackId(2)).unwrap().name, "Mic");
+    assert_eq!(state.items.on(TrackId(2)).count(), 1);
+}
+
+/// The app ends while it records. The song opened again has what was
+/// recorded, as one step; opened once more, it isn't put in twice.
+#[test]
+fn a_recording_the_app_ended_in_is_back_when_the_song_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let song = root.path().join("Song");
+    {
+        let engine = engine(&song);
+        click_and_mic(&engine);
+        engine.save().unwrap();
+        run(&engine, "recorder.start_recording", json!({})).unwrap();
+        engine.render_wav(48_000).unwrap();
+        let log = song.join(".session-recording");
+        for _ in 0..400 {
+            if std::fs::read_to_string(&log).is_ok_and(|log| log.lines().count() >= 2) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Nothing stops it: the engine goes as the process would.
+    }
+    let again = studio_parts::start(Config {
+        output: Output::Offline,
+        block_frames: BLOCK,
+        ..Config::default()
+    })
+    .unwrap();
+    again.open(&song).unwrap();
+    let state = again.project.state();
+    let takes: Vec<&item::Item> = state.items.on(TrackId(2)).collect();
+    assert_eq!(takes.len(), 1, "back in the song");
+    assert!(frames(takes[0].length) >= 12_000, "{}", takes[0].length);
+    assert!(!song.join(".session-recording").exists());
+    again.session.flush();
+    again.new_session(&root.path().join("Other")).unwrap();
+    again.open(&song).unwrap();
+    assert_eq!(again.project.state().items.on(TrackId(2)).count(), 1, "once");
+}

@@ -1,0 +1,143 @@
+//! What a recording is, kept beside its files while it runs: which track
+//! each file is, the passes, and the MIDI, which is in no file. Stopped as
+//! usual, it goes when the takes are in the song ([`crate::Done::placed`]).
+//! After a crash it's how they get there ([`left_over`]).
+//!
+//! A line of JSON for what the recording is of, then one each time the
+//! files are brought up to date, with what's new. A last line cut short is
+//! left out: the one before it is what the files hold.
+
+use std::{
+    io::{self, Write as _},
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    Done, Recorded, StopContext, place,
+    writer::{Files, Run, Sink, WriteFailed, Written},
+};
+
+/// The log's file name in the recording's folder, with a number after it
+/// when one is there already.
+const NAME: &str = ".session-recording";
+
+/// What's new since the line before.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Line {
+    /// The passes from the `from`th on, in place of any there.
+    from: usize,
+    passes: Vec<Run>,
+    midi: Vec<(i64, u16, [u8; 3])>,
+    dropped: u64,
+    /// Frames of every file whole on disk.
+    whole: u64,
+}
+
+/// The log of a recording under way.
+pub(crate) struct Log {
+    pub path: PathBuf,
+    to: Box<dyn Sink>,
+    passes: usize,
+    midi: usize,
+}
+
+impl Log {
+    /// A log in `folder` of a recording of `recorded`.
+    pub fn begin(files: &dyn Files, folder: &Path, recorded: &Recorded) -> io::Result<Log> {
+        let path = (0..)
+            .map(|n| match n {
+                0 => folder.join(NAME),
+                n => folder.join(format!("{NAME}-{n}")),
+            })
+            .find(|path| !files.exists(path))
+            .expect("some number is free");
+        let mut to = files.create(&path)?;
+        serde_json::to_writer(&mut to, recorded)?;
+        to.write_all(b"\n")?;
+        to.flush()?;
+        Ok(Log {
+            path,
+            to,
+            passes: 0,
+            midi: 0,
+        })
+    }
+
+    /// What `written` has that the log doesn't, `whole` frames of it in the files.
+    pub fn note(&mut self, written: &Written, whole: u64) -> io::Result<()> {
+        // The last pass noted may have grown since.
+        let from = self.passes.saturating_sub(1);
+        let line = Line {
+            from,
+            passes: written.passes[from..].to_vec(),
+            midi: written.midi[self.midi..].to_vec(),
+            dropped: written.dropped,
+            whole,
+        };
+        serde_json::to_writer(&mut self.to, &line)?;
+        self.to.write_all(b"\n")?;
+        self.to.flush()?;
+        (self.passes, self.midi) = (written.passes.len(), written.midi.len());
+        Ok(())
+    }
+}
+
+/// A recording that never stopped: the program ended while it ran.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeftOver {
+    recorded: Recorded,
+    written: Written,
+}
+
+/// The recordings in `folder` that never stopped, first to last. Ask while
+/// none runs there: one under way has a log too.
+pub fn left_over(folder: &Path) -> Vec<LeftOver> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut logs: Vec<PathBuf> = entries
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(NAME)))
+        .collect();
+    logs.sort();
+    logs.iter()
+        .filter_map(|log| {
+            let text = std::fs::read_to_string(log)
+                .inspect_err(|why| tracing::warn!(%why, log = %log.display(), "a recording's log doesn't read"))
+                .ok()?;
+            let found = read(&text, log);
+            if found.is_none() {
+                tracing::warn!(log = %log.display(), "a recording's log says nothing of what it was");
+            }
+            found
+        })
+        .collect()
+}
+
+fn read(text: &str, log: &Path) -> Option<LeftOver> {
+    let mut lines = text.lines();
+    let mut recorded: Recorded = serde_json::from_str(lines.next()?).ok()?;
+    recorded.log = Some(log.to_path_buf());
+    let mut written = Written::default();
+    let mut whole = 0;
+    for line in lines.map_while(|line| serde_json::from_str::<Line>(line).ok()) {
+        written.passes.truncate(line.from);
+        written.passes.extend(line.passes);
+        written.midi.extend(line.midi);
+        written.dropped = line.dropped;
+        whole = line.whole;
+    }
+    if written.passes.iter().map(|run| run.frames).sum::<u64>() > whole {
+        let failed = WriteFailed {
+            path: log.display().to_string(),
+            why: "the files stop before the recording did".into(),
+        };
+        written.failed = Some((failed, whole));
+    }
+    Some(LeftOver { recorded, written })
+}
+
+impl LeftOver {
+    /// Its takes, placed as its stop would have placed them.
+    pub fn place(self, context: StopContext<'_>) -> Done {
+        place(self.written, self.recorded, context)
+    }
+}

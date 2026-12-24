@@ -463,6 +463,8 @@ pub struct Engine {
     pub(crate) land_on: Arc<Mutex<Option<u64>>>,
     /// Who started the recording under way: its stop by the post-roll is theirs.
     pub(crate) recording_by: Mutex<Option<session::Author>>,
+    /// The song being recorded into: its folder, and which document it is.
+    pub(crate) recording_in: Mutex<Option<(Option<PathBuf>, u64)>>,
     /// The computer's MIDI ports once opened, and the settings asked for
     /// before they were.
     midi: Mutex<MidiHost>,
@@ -1043,6 +1045,7 @@ fn start_shared(
         switch_to: Arc::new(Mutex::new(None)),
         land_on: Arc::new(Mutex::new(None)),
         recording_by: Mutex::new(None),
+        recording_in: Mutex::new(None),
         midi: Mutex::new(MidiHost::default()),
         surfaces: Mutex::new(Hosted {
             host: surface_host::SurfaceHost::new(actions::is_action),

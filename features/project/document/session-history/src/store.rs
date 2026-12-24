@@ -12,9 +12,12 @@
 //! marks       name → at, at_when        names set on the history
 //! checkpoints name → at, parent, text   versions of the song: its text as it
 //!                                      was, so a checkpoint outlives a prune
+//! writes      seq → version, song, show the text files' hashes, noted before they
+//!                                      are written: the last write that finished,
+//!                                      and any after it that was cut short
 //! ```
 //!
-//! The last three came after the first four, beside them: a file written
+//! The last four came after the first four, beside them: a file written
 //! before them opens and gains them empty.
 //!
 //! Opening reads the newest snapshot and every update after it. Turso's
@@ -52,6 +55,15 @@ pub struct SavePoint {
     pub upto: i64,
     pub hash: String,
     pub file: String,
+}
+
+/// The text files as they were written (or were being): each one's hash as
+/// it is on disk, and the document's version they say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    pub version: Vec<u8>,
+    pub song: String,
+    pub show: Option<String>,
 }
 
 /// What a history holds, to load a document from: the newest snapshot (if
@@ -107,6 +119,8 @@ impl Store {
                 "CREATE TABLE IF NOT EXISTS marks (name TEXT PRIMARY KEY, at INTEGER NOT NULL, at_when INTEGER NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS checkpoints (name TEXT PRIMARY KEY, at INTEGER NOT NULL, parent TEXT, \
                  text TEXT NOT NULL, at_when INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS writes (seq INTEGER PRIMARY KEY AUTOINCREMENT, version BLOB NOT NULL, \
+                 song TEXT NOT NULL, show TEXT)",
             ] {
                 conn.execute(sql, ()).await?;
             }
@@ -268,6 +282,52 @@ impl Store {
         })
     }
 
+    /// Note text files about to be written, or read as they are.
+    pub fn put_write(&self, written: &Written) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute(
+                    "INSERT INTO writes (version, song, show) VALUES (?1, ?2, ?3)",
+                    (
+                        written.version.clone(),
+                        written.song.clone(),
+                        written.show.clone().map_or(turso::Value::Null, turso::Value::Text),
+                    ),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// The last write noted finished: those before it are let go of.
+    pub fn write_finished(&self) -> StoreResult<()> {
+        run(async {
+            self.conn
+                .execute("DELETE FROM writes WHERE seq < (SELECT MAX(seq) FROM writes)", ())
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// The last write that finished, then those after it that didn't.
+    pub fn writes(&self) -> StoreResult<Vec<Written>> {
+        run(async {
+            let mut rows = self.conn.query("SELECT version, song, show FROM writes ORDER BY seq", ()).await?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await? {
+                out.push(Written {
+                    version: bytes(&row, 0)?,
+                    song: row.get(1)?,
+                    show: match row.get_value(2)? {
+                        turso::Value::Text(show) => Some(show),
+                        turso::Value::Null | turso::Value::Integer(_) | turso::Value::Real(_) | turso::Value::Blob(_) => None,
+                    },
+                });
+            }
+            Ok(out)
+        })
+    }
+
     /// How many updates the history holds (they're never removed).
     pub fn update_count(&self) -> StoreResult<i64> {
         run(async {
@@ -411,14 +471,17 @@ impl Store {
                 None => 0,
             };
             drop(rows);
-            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
-            self.conn.execute("DELETE FROM snapshots", ()).await?;
+            // The song as it is goes in before anything goes out: cut short
+            // anywhere, the newest snapshot and what follows it are whole.
             self.conn
                 .execute(
-                    "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3)",
+                    "INSERT INTO snapshots (upto, at, data) VALUES (?1, ?2, ?3) \
+                     ON CONFLICT(upto) DO UPDATE SET at = excluded.at, data = excluded.data",
                     (upto, now(), shallow.to_vec()),
                 )
                 .await?;
+            self.conn.execute("DELETE FROM snapshots WHERE upto <> ?1", (upto,)).await?;
+            self.conn.execute("DELETE FROM updates WHERE seq <= ?1", (upto,)).await?;
             Ok(u64::try_from(before).unwrap_or(0).saturating_sub(shallow.len() as u64))
         })
     }

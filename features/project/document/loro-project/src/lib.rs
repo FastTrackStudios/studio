@@ -581,6 +581,33 @@ impl LoroProject {
         Some(view(&fork))
     }
 
+    /// The project as it would be had `actions` been done at `version` by
+    /// somebody else, and merged with everything done since: what they
+    /// changed, on top of what this copy has. Nothing here is changed.
+    /// `None` when this copy can't go back to `version`
+    /// ([`state_at`](Self::state_at)).
+    ///
+    /// # Errors
+    ///
+    /// The rules refuse `actions` there.
+    pub fn state_with(&self, version: &[u8], actions: &[ProjectAction]) -> Option<Result<ProjectState, ProjectError>> {
+        let vv = VersionVector::decode(version).ok()?;
+        if !self.doc.oplog_vv().includes_vv(&vv) {
+            return None;
+        }
+        let then = self.doc.fork_at(&self.doc.vv_to_frontiers(&vv)).ok()?;
+        let before = view(&then);
+        let after = match before.apply_all(actions) {
+            Ok(after) => after,
+            Err(why) => return Some(Err(why)),
+        };
+        write(&then, &before, &after).expect("an edit to our own document");
+        then.commit();
+        let merged = self.doc.fork();
+        merged.import(&changes_since(&then, &vv)).expect("an export of our own document");
+        Some(Ok(view(&merged)))
+    }
+
     /// From now until [`end_group`](Self::end_group), this copy's steps undo
     /// and redo as one (a named step).
     pub fn begin_group(&mut self) {

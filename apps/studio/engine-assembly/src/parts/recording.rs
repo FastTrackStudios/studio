@@ -88,6 +88,7 @@ impl Engine {
                     })
                     .map_err(recording::RecordingError::from)?;
                 self.hear_while_recording(true, &state);
+                *self.recording_in.lock().unwrap_or_else(PoisonError::into_inner) = Some((self.session.folder(), self.session.document()));
                 *self.recording_by.lock().unwrap_or_else(PoisonError::into_inner) = Some(by);
                 if let recording::RecordMode::Loop { start: from, end } = state.recording.mode {
                     let _ = self.move_transport(TransportAction::SetLoopRange { start: from, end });
@@ -115,63 +116,39 @@ impl Engine {
                 // device's output latency and by the graph's (the plug-in
                 // latency it compensates): the take moves earlier by both.
                 let graph = self.latency().unwrap_or(0);
+                // The song it was recorded in, when another is open by now
+                // (the setlist went on): the takes are that one's.
+                let elsewhere = self.recorded_into_another();
+                let home = if elsewhere { self.recorded_in() } else { None };
+                let into = home.as_ref().map_or_else(|| state.clone(), SessionHistory::state);
                 let compensation = recording::Compensation {
                     input_frames: latency.input_frames,
                     output_frames: latency.output_frames.saturating_add(graph),
-                    manual_frames: state.recording.offset_frames,
+                    manual_frames: into.recording.offset_frames,
                 };
-                let mut next_item = state.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
-                let mut next_lane = state
-                    .compings
-                    .all()
-                    .iter()
-                    .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
-                    .max()
-                    .unwrap_or(0);
-                let lanes = |track: TrackId| state.compings.get(Owner::Track(track)).cloned().unwrap_or_default();
-                let items = |track: TrackId| state.items.on(track).cloned().collect::<Vec<_>>();
-                // A MIDI device plugged in since the recording started.
-                let ports = self.midi_ports();
-                let midi_slot = |device: u8, port: Option<&mixer::MidiPort>| midi_slot(ports.as_deref(), device, port);
-                let ticks =
-                    |seconds: f64| (state.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
-                let stopped = self.recorder.stop(recorder::StopContext {
-                    compensation,
-                    policy: state.recording.lanes,
-                    lanes: &lanes,
-                    items: &items,
-                    next_item: &mut || {
-                        next_item += 1;
-                        item::ItemId(next_item)
-                    },
-                    next_lane: &mut || {
-                        next_lane += 1;
-                        comping::LaneId(next_lane)
-                    },
-                    ticks: &ticks,
-                    midi_slot: &midi_slot,
-                });
-                let _ = self.move_transport(TransportAction::Stop);
+                let stopped = self.placing(&into, compensation, |context| self.recorder.stop(context));
+                if !elsewhere {
+                    let _ = self.move_transport(TransportAction::Stop);
+                }
                 self.hear_while_recording(false, &state);
                 self.recording_by.lock().unwrap_or_else(PoisonError::into_inner).take();
+                self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).take();
                 let done = stopped.map_err(recording::RecordingError::from)?;
-                let actions: Vec<ProjectAction> = done
-                    .actions
-                    .iter()
-                    .map(|action| match action {
-                        recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
-                            owner: Owner::Track(*track),
-                            action: action.clone(),
-                        }),
-                        recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
-                    })
-                    .collect();
-                if !actions.is_empty() {
-                    self.project.execute_all(actions).map_err(|why| recording::RecordingError::Write {
+                if elsewhere && home.is_none() {
+                    // Never into the song open now. Its log stays: the takes
+                    // go in when the song they're of opens.
+                    return Err(recording::RecordingError::Write {
                         path: done.media.join(", "),
-                        why: why.to_string(),
-                    })?;
-                    self.record(by, vec!["recorder.stop_recording".into()], Some("Record".into()));
+                        why: "the song it was recorded in is closed and doesn't open".into(),
+                    });
+                }
+                self.put_in(&done, &into, home.as_ref(), by, "Record")?;
+                if let Some(failed) = &done.failed {
+                    // The takes up to there are in the song; that it stopped is said.
+                    return Err(recording::RecordingError::Write {
+                        path: failed.path.clone(),
+                        why: failed.why.clone(),
+                    });
                 }
                 Ok(json(serde_json::to_value(serde_json::json!({
                     "takes": done.takes,
@@ -179,6 +156,116 @@ impl Engine {
                     "dropped_frames": done.dropped,
                     "lost": done.lost,
                 }))))
+            }
+        }
+    }
+
+    /// `place` given what it takes to place takes in the project `into`.
+    fn placing<T>(&self, into: &ProjectState, compensation: recording::Compensation, place: impl FnOnce(recorder::StopContext<'_>) -> T) -> T {
+        let mut next_item = into.items.all().iter().map(|item| item.id.0).max().unwrap_or(0);
+        let mut next_lane = into
+            .compings
+            .all()
+            .iter()
+            .flat_map(|owned| owned.comping.lanes().iter().map(|lane| lane.id.0))
+            .max()
+            .unwrap_or(0);
+        // A MIDI device plugged in since the recording started.
+        let ports = self.midi_ports();
+        place(recorder::StopContext {
+            compensation,
+            policy: into.recording.lanes,
+            lanes: &|track| into.compings.get(Owner::Track(track)).cloned().unwrap_or_default(),
+            items: &|track| into.items.on(track).cloned().collect(),
+            next_item: &mut || {
+                next_item += 1;
+                item::ItemId(next_item)
+            },
+            next_lane: &mut || {
+                next_lane += 1;
+                comping::LaneId(next_lane)
+            },
+            ticks: &|seconds| (into.tempo.beats_at(time::Seconds(seconds)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64,
+            midi_slot: &|device, port| midi_slot(ports.as_deref(), device, port),
+        })
+    }
+
+    /// The song being recorded into, by its folder: to put its takes in
+    /// while another is open.
+    fn recorded_in(&self) -> Option<SessionHistory> {
+        let (folder, _) = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+        self.session.song(&folder?).unwrap_or_else(|why| {
+            tracing::error!(%why, "the song recorded in doesn't open: its takes are placed when it does");
+            None
+        })
+    }
+
+    /// A recording's takes put in its song (`home`, else the one open) as
+    /// one step, and its log let go once the song's history has them. A
+    /// track taken away while it recorded comes back for its take.
+    fn put_in(
+        &self,
+        done: &recorder::Done,
+        into: &ProjectState,
+        home: Option<&SessionHistory>,
+        by: session::Author,
+        called: &str,
+    ) -> Result<(), recording::RecordingError> {
+        let of_take = |action: &recorder::TakeAction| match action {
+            recorder::TakeAction::Lanes { track, action } => ProjectAction::Lanes(project::lanes::LaneAction {
+                owner: Owner::Track(*track),
+                action: action.clone(),
+            }),
+            recorder::TakeAction::Item(action) => ProjectAction::Item(action.clone()),
+        };
+        let taken: std::collections::BTreeSet<TrackId> = done.takes.iter().map(|take| take.track).collect();
+        let gone = done
+            .tracks
+            .iter()
+            .filter(|(track, _)| taken.contains(track) && into.tracks.get(*track).is_none());
+        let actions: Vec<ProjectAction> = gone
+            .map(|(track, name)| ProjectAction::Track(track::TrackAction::AddTrack { track: track::Track::new(*track, name.clone()) }))
+            .chain(done.actions.iter().map(of_take))
+            .collect();
+        if !actions.is_empty() {
+            let refused = |why: ProjectError| recording::RecordingError::Write {
+                path: done.media.join(", "),
+                why: why.to_string(),
+            };
+            match home {
+                Some(song) => {
+                    song.execute_all(&actions).map_err(refused)?;
+                    song.flush();
+                }
+                None => {
+                    self.project.execute_all(actions).map_err(refused)?;
+                    self.record(by, vec!["recorder.stop_recording".into()], Some(called.into()));
+                    self.session.flush();
+                }
+            }
+        }
+        done.placed();
+        Ok(())
+    }
+
+    /// The takes of recordings that never stopped (Studio ended while they
+    /// ran), put in the song now open: asked as each opens.
+    pub(crate) fn recover_recordings(&self) {
+        if self.recorder.state().recording() || self.session.document_of_folder().is_none() {
+            return;
+        }
+        let folder = PathBuf::from(self.media_folder.lock().unwrap_or_else(PoisonError::into_inner).clone());
+        for left in recorder::left_over(&folder) {
+            let state = self.project.state();
+            // Its device's latency isn't known any more: placed as it was heard.
+            let done = self.placing(&state, recording::Compensation::default(), |context| left.place(context));
+            match self.put_in(&done, &state, None, session::Author::LOCAL, "Recovered recording") {
+                Ok(()) => tracing::warn!(
+                    recording.takes = done.takes.len(),
+                    recording.media = done.media.join(", "),
+                    "a recording cut short by the app ending is back in its song"
+                ),
+                Err(why) => tracing::error!(%why, "a recording cut short by the app ending couldn't be put back in its song"),
             }
         }
     }
@@ -191,15 +278,44 @@ impl Engine {
         mix.follow_inputs(state);
     }
 
-    /// A punch's post-roll played out: the recording stopped by itself, its
-    /// takes in as one step of whoever started it, as their stop would
-    /// have. Asked on every tick ([`link_tick`](Self::link_tick)); nothing
-    /// while no post-roll is due.
-    pub(crate) fn post_roll(&self) {
+    /// A recording that ends by itself, stopped as one step of whoever
+    /// started it, as their stop would have: a punch's post-roll played
+    /// out, the files can't be written any more (a full disk), or another
+    /// song is open. Asked on every tick ([`link_tick`](Self::link_tick));
+    /// nothing while it goes on.
+    pub(crate) fn recording_over(&self) {
         let recording::Recorder::Recording { recording } = self.recorder.state() else {
             return;
         };
-        if !recording.post_roll_done(self.playhead()) {
+        let because = if recording.post_roll_done(self.playhead()) {
+            "the post-roll played out"
+        } else if self.recorder.failed() {
+            "its files can't be written"
+        } else if self.recorded_into_another() {
+            "another song is open"
+        } else {
+            return;
+        };
+        let by = self
+            .recording_by
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or(session::Author::LOCAL);
+        match self.run_recorder(recording::RecorderAction::StopRecording, by) {
+            Ok(_) => tracing::info!(recording.stop = because, "recording stopped by itself"),
+            Err(why) => tracing::warn!(%why, recording.stop = because, "recording stopped by itself, not as it should"),
+        }
+    }
+
+    fn recorded_into_another(&self) -> bool {
+        let recorded = self.recording_in.lock().unwrap_or_else(PoisonError::into_inner);
+        recorded.as_ref().is_some_and(|(_, document)| self.session.document() != *document)
+    }
+
+    /// Stop a recording under way, its takes put in the song: before this
+    /// song is left for another, and before the app ends.
+    pub(crate) fn stop_before_leaving(&self) {
+        if !self.recorder.state().recording() {
             return;
         }
         let by = self
@@ -207,9 +323,8 @@ impl Engine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .unwrap_or(session::Author::LOCAL);
-        match self.run_recorder(recording::RecorderAction::StopRecording, by) {
-            Ok(_) => tracing::info!(recording.stop = "post-roll", "the post-roll played out: recording stopped"),
-            Err(why) => tracing::warn!(%why, "the post-roll played out, and stopping the recording was refused"),
+        if let Err(why) = self.run_recorder(recording::RecorderAction::StopRecording, by) {
+            tracing::warn!(%why, "recording stopped as the song was left, not as it should");
         }
     }
 
