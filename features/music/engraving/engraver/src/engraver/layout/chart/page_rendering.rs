@@ -323,6 +323,8 @@ pub struct TitleHeaderParams<'a> {
     pub spatium: f64,
     pub metadata: &'a crate::SongMetadata,
     pub tempo: Option<&'a crate::time::Tempo>,
+    /// The opening meter: it says which note the tempo is printed in.
+    pub time_signature: (u8, u8),
     pub count_in: Option<&'a CountInHeaderConfig>,
 }
 
@@ -342,6 +344,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         spatium,
         metadata,
         tempo,
+        time_signature,
         count_in,
     } = params;
     // Skip the header when there is nothing authored to put in it — NOT
@@ -402,8 +405,8 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
         s.chars().count() as f64 * font_size * 0.6
     }
 
-    let title_text_for_size = metadata.title.as_ref().map(|t| format!("\"{t}\"")).unwrap_or_default();
-    let title_width_est = approx_text_width(&title_text_for_size, title_font_size);
+    let quoted_title = metadata.title.as_ref().map(|t| format!("\u{201c}{t}\u{201d}"));
+    let title_width_est = approx_text_width(quoted_title.as_deref().unwrap_or_default(), title_font_size);
     let title_half = title_width_est / 2.0;
     let left_text_width_est = part_name_lines
         .iter()
@@ -416,8 +419,7 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let right_intrudes = center_x + title_half + gap > right_x - right_text_width_est;
     let title_needs_own_row = left_intrudes || right_intrudes;
 
-    if let Some(ref title) = metadata.title {
-        let quoted_title = format!("\"{}\"", title);
+    if let Some(quoted_title) = quoted_title {
         commands.push(PaintCommand::Text {
             text: quoted_title,
             font_family: "FreeSans".to_string(),
@@ -482,9 +484,6 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let tempo_padding = if has_pushed_chord { 20.0 } else { 6.0 };
     let tempo_y = version_y + small_font_size + tempo_padding;
     let tempo_font_size = 12.0;
-    let tempo_symbol_ratio = 5.0 / 3.0;
-    let tempo_symbol_pt = tempo_font_size * tempo_symbol_ratio;
-    let tempo_glyph_size = tempo_symbol_pt / spatium;
 
     // Track tempo text width for count-in positioning. When there's no
     // tempo, the count-in still needs somewhere to land that isn't on top
@@ -498,37 +497,10 @@ pub fn add_title_header_with_count_in(params: TitleHeaderParams<'_>) -> (f64, Ve
     let mut tempo_end_x = left_x + part_name_block_width + 16.0;
 
     if let Some(tempo_val) = tempo {
-        let tempo_note = if count_in.is_some_and(|c| c.beat_unit == 8) {
-            '\u{eca7}' // metNote8thUp
-        } else {
-            '\u{eca5}' // metNoteQuarterUp
-        };
-        let glyph_width = tempo_glyph_size * spatium * 0.5;
-        let glyph_y = tempo_y + tempo_symbol_pt * 0.15;
-
-        commands.push(PaintCommand::Glyph {
-            codepoint: tempo_note,
-            position: kurbo::Point::new(left_x, glyph_y),
-            size: tempo_glyph_size,
-            color: Color::BLACK,
-        });
-
-        // Estimate tempo text width (roughly 7 points per character)
-        let tempo_text = format!("= {}", tempo_val.bpm as u32);
-        let tempo_text_width = tempo_text.len() as f64 * 7.0;
-
-        commands.push(PaintCommand::Text {
-            text: tempo_text,
-            font_family: "sans-serif".to_string(),
-            font_size: tempo_font_size,
-            position: kurbo::Point::new(left_x + glyph_width + 4.0, tempo_y),
-            color: Color::BLACK,
-            anchor: TextAnchor::Start,
-            weight: FontWeight::Bold,
-            style: FontStyle::Normal,
-        });
-
-        tempo_end_x = left_x + glyph_width + 4.0 + tempo_text_width;
+        let mark = super::tempo_mark::TempoMark::of(tempo_val.bpm(), time_signature);
+        let (paints, width) = mark.paints(kurbo::Point::new(left_x, tempo_y), tempo_font_size);
+        commands.extend(paints);
+        tempo_end_x = left_x + width;
     }
 
     // Add commands accumulated so far
@@ -759,7 +731,7 @@ mod tests {
     }
 
     #[test]
-    fn six_eight_header_tempo_uses_eighth_note_glyph() {
+    fn six_eight_header_tempo_is_in_dotted_quarters() {
         let mut root = SceneNode::anonymous_group();
         let metadata = crate::metadata::SongMetadata {
             title: Some("Tempo Test".to_string()),
@@ -789,18 +761,19 @@ mod tests {
             spatium: 10.0,
             metadata: &metadata,
             tempo: Some(&tempo),
+            time_signature: (6, 8),
             count_in: Some(&count_in),
         });
 
-        fn has_eighth_tempo_glyph(node: &SceneNode) -> bool {
+        fn has_dotted_tempo(node: &SceneNode) -> bool {
             node.commands
                 .iter()
-                .any(|command| matches!(command, PaintCommand::Glyph { codepoint: '\u{eca7}', .. }))
-                || node.children.iter().any(has_eighth_tempo_glyph)
+                .any(|command| matches!(command, PaintCommand::Glyph { codepoint: '\u{ecb7}', .. }))
+                || node.children.iter().any(has_dotted_tempo)
         }
         assert!(
-            has_eighth_tempo_glyph(&root),
-            "6/8 header tempo should render an eighth-note metronome glyph"
+            has_dotted_tempo(&root),
+            "a 6/8 header tempo is printed in dotted quarters"
         );
     }
 
@@ -836,6 +809,7 @@ mod tests {
                 spatium: 10.0,
                 metadata: &metadata,
                 tempo: Some(&tempo),
+                time_signature: (4, 4),
                 count_in,
             });
             assert_eq!(!geos.is_empty(), count_in.is_some(), "the snippet renders its beat geometries");

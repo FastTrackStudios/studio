@@ -86,21 +86,22 @@ impl ArticulationType {
         }
     }
 
-    /// Get approximate glyph dimensions (width, height) in spatiums.
+    /// The glyph's ink (width, height) in spatiums, as Leland draws it
+    /// (`leland_metadata.json`).
     #[must_use]
     pub const fn glyph_dimensions(self) -> (f64, f64) {
         match self {
-            Self::Staccato => (0.4, 0.4),
-            Self::Staccatissimo => (0.3, 0.8),
-            Self::Accent => (1.0, 0.6),
-            Self::Marcato => (0.8, 0.8),
-            Self::Tenuto => (1.0, 0.2),
-            Self::TenutoStaccato => (1.0, 0.6),
-            Self::AccentStaccato => (1.0, 0.8),
-            Self::MarcatoStaccato => (0.8, 1.0),
-            Self::MarcatoTenuto => (1.0, 1.0),
-            Self::Stress => (0.8, 0.8),
-            Self::Unstress => (0.8, 0.8),
+            Self::Staccato => (0.312, 0.312),
+            Self::Staccatissimo => (0.508, 0.992),
+            Self::Accent => (1.444, 0.94),
+            Self::Marcato => (1.184, 1.012),
+            Self::Tenuto => (1.264, 0.184),
+            Self::TenutoStaccato => (1.264, 0.748),
+            Self::AccentStaccato => (1.444, 1.376),
+            Self::MarcatoStaccato => (1.184, 1.3),
+            Self::MarcatoTenuto => (1.264, 1.476),
+            Self::Stress => (0.848, 0.848),
+            Self::Unstress => (1.369, 0.648),
             Self::SoftAccent => (1.2, 0.6),
             Self::LaissezVibrer => (0.8, 0.6),
         }
@@ -384,7 +385,10 @@ fn layout_articulation_at(
     let bbox = Rect::new(x - width / 2.0, y - height / 2.0, x + width / 2.0, y + height / 2.0);
 
     // Create paint command
-    let commands = vec![PaintCommand::glyph(glyph, position, spatium * config.scale, Color::BLACK)];
+    // The glyph starts at its left edge, and stands on its baseline above a
+    // note or hangs from it below.
+    let baseline = if above { bbox.y1 } else { bbox.y0 };
+    let commands = vec![PaintCommand::glyph(glyph, Point::new(bbox.x0, baseline), spatium * config.scale, Color::BLACK)];
 
     // Create scene node
     let mut scene = SceneNode::group(SemanticId::new(ElementType::Articulation, input.id));

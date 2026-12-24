@@ -10,7 +10,7 @@ use crate::engraver::layout::segment_list::SegmentList;
 use crate::engraver::layout::spacing::HorizontalSpacing;
 use crate::engraver::layout::tlayout::{
     Accidental, BarlineParams, BarlineType, BeamLayoutConfig, BeamNote, ChordNote, ChordParams, ClefParams, ClefType, NoteHeadType,
-    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletConfig, TupletNote, TupletRatio, layout_barline,
+    NoteParams, RestDuration, RestParams, StemDirection, TimeSigParams, TimeSigType, TupletBracketType, TupletConfig, TupletNote, TupletRatio, layout_barline,
     layout_beam, layout_chord, layout_clef, layout_note, layout_rest, layout_timesig, layout_tuplet,
 };
 use crate::engraver::quantize::{QuantizeConfig, QuantizedDuration, detect_tuplet_groups};
@@ -72,6 +72,10 @@ impl RhythmEntry {
         self.duration().ticks()
     }
 }
+
+/// The room an accidental takes left of its notehead, in spaces: a sharp or
+/// a natural, and the gap to the head.
+const ACCIDENTAL_ROOM_SP: f64 = 1.4;
 
 /// Specification for a tuplet group within a measure.
 #[derive(Debug, Clone)]
@@ -138,6 +142,8 @@ pub struct MeasureBuilder {
     beat_slashes: Vec<bool>,
     /// Tuplet group specifications
     tuplet_groups: Vec<TupletSpec>,
+    /// See [`Self::opens_altered`].
+    opens_altered: bool,
     /// Compact mode: use minimal left margin for tight spaces (count-in, etc.)
     compact: bool,
     /// Minimum widths for chord/rest segments (e.g., from chord symbol widths).
@@ -201,6 +207,7 @@ impl MeasureBuilder {
             written_rhythm: false,
             beat_slashes: Vec::new(),
             tuplet_groups: Vec::new(),
+            opens_altered: false,
             compact: false,
             segment_min_widths: Vec::new(),
             note_pitches: Vec::new(),
@@ -1009,8 +1016,19 @@ impl MeasureBuilder {
         };
 
         // Find first ChordRest segment and add leading space
+        let mut accidentals = (0..self.rhythm.len()).map(|i| {
+            let has = |(_, accidental): &(i32, Accidental)| *accidental != Accidental::None;
+            self.note_pitches.get(i).copied().flatten().as_ref().is_some_and(has)
+                || self.note_pitch_stacks.get(i).is_some_and(|stack| stack.iter().any(has))
+        });
         if let Some(first_chord) = segments.iter_mut().find(|s| s.seg_type.is_chord_rest()) {
-            first_chord.extra_leading_space = bar_note_distance;
+            // An accidental on the first note stands clear of the barline too.
+            let opens_altered = accidentals.next().unwrap_or(false) || self.opens_altered;
+            let accidental = if opens_altered { (ACCIDENTAL_ROOM_SP + 0.5) * spatium } else { 0.0 };
+            first_chord.extra_leading_space = bar_note_distance.max(accidental);
+        }
+        if let Some(meter) = segments.iter_mut().next().filter(|s| s.seg_type.contains(SegmentType::TIME_SIG)) {
+            meter.extra_leading_space = 0.6 * spatium;
         }
 
         // 9. Apply horizontal spacing
@@ -1080,7 +1098,16 @@ impl MeasureBuilder {
             entry_stem_up,
             internal_push_positions: Vec::new(), // Set by chart layout when needed
             spillback_positions: Vec::new(),     // Set by chart layout when needed
+            open_arcs: Default::default(),       // Set by chart layout when needed
         }
+    }
+
+    /// Whether another voice's first note has an accidental, which needs its
+    /// room at the bar's start as this voice's own does.
+    #[must_use]
+    pub fn opens_altered(mut self, altered: bool) -> Self {
+        self.opens_altered = altered;
+        self
     }
 
     /// Compute beam groups based on beat boundaries.
@@ -1227,6 +1254,8 @@ impl MeasureBuilder {
 
         // Track which tick positions have been used for barlines
         let mut barline_count = 0;
+        // Where each beamed note's stem ends, for a tuplet's number.
+        let mut beamed_tips: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
 
         for element in elements {
             match element {
@@ -1376,6 +1405,7 @@ impl MeasureBuilder {
                     // Layout beam
                     let beam_config = BeamLayoutConfig::default();
                     let beam_result = layout_beam(&beam_notes, spatium, &beam_config);
+                    beamed_tips.extend(notes.iter().map(|info| info.rhythm_index).zip(beam_result.stem_tips.iter().copied()));
                     // The beam (with the stems it draws) names the notes it
                     // joins: a selection of all of them draws it too.
                     let beamed: Vec<String> = notes.iter().map(|info| info.id.to_string()).collect();
@@ -1400,7 +1430,7 @@ impl MeasureBuilder {
                     actual_width,
                 );
             }
-            self.render_tuplet_brackets(ctx, segments, elements, &mut root, target_width);
+            self.render_tuplet_brackets(ctx, segments, elements, &beamed_tips, &mut root, target_width);
         }
 
         root
@@ -1412,6 +1442,7 @@ impl MeasureBuilder {
         ctx: &LayoutContext,
         segments: &SegmentList,
         elements: &[SceneElement],
+        beamed_tips: &std::collections::HashMap<usize, f64>,
         root: &mut SceneNode,
         measure_width: Option<f64>,
     ) {
@@ -1458,6 +1489,16 @@ impl MeasureBuilder {
             }
         }
 
+        // The tuplets a beam joins, exactly: the beam does the bracket's job,
+        // so they carry their number alone.
+        let beams: Vec<(usize, usize)> = elements
+            .iter()
+            .filter_map(|element| match element {
+                SceneElement::BeamGroup { notes, .. } => Some((notes.first()?.rhythm_index, notes.last()?.rhythm_index)),
+                _ => None,
+            })
+            .collect();
+
         // Render each tuplet group
         let mut tuplet_id = self.id_base + 10000; // Use high ID range for tuplets
         for tuplet_spec in &self.tuplet_groups {
@@ -1465,7 +1506,8 @@ impl MeasureBuilder {
                 .filter_map(|idx| {
                     entry_info.get(&idx).map(|(x, stem_dir, stemless, is_rest)| {
                         // Calculate Y positions based on staff line and stem direction
-                        let y_head = -(note_line as f64 * spatium / 2.0);
+                        let line = self.note_pitches.get(idx).copied().flatten().map_or(note_line, |(line, _)| line);
+                        let y_head = -(f64::from(line) * spatium / 2.0);
                         let stem_length = spatium * 3.5; // Standard stem length
 
                         // For rests in tuplets, use a virtual stem tip so the bracket
@@ -1478,8 +1520,8 @@ impl MeasureBuilder {
                             (None, StemDirection::Up) // Default for stemless
                         } else {
                             match stem_dir {
-                                StemDirection::Up => (Some(y_head - stem_length), StemDirection::Up),
-                                StemDirection::Down => (Some(y_head + stem_length), StemDirection::Down),
+                                StemDirection::Up => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head - stem_length)), StemDirection::Up),
+                                StemDirection::Down => (Some(beamed_tips.get(&idx).copied().unwrap_or(y_head + stem_length)), StemDirection::Down),
                                 StemDirection::Auto => {
                                     // Auto defaults to up for slash notation
                                     (Some(y_head - stem_length), StemDirection::Up)
@@ -1499,7 +1541,12 @@ impl MeasureBuilder {
                 .collect();
 
             if tuplet_notes.len() >= 2 {
-                let config = TupletConfig::default();
+                let mut config = TupletConfig::default();
+                if beams.contains(&(tuplet_spec.start_idx, tuplet_spec.end_idx - 1)) {
+                    config.bracket_type = TupletBracketType::NoBracket;
+                    // The digit stands clear of the beam by itself.
+                    config.stem_distance = 1.0;
+                }
                 let tuplet_layout = layout_tuplet(&tuplet_notes, tuplet_spec.ratio, tuplet_id, spatium, &config, measure_width);
                 root.add_child(tuplet_layout.scene);
                 tuplet_id += 1;
@@ -1627,6 +1674,8 @@ pub struct MeasureScene {
     /// measure that push back across the barline. Used to place spillback chord
     /// symbols at correct triplet positions.
     pub spillback_positions: Vec<(usize, String)>,
+    /// The ties and slurs that reach past the bar, for its line to draw.
+    pub open_arcs: crate::engraver::layout::chart::spanners::OpenArcs,
 }
 
 /// Builder for creating a system (line) of multiple measures.

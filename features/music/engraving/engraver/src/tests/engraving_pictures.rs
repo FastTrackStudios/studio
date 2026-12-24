@@ -1,0 +1,100 @@
+//! One small picture for each thing the engraver once drew wrong beside a
+//! printed lead sheet, against `tests/golden/engraving/`. The charts are
+//! made up.
+
+#![cfg(feature = "paint")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use super::golden::{assert_golden, page_one};
+use crate::renderer::ChartView;
+
+fn picture(name: &str, part: f64, source: &str) {
+    let chart = keyflow_lang::text::chart::parse_chart(source).expect("the chart parses");
+    let mut view = ChartView::new().expect("view");
+    assert_golden(&format!("engraving/{name}"), &page_one(&mut view, &chart, 1, 1.5, part));
+}
+
+/// A tie over a barline is one arc, and one over a line break is two halves.
+#[test]
+fn ties_and_slurs_cross_barlines() {
+    picture(
+        "ties-and-slurs",
+        0.4,
+        "Ties - Test\n#C 96bpm 4/4 treble\n\nVS 5\n\
+         << C ; m{ E:42 G:42~ } >>\n<< F ; m{ G:44 (A:44 C:54 B:44 } >>\n<< G ; m{ A:44 G:44) F:42 } >>\n\
+         << C ; m{ E:42. D:44~ } >>\n<< G ; m{ D:41 } >>\n",
+    );
+}
+
+/// A hairpin is one wedge from its first beat to its last, over barlines.
+#[test]
+fn a_hairpin_is_one_wedge() {
+    picture(
+        "hairpin",
+        0.3,
+        "Hairpin - Test\n#C 96bpm 4/4\n\nVS 4\ndyn p\nhairpin < 2..+2\nC //// F //// G ////\ndyn f\nC ////\n",
+    );
+}
+
+/// Chord symbols of a line share one height, above its highest note, and
+/// each syllable stands under its note.
+#[test]
+fn symbols_and_words_line_up() {
+    picture(
+        "symbols-and-words",
+        0.3,
+        "Words - Test\n#C 96bpm 4/4 treble\n\nVS 3\n\
+         << C ; m{ E:48 F:48 G:48 A:48 G:42 } >>\n<< Am ; m{ A:54 G:54 E:52 } >>\n<< F ; m{ F:42 G:42 } >>\n\
+         [lyrics lrc]\n@1 Slow- @1:1.5 ly @1:2 now @1:3 the @2 morn- @2:2 ing @2:3 comes @3 a- @3:3 round\n",
+    );
+}
+
+/// A beamed triplet has its number at the beam and no bracket, in either
+/// voice; a triplet of quarters keeps its bracket.
+#[test]
+fn tuplet_numbers_sit_at_their_beam() {
+    picture(
+        "tuplets",
+        0.3,
+        "Tuplets - Test\n#C 96bpm 4/4 treble\n\nVS 3\n\
+         << C ; m{ G:48t D:48t E:48t F:44 G:42 } >>\n\
+         << F ; m{ A:44 B:44 C:52 } ; m{ F:44 E:48t F:48t G:48t F:42 } >>\n<< G ; m{ G:44t A:44t B:44t G:42 } >>\n",
+    );
+}
+
+/// Marks centre on their notehead, a bar's first accidental clears the
+/// barline, and a marcato is not drawn over an accent.
+#[test]
+fn marks_and_accidentals_keep_their_place() {
+    picture(
+        "marks",
+        0.3,
+        "Marks - Test\n#C 96bpm 4/4 treble\n\nVS 4\n\
+         << G ; m{ B:44-> D:54-. F:54-- A:54-^ } >>\n<< F# ; m{ F#:44 A#:44 C#:52 } >>\n<< C ; m{ C:61-fermata } >>\n\
+         >C_4 \\marcato C_4 r2\n",
+    );
+}
+
+/// A chord pushed into the bar before stands clear of that bar's own last
+/// symbol, a stacked slash chord included.
+#[test]
+fn a_pushed_chord_clears_the_bar_before() {
+    picture(
+        "pushed-chord",
+        0.3,
+        "Pushes - Test\nbEb 96bpm 4/4\n\nVS 4\nEb // Bb/D //\nCm7 / Gm7 / Ab / Bb7sus /\nEbmaj7/Bb /// Cm6/Eb /\n'F7 ////\n",
+    );
+}
+
+/// 6/8 is counted, and its tempo printed, in dotted quarters; a tempo
+/// change over a bar is drawn as the header's is; a dynamic stands on its
+/// beat whatever the bar's rhythm.
+#[test]
+fn six_eight_reads_in_dotted_quarters() {
+    picture(
+        "six-eight",
+        0.3,
+        "Six Eight - Test\n#C 108bpm 6/8 treble\n\nVS 3\n\
+         dyn f@4\n<< C ; m{ E:48 F:48 G:48 A:44 G:48 } >>\nF\n->90bpm G\n",
+    );
+}
