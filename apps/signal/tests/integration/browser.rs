@@ -33,13 +33,18 @@ fn write(path: &Path, value: &serde_json::Value) {
 
 /// Tap `selector`, in the list `over` is in: scrolled to first.
 fn tap_in(run: &mut Run, over: &str, selector: &str) {
-    for _ in 0..40 {
-        if run.window.middle(selector).is_some() {
-            break;
-        }
-        let (at, now) = (run.window.middle(over).expect("the list"), run.now());
+    let at = run.window.middle(over).expect("the list");
+    let turn = |run: &mut Run| {
+        let now = run.now();
         run.window.wheel(at, 2.0, now);
         run.frame();
+    };
+    if run.window.middle(selector).is_none() {
+        while run.window.middle(selector).is_none() && run.now() < 60_000.0 {
+            turn(run);
+        }
+        // Its edge is in: once more, and its middle is.
+        turn(run);
     }
     run.tap(selector);
 }
@@ -144,11 +149,12 @@ fn a_new_block_is_added_and_another_put_in_its_place() {
             })
             .unwrap_or_default()
     };
+    let count = |home: &Path, name: &str| names(home).iter().filter(|each| *each == name).count();
     run.tap("[data-browser-thing=chorus]");
-    run.until("it's in the chain", Duration::from_secs(10), |_| {
-        names(&home).contains(&"Chorus".to_owned())
+    run.until("one more than the rig's own", Duration::from_secs(10), |_| {
+        count(&home, "Chorus") == 2
     });
-    let long = names(&home).len();
+    let (long, tremolos) = (names(&home).len(), count(&home, "Tremolo"));
 
     run.step = "another in its place";
     run.tap("[data-foot=routing]");
@@ -159,9 +165,7 @@ fn a_new_block_is_added_and_another_put_in_its_place() {
         run.has("[data-browser-kind=new]") && !run.has("[data-browser-kind=patches]")
     });
     tap_in(&mut run, "[data-browser-thing]", "[data-browser-thing=trem]");
-    run.until("the tremolo", Duration::from_secs(10), |_| {
-        names(&home).contains(&"Tremolo".to_owned())
-    });
-    assert!(!names(&home).contains(&"Chorus".to_owned()));
+    run.until("the tremolo", Duration::from_secs(10), |_| count(&home, "Tremolo") == tremolos + 1);
+    assert_eq!(count(&home, "Chorus"), 1);
     assert_eq!(names(&home).len(), long);
 }
