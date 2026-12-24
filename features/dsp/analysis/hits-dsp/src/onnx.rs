@@ -12,8 +12,7 @@ use ort::session::{Session, builder::GraphOptimizationLevel};
 /// The process's ONNX Runtime [`Environment`], shared with every other model
 /// in the process (see `onnx-env`; ort rc.15 allows one per process).
 pub fn init_environment() -> Result<Environment, String> {
-    crate::onnx_env::environment()
-        .map_err(|e| format!("ort init environment failed (set ORT_DYLIB_PATH if needed): {e}"))
+    crate::onnx_env::environment().map_err(|e| format!("ort init environment failed (set ORT_DYLIB_PATH if needed): {e}"))
 }
 
 /// Load an ONNX model from disk with Level 3 graph optimization.

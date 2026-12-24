@@ -28,12 +28,7 @@ pub(crate) type Spec<'a> = (&'a str, &'a str, f64, f64, &'a [(f64, &'a str)]);
 
 /// A knob of the family on `row`: kit `knob.3d`, bound to `addr`, the
 /// face printing its scale (21 ticks), legend and live value.
-pub(crate) fn knob(
-    b: &mut Builder<'_>,
-    panel: NodeId,
-    row: &Row<'_>,
-    (addr, name, cx, d, marks): Spec<'_>,
-) -> NodeId {
+pub(crate) fn knob(b: &mut Builder<'_>, panel: NodeId, row: &Row<'_>, (addr, name, cx, d, marks): Spec<'_>) -> NodeId {
     let (variant, opts) = row.look;
     let opts: Vec<&str> = opts.iter().copied().chain(["ticks=none"]).collect();
     let p = Place::new(name)
@@ -58,19 +53,8 @@ pub(crate) fn knob(
         21,
         Ink::new(6.8, dim).weight(700.0).track(0.0).plain(),
     );
-    parts::legend_at(
-        b,
-        k,
-        name,
-        row.legend_y,
-        Ink::new(8.2, main).weight(800.0).track(0.16),
-    );
-    parts::value_at(
-        b,
-        k,
-        row.value_y,
-        Ink::new(7.5, dim).weight(600.0).track(0.02).plain(),
-    );
+    parts::legend_at(b, k, name, row.legend_y, Ink::new(8.2, main).weight(800.0).track(0.16));
+    parts::value_at(b, k, row.value_y, Ink::new(7.5, dim).weight(600.0).track(0.02).plain());
     k
 }
 
@@ -120,15 +104,7 @@ pub(crate) fn badge(
             y,
             w,
             h,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#e9eaec"),
-                    (0.45, "#c3c6ca"),
-                    (0.55, "#b4b8bd"),
-                    (1.0, "#9a9ea4"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#e9eaec"), (0.45, "#c3c6ca"), (0.55, "#b4b8bd"), (1.0, "#9a9ea4")]),
         ),
         3.0,
     );
@@ -150,14 +126,7 @@ pub(crate) fn badge(
     b.add(
         badge,
         draw::with_opacity(
-            parts::stroke_path(
-                "brushing",
-                (0.0, 0.0, w, h),
-                &streaks,
-                0.5,
-                "#ffffff",
-                false,
-            ),
+            parts::stroke_path("brushing", (0.0, 0.0, w, h), &streaks, 0.5, "#ffffff", false),
             0.18,
         ),
     );
@@ -171,23 +140,9 @@ pub(crate) fn badge(
         cy + 0.8,
         Ink::new(size, "#ffffff90").weight(900.0).track(0.12),
     );
-    parts::silk(
-        b,
-        badge,
-        name,
-        w / 2.0,
-        cy,
-        Ink::new(size, "#141517").weight(900.0).track(0.12),
-    );
+    parts::silk(b, badge, name, w / 2.0, cy, Ink::new(size, "#141517").weight(900.0).track(0.12));
     parts::rule(b, badge, 14.0, w - 14.0, h * 0.64, 0.8, "#14151780");
-    parts::silk(
-        b,
-        badge,
-        line,
-        w / 2.0,
-        h * 0.8,
-        Ink::new(5.6, "#2b2d30").weight(800.0).track(0.26),
-    );
+    parts::silk(b, badge, line, w / 2.0, h * 0.8, Ink::new(5.6, "#2b2d30").weight(800.0).track(0.26));
     for sx in [7.0, w - 7.0] {
         art::screw(b, badge, (sx, h / 2.0), 2.6, 40.0);
     }
@@ -211,15 +166,7 @@ pub(crate) fn window(
             y - 5.0,
             w + 10.0,
             h + 10.0,
-            draw::linear(
-                180.0,
-                &[
-                    (0.0, "#6c7075"),
-                    (0.12, "#3a3d41"),
-                    (0.88, "#1d1f22"),
-                    (1.0, "#0e0f10"),
-                ],
-            ),
+            draw::linear(180.0, &[(0.0, "#6c7075"), (0.12, "#3a3d41"), (0.88, "#1d1f22"), (1.0, "#0e0f10")]),
         ),
         9.0,
     );

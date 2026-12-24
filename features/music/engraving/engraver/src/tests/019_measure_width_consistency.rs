@@ -17,13 +17,13 @@
 
 #![cfg(feature = "engraver")]
 
-use chord_chart::Chart;
 use crate::fonts::ChartFontBundle;
 use crate::layout::chart::{ChartLayoutConfig, ChartLayoutEngine, LayoutMode};
 use crate::scene::id::ElementType;
 use crate::scene::node::SceneNode;
 use crate::scene::traverse::SceneNodeExt;
 use crate::style::MStyle;
+use chord_chart::Chart;
 
 /// The test chart source - Push Pull Triplets
 const TEST_CHART: &str = r#"Push Pull Triplets - Test

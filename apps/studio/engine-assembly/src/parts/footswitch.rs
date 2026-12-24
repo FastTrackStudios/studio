@@ -50,7 +50,10 @@ pub(crate) fn listen(ports: Arc<midi_ports::MidiPorts>, controller: Controller) 
         .name("footswitch".into())
         .spawn(move || look(&ports, &controller, &pressed, &shown))
         .ok()?;
-    Some(Footswitch { presses: Mutex::new(presses), connected })
+    Some(Footswitch {
+        presses: Mutex::new(presses),
+        connected,
+    })
 }
 
 /// Look for the controller's port every [`LOOK_EVERY`]; listen while it's

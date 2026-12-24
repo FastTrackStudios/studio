@@ -284,11 +284,24 @@ impl ChartLayoutEngine {
         let on_line: Vec<Measure> = bars.measure_indices.iter().filter_map(|&i| bars.measures.get(i)).cloned().collect();
         let units = rest_runs::units(&on_line);
         if units.len() == on_line.len() {
-            return self.distribute_drawn_bars(bars, measure_weights, measure_min_widths, total_width_to_distribute, base_measure_width, is_short_system);
+            return self.distribute_drawn_bars(
+                bars,
+                measure_weights,
+                measure_min_widths,
+                total_width_to_distribute,
+                base_measure_width,
+                is_short_system,
+            );
         }
         let firsts = |values: &[f64]| -> Vec<f64> { units.iter().filter_map(|unit| values.get(unit.start).copied()).collect() };
-        let indices: Vec<usize> = units.iter().filter_map(|unit| bars.measure_indices.get(unit.start).copied()).collect();
-        let drawn = SystemBars { measure_indices: &indices, ..*bars };
+        let indices: Vec<usize> = units
+            .iter()
+            .filter_map(|unit| bars.measure_indices.get(unit.start).copied())
+            .collect();
+        let drawn = SystemBars {
+            measure_indices: &indices,
+            ..*bars
+        };
         let shares = self.distribute_drawn_bars(
             &drawn,
             &firsts(measure_weights),

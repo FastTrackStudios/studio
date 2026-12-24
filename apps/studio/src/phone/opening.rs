@@ -28,7 +28,11 @@ fn place_named(name: &str) -> Option<Place> {
 
 /// A setlist's tab by the name its pill says, any case.
 fn tab_named(name: &str) -> Option<Tab> {
-    Opened::Setlist(SetlistId(String::new())).tabs().iter().copied().find(|tab| tab.name().eq_ignore_ascii_case(name))
+    Opened::Setlist(SetlistId(String::new()))
+        .tabs()
+        .iter()
+        .copied()
+        .find(|tab| tab.name().eq_ignore_ascii_case(name))
 }
 
 /// What `args` (the program's, after its name) ask for.
@@ -56,13 +60,22 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Opening, String> 
             }
             "--song" => {
                 let n = value()?;
-                opening.song = Some(n.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| format!("--song {n}: a song's number, from 1"))?);
+                opening.song = Some(
+                    n.parse::<usize>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("--song {n}: a song's number, from 1"))?,
+                );
             }
             // What Xcode and the simulator add to a launch.
             other if other.starts_with("-NS") || other.starts_with("-Apple") => {
                 let _ = args.next();
             }
-            other => return Err(format!("{other}: not a launch argument (--place, --setlist, --tab, --song, --realtime, --listen)")),
+            other => {
+                return Err(format!(
+                    "{other}: not a launch argument (--place, --setlist, --tab, --song, --realtime, --listen)"
+                ));
+            }
         }
     }
     Ok(opening)
@@ -95,7 +108,10 @@ mod tests {
     use super::*;
 
     fn args(line: &str) -> Vec<String> {
-        line.split(' ').filter(|word| !word.is_empty()).map(|word| word.replace('_', " ")).collect()
+        line.split(' ')
+            .filter(|word| !word.is_empty())
+            .map(|word| word.replace('_', " "))
+            .collect()
     }
 
     #[test]
@@ -118,14 +134,21 @@ mod tests {
     #[test]
     fn realtime_opens_over_home_on_ignition() {
         let at = parse(args("--realtime")).unwrap().at(None);
-        assert_eq!((at.place, at.top(), at.tab()), (Place::Home, Some(&Opened::Realtime), Some(Tab::Ignition)));
+        assert_eq!(
+            (at.place, at.top(), at.tab()),
+            (Place::Home, Some(&Opened::Realtime), Some(Tab::Ignition))
+        );
         assert_eq!(parse(args("--realtime --tab looks")).unwrap().at(None).tab(), Some(Tab::Looks));
     }
 
     #[test]
     fn a_place_alone_and_a_setlist_not_found() {
         assert_eq!(parse(args("--place sessions")).unwrap().at(None), Where::at(Place::Sessions));
-        assert_eq!(parse(args("--setlist Nowhere --tab chart")).unwrap().at(None), Where::at(Place::Home), "no such setlist: Home");
+        assert_eq!(
+            parse(args("--setlist Nowhere --tab chart")).unwrap().at(None),
+            Where::at(Place::Home),
+            "no such setlist: Home"
+        );
     }
 
     #[test]
@@ -134,6 +157,9 @@ mod tests {
         assert!(parse(args("--song 0")).unwrap_err().contains("from 1"));
         assert!(parse(args("--setlist")).unwrap_err().contains("wants a value"));
         assert!(parse(args("--frobnicate")).unwrap_err().contains("not a launch argument"));
-        assert_eq!(parse(args("-NSDocumentRevisionsDebugMode YES --tab chart")).unwrap().tab, Some(Tab::Chart));
+        assert_eq!(
+            parse(args("-NSDocumentRevisionsDebugMode YES --tab chart")).unwrap().tab,
+            Some(Tab::Chart)
+        );
     }
 }

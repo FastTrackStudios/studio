@@ -63,11 +63,7 @@ impl FollowerState {
             f64::from(config.release_ms) / 1000.0
         };
         // One-pole smoothing: coeff = 1 - e^(-dt/tau)
-        let coeff = if tau > 0.0 {
-            1.0 - (-dt / tau).exp()
-        } else {
-            1.0
-        };
+        let coeff = if tau > 0.0 { 1.0 - (-dt / tau).exp() } else { 1.0 };
         self.level += (target - self.level) * coeff;
         self.level
     }
@@ -186,17 +182,11 @@ impl ModulationProcessor {
             .iter()
             .map(|route| match &route.source {
                 ModulationSource::Lfo(config) => SourceState::Lfo(LfoState::from_config(config)),
-                ModulationSource::Pattern(config) => {
-                    SourceState::Pattern(PatternState::from_config(config))
-                }
+                ModulationSource::Pattern(config) => SourceState::Pattern(PatternState::from_config(config)),
                 ModulationSource::Envelope(_) => SourceState::Envelope(EnvelopeState::new()),
                 ModulationSource::Follower(_) => SourceState::Follower(FollowerState::new()),
-                ModulationSource::Random(config) => {
-                    SourceState::Random(RandomState::new(config.seed))
-                }
-                ModulationSource::MidiCc { .. }
-                | ModulationSource::Expression
-                | ModulationSource::Macro { .. } => SourceState::External,
+                ModulationSource::Random(config) => SourceState::Random(RandomState::new(config.seed)),
+                ModulationSource::MidiCc { .. } | ModulationSource::Expression | ModulationSource::Macro { .. } => SourceState::External,
             })
             .collect();
 
@@ -313,14 +303,12 @@ impl ModulationProcessor {
 
     /// Set a macro knob value (0.0–1.0).
     pub fn set_macro(&mut self, knob_id: &str, value: f64) {
-        self.macro_values
-            .insert(knob_id.to_string(), value.clamp(0.0, 1.0));
+        self.macro_values.insert(knob_id.to_string(), value.clamp(0.0, 1.0));
     }
 
     /// Set the audio input level for a follower route by route index (0.0–1.0).
     pub fn set_follower_input(&mut self, route_index: usize, level: f64) {
-        self.follower_inputs
-            .insert(route_index, level.clamp(0.0, 1.0));
+        self.follower_inputs.insert(route_index, level.clamp(0.0, 1.0));
     }
 
     // ─── Trigger methods ────────────────────────────────────────
@@ -418,21 +406,11 @@ mod tests {
     }
 
     fn envelope_route(id: &str, target: ParamTarget, amount: f32) -> ModulationRoute {
-        ModulationRoute::new(
-            id,
-            ModulationSource::Envelope(EnvelopeConfig::default()),
-            target,
-            amount,
-        )
+        ModulationRoute::new(id, ModulationSource::Envelope(EnvelopeConfig::default()), target, amount)
     }
 
     fn cc_route(id: &str, cc: u8, target: ParamTarget, amount: f32) -> ModulationRoute {
-        ModulationRoute::new(
-            id,
-            ModulationSource::MidiCc { cc_number: cc },
-            target,
-            amount,
-        )
+        ModulationRoute::new(id, ModulationSource::MidiCc { cc_number: cc }, target, amount)
     }
 
     fn ctx(dt: f64) -> TickContext {
@@ -471,10 +449,7 @@ mod tests {
     #[test]
     fn multiple_routes_same_target_sum() {
         let target = ParamTarget::new("amp", "gain");
-        let routes = vec![
-            lfo_route("r1", target.clone(), 0.5),
-            lfo_route("r2", target.clone(), 0.3),
-        ];
+        let routes = vec![lfo_route("r1", target.clone(), 0.5), lfo_route("r2", target.clone(), 0.3)];
         let mut proc = ModulationProcessor::new(routes);
 
         let outputs = proc.tick(ctx(0.033));
@@ -487,10 +462,7 @@ mod tests {
     fn different_targets_separate_outputs() {
         let target_a = ParamTarget::new("amp", "gain");
         let target_b = ParamTarget::new("amp", "tone");
-        let routes = vec![
-            lfo_route("r1", target_a, 0.5),
-            lfo_route("r2", target_b, 0.3),
-        ];
+        let routes = vec![lfo_route("r1", target_a, 0.5), lfo_route("r2", target_b, 0.3)];
         let mut proc = ModulationProcessor::new(routes);
 
         let outputs = proc.tick(ctx(0.033));
@@ -522,12 +494,7 @@ mod tests {
     #[test]
     fn expression_input() {
         let target = ParamTarget::new("amp", "gain");
-        let mut proc = ModulationProcessor::new(vec![ModulationRoute::new(
-            "r1",
-            ModulationSource::Expression,
-            target,
-            1.0,
-        )]);
+        let mut proc = ModulationProcessor::new(vec![ModulationRoute::new("r1", ModulationSource::Expression, target, 1.0)]);
 
         proc.set_expression(0.75);
         let outputs = proc.tick(ctx(0.033));
@@ -540,9 +507,7 @@ mod tests {
         let target = ParamTarget::new("amp", "gain");
         let mut proc = ModulationProcessor::new(vec![ModulationRoute::new(
             "r1",
-            ModulationSource::Macro {
-                knob_id: "drive".into(),
-            },
+            ModulationSource::Macro { knob_id: "drive".into() },
             target,
             1.0,
         )]);
@@ -566,10 +531,7 @@ mod tests {
         proc.gate_on_all_envelopes();
         let outputs = proc.tick(ctx(0.033));
         assert_eq!(outputs.len(), 1);
-        assert!(
-            outputs[0].offset > 0.0,
-            "envelope should produce output after gate_on"
-        );
+        assert!(outputs[0].offset > 0.0, "envelope should produce output after gate_on");
     }
 
     #[test]
@@ -664,12 +626,7 @@ mod tests {
             target.clone(),
             1.0,
         )]);
-        let mut proc2 = ModulationProcessor::new(vec![ModulationRoute::new(
-            "r1",
-            ModulationSource::Random(config),
-            target,
-            1.0,
-        )]);
+        let mut proc2 = ModulationProcessor::new(vec![ModulationRoute::new("r1", ModulationSource::Random(config), target, 1.0)]);
 
         // Same seed should produce same output
         let out1 = proc1.tick(ctx(0.033));

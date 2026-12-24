@@ -2,7 +2,14 @@
 //! unavailable node.
 
 mod slot {
-    processor_conformance::suite!(|| crate::EffectSlot::new(Box::new(crate::Unavailable::default()), time::SampleRate::constant(48_000), 2, true, 0.5).1);
+    processor_conformance::suite!(|| crate::EffectSlot::new(
+        Box::new(crate::Unavailable::default()),
+        time::SampleRate::constant(48_000),
+        2,
+        true,
+        0.5
+    )
+    .1);
 }
 
 mod unavailable {

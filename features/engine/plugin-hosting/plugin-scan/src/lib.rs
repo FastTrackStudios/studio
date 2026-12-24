@@ -159,7 +159,11 @@ fn stamp_of(path: &Path) -> Stamp {
 
 fn add_stamp(path: &Path, stamp: &mut Stamp) {
     let Ok(meta) = std::fs::metadata(path) else { return };
-    let modified = meta.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |at| at.as_nanos());
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |at| at.as_nanos());
     stamp.modified = stamp.modified.max(modified);
     if meta.is_dir() {
         for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
@@ -246,12 +250,20 @@ fn start(command: &mut Command) -> std::io::Result<std::process::Child> {
 /// this gives up or this program dies, and the helper then ends.
 pub fn read_bundle(program: &Path, format: Format, bundle: &Path, timeout: Duration) -> Ran {
     let mut command = Command::new(program);
-    command.arg("scan").arg(format.prefix()).arg(bundle).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+        .arg("scan")
+        .arg(format.prefix())
+        .arg(bundle)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = match start(&mut command) {
         Ok(child) => child,
         Err(why) => return Ran::Unstarted(format!("the scan helper {} didn't start: {why}", program.display())),
     };
-    let Some(stdout) = child.stdout.take() else { return Ran::Crashed("the scan helper has no output".into()) };
+    let Some(stdout) = child.stdout.take() else {
+        return Ran::Crashed("the scan helper has no output".into());
+    };
     let (said, heard) = mpsc::channel();
     std::thread::spawn(move || {
         // The scan waits on the other end, or has given up on it.
@@ -341,7 +353,11 @@ impl ScanCatalog {
     }
 
     fn folders(&self, format: Format) -> &[PathBuf] {
-        self.setup.folders.iter().find(|(of, _)| *of == format).map_or(&[], |(_, folders)| folders)
+        self.setup
+            .folders
+            .iter()
+            .find(|(of, _)| *of == format)
+            .map_or(&[], |(_, folders)| folders)
     }
 
     /// Read `format`'s bundles: each one changed since it was last read,
@@ -358,7 +374,12 @@ impl ScanCatalog {
     /// the bundles' order, as `scan`'s does.
     pub fn scan_each(&self, format: Format, each: &(dyn Fn(&ScanReport) + Sync)) -> ScanReport {
         self.note(|watch| watch.scanning += 1);
-        let queue = Mutex::new(bundles_in(format, self.folders(format)).into_iter().enumerate().collect::<VecDeque<_>>());
+        let queue = Mutex::new(
+            bundles_in(format, self.folders(format))
+                .into_iter()
+                .enumerate()
+                .collect::<VecDeque<_>>(),
+        );
         let read = Mutex::new(Vec::new());
         let take = |place: usize, kept: Kept| {
             each(&kept.report);
@@ -544,10 +565,15 @@ impl ScanCatalog {
     /// The cache's reading of every bundle this catalog doesn't know as it
     /// is now.
     fn take_in_cache(&self) {
-        let Some(written) = self.setup.cache.as_deref().and_then(load_cache) else { return };
+        let Some(written) = self.setup.cache.as_deref().and_then(load_cache) else {
+            return;
+        };
         let mut kept = lock(&self.kept);
         for (bundle, theirs) in written {
-            if kept.get(&bundle).is_none_or(|ours| ours.stamp != theirs.stamp && ours.stamp != stamp_of(&bundle)) {
+            if kept
+                .get(&bundle)
+                .is_none_or(|ours| ours.stamp != theirs.stamp && ours.stamp != stamp_of(&bundle))
+            {
                 kept.insert(bundle, theirs);
             }
         }
@@ -644,10 +670,17 @@ struct Wanted {
 /// Whether `bundle`'s file is named for one of `wanted`: its name alone,
 /// or after its maker or anything else (`FabFilter Pro-Q 4.vst3`).
 fn names_one_of(bundle: &Path, wanted: &[Wanted]) -> bool {
-    let Some(stem) = bundle.file_stem().and_then(|stem| stem.to_str()) else { return false };
+    let Some(stem) = bundle.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
     let stem = stem.to_lowercase();
     wanted.iter().any(|wanted| {
-        stem == wanted.name || stem.ends_with(&format!(" {}", wanted.name)) || wanted.maker.as_ref().is_some_and(|maker| stem == format!("{maker} {}", wanted.name))
+        stem == wanted.name
+            || stem.ends_with(&format!(" {}", wanted.name))
+            || wanted
+                .maker
+                .as_ref()
+                .is_some_and(|maker| stem == format!("{maker} {}", wanted.name))
     })
 }
 
@@ -687,7 +720,10 @@ fn save_cache(path: &Path, kept: &BTreeMap<PathBuf, Kept>) -> std::io::Result<()
     let mut writing = path.as_os_str().to_owned();
     writing.push(format!(".{}-{:?}.tmp", std::process::id(), std::thread::current().id()));
     let writing = PathBuf::from(writing);
-    let file = CacheFile { revision: CACHE_REVISION, bundles: kept };
+    let file = CacheFile {
+        revision: CACHE_REVISION,
+        bundles: kept,
+    };
     std::fs::write(&writing, serde_json::to_vec(&file).map_err(std::io::Error::other)?)?;
     std::fs::rename(&writing, path)
 }
@@ -712,7 +748,10 @@ mod tests {
     #[test]
     fn only_the_helpers_line_is_read_whatever_else_is_printed() {
         let program = helper("noise", &format!("echo 'a plug-in says hello'\necho '{PREFIX}{EMPTY}'\necho more"));
-        assert_eq!(read_bundle(&program, Format::Clap, Path::new("/x.clap"), Duration::from_secs(5)), Ran::Read(ScanReport::default()));
+        assert_eq!(
+            read_bundle(&program, Format::Clap, Path::new("/x.clap"), Duration::from_secs(5)),
+            Ran::Read(ScanReport::default())
+        );
     }
 
     #[test]
@@ -727,7 +766,10 @@ mod tests {
     #[test]
     fn a_helper_that_dies_saying_nothing_crashed() {
         let program = helper("dies", "kill -9 $$");
-        assert!(matches!(read_bundle(&program, Format::Clap, Path::new("/x.clap"), Duration::from_secs(5)), Ran::Crashed(_)));
+        assert!(matches!(
+            read_bundle(&program, Format::Clap, Path::new("/x.clap"), Duration::from_secs(5)),
+            Ran::Crashed(_)
+        ));
     }
 
     #[test]
@@ -759,7 +801,10 @@ mod tests {
             timeout: Duration::from_secs(5),
             turn: None,
         });
-        assert!(again.scan(Format::Clap).failed.is_empty(), "the cache carried over: the failing helper never ran");
+        assert!(
+            again.scan(Format::Clap).failed.is_empty(),
+            "the cache carried over: the failing helper never ran"
+        );
     }
 
     #[test]
@@ -829,7 +874,10 @@ mod tests {
         let reading = folder.join("reading");
         std::fs::create_dir(&reading).unwrap();
         let all = until(&format!("[ \"$(ls '{}' | wc -l)\" -ge {at_once} ]", reading.display()));
-        let program = helper("together", &format!(": > '{}'/$$\n{all}\necho '{PREFIX}{EMPTY}'", reading.display()));
+        let program = helper(
+            "together",
+            &format!(": > '{}'/$$\n{all}\necho '{PREFIX}{EMPTY}'", reading.display()),
+        );
         let report = catalog(program, &folder, None).scan(Format::Clap);
         assert!(report.failed.is_empty(), "{report:?}");
     }
@@ -838,10 +886,16 @@ mod tests {
     fn the_report_keeps_the_bundles_order_however_they_were_read() {
         let folder = bundles("order", 12);
         // Each says it failed, with its bundle's path: the order is seen.
-        let program = helper("names", &format!("echo '{PREFIX}{{\"found\":[],\"failed\":[{{\"path\":\"'\"$3\"'\",\"why\":\"x\"}}],\"blocked\":[]}}'"));
+        let program = helper(
+            "names",
+            &format!("echo '{PREFIX}{{\"found\":[],\"failed\":[{{\"path\":\"'\"$3\"'\",\"why\":\"x\"}}],\"blocked\":[]}}'"),
+        );
         let report = catalog(program, &folder, None).scan(Format::Clap);
         let paths: Vec<String> = report.failed.iter().map(|failure| failure.path.clone()).collect();
-        let expected: Vec<String> = bundles_in(Format::Clap, std::slice::from_ref(&folder)).iter().map(|bundle| bundle.display().to_string()).collect();
+        let expected: Vec<String> = bundles_in(Format::Clap, std::slice::from_ref(&folder))
+            .iter()
+            .map(|bundle| bundle.display().to_string())
+            .collect();
         assert_eq!(paths, expected);
     }
 
@@ -859,7 +913,10 @@ mod tests {
         let taken: Vec<PathBuf> = std::iter::from_fn(|| catalog.next(&queue)).map(|(_, bundle)| bundle).collect();
         let wanted = folder.join("B27.clap");
         let rest = bundles.iter().filter(|bundle| **bundle != wanted);
-        assert_eq!(taken.iter().collect::<Vec<_>>(), std::iter::once(&wanted).chain(rest).collect::<Vec<_>>());
+        assert_eq!(
+            taken.iter().collect::<Vec<_>>(),
+            std::iter::once(&wanted).chain(rest).collect::<Vec<_>>()
+        );
         assert!(catalog.scan(Format::Clap).failed.is_empty(), "and the scan reads them all");
     }
 
@@ -871,7 +928,13 @@ mod tests {
         let folder = bundles("cut-short", HELPERS + 1);
         let (cache, seen) = (folder.join("cache.json"), folder.join("seen"));
         let wait = until(&format!("[ -e '{}' ]", seen.display()));
-        let program = helper("cut", &format!("case \"$3\" in *B0.clap) sleep {} ;; *) {wait} ;; esac\necho '{PREFIX}{EMPTY}'", SAVE_EVERY.as_secs() + 1));
+        let program = helper(
+            "cut",
+            &format!(
+                "case \"$3\" in *B0.clap) sleep {} ;; *) {wait} ;; esac\necho '{PREFIX}{EMPTY}'",
+                SAVE_EVERY.as_secs() + 1
+            ),
+        );
         let scanning = catalog(program, &folder, Some(cache.clone()));
         std::thread::scope(|scope| {
             scope.spawn(|| scanning.scan(Format::Clap));
@@ -899,7 +962,11 @@ mod tests {
             timeout: Duration::from_secs(10),
             turn: None,
         }));
-        let taking = |format| Taking { format, some: Box::new(|_| {}), whole: Box::new(|_| {}) };
+        let taking = |format| Taking {
+            format,
+            some: Box::new(|_| {}),
+            whole: Box::new(|_| {}),
+        };
         catalog.in_background(vec![taking(Format::Clap), taking(Format::Vst3)])
     }
 
@@ -946,12 +1013,31 @@ mod tests {
     fn a_watch_counts_each_bundle_and_says_when_the_scan_ends() {
         let folder = bundles("watch", 5);
         let catalog = catalog(helper("watching", &format!("echo '{PREFIX}{EMPTY}'")), &folder, None);
-        assert_eq!(catalog.watch(), Watch { generation: 0, scanning: 0 });
+        assert_eq!(
+            catalog.watch(),
+            Watch {
+                generation: 0,
+                scanning: 0
+            }
+        );
         let seen = Mutex::new(0);
         catalog.scan_each(Format::Clap, &|_| *lock(&seen) += 1);
         assert_eq!(*lock(&seen), 5);
-        assert_eq!(catalog.watch(), Watch { generation: 5, scanning: 0 });
-        assert_eq!(catalog.wait(5, Duration::from_secs(5)), Watch { generation: 5, scanning: 0 }, "no scan going: no wait");
+        assert_eq!(
+            catalog.watch(),
+            Watch {
+                generation: 5,
+                scanning: 0
+            }
+        );
+        assert_eq!(
+            catalog.wait(5, Duration::from_secs(5)),
+            Watch {
+                generation: 5,
+                scanning: 0
+            },
+            "no scan going: no wait"
+        );
     }
 
     #[test]
@@ -962,8 +1048,14 @@ mod tests {
         assert!(names_one_of(Path::new("/v/Pro-Q 4.vst3"), &pro_q), "the name alone");
         assert!(!names_one_of(Path::new("/v/FabFilter Pro-Q 3.vst3"), &pro_q));
         assert!(!names_one_of(Path::new("/v/Pro-Q 44.vst3"), &pro_q));
-        assert!(names_one_of(Path::new("/v/FabFilter Pro-Q 4.vst3"), &wanted(&["Pro-Q 4 (stem master)"])), "a renamed slot");
-        assert!(names_one_of(Path::new("/u/FTS EQ.vst3"), &wanted(&["VST3: FTS EQ (FastTrackStudio)"])));
+        assert!(
+            names_one_of(Path::new("/v/FabFilter Pro-Q 4.vst3"), &wanted(&["Pro-Q 4 (stem master)"])),
+            "a renamed slot"
+        );
+        assert!(names_one_of(
+            Path::new("/u/FTS EQ.vst3"),
+            &wanted(&["VST3: FTS EQ (FastTrackStudio)"])
+        ));
         assert!(names_one_of(Path::new("/v/Twin 3.vst3"), &wanted(&["VST3i: Twin 3 (FabFilter)"])));
     }
 
@@ -976,7 +1068,11 @@ mod tests {
             assert!(folders.contains(&PathBuf::from("/home/me/.vst3")));
             assert!(folders.contains(&PathBuf::from("/usr/lib/vst3")));
         }
-        assert!(standard_folders(Format::Js, &|_| None, None).iter().all(|folder| !folder.starts_with("~")));
+        assert!(
+            standard_folders(Format::Js, &|_| None, None)
+                .iter()
+                .all(|folder| !folder.starts_with("~"))
+        );
     }
 
     #[test]
@@ -997,7 +1093,10 @@ mod tests {
         let running = folder.join("running");
         std::fs::create_dir_all(&running).unwrap();
         let (running, seen) = (running.display(), folder.join("seen"));
-        let body = format!(": > '{running}'/$$\necho \"$(ls '{running}' | wc -l) $3\" >> '{}'\nsleep 0.05\nrm '{running}'/$$\necho '{PREFIX}{EMPTY}'", seen.display());
+        let body = format!(
+            ": > '{running}'/$$\necho \"$(ls '{running}' | wc -l) $3\" >> '{}'\nsleep 0.05\nrm '{running}'/$$\necho '{PREFIX}{EMPTY}'",
+            seen.display()
+        );
         helper(&format!("counting-{}", folder.file_name().unwrap().display()), &body)
     }
 
@@ -1005,7 +1104,11 @@ mod tests {
     /// bundle read, in order.
     fn counted(folder: &Path) -> (usize, Vec<String>) {
         let seen = std::fs::read_to_string(folder.join("seen")).unwrap();
-        let (running, mut read): (Vec<usize>, Vec<String>) = seen.lines().filter_map(|line| line.split_once(' ')).map(|(n, bundle)| (n.trim().parse::<usize>().unwrap(), bundle.to_string())).unzip();
+        let (running, mut read): (Vec<usize>, Vec<String>) = seen
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(n, bundle)| (n.trim().parse::<usize>().unwrap(), bundle.to_string()))
+            .unzip();
         read.sort();
         (running.into_iter().max().unwrap_or(0), read)
     }
@@ -1042,7 +1145,13 @@ mod tests {
         let program = counting(&folder);
         std::thread::scope(|scope| {
             for _ in 0..6 {
-                scope.spawn(|| ScanCatalog::new(Setup { turn: Some(folder.join("turn")), ..catalog(program.clone(), &folder, None).setup }).scan(Format::Clap));
+                scope.spawn(|| {
+                    ScanCatalog::new(Setup {
+                        turn: Some(folder.join("turn")),
+                        ..catalog(program.clone(), &folder, None).setup
+                    })
+                    .scan(Format::Clap)
+                });
             }
         });
         let (most, read) = counted(&folder);
@@ -1055,7 +1164,15 @@ mod tests {
     #[test]
     fn a_scan_that_knows_every_bundle_waits_for_no_turn() {
         let folder = bundles("known", 3);
-        let setup = Setup { turn: Some(folder.join("turn")), ..catalog(helper("known", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(folder.join("cache.json"))).setup };
+        let setup = Setup {
+            turn: Some(folder.join("turn")),
+            ..catalog(
+                helper("known", &format!("echo '{PREFIX}{EMPTY}'")),
+                &folder,
+                Some(folder.join("cache.json")),
+            )
+            .setup
+        };
         ScanCatalog::new(setup.clone()).scan(Format::Clap);
         let held = File::options().append(true).open(folder.join("turn")).unwrap();
         held.lock().unwrap();
@@ -1071,10 +1188,22 @@ mod tests {
         let folder = bundles("torn", 0);
         let cache = folder.join("cache.json");
         let report = ScanReport::default();
-        let kept: BTreeMap<PathBuf, Kept> = (0..400).map(|n| (folder.join(format!("Plug-in {n}.clap")), Kept { stamp: Stamp { bytes: n, modified: 0 }, report: report.clone() })).collect();
+        let kept: BTreeMap<PathBuf, Kept> = (0..400)
+            .map(|n| {
+                (
+                    folder.join(format!("Plug-in {n}.clap")),
+                    Kept {
+                        stamp: Stamp { bytes: n, modified: 0 },
+                        report: report.clone(),
+                    },
+                )
+            })
+            .collect();
         save_cache(&cache, &kept).unwrap();
         std::thread::scope(|scope| {
-            let writers: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..40).for_each(|_| save_cache(&cache, &kept).unwrap()))).collect();
+            let writers: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..40).for_each(|_| save_cache(&cache, &kept).unwrap())))
+                .collect();
             while writers.iter().any(|writer| !writer.is_finished()) {
                 assert_eq!(load_cache(&cache).map(|read| read.len()), Some(400), "half a cache");
             }
@@ -1087,7 +1216,10 @@ mod tests {
     fn a_scan_that_learns_nothing_loses_nothing() {
         let folder = bundles("nothing", 2);
         let cache = folder.join("cache.json");
-        let unread = ScanCatalog::new(Setup { folders: vec![(Format::Clap, vec![folder.clone()])], ..catalog(folder.join("no-such-helper"), &folder, Some(cache.clone())).setup });
+        let unread = ScanCatalog::new(Setup {
+            folders: vec![(Format::Clap, vec![folder.clone()])],
+            ..catalog(folder.join("no-such-helper"), &folder, Some(cache.clone())).setup
+        });
         catalog(helper("learns", &format!("echo '{PREFIX}{EMPTY}'")), &folder, Some(cache.clone())).scan(Format::Clap);
         std::fs::write(folder.join("B0.clap").join("library"), b"changed").unwrap();
         unread.scan(Format::Clap);
@@ -1100,7 +1232,10 @@ mod tests {
     fn a_helper_is_heard_though_something_it_started_holds_its_output() {
         let program = helper("held", &format!("sleep 30 &\necho '{PREFIX}{EMPTY}'"));
         let began = Instant::now();
-        assert_eq!(read_bundle(&program, Format::Vst3, Path::new("/x.vst3"), Duration::from_secs(20)), Ran::Read(ScanReport::default()));
+        assert_eq!(
+            read_bundle(&program, Format::Vst3, Path::new("/x.vst3"), Duration::from_secs(20)),
+            Ran::Read(ScanReport::default())
+        );
         assert!(began.elapsed() < Duration::from_secs(15), "not when its output closed");
     }
 }

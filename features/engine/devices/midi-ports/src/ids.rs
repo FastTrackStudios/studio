@@ -77,7 +77,11 @@ mod tests {
 
     #[test]
     fn a_port_s_id_is_its_direction_and_lasting_name_a_second_numbered() {
-        let ids = assign(Direction::Input, &[("1", "IAC Bus 1"), ("2", "Ratio 3:2"), ("3", "IAC Bus 1")], &BTreeMap::new());
+        let ids = assign(
+            Direction::Input,
+            &[("1", "IAC Bus 1"), ("2", "Ratio 3:2"), ("3", "IAC Bus 1")],
+            &BTreeMap::new(),
+        );
         assert_eq!(strings(ids), ["in:IAC Bus 1", "in:Ratio 3:2", "in:IAC Bus 1 (2)"]);
         let ids = assign(Direction::Output, &[("1", "IAC Bus 1")], &BTreeMap::new());
         assert_eq!(strings(ids), ["out:IAC Bus 1"]);

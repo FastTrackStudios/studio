@@ -60,7 +60,11 @@ pub fn interpolation_loss_db(hz: f64, sample_rate: f64) -> f64 {
 /// round and loses `loss_db` on the way: infinite where it loses nothing.
 #[must_use]
 pub fn loop_t60(period_s: f64, loss_db: f64) -> f64 {
-    if loss_db <= 1e-9 { f64::INFINITY } else { 60.0 * period_s / loss_db }
+    if loss_db <= 1e-9 {
+        f64::INFINITY
+    } else {
+        60.0 * period_s / loss_db
+    }
 }
 
 /// What to multiply a loop's gain by so its tail holds: the frequency it
@@ -188,7 +192,13 @@ impl Designer {
         for point in &mut self.points {
             let z = unit_delay(hz, sample_rate);
             let z2 = z * z;
-            *point = Point { hz, cos: z.re, sin: z.im, cos2: z2.re, sin2: z2.im };
+            *point = Point {
+                hz,
+                cos: z.re,
+                sin: z.im,
+                cos2: z2.re,
+                sin2: z2.im,
+            };
             hz *= step;
         }
     }
@@ -299,7 +309,13 @@ fn design(designer: &Designer, loss: impl Fn(f64) -> f64, filters: &mut [Biquad;
     }
 }
 
-fn set_filters(bands: &[DecayBand; DECAY_BANDS], gains: &[f64; DECAY_BANDS], boosts: f64, sample_rate: f64, filters: &mut [Biquad; DECAY_BANDS]) {
+fn set_filters(
+    bands: &[DecayBand; DECAY_BANDS],
+    gains: &[f64; DECAY_BANDS],
+    boosts: f64,
+    sample_rate: f64,
+    filters: &mut [Biquad; DECAY_BANDS],
+) {
     for ((band, gain), filter) in bands.iter().zip(gains).zip(filters.iter_mut()) {
         if !band.is_active() {
             continue;
@@ -310,7 +326,12 @@ fn set_filters(bands: &[DecayBand; DECAY_BANDS], gains: &[f64; DECAY_BANDS], boo
             2 => FilterType::HighShelf { gain_db },
             _ => FilterType::Peak { gain_db },
         };
-        filter.set(shape, band.freq_hz.clamp(20.0, sample_rate * 0.45), band.q.clamp(0.1, 18.0), sample_rate);
+        filter.set(
+            shape,
+            band.freq_hz.clamp(20.0, sample_rate * 0.45),
+            band.q.clamp(0.1, 18.0),
+            sample_rate,
+        );
     }
 }
 
@@ -389,7 +410,11 @@ impl LoopEq {
     /// Its gain at `hz`, dB.
     #[must_use]
     pub fn db_at(&self, hz: f64, sample_rate: f64) -> f64 {
-        if self.any { total_db(&self.filters, &self.on, hz, sample_rate) } else { 0.0 }
+        if self.any {
+            total_db(&self.filters, &self.on, hz, sample_rate)
+        } else {
+            0.0
+        }
     }
 
     /// One sample of loop `channel` (0 or 1).
@@ -475,7 +500,8 @@ mod tests {
     fn the_same_bands_on_the_same_loss_are_designed_once() {
         let (mut designer, mut filters, mut on) = (Designer::new(), core::array::from_fn(|_| Biquad::new()), [false; DECAY_BANDS]);
         let set = bands(&[(0, 1000.0, 2.0, 1.0)]);
-        let mut made = |bands: &[DecayBand; DECAY_BANDS], rate: f64, loss: f64| designer.design(bands, rate, |_| loss, &mut filters, &mut on);
+        let mut made =
+            |bands: &[DecayBand; DECAY_BANDS], rate: f64, loss: f64| designer.design(bands, rate, |_| loss, &mut filters, &mut on);
         assert_eq!(made(&set, RATE, 3.0), Designed::New);
         assert_eq!(made(&set, RATE, 3.0), Designed::Same);
         assert_eq!(made(&set, RATE, 2.0), Designed::New, "the loop loses less");

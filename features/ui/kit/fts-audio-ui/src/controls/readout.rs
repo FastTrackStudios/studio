@@ -7,7 +7,7 @@
 //! through [`crate::gesture::parse_typed`] so `1k`, `A4`, `2x`, `50%` work
 //! on every readout in every plugin.
 
-use crate::gesture::{HostTempo, parse_typed_at};
+use crate::gesture::{parse_typed_at, HostTempo};
 use crate::param::ParamHandle;
 use dioxus::prelude::*;
 

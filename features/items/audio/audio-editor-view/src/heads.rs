@@ -87,7 +87,11 @@ pub fn Mics(
 fn Chip(name: String, word: String, ink: String, #[props(default)] on: bool, onpress: EventHandler<()>) -> Element {
     let look = theme::current::use_look();
     let chrome = &look.chrome;
-    let (ground, ink) = if on { (chrome.accent.css(), chrome.text_bright.css()) } else { (chrome.surface_deep.css(), ink) };
+    let (ground, ink) = if on {
+        (chrome.accent.css(), chrome.text_bright.css())
+    } else {
+        (chrome.surface_deep.css(), ink)
+    };
     rsx! {
         div {
             "data-chip": "{name}",

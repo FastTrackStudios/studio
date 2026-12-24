@@ -85,7 +85,9 @@ fn write(files: &dyn RigFiles, shelf: &Shelf, name: &str, preset: &Preset) -> Re
     match (shelf, preset) {
         (Shelf::Block(kind), Preset::Block(p)) => files.save_preset(kind, name, p),
         (Shelf::Module(module), Preset::Module(p)) => files.save_module_preset(module, name, p),
-        _ => Err(PresetError::Files { why: format!("{name} isn't that shelf's") }),
+        _ => Err(PresetError::Files {
+            why: format!("{name} isn't that shelf's"),
+        }),
     }
 }
 
@@ -121,7 +123,10 @@ impl History {
     /// own, or more of the last one while the same knob is on the move.
     /// Whether it was a new step.
     pub fn turned(&mut self, knob: &str, now: Instant, was: impl FnOnce() -> Profile) -> bool {
-        let goes_on = self.turning.as_ref().is_some_and(|(last, at)| last == knob && now.duration_since(*at) < TURN);
+        let goes_on = self
+            .turning
+            .as_ref()
+            .is_some_and(|(last, at)| last == knob && now.duration_since(*at) < TURN);
         if !goes_on {
             self.did(Step::Profile(was()));
         }
@@ -199,7 +204,10 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         assert!(h.turned("mix", at(0), || a.clone()));
         assert!(!h.turned("mix", at(900), || renamed(&a, "midway")), "still turning");
-        assert!(!h.turned("mix", at(1800), || renamed(&a, "midway")), "a second from its last move, not its first");
+        assert!(
+            !h.turned("mix", at(1800), || renamed(&a, "midway")),
+            "a second from its last move, not its first"
+        );
         assert!(h.turned("time", at(1900), || renamed(&a, "B")), "another knob");
         assert!(h.turned("time", at(5000), || renamed(&a, "C")), "picked up again");
         assert_eq!(h.take_undo(), Some(Step::Profile(renamed(&a, "C"))));
@@ -225,7 +233,9 @@ mod tests {
     }
 
     fn module() -> ModulePreset {
-        ModulePreset { blocks: worship_guitar("/c").blocks().into_iter().filter(|b| b.id == "delay").collect() }
+        ModulePreset {
+            blocks: worship_guitar("/c").blocks().into_iter().filter(|b| b.id == "delay").collect(),
+        }
     }
 
     #[test]
@@ -233,7 +243,11 @@ mod tests {
         let files = FakeFiles::default();
         let shelf = Shelf::Module("Time".into());
         files.save_module_preset("Time", "Dotted", &module()).expect("saved");
-        let undo = FileStep::Was { shelf: shelf.clone(), name: "Dotted".into(), was: None };
+        let undo = FileStep::Was {
+            shelf: shelf.clone(),
+            name: "Dotted".into(),
+            was: None,
+        };
         let redo = undo.revert(&files).expect("undone");
         assert!(files.module_presets("Time").is_empty(), "the new one gone");
         redo.revert(&files).expect("redone");
@@ -248,10 +262,22 @@ mod tests {
         files.save_preset("delay", "Dotted", &preset).expect("saved");
         let was = read(&files, &shelf, "Dotted");
         files.delete_preset("delay", "Dotted").expect("deleted");
-        FileStep::Was { shelf: shelf.clone(), name: "Dotted".into(), was }.revert(&files).expect("undone");
+        FileStep::Was {
+            shelf: shelf.clone(),
+            name: "Dotted".into(),
+            was,
+        }
+        .revert(&files)
+        .expect("undone");
         assert_eq!(files.presets("delay"), ["Dotted"], "back");
         files.rename_preset("delay", "Dotted", "Eighths").expect("renamed");
-        let again = FileStep::Named { shelf: shelf.clone(), from: "Dotted".into(), to: "Eighths".into() }.revert(&files).expect("undone");
+        let again = FileStep::Named {
+            shelf: shelf.clone(),
+            from: "Dotted".into(),
+            to: "Eighths".into(),
+        }
+        .revert(&files)
+        .expect("undone");
         assert_eq!(files.presets("delay"), ["Dotted"]);
         again.revert(&files).expect("redone");
         assert_eq!(files.presets("delay"), ["Eighths"]);

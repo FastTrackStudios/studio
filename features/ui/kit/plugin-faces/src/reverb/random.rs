@@ -32,26 +32,10 @@ fn wander(seed: f64, t: f64) -> f64 {
 fn scope(b: &mut Builder<'_>, win: NodeId, w: f64, h: f64) {
     // Graticule.
     for i in 1..6 {
-        ui::rule(
-            b,
-            win,
-            w * f64::from(i) / 6.0,
-            0.0,
-            0.6,
-            h,
-            &ui::alpha(TRACE, 0.08),
-        );
+        ui::rule(b, win, w * f64::from(i) / 6.0, 0.0, 0.6, h, &ui::alpha(TRACE, 0.08));
     }
     for i in 1..4 {
-        ui::rule(
-            b,
-            win,
-            0.0,
-            h * f64::from(i) / 4.0,
-            w,
-            0.6,
-            &ui::alpha(TRACE, 0.08),
-        );
+        ui::rule(b, win, 0.0, h * f64::from(i) / 4.0, w, 0.6, &ui::alpha(TRACE, 0.08));
     }
     // Eight lines, each wandering about its own mean delay.
     let n = 8;
@@ -68,23 +52,13 @@ fn scope(b: &mut Builder<'_>, win: NodeId, w: f64, h: f64) {
         let o = 0.55 + 0.45 * super::jitter(fk + 2.0);
         b.add(
             win,
-            ui::glowing(
-                ui::line_node("trace", &pts, 1.3, &ui::alpha(&hue, o)),
-                &hue,
-                o,
-                4.0,
-            ),
+            ui::glowing(ui::line_node("trace", &pts, 1.3, &ui::alpha(&hue, o)), &hue, o, 4.0),
         );
         // The write head: where the line is now.
         let (x, y) = pts[pts.len() - 1];
         b.add(
             win,
-            ui::glowing(
-                draw::circle("head", x - 2.0, y, 2.4, draw::solid(&hue)),
-                &hue,
-                0.9,
-                5.0,
-            ),
+            ui::glowing(draw::circle("head", x - 2.0, y, 2.4, draw::solid(&hue)), &hue, 0.9, 5.0),
         );
     }
     ui::lit_text(
@@ -105,24 +79,11 @@ pub fn face() -> Face {
     let scene = canvas("Random Reverb", |b, root| {
         ui::fit_root(b, root, W, H);
         let panel = ui::panel(b, root, "panel.painted", "black", W, H, "ears");
-        ui::repaint(
-            b,
-            panel,
-            &[(0.0, "#1e2b38"), (0.5, "#16212b"), (1.0, "#0e161d")],
-        );
+        ui::repaint(b, panel, &[(0.0, "#1e2b38"), (0.5, "#16212b"), (1.0, "#0e161d")]);
 
         ui::plain(b, panel, "Random", 92.0, 34.0, 17.0, INK, 800.0);
         ui::silk_left(b, panel, "Modulated space", 142.0, 30.0, 7.5, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "Randomised lines · never repeats",
-            142.0,
-            42.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        ui::silk_left(b, panel, "Randomised lines · never repeats", 142.0, 42.0, 6.0, DIM, 700.0);
 
         // DECAY and SIZE.
         let big = Dial::new("knob.soft_pointer", "black", 60.0, INK, DIM)
@@ -139,16 +100,7 @@ pub fn face() -> Face {
         ui::glass(b, win);
 
         // DRIFT and DENSITY, ringed.
-        ui::section(
-            b,
-            panel,
-            690.0,
-            48.0,
-            226.0,
-            160.0,
-            &ui::alpha(TRACE, 0.45),
-            1.2,
-        );
+        ui::section(b, panel, 690.0, 48.0, 226.0, 160.0, &ui::alpha(TRACE, 0.45), 1.2);
         ui::silk(b, panel, "Randomiser", 803.0, 62.0, 7.0, TRACE, 800.0);
         let pair = Dial::new("knob.soft_pointer", "blue", 52.0, INK, DIM)
             .scale(&["0", "", "", "", "", "10"])
@@ -167,15 +119,7 @@ pub fn face() -> Face {
             ("random/mix", "Mix"),
         ];
         for (i, (addr, legend)) in row.iter().enumerate() {
-            ui::dial(
-                b,
-                panel,
-                addr,
-                legend,
-                116.0 + 110.0 * i as f64,
-                262.0,
-                &small,
-            );
+            ui::dial(b, panel, addr, legend, 116.0 + 110.0 * i as f64, 262.0, &small);
         }
         let lamps = |i: usize| {
             if i >= 10 {

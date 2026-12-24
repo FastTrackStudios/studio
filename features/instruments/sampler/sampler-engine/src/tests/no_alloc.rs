@@ -11,13 +11,13 @@
 
 use super::support;
 
+use crate::{Sampler, SamplerController, SamplerProcessor};
 use audio::Audio;
 use deterministic::Rng;
 use midi::{Midi, MidiEvent};
 use parameters::Normalized;
 use processor::{Format, Rig};
 use sampler_bank::SamplerBank;
-use crate::{Sampler, SamplerController, SamplerProcessor};
 use support::{Fixture, SR};
 use time::{Block, SampleRate};
 

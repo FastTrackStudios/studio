@@ -6,7 +6,13 @@
 //! song, where it was, playing on if it was); the old engine is let go.
 //! `?mode=` picks the first.
 
-#![cfg_attr(not(all(feature = "session-pages", feature = "signal-pages")), allow(dead_code, reason = "switching modes and forwarding edits are the Session views', the engine's door Signal's: a page without them uses less"))]
+#![cfg_attr(
+    not(all(feature = "session-pages", feature = "signal-pages")),
+    allow(
+        dead_code,
+        reason = "switching modes and forwarding edits are the Session views', the engine's door Signal's: a page without them uses less"
+    )
+)]
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -34,7 +40,12 @@ impl Players {
     /// Starting in `mode`; `make` makes each mode's player.
     pub fn new(mode: DeviceMode, make: impl Fn(DeviceMode) -> Made + 'static) -> Rc<Players> {
         let (current, engine) = make(mode);
-        Rc::new(Players { current: RefCell::new(current), engine: RefCell::new(engine), mode: Cell::new(mode), make: Box::new(make) })
+        Rc::new(Players {
+            current: RefCell::new(current),
+            engine: RefCell::new(engine),
+            mode: Cell::new(mode),
+            make: Box::new(make),
+        })
     }
 
     pub fn mode(&self) -> DeviceMode {
@@ -81,7 +92,10 @@ impl Players {
 /// `next` put where `here` was: its song, its place, the guide, playing on.
 fn carry(here: &ShowPosition, next: &dyn ShowPlayer) {
     if let Some(song) = here.song.clone() {
-        let _ = next.act(&ShowAction::Cue { song, seconds: here.at(now_ms()).max(0.0) });
+        let _ = next.act(&ShowAction::Cue {
+            song,
+            seconds: here.at(now_ms()).max(0.0),
+        });
         if here.guide {
             let _ = next.act(&ShowAction::Guide { on: true });
         }
@@ -124,18 +138,42 @@ mod tests {
     fn switching_modes_carries_the_set_over_and_settings_keep_the_player() {
         let made = Rc::new(Cell::new(0));
         let counting = made.clone();
-        let players = Players::new(DeviceMode { mode: Mode::Control, ..DeviceMode::default() }, move |_| {
-            counting.set(counting.get() + 1);
-            (Rc::new(ClockPlayer::default()) as Rc<dyn ShowPlayer>, None)
-        });
-        let song = SongOf { setlist: "s".into(), song: 1 };
-        players.act(&ShowAction::Cue { song: song.clone(), seconds: 30.0 }).unwrap();
+        let players = Players::new(
+            DeviceMode {
+                mode: Mode::Control,
+                ..DeviceMode::default()
+            },
+            move |_| {
+                counting.set(counting.get() + 1);
+                (Rc::new(ClockPlayer::default()) as Rc<dyn ShowPlayer>, None)
+            },
+        );
+        let song = SongOf {
+            setlist: "s".into(),
+            song: 1,
+        };
+        players
+            .act(&ShowAction::Cue {
+                song: song.clone(),
+                seconds: 30.0,
+            })
+            .unwrap();
         players.act(&ShowAction::Guide { on: true }).unwrap();
-        players.set_mode(DeviceMode { mode: Mode::Full, ..DeviceMode::default() });
+        players.set_mode(DeviceMode {
+            mode: Mode::Full,
+            ..DeviceMode::default()
+        });
         assert_eq!(made.get(), 2, "a new mode, a new player");
         let now = players.position();
-        assert_eq!((now.song, now.seconds.round(), now.guide, now.playing), (Some(song), 30.0, true, false));
-        players.set_mode(DeviceMode { mode: Mode::Full, reference: true, ..DeviceMode::default() });
+        assert_eq!(
+            (now.song, now.seconds.round(), now.guide, now.playing),
+            (Some(song), 30.0, true, false)
+        );
+        players.set_mode(DeviceMode {
+            mode: Mode::Full,
+            reference: true,
+            ..DeviceMode::default()
+        });
         assert_eq!(made.get(), 2, "a setting keeps the player");
         assert!(players.mode().reference);
     }

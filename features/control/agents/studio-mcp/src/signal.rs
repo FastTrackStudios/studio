@@ -79,14 +79,26 @@ pub const SIGNAL_WINDOW: Profile = Profile {
 /// own ([`SIGNAL_WINDOW`]); everything else is served as named.
 #[must_use]
 pub fn attached(profile: &'static Profile, hello: &serde_json::Value) -> &'static Profile {
-    let window = hello["windows"].as_array().is_some_and(|windows| windows.iter().any(|window| window["kind"] == WINDOW_KIND));
-    if profile.name == SIGNAL.name && window { &SIGNAL_WINDOW } else { profile }
+    let window = hello["windows"]
+        .as_array()
+        .is_some_and(|windows| windows.iter().any(|window| window["kind"] == WINDOW_KIND));
+    if profile.name == SIGNAL.name && window {
+        &SIGNAL_WINDOW
+    } else {
+        profile
+    }
 }
 
 /// The prompts attached to the window: running the show, and setting a
 /// song's cues.
 pub fn window_prompts() -> Vec<Prompt> {
-    let song = || ("song".to_owned(), "The song's title or number in the set (signal_live_get_state lists them).".to_owned(), true);
+    let song = || {
+        (
+            "song".to_owned(),
+            "The song's title or number in the set (signal_live_get_state lists them).".to_owned(),
+            true,
+        )
+    };
     vec![
         Prompt {
             name: "run-the-show".into(),

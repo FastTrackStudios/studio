@@ -105,22 +105,11 @@ pub fn face() -> Face {
 fn params(keys: bool) -> Vec<ParamInfo> {
     let mut v = vec![
         ui::db("vcacomp/threshold", "Threshold", -40.0, 0.0, -20.0).featured(),
-        ui::param(
-            "vcacomp/ratio",
-            "Compression",
-            ui::printed(RATIO_VALUES, Unit::Ratio),
-            4.0,
-        )
-        .featured(),
+        ui::param("vcacomp/ratio", "Compression", ui::printed(RATIO_VALUES, Unit::Ratio), 4.0).featured(),
         ui::db("vcacomp/output", "Output Gain", -20.0, 20.0, 0.0).featured(),
     ];
     if keys {
-        v.push(ui::choice(
-            "vcacomp/meter",
-            "Meter",
-            &["Input", "Output", "Gain Change"],
-            2,
-        ));
+        v.push(ui::choice("vcacomp/meter", "Meter", &["Input", "Output", "Gain Change"], 2));
     }
     v
 }
@@ -149,12 +138,7 @@ fn build(b: &mut Builder<'_>, root: NodeId, s: &Spots) {
             h,
             draw::linear(
                 172.0,
-                &[
-                    (0.0, "#ffffff10"),
-                    (0.32, "#ffffff04"),
-                    (0.5, "#ffffff00"),
-                    (1.0, "#0000002e"),
-                ],
+                &[(0.0, "#ffffff10"), (0.32, "#ffffff04"), (0.5, "#ffffff00"), (1.0, "#0000002e")],
             ),
         ),
     );
@@ -176,40 +160,17 @@ fn build(b: &mut Builder<'_>, root: NodeId, s: &Spots) {
     // ── Compression: the biggest knob ──────────────────────────────────
     let (cx, cd) = s.knobs[1];
     ui::silk(b, panel, "Compression", cx, s.header, s.head, INK, 700.0);
-    knob(
-        b,
-        panel,
-        ("vcacomp/ratio", "Compression"),
-        RATIOS,
-        (cx, s.row, cd),
-        s.numerals,
-    );
+    knob(b, panel, ("vcacomp/ratio", "Compression"), RATIOS, (cx, s.row, cd), s.numerals);
 
     // ── Output gain ────────────────────────────────────────────────────
     let (ox, od) = s.knobs[2];
     if s.stacked {
-        ui::silk(
-            b,
-            panel,
-            "Output",
-            ox,
-            s.header - s.head * 1.25,
-            s.head,
-            INK,
-            700.0,
-        );
+        ui::silk(b, panel, "Output", ox, s.header - s.head * 1.25, s.head, INK, 700.0);
         ui::silk(b, panel, "Gain", ox, s.header, s.head, INK, 700.0);
     } else {
         ui::silk(b, panel, "Output Gain", ox, s.header, s.head, INK, 700.0);
     }
-    knob(
-        b,
-        panel,
-        ("vcacomp/output", "Output Gain"),
-        OUTPUTS,
-        (ox, s.row, od),
-        s.numerals,
-    );
+    knob(b, panel, ("vcacomp/output", "Output Gain"), OUTPUTS, (ox, s.row, od), s.numerals);
 
     if let Some((y, cap)) = s.keys {
         keys(b, panel, s, y, cap);
@@ -244,15 +205,7 @@ fn surround(b: &mut Builder<'_>, panel: NodeId, meter: NodeId, t: f64) {
         y,
         w,
         h,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#46494e"),
-                (0.12, "#2c2e32"),
-                (0.85, "#1c1d20"),
-                (1.0, "#33353a"),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, "#46494e"), (0.12, "#2c2e32"), (0.85, "#1c1d20"), (1.0, "#33353a")]),
     );
     b.add(
         panel,
@@ -291,25 +244,9 @@ fn hairlines(x: f64, y: f64, w: f64, h: f64, period: f64, offset: f64) -> String
 /// catching the light on the side that faces up.
 fn rail(b: &mut Builder<'_>, panel: NodeId, (x, w): (f64, f64), y: f64, h: f64, top: bool) {
     let paint = if top {
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#4a4d52"),
-                (0.2, "#36383d"),
-                (0.7, "#26282c"),
-                (1.0, "#1a1b1e"),
-            ],
-        )
+        draw::linear(180.0, &[(0.0, "#4a4d52"), (0.2, "#36383d"), (0.7, "#26282c"), (1.0, "#1a1b1e")])
     } else {
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#3c3f44"),
-                (0.25, "#2c2e32"),
-                (0.75, "#1f2023"),
-                (1.0, "#111214"),
-            ],
-        )
+        draw::linear(180.0, &[(0.0, "#3c3f44"), (0.25, "#2c2e32"), (0.75, "#1f2023"), (1.0, "#111214")])
     };
     b.add(panel, draw::rect("rail", x, y, w, h, paint));
     // The brushing, and the light lying along it.
@@ -361,14 +298,8 @@ fn rail(b: &mut Builder<'_>, panel: NodeId, (x, w): (f64, f64), y: f64, h: f64, 
     if top {
         // The top edge catches the light; the lip over the front throws a
         // shadow down onto the gloss.
-        b.add(
-            panel,
-            draw::rect("rail edge", x, y, w, 1.0, draw::solid("#ffffff2e")),
-        );
-        b.add(
-            panel,
-            draw::rect("rail lip", x, y + h - 1.0, w, 1.0, draw::solid("#000000c0")),
-        );
+        b.add(panel, draw::rect("rail edge", x, y, w, 1.0, draw::solid("#ffffff2e")));
+        b.add(panel, draw::rect("rail lip", x, y + h - 1.0, w, 1.0, draw::solid("#000000c0")));
         b.add(
             panel,
             draw::rect(
@@ -382,25 +313,9 @@ fn rail(b: &mut Builder<'_>, panel: NodeId, (x, w): (f64, f64), y: f64, h: f64, 
         );
     } else {
         // The foot rail's chamfer faces up and takes the light.
-        b.add(
-            panel,
-            draw::rect("rail chamfer", x, y, w, 1.0, draw::solid("#000000b0")),
-        );
-        b.add(
-            panel,
-            draw::rect("rail chamfer", x, y + 1.0, w, 1.0, draw::solid("#ffffff24")),
-        );
-        b.add(
-            panel,
-            draw::rect(
-                "rail edge",
-                x,
-                y + h - 1.0,
-                w,
-                1.0,
-                draw::solid("#00000099"),
-            ),
-        );
+        b.add(panel, draw::rect("rail chamfer", x, y, w, 1.0, draw::solid("#000000b0")));
+        b.add(panel, draw::rect("rail chamfer", x, y + 1.0, w, 1.0, draw::solid("#ffffff24")));
+        b.add(panel, draw::rect("rail edge", x, y + h - 1.0, w, 1.0, draw::solid("#00000099")));
     }
 }
 
@@ -419,12 +334,7 @@ fn screw(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, d: f64) {
         cx,
         cy,
         r,
-        draw::radial_at(
-            0.36,
-            0.3,
-            0.85,
-            &[(0.0, "#5b5e63"), (0.45, "#2a2c30"), (1.0, "#0d0e10")],
-        ),
+        draw::radial_at(0.36, 0.3, 0.85, &[(0.0, "#5b5e63"), (0.45, "#2a2c30"), (1.0, "#0d0e10")]),
     );
     b.add(
         panel,
@@ -455,25 +365,9 @@ fn end_cap(b: &mut Builder<'_>, panel: NodeId, s: &Spots, left: bool) {
     let cw = s.caps;
     let x = if left { 0.0 } else { w - cw };
     let paint = if left {
-        draw::linear(
-            90.0,
-            &[
-                (0.0, "#1a1b1e"),
-                (0.3, "#383a3f"),
-                (0.62, "#2b2d31"),
-                (1.0, "#1e1f22"),
-            ],
-        )
+        draw::linear(90.0, &[(0.0, "#1a1b1e"), (0.3, "#383a3f"), (0.62, "#2b2d31"), (1.0, "#1e1f22")])
     } else {
-        draw::linear(
-            90.0,
-            &[
-                (0.0, "#1e1f22"),
-                (0.38, "#2b2d31"),
-                (0.7, "#34363b"),
-                (1.0, "#16171a"),
-            ],
-        )
+        draw::linear(90.0, &[(0.0, "#1e1f22"), (0.38, "#2b2d31"), (0.7, "#34363b"), (1.0, "#16171a")])
     };
     b.add(panel, draw::rect("end cap", x, 0.0, cw, h, paint));
     // The milling: fine vertical cuts, barely there.
@@ -483,23 +377,9 @@ fn end_cap(b: &mut Builder<'_>, panel: NodeId, s: &Spots, left: bool) {
         d.push_str(&format!("M {gx:.2} 0 h 0.6 V {h:.2} h -0.6 Z "));
         gx += 2.5;
     }
-    b.add(
-        panel,
-        draw::path(
-            "end cap grain",
-            0.0,
-            0.0,
-            1.0,
-            1.0,
-            d,
-            draw::solid("#ffffff08"),
-        ),
-    );
+    b.add(panel, draw::path("end cap grain", 0.0, 0.0, 1.0, 1.0, d, draw::solid("#ffffff08")));
     // Lit along its top, a chamfer down the edge it meets the front with.
-    b.add(
-        panel,
-        draw::rect("end cap top", x, 0.0, cw, 1.0, draw::solid("#ffffff30")),
-    );
+    b.add(panel, draw::rect("end cap top", x, 0.0, cw, 1.0, draw::solid("#ffffff30")));
     let inner = if left { x + cw - 2.0 } else { x };
     let chamfer: &[(f64, &str)] = if left {
         &[(0.0, "#ffffff1c"), (1.0, "#000000c0")]
@@ -508,14 +388,7 @@ fn end_cap(b: &mut Builder<'_>, panel: NodeId, s: &Spots, left: bool) {
     };
     b.add(
         panel,
-        draw::rect(
-            "end cap chamfer",
-            inner,
-            0.0,
-            2.0,
-            h,
-            draw::linear(90.0, chamfer),
-        ),
+        draw::rect("end cap chamfer", inner, 0.0, 2.0, h, draw::linear(90.0, chamfer)),
     );
     let pad = s.screw * 0.5 + s.rails.0.max(cw * 0.45);
     let mut ys = vec![pad, h - pad];
@@ -570,12 +443,7 @@ fn lamps(b: &mut Builder<'_>, panel: NodeId, s: &Spots, tx: f64) {
                 lamp_y = n.transform.ty + d / 2.0;
                 n.fills = vec![draw::linear(
                     180.0,
-                    &[
-                        (0.0, "#8a8d92"),
-                        (0.35, "#3a3c40"),
-                        (0.7, "#141517"),
-                        (1.0, "#4a4c51"),
-                    ],
+                    &[(0.0, "#8a8d92"), (0.35, "#3a3c40"), (0.7, "#141517"), (1.0, "#4a4c51")],
                 )];
                 n.effects = vec![
                     draw::drop_shadow("#000000b0", 0.0, 1.0, 2.0),
@@ -589,26 +457,8 @@ fn lamps(b: &mut Builder<'_>, panel: NodeId, s: &Spots, tx: f64) {
     let size = (s.head * 0.62).max(7.5);
     // The ladder's lamps sit a quarter of its length either side of centre.
     let off = len * 0.25 + d * 0.5 + size * 0.4;
-    ui::silk_right(
-        b,
-        panel,
-        "Below",
-        tx - off,
-        top + lamp_y,
-        size,
-        SCALE_INK,
-        700.0,
-    );
-    ui::silk_left(
-        b,
-        panel,
-        "Above",
-        tx + off,
-        top + lamp_y,
-        size,
-        SCALE_INK,
-        700.0,
-    );
+    ui::silk_right(b, panel, "Below", tx - off, top + lamp_y, size, SCALE_INK, 700.0);
+    ui::silk_left(b, panel, "Above", tx + off, top + lamp_y, size, SCALE_INK, 700.0);
 }
 
 /// A knurled black knob with a tick ring and the unit's numerals round it,
@@ -638,17 +488,7 @@ fn knob(
             n.fills = vec![draw::solid("#ffffff12")];
         }
     }
-    ui::scale_labels(
-        b,
-        panel,
-        cx,
-        cy,
-        size * 0.68 + numerals,
-        scale,
-        300.0,
-        numerals,
-        SCALE_INK,
-    );
+    ui::scale_labels(b, panel, cx, cy, size * 0.68 + numerals, scale, 300.0, numerals, SCALE_INK);
     k
 }
 
@@ -681,15 +521,7 @@ fn power_key(b: &mut Builder<'_>, panel: NodeId, cx: f64, cy: f64, w: f64) {
         cy - h / 2.0,
         w,
         h,
-        draw::linear(
-            180.0,
-            &[
-                (0.0, "#f1ecdf"),
-                (0.18, "#e6e0d0"),
-                (0.8, "#d3ccba"),
-                (1.0, "#a8a292"),
-            ],
-        ),
+        draw::linear(180.0, &[(0.0, "#f1ecdf"), (0.18, "#e6e0d0"), (0.8, "#d3ccba"), (1.0, "#a8a292")]),
     );
     b.add(
         panel,
@@ -766,12 +598,7 @@ fn logotype(b: &mut Builder<'_>, panel: NodeId, (cx, cy, k): (f64, f64, f64)) {
                 cx - 1.0 * k,
                 cy,
                 5.5 * k,
-                draw::radial_at(
-                    0.4,
-                    0.35,
-                    0.8,
-                    &[(0.0, "#c9473a"), (0.5, "#7a1d16"), (1.0, "#2a0806")],
-                ),
+                draw::radial_at(0.4, 0.35, 0.8, &[(0.0, "#c9473a"), (0.5, "#7a1d16"), (1.0, "#2a0806")]),
             ),
             vec![
                 draw::drop_shadow("#ffffff26", 0.0, 1.0, 0.0),
@@ -779,27 +606,8 @@ fn logotype(b: &mut Builder<'_>, panel: NodeId, (cx, cy, k): (f64, f64, f64)) {
             ],
         ),
     );
-    logo::mark(
-        b,
-        panel,
-        "comp",
-        cx + 12.0 * k,
-        cy + 2.0 * k,
-        140.0 * k,
-        bold,
-        ink,
-        TextAlign::Left,
-    );
-    ui::silk(
-        b,
-        panel,
-        "Compressor / Limiter",
-        cx,
-        cy + 32.0 * k,
-        11.5 * k,
-        SCALE_INK,
-        600.0,
-    );
+    logo::mark(b, panel, "comp", cx + 12.0 * k, cy + 2.0 * k, 140.0 * k, bold, ink, TextAlign::Left);
+    ui::silk(b, panel, "Compressor / Limiter", cx, cy + 32.0 * k, 11.5 * k, SCALE_INK, 600.0);
 }
 
 /// A legend size for a placed component configured by `legend=` option.
@@ -809,9 +617,7 @@ trait LegendOpt {
 
 impl LegendOpt for Place {
     fn opt_legend(mut self, size: f64) -> Self {
-        self.options
-            .get_or_insert_with(Vec::new)
-            .push(format!("legend={size}"));
+        self.options.get_or_insert_with(Vec::new).push(format!("legend={size}"));
         self
     }
 }

@@ -34,9 +34,19 @@ impl Relays {
     /// From `--relay <url>` (repeated) and `--relay-token-file`, else
     /// `FTS_DEVICE_RELAYS` (comma-separated) and `FTS_DEVICE_TOKEN_FILE`.
     pub fn from_args(args: &[String]) -> Relays {
-        let mut urls: Vec<String> = args.windows(2).filter(|pair| pair[0] == "--relay").map(|pair| pair[1].clone()).collect();
+        let mut urls: Vec<String> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--relay")
+            .map(|pair| pair[1].clone())
+            .collect();
         if urls.is_empty() {
-            urls = std::env::var("FTS_DEVICE_RELAYS").unwrap_or_default().split(',').map(str::trim).filter(|url| !url.is_empty()).map(str::to_owned).collect();
+            urls = std::env::var("FTS_DEVICE_RELAYS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|url| !url.is_empty())
+                .map(str::to_owned)
+                .collect();
         }
         let token_file = args
             .windows(2)
@@ -52,7 +62,10 @@ impl Relays {
 
     /// The token, read from its file (refused if others can read it).
     pub fn token(&self) -> Result<String, String> {
-        let file = self.token_file.as_ref().ok_or("a relay needs the owner's token: --relay-token-file <file> (or FTS_DEVICE_TOKEN_FILE)")?;
+        let file = self
+            .token_file
+            .as_ref()
+            .ok_or("a relay needs the owner's token: --relay-token-file <file> (or FTS_DEVICE_TOKEN_FILE)")?;
         device_link::private_file(file)?;
         let token = std::fs::read_to_string(file).map_err(|why| format!("{}: {why}", file.display()))?;
         Ok(token.trim().to_owned())
@@ -81,7 +94,19 @@ impl Devices {
             true => None,
             false => Some(relays.token()?),
         };
-        Ok(Devices { relays: relays.urls.iter().map(|url| Relay { url: url.clone(), client: Mutex::new(None) }).collect(), token, agent: agent.to_owned(), ops })
+        Ok(Devices {
+            relays: relays
+                .urls
+                .iter()
+                .map(|url| Relay {
+                    url: url.clone(),
+                    client: Mutex::new(None),
+                })
+                .collect(),
+            token,
+            agent: agent.to_owned(),
+            ops,
+        })
     }
 
     fn client(&self, relay: &Relay) -> Result<Arc<RelayClient>, String> {
@@ -89,7 +114,11 @@ impl Devices {
         if let Some(client) = slot.as_ref() {
             return Ok(client.clone());
         }
-        let client = Arc::new(RelayClient::connect(&relay.url, self.token.as_deref().unwrap_or_default(), &self.agent)?);
+        let client = Arc::new(RelayClient::connect(
+            &relay.url,
+            self.token.as_deref().unwrap_or_default(),
+            &self.agent,
+        )?);
         *slot = Some(client.clone());
         Ok(client)
     }
@@ -139,15 +168,25 @@ impl Directory for Devices {
 
     fn open(&self, device: &Device) -> Result<Arc<dyn Surface>, Fault> {
         if device.local {
-            let pid: u32 = device.id.trim_start_matches("local:").parse().map_err(|_| Fault::new(Class::NotFound, format!("{} isn't a local device", device.id)))?;
+            let pid: u32 = device
+                .id
+                .trim_start_matches("local:")
+                .parse()
+                .map_err(|_| Fault::new(Class::NotFound, format!("{} isn't a local device", device.id)))?;
             let card = agent_socket::running(&agent_socket::runtime_path())
                 .into_iter()
                 .find(|card| card.pid == pid)
-                .ok_or_else(|| Fault::new(Class::Unavailable, format!("process {pid} no longer answers")).with_see([studio_mcp::devices::DEVICES]))?;
+                .ok_or_else(|| {
+                    Fault::new(Class::Unavailable, format!("process {pid} no longer answers")).with_see([studio_mcp::devices::DEVICES])
+                })?;
             let client = crate::agent::connect(&Which::Socket(card.socket)).map_err(|why| Fault::new(Class::Unavailable, why))?;
             return Ok(crate::agent::surface(client));
         }
-        let relay = self.relays.iter().find(|relay| Some(&relay.url) == device.via.as_ref()).ok_or_else(|| Fault::new(Class::NotFound, format!("no relay for {}", device.id)))?;
+        let relay = self
+            .relays
+            .iter()
+            .find(|relay| Some(&relay.url) == device.via.as_ref())
+            .ok_or_else(|| Fault::new(Class::NotFound, format!("no relay for {}", device.id)))?;
         let client = self.client(relay).map_err(|why| Fault::new(Class::Unavailable, why))?;
         // The ops the device serves of its own (Signal's on an iPad) beside
         // the server's table: they can be described and run by name.
@@ -166,7 +205,12 @@ impl Directory for Devices {
 fn served_op(op: &Value) -> Option<Op> {
     let effect = serde_json::from_value(op["effect"].clone()).unwrap_or(architect_surface::Effect::Changes);
     let description = op["description"].as_str().or_else(|| op["summary"].as_str()).unwrap_or_default();
-    Some(Op::new(op["name"].as_str()?, effect, description, op.get("input").cloned().unwrap_or_else(|| serde_json::json!({ "type": "object" }))))
+    Some(Op::new(
+        op["name"].as_str()?,
+        effect,
+        description,
+        op.get("input").cloned().unwrap_or_else(|| serde_json::json!({ "type": "object" })),
+    ))
 }
 
 /// The surface `ignition mcp` runs on: the local app (if attached) and
@@ -207,11 +251,16 @@ fn forwarded(client: Arc<Client>) -> device_link::link::Answer {
         if let Some(fields) = request.as_object_mut() {
             fields.remove("id");
         }
-        let reply = client.ask(request).map_err(|why| device_link::fault("unavailable", format!("the app didn't answer: {why}")))?;
+        let reply = client
+            .ask(request)
+            .map_err(|why| device_link::fault("unavailable", format!("the app didn't answer: {why}")))?;
         match (reply.get("ok"), reply.get("refused"), reply.get("error")) {
             (Some(ok), _, _) => Ok(ok.clone()),
             (_, Some(refused), _) => Err(json!({ "class": "refused", "message": "the app refused it", "detail": refused })),
-            (_, _, error) => Err(device_link::fault("failed", error.and_then(Value::as_str).unwrap_or("no answer").to_owned())),
+            (_, _, error) => Err(device_link::fault(
+                "failed",
+                error.and_then(Value::as_str).unwrap_or("no answer").to_owned(),
+            )),
         }
     })
 }

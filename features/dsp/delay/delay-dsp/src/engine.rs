@@ -432,7 +432,11 @@ impl DelayEngine {
     /// ignored — hold means hold), otherwise `feedback × trim`.
     #[inline]
     fn eff_feedback(&self) -> f64 {
-        if self.frozen { 1.0 } else { (self.feedback + self.boost) * self.feedback_trim }
+        if self.frozen {
+            1.0
+        } else {
+            (self.feedback + self.boost) * self.feedback_trim
+        }
     }
 
     /// Apply a Drum head-spacing preset: rewrites the four heads'
@@ -960,7 +964,13 @@ impl DelayEngine {
     pub const fn one_tap(&self) -> bool {
         matches!(
             self.style,
-            DelayStyle::Tape | DelayStyle::Clean | DelayStyle::Bbd | DelayStyle::LoFi | DelayStyle::Shimmer | DelayStyle::Pitch | DelayStyle::Filter
+            DelayStyle::Tape
+                | DelayStyle::Clean
+                | DelayStyle::Bbd
+                | DelayStyle::LoFi
+                | DelayStyle::Shimmer
+                | DelayStyle::Pitch
+                | DelayStyle::Filter
         )
     }
 

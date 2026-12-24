@@ -29,5 +29,8 @@ pub fn line(report: &ScanReport) -> String {
 /// The reading didn't start.
 #[cfg(target_os = "linux")]
 pub fn read_apart(program: &Path, format: &str, bundle: &Path, asker: impl Read + Send + 'static) -> io::Result<ExitStatus> {
-    crate::bridges::overseen(Command::new(program).arg("read").arg(format).arg(bundle).stdin(Stdio::null()), asker)
+    crate::bridges::overseen(
+        Command::new(program).arg("read").arg(format).arg(bundle).stdin(Stdio::null()),
+        asker,
+    )
 }

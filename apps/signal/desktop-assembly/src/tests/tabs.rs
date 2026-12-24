@@ -29,7 +29,12 @@ impl Bench {
     /// Rig `name`, as last made.
     fn rig(&self, name: &str) -> Arc<FakeRig> {
         let made = self.made.lock().expect("the rigs");
-        made.iter().rev().find(|(each, _)| each == name).unwrap_or_else(|| panic!("{name} isn't made")).1.clone()
+        made.iter()
+            .rev()
+            .find(|(each, _)| each == name)
+            .unwrap_or_else(|| panic!("{name} isn't made"))
+            .1
+            .clone()
     }
 
     fn count(&self) -> usize {
@@ -61,7 +66,11 @@ fn open(home: &Path, load: bool) -> (Desktop, Arc<Bench>) {
             drop(kept.opened.wait_while(shut, |shut| *shut).expect("the gate"));
             let rig = Arc::new(FakeRig::new(&profile.rig_patches()));
             kept.made.lock().expect("the rigs").push((profile.name.clone(), rig.clone()));
-            Ok(Made { rig, device: "Test rig".to_owned(), block: 128 })
+            Ok(Made {
+                rig,
+                device: "Test rig".to_owned(),
+                block: 128,
+            })
         }),
         session_pass: None,
         rig_pass_file: home.join("rig-link.pass"),
@@ -167,7 +176,11 @@ fn a_tab_gone_back_to_is_as_it_was_left() {
     let left = desktop.live();
     slower(&desktop);
     desktop.show_rig(guitar);
-    assert_ne!(desktop.live().document.profile().expect("a profile").tempo_bpm, 61.0, "the guitar's own");
+    assert_ne!(
+        desktop.live().document.profile().expect("a profile").tempo_bpm,
+        61.0,
+        "the guitar's own"
+    );
     desktop.show_rig(bass);
     assert!(std::rc::Rc::ptr_eq(&left, &desktop.live()), "its undo with it");
     let rigs = desktop.open_rigs();
@@ -181,9 +194,27 @@ fn the_tabs_and_their_changes_come_back_at_the_next_start() {
     let home = tempfile::tempdir().expect("a folder");
     {
         let (desktop, _bench) = open(home.path(), true);
-        desktop.new_rig(&NewRig { name: "Sunday".into(), template: Template::Guitar }).expect("made");
-        desktop.new_rig(&NewRig { name: "Low end".into(), template: Template::Bass }).expect("made");
-        assert!(desktop.new_rig(&NewRig { name: "Sunday".into(), template: Template::Bass }).is_err(), "never over another");
+        desktop
+            .new_rig(&NewRig {
+                name: "Sunday".into(),
+                template: Template::Guitar,
+            })
+            .expect("made");
+        desktop
+            .new_rig(&NewRig {
+                name: "Low end".into(),
+                template: Template::Bass,
+            })
+            .expect("made");
+        assert!(
+            desktop
+                .new_rig(&NewRig {
+                    name: "Sunday".into(),
+                    template: Template::Bass
+                })
+                .is_err(),
+            "never over another"
+        );
         desktop.load_rig("Sunday");
         desktop.load_rig("Low end");
         until(&desktop, "the last", || plays(&desktop, "Low end"));
@@ -196,7 +227,10 @@ fn the_tabs_and_their_changes_come_back_at_the_next_start() {
     until(&desktop, "every rig made", || bench.count() >= 2);
     let rigs = desktop.open_rigs();
     assert!(rigs.get(rigs.named("Sunday").expect("its tab")).expect("a rig").pinned);
-    assert!(rigs.get(rigs.named("Low end").expect("its tab")).expect("a rig").unsaved, "its dot is back");
+    assert!(
+        rigs.get(rigs.named("Low end").expect("its tab")).expect("a rig").unsaved,
+        "its dot is back"
+    );
 }
 
 #[test]
@@ -268,14 +302,20 @@ fn a_patch_added_plays_once_the_rig_is_made_again_and_a_knob_makes_nothing() {
     until(&desktop, "the rig plays", || plays(&desktop, GUITAR));
     let made = bench.count();
     slower(&desktop);
-    until(&desktop, "the edit is kept", || desktop.open_rigs().rigs().iter().any(|rig| rig.unsaved));
+    until(&desktop, "the edit is kept", || {
+        desktop.open_rigs().rigs().iter().any(|rig| rig.unsaved)
+    });
     assert_eq!(bench.count(), made, "a value is only told");
 
     let live = desktop.live();
     let mut profile = live.document.profile().expect("its profile");
     let stack = profile.stacks[0].id.clone();
     profile
-        .edit(signal_performance::ProfileEdit::NewPatch { stack, name: "Bridge".into(), from: signal_performance::PatchFrom::Empty })
+        .edit(signal_performance::ProfileEdit::NewPatch {
+            stack,
+            name: "Bridge".into(),
+            from: signal_performance::PatchFrom::Empty,
+        })
         .expect("a patch");
     live.document.edit(&profile).expect("kept");
     let ids: Vec<String> = profile.rig_patches().patches.into_iter().map(|(id, _)| id).collect();

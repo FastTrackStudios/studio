@@ -9,9 +9,7 @@
 //! its own shift amount and wet mix; B follows A in series or sums in
 //! parallel.
 
-use plugin_instance::{
-    PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo,
-};
+use plugin_instance::{PluginDescriptor, PluginError, PluginEvents, PluginFormat, PluginInstance, PluginParamInfo};
 
 /// One 2nd-order allpass section of the Hilbert pair:
 /// `H(z) = (a² + z⁻²) / (1 + a²·z⁻²)`.
@@ -312,8 +310,7 @@ mod tests {
             note_expressions: &[],
         };
         dfs.prepare(48_000.0, n as u32).unwrap();
-        dfs.process_block(&input, &input, &mut l, &mut r, &ev)
-            .unwrap();
+        dfs.process_block(&input, &input, &mut l, &mut r, &ev).unwrap();
         l
     }
 
@@ -324,12 +321,7 @@ mod tests {
         let expect: Vec<f32> = (0..4_096)
             .map(|i| (core::f32::consts::TAU * 440.0 * i as f32 / 48_000.0).sin() * 0.8)
             .collect();
-        let diff: f32 = out
-            .iter()
-            .zip(&expect)
-            .map(|(a, b)| (a - b).abs())
-            .sum::<f32>()
-            / 4_096.0;
+        let diff: f32 = out.iter().zip(&expect).map(|(a, b)| (a - b).abs()).sum::<f32>() / 4_096.0;
         assert!(diff < 1e-6, "bypassed shifter is exact, diff={diff}");
     }
 
@@ -350,15 +342,10 @@ mod tests {
     #[test]
     fn downshift_moves_down_and_serial_stacks() {
         let n = 48_000;
-        let mut dfs = NativeDfs::new(48_000)
-            .with_shifter_a(-100.0, 1.0)
-            .with_shifter_b(-100.0, 1.0);
+        let mut dfs = NativeDfs::new(48_000).with_shifter_a(-100.0, 1.0).with_shifter_b(-100.0, 1.0);
         let out = run(&mut dfs, 440.0, n);
         // Serial A→B: 440 − 100 − 100 = 240 Hz.
         let measured = zero_crossings(&out[n / 4..]) as f32 / (0.75 * n as f32 / 48_000.0);
-        assert!(
-            (measured - 240.0).abs() < 25.0,
-            "serial downshift ≈ 240 Hz, measured {measured}"
-        );
+        assert!((measured - 240.0).abs() < 25.0, "serial downshift ≈ 240 Hz, measured {measured}");
     }
 }

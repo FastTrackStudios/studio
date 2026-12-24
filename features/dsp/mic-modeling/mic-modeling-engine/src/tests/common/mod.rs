@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
+use crate::{Models, Wanted};
 use mic_modeling_dsp::model::{AXES, PATTERNS};
 use mic_modeling_dsp::{LATENCY, MicModel, ModelError};
-use crate::{Models, Wanted};
 
 const TAPS: usize = 128;
 
@@ -101,4 +101,3 @@ pub fn model(curve: Option<[f64; 2]>, gain: f32) -> Result<MicModel, ModelError>
     b.extend_from_slice(&0u32.to_le_bytes()); // no dual gradient block
     MicModel::from_bytes(&b)
 }
-

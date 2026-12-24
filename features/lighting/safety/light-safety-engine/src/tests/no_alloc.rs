@@ -1,8 +1,8 @@
 //! The clamp allocates nothing per frame once its state is made.
 
+use crate::{SafetyState, clamp, clamp_dimmer_bytes};
 use fixture::Attribute;
 use light_safety::{SafetyAction, SafetyRules};
-use crate::{SafetyState, clamp, clamp_dimmer_bytes};
 
 use crate::tests::values;
 
@@ -10,7 +10,12 @@ architect::rt::count_allocations!();
 
 #[test]
 fn a_frame_allocates_nothing() {
-    let rules = SafetyRules::default().apply(&SafetyAction::SetStrobe { max_hz: 3.0, enabled: false }).unwrap();
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetStrobe {
+            max_hz: 3.0,
+            enabled: false,
+        })
+        .unwrap();
     let panic = rules.apply(&SafetyAction::Panic).unwrap();
     let chans: Vec<u32> = (1..=64).collect();
     let mut state = SafetyState::new(chans.iter().copied(), []);
@@ -41,13 +46,38 @@ fn turning_heads_past_a_zone_allocates_nothing() {
     use crate::movement::Head;
     use light_safety::{KeepOut, MovementLimit};
     use patch::{Placement, Quat, Selection, Vec3};
-    let zone = KeepOut { name: "Audience".into(), from: Vec3 { x: -6.0, y: -12.0, z: 0.0 }, to: Vec3 { x: 6.0, y: -3.0, z: 2.2 }, margin_deg: 5.0 };
-    let limit = MovementLimit { target: Selection::Chans((1..=8).collect()), pan: None, tilt: None, max_deg_per_second: Some(300.0), keep_out: vec![zone] };
-    let rules = SafetyRules::default().apply(&SafetyAction::SetMovement { movement: vec![limit] }).unwrap();
+    let zone = KeepOut {
+        name: "Audience".into(),
+        from: Vec3 { x: -6.0, y: -12.0, z: 0.0 },
+        to: Vec3 { x: 6.0, y: -3.0, z: 2.2 },
+        margin_deg: 5.0,
+    };
+    let limit = MovementLimit {
+        target: Selection::Chans((1..=8).collect()),
+        pan: None,
+        tilt: None,
+        max_deg_per_second: Some(300.0),
+        keep_out: vec![zone],
+    };
+    let rules = SafetyRules::default()
+        .apply(&SafetyAction::SetMovement { movement: vec![limit] })
+        .unwrap();
     let hung = |chan: u32| {
-        let orientation = Quat { w: 1.0, x: 0.0, y: 0.0, z: 0.0 };
-        let position = Vec3 { x: f64::from(chan), y: 0.0, z: 5.0 };
-        Head { placement: (chan != 8).then_some(Placement { position, orientation }), ..Head::default() }
+        let orientation = Quat {
+            w: 1.0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let position = Vec3 {
+            x: f64::from(chan),
+            y: 0.0,
+            z: 5.0,
+        };
+        Head {
+            placement: (chan != 8).then_some(Placement { position, orientation }),
+            ..Head::default()
+        }
     };
     let mut state = SafetyState::new(1..=8, []).with_movement(&rules, (1..=8).map(|chan| (chan, hung(chan))), |_| (1..=8).collect());
     let dimmers: Vec<(u32, f32)> = (1..=8).map(|chan| (chan, 1.0)).collect();

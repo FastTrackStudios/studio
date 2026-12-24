@@ -16,14 +16,28 @@ use studio_web_assembly::{FakeDrive, Files as _, MemoryFiles};
 
 /// The songs of the made-up library, each with its chart.
 pub const MADE_UP: [(&str, &str); 3] = [
-    ("Steady Ground", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf")),
-    ("Paper Boats", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf")),
-    ("Harbor Lights", include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf")),
+    (
+        "Steady Ground",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/steady-ground.kf"),
+    ),
+    (
+        "Paper Boats",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/paper-boats.kf"),
+    ),
+    (
+        "Harbor Lights",
+        include_str!("../../../features/music/keyflow/keyflow-lang/fixtures/charts/harbor-lights.kf"),
+    ),
 ];
 
 /// The tracks each made-up song has, and the media each item plays: its
 /// `source`, named from the song's folder as the desktop names it.
-pub const TRACKS: [(&str, &str); 4] = [("Drums", "Media/drums.wav"), ("Bass", "Media/bass.wav"), ("Keys", "Media/keys.wav"), ("Vox", "Media/vox.wav")];
+pub const TRACKS: [(&str, &str); 4] = [
+    ("Drums", "Media/drums.wav"),
+    ("Bass", "Media/bass.wav"),
+    ("Keys", "Media/keys.wav"),
+    ("Vox", "Media/vox.wav"),
+];
 
 /// The made-up setlist's name.
 pub const MADE_UP_SET: &str = "Sunday Morning";
@@ -35,7 +49,10 @@ pub fn org() -> OrgId {
 
 /// The share link that opens the made-up set (`/s/made-up/sunday-view`).
 pub fn share() -> ShareLink {
-    ShareLink { org: org(), token: "sunday-view".into() }
+    ShareLink {
+        org: org(),
+        token: "sunday-view".into(),
+    }
 }
 
 /// A song whose chart is `text`, laid out as a project (studio-ios's `library::charted`).
@@ -50,7 +67,9 @@ pub fn charted(text: &str, title: &str) -> Result<ProjectState, String> {
         next
     };
     let applied = chart_apply::apply(text, title, &ProjectState::default(), &mut fresh).map_err(|why| format!("{title}: {why:?}"))?;
-    let charted = ProjectState::default().apply_all(&applied.actions).map_err(|why| format!("{title}: {why:?}"))?;
+    let charted = ProjectState::default()
+        .apply_all(&applied.actions)
+        .map_err(|why| format!("{title}: {why:?}"))?;
     charted.apply_all(&tracks()).map_err(|why| format!("{title}: {why:?}"))
 }
 
@@ -65,7 +84,13 @@ fn tracks() -> Vec<project::ProjectAction> {
         .flat_map(|(n, (name, source))| {
             let id = TrackId(1000 + n as u64);
             let item = AudioItem::new(*source).item(ItemId(1000 + n as u64), id, 0.0, 4.0);
-            [TrackAction::AddTrack { track: Track::new(id, *name) }.into(), ItemAction::AddItem { item }.into()]
+            [
+                TrackAction::AddTrack {
+                    track: Track::new(id, *name),
+                }
+                .into(),
+                ItemAction::AddItem { item }.into(),
+            ]
         })
         .collect()
 }
@@ -82,14 +107,18 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     for (song, chart) in MADE_UP {
         let folder = folders.songs.join(song);
         let file = folder.join(format!("{song}.session"));
-        files.write(&file, &session_text::to_text(&charted(chart, song)?)).map_err(|why| why.to_string())?;
+        files
+            .write(&file, &session_text::to_text(&charted(chart, song)?))
+            .map_err(|why| why.to_string())?;
     }
     // In old Studio's form, one song folder a line, as the phone writes it.
     let set: String = std::iter::once(format!("# {MADE_UP_SET}\n\n# Opener\n"))
         .chain(MADE_UP[..2].iter().map(|(song, _)| format!("../Songs/{song}\n")))
         .chain(std::iter::once(format!("\n# Response\n../Songs/{}\n", MADE_UP[2].0)))
         .collect();
-    files.write(&folders.setlists.join(format!("{MADE_UP_SET}.setlist")), &set).map_err(|why| why.to_string())?;
+    files
+        .write(&folders.setlists.join(format!("{MADE_UP_SET}.setlist")), &set)
+        .map_err(|why| why.to_string())?;
     let store = studio_web_assembly::store(folders.clone(), files);
     let id = crate::library::setlist_named(&store, MADE_UP_SET).ok_or("the made-up setlist didn't read")?;
     let details = setlist::Details {
@@ -102,13 +131,32 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
         ..setlist::Details::default()
     };
     let change = |action| store.execute(action).map_err(|why| why.to_string());
-    change(setlist::SetlistAction::SetDetails { setlist: id.clone(), details })?;
-    for (key, name, seat) in [("ava", "Ava Reed", "keys"), ("noah", "Noah Park", "vocals"), ("mia", "Mia Lane", "guitar")] {
-        let person = people::Person { key: people::PersonKey(key.into()), name: name.into(), seats: vec![people::SeatId(seat.into())], contact: String::new(), colour: None, notes: String::new(), account: None };
+    change(setlist::SetlistAction::SetDetails {
+        setlist: id.clone(),
+        details,
+    })?;
+    for (key, name, seat) in [
+        ("ava", "Ava Reed", "keys"),
+        ("noah", "Noah Park", "vocals"),
+        ("mia", "Mia Lane", "guitar"),
+    ] {
+        let person = people::Person {
+            key: people::PersonKey(key.into()),
+            name: name.into(),
+            seats: vec![people::SeatId(seat.into())],
+            contact: String::new(),
+            colour: None,
+            notes: String::new(),
+            account: None,
+        };
         change(setlist::SetlistAction::PutPerson { person })?;
     }
     let lineup = setlist::Lineup {
-        positions: vec![setlist::Position::held("keys", "ava"), setlist::Position::held("vocals", "noah"), setlist::Position::held("guitar", "mia")],
+        positions: vec![
+            setlist::Position::held("keys", "ava"),
+            setlist::Position::held("vocals", "noah"),
+            setlist::Position::held("guitar", "mia"),
+        ],
         ..setlist::Lineup::default()
     };
     change(setlist::SetlistAction::SetLineup { setlist: id, lineup })?;
@@ -118,13 +166,39 @@ pub fn drive(today: i64) -> Result<FakeDrive, String> {
     drive.add_org(org.clone());
     let mut files = Vec::new();
     for (path, _) in store.files().listed() {
-        let (Some(doc), Ok(text)) = (crate::library::doc_path(&path), store.files().read(&path)) else { continue };
-        files.push(SharedFile { part: "set".into(), label: MADE_UP_SET.into(), path: doc.clone(), size: text.len() as u64 });
+        let (Some(doc), Ok(text)) = (crate::library::doc_path(&path), store.files().read(&path)) else {
+            continue;
+        };
+        files.push(SharedFile {
+            part: "set".into(),
+            label: MADE_UP_SET.into(),
+            path: doc.clone(),
+            size: text.len() as u64,
+        });
         drive.put(&org, &doc, text.into_bytes());
     }
-    store.load().setlist_files.values().next().and_then(|file| crate::library::doc_path(Path::new(&file.path))).ok_or("the set has a file")?;
-    let project = Project { id: "sunday-morning".into(), name: MADE_UP_SET.into() };
-    drive.share(share(), Shared { org, project, level: Level::View, person: None, expires: None, files });
+    store
+        .load()
+        .setlist_files
+        .values()
+        .next()
+        .and_then(|file| crate::library::doc_path(Path::new(&file.path)))
+        .ok_or("the set has a file")?;
+    let project = Project {
+        id: "sunday-morning".into(),
+        name: MADE_UP_SET.into(),
+    };
+    drive.share(
+        share(),
+        Shared {
+            org,
+            project,
+            level: Level::View,
+            person: None,
+            expires: None,
+            files,
+        },
+    );
     Ok(drive)
 }
 
@@ -136,22 +210,47 @@ mod tests {
     #[test]
     fn the_made_up_library_opens_with_its_set_songs_charts_and_team() {
         let drive = drive(20_000).unwrap();
-        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive.clone()), org(), std::rc::Rc::new(|_| {}))).unwrap();
+        let library = pollster::block_on(crate::library::open(
+            studio_web_assembly::AnyDrive::Fake(drive.clone()),
+            org(),
+            std::rc::Rc::new(|_| {}),
+        ))
+        .unwrap();
         let home = crate::library::home(&library.store, launcher_model::date_of(20_000));
-        assert_eq!(home.setlists.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(), [MADE_UP_SET]);
+        assert_eq!(
+            home.setlists.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(),
+            [MADE_UP_SET]
+        );
         let id = crate::library::setlist_named(&library.store, MADE_UP_SET).unwrap();
         let order = crate::library::running_order(&library.store, &id).unwrap();
-        assert_eq!(order.songs().iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Steady Ground", "Paper Boats", "Harbor Lights"]);
-        assert_eq!(order.teams.iter().flat_map(|row| row.people.clone()).collect::<Vec<_>>(), ["Ava Reed", "Noah Park", "Mia Lane"]);
+        assert_eq!(
+            order.songs().iter().map(|row| row.title.as_str()).collect::<Vec<_>>(),
+            ["Steady Ground", "Paper Boats", "Harbor Lights"]
+        );
+        assert_eq!(
+            order.teams.iter().flat_map(|row| row.people.clone()).collect::<Vec<_>>(),
+            ["Ava Reed", "Noah Park", "Mia Lane"]
+        );
         // Sessions come when the set opens.
-        assert!(crate::library::read_song(&library.store, &order, 0).unwrap().none.is_some(), "not fetched yet");
+        assert!(
+            crate::library::read_song(&library.store, &order, 0).unwrap().none.is_some(),
+            "not fetched yet"
+        );
         pollster::block_on(crate::library::fetch_sessions(&library, &order));
         let order = crate::library::running_order(&library.store, &id).unwrap();
         for n in 0..3 {
             let read = crate::library::read_song(&library.store, &order, n).unwrap();
             assert_eq!(read.none, None, "{}", read.sheet.title);
-            assert!(read.project.tracks.len() >= TRACKS.len(), "{}: lanes and strips to show", read.sheet.title);
-            assert!(read.length.is_some_and(|length| length > 0.0), "{}: how long it plays", read.sheet.title);
+            assert!(
+                read.project.tracks.len() >= TRACKS.len(),
+                "{}: lanes and strips to show",
+                read.sheet.title
+            );
+            assert!(
+                read.length.is_some_and(|length| length > 0.0),
+                "{}: how long it plays",
+                read.sheet.title
+            );
         }
         let shared = pollster::block_on(drive.open_share(&share())).unwrap();
         assert_eq!(crate::library::shared_setlist(&library.store, &shared), Some(id));
@@ -167,7 +266,12 @@ mod tests {
         drive.put(&org, &session, session_text::light_show::choosing(&text, "Recital").into_bytes());
         let show = drive_access::DocPath::new(&format!("{folder}/Ignition/Recital.ignition")).unwrap();
         drive.put(&org, &show, session_text::to_text(&ProjectState::default()).into_bytes());
-        let library = pollster::block_on(crate::library::open(studio_web_assembly::AnyDrive::Fake(drive), org, std::rc::Rc::new(|_| {}))).unwrap();
+        let library = pollster::block_on(crate::library::open(
+            studio_web_assembly::AnyDrive::Fake(drive),
+            org,
+            std::rc::Rc::new(|_| {}),
+        ))
+        .unwrap();
         let id = crate::library::setlist_named(&library.store, MADE_UP_SET).unwrap();
         let order = crate::library::running_order(&library.store, &id).unwrap();
         pollster::block_on(crate::library::fetch_sessions(&library, &order));

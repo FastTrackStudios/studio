@@ -18,10 +18,7 @@ pub fn PanelContextMenuOverlay() -> Element {
         let workspace = DOCK_WORKSPACE.read();
         workspace.windows.values().any(|window| {
             window.layout.get_node(state.node_id).is_some()
-                && matches!(
-                    window.layout.zone_mode(state.node_id),
-                    crate::DockZoneMode::AutoHide
-                )
+                && matches!(window.layout.zone_mode(state.node_id), crate::DockZoneMode::AutoHide)
         })
     };
 
@@ -177,9 +174,5 @@ fn MenuItem(props: MenuItemProps) -> Element {
 }
 
 fn default_split_panel(current: PanelId) -> PanelId {
-    PanelId::all()
-        .iter()
-        .copied()
-        .find(|p| *p != current)
-        .unwrap_or(PanelId::Navigator)
+    PanelId::all().iter().copied().find(|p| *p != current).unwrap_or(PanelId::Navigator)
 }

@@ -103,16 +103,9 @@ pub fn existing_grace(doc: &ExpressionDoc, id: NoteId) -> Option<(NoteId, FlamSi
 }
 
 /// What the next press should do to this hit.
-pub fn next_step(
-    doc: &ExpressionDoc,
-    map: &DrumMap,
-    id: NoteId,
-    offset_ms: f64,
-    bpm: f64,
-) -> Result<FlamStep, FlamError> {
+pub fn next_step(doc: &ExpressionDoc, map: &DrumMap, id: NoteId, offset_ms: f64, bpm: f64) -> Result<FlamStep, FlamError> {
     let note = doc.note(id).ok_or(FlamError::NoNote)?;
-    map.other_hand_row(note.row.max(0) as usize)
-        .ok_or(FlamError::NotTwoHanded)?;
+    map.other_hand_row(note.row.max(0) as usize).ok_or(FlamError::NotTwoHanded)?;
     let offset = offset_ticks(doc, offset_ms, bpm);
 
     Ok(match existing_grace(doc, id) {
@@ -138,18 +131,10 @@ fn offset_ticks(doc: &ExpressionDoc, offset_ms: f64, bpm: f64) -> f64 {
 /// point: a flam played with one hand twice is a drag, and the roll
 /// should show the difference. Its length matches the main hit, and its
 /// velocity is lower so it reads as a grace note.
-pub fn flam(
-    doc: &ExpressionDoc,
-    map: &DrumMap,
-    id: NoteId,
-    offset_ms: f64,
-    bpm: f64,
-) -> Result<Edit, FlamError> {
+pub fn flam(doc: &ExpressionDoc, map: &DrumMap, id: NoteId, offset_ms: f64, bpm: f64) -> Result<Edit, FlamError> {
     let step = next_step(doc, map, id, offset_ms, bpm)?;
     let note = doc.note(id).ok_or(FlamError::NoNote)?;
-    let other = map
-        .other_hand_row(note.row.max(0) as usize)
-        .ok_or(FlamError::NotTwoHanded)? as i32;
+    let other = map.other_hand_row(note.row.max(0) as usize).ok_or(FlamError::NotTwoHanded)? as i32;
     let offset = offset_ticks(doc, offset_ms, bpm);
 
     Ok(match step {
@@ -158,12 +143,7 @@ pub fn flam(
                 FlamSide::Before => note.start - offset,
                 FlamSide::After => note.start + offset,
             };
-            let mut grace = Note::new(
-                NoteId(next_id(doc)),
-                start,
-                start + (note.end - note.start),
-                other,
-            );
+            let mut grace = Note::new(NoteId(next_id(doc)), start, start + (note.end - note.start), other);
             grace.velocity = (note.velocity * GRACE_VELOCITY).clamp(0.0, 1.0);
             grace.channel = note.channel;
             // The link is the flam. Without it this is just a quiet note
@@ -172,10 +152,7 @@ pub fn flam(
             grace.grace_of = Some(id);
             Edit::AddNote(Box::new(grace))
         }
-        FlamStep::Move { grace, delta } => Edit::MoveTime {
-            notes: vec![grace],
-            delta,
-        },
+        FlamStep::Move { grace, delta } => Edit::MoveTime { notes: vec![grace], delta },
         FlamStep::Remove(grace) => Edit::DeleteNotes(vec![grace]),
     })
 }

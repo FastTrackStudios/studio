@@ -63,9 +63,7 @@ pub const SILENT: f64 = 0.2;
 pub fn health(best: Option<&super::Calibration>) -> Health {
     match best {
         Some(c)
-            if c.agreement.f1() < AGREES
-                && super::seconds(c.agreement.found, 1.0)
-                    < SILENT * super::seconds(c.agreement.truth, 1.0) =>
+            if c.agreement.f1() < AGREES && super::seconds(c.agreement.found, 1.0) < SILENT * super::seconds(c.agreement.truth, 1.0) =>
         {
             Health::MicSilent(format!(
                 "its mic found {} of its {} hits: the trigger alone is used",
@@ -93,9 +91,7 @@ mod tests {
         let mut sig = vec![0.0_f32; 48_000];
         for at in [1_000, 10_000, 30_000] {
             for i in 0..50 {
-                sig[at + i] = num_traits::ToPrimitive::to_f32(&i)
-                    .unwrap()
-                    .mul_add(-0.01, 0.9);
+                sig[at + i] = num_traits::ToPrimitive::to_f32(&i).unwrap().mul_add(-0.01, 0.9);
             }
         }
         assert_eq!(spikes(&sig, rate, 24.0, 0.04), vec![1_000, 10_000, 30_000]);

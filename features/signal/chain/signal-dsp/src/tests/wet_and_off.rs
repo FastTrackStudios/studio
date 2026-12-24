@@ -4,7 +4,14 @@
 
 extern crate std;
 #[allow(unused_imports)]
-use std::{borrow::ToOwned, boxed::Box, eprintln, format, println, string::{String, ToString}, thread_local, vec, vec::Vec};
+use std::{
+    borrow::ToOwned,
+    boxed::Box,
+    eprintln, format, println,
+    string::{String, ToString},
+    thread_local, vec,
+    vec::Vec,
+};
 
 use signal::{Block, Chain, Module};
 
@@ -60,7 +67,11 @@ fn wet_mixes_the_input_under_the_block() {
 #[test]
 fn an_off_module_chain_or_unloaded_block_passes_the_input_through() {
     let module_off = chain(|c| {
-        c.lanes[0].modules.push(Module { id: "m".into(), name: "M".into(), bypass: true });
+        c.lanes[0].modules.push(Module {
+            id: "m".into(),
+            name: "M".into(),
+            bypass: true,
+        });
         c.lanes[0].blocks[0].module = Some("m".into());
     });
     let chain_off = chain(|c| c.bypass = true);

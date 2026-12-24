@@ -2,9 +2,9 @@
 //! goes) at a built-in effect's sound or key: it plays on soon after.
 
 use crate::effects::*;
-use effect_making::{BuiltIns as _, Making, Rendering};
 use audio::Audio;
 use dsp_core::golden::{FRAMES, stopped_by_a_broken_sample};
+use effect_making::{BuiltIns as _, Making, Rendering};
 use processor::{Direction, Format, Processor, Rig};
 use time::{Block, SampleRate};
 
@@ -36,7 +36,11 @@ fn made(name: &str, set: &[(&str, f64)]) -> Option<Box<dyn Processor>> {
 
 /// The audio inputs among `processor`'s inputs: its sound, then its key.
 fn audio_inputs(processor: &dyn Processor) -> Vec<usize> {
-    let inputs = processor.ports().iter().filter(|port| port.direction == Direction::Input).enumerate();
+    let inputs = processor
+        .ports()
+        .iter()
+        .filter(|port| port.direction == Direction::Input)
+        .enumerate();
     inputs.filter(|(_, port)| port.kind.is::<Audio>()).map(|(n, _)| n).collect()
 }
 
@@ -45,7 +49,14 @@ fn audio_inputs(processor: &dyn Processor) -> Vec<usize> {
 fn playing(mut processor: Box<dyn Processor>, input: usize) -> impl FnMut(&[f32]) -> Vec<f32> {
     let frames = FRAMES as u32;
     let inputs = audio_inputs(&*processor);
-    let mut rig = Rig::new(&*processor, &Format { max_frames: frames, channels: 2, events: 64 });
+    let mut rig = Rig::new(
+        &*processor,
+        &Format {
+            max_frames: frames,
+            channels: 2,
+            events: 64,
+        },
+    );
     let mut block = Block::new(0, frames, SampleRate::constant(48_000));
     move |sound| {
         rig.clear_inputs(frames);
@@ -53,13 +64,21 @@ fn playing(mut processor: Box<dyn Processor>, input: usize) -> impl FnMut(&[f32]
             for channel in rig.input::<Audio>(*port).expect("an audio input").channels_mut() {
                 channel.copy_from_slice(sound);
                 if *port != input {
-                    channel.iter_mut().filter(|sample| dsp_core::playable(**sample) != **sample).for_each(|sample| *sample = 0.0);
+                    channel
+                        .iter_mut()
+                        .filter(|sample| dsp_core::playable(**sample) != **sample)
+                        .for_each(|sample| *sample = 0.0);
                 }
             }
         }
         rig.run(&mut *processor, &block);
         block = block.next();
-        rig.output::<Audio>(0).expect("a sound out").iter_channels().flatten().copied().collect()
+        rig.output::<Audio>(0)
+            .expect("a sound out")
+            .iter_channels()
+            .flatten()
+            .copied()
+            .collect()
     }
 }
 

@@ -162,7 +162,10 @@ pub fn match_list(list: &EditList, strokes: &[Stroke]) -> ListMatch {
     // Strokes by (class, take), by recorded time.
     let mut by_key: BTreeMap<(String, &str), Vec<(f64, usize)>> = BTreeMap::new();
     for (k, s) in strokes.iter().enumerate() {
-        by_key.entry((s.class.to_lowercase(), take_of(&s.id))).or_default().push((s.recorded, k));
+        by_key
+            .entry((s.class.to_lowercase(), take_of(&s.id)))
+            .or_default()
+            .push((s.recorded, k));
     }
     for v in by_key.values_mut() {
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -194,8 +197,19 @@ pub fn match_list(list: &EditList, strokes: &[Stroke]) -> ListMatch {
             out.targets.insert(s.id.clone(), h.to);
         }
     }
-    out.unmatched = list.hits.iter().enumerate().filter(|(e, _)| !used_e.contains(e)).map(|(_, h)| h.clone()).collect();
-    out.removed = strokes.iter().enumerate().filter(|(k, _)| !used_k.contains(k)).map(|(_, s)| s.id.clone()).collect();
+    out.unmatched = list
+        .hits
+        .iter()
+        .enumerate()
+        .filter(|(e, _)| !used_e.contains(e))
+        .map(|(_, h)| h.clone())
+        .collect();
+    out.removed = strokes
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !used_k.contains(k))
+        .map(|(_, s)| s.id.clone())
+        .collect();
     out
 }
 

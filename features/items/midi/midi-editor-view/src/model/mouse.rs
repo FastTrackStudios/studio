@@ -228,20 +228,37 @@ impl Does {
     /// Whether it leaves the grid alone (its `_no_snap` twin).
     #[must_use]
     pub fn free(self) -> bool {
-        matches!(self, Does::MoveNoteNoSnap | Does::CopyNoteNoSnap | Does::ResizeNoteNoSnap | Does::DrawNoteNoSnap | Does::InsertNoteNoSnap | Does::EditControllerNoSnap)
+        matches!(
+            self,
+            Does::MoveNoteNoSnap
+                | Does::CopyNoteNoSnap
+                | Does::ResizeNoteNoSnap
+                | Does::DrawNoteNoSnap
+                | Does::InsertNoteNoSnap
+                | Does::EditControllerNoSnap
+        )
     }
 }
 
 /// The keys as the mouse map holds them (Cmd is Ctrl).
 #[must_use]
 pub fn modifiers(held: Mods) -> Modifiers {
-    Modifiers { ctrl: held.ctrl, alt: held.alt, shift: held.shift, meta: false }
+    Modifiers {
+        ctrl: held.ctrl,
+        alt: held.alt,
+        shift: held.shift,
+        meta: false,
+    }
 }
 
 /// The keys a binding holds, as the gestures read them.
 #[must_use]
 pub fn mods(held: Modifiers) -> Mods {
-    Mods { shift: held.shift, ctrl: held.ctrl || held.meta, alt: held.alt }
+    Mods {
+        shift: held.shift,
+        ctrl: held.ctrl || held.meta,
+        alt: held.alt,
+    }
 }
 
 /// One binding: a gesture on `place` with exactly `held` does `does`.
@@ -265,10 +282,26 @@ pub struct MidiBindings {
     pub bindings: Vec<Binding>,
 }
 
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
+const NONE: Mods = Mods {
+    shift: false,
+    ctrl: false,
+    alt: false,
+};
+const SHIFT: Mods = Mods {
+    shift: true,
+    ctrl: false,
+    alt: false,
+};
+const CTRL: Mods = Mods {
+    shift: false,
+    ctrl: true,
+    alt: false,
+};
+const ALT: Mods = Mods {
+    shift: false,
+    ctrl: false,
+    alt: true,
+};
 
 impl Default for MidiBindings {
     /// The factory's: what the editor always did.
@@ -291,23 +324,90 @@ impl Default for MidiBindings {
     /// Alt+Shift on the empty roll draws without snapping.
     fn default() -> MidiBindings {
         use Does::*;
-        let ctrl_shift = Mods { shift: true, ctrl: true, alt: false };
-        let alt_shift = Mods { shift: true, ctrl: false, alt: true };
+        let ctrl_shift = Mods {
+            shift: true,
+            ctrl: true,
+            alt: false,
+        };
+        let alt_shift = Mods {
+            shift: true,
+            ctrl: false,
+            alt: true,
+        };
         let every = |does: Does| [(NONE, does), (SHIFT, does), (CTRL, does), (ALT, does)];
         let table: [(Place, &[(Mods, Does)]); 11] = [
-            (Place::Note, &[(NONE, MoveNote), (SHIFT, MoveNoteNoSnap), (CTRL, CopyNote), (ALT, CopyNote), (ctrl_shift, CopyNoteNoSnap)]),
-            (Place::NoteClick, &[(NONE, SelectNote), (SHIFT, AddNote), (CTRL, ToggleNote), (ALT, SelectNote), (ctrl_shift, ToggleNote)]),
-            (Place::NoteDoubleClick, &[(NONE, EraseNote), (SHIFT, SelectSimilar), (CTRL, EraseNote), (ALT, EraseNote)]),
-            (Place::NoteEdge, &[(NONE, ResizeNote), (SHIFT, ResizeNoteNoSnap), (CTRL, ResizeNote), (ALT, ResizeNote)]),
-            (Place::Empty, &[(NONE, Marquee), (SHIFT, MarqueeAdd), (CTRL, Marquee), (ALT, DrawNote), (alt_shift, DrawNoteNoSnap)]),
-            (Place::EmptyDoubleClick, &[(NONE, InsertNote), (SHIFT, InsertNoteNoSnap), (CTRL, InsertNote), (ALT, InsertNote)]),
+            (
+                Place::Note,
+                &[
+                    (NONE, MoveNote),
+                    (SHIFT, MoveNoteNoSnap),
+                    (CTRL, CopyNote),
+                    (ALT, CopyNote),
+                    (ctrl_shift, CopyNoteNoSnap),
+                ],
+            ),
+            (
+                Place::NoteClick,
+                &[
+                    (NONE, SelectNote),
+                    (SHIFT, AddNote),
+                    (CTRL, ToggleNote),
+                    (ALT, SelectNote),
+                    (ctrl_shift, ToggleNote),
+                ],
+            ),
+            (
+                Place::NoteDoubleClick,
+                &[(NONE, EraseNote), (SHIFT, SelectSimilar), (CTRL, EraseNote), (ALT, EraseNote)],
+            ),
+            (
+                Place::NoteEdge,
+                &[(NONE, ResizeNote), (SHIFT, ResizeNoteNoSnap), (CTRL, ResizeNote), (ALT, ResizeNote)],
+            ),
+            (
+                Place::Empty,
+                &[
+                    (NONE, Marquee),
+                    (SHIFT, MarqueeAdd),
+                    (CTRL, Marquee),
+                    (ALT, DrawNote),
+                    (alt_shift, DrawNoteNoSnap),
+                ],
+            ),
+            (
+                Place::EmptyDoubleClick,
+                &[(NONE, InsertNote), (SHIFT, InsertNoteNoSnap), (CTRL, InsertNote), (ALT, InsertNote)],
+            ),
             (Place::Velocity, &every(PaintVelocity)),
-            (Place::Controller, &[(NONE, EditController), (SHIFT, EditControllerNoSnap), (CTRL, EditController), (ALT, EditController)]),
+            (
+                Place::Controller,
+                &[
+                    (NONE, EditController),
+                    (SHIFT, EditControllerNoSnap),
+                    (CTRL, EditController),
+                    (ALT, EditController),
+                ],
+            ),
             (Place::ControllerDoubleClick, &every(EraseController)),
-            (Place::Keys, &[(NONE, SelectRow), (SHIFT, AddRow), (CTRL, SelectRow), (ALT, SelectRow)]),
-            (Place::Wheel, &[(NONE, ScrollRows), (SHIFT, ScrollTime), (CTRL, ZoomTime), (ALT, ZoomRows)]),
+            (
+                Place::Keys,
+                &[(NONE, SelectRow), (SHIFT, AddRow), (CTRL, SelectRow), (ALT, SelectRow)],
+            ),
+            (
+                Place::Wheel,
+                &[(NONE, ScrollRows), (SHIFT, ScrollTime), (CTRL, ZoomTime), (ALT, ZoomRows)],
+            ),
         ];
-        let bindings = table.iter().flat_map(|(place, rows)| rows.iter().map(|(held, does)| Binding { place: *place, held: *held, does: *does })).collect();
+        let bindings = table
+            .iter()
+            .flat_map(|(place, rows)| {
+                rows.iter().map(|(held, does)| Binding {
+                    place: *place,
+                    held: *held,
+                    does: *does,
+                })
+            })
+            .collect();
         MidiBindings { bindings }
     }
 }
@@ -335,8 +435,14 @@ impl MidiBindings {
             }
             match Does::named(&change.does) {
                 Some(does) if place.offers().contains(&does) => self.bindings.push(Binding { place, held, does }),
-                Some(_) => unapplied.push(Unapplied { change: change.clone(), why: "that place in the MIDI editor can't do that" }),
-                None => unapplied.push(Unapplied { change: change.clone(), why: "no such behaviour in the MIDI editor" }),
+                Some(_) => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "that place in the MIDI editor can't do that",
+                }),
+                None => unapplied.push(Unapplied {
+                    change: change.clone(),
+                    why: "no such behaviour in the MIDI editor",
+                }),
             }
         }
         (self, unapplied)
@@ -345,19 +451,37 @@ impl MidiBindings {
     /// What a gesture on `place` with `held` does, if anything.
     #[must_use]
     pub fn find(&self, place: Place, held: Mods) -> Option<Does> {
-        self.bindings.iter().find(|binding| binding.place == place && binding.held == held).map(|binding| binding.does)
+        self.bindings
+            .iter()
+            .find(|binding| binding.place == place && binding.held == held)
+            .map(|binding| binding.does)
     }
 
     /// The bindings as the contract writes them, one row each.
     #[must_use]
     pub fn rows(&self) -> Vec<MouseBinding> {
-        self.bindings.iter().map(|binding| MouseBinding { place: binding.place.name().into(), held: modifiers(binding.held), does: binding.does.name().into() }).collect()
+        self.bindings
+            .iter()
+            .map(|binding| MouseBinding {
+                place: binding.place.name().into(),
+                held: modifiers(binding.held),
+                does: binding.does.name().into(),
+            })
+            .collect()
     }
 
     /// Every place with what it offers, by name: what the Action List lists.
     #[must_use]
     pub fn places() -> Vec<(String, Vec<String>)> {
-        Place::ALL.iter().map(|place| (place.name().to_owned(), place.offers().iter().map(|does| does.name().to_owned()).collect())).collect()
+        Place::ALL
+            .iter()
+            .map(|place| {
+                (
+                    place.name().to_owned(),
+                    place.offers().iter().map(|does| does.name().to_owned()).collect(),
+                )
+            })
+            .collect()
     }
 }
 

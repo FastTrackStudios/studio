@@ -102,7 +102,9 @@ pub async fn start(base: &str, home: &str) -> Start {
         Ok(session) => session,
         Err(why) => {
             let said = match why {
-                DriveError::Unreachable { .. } => "No connection, and this device has none of your songs yet. These are examples.".to_owned(),
+                DriveError::Unreachable { .. } => {
+                    "No connection, and this device has none of your songs yet. These are examples.".to_owned()
+                }
                 why => format!("Your account can't be reached ({why}). These are examples."),
             };
             return Start::Ready(examples(
@@ -145,7 +147,10 @@ pub async fn start(base: &str, home: &str) -> Start {
 
 /// Where a person's marks are put away: a store of its own, that outlasts a sign-in.
 fn marks_device() -> Browser {
-    Browser { name: "keyflow-marks", left: || false }
+    Browser {
+        name: "keyflow-marks",
+        left: || false,
+    }
 }
 
 /// The made-up charts, said to be examples (`why`), changes to them not kept.
@@ -197,7 +202,12 @@ async fn keep_ahead<D: DriveAccess, S: Device>(drive: Kept<D, S>, org: OrgId, so
 }
 
 /// `org`'s songs on `drive`, listed (none read).
-async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(drive: Kept<D, S>, unwritten: Unwritten<S>, org: OrgId, who: Option<String>) -> Ready {
+async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
+    drive: Kept<D, S>,
+    unwritten: Unwritten<S>,
+    org: OrgId,
+    who: Option<String>,
+) -> Ready {
     let account = Account::new(drive.clone(), org.clone());
     let person = who.clone().unwrap_or_default();
     let whose = who.map_or_else(|| org.0.clone(), |who| format!("{who} · {}", org.0));
@@ -240,7 +250,8 @@ async fn account<D: DriveAccess + Clone + 'static, S: Device + Clone + 'static>(
         // Nothing listed, nothing to make a new song's name from: no new chart until it is.
         supply.place = None;
         supply.take = None;
-        supply.import_blocked = Some("Your songs couldn't be listed, so there is nothing to name an imported chart from: try again".to_owned());
+        supply.import_blocked =
+            Some("Your songs couldn't be listed, so there is nothing to name an imported chart from: try again".to_owned());
     }
     let media = Resolver(Rc::new({
         let account = account.clone();

@@ -42,7 +42,9 @@ pub fn set_clock_offset(offset: f64) {
 /// machine's, on a controller: [`set_clock_offset`]).
 #[must_use]
 pub fn now_ms() -> f64 {
-    let here = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0.0, |since| since.as_secs_f64() * 1000.0);
+    let here = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
     here + f64::from_bits(CLOCK_OFFSET.load(std::sync::atomic::Ordering::Relaxed))
 }
 

@@ -6,8 +6,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyrender::{ImageRenderer as _, PaintScene as _};
-use anyrender_vello_cpu::VelloCpuImageRenderer;
 use super::golden::{Picture, assert_golden, page_one};
 use crate::api::pipeline::Paper;
 use crate::layout::PageMargins;
@@ -15,6 +13,8 @@ use crate::renderer::{
     ArtworkLayer, ChartGeometry, ChartTheme, ChartTypography, ChartView, LayoutWorker, MARKER_COLOR, PageArtwork, REPEAT_COLOR,
     RenderConfig,
 };
+use anyrender::{ImageRenderer as _, PaintScene as _};
+use anyrender_vello_cpu::VelloCpuImageRenderer;
 use kurbo::Rect;
 use peniko::Color;
 

@@ -96,10 +96,7 @@ fn dress(b: &mut Builder<'_>, panel: NodeId, (w, h): (f64, f64), l: &Look) {
             vec![(x, h - 7.0 - t / 2.0), (x, h - 7.0 + t / 2.0)]
         })
         .collect();
-    b.add(
-        panel,
-        ui::bars("steps", &marks, 6.0, &ui::alpha(l.ink, 0.12)),
-    );
+    b.add(panel, ui::bars("steps", &marks, 6.0, &ui::alpha(l.ink, 0.12)));
 }
 
 fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
@@ -109,36 +106,14 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     let window = shell::window(span) * 1.2;
     // Clear of the caption — and on a tall face of the nameplate.
     let top = if w > 600.0 { 54.0 } else { 22.0 };
-    let vel_h = if w > 600.0 {
-        10.0
-    } else {
-        (h * 0.18).max(14.0)
-    };
+    let vel_h = if w > 600.0 { 10.0 } else { (h * 0.18).max(14.0) };
     let rows_h = h - top - vel_h - 14.0;
     let pad_h = (rows_h / 2.0 - 4.0).min(28.0);
     let pad_w = if small { 9.0 } else { 16.0 };
     let row_y = [top + rows_h / 4.0, top + rows_h * 3.0 / 4.0];
     let vel_base = h - 8.0;
-    ui::silk(
-        b,
-        v,
-        "L",
-        9.0,
-        row_y[0],
-        6.0,
-        &ui::alpha(l.faint, 0.7),
-        800.0,
-    );
-    ui::silk(
-        b,
-        v,
-        "R",
-        9.0,
-        row_y[1],
-        6.0,
-        &ui::alpha(l.faint, 0.7),
-        800.0,
-    );
+    ui::silk(b, v, "L", 9.0, row_y[0], 6.0, &ui::alpha(l.faint, 0.7), 800.0);
+    ui::silk(b, v, "R", 9.0, row_y[1], 6.0, &ui::alpha(l.faint, 0.7), 800.0);
     b.add(
         v,
         ui::strokes(
@@ -151,25 +126,12 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     // The cursor, stepping along the pattern a delay time a step.
     let cur = b.add(
         v,
-        draw::frame(
-            "cursor",
-            lead - pad_w / 2.0 - 3.0,
-            top - 2.0,
-            pad_w + 6.0,
-            rows_h + 4.0,
-        ),
+        draw::frame("cursor", lead - pad_w / 2.0 - 3.0, top - 2.0, pad_w + 6.0, rows_h + 4.0),
     );
     b.add(
         cur,
         draw::rounded(
-            draw::rect(
-                "cursor",
-                0.0,
-                0.0,
-                pad_w + 6.0,
-                rows_h + 4.0,
-                draw::solid(&ui::alpha(PAD, 0.14)),
-            ),
+            draw::rect("cursor", 0.0, 0.0, pad_w + 6.0, rows_h + 4.0, draw::solid(&ui::alpha(PAD, 0.14))),
             3.0,
         ),
     );
@@ -202,14 +164,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     b.add(
         v,
         ui::glowing(
-            draw::rect(
-                "note velocity",
-                lead - 1.5,
-                vel_base - vel_h,
-                3.0,
-                vel_h,
-                draw::solid("#eef5ff"),
-            ),
+            draw::rect("note velocity", lead - 1.5, vel_base - vel_h, 3.0, vel_h, draw::solid("#eef5ff")),
             PAD,
             1.0,
             kit::GLOW,
@@ -217,16 +172,7 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
     );
     for i in 1..=STEPS {
         // The step's line, a delay time on from the last.
-        let line = b.add(
-            v,
-            draw::frame(
-                &format!("step {i}"),
-                lead - 0.5,
-                top - 4.0,
-                1.0,
-                rows_h + 8.0,
-            ),
-        );
+        let line = b.add(v, draw::frame(&format!("step {i}"), lead - 0.5, top - 4.0, 1.0, rows_h + 8.0));
         b.add(
             line,
             draw::rect(
@@ -242,23 +188,11 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
         // The pad, left on odd repeats, right on even, leaning with the pan.
         let left = i % 2 == 1;
         let y = row_y[usize::from(!left)];
-        let pad = b.add(
-            v,
-            draw::frame(
-                &format!("pad {i}"),
-                lead + 3.0,
-                y - pad_h / 2.0,
-                pad_w,
-                pad_h,
-            ),
-        );
+        let pad = b.add(v, draw::frame(&format!("pad {i}"), lead + 3.0, y - pad_h / 2.0, pad_w, pad_h));
         b.add(
             pad,
             ui::glowing(
-                draw::rounded(
-                    draw::rect("pad", 0.0, 0.0, pad_w, pad_h, draw::solid(PAD)),
-                    2.5,
-                ),
+                draw::rounded(draw::rect("pad", 0.0, 0.0, pad_w, pad_h, draw::solid(PAD)), 2.5),
                 kit::BLUE,
                 1.1,
                 kit::GLOW,
@@ -289,30 +223,11 @@ fn picture(b: &mut Builder<'_>, v: NodeId, (w, h): (f64, f64), l: &Look) {
                 vel_h,
             ),
         );
-        b.add(
-            vel,
-            draw::rect(
-                "bar",
-                0.0,
-                0.0,
-                3.0,
-                vel_h,
-                draw::solid(&ui::alpha(PAD, 0.8)),
-            ),
-        );
+        b.add(vel, draw::rect("bar", 0.0, 0.0, 3.0, vel_h, draw::solid(&ui::alpha(PAD, 0.8))));
         shell::slide(b, vel, i, window, span);
         shell::fall(b, vel, i, 1.0);
     }
-    ui::silk_right(
-        b,
-        v,
-        &shell::ms_label(window),
-        w - 8.0,
-        11.0,
-        5.0,
-        &ui::alpha(l.faint, 0.5),
-        700.0,
-    );
+    ui::silk_right(b, v, &shell::ms_label(window), w - 8.0, 11.0, 5.0, &ui::alpha(l.faint, 0.5), 700.0);
 }
 
 const DEVICE: Device = Device {
@@ -321,12 +236,7 @@ const DEVICE: Device = Device {
     caption: "Ping-pong pattern",
     title: (draw::family::ORBITRON, 700.0, 15.0, 0.06),
     title_w: 100.0,
-    front: [
-        ("feedback", "Repeats"),
-        ("pan", "Pan"),
-        ("duck_sens", "Duck"),
-        ("level", "Level"),
-    ],
+    front: [("feedback", "Repeats"), ("pan", "Pan"), ("duck_sens", "Duck"), ("level", "Level")],
     phone: [("feedback", "Repeats"), ("pan", "Pan"), ("level", "Level")],
     look,
     dress,

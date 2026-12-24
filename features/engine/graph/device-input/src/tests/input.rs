@@ -2,8 +2,8 @@
 //! sides; heard always, never, or only while the transport is stopped; a
 //! channel the device hasn't is silence; nothing is allocated.
 
-use audio::{Audio, AudioBuffer};
 use crate::{Heard, Hearing, TrackInput, device_input};
+use audio::{Audio, AudioBuffer};
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
 use transport::{Timeline, TimelineEvent};
@@ -52,13 +52,24 @@ fn heard(hearing: Hearing, playing: bool) -> [Vec<f32>; 2] {
 }
 
 fn hearing(channel: u32, heard: Heard) -> Hearing {
-    Hearing { channel, pair: false, heard }
+    Hearing {
+        channel,
+        pair: false,
+        heard,
+    }
 }
 
 /// A stereo pair from input 2: input 2 on the left, input 3 on the right.
 #[test]
 fn a_pair_on_its_two_sides() {
-    let [left, right] = heard(Hearing { channel: 2, pair: true, heard: Heard::Always }, true);
+    let [left, right] = heard(
+        Hearing {
+            channel: 2,
+            pair: true,
+            heard: Heard::Always,
+        },
+        true,
+    );
     assert_eq!(left, (0..FRAMES).map(|k| 0.3 + k as f32 / 1e6).collect::<Vec<f32>>());
     assert_eq!(right, (0..FRAMES).map(|k| 0.4 + k as f32 / 1e6).collect::<Vec<f32>>());
 }

@@ -383,7 +383,10 @@ pub struct SharedInput(Rc<RefCell<PluginInput>>, Rc<RefCell<Option<Runner>>>);
 
 impl std::fmt::Debug for SharedInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("SharedInput").field(&self.0).field(&self.1.borrow().is_some()).finish()
+        f.debug_tuple("SharedInput")
+            .field(&self.0)
+            .field(&self.1.borrow().is_some())
+            .finish()
     }
 }
 
@@ -436,16 +439,29 @@ impl SharedInput {
     pub fn run(&self, name: &str, source: Source) -> Result<(), RunError> {
         let plugin = self.0.borrow().plugin().to_owned();
         if !self.0.borrow().offered().is_action(name) {
-            return Err(RunError::NoSuchAction { plugin, name: name.to_owned() });
+            return Err(RunError::NoSuchAction {
+                plugin,
+                name: name.to_owned(),
+            });
         }
         if self.0.borrow().context_of(name) == controls::context() {
             return Err(RunError::NeedsAControl { name: name.to_owned() });
         }
         // Held while its key is down, let go with it: a run has no key up.
-        if self.0.borrow().keys().iter().any(|binding| binding.run.name == name && binding.release.is_some()) {
+        if self
+            .0
+            .borrow()
+            .keys()
+            .iter()
+            .any(|binding| binding.run.name == name && binding.release.is_some())
+        {
             return Err(RunError::Held { name: name.to_owned() });
         }
-        let runner = self.1.borrow().clone().ok_or_else(|| RunError::NoRunner { plugin: plugin.clone() })?;
+        let runner = self
+            .1
+            .borrow()
+            .clone()
+            .ok_or_else(|| RunError::NoRunner { plugin: plugin.clone() })?;
         traced(&plugin, name, source, || runner(&Call::new(name))).map_err(RunError::Refused)
     }
 

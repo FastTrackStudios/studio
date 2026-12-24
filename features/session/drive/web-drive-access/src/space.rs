@@ -32,8 +32,20 @@ fn is_tree(part: &Part) -> bool {
 }
 
 fn info(project: projects::Project) -> ProjectInfo {
-    let parts = project.parts.iter().filter(|part| is_tree(part)).filter_map(|part| DocPath::new(&part.path)).collect();
-    ProjectInfo { id: project.id, name: project.name, kind: project.kind, created: project.created, parts, docs: project.docs }
+    let parts = project
+        .parts
+        .iter()
+        .filter(|part| is_tree(part))
+        .filter_map(|part| DocPath::new(&part.path))
+        .collect();
+    ProjectInfo {
+        id: project.id,
+        name: project.name,
+        kind: project.kind,
+        created: project.created,
+        parts,
+        docs: project.docs,
+    }
 }
 
 /// The org's projects, by name.
@@ -43,7 +55,10 @@ pub fn list(doc: &LoroDoc) -> Vec<ProjectInfo> {
 
 /// `project`, or refused as not there.
 fn find(doc: &LoroDoc, project: &str) -> Result<projects::Project, DriveError> {
-    projects::projects(doc).into_iter().find(|each| each.id == project).ok_or_else(|| not_found(project))
+    projects::projects(doc)
+        .into_iter()
+        .find(|each| each.id == project)
+        .ok_or_else(|| not_found(project))
 }
 
 /// A new project with the tree folders `parts`.
@@ -113,14 +128,20 @@ pub fn create_share(doc: &LoroDoc, org: &OrgId, token: &str, request: &ShareRequ
         download: request.download,
     };
     projects::add_share_grant(doc, token, &request.project, &request.kinds, &request.by, &grant).map_err(unexpected)?;
-    Ok(ShareLink { org: org.clone(), token: token.to_owned() })
+    Ok(ShareLink {
+        org: org.clone(),
+        token: token.to_owned(),
+    })
 }
 
 /// `project`'s links of `org`, newest first.
 pub fn shares(doc: &LoroDoc, org: &OrgId, project: &str) -> Result<Vec<ShareInfo>, DriveError> {
     find(doc, project)?;
     let listed = projects::shares(doc, project).into_iter().map(|share| ShareInfo {
-        link: ShareLink { org: org.clone(), token: share.token },
+        link: ShareLink {
+            org: org.clone(),
+            token: share.token,
+        },
         project: share.project,
         level: from_drive(share.level),
         person: Some(share.person).filter(|person| !person.is_empty()),
@@ -156,12 +177,21 @@ mod tests {
     #[test]
     fn a_project_lists_its_tree_parts_and_documents() {
         let doc = LoroDoc::new();
-        let made = create(&doc, "Sunday", "MusicEvent", &[path("Studio/Setlists/Sunday"), path("Studio/Songs/Paper Boats")]).unwrap();
+        let made = create(
+            &doc,
+            "Sunday",
+            "MusicEvent",
+            &[path("Studio/Setlists/Sunday"), path("Studio/Songs/Paper Boats")],
+        )
+        .unwrap();
         link_doc(&doc, &made.id, "studio:setlist:sunday", true).unwrap();
         // A part on a computer's own folder is kept, and not listed.
         projects::add_part(&doc, &made.id, "Stems", "loc-1", "Stems").unwrap();
         let listed = list(&doc);
-        assert_eq!((listed[0].kind.as_str(), listed[0].parts.len(), &listed[0].docs), ("MusicEvent", 2, &vec!["studio:setlist:sunday".to_owned()]));
+        assert_eq!(
+            (listed[0].kind.as_str(), listed[0].parts.len(), &listed[0].docs),
+            ("MusicEvent", 2, &vec!["studio:setlist:sunday".to_owned()])
+        );
         let labels: Vec<String> = find(&doc, &made.id).unwrap().parts.into_iter().map(|part| part.label).collect();
         assert_eq!(labels, ["Paper Boats", "Stems", "Sunday"], "labelled by the folder's name");
     }
@@ -171,7 +201,14 @@ mod tests {
         let doc = LoroDoc::new();
         let made = create(&doc, "Sunday", "", &[path("A"), path("B")]).unwrap();
         assert_eq!(made.kind, "Project");
-        let id_of = |folder: &str| find(&doc, &made.id).unwrap().parts.into_iter().find(|part| part.path == folder).map(|part| part.id);
+        let id_of = |folder: &str| {
+            find(&doc, &made.id)
+                .unwrap()
+                .parts
+                .into_iter()
+                .find(|part| part.path == folder)
+                .map(|part| part.id)
+        };
         let kept = id_of("B");
         set_parts(&doc, &made.id, &[path("B"), path("C")]).unwrap();
         assert_eq!((id_of("A"), id_of("B")), (None, kept));
@@ -183,11 +220,31 @@ mod tests {
         let (doc, org) = (LoroDoc::new(), OrgId("cbu".into()));
         let made = create(&doc, "Sunday", "MusicEvent", &[path("Studio/Setlists")]).unwrap();
         let token = uuid_v4([7; 16]);
-        let request = ShareRequest { project: made.id.clone(), level: Level::View, person: Some("bass".into()), kinds: vec![], download: false, expires: Some(1_900_000_000), by: "band".into() };
+        let request = ShareRequest {
+            project: made.id.clone(),
+            level: Level::View,
+            person: Some("bass".into()),
+            kinds: vec![],
+            download: false,
+            expires: Some(1_900_000_000),
+            by: "band".into(),
+        };
         let link = create_share(&doc, &org, &token, &request).unwrap();
         let listed = shares(&doc, &org, &made.id).unwrap();
-        assert_eq!((listed[0].link == link, listed[0].level, listed[0].person.as_deref(), listed[0].expires), (true, Level::View, Some("bass"), Some(1_900_000_000)));
-        assert_eq!(projects::share(&doc, &token).unwrap().expires, 1_900_000_000_000, "Drive keeps it in ms");
+        assert_eq!(
+            (
+                listed[0].link == link,
+                listed[0].level,
+                listed[0].person.as_deref(),
+                listed[0].expires
+            ),
+            (true, Level::View, Some("bass"), Some(1_900_000_000))
+        );
+        assert_eq!(
+            projects::share(&doc, &token).unwrap().expires,
+            1_900_000_000_000,
+            "Drive keeps it in ms"
+        );
         remove_share(&doc, &token).unwrap();
         assert!(shares(&doc, &org, &made.id).unwrap().is_empty());
         assert!(matches!(remove_share(&doc, &token), Err(DriveError::NotFound { .. })));
@@ -196,8 +253,19 @@ mod tests {
     #[test]
     fn an_unknown_project_is_refused() {
         let (doc, org) = (LoroDoc::new(), OrgId("cbu".into()));
-        let request = ShareRequest { project: "nope".into(), level: Level::Edit, person: None, kinds: vec![], download: true, expires: None, by: String::new() };
-        assert!(matches!(create_share(&doc, &org, &uuid_v4([1; 16]), &request), Err(DriveError::NotFound { .. })));
+        let request = ShareRequest {
+            project: "nope".into(),
+            level: Level::Edit,
+            person: None,
+            kinds: vec![],
+            download: true,
+            expires: None,
+            by: String::new(),
+        };
+        assert!(matches!(
+            create_share(&doc, &org, &uuid_v4([1; 16]), &request),
+            Err(DriveError::NotFound { .. })
+        ));
         assert!(matches!(set_parts(&doc, "nope", &[]), Err(DriveError::NotFound { .. })));
         assert!(matches!(link_doc(&doc, "nope", "x", true), Err(DriveError::NotFound { .. })));
         assert!(matches!(shares(&doc, &org, "nope"), Err(DriveError::NotFound { .. })));

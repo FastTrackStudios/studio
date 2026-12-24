@@ -21,9 +21,9 @@
 
 use std::sync::Arc;
 
+use dioxus::prelude::*;
 use eq_view::ui::eq_graph::EqGraph;
 use eq_view::ui::eq_graph_model::{EqBand, EqBandShape};
-use dioxus::prelude::*;
 use nice_plug::prelude::{Param, ParamPtr};
 use nice_plug_dioxus::prelude::{ParamContext, use_param_context};
 
@@ -136,11 +136,7 @@ pub fn ReverbEqSidecar(frame: u64) -> Element {
 #[component]
 pub fn ReverbEqView(mode_is_decay: bool, frame: u64) -> Element {
     let _ = frame;
-    let mode = if mode_is_decay {
-        EqViewMode::Decay
-    } else {
-        EqViewMode::Post
-    };
+    let mode = if mode_is_decay { EqViewMode::Decay } else { EqViewMode::Post };
     let shared = use_context::<nice_plug_dioxus::SharedState>();
     let ui = shared
         .get::<crate::ui::control_view::ReverbUi>()

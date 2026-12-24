@@ -32,7 +32,10 @@ impl LocalRig {
         chain.lanes.iter().flat_map(|lane| &lane.blocks).find_map(|block| {
             let signal = matches!(&block.kind, signal::BlockKind::Signal(kind) if kind == "signal" || kind == "rig");
             let profile = signal.then(|| profile_in_state(block.state.as_deref()?)).flatten()?;
-            Some(LocalRig { block: block.id.parse().ok()?, profile })
+            Some(LocalRig {
+                block: block.id.parse().ok()?,
+                profile,
+            })
         })
     }
 
@@ -44,13 +47,28 @@ impl LocalRig {
 impl SoundTarget for LocalRig {
     fn resolve(&self, sound: &str) -> Option<Resolved> {
         let (place, name, colour) = resolve_in_profile(&self.profile, sound)?;
-        Some(Resolved { address: self.address(), value: place_value(place), name, colour })
+        Some(Resolved {
+            address: self.address(),
+            value: place_value(place),
+            name,
+            colour,
+        })
     }
 
     fn sounds(&self) -> Vec<(String, Resolved)> {
         sounds_in_profile(&self.profile)
             .into_iter()
-            .map(|(name, place, colour)| (name.clone(), Resolved { address: self.address(), value: place_value(place), name, colour }))
+            .map(|(name, place, colour)| {
+                (
+                    name.clone(),
+                    Resolved {
+                        address: self.address(),
+                        value: place_value(place),
+                        name,
+                        colour,
+                    },
+                )
+            })
             .collect()
     }
 

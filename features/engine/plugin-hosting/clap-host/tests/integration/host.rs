@@ -37,7 +37,11 @@ fn host_of(folders: Vec<PathBuf>) -> ClapHost {
     ClapHost::new(Setup {
         folders,
         helper: Some(helper()),
-        editors: clap_host::main_thread::Editors { floating: true, windows: None, main_loop: None },
+        editors: clap_host::main_thread::Editors {
+            floating: true,
+            windows: None,
+            main_loop: None,
+        },
         actions: None,
         offline: false,
     })
@@ -294,7 +298,8 @@ fn a_queue_full_of_late_values_is_played_over_two_blocks_without_allocating() {
     // A queue's worth, all due already: more than one block takes.
     for n in 0..4096u32 {
         let db = if n == 4095 { -6.0 } else { -60.0 + f64::from(n % 60) };
-        host.set_value_at(instance, ParameterId::Number(0), parameters[0].normalize(db), 0).unwrap();
+        host.set_value_at(instance, ParameterId::Number(0), parameters[0].normalize(db), 0)
+            .unwrap();
     }
     architect::rt::assert_no_alloc(|| {
         for n in 1..4u64 {
@@ -304,7 +309,11 @@ fn a_queue_full_of_late_values_is_played_over_two_blocks_without_allocating() {
         }
     });
     let out = rig.output::<Audio>(0).unwrap().channel(0);
-    assert_eq!(out[BLOCK as usize - 1], 0.5 * sound::gain_factor(-6.0, false), "the last value sent is the one held");
+    assert_eq!(
+        out[BLOCK as usize - 1],
+        0.5 * sound::gain_factor(-6.0, false),
+        "the last value sent is the one held"
+    );
     assert_eq!(host.dropped(instance), Ok(0), "none dropped: the rest waited a block");
 }
 
@@ -348,9 +357,16 @@ fn a_plugin_that_aborts_is_blocked_by_the_scan_and_the_scan_completes() {
     let report = host.scan(vec![Format::Clap]);
     let crash = PluginId::new(Format::Clap, test_plugins::CRASH);
     let found: Vec<&str> = report.found.iter().map(|descriptor| descriptor.id.id.as_str()).collect();
-    assert_eq!(found, [test_plugins::GAIN_DELAY, test_plugins::SYNTH], "the scan carried on past it");
+    assert_eq!(
+        found,
+        [test_plugins::GAIN_DELAY, test_plugins::SYNTH],
+        "the scan carried on past it"
+    );
     assert!(
-        report.failed.iter().any(|failure| failure.why.contains(test_plugins::CRASH) && failure.why.contains("crashed")),
+        report
+            .failed
+            .iter()
+            .any(|failure| failure.why.contains(test_plugins::CRASH) && failure.why.contains("crashed")),
         "{:?}",
         report.failed
     );
@@ -367,7 +383,14 @@ fn what_a_scan_finds_says_what_each_plugin_is() {
     let host = host();
     let effect = host.describe(gain()).unwrap();
     assert!(!effect.instrument);
-    assert_eq!((effect.ports.audio_in.len(), effect.ports.audio_out[0].channels, effect.ports.midi_in), (1, 2, false));
+    assert_eq!(
+        (
+            effect.ports.audio_in.len(),
+            effect.ports.audio_out[0].channels,
+            effect.ports.midi_in
+        ),
+        (1, 2, false)
+    );
     assert_eq!(effect.vendor, "FastTrackStudio");
     let instrument = host.describe(synth()).unwrap();
     assert!(instrument.instrument && instrument.ports.midi_in && instrument.ports.audio_in.is_empty());
@@ -448,8 +471,13 @@ fn an_editor_is_put_in_a_window_of_its_size_and_closing_it_closes_the_window() {
     let instance = host.instantiate(gain()).unwrap();
     let token = host.open_editor(instance).unwrap();
     assert_eq!(host.open_editor(instance), Ok(token), "open already: the same one");
-    let [window] = &windows.windows()[..] else { panic!("{:?}", windows.windows()) };
-    assert_eq!((window.title.as_str(), window.size, window.open), (test_plugins::GAIN_DELAY, (320, 200), true));
+    let [window] = &windows.windows()[..] else {
+        panic!("{:?}", windows.windows())
+    };
+    assert_eq!(
+        (window.title.as_str(), window.size, window.open),
+        (test_plugins::GAIN_DELAY, (320, 200), true)
+    );
     assert_eq!(host.instance(instance).unwrap().editor, Some(token));
     host.close_editor(instance).unwrap();
     assert!(!windows.windows()[0].open, "its window closed with it");
@@ -466,7 +494,10 @@ fn a_window_closed_by_hand_lets_go_of_its_editor() {
     // The host's main thread notices on its next round.
     let started = std::time::Instant::now();
     while host.instance(instance).unwrap().editor.is_some() {
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "the editor was never let go of");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the editor was never let go of"
+        );
         std::thread::yield_now();
     }
     assert_eq!(host.close_editor(instance), Err(PluginError::EditorClosed));
@@ -522,7 +553,12 @@ fn in_a_main_loop_the_host_runs_its_plug_ins_there_and_keeps_its_promises() {
         offline: false,
     });
     let instance = host.instantiate(gain()).unwrap();
-    host.execute(InstanceAction::Activate { instance, rate: 48_000, max_frames: 256 }).unwrap();
+    host.execute(InstanceAction::Activate {
+        instance,
+        rate: 48_000,
+        max_frames: 256,
+    })
+    .unwrap();
     host.open_editor(instance).unwrap();
     assert_eq!(windows.windows().len(), 1, "its editor in a window, made from the main loop");
     host.close_editor(instance).unwrap();

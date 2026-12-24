@@ -82,7 +82,13 @@ impl Ignition {
     /// `rig` with `library` laid over its stage and a desk made from it.
     #[must_use]
     pub fn new(rig: Rig, library: &light_effect_library::Library) -> Ignition {
-        let Rig { mut stage, patch, fixtures, mut palettes, scenes } = rig;
+        let Rig {
+            mut stage,
+            patch,
+            fixtures,
+            mut palettes,
+            scenes,
+        } = rig;
         let venue_palettes = palettes.clone();
         effect_library_show::lay(&mut stage, library, &effect_library_show::LastGood::default());
         let desk = make_desk(&mut stage, &patch, &fixtures, &mut palettes, &scenes, None);
@@ -91,7 +97,11 @@ impl Ignition {
         let tempo = TempoMap::default();
         let live = Live::default();
         let lights = build(&stage, &desk, &live, &palettes, &tempo, rate);
-        let effects = library.effects().filter(|e| !e.preset && e.alias.is_none()).map(|e| (e.name.clone(), e.selectable_tags())).collect();
+        let effects = library
+            .effects()
+            .filter(|e| !e.preset && e.alias.is_none())
+            .map(|e| (e.name.clone(), e.selectable_tags()))
+            .collect();
         let mut ignition = Ignition {
             stage,
             patch,
@@ -106,7 +116,9 @@ impl Ignition {
             rate,
             started: None,
             last: 0.0,
-            by: Owner::Hand { by: "this page".to_owned() },
+            by: Owner::Hand {
+                by: "this page".to_owned(),
+            },
             effects,
             venue_palettes,
             song: None,
@@ -158,7 +170,11 @@ impl Ignition {
         let wall_dt = ((now - self.last).max(0.0) / 1000.0) as f32;
         self.last = now;
         let seconds = ((now - started) / 1000.0).max(0.0);
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a frame number from a non-negative time")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a frame number from a non-negative time"
+        )]
         let k = (seconds * f64::from(HZ)) as u64;
         self.lights.evaluate_with(k, wall_dt)
     }
@@ -237,12 +253,24 @@ impl Ignition {
             let desk = self.phone_desk();
             match one {
                 Drive::Hold { hold, fade } => match self.desk.look_named(hold.name()).map(|look| look.id) {
-                    Some(look) => self.quietly(&PlaybackAction::RecallLook { look, energy: self.busk.energy, focus: self.busk.focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() }),
+                    Some(look) => self.quietly(&PlaybackAction::RecallLook {
+                        look,
+                        energy: self.busk.energy,
+                        focus: self.busk.focus,
+                        fade: (fade > 0.0).then_some(fade),
+                        keep: Vec::new(),
+                    }),
                     None => desk.hold_presses(hold, fade).into_iter().for_each(|one| self.desk_press(one)),
                 },
                 Drive::Look { look, energy, focus, fade } => {
                     if let Some(look) = self.look_on_desk(&look) {
-                        self.quietly(&PlaybackAction::RecallLook { look, energy, focus, fade: (fade > 0.0).then_some(fade), keep: Vec::new() });
+                        self.quietly(&PlaybackAction::RecallLook {
+                            look,
+                            energy,
+                            focus,
+                            fade: (fade > 0.0).then_some(fade),
+                            keep: Vec::new(),
+                        });
                     }
                 }
                 Drive::Release => self.desk_press(DeskPress::ReleaseAll),
@@ -252,7 +280,9 @@ impl Ignition {
                     columns.extend(desk.hold_columns(hold));
                     columns.sort_unstable();
                     columns.dedup();
-                    columns.into_iter().for_each(|column| self.desk_press(DeskPress::Release { column }));
+                    columns
+                        .into_iter()
+                        .for_each(|column| self.desk_press(DeskPress::Release { column }));
                     self.quietly(&PlaybackAction::HoldOverShow { on: false });
                 }
                 Drive::Hit { item, down } | Drive::Fill { item, down } => self.run_fx(desk.item_presses(&item, down)),
@@ -260,14 +290,26 @@ impl Ignition {
                     if strength <= 0.0 {
                         self.run_fx(desk.item_presses(&item, true));
                     }
-                    desk.strength_presses(&item, strength).into_iter().for_each(|one| self.desk_press(one));
+                    desk.strength_presses(&item, strength)
+                        .into_iter()
+                        .for_each(|one| self.desk_press(one));
                 }
                 Drive::BuildEnd { item } => self.run_fx(desk.item_presses(&item, false)),
                 Drive::Speed(by) => desk.speed_presses(by).into_iter().for_each(|one| self.desk_press(one)),
                 Drive::Desk(presses) => presses.into_iter().for_each(|one| self.desk_press(one)),
-                Drive::Masters(m) => self.quietly(&PlaybackAction::SetMasters { intensity: Some(m.intensity), fx_size: Some(m.fx_size), fx_speed: Some(m.fx_speed) }),
+                Drive::Masters(m) => self.quietly(&PlaybackAction::SetMasters {
+                    intensity: Some(m.intensity),
+                    fx_size: Some(m.fx_size),
+                    fx_speed: Some(m.fx_speed),
+                }),
                 // Not yet here (see the crate's doc).
-                Drive::Talking(_) | Drive::Freeze(_) | Drive::Colour { .. } | Drive::Leads(_) | Drive::View(_) | Drive::Audition(_) | Drive::SongCues(_) => {}
+                Drive::Talking(_)
+                | Drive::Freeze(_)
+                | Drive::Colour { .. }
+                | Drive::Leads(_)
+                | Drive::View(_)
+                | Drive::Audition(_)
+                | Drive::SongCues(_) => {}
             }
         }
     }
@@ -280,7 +322,11 @@ impl Ignition {
         if let Some(look) = self.desk.look_named(name) {
             return Some(look.id);
         }
-        let id = ignition_library::Library::shared().looks.iter().find(|(_, look)| look.name == name).map(|(id, _)| id.clone())?;
+        let id = ignition_library::Library::shared()
+            .looks
+            .iter()
+            .find(|(_, look)| look.name == name)
+            .map(|(id, _)| id.clone())?;
         self.library_look(&id)?;
         self.desk.look_named(name).map(|look| look.id)
     }
@@ -299,11 +345,22 @@ impl Ignition {
                 FxRun::Press(one) => self.desk_press(one),
                 FxRun::Add { column, effect } => {
                     if let Some(entry) = self.add_effect_entry(column, &effect) {
-                        self.quietly(&PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) });
+                        self.quietly(&PlaybackAction::SelectEntry {
+                            column: ColumnId(column),
+                            entry: EntryId(entry),
+                        });
                     }
                 }
-                FxRun::AddFlashed { column, effect } => self.quietly(&PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: true }),
-                FxRun::FlashEffectOff { column, effect } => self.quietly(&PlaybackAction::FlashEffect { column: ColumnId(column), effect, down: false }),
+                FxRun::AddFlashed { column, effect } => self.quietly(&PlaybackAction::FlashEffect {
+                    column: ColumnId(column),
+                    effect,
+                    down: true,
+                }),
+                FxRun::FlashEffectOff { column, effect } => self.quietly(&PlaybackAction::FlashEffect {
+                    column: ColumnId(column),
+                    effect,
+                    down: false,
+                }),
             }
         }
     }
@@ -311,23 +368,49 @@ impl Ignition {
     /// A library effect added to `column` as an entry (an FX palette for
     /// it when there's none): the entry's number.
     fn add_effect_entry(&mut self, column: u32, effect: &str) -> Option<u32> {
-        let found = self.palettes.palettes.iter().find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect)).map(|p| p.name.clone());
+        let found = self
+            .palettes
+            .palettes
+            .iter()
+            .find(|p| matches!(&p.body, palette::Body::Fx(fx) if fx.effect == effect))
+            .map(|p| p.name.clone());
         let name = found.unwrap_or_else(|| {
-            let fx = palette::Fx { effect: effect.to_owned(), ..palette::Fx::default() };
-            self.palettes.palettes.push(palette::Palette::new(effect.to_owned(), palette::Body::Fx(fx)));
+            let fx = palette::Fx {
+                effect: effect.to_owned(),
+                ..palette::Fx::default()
+            };
+            self.palettes
+                .palettes
+                .push(palette::Palette::new(effect.to_owned(), palette::Body::Fx(fx)));
             effect.to_owned()
         });
         let into = self.desk.column(ColumnId(column))?;
         let id = into.entries.iter().map(|e| e.id.0).max().map_or(1, |most| most + 1);
         let entry = playback::Entry {
             id: EntryId(id),
-            name: if into.entries.iter().any(|e| e.name == effect) { format!("{effect} {id}") } else { effect.to_owned() },
-            content: playback::Content::Palette { palette: palette::PaletteRef { kind: palette::PaletteKind::Fx, name } },
+            name: if into.entries.iter().any(|e| e.name == effect) {
+                format!("{effect} {id}")
+            } else {
+                effect.to_owned()
+            },
+            content: playback::Content::Palette {
+                palette: palette::PaletteRef {
+                    kind: palette::PaletteKind::Fx,
+                    name,
+                },
+            },
             mode: playback::Mode::Latch,
             releases_all: false,
             tags: Vec::new(),
         };
-        self.desk = self.desk.apply(&DeskAction::AddDeskEntry { column: ColumnId(column), entry, index: usize::MAX }).ok()?;
+        self.desk = self
+            .desk
+            .apply(&DeskAction::AddDeskEntry {
+                column: ColumnId(column),
+                entry,
+                index: usize::MAX,
+            })
+            .ok()?;
         self.rebuild();
         Some(id)
     }
@@ -335,10 +418,20 @@ impl Ignition {
     /// A press on the phone's desk (apps/studio `launcher::desk_press`).
     fn desk_press(&mut self, press: DeskPress) {
         let action = match press {
-            DeskPress::Select { column, entry } => PlaybackAction::SelectEntry { column: ColumnId(column), entry: EntryId(entry) },
-            DeskPress::Flash { column, entry, down } => PlaybackAction::FlashEntry { column: ColumnId(column), entry: EntryId(entry), down },
+            DeskPress::Select { column, entry } => PlaybackAction::SelectEntry {
+                column: ColumnId(column),
+                entry: EntryId(entry),
+            },
+            DeskPress::Flash { column, entry, down } => PlaybackAction::FlashEntry {
+                column: ColumnId(column),
+                entry: EntryId(entry),
+                down,
+            },
             DeskPress::Release { column } => PlaybackAction::ReleaseColumn { column: ColumnId(column) },
-            DeskPress::Lock { column, on } => PlaybackAction::LockColumn { column: ColumnId(column), on },
+            DeskPress::Lock { column, on } => PlaybackAction::LockColumn {
+                column: ColumnId(column),
+                on,
+            },
             DeskPress::Param { column, param, value } => {
                 let param = match param {
                     DeskParam::Level => Param::Level,
@@ -347,7 +440,11 @@ impl Ignition {
                     DeskParam::Phase => Param::Phase,
                     DeskParam::Fade => Param::Fade,
                 };
-                PlaybackAction::SetColumnParam { column: ColumnId(column), param, value }
+                PlaybackAction::SetColumnParam {
+                    column: ColumnId(column),
+                    param,
+                    value,
+                }
             }
             DeskPress::ReleaseAll => PlaybackAction::ReleaseAll,
             DeskPress::MakeDesk | DeskPress::RefreshDesk => {
@@ -366,7 +463,14 @@ impl Ignition {
 /// A starting desk from the rig, the stage's effects and scenes (the
 /// engine's `desk_from_rig`): its palettes added to `palettes`, its hits'
 /// scenes to the stage. `refresh`: given to that desk (what it lacks added).
-fn make_desk(stage: &mut Stage, patch: &patch::Patch, fixtures: &fixture::FixtureLibrary, palettes: &mut palette::Palettes, scenes: &[String], refresh: Option<&Desk>) -> Desk {
+fn make_desk(
+    stage: &mut Stage,
+    patch: &patch::Patch,
+    fixtures: &fixture::FixtureLibrary,
+    palettes: &mut palette::Palettes,
+    scenes: &[String],
+    refresh: Option<&Desk>,
+) -> Desk {
     let library = &stage.profile.effects;
     let effects: Vec<(String, bool)> = library.iter().map(|(name, recipe)| (name.clone(), recipe.timing.once)).collect();
     // Each group's FX column only what its fixtures can show.
@@ -376,7 +480,11 @@ fn make_desk(stage: &mut Stage, patch: &patch::Patch, fixtures: &fixture::Fixtur
     };
     let made = desk_items::starting_desk_needing(patch, fixtures, palettes, &effects, &needs, scenes);
     for made_palette in made.palettes {
-        if !palettes.palettes.iter().any(|p| p.kind() == made_palette.kind() && p.name == made_palette.name) {
+        if !palettes
+            .palettes
+            .iter()
+            .any(|p| p.kind() == made_palette.kind() && p.name == made_palette.name)
+        {
             palettes.palettes.push(made_palette);
         }
     }
@@ -393,7 +501,19 @@ fn make_desk(stage: &mut Stage, patch: &patch::Patch, fixtures: &fixture::Fixtur
 fn build(stage: &Arc<Stage>, desk: &Desk, live: &Live, palettes: &palette::Palettes, tempo: &TempoMap, rate: SampleRate) -> ItemLights {
     let items = desk_items::played(&[], desk, live, palettes, tempo, DESK);
     let lists = show_cook::items::lists(&[]);
-    ItemLights::rebuild(&PlayingItems { stage: stage.clone(), lists: &lists, items: &items, tempo, rate, hz: HZ, hand: None }, 0).with_safety(&light_safety::SafetyRules::default())
+    ItemLights::rebuild(
+        &PlayingItems {
+            stage: stage.clone(),
+            lists: &lists,
+            items: &items,
+            tempo,
+            rate,
+            hz: HZ,
+            hand: None,
+        },
+        0,
+    )
+    .with_safety(&light_safety::SafetyRules::default())
 }
 
 #[cfg(test)]

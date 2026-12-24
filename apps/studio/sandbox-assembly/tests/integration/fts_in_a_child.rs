@@ -32,7 +32,11 @@ impl HostActions for Echo {
     }
 
     fn run(&self, id: &str, args_json: &str) -> Result<String, ExtError> {
-        if id == "echo" { Ok(args_json.into()) } else { Err(ExtError::NotFound(id.into())) }
+        if id == "echo" {
+            Ok(args_json.into())
+        } else {
+            Err(ExtError::NotFound(id.into()))
+        }
     }
 }
 

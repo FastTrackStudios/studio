@@ -12,9 +12,9 @@ use std::{
     time::Duration,
 };
 
+use crate::{Gateway, Join, NativeLink, WebCarrier, connect, wait_for_pongs};
 use carrier::{Carrier, CarrierError, CarrierRef, Event, PeerId, To};
 use carrier_fake::FakeNetwork;
-use crate::{Gateway, Join, NativeLink, WebCarrier, connect, wait_for_pongs};
 
 const PASS: &str = "brass-fern-lamp";
 
@@ -69,7 +69,11 @@ struct Pages {
 impl Default for Pages {
     fn default() -> Pages {
         let network = FakeNetwork::new();
-        Pages { gateway: gateway(&network), _network: network, pages: Vec::new() }
+        Pages {
+            gateway: gateway(&network),
+            _network: network,
+            pages: Vec::new(),
+        }
     }
 }
 
@@ -80,7 +84,11 @@ impl carrier_conformance::Rig for Pages {
         let (carrier, link) = connect(self.gateway.addr(), peer, PASS).expect("the gateway lets the pass in");
         let alive = Arc::new(AtomicBool::new(true));
         self.pages.push((carrier.clone(), alive.clone()));
-        Page { carrier, alive, _link: link }
+        Page {
+            carrier,
+            alive,
+            _link: link,
+        }
     }
 
     fn settle(&mut self) {

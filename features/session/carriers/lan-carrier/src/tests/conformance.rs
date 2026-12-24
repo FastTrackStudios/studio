@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use carrier::PeerId;
 use crate::{LanCarrier, Pass, Reach, Relay, Traffic, join_with};
+use carrier::PeerId;
 
 struct Lan {
     relay: Relay,
@@ -16,7 +16,13 @@ impl Default for Lan {
     fn default() -> Lan {
         let traffic = Traffic::default();
         let pass = Pass::mint().expect("a pass");
-        let relay = Relay::start_with("127.0.0.1:0".parse().expect("an address"), pass.clone(), Reach::Lan, traffic.clone()).expect("a relay");
+        let relay = Relay::start_with(
+            "127.0.0.1:0".parse().expect("an address"),
+            pass.clone(),
+            Reach::Lan,
+            traffic.clone(),
+        )
+        .expect("a relay");
         Lan { relay, pass, traffic }
     }
 }

@@ -48,7 +48,11 @@ fn cut(item: &Item, start: f64, end: f64, fade_in: f64, fade_out: f64) -> Option
     piece.position = from;
     piece.length = to - from;
     piece.snap_offset = (item.snap_offset - later).clamp(0.0, piece.length);
-    piece.fade_in = if start > item.position { Fade::linear(fade_in) } else { item.fade_in };
+    piece.fade_in = if start > item.position {
+        Fade::linear(fade_in)
+    } else {
+        item.fade_in
+    };
     piece.fade_out = if end < item.end() { Fade::linear(fade_out) } else { item.fade_out };
     // Both shortened alike when they don't fit what's left.
     let total = piece.fade_in.seconds + piece.fade_out.seconds;
@@ -239,7 +243,10 @@ mod tests {
 
     #[test]
     fn items_on_no_lane_or_on_a_track_without_lanes_always_sound() {
-        let loose = Item { lane: None, ..take(3, 1, "c") };
+        let loose = Item {
+            lane: None,
+            ..take(3, 1, "c")
+        };
         let comping = comp();
         assert_eq!(pieces([&loose], Some(&comping), none), std::slice::from_ref(&loose));
         let laned = take(1, 1, "a");
@@ -263,7 +270,10 @@ mod tests {
         let played = take_pieces(&item, Some(&takes));
         assert_eq!(shape(&played), [(2.0, 12.0, 5.0, 0.0, 0.0, KindValue::Text("b".into()))]);
         let own = takes.apply(&comping::CompingAction::PlayLane { lane: l(7) }).unwrap();
-        assert_eq!(shape(&take_pieces(&item, Some(&own))), [(2.0, 12.0, 1.0, 0.0, 0.0, KindValue::Text("a".into()))]);
+        assert_eq!(
+            shape(&take_pieces(&item, Some(&own))),
+            [(2.0, 12.0, 1.0, 0.0, 0.0, KindValue::Text("a".into()))]
+        );
         // A comp inside the item: its own content to 4 s into the content
         // (3 s on the timeline), then take b.
         let comped = Comping::from_parts(
@@ -309,18 +319,30 @@ mod tests {
             Some(Choice::Comp(CompId(1))),
         );
         let piece = &pieces([&item], Some(&tiny), none)[0];
-        assert!(piece.fade_in.seconds + piece.fade_out.seconds <= piece.length && piece.is_valid(), "they fit, as an item's must");
+        assert!(
+            piece.fade_in.seconds + piece.fade_out.seconds <= piece.length && piece.is_valid(),
+            "they fit, as an item's must"
+        );
         // The item's own second-long fade on a piece shorter than it.
         for end in [0.3, 0.7, 0.9] {
             let start = Comping::from_parts(
                 [Lane::new(l(1), "1")],
                 None,
-                [Comp { areas: vec![Area { fade_out: 0.1, ..Area::new(0.0, end, l(1)) }], ..Comp::new(CompId(1), "c") }],
+                [Comp {
+                    areas: vec![Area {
+                        fade_out: 0.1,
+                        ..Area::new(0.0, end, l(1))
+                    }],
+                    ..Comp::new(CompId(1), "c")
+                }],
                 Some(Choice::Comp(CompId(1))),
             );
             let piece = &pieces([&item], Some(&start), none)[0];
             assert!(piece.is_valid(), "to {end}: {piece:?}");
-            assert!((piece.fade_in.seconds / piece.fade_out.seconds - 10.0).abs() < 1e-6, "each shortened alike");
+            assert!(
+                (piece.fade_in.seconds / piece.fade_out.seconds - 10.0).abs() < 1e-6,
+                "each shortened alike"
+            );
         }
     }
 
@@ -330,7 +352,10 @@ mod tests {
     #[test]
     fn a_fade_as_long_as_its_piece_fits_it_whatever_the_rounding() {
         let cut_to = |length: f64, fade_in: f64, fade_out: f64| {
-            let item = Item { fade_in: Fade::linear(fade_in), ..take(1, 1, "a") };
+            let item = Item {
+                fade_in: Fade::linear(fade_in),
+                ..take(1, 1, "a")
+            };
             cut(&item, 0.0, length, 0.0, fade_out).expect("a piece")
         };
         let piece = cut_to(0.11, 0.14, 0.0);
@@ -361,11 +386,18 @@ mod tests {
             let comping = Comping::from_parts(
                 [Lane::new(l(1), "1")],
                 None,
-                [Comp { areas: vec![Area::new(5.0, 8.0, l(1))], ..Comp::new(CompId(1), "c") }],
+                [Comp {
+                    areas: vec![Area::new(5.0, 8.0, l(1))],
+                    ..Comp::new(CompId(1), "c")
+                }],
                 Some(Choice::Comp(CompId(1))),
             );
             let piece = &pieces([&item], Some(&comping), none)[0];
-            let trim = ItemAction::TrimItem { id: item.id, start: 5.0, end: 8.0 };
+            let trim = ItemAction::TrimItem {
+                id: item.id,
+                start: 5.0,
+                end: 8.0,
+            };
             let items = Items::from_items([item]);
             let trimmed = items.apply(&trim).expect("trims").get(ItemId(1)).cloned();
             assert_eq!(Some(piece), trimmed.as_ref(), "snapping at {snap_offset}");
@@ -374,13 +406,23 @@ mod tests {
 
     #[test]
     fn flatten_makes_the_comp_ordinary_items_on_one_lane() {
-        let items = [take(1, 1, "a"), take(2, 2, "b"), Item { lane: None, ..take(3, 1, "c") }];
+        let items = [
+            take(1, 1, "a"),
+            take(2, 2, "b"),
+            Item {
+                lane: None,
+                ..take(3, 1, "c")
+            },
+        ];
         let mut next = 100;
         let flat = flatten(&items, &comp(), none, l(9), || {
             next += 1;
             ItemId(next)
         });
-        assert_eq!(flat.iter().map(|item| (item.id.0, item.lane)).collect::<Vec<_>>(), [(101, Some(l(9))), (102, Some(l(9)))]);
+        assert_eq!(
+            flat.iter().map(|item| (item.id.0, item.lane)).collect::<Vec<_>>(),
+            [(101, Some(l(9))), (102, Some(l(9)))]
+        );
         assert_eq!(flat[1].data["source"], KindValue::Text("b".into()));
         let comping = comp();
         let heard = pieces(&items[..2], Some(&comping), none);

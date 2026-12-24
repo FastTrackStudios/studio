@@ -23,7 +23,13 @@ fn every_shape_the_contract_names_is_the_engines_at_that_index() {
 
 #[test]
 fn every_placement_the_contract_names_is_the_engines_at_that_index() {
-    let engine = [Placement::Stereo, Placement::Left, Placement::Right, Placement::Mid, Placement::Side];
+    let engine = [
+        Placement::Stereo,
+        Placement::Left,
+        Placement::Right,
+        Placement::Mid,
+        Placement::Side,
+    ];
     assert_eq!(eq::PLACEMENTS.len(), engine.len());
     for (index, placement) in engine.into_iter().enumerate() {
         assert_eq!(Placement::from_index(index as u32), placement);
@@ -33,7 +39,13 @@ fn every_placement_the_contract_names_is_the_engines_at_that_index() {
 #[test]
 fn the_neves_steps_are_the_contracts() {
     let hpf = [Neve1073Hpf::Hz50, Neve1073Hpf::Hz80, Neve1073Hpf::Hz160, Neve1073Hpf::Hz300].map(|step| step.hz());
-    let low = [Neve1073LowFreq::Hz35, Neve1073LowFreq::Hz60, Neve1073LowFreq::Hz110, Neve1073LowFreq::Hz220].map(|step| step.hz());
+    let low = [
+        Neve1073LowFreq::Hz35,
+        Neve1073LowFreq::Hz60,
+        Neve1073LowFreq::Hz110,
+        Neve1073LowFreq::Hz220,
+    ]
+    .map(|step| step.hz());
     let mid = [
         Neve1073MidFreq::Hz360,
         Neve1073MidFreq::Hz700,
