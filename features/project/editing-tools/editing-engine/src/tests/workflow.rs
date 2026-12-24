@@ -13,6 +13,8 @@
 //! offsets and fades, exactly), and the delay between the mics is what it
 //! was, to the sample.
 
+mod judging;
+
 use super::support;
 
 use std::time::Instant;
@@ -191,7 +193,17 @@ fn kit() -> Kit {
         strike(&mut close_kick, *at, 200.0, 0.06, 0.20, 50 + n as u64);
         strike(&mut overhead, at + late, 200.0, 0.3, 0.20, 50 + n as u64);
     }
-    let media = Memory::with([("kick.wav", close_kick), ("snare.wav", close_snare), ("overheads.wav", overhead)]);
+    // Outside the kit: a shaker 15 ms behind every line, a groove to play with.
+    let mut shaker = silence(9.0, 4);
+    for (n, line) in lines.iter().enumerate() {
+        strike(&mut shaker, line + 0.015, 900.0, 0.6, 0.08, 90 + n as u64);
+    }
+    let media = Memory::with([
+        ("kick.wav", close_kick),
+        ("snare.wav", close_snare),
+        ("overheads.wav", overhead),
+        ("shaker.wav", shaker),
+    ]);
     let mut drums = EditGroup::new(GROUP, "Drums", edit_classes_dsp::presets::drums());
     drums.tracks = vec![
         GroupTrack::new(TrackId(1), [ClassLabel::new("Kick")]),

@@ -33,8 +33,9 @@ pub fn hit_marks(project: &ProjectState) -> Vec<HitMark> {
     let mut out = Vec::new();
     let mut seen: HashSet<(TrackId, String)> = HashSet::new();
     for group in project.editing.groups() {
+        let playing = song.playing(group);
         for event in &group.events {
-            let Some(at) = song.plays(group, event) else { continue };
+            let Some(at) = playing.plays(event) else { continue };
             let mark = |track: TrackId| HitMark {
                 track,
                 at,
@@ -77,6 +78,7 @@ mod tests {
             heard: Default::default(),
             flags: Default::default(),
             origin: Origin::Auto,
+            found_at: None,
             note: String::new(),
             ride: None,
             placed: None,

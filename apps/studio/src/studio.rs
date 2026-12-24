@@ -84,6 +84,59 @@ impl Source {
     }
 }
 
+/// What runs apart from a window's frames, on any thread: edits the
+/// engine works out from this window's copy of the project and made on
+/// that copy, so each is this person's own step, theirs to undo.
+#[derive(Clone)]
+pub struct Apart {
+    project: ProjectRef,
+    shared: SharedDocumentRef,
+    engine: std::sync::Arc<dyn Recording + Send + Sync>,
+    by: Author,
+}
+
+/// Something run apart: its answer, and the version the copy was at when
+/// it took a step, for [`Studio::stepped_apart`].
+pub struct RanApart {
+    pub answer: Result<Option<Value>, Refusal>,
+    pub stepped_from: Option<sync::Version>,
+}
+
+impl Apart {
+    /// Run `action`: a computed edit or a project action as one step on
+    /// this copy, a read of it, anything else on the engine's.
+    pub fn run(&self, action: Action) -> RanApart {
+        let before = self.shared.version();
+        let ran = self.run_steps(action);
+        RanApart {
+            stepped_from: matches!(ran, Ok((_, true))).then_some(before),
+            answer: ran.map(|(answer, _)| answer),
+        }
+    }
+
+    /// The answer, and whether the copy took a step.
+    fn run_steps(&self, action: Action) -> Result<(Option<Value>, bool), Refusal> {
+        match action {
+            Action::Edit(edit) => {
+                let worked = self.engine.work_out(self.project.state(), &edit)?;
+                let steps = !worked.actions.is_empty();
+                if steps {
+                    self.project.execute_all(worked.actions)?;
+                }
+                Ok((Some(worked.answer), steps))
+            }
+            Action::EditRead(query) => Ok((Some(self.engine.read_edit(self.project.state(), &query)?), false)),
+            action => match action.project() {
+                Some(step) => {
+                    self.project.execute(step)?;
+                    Ok((None, true))
+                }
+                None => Ok((self.engine.serve(Request { by: self.by, action })?, false)),
+            },
+        }
+    }
+}
+
 pub struct Studio {
     /// Where the action running now came from (`Screen::from` sets it).
     pub source: std::cell::Cell<Source>,
@@ -151,6 +204,11 @@ pub trait Recording {
     /// What only the engine serves (it listens to the audio: hits, comp
     /// analysis, quantising), run on its own copy; its answer, if any.
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal>;
+    /// What a computed edit comes to for `project`, for the window to make
+    /// on its own copy (its undo's then).
+    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal>;
+    /// What a read of `project` answers.
+    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal>;
     /// The sound card's open input channels, by name, the first the
     /// engine's input 1: what a track can record from.
     fn input_names(&self) -> Vec<String>;
@@ -173,6 +231,14 @@ impl Recording for studio_engine::Engine {
 
     fn serve(&self, request: Request) -> Result<Option<Value>, Refusal> {
         self.run(request)
+    }
+
+    fn work_out(&self, project: ProjectState, edit: &editing::EditRequest) -> Result<studio_engine::WorkedOut, Refusal> {
+        studio_engine::Engine::work_out(self, project, edit)
+    }
+
+    fn read_edit(&self, project: ProjectState, query: &editing::EditQuery) -> Result<Value, Refusal> {
+        studio_engine::Engine::read_edit(self, project, query)
     }
 
     fn set_mode(&self, mode: recording::RecordMode) -> Result<(), Refusal> {
@@ -491,10 +557,36 @@ impl Studio {
         self.recorder = Some(recorder);
     }
 
-    /// What serves what only the engine does, and who asks: for a thread
-    /// that runs it apart from the window's frames.
-    pub fn engine_asker(&self) -> Option<(std::sync::Arc<dyn Recording + Send + Sync>, Author)> {
-        self.recorder.clone().map(|engine| (engine, self.who.author))
+    /// What runs apart from the window's frames, for a thread to hold.
+    /// None without an engine in this process.
+    pub fn apart(&self) -> Option<Apart> {
+        self.recorder.clone().map(|engine| self.apart_on(engine))
+    }
+
+    /// Whether the session's rule lets this window's person do what needs
+    /// `needed`.
+    ///
+    /// # Errors
+    /// The rule's refusal.
+    pub fn may(&self, needed: Option<session::Permission>) -> Result<(), Refusal> {
+        needed.map_or(Ok(()), |needed| Ok(self.host.session().check(self.who.author, needed)?))
+    }
+
+    /// The same, with the engine given (a control socket's, whose window
+    /// may hold none).
+    pub fn apart_on(&self, engine: std::sync::Arc<dyn Recording + Send + Sync>) -> Apart {
+        Apart {
+            project: self.project.clone(),
+            shared: self.shared.clone(),
+            engine,
+            by: self.who.author,
+        }
+    }
+
+    /// A step made apart ([`Apart::run`]) since `before`: sent to everyone,
+    /// as one made here is.
+    pub fn stepped_apart(&mut self, before: sync::Version) {
+        self.stepped(before);
     }
 
     /// Run what only the engine serves (`edit.*`, `comp_analysis.*`, or a
@@ -571,9 +663,7 @@ impl Studio {
             // A window acts as its own person only.
             return Err(SessionError::NotHere { author: by }.into());
         }
-        if let Some(needed) = action.needs() {
-            self.host.session().check(by, needed)?;
-        }
+        self.may(action.needs())?;
         // What this copy has before a step of its own: the step alone is
         // sent to everyone after it.
         let before = self.shared.version();
