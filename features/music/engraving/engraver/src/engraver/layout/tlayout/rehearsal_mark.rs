@@ -284,7 +284,11 @@ pub fn layout_margin_label(params: &MarginLabelParams, _ctx: &LayoutContext<'_>)
     // Calculate available space in the margin
     // A page's margin keeps the strip at the paper's edge that printers
     // can't reach empty; a screen's narrow one has no room to give away.
-    let edge = if params.margin_width >= PAPER_MARGIN { UNPRINTABLE_EDGE } else { params.padding_h };
+    let edge = if params.margin_width >= PAPER_MARGIN {
+        UNPRINTABLE_EDGE
+    } else {
+        params.padding_h
+    };
     let capsule_x = params.page_x + edge;
     let available_width = params.margin_width - edge - params.padding_h;
     // Align top of capsule with top of staff (capsule grows downward)

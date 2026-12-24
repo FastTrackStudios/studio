@@ -1,8 +1,8 @@
 //! The `transient` contract's defaults are the shaper's own `Settings`: a
 //! new block and a new shaper start at the same place.
 
-use transient::{default, id};
 use crate::Settings;
+use transient::{default, id};
 
 #[test]
 fn the_contracts_defaults_are_the_shapers() {

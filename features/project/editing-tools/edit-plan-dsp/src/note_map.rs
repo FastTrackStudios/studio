@@ -59,11 +59,7 @@ pub fn learn_map(notes: &[WrittenNote], classes: &[(String, Vec<f64>)], window: 
         };
         let (mut landed, mut tried) = (0_usize, 0_usize);
         for s in &slides {
-            for t in times
-                .iter()
-                .map(|t| t + s)
-                .filter(|t| t >= first && t <= last)
-            {
+            for t in times.iter().map(|t| t + s).filter(|t| t >= first && t <= last) {
                 tried = tried.saturating_add(1);
                 if near(hits, t, window) {
                     landed = landed.saturating_add(1);
@@ -78,11 +74,7 @@ pub fn learn_map(notes: &[WrittenNote], classes: &[(String, Vec<f64>)], window: 
     pitches
         .into_iter()
         .map(|pitch| {
-            let times: Vec<f64> = notes
-                .iter()
-                .filter(|n| n.pitch == pitch)
-                .map(|n| n.time)
-                .collect();
+            let times: Vec<f64> = notes.iter().filter(|n| n.pitch == pitch).map(|n| n.time).collect();
             let best = classes
                 .iter()
                 .map(|(name, hits)| {
@@ -174,7 +166,6 @@ fn near(sorted: &[f64], t: f64, window: f64) -> bool {
     let at = sorted.partition_point(|x| *x < t - window);
     sorted.get(at).is_some_and(|x| (x - t).abs() <= window)
 }
-
 
 #[cfg(test)]
 mod compare_tests {

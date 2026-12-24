@@ -6,8 +6,8 @@
 //! that block. Where a head points stays as it was. What it publishes is what every output sends, whatever its
 //! kind.
 
-use dmx::{Dmx, DmxEvent};
 use crate::{DmxOutlet, DmxOutletProcessor};
+use dmx::{Dmx, DmxEvent};
 use light_safety::OnStop;
 use processor::{Format, Rig};
 use time::{Block, SampleRate, Samples};
@@ -154,11 +154,18 @@ fn fade_to_black_comes_down_over_its_seconds() {
 fn a_stop_dims_the_light_and_leaves_heads_where_they_point() {
     for (on_stop, blocks) in [(OnStop::Black, 1), (OnStop::FadeToBlack { seconds: 1.0 }, 101)] {
         let mut outlet = Outlet::new(on_stop);
-        outlet.controller.set_steady(crate::Steady::new([(1, 1), (1, 70), (1, 900), (0, 3)]));
+        outlet
+            .controller
+            .set_steady(crate::Steady::new([(1, 1), (1, 70), (1, 900), (0, 3)]));
         outlet.rig.clear_inputs(FRAMES);
         let dmx = outlet.rig.input::<Dmx>(0).unwrap();
         for (channel, level) in [(1, 180), (70, 90), (2, 60)] {
-            assert!(dmx.push(DmxEvent { offset: 0, universe: 1, channel, level }));
+            assert!(dmx.push(DmxEvent {
+                offset: 0,
+                universe: 1,
+                channel,
+                level
+            }));
         }
         outlet.rig.run(&mut outlet.processor, &outlet.block);
         outlet.block = outlet.block.next();

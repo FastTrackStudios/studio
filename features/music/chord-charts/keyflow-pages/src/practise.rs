@@ -47,9 +47,16 @@ impl Plays {
 
     /// `item` (voiced for the piano) with only this in it.
     fn only(self, item: Item) -> Item {
-        let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| self != Plays::All) else { return item };
-        notes.notes.retain(|_, note| (note.channel >= chart_midi::MELODY_CHANNEL) == (self == Plays::Melody));
-        Item { data: notes.write_into(&item.data), ..item }
+        let Some(mut notes) = midi_item::MidiItem::of(&item).filter(|_| self != Plays::All) else {
+            return item;
+        };
+        notes
+            .notes
+            .retain(|_, note| (note.channel >= chart_midi::MELODY_CHANNEL) == (self == Plays::Melody));
+        Item {
+            data: notes.write_into(&item.data),
+            ..item
+        }
     }
 }
 
@@ -67,7 +74,12 @@ pub struct Practice {
 
 impl Default for Practice {
     fn default() -> Practice {
-        Practice { speed: 1.0, looped: None, click: false, plays: Plays::All }
+        Practice {
+            speed: 1.0,
+            looped: None,
+            click: false,
+            plays: Plays::All,
+        }
     }
 }
 
@@ -75,7 +87,11 @@ impl Practice {
     /// `speed`, held to what a song is practised at, to the percent.
     #[must_use]
     pub fn at(self, speed: f64) -> Practice {
-        let speed = if speed.is_finite() { (speed.clamp(SLOWEST, FASTEST) * 100.0).round() / 100.0 } else { 1.0 };
+        let speed = if speed.is_finite() {
+            (speed.clamp(SLOWEST, FASTEST) * 100.0).round() / 100.0
+        } else {
+            1.0
+        };
         Practice { speed, ..self }
     }
 
@@ -83,7 +99,11 @@ impl Practice {
     #[must_use]
     pub fn stepped(self, by: i8) -> Practice {
         let fives = self.speed / STEP;
-        let next = if by > 0 { (fives + 0.01).floor() + 1.0 } else { (fives - 0.01).ceil() - 1.0 };
+        let next = if by > 0 {
+            (fives + 0.01).floor() + 1.0
+        } else {
+            (fives - 0.01).ceil() - 1.0
+        };
         self.at(next * STEP)
     }
 
@@ -117,7 +137,12 @@ pub fn span(page: &ChartPage, (from, to): (u32, u32), at: f64) -> Option<(f64, f
     let (first, last) = (page.bar(from)?, page.bar(to)?);
     let passes = || {
         first.plays.iter().filter_map(|(start, _)| {
-            let end = last.plays.iter().map(|(_, end)| *end).filter(|end| end > start).min_by(f64::total_cmp)?;
+            let end = last
+                .plays
+                .iter()
+                .map(|(_, end)| *end)
+                .filter(|end| end > start)
+                .min_by(f64::total_cmp)?;
             Some((*start, end))
         })
     };
@@ -139,14 +164,27 @@ pub fn section_at(page: &ChartPage, at: f64) -> Option<(u32, u32)> {
 
 /// `map` at `speed`: each tempo that much faster, each change that much sooner.
 fn tempo_at(map: &TempoMap, speed: f64) -> TempoMap {
-    let points = map.points().iter().map(|point| TempoPoint { at: point.at / speed, bpm: point.bpm * speed, ..*point });
+    let points = map.points().iter().map(|point| TempoPoint {
+        at: point.at / speed,
+        bpm: point.bpm * speed,
+        ..*point
+    });
     TempoMap::from_points(map.bpm * speed, map.signature, points)
 }
 
 /// `item` where it comes at `speed`.
 fn placed_at(item: &Item, speed: f64) -> Item {
-    let fade = |fade: &Fade| Fade { seconds: fade.seconds / speed, ..*fade };
-    Item { position: item.position / speed, length: item.length / speed, fade_in: fade(&item.fade_in), fade_out: fade(&item.fade_out), ..item.clone() }
+    let fade = |fade: &Fade| Fade {
+        seconds: fade.seconds / speed,
+        ..*fade
+    };
+    Item {
+        position: item.position / speed,
+        length: item.length / speed,
+        fade_in: fade(&item.fade_in),
+        fade_out: fade(&item.fade_out),
+        ..item.clone()
+    }
 }
 
 impl Heard {
@@ -155,14 +193,26 @@ impl Heard {
     pub fn practised(self, practice: Practice, looped: Option<(f64, f64)>) -> Heard {
         let speed = practice.speed;
         let sooner = |span: (f64, f64)| (span.0 / speed, span.1 / speed);
-        let heard = Heard { click: practice.click, looped: looped.map(sooner), item: practice.plays.only(self.item), ..self };
+        let heard = Heard {
+            click: practice.click,
+            looped: looped.map(sooner),
+            item: practice.plays.only(self.item),
+            ..self
+        };
         // As it is, note for note, at the song's own speed.
         if speed == 1.0 {
             return heard;
         }
         let recording = |reference: &Reference| {
             let placed = placed_at(&reference.item, speed);
-            Reference { item: Item { rate: placed.rate * speed, preserve_pitch: true, ..placed }, file: reference.file.clone() }
+            Reference {
+                item: Item {
+                    rate: placed.rate * speed,
+                    preserve_pitch: true,
+                    ..placed
+                },
+                file: reference.file.clone(),
+            }
         };
         Heard {
             item: placed_at(&heard.item, speed),
@@ -284,7 +334,10 @@ mod tests {
         assert_eq!(of((2, 3), 0.0), (2.0, 6.0), "the first pass from outside it");
         assert_eq!(of((2, 3), 7.0), (6.0, 10.0), "the second pass, playing it");
         assert_eq!(span(&page, (2, 9), 0.0), None, "no bar 9");
-        let looping = Practice { looped: Some((2, 3)), ..Practice::default() };
+        let looping = Practice {
+            looped: Some((2, 3)),
+            ..Practice::default()
+        };
         assert_eq!(looping.starting(&page, 0.5), 2.0, "from outside, the loop's start");
         assert_eq!(looping.starting(&page, 3.5), 3.5, "inside, where it is");
         assert_eq!(section_at(&page, 5.0), Some((1, 4)));
@@ -296,7 +349,13 @@ mod tests {
         let chart = crate::chart::OpenChart::new("Tune", text);
         let heard = crate::playback::heard(&chart).expect("it plays");
         let notes = |plays| {
-            let played = heard.clone().practised(Practice { plays, ..Practice::default() }, None);
+            let played = heard.clone().practised(
+                Practice {
+                    plays,
+                    ..Practice::default()
+                },
+                None,
+            );
             let notes = midi_item::MidiItem::of(&played.item).expect("MIDI").notes;
             let tune = notes.values().filter(|note| note.channel >= chart_midi::MELODY_CHANNEL).count();
             (notes.len() - tune, tune)
@@ -311,18 +370,47 @@ mod tests {
     fn a_song_practised_slower_comes_later_at_the_same_pitch() {
         let text = "Slow\n120bpm 4/4 #G\n\nVS 4\nG | C | D | G\n";
         let mut heard = crate::playback::heard(&crate::chart::OpenChart::new("Slow", text)).expect("heard");
-        let reference = Item { position: 1.0, length: 8.0, rate: 1.0, ..heard.item.clone() };
-        heard.references = vec![Reference { item: reference, file: "take.wav".into() }];
-        assert_eq!(heard.clone().practised(Practice::default(), None), heard, "at its own speed, as it is");
-        let half = heard.clone().practised(Practice { speed: 0.5, looped: Some((1, 2)), click: true, ..Practice::default() }, Some((2.0, 6.0)));
+        let reference = Item {
+            position: 1.0,
+            length: 8.0,
+            rate: 1.0,
+            ..heard.item.clone()
+        };
+        heard.references = vec![Reference {
+            item: reference,
+            file: "take.wav".into(),
+        }];
+        assert_eq!(
+            heard.clone().practised(Practice::default(), None),
+            heard,
+            "at its own speed, as it is"
+        );
+        let half = heard.clone().practised(
+            Practice {
+                speed: 0.5,
+                looped: Some((1, 2)),
+                click: true,
+                ..Practice::default()
+            },
+            Some((2.0, 6.0)),
+        );
         assert_eq!(half.tempo.bpm, 60.0);
-        assert_eq!((half.item.position, half.item.length), (heard.item.position * 2.0, heard.item.length * 2.0));
+        assert_eq!(
+            (half.item.position, half.item.length),
+            (heard.item.position * 2.0, heard.item.length * 2.0)
+        );
         let recorded = &half.references[0].item;
-        assert_eq!((recorded.position, recorded.length, recorded.rate, recorded.preserve_pitch), (2.0, 16.0, 0.5, true));
+        assert_eq!(
+            (recorded.position, recorded.length, recorded.rate, recorded.preserve_pitch),
+            (2.0, 16.0, 0.5, true)
+        );
         assert_eq!((half.looped, half.click), (Some((4.0, 12.0)), true));
         // A tempo change comes as many beats in, at its share of the speed.
         let changing = TempoMap::from_points(120.0, heard.tempo.signature, [TempoPoint::new(4.0, 90.0)]);
         let slowed = tempo_at(&changing, 0.5);
-        assert_eq!(slowed.points().iter().map(|point| (point.at, point.bpm)).collect::<Vec<_>>(), [(8.0, 45.0)]);
+        assert_eq!(
+            slowed.points().iter().map(|point| (point.at, point.bpm)).collect::<Vec<_>>(),
+            [(8.0, 45.0)]
+        );
     }
 }

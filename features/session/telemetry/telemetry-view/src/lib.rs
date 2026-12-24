@@ -233,7 +233,9 @@ pub fn TelemetrySettings(telemetry: Telemetry) -> Element {
 /// window with no choice to show ([`use_telemetry`]).
 #[component]
 pub fn SettingsButton(#[props(default = 28.0)] width: f64, #[props(default = 24.0)] height: f64) -> Element {
-    let Some(telemetry) = try_use_context::<Telemetry>() else { return rsx! {} };
+    let Some(telemetry) = try_use_context::<Telemetry>() else {
+        return rsx! {};
+    };
     let mut open = telemetry.settings;
     rsx! {
         div {

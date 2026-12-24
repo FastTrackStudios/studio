@@ -2,9 +2,9 @@
 // allocation tests of `no_alloc`, `parameters`, `real_time` count through it.
 architect::rt::count_allocations!();
 
-mod support;
 mod conformance;
 mod no_alloc;
 mod parameters;
 mod play;
 mod real_time;
+mod support;

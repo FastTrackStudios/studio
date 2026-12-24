@@ -131,8 +131,15 @@ fn a_hand_on_the_face_writes_the_engine() {
 #[test]
 fn typing_a_value_reads_it_in_the_controls_units() {
     let face = la2a();
-    close(face.typed("opto/peak_reduction", "55", DEFAULT_TEMPO).unwrap(), "la2a_peak_reduction", 0.55);
-    assert!(matches!(face.typed("opto/peak_reduction", "loud", DEFAULT_TEMPO), Err(Refused::Unreadable { .. })));
+    close(
+        face.typed("opto/peak_reduction", "55", DEFAULT_TEMPO).unwrap(),
+        "la2a_peak_reduction",
+        0.55,
+    );
+    assert!(matches!(
+        face.typed("opto/peak_reduction", "loud", DEFAULT_TEMPO),
+        Err(Refused::Unreadable { .. })
+    ));
     assert_eq!(
         face.text("opto/peak_reduction", &held(&[("la2a_peak_reduction", 0.55)])).as_deref(),
         Some("55")
@@ -321,7 +328,12 @@ fn the_power_switch_is_the_blocks_bypass_and_the_meter_switch_is_the_faces() {
 
 #[test]
 fn a_reversed_dial_runs_high_to_low() {
-    let text = LA2A.replace("range (0 100)\n        default 23.2", "range (100 0)\n        default 23.2").replace("label \"Peak Reduction\"\n        range (0 100)", "label \"Peak Reduction\"\n        range (100 0)");
+    let text = LA2A
+        .replace("range (0 100)\n        default 23.2", "range (100 0)\n        default 23.2")
+        .replace(
+            "label \"Peak Reduction\"\n        range (0 100)",
+            "label \"Peak Reduction\"\n        range (100 0)",
+        );
     let face = load(&text, &schema(), "reversed").unwrap();
     close(face.edit("opto/peak_reduction", 150.0).unwrap(), "la2a_peak_reduction", 1.0);
     let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.3)])).into_iter().collect();
@@ -356,28 +368,42 @@ fn files_face() -> Face {
 #[test]
 fn a_file_picker_writes_the_blocks_asset_or_its_state() {
     let face = files_face();
-    let held = Files { asset: None, state: Some(r#"{"amp":"a.nam","cab":"old.wav"}"#.into()) };
+    let held = Files {
+        asset: None,
+        state: Some(r#"{"amp":"a.nam","cab":"old.wav"}"#.into()),
+    };
     assert_eq!(face.file("amp/choose_capture", &held).as_deref(), Some("a.nam"));
     assert_eq!(face.file("nam/choose", &held), None);
-    let Some(FileEdit::State(Some(state))) = face.choose("amp/choose_capture", "b.nam", &held) else { panic!() };
+    let Some(FileEdit::State(Some(state))) = face.choose("amp/choose_capture", "b.nam", &held) else {
+        panic!()
+    };
     let state: serde_json::Value = serde_json::from_str(&state).unwrap();
     assert_eq!(state["amp"], "b.nam");
     assert_eq!(state["cab"], "old.wav", "the rest of the state kept");
-    assert_eq!(face.choose("nam/choose", "c.nam", &held), Some(FileEdit::Asset(Some("c.nam".into()))));
+    assert_eq!(
+        face.choose("nam/choose", "c.nam", &held),
+        Some(FileEdit::Asset(Some("c.nam".into())))
+    );
 }
 
 #[test]
 fn a_file_picker_says_where_its_file_goes() {
     let text = AMP.replace("state amp }", "}").replace("kind pro", "kind face\nalgorithm control");
     let all = load(&text, &schema(), "amp").unwrap_err().to_string();
-    assert!(all.contains("file amp/choose_capture: it goes into the block's asset or one field of its state"), "{all}");
+    assert!(
+        all.contains("file amp/choose_capture: it goes into the block's asset or one field of its state"),
+        "{all}"
+    );
 }
 
 #[test]
 fn a_view_shows_a_parameter_in_its_own_units_and_writes_nothing() {
     let text = LA2A.replace("ignores (macro1)", "ignores (macro1)\nviews {\n    \"opto/pr_view\" { param la2a_peak_reduction, range (0 1) }\n    \"opto/family\" { param profile, law @lookup{values (5 5 3)}, range (0 9) }\n}");
     let face = load(&text, &schema(), "views").unwrap();
-    let values: BTreeMap<String, f64> = face.values(&held(&[("la2a_peak_reduction", 0.4), ("profile", 2.0)])).into_iter().collect();
+    let values: BTreeMap<String, f64> = face
+        .values(&held(&[("la2a_peak_reduction", 0.4), ("profile", 2.0)]))
+        .into_iter()
+        .collect();
     assert!((values["opto/pr_view"] - 0.4).abs() < 1e-9);
     assert_eq!(values["opto/family"], 3.0);
     assert!(matches!(face.edit("opto/pr_view", 0.9), Err(Refused::NoControl { .. })));
@@ -391,7 +417,10 @@ fn a_package_serves_its_also_effects_and_refuses_twice() {
     let manifest = read(&text).expect("it reads");
     let serving = manifest.serving();
     assert_eq!(serving.len(), 2);
-    assert_eq!((serving[1].effect.as_str(), serving[1].id.as_str()), ("comp2", "fts.comp2.la2a-gray"));
+    assert_eq!(
+        (serving[1].effect.as_str(), serving[1].id.as_str()),
+        ("comp2", "fts.comp2.la2a-gray")
+    );
     assert!(serving[1].also.is_empty());
     let mut other = schema();
     other.effect = "comp2".into();
@@ -488,7 +517,12 @@ fn a_note_typed_on_a_time_is_its_length_at_the_tempo() {
 
 #[test]
 fn a_synced_view_needs_a_time_and_the_parameters_it_names() {
-    let text = DELAY.replace("synced {when time_sync, note div_l}", "synced {when sync, note div_l}").replace("param \"@bpm\", range (20 400)", "param mix, range (0 1), synced {when time_sync, note div_l}");
+    let text = DELAY
+        .replace("synced {when time_sync, note div_l}", "synced {when sync, note div_l}")
+        .replace(
+            "param \"@bpm\", range (20 400)",
+            "param mix, range (0 1), synced {when time_sync, note div_l}",
+        );
     let refusal = load(&text, &delay_schema(), "bad").unwrap_err();
     assert_eq!(refusal.reasons.len(), 2, "{refusal}");
     assert!(refusal.reasons.iter().any(|r| r.contains("no parameter \"sync\"")), "{refusal}");

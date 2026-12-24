@@ -54,7 +54,16 @@ fn one() -> f64 {
 impl Slot {
     /// `effect`, on, fully wet, as it loads.
     pub fn new(id: BlockId, effect: EffectId, name: impl Into<String>) -> Slot {
-        Slot { id, effect, name: name.into(), enabled: true, offline: false, wet: 1.0, params: Vec::new(), state: None }
+        Slot {
+            id,
+            effect,
+            name: name.into(),
+            enabled: true,
+            offline: false,
+            wet: 1.0,
+            params: Vec::new(),
+            state: None,
+        }
     }
 
     /// The value set on parameter `index`, if one is.

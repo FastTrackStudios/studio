@@ -59,8 +59,8 @@ use std::{
 
 use parameters::{Normalized, Parameter, ParameterId};
 use plugin_host::{
-    Descriptor, EditorToken, EditorWindows, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, MainLoop, ParameterChange, PluginError, PluginHost, PluginId,
-    ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
+    Descriptor, EditorToken, EditorWindows, Format, Health, Instance, InstanceAction, InstanceId, Lifecycle, MainLoop, ParameterChange,
+    PluginError, PluginHost, PluginId, ReloadError, ReloadReport, Reloading, ScanFailure, ScanReport, State,
 };
 use vst3::Steinberg::{TUID, Vst::IAudioProcessorTrait};
 
@@ -231,7 +231,12 @@ impl Vst3Host {
         instance: InstanceId,
         job: impl FnOnce(&mut Hosted) -> Result<R, PluginError> + Send + 'static,
     ) -> Result<R, PluginError> {
-        self.call(move |state| job(state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?))
+        self.call(move |state| {
+            job(state
+                .instances
+                .get_mut(&instance)
+                .ok_or(PluginError::NoSuchInstance { id: instance })?)
+        })
     }
 }
 
@@ -286,8 +291,10 @@ fn adopt(state: &mut HostState, mut found: ScanReport, whole: bool) -> ScanRepor
         state.found.retain(|id, _| state.health.get(id).is_some_and(Health::is_blocked));
         state.scanned = true;
     }
-    let (kept, blocked): (Vec<Descriptor>, Vec<Descriptor>) =
-        found.found.drain(..).partition(|descriptor| !state.health.get(&descriptor.id).is_some_and(Health::is_blocked));
+    let (kept, blocked): (Vec<Descriptor>, Vec<Descriptor>) = found
+        .found
+        .drain(..)
+        .partition(|descriptor| !state.health.get(&descriptor.id).is_some_and(Health::is_blocked));
     found.blocked.extend(blocked.into_iter().map(|descriptor| descriptor.id));
     for descriptor in kept {
         match objects::class_id_of(&descriptor.id.id) {
@@ -385,11 +392,18 @@ impl PluginHost for Vst3Host {
         let offline = self.0.setup.offline;
         self.call(move |state| {
             if let Some(Health::Blocked { why }) = state.health.get(&id) {
-                return Err(PluginError::Blocked { id: id.to_string(), why: why.clone() });
+                return Err(PluginError::Blocked {
+                    id: id.to_string(),
+                    why: why.clone(),
+                });
             }
             let failed = |why: String| PluginError::LoadFailed { id: id.to_string(), why };
             let bundle = PathBuf::from(descriptor.path.clone().unwrap_or_default());
-            let class = state.found.get(&id).map(|(_, class)| *class).ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
+            let class = state
+                .found
+                .get(&id)
+                .map(|(_, class)| *class)
+                .ok_or(PluginError::NoSuchPlugin { id: id.to_string() })?;
             let module = module_of(state, &bundle).map_err(failed)?;
             let mut made = Made::new(module, &class).map_err(failed)?;
             made.offline = offline;
@@ -412,7 +426,10 @@ impl PluginHost for Vst3Host {
 
     fn release(&self, instance: InstanceId) -> Result<(), PluginError> {
         self.call(move |state| {
-            let hosted = state.instances.remove(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+            let hosted = state
+                .instances
+                .remove(&instance)
+                .ok_or(PluginError::NoSuchInstance { id: instance })?;
             if hosted.lifecycle.is_processing() {
                 // SAFETY: a live processor, stopped before its component goes.
                 unsafe { hosted.made.processor.setProcessing(0) };
@@ -441,10 +458,12 @@ impl PluginHost for Vst3Host {
         self.with_instance(action.instance(), move |hosted| {
             let next = hosted.lifecycle.apply(&action)?;
             match action {
-                InstanceAction::Activate { rate, max_frames, .. } => hosted
-                    .made
-                    .activate(rate, max_frames)
-                    .map_err(|why| PluginError::LoadFailed { id: hosted.plugin.to_string(), why })?,
+                InstanceAction::Activate { rate, max_frames, .. } => {
+                    hosted.made.activate(rate, max_frames).map_err(|why| PluginError::LoadFailed {
+                        id: hosted.plugin.to_string(),
+                        why,
+                    })?
+                }
                 InstanceAction::Deactivate { .. } => hosted.made.deactivate(),
                 // SAFETY: a live, active processor.
                 InstanceAction::StartProcessing { .. } => unsafe {
@@ -461,7 +480,9 @@ impl PluginHost for Vst3Host {
     }
 
     fn parameters(&self, instance: InstanceId) -> Result<Vec<Parameter>, PluginError> {
-        self.with_instance(instance, |hosted| Ok(hosted.made.parameters.iter().map(|(_, parameter)| parameter.clone()).collect()))
+        self.with_instance(instance, |hosted| {
+            Ok(hosted.made.parameters.iter().map(|(_, parameter)| parameter.clone()).collect())
+        })
     }
 
     fn value(&self, instance: InstanceId, parameter: ParameterId) -> Result<Normalized, PluginError> {
@@ -547,7 +568,10 @@ impl PluginHost for Vst3Host {
     fn open_editor(&self, instance: InstanceId) -> Result<EditorToken, PluginError> {
         let (editors, windows) = (self.0.setup.editors, self.0.setup.windows.clone());
         self.call(move |state| {
-            let hosted = state.instances.get_mut(&instance).ok_or(PluginError::NoSuchInstance { id: instance })?;
+            let hosted = state
+                .instances
+                .get_mut(&instance)
+                .ok_or(PluginError::NoSuchInstance { id: instance })?;
             if let Some(editor) = &hosted.editor {
                 return Ok(editor.token);
             }
@@ -555,7 +579,13 @@ impl PluginHost for Vst3Host {
                 return Err(PluginError::NoEditor);
             }
             let view = hosted.made.view().ok_or(PluginError::NoEditor)?;
-            let editor = Editor::open(view, EditorToken(instance.0), hosted.plugin.to_string(), windows.as_ref(), &state.run_loop)?;
+            let editor = Editor::open(
+                view,
+                EditorToken(instance.0),
+                hosted.plugin.to_string(),
+                windows.as_ref(),
+                &state.run_loop,
+            )?;
             let token = editor.token;
             hosted.editor = Some(editor);
             Ok(token)
@@ -590,7 +620,12 @@ impl PluginHost for Vst3Host {
 /// `value` on the nearest of parameter `id`'s steps, if it has steps: a
 /// VST3 parameter of `stepCount` n is at `k / n`.
 fn on_its_step(hosted: &Hosted, id: u32, value: Normalized) -> Normalized {
-    let steps = hosted.made.parameters.iter().find(|(known, _)| *known == id).map(|(_, parameter)| parameter.steps);
+    let steps = hosted
+        .made
+        .parameters
+        .iter()
+        .find(|(known, _)| *known == id)
+        .map(|(_, parameter)| parameter.steps);
     match steps {
         Some(parameters::Steps::Count(count)) if count >= 2 => {
             let last = f64::from(count - 1);
@@ -622,7 +657,14 @@ impl Reloading for Vst3Host {
         }
         let instances: Vec<InstanceId> = {
             let wanted = bundle.clone();
-            self.call(move |state| state.instances.iter().filter(|(_, hosted)| hosted.bundle == wanted).map(|(id, _)| *id).collect())
+            self.call(move |state| {
+                state
+                    .instances
+                    .iter()
+                    .filter(|(_, hosted)| hosted.bundle == wanted)
+                    .map(|(id, _)| *id)
+                    .collect()
+            })
         };
         if instances.is_empty() {
             return Err(ReloadError::NoInstances { path });
@@ -662,7 +704,12 @@ impl Reloading for Vst3Host {
 
 /// `instance` made again from `module`, with its state and lifecycle (an
 /// open editor opened again, in a new window).
-fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, windows: Option<&Arc<dyn EditorWindows>>) -> Result<u64, String> {
+fn remake(
+    state: &mut HostState,
+    instance: InstanceId,
+    module: &Rc<Module>,
+    windows: Option<&Arc<dyn EditorWindows>>,
+) -> Result<u64, String> {
     let hosted = state.instances.get_mut(&instance).ok_or("gone")?;
     let saved = hosted.made.save();
     let mut made = Made::new(Rc::clone(module), &hosted.class)?;
@@ -689,7 +736,10 @@ fn remake(state: &mut HostState, instance: InstanceId, module: &Rc<Module>, wind
     }
     if reopen {
         let title = hosted.plugin.to_string();
-        hosted.editor = hosted.made.view().and_then(|view| Editor::open(view, EditorToken(instance.0), title, windows, &state.run_loop).ok());
+        hosted.editor = hosted
+            .made
+            .view()
+            .and_then(|view| Editor::open(view, EditorToken(instance.0), title, windows, &state.run_loop).ok());
     }
     Ok(saved.0.len() as u64)
 }

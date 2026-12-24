@@ -64,7 +64,9 @@ pub struct View {
 
 impl PartialEq for View {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.zooming.0, &other.zooming.0) && Rc::ptr_eq(&self.pointer_line, &other.pointer_line) && Rc::ptr_eq(&self.meter_hz, &other.meter_hz)
+        Rc::ptr_eq(&self.zooming.0, &other.zooming.0)
+            && Rc::ptr_eq(&self.pointer_line, &other.pointer_line)
+            && Rc::ptr_eq(&self.meter_hz, &other.meter_hz)
     }
 }
 
@@ -941,8 +943,17 @@ mod tests {
         assert!(SEEK_PREROLLS.contains(&project::SeekPreroll::default().ms));
         assert!(SEEK_PREROLLS.iter().all(|ms| *ms <= project::MAX_SEEK_PREROLL_MS));
         use project::SeekPrerollAction as A;
-        assert_eq!(AudioChange::SeekPrerollPlayback(false).action(), actions::Action::SeekPreroll(A::SetForPlayback { on: false }));
-        assert_eq!(AudioChange::SeekPrerollLiveInput(true).action(), actions::Action::SeekPreroll(A::SetForLiveInput { on: true }));
-        assert_eq!(AudioChange::SeekPrerollLength(200).action(), actions::Action::SeekPreroll(A::SetLength { ms: 200 }));
+        assert_eq!(
+            AudioChange::SeekPrerollPlayback(false).action(),
+            actions::Action::SeekPreroll(A::SetForPlayback { on: false })
+        );
+        assert_eq!(
+            AudioChange::SeekPrerollLiveInput(true).action(),
+            actions::Action::SeekPreroll(A::SetForLiveInput { on: true })
+        );
+        assert_eq!(
+            AudioChange::SeekPrerollLength(200).action(),
+            actions::Action::SeekPreroll(A::SetLength { ms: 200 })
+        );
     }
 }

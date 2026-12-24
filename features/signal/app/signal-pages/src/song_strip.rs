@@ -47,7 +47,11 @@ pub fn bar_song(session: Option<&ProjectState>, sections: &[SongSection], length
                 .iter()
                 .enumerate()
                 .map(|(k, section)| {
-                    let named = regions.iter().enumerate().skip(from).find(|(_, region)| region.name.eq_ignore_ascii_case(section.name.trim()));
+                    let named = regions
+                        .iter()
+                        .enumerate()
+                        .skip(from)
+                        .find(|(_, region)| region.name.eq_ignore_ascii_case(section.name.trim()));
                     match named {
                         Some((at, region)) => {
                             from = at + 1;
@@ -67,7 +71,9 @@ pub fn bar_song(session: Option<&ProjectState>, sections: &[SongSection], length
         return BarSong::default();
     }
     let count = sections.len() as f64;
-    let each = length.filter(|length| *length > 0.0).map_or(SECTION_SECONDS, |length| length / count);
+    let each = length
+        .filter(|length| *length > 0.0)
+        .map_or(SECTION_SECONDS, |length| length / count);
     let starts: Vec<f64> = (0..sections.len()).map(|k| k as f64 * each).collect();
     let regions = sections.iter().zip(&starts).enumerate().map(|(k, (section, start))| Region {
         color: Some(SECTION_COLOURS[k % SECTION_COLOURS.len()]),
@@ -154,8 +160,7 @@ pub fn SongStrip(
     /// The transport: play or stop the followed show.
     #[props(default)]
     transport: StripTransport,
-    #[props(default)]
-    on_play: Option<EventHandler<bool>>,
+    #[props(default)] on_play: Option<EventHandler<bool>>,
     /// A section back (`false`) or on (`true`), as the pedal steps.
     #[props(default)]
     on_section: Option<EventHandler<bool>>,
@@ -230,7 +235,11 @@ pub fn SongStrip(
 
 /// The play button's ground: green while the show plays.
 fn play_fill(transport: StripTransport) -> &'static str {
-    if transport.playing { "rgba(34,197,94,0.28)" } else { "rgba(255,255,255,0.06)" }
+    if transport.playing {
+        "rgba(34,197,94,0.28)"
+    } else {
+        "rgba(255,255,255,0.06)"
+    }
 }
 
 #[cfg(test)]
@@ -248,7 +257,10 @@ mod tests {
     }
 
     fn session(regions: &[(&str, f64, f64)]) -> ProjectState {
-        let regions = regions.iter().enumerate().map(|(k, (name, start, end))| Region::new(MarkId(k as u64 + 1), *start, *end, *name));
+        let regions = regions
+            .iter()
+            .enumerate()
+            .map(|(k, (name, start, end))| Region::new(MarkId(k as u64 + 1), *start, *end, *name));
         ProjectState {
             marks: Marks::from_parts([], regions, []),
             ..ProjectState::default()
@@ -260,19 +272,43 @@ mod tests {
         let bar = bar_song(None, &cues(&["Intro", "Verse", "Chorus"]), Some(90.0));
         assert_eq!(bar.starts, [0.0, 30.0, 60.0]);
         let song = progress_view_model::song(&bar.project);
-        assert_eq!(song.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Intro", "Verse", "Chorus"]);
-        assert_eq!(bar_song(None, &cues(&["A", "B"]), None).starts, [0.0, SECTION_SECONDS], "unknown length: each its own stretch");
-        assert_eq!(bar_song(None, &[], Some(90.0)), BarSong::default(), "no sections, nothing on the bar");
+        assert_eq!(
+            song.sections.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            ["Intro", "Verse", "Chorus"]
+        );
+        assert_eq!(
+            bar_song(None, &cues(&["A", "B"]), None).starts,
+            [0.0, SECTION_SECONDS],
+            "unknown length: each its own stretch"
+        );
+        assert_eq!(
+            bar_song(None, &[], Some(90.0)),
+            BarSong::default(),
+            "no sections, nothing on the bar"
+        );
     }
 
     #[test]
     fn the_sessions_sections_are_the_bar_and_each_cue_lands_on_its_name() {
-        let own = session(&[("Intro", 0.0, 8.0), ("Verse", 8.0, 40.0), ("Chorus", 40.0, 70.0), ("Verse", 70.0, 100.0)]);
+        let own = session(&[
+            ("Intro", 0.0, 8.0),
+            ("Verse", 8.0, 40.0),
+            ("Chorus", 40.0, 70.0),
+            ("Verse", 70.0, 100.0),
+        ]);
         let bar = bar_song(Some(&own), &cues(&["Intro", "Verse", "Chorus", "Verse", "Outro"]), Some(200.0));
         assert_eq!(bar.project, own);
-        assert_eq!(bar.starts, [0.0, 8.0, 40.0, 70.0, 0.0], "names in order; one not in the session at its place, else the start");
+        assert_eq!(
+            bar.starts,
+            [0.0, 8.0, 40.0, 70.0, 0.0],
+            "names in order; one not in the session at its place, else the start"
+        );
         let empty = ProjectState::default();
-        assert_eq!(bar_song(Some(&empty), &cues(&["A"]), Some(10.0)).starts, [0.0], "a session with no sections: the cue sheet's");
+        assert_eq!(
+            bar_song(Some(&empty), &cues(&["A"]), Some(10.0)).starts,
+            [0.0],
+            "a session with no sections: the cue sheet's"
+        );
     }
 
     #[test]

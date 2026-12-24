@@ -84,7 +84,9 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
         }
         Destination::Off(Why::NoKey) => {
             registry.init();
-            tracing::warn!("telemetry off: this build has no ingest key (FTS_OTLP_INGEST_KEY) and OTEL_EXPORTER_OTLP_ENDPOINT names no collector");
+            tracing::warn!(
+                "telemetry off: this build has no ingest key (FTS_OTLP_INGEST_KEY) and OTEL_EXPORTER_OTLP_ENDPOINT names no collector"
+            );
             return Ok(Telemetry { export: None });
         }
         Destination::Named(endpoint) => {
@@ -93,7 +95,10 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
                 tracing::info!(%endpoint, "telemetry not exported: no collector answers there (OTEL_EXPORTER_OTLP_ENDPOINT names one)");
                 return Ok(Telemetry { export: None });
             }
-            (SpanExporter::builder().with_http().build()?, MetricExporter::builder().with_http().build()?)
+            (
+                SpanExporter::builder().with_http().build()?,
+                MetricExporter::builder().with_http().build()?,
+            )
         }
         Destination::Default { key } => {
             // No probe: the app starts at once whether or not the network is up.
@@ -118,7 +123,10 @@ pub fn init(service: &'static str) -> Result<Telemetry, TelemetryError> {
     // What an install says about itself: its random id, the build, the OS. Never a host name or account.
     // `FTS_MACHINE_LABEL` ("voyager") is for our own machines to set, so an agent can ask for "Signal on
     // Voyager"; an install doesn't set it, and nothing is made from the host name.
-    let machine = std::env::var("FTS_MACHINE_LABEL").ok().map(|label| label.trim().to_string()).filter(|label| !label.is_empty());
+    let machine = std::env::var("FTS_MACHINE_LABEL")
+        .ok()
+        .map(|label| label.trim().to_string())
+        .filter(|label| !label.is_empty());
     let resource = Resource::builder()
         .with_service_name(service)
         .with_attributes(
@@ -167,7 +175,10 @@ pub const DEFAULT_FILTER: &str = "info,loro_internal=warn,loro=warn";
 /// `level`, with the dependencies that instrument their insides at it
 /// (Loro) held at warn: what's exported.
 fn quiet_dependencies(level: LevelFilter) -> tracing_subscriber::filter::Targets {
-    tracing_subscriber::filter::Targets::new().with_default(level).with_target("loro_internal", LevelFilter::WARN).with_target("loro", LevelFilter::WARN)
+    tracing_subscriber::filter::Targets::new()
+        .with_default(level)
+        .with_target("loro_internal", LevelFilter::WARN)
+        .with_target("loro", LevelFilter::WARN)
 }
 
 /// How long the collector has to answer at start, unless
@@ -234,7 +245,9 @@ enum Destination {
     /// exporters read its credentials from `OTEL_EXPORTER_OTLP_HEADERS`.
     Named(String),
     /// [`DEFAULT_ENDPOINT`], with this key in [`KEY_HEADER`].
-    Default { key: IngestKey },
+    Default {
+        key: IngestKey,
+    },
 }
 
 /// Where telemetry goes, from the environment (`var`) and the key the build
@@ -246,7 +259,10 @@ fn destination(var: impl Fn(&str) -> Option<String>, baked: Option<&str>) -> Des
     if privacy::switched_off_by(&var).is_some() {
         return Destination::Off(Why::Disabled);
     }
-    if let Some(endpoint) = ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"].into_iter().find_map(set) {
+    if let Some(endpoint) = ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"]
+        .into_iter()
+        .find_map(set)
+    {
         return Destination::Named(endpoint);
     }
     match set("FTS_OTLP_INGEST_KEY").or_else(|| baked.map(str::trim).filter(|key| !key.is_empty()).map(String::from)) {
@@ -265,8 +281,14 @@ fn host_and_port(endpoint: &str) -> Option<String> {
     };
     let authority = rest.split(['/', '?', '#']).next().filter(|authority| !authority.is_empty())?;
     let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    let has_port = authority.rsplit_once(':').is_some_and(|(host, port)| !host.ends_with(':') && port.parse::<u16>().is_ok() && !host.is_empty());
-    Some(if has_port { authority.to_string() } else { format!("{authority}:{port}") })
+    let has_port = authority
+        .rsplit_once(':')
+        .is_some_and(|(host, port)| !host.ends_with(':') && port.parse::<u16>().is_ok() && !host.is_empty());
+    Some(if has_port {
+        authority.to_string()
+    } else {
+        format!("{authority}:{port}")
+    })
 }
 
 /// Whether anything listens at `endpoint`: a TCP connection within
@@ -274,7 +296,9 @@ fn host_and_port(endpoint: &str) -> Option<String> {
 fn answers(endpoint: &str) -> bool {
     use std::net::{TcpStream, ToSocketAddrs};
     let Some(address) = host_and_port(endpoint) else { return false };
-    address.to_socket_addrs().is_ok_and(|mut addresses| addresses.any(|at| TcpStream::connect_timeout(&at, probe()).is_ok()))
+    address
+        .to_socket_addrs()
+        .is_ok_and(|mut addresses| addresses.any(|at| TcpStream::connect_timeout(&at, probe()).is_ok()))
 }
 
 impl Telemetry {
@@ -287,9 +311,10 @@ impl Telemetry {
     /// that must not wait (a crash report, when the app may go down again).
     pub fn flush(&self) {
         if let Some((traces, _)) = &self.export
-            && let Err(why) = traces.force_flush() {
-                tracing::debug!(error = %why, "telemetry: flush failed");
-            }
+            && let Err(why) = traces.force_flush()
+        {
+            tracing::debug!(error = %why, "telemetry: flush failed");
+        }
     }
 }
 
@@ -321,26 +346,65 @@ mod tests {
         use super::{Destination::*, Why, destination};
         let default = |text: &str| Default { key: key(text) };
 
-        assert_eq!(destination(env(&[]), Some("baked")), default("baked"), "an install: the default endpoint, the key it carries");
-        assert_eq!(destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), Some("baked")), default("run"), "a run-time key beats the baked one");
-        assert_eq!(destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), None), default("run"), "and stands in for a build with none");
+        assert_eq!(
+            destination(env(&[]), Some("baked")),
+            default("baked"),
+            "an install: the default endpoint, the key it carries"
+        );
+        assert_eq!(
+            destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), Some("baked")),
+            default("run"),
+            "a run-time key beats the baked one"
+        );
+        assert_eq!(
+            destination(env(&[("FTS_OTLP_INGEST_KEY", "run")]), None),
+            default("run"),
+            "and stands in for a build with none"
+        );
         assert_eq!(destination(env(&[]), None), Off(Why::NoKey), "no key, no collector: off");
         assert_eq!(destination(env(&[]), Some("  ")), Off(Why::NoKey), "a blank key is none");
 
         let named = |pairs: &[(&str, &str)]| destination(env(pairs), Some("baked"));
-        assert_eq!(named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]), Named("http://box:4318".into()), "a named collector beats the default");
         assert_eq!(
-            named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318"), ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://traces:1")]),
+            named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]),
+            Named("http://box:4318".into()),
+            "a named collector beats the default"
+        );
+        assert_eq!(
+            named(&[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318"),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://traces:1")
+            ]),
             Named("http://traces:1".into()),
             "the traces' own first"
         );
-        assert_eq!(named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "  ")]), default("baked"), "an empty endpoint is unset");
+        assert_eq!(
+            named(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "  ")]),
+            default("baked"),
+            "an empty endpoint is unset"
+        );
 
-        for off in [("OTEL_SDK_DISABLED", "true"), ("OTEL_SDK_DISABLED", " TRUE "), ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "true"), ("FTS_TELEMETRY", "off"), ("FTS_TELEMETRY", "OFF"), ("FTS_TELEMETRY", "0")] {
+        for off in [
+            ("OTEL_SDK_DISABLED", "true"),
+            ("OTEL_SDK_DISABLED", " TRUE "),
+            ("DO_NOT_TRACK", "1"),
+            ("DO_NOT_TRACK", "true"),
+            ("FTS_TELEMETRY", "off"),
+            ("FTS_TELEMETRY", "OFF"),
+            ("FTS_TELEMETRY", "0"),
+        ] {
             assert_eq!(named(&[off]), Off(Why::Disabled), "{off:?}");
-            assert_eq!(named(&[off, ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]), Off(Why::Disabled), "off wins over a named collector: {off:?}");
+            assert_eq!(
+                named(&[off, ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://box:4318")]),
+                Off(Why::Disabled),
+                "off wins over a named collector: {off:?}"
+            );
         }
-        assert_eq!(named(&[("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("OTEL_SDK_DISABLED", "false")]), default("baked"), "the other values leave it on");
+        assert_eq!(
+            named(&[("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("OTEL_SDK_DISABLED", "false")]),
+            default("baked"),
+            "the other values leave it on"
+        );
     }
 
     /// What an install says about itself carries no host name, user or process:
@@ -350,7 +414,12 @@ mod tests {
         let resource = super::Resource::builder().with_service_name("signal").build();
         let keys: Vec<String> = resource.iter().map(|(key, _)| key.as_str().to_string()).collect();
         for key in &keys {
-            assert!(!["host.name", "host.id", "user.", "process.", "os.description", "device.id"].iter().any(|bad| key.starts_with(bad)), "{key} in {keys:?}");
+            assert!(
+                !["host.name", "host.id", "user.", "process.", "os.description", "device.id"]
+                    .iter()
+                    .any(|bad| key.starts_with(bad)),
+                "{key} in {keys:?}"
+            );
         }
         assert!(keys.iter().any(|key| key == "service.name"), "{keys:?}");
     }
@@ -388,13 +457,17 @@ mod tests {
 
     #[test]
     fn it_exports_unless_told_not_to() {
-        let exporting = |value: Option<&str>| crate::privacy::switched_off_by(|name| value.filter(|_| name == "OTEL_SDK_DISABLED").map(str::to_owned)).is_none();
+        let exporting = |value: Option<&str>| {
+            crate::privacy::switched_off_by(|name| value.filter(|_| name == "OTEL_SDK_DISABLED").map(str::to_owned)).is_none()
+        };
         assert!(exporting(None));
         // Loro's own info spans aren't printed or exported by default.
         let filter = tracing_subscriber::EnvFilter::new(super::DEFAULT_FILTER);
         assert!(filter.to_string().contains("loro_internal=warn"), "{filter}");
         let exported = super::quiet_dependencies(super::LevelFilter::INFO);
-        assert!(!exported.would_enable("loro_internal::oplog", &tracing::Level::INFO) && exported.would_enable("studio", &tracing::Level::INFO));
+        assert!(
+            !exported.would_enable("loro_internal::oplog", &tracing::Level::INFO) && exported.would_enable("studio", &tracing::Level::INFO)
+        );
         assert!(exporting(Some("false")) && exporting(Some("")));
         assert!(!exporting(Some("true")) && !exporting(Some("TRUE")) && !exporting(Some(" true ")));
     }

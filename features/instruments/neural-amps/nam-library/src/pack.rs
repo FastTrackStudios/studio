@@ -129,9 +129,8 @@ pub fn load_packs(packs_dir: &Path) -> Result<Vec<PackDefinition>, NamError> {
 
     for entry in entries {
         let contents = std::fs::read_to_string(entry.path())?;
-        let pack: PackDefinition = serde_json::from_str(&contents).map_err(|e| {
-            NamError::ParseError(format!("parsing {}: {}", entry.path().display(), e))
-        })?;
+        let pack: PackDefinition =
+            serde_json::from_str(&contents).map_err(|e| NamError::ParseError(format!("parsing {}: {}", entry.path().display(), e)))?;
         packs.push(pack);
     }
 
@@ -144,43 +143,26 @@ pub fn tags_for_file(pack: &PackDefinition, filename: &str) -> TagSet {
     let mut tags = TagSet::default();
 
     // Vendor
-    tags.insert(
-        StructuredTag::new(TagCategory::Vendor, pack.vendor.to_lowercase())
-            .with_source(TagSource::Imported),
-    );
+    tags.insert(StructuredTag::new(TagCategory::Vendor, pack.vendor.to_lowercase()).with_source(TagSource::Imported));
 
     // Category → Block tag
-    tags.insert(
-        StructuredTag::new(TagCategory::Block, pack.category.as_str())
-            .with_source(TagSource::Imported),
-    );
+    tags.insert(StructuredTag::new(TagCategory::Block, pack.category.as_str()).with_source(TagSource::Imported));
 
     // Gear model
     if let Some(ref model) = pack.gear_model {
-        tags.insert(
-            StructuredTag::new(TagCategory::Module, model.to_lowercase())
-                .with_source(TagSource::Imported),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Module, model.to_lowercase()).with_source(TagSource::Imported));
     }
 
     // Default tone (overridable per-file)
     let file_override = pack.files.get(filename);
-    let tone = file_override
-        .and_then(|f| f.tone.as_deref())
-        .or(pack.default_tone.as_deref());
+    let tone = file_override.and_then(|f| f.tone.as_deref()).or(pack.default_tone.as_deref());
     if let Some(tone) = tone {
-        tags.insert(
-            StructuredTag::new(TagCategory::Tone, tone.to_lowercase())
-                .with_source(TagSource::Imported),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Tone, tone.to_lowercase()).with_source(TagSource::Imported));
     }
 
     // Pack-level characters
     for ch in &pack.characters {
-        tags.insert(
-            StructuredTag::new(TagCategory::Character, ch.to_lowercase())
-                .with_source(TagSource::Imported),
-        );
+        tags.insert(StructuredTag::new(TagCategory::Character, ch.to_lowercase()).with_source(TagSource::Imported));
     }
 
     // Per-file overrides
@@ -188,20 +170,13 @@ pub fn tags_for_file(pack: &PackDefinition, filename: &str) -> TagSet {
         // Boost pedal
         if let Some(ref pedal) = overrides.boost_pedal {
             tags.insert(
-                StructuredTag::new(
-                    TagCategory::Module,
-                    format!("boost:{}", pedal.to_lowercase()),
-                )
-                .with_source(TagSource::Imported),
+                StructuredTag::new(TagCategory::Module, format!("boost:{}", pedal.to_lowercase())).with_source(TagSource::Imported),
             );
         }
 
         // File-specific characters
         for ch in &overrides.characters {
-            tags.insert(
-                StructuredTag::new(TagCategory::Character, ch.to_lowercase())
-                    .with_source(TagSource::Imported),
-            );
+            tags.insert(StructuredTag::new(TagCategory::Character, ch.to_lowercase()).with_source(TagSource::Imported));
         }
 
         // Custom tags (pre-formatted as "category:value")
@@ -213,11 +188,7 @@ pub fn tags_for_file(pack: &PackDefinition, filename: &str) -> TagSet {
     // Modeled by
     if let Some(ref modeler) = pack.modeled_by {
         tags.insert(
-            StructuredTag::new(
-                TagCategory::Vendor,
-                format!("modeler:{}", modeler.to_lowercase()),
-            )
-            .with_source(TagSource::Imported),
+            StructuredTag::new(TagCategory::Vendor, format!("modeler:{}", modeler.to_lowercase())).with_source(TagSource::Imported),
         );
     }
 
@@ -227,10 +198,7 @@ pub fn tags_for_file(pack: &PackDefinition, filename: &str) -> TagSet {
 /// Given a filename, find the pack that owns it.
 /// Matches against both the pack's `files` map and the pack's directory.
 #[must_use]
-pub fn find_pack_for_file<'a>(
-    packs: &'a [PackDefinition],
-    relative_path: &str,
-) -> Option<&'a PackDefinition> {
+pub fn find_pack_for_file<'a>(packs: &'a [PackDefinition], relative_path: &str) -> Option<&'a PackDefinition> {
     // First: check if filename is explicitly listed in any pack's files map
     let filename = std::path::Path::new(relative_path)
         .file_name()
@@ -314,11 +282,7 @@ mod tests {
         let tags = tags_for_file(&pack, "ENGL Fireball+Ts9.nam");
 
         // Should have boost pedal as module tag
-        let module_tags: Vec<_> = tags
-            .by_category(TagCategory::Module)
-            .iter()
-            .map(|t| t.value.clone())
-            .collect();
+        let module_tags: Vec<_> = tags.by_category(TagCategory::Module).iter().map(|t| t.value.clone()).collect();
         assert!(module_tags.iter().any(|v| v.contains("boost:ts9")));
     }
 
@@ -328,11 +292,7 @@ mod tests {
         let tags = tags_for_file(&pack, "ENGL Fireball Clean.nam");
 
         // Tone should be overridden to "clean" instead of pack default "high-gain"
-        let tone_tags: Vec<_> = tags
-            .by_category(TagCategory::Tone)
-            .iter()
-            .map(|t| t.value.clone())
-            .collect();
+        let tone_tags: Vec<_> = tags.by_category(TagCategory::Tone).iter().map(|t| t.value.clone()).collect();
         assert!(tone_tags.contains(&"clean".to_string()));
         assert!(!tone_tags.contains(&"high-gain".to_string()));
     }

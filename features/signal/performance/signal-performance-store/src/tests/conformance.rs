@@ -1,7 +1,7 @@
 //! The files under a fresh folder keep the contract's promises.
 
-use signal_performance::{PresetError, Profile, RigFiles, presets::BlockPreset};
 use crate::Files;
+use signal_performance::{PresetError, Profile, RigFiles, presets::BlockPreset};
 
 /// The files in a folder of their own, gone with them.
 struct InFolder {
@@ -11,7 +11,10 @@ struct InFolder {
 
 fn fresh() -> InFolder {
     let folder = tempfile::tempdir().expect("a folder");
-    InFolder { files: Files::under(folder.path().to_owned(), folder.path().join("profiles/p.json")), _folder: folder }
+    InFolder {
+        files: Files::under(folder.path().to_owned(), folder.path().join("profiles/p.json")),
+        _folder: folder,
+    }
 }
 
 impl RigFiles for InFolder {

@@ -55,9 +55,9 @@
 extern crate alloc;
 
 mod declared;
-mod import_step;
 mod document;
 mod hand;
+mod import_step;
 pub mod store;
 mod time;
 mod timing;
@@ -71,10 +71,10 @@ use fixture::Attribute;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub use import_step::ShowImportStep;
 pub use declared::{Declarations, Declared, DeclaredAction, DeclaredError};
 pub use document::{Cue, CueId, CueList, CueListId, EffectPart, Finding, Json, Library, ListRestart, Part, Severity, ShowDocument};
 pub use hand::{HandAction, HandError, hand_schema};
+pub use import_step::ShowImportStep;
 pub use store::StoreMode;
 pub use time::{Bars, Position};
 pub use timing::{
@@ -105,7 +105,10 @@ pub enum Layer {
 /// Everything anyone can do to a show. A cue is named by its list and id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
-#[expect(clippy::large_enum_variant, reason = "an action is built once and sent; boxing a variant would change every caller")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an action is built once and sent; boxing a variant would change every caller"
+)]
 pub enum ShowAction {
     /// Name the show.
     RenameShow { name: String },
@@ -164,11 +167,7 @@ pub enum ShowAction {
     /// a sound band.
     SetTrigger { list: CueListId, cue: CueId, trig: Trig },
     /// Where the cue sits in the song, or nowhere.
-    SetPosition {
-        list: CueListId,
-        cue: CueId,
-        at: Option<Position>,
-    },
+    SetPosition { list: CueListId, cue: CueId, at: Option<Position> },
     /// Whether a cue's lights move to their places while they're dark, before it's taken.
     SetMoveInBlack { list: CueListId, cue: CueId, mib: Mib },
     /// The tracking switches: block, assert, cue-only.
@@ -319,7 +318,12 @@ impl ShowDocument {
     /// on, or why it's refused: an entry with no name. The rule of the
     /// `SetLibrary` action `features/lighting/WIRING.md` asks for.
     pub fn set_library(&self, library: &Library) -> Result<ShowDocument, ShowError> {
-        let names = library.effects.keys().chain(library.bundles.keys()).chain(library.looks.keys()).chain(library.tricks.keys());
+        let names = library
+            .effects
+            .keys()
+            .chain(library.bundles.keys())
+            .chain(library.looks.keys())
+            .chain(library.tricks.keys());
         if names.into_iter().any(|name| name.trim().is_empty()) {
             return Err(ShowError::UnnamedInLibrary);
         }
@@ -514,13 +518,20 @@ impl ShowDocument {
                     Some(Part::Effect(effect)) => {
                         effect.params.insert(name.clone(), *value);
                     }
-                    Some(Part::Bundle { .. } | Part::Look { .. } | Part::Recipe { .. }) => return Err(ShowError::NotAnEffect { index: *index }),
+                    Some(Part::Bundle { .. } | Part::Look { .. } | Part::Recipe { .. }) => {
+                        return Err(ShowError::NotAnEffect { index: *index });
+                    }
                 }
             }
             ShowAction::ReplaceCues { list, cues } => {
                 for (i, cue) in cues.iter().enumerate() {
                     check_cue(cue)?;
-                    let elsewhere = self.lists.iter().filter(|l| l.id != *list).flat_map(|l| &l.cues).any(|c| c.id == cue.id);
+                    let elsewhere = self
+                        .lists
+                        .iter()
+                        .filter(|l| l.id != *list)
+                        .flat_map(|l| &l.cues)
+                        .any(|c| c.id == cue.id);
                     if elsewhere || cues.iter().take(i).any(|c| c.id == cue.id) {
                         return Err(ShowError::CueTaken { cue: cue.id });
                     }
@@ -532,7 +543,14 @@ impl ShowDocument {
     }
 
     /// `Record`: the old store rule (`CueList::store`), through [`store`].
-    fn record(&self, list: CueListId, cue: Option<CueId>, new_id: Option<CueId>, values: &[CueValue], mode: StoreMode) -> Result<ShowDocument, ShowError> {
+    fn record(
+        &self,
+        list: CueListId,
+        cue: Option<CueId>,
+        new_id: Option<CueId>,
+        values: &[CueValue],
+        mode: StoreMode,
+    ) -> Result<ShowDocument, ShowError> {
         let mut next = self.clone();
         let l = next.list_mut(list)?;
         let Some(cue) = cue else {
@@ -585,7 +603,11 @@ fn check_number_free(list: &CueList, number: f32, except: Option<CueId>) -> Resu
 }
 
 fn check_time(value: f32) -> Result<(), ShowError> {
-    if value.is_finite() && value >= 0.0 { Ok(()) } else { Err(ShowError::BadTime { value }) }
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(ShowError::BadTime { value })
+    }
 }
 
 fn check_bars(bars: Bars) -> Result<(), ShowError> {
@@ -599,7 +621,12 @@ fn check_bars(bars: Bars) -> Result<(), ShowError> {
 }
 
 fn check_timing(timing: &CueTiming) -> Result<(), ShowError> {
-    let delays = [timing.delay.intensity, timing.delay.colour, timing.delay.position, timing.delay.beam];
+    let delays = [
+        timing.delay.intensity,
+        timing.delay.colour,
+        timing.delay.position,
+        timing.delay.beam,
+    ];
     let fades = [timing.dimmer_in, timing.dimmer_out, timing.color, timing.position, timing.beam];
     delays.into_iter().chain(fades.into_iter().flatten()).try_for_each(check_time)
 }

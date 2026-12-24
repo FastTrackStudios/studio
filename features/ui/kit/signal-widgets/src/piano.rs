@@ -230,13 +230,7 @@ impl WaterfallPainter {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl CanvasPainter for WaterfallPainter {
-    fn paint(
-        &self,
-        scene: &mut nice_plug_dioxus::prelude::vello::Scene,
-        transform: Affine,
-        width: f64,
-        height: f64,
-    ) {
+    fn paint(&self, scene: &mut nice_plug_dioxus::prelude::vello::Scene, transform: Affine, width: f64, height: f64) {
         if width < 1.0 || height < 1.0 || self.num_white == 0 {
             return;
         }
@@ -251,10 +245,8 @@ impl CanvasPainter for WaterfallPainter {
         );
 
         // Subtle vignette: slightly darker at top edge
-        let vignette = Gradient::new_linear((0.0, 0.0), (0.0, height * 0.35)).with_stops([
-            (0.0f32, Color::from_rgba8(0, 0, 0, 60)),
-            (1.0f32, Color::from_rgba8(0, 0, 0, 0)),
-        ]);
+        let vignette = Gradient::new_linear((0.0, 0.0), (0.0, height * 0.35))
+            .with_stops([(0.0f32, Color::from_rgba8(0, 0, 0, 60)), (1.0f32, Color::from_rgba8(0, 0, 0, 0))]);
         scene.fill(
             Fill::NonZero,
             transform,
@@ -269,11 +261,7 @@ impl CanvasPainter for WaterfallPainter {
 
         // ── Clip layer — prevents glow bleed beyond canvas edges ───────
         // vello 0.9: push_clip_layer gained a leading clip-style arg.
-        scene.push_clip_layer(
-            Fill::NonZero,
-            transform,
-            &Rect::new(0.0, 0.0, width, height),
-        );
+        scene.push_clip_layer(Fill::NonZero, transform, &Rect::new(0.0, 0.0, width, height));
 
         // ── Note blocks ───────────────────────────────────────────────
         let [ar, ag, ab] = self.accent_rgb;
@@ -312,13 +300,7 @@ impl CanvasPainter for WaterfallPainter {
                 transform,
                 Color::from_rgba8(r, g, b, 12),
                 None,
-                &RoundedRect::new(
-                    note_x - g1,
-                    block_y - g1,
-                    note_x + note_w + g1,
-                    block_y + block_h + g1,
-                    radius + g1,
-                ),
+                &RoundedRect::new(note_x - g1, block_y - g1, note_x + note_w + g1, block_y + block_h + g1, radius + g1),
             );
 
             // Layer 2: inner glow halo
@@ -328,13 +310,7 @@ impl CanvasPainter for WaterfallPainter {
                 transform,
                 Color::from_rgba8(r, g, b, 38),
                 None,
-                &RoundedRect::new(
-                    note_x - g2,
-                    block_y - g2,
-                    note_x + note_w + g2,
-                    block_y + block_h + g2,
-                    radius + g2,
-                ),
+                &RoundedRect::new(note_x - g2, block_y - g2, note_x + note_w + g2, block_y + block_h + g2, radius + g2),
             );
 
             // Layer 3: solid body with vertical gradient
@@ -345,8 +321,8 @@ impl CanvasPainter for WaterfallPainter {
                 (f64::from(b) * 0.7) as u8,
                 210,
             );
-            let body_grad = Gradient::new_linear((0.0, block_y), (0.0, block_y + block_h))
-                .with_stops([(0.0f32, body_top), (1.0f32, body_bot)]);
+            let body_grad =
+                Gradient::new_linear((0.0, block_y), (0.0, block_y + block_h)).with_stops([(0.0f32, body_top), (1.0f32, body_bot)]);
             scene.fill(
                 Fill::NonZero,
                 transform,
@@ -810,12 +786,7 @@ impl WaterfallState {
     /// Mark the most-recently-spawned held note for `note` as released.
     /// The block stops growing and starts scrolling upward from its current size.
     pub fn release(&mut self, note: u8) {
-        if let Some(n) = self
-            .notes
-            .iter_mut()
-            .rev()
-            .find(|n| n.note == note && n.held)
-        {
+        if let Some(n) = self.notes.iter_mut().rev().find(|n| n.note == note && n.held) {
             n.held = false;
         }
     }

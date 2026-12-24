@@ -122,20 +122,32 @@ impl SafetyState {
                 Err(i) => fixtures.insert(i, Memory::new(chan, Some(guard))),
             }
         }
-        SafetyState { now: 0.0, fixtures, movers: Vec::new(), held: false }
+        SafetyState {
+            now: 0.0,
+            fixtures,
+            movers: Vec::new(),
+            held: false,
+        }
     }
 
     /// The rig's moving `heads`, held to `rules`' movement limits, each
     /// limit's target resolved by `resolve` (as [`for_rules`](Self::for_rules)
     /// does). A fixture that isn't one of them isn't limited.
     #[must_use]
-    pub fn with_movement(mut self, rules: &SafetyRules, heads: impl IntoIterator<Item = (ChanId, Head)>, mut resolve: impl FnMut(&Selection) -> Vec<ChanId>) -> SafetyState {
+    pub fn with_movement(
+        mut self,
+        rules: &SafetyRules,
+        heads: impl IntoIterator<Item = (ChanId, Head)>,
+        mut resolve: impl FnMut(&Selection) -> Vec<ChanId>,
+    ) -> SafetyState {
         self.movers = heads.into_iter().map(|(chan, head)| Mover::new(chan, head)).collect();
         self.movers.sort_by_key(|m| m.chan);
         self.movers.dedup_by_key(|m| m.chan);
         for limit in &rules.movement {
             for chan in resolve(&limit.target) {
-                let Ok(at) = self.movers.binary_search_by_key(&chan, |m| m.chan) else { continue };
+                let Ok(at) = self.movers.binary_search_by_key(&chan, |m| m.chan) else {
+                    continue;
+                };
                 self.movers[at].hold_to(limit);
                 if let Err(at) = self.fixtures.binary_search_by_key(&chan, |m| m.chan) {
                     self.fixtures.insert(at, Memory::new(chan, None));
@@ -160,13 +172,19 @@ impl SafetyState {
     /// Whether `chan`'s movement limits kept it dark in the last frame.
     #[must_use]
     pub fn is_dark(&self, chan: ChanId) -> bool {
-        self.fixtures.binary_search_by_key(&chan, |m| m.chan).is_ok_and(|i| self.fixtures[i].dark)
+        self.fixtures
+            .binary_search_by_key(&chan, |m| m.chan)
+            .is_ok_and(|i| self.fixtures[i].dark)
     }
 
     /// Memory for the rig's `chans`, its protected fixtures resolved by
     /// `resolve` (`light_patch::selection::resolve` against the venue).
     #[must_use]
-    pub fn for_rules(rules: &SafetyRules, chans: impl IntoIterator<Item = ChanId>, mut resolve: impl FnMut(&Selection) -> Vec<ChanId>) -> SafetyState {
+    pub fn for_rules(
+        rules: &SafetyRules,
+        chans: impl IntoIterator<Item = ChanId>,
+        mut resolve: impl FnMut(&Selection) -> Vec<ChanId>,
+    ) -> SafetyState {
         let guards: Vec<(ChanId, Guard)> = rules
             .protected
             .iter()
@@ -218,12 +236,24 @@ impl SafetyState {
         self.now = older.now;
         self.held = older.held;
         for memory in &mut self.fixtures {
-            let Some(old) = was(memory.chan).and_then(|chan| older.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()) else { continue };
-            let Memory { chan: _, guard: _, lit, level, dark: _, flashes, next } = &older.fixtures[old];
+            let Some(old) = was(memory.chan).and_then(|chan| older.fixtures.binary_search_by_key(&chan, |m| m.chan).ok()) else {
+                continue;
+            };
+            let Memory {
+                chan: _,
+                guard: _,
+                lit,
+                level,
+                dark: _,
+                flashes,
+                next,
+            } = &older.fixtures[old];
             (memory.lit, memory.level, memory.flashes, memory.next) = (*lit, *level, *flashes, *next);
         }
         for mover in &mut self.movers {
-            let Some(old) = was(mover.chan).and_then(|chan| older.movers.binary_search_by_key(&chan, |m| m.chan).ok()) else { continue };
+            let Some(old) = was(mover.chan).and_then(|chan| older.movers.binary_search_by_key(&chan, |m| m.chan).ok()) else {
+                continue;
+            };
             mover.carry_from(&older.movers[old]);
         }
     }
@@ -275,7 +305,11 @@ impl Frame {
         // a flash exactly a second ago is out (half a frame of slack for
         // the clock's rounding).
         let window = step.mul_add(-0.5, 1.0);
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a ceiling of 0 to 22 flashes, floored")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a ceiling of 0 to 22 flashes, floored"
+        )]
         let allowed = (rules.strobe.max_hz.min(rules.venue_ceiling_hz).max(0.0).floor() as usize).min(FLASH_MEMORY);
         Frame {
             now: state.now,
@@ -329,7 +363,9 @@ fn intensity(memory: &mut Memory, level: f32, frame: Frame) -> (f32, Outcome) {
 
 /// Every head with limits sent where it may point.
 fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut SafetyState, seconds: f32, reading: &mut SafetyReading) {
-    let SafetyState { movers, fixtures, held, .. } = state;
+    let SafetyState {
+        movers, fixtures, held, ..
+    } = state;
     for mover in movers {
         let (pan, tilt) = ((mover.chan, Attribute::Pan), (mover.chan, Attribute::Tilt));
         let asked = (values.get(&pan).copied().unwrap_or(0.0), values.get(&tilt).copied().unwrap_or(0.0));
@@ -362,7 +398,12 @@ fn turn_heads(values: &mut Map<'_, (ChanId, Attribute), f32>, state: &mut Safety
 /// Clamp one frame's values (by fixture and attribute, 0 to 1) to `rules`,
 /// `frame_seconds` after the last frame. Allocates nothing but room in
 /// `values` for the dimmers a dark fixture is given (a frame's arena).
-pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+pub fn clamp(
+    values: &mut Map<'_, (ChanId, Attribute), f32>,
+    rules: &SafetyRules,
+    state: &mut SafetyState,
+    frame_seconds: f32,
+) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
         panic: rules.panic,
@@ -406,7 +447,13 @@ pub fn clamp(values: &mut Map<'_, (ChanId, Attribute), f32>, rules: &SafetyRules
 /// The strobe ceiling and panic over encoded bytes: `dimmers` are the
 /// offsets of dimmer channels in `levels`, and memory `i` of `state`
 /// ([`SafetyState::for_channels`]) is `dimmers[i]`'s. Allocates nothing.
-pub fn clamp_dimmer_bytes(levels: &mut [u8], dimmers: &[usize], rules: &SafetyRules, state: &mut SafetyState, frame_seconds: f32) -> SafetyReading {
+pub fn clamp_dimmer_bytes(
+    levels: &mut [u8],
+    dimmers: &[usize],
+    rules: &SafetyRules,
+    state: &mut SafetyState,
+    frame_seconds: f32,
+) -> SafetyReading {
     let frame = Frame::advance(rules, state, frame_seconds);
     let mut reading = SafetyReading {
         panic: rules.panic,

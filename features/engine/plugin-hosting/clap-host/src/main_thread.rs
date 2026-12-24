@@ -25,18 +25,14 @@ use std::{
 use clack_extensions::{
     gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window},
     latency::PluginLatency,
-    render::{PluginRender, RenderMode},
     note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts},
     params::{ParamInfoBuffer, PluginParams},
+    render::{PluginRender, RenderMode},
     state::PluginState,
     tail::PluginTail,
     timer::PluginTimer,
 };
-use clack_host::{
-    events::event_types::ParamValueEvent,
-    prelude::*,
-    utils::Cookie,
-};
+use clack_host::{events::event_types::ParamValueEvent, prelude::*, utils::Cookie};
 use parameters::Parameter;
 use plugin_host::{EditorToken, EditorWindows, Health, InstanceId, Lifecycle, MainLoop, ParentWindow, PluginError, PluginId, Ports, Waker};
 
@@ -237,8 +233,13 @@ impl State {
             instances: BTreeMap::new(),
             entries: BTreeMap::new(),
             health: BTreeMap::new(),
-            info: HostInfo::new("Studio", "FastTrackStudio", "https://fasttrackstudio.com", env!("CARGO_PKG_VERSION"))
-                .expect("the host's own name has no NUL"),
+            info: HostInfo::new(
+                "Studio",
+                "FastTrackStudio",
+                "https://fasttrackstudio.com",
+                env!("CARGO_PKG_VERSION"),
+            )
+            .expect("the host's own name has no NUL"),
             editors,
             actions,
             offline,
@@ -274,7 +275,11 @@ impl State {
 
     /// Make an instance of `plugin` from `bundle`, inactive.
     pub fn make(&mut self, id: InstanceId, plugin: PluginId, bundle: &Path) -> Result<Arc<Link>, PluginError> {
-        let Created { mut instance, notices, fts } = self.create(&plugin, bundle, None, self.offline)?;
+        let Created {
+            mut instance,
+            notices,
+            fts,
+        } = self.create(&plugin, bundle, None, self.offline)?;
         let ports = crate::scan::helper::ports(&mut instance);
         let clap_notes = clap_notes(&mut instance);
         let link = Arc::new(Link::new(parameters(&mut instance)));
@@ -309,7 +314,13 @@ impl State {
     /// `init`), and what it will ask of the host.
     /// A new build of a running instance shares its `fts` (its timeline and
     /// claim carry over); a new instance gets its own.
-    fn create(&mut self, plugin: &PluginId, bundle: &Path, fts: Option<Arc<crate::fts::Fts>>, offline: bool) -> Result<Created, PluginError> {
+    fn create(
+        &mut self,
+        plugin: &PluginId,
+        bundle: &Path,
+        fts: Option<Arc<crate::fts::Fts>>,
+        offline: bool,
+    ) -> Result<Created, PluginError> {
         let failed = |why: String| PluginError::LoadFailed {
             id: plugin.to_string(),
             why,
@@ -348,7 +359,11 @@ impl State {
     pub fn swap_in(&mut self, instance: InstanceId, copy: &Path, state: &[u8]) -> Result<(), String> {
         let running = self.hosted(instance).map_err(|why| why.to_string())?;
         let (plugin, fts, offline) = (running.plugin.clone(), Arc::clone(&running.fts), running.offline);
-        let Created { instance: mut new, notices, .. } = self.create(&plugin, copy, Some(fts), offline).map_err(|why| why.to_string())?;
+        let Created {
+            instance: mut new,
+            notices,
+            ..
+        } = self.create(&plugin, copy, Some(fts), offline).map_err(|why| why.to_string())?;
         let hosted = self.hosted(instance).map_err(|why| why.to_string())?;
         let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else {
             return Err("it isn't active".into());
@@ -359,7 +374,9 @@ impl State {
         if !state.is_empty() {
             let mut handle = new.plugin_handle();
             let saved = handle.get_extension::<PluginState>().ok_or("the new build keeps no state")?;
-            saved.load(&mut handle, &mut std::io::Cursor::new(state)).map_err(|why| format!("the new build refused the state: {why}"))?;
+            saved
+                .load(&mut handle, &mut std::io::Cursor::new(state))
+                .map_err(|why| format!("the new build refused the state: {why}"))?;
         }
         let audio_notices = Arc::clone(&notices);
         let configuration = PluginAudioConfiguration {
@@ -406,12 +423,16 @@ impl State {
             return Err(PluginError::AlreadyActive);
         }
         let mut handle = hosted.instance.plugin_handle();
-        let Some(configs) = handle.get_extension::<PluginAudioPortsConfig>() else { return Ok(hosted.ports.clone()) };
+        let Some(configs) = handle.get_extension::<PluginAudioPortsConfig>() else {
+            return Ok(hosted.ports.clone());
+        };
         let mut buffer = AudioPortsConfigBuffer::new();
         let wanted = u32::from(channels);
         let mut chosen = None;
         for index in 0..configs.count(&mut handle) {
-            let Some(config) = configs.get(&mut handle, index, &mut buffer) else { continue };
+            let Some(config) = configs.get(&mut handle, index, &mut buffer) else {
+                continue;
+            };
             if config.main_input.map(|main| main.channel_count) != Some(wanted) {
                 continue;
             }
@@ -543,13 +564,17 @@ impl State {
             return Ok(Some(sent));
         }
         let mut handle = hosted.instance.plugin_handle();
-        Ok(handle.get_extension::<PluginParams>().and_then(|params| params.get_value(&mut handle, ClapId::new(id))))
+        Ok(handle
+            .get_extension::<PluginParams>()
+            .and_then(|params| params.get_value(&mut handle, ClapId::new(id))))
     }
 
     pub fn value_text(&mut self, instance: InstanceId, id: u32, plain: f64) -> Result<Option<String>, PluginError> {
         let hosted = self.hosted(instance)?;
         let mut handle = hosted.instance.plugin_handle();
-        let Some(params) = handle.get_extension::<PluginParams>() else { return Ok(None) };
+        let Some(params) = handle.get_extension::<PluginParams>() else {
+            return Ok(None);
+        };
         let mut buffer = [0u8; 256];
         Ok(params
             .value_to_text(&mut handle, ClapId::new(id), plain, &mut buffer)
@@ -560,7 +585,9 @@ impl State {
     pub fn text_value(&mut self, instance: InstanceId, id: u32, text: &str) -> Result<Option<f64>, PluginError> {
         let hosted = self.hosted(instance)?;
         let mut handle = hosted.instance.plugin_handle();
-        let Some(params) = handle.get_extension::<PluginParams>() else { return Ok(None) };
+        let Some(params) = handle.get_extension::<PluginParams>() else {
+            return Ok(None);
+        };
         let Ok(text) = CString::new(text) else { return Ok(None) };
         Ok(params.text_to_value(&mut handle, ClapId::new(id), &text))
     }
@@ -608,8 +635,14 @@ impl State {
         let mut handle = hosted.instance.plugin_handle();
         let gui = handle.get_extension::<PluginGui>().ok_or(PluginError::NoEditor)?;
         let api = GuiApiType::default_for_current_platform().ok_or(PluginError::NoEditor)?;
-        let embedded = GuiConfiguration { api_type: api, is_floating: false };
-        let floating = GuiConfiguration { api_type: api, is_floating: true };
+        let embedded = GuiConfiguration {
+            api_type: api,
+            is_floating: false,
+        };
+        let floating = GuiConfiguration {
+            api_type: api,
+            is_floating: true,
+        };
         let window = match editors.windows {
             Some(windows) if gui.is_api_supported(&mut handle, embedded) => put_in_window(&mut handle, &gui, &*windows, title),
             _ => None,
@@ -692,7 +725,13 @@ impl State {
                 windows.resize(window, asked >> 16, asked & 0xffff);
                 let mut handle = hosted.instance.plugin_handle();
                 if let Some(gui) = handle.get_extension::<PluginGui>() {
-                    let _ = gui.set_size(&mut handle, GuiSize { width: asked >> 16, height: asked & 0xffff });
+                    let _ = gui.set_size(
+                        &mut handle,
+                        GuiSize {
+                            width: asked >> 16,
+                            height: asked & 0xffff,
+                        },
+                    );
                 }
             }
             let due = hosted.instance.access_handler_mut(|main| main.due(now));
@@ -819,7 +858,9 @@ fn refresh_latency(hosted: &mut Hosted) {
 /// activated again at the same settings. (One a processor holds is made
 /// again and swapped in under it: [`State::answer_requests`].)
 fn restart(hosted: &mut Hosted) {
-    let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else { return };
+    let (Lifecycle::Active { rate, max_frames } | Lifecycle::Processing { rate, max_frames }) = hosted.lifecycle else {
+        return;
+    };
     deactivate_now(hosted);
     let notices = Arc::clone(&hosted.notices);
     let configuration = PluginAudioConfiguration {
@@ -858,7 +899,14 @@ fn close_editor(hosted: &mut Hosted, windows: Option<&dyn EditorWindows>) {
 /// made) when any step fails.
 fn put_in_window(handle: &mut PluginMainThreadHandle<'_>, gui: &PluginGui, windows: &dyn EditorWindows, title: String) -> Option<u64> {
     let api = GuiApiType::default_for_current_platform()?;
-    gui.create(handle, GuiConfiguration { api_type: api, is_floating: false }).ok()?;
+    gui.create(
+        handle,
+        GuiConfiguration {
+            api_type: api,
+            is_floating: false,
+        },
+    )
+    .ok()?;
     let size = gui.get_size(handle).unwrap_or(GuiSize { width: 640, height: 480 });
     let Ok(window) = windows.open(title, size.width, size.height) else {
         gui.destroy(handle);
@@ -900,11 +948,21 @@ fn clap_window(parent: ParentWindow) -> Window<'static> {
 /// CLAP's `params.flush` on the main thread (inactive): `value` in, and
 /// whatever it sends out noted as its own changes.
 fn flush(hosted: &mut Hosted, value: Option<ParameterIn>) {
-    let Some(params) = hosted.instance.plugin_handle().get_extension::<PluginParams>() else { return };
-    let Some(mut inactive) = hosted.instance.inactive_plugin_handle() else { return };
+    let Some(params) = hosted.instance.plugin_handle().get_extension::<PluginParams>() else {
+        return;
+    };
+    let Some(mut inactive) = hosted.instance.inactive_plugin_handle() else {
+        return;
+    };
     let mut input = EventBuffer::with_capacity(1);
     if let Some(value) = value {
-        input.push(&ParamValueEvent::new(0, ClapId::new(value.id), Pckn::match_all(), value.value, Cookie::empty()));
+        input.push(&ParamValueEvent::new(
+            0,
+            ClapId::new(value.id),
+            Pckn::match_all(),
+            value.value,
+            Cookie::empty(),
+        ));
     }
     let mut output = EventBuffer::with_capacity(16);
     params.flush(&mut inactive, &input.as_input(), &mut output.as_output());
@@ -916,17 +974,25 @@ fn flush(hosted: &mut Hosted, value: Option<ParameterIn>) {
 /// Its parameters, in its own order, as CLAP ids and descriptions.
 fn parameters(instance: &mut PluginInstance<Host>) -> Vec<(u32, Parameter)> {
     let mut handle = instance.plugin_handle();
-    let Some(params) = handle.get_extension::<PluginParams>() else { return Vec::new() };
+    let Some(params) = handle.get_extension::<PluginParams>() else {
+        return Vec::new();
+    };
     let mut buffer = ParamInfoBuffer::new();
     (0..params.count(&mut handle))
-        .filter_map(|index| params.get_info(&mut handle, index, &mut buffer).map(|info| (info.id.get(), link::describe(&info))))
+        .filter_map(|index| {
+            params
+                .get_info(&mut handle, index, &mut buffer)
+                .map(|info| (info.id.get(), link::describe(&info)))
+        })
         .collect()
 }
 
 /// Whether its first note port takes CLAP's own note events.
 fn clap_notes(instance: &mut PluginInstance<Host>) -> bool {
     let mut handle = instance.plugin_handle();
-    let Some(notes) = handle.get_extension::<PluginNotePorts>() else { return true };
+    let Some(notes) = handle.get_extension::<PluginNotePorts>() else {
+        return true;
+    };
     let mut buffer = NotePortInfoBuffer::new();
     notes
         .get(&mut handle, 0, true, &mut buffer)

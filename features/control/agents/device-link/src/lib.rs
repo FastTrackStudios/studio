@@ -205,7 +205,10 @@ pub fn private_file(path: &std::path::Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(path).map_err(|why| format!("{}: {why}", path.display()))?.permissions().mode();
+        let mode = std::fs::metadata(path)
+            .map_err(|why| format!("{}: {why}", path.display()))?
+            .permissions()
+            .mode();
         if mode & 0o077 != 0 {
             return Err(format!("{} is open to others: make it 0600", path.display()));
         }
@@ -216,7 +219,9 @@ pub fn private_file(path: &std::path::Path) -> Result<(), String> {
 /// Seconds since 1970, now.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 #[cfg(test)]

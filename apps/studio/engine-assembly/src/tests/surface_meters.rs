@@ -5,13 +5,13 @@
 //! bars fall by themselves).
 
 use super::studio_parts;
+use crate::{Config, Output};
 use item::{ItemAction, ItemId};
 use mackie_control::mcu;
 use midi_conventions::{Role as MidiRole, TRIGGER_LENGTH, click};
 use midi_item::{MidiItem, Note, NoteId};
 use project::Project as _;
 use serde_json::json;
-use crate::{Config, Output};
 use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 

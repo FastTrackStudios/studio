@@ -30,7 +30,9 @@ pub fn raise() -> std::io::Result<(u64, u64)> {
         return Err(std::io::Error::last_os_error());
     }
     let before = u64::from(limit.rlim_cur);
-    let Some(after) = wanted(before, u64::from(limit.rlim_max)) else { return Ok((before, before)) };
+    let Some(after) = wanted(before, u64::from(limit.rlim_max)) else {
+        return Ok((before, before));
+    };
     limit.rlim_cur = after as libc::rlim_t;
     // SAFETY: `limit` is a valid `rlimit`, its soft limit within its hard one.
     if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } != 0 {

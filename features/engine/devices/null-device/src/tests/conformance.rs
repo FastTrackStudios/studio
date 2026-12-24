@@ -8,8 +8,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use audio_device::AudioDevice;
 use crate::NullDevice;
+use audio_device::AudioDevice;
 
 /// Wait until the device has played `frames` more, then stop its clock.
 /// The clock runs at its rate whatever the test does, so this yields to it
@@ -103,8 +103,14 @@ fn it_asks_for_blocks_at_real_time_not_as_fast_as_it_can() {
     // Linux runner: 1 and 4 late of 375).
     let blocks = 96_000 / 256;
     match device.heard().granted() {
-        Some(granted) if granted.is_realtime() => assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds ({granted})"),
-        granted => assert!(status.xruns * 20 < blocks, "{} of {blocks} blocks more than a block late, at {granted:?}", status.xruns),
+        Some(granted) if granted.is_realtime() => {
+            assert_eq!(status.xruns, 0, "no block came more than a block late in two seconds ({granted})")
+        }
+        granted => assert!(
+            status.xruns * 20 < blocks,
+            "{} of {blocks} blocks more than a block late, at {granted:?}",
+            status.xruns
+        ),
     }
     assert!(status.frames >= two_seconds);
 }

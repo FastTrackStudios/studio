@@ -43,7 +43,12 @@ pub(super) fn clap_key_channels(plugin: &FxPlugin, carried: u32) -> Option<(u32,
             let mut fields = line.split_whitespace();
             (fields.next() == Some("PIN") && fields.next()?.parse::<u32>().ok()? >= 2).then_some(fields)
         })
-        .flat_map(|fields| fields.filter_map(|n| n.parse::<u32>().ok()).filter(|channel| (2..carried).contains(channel)).collect::<Vec<_>>())
+        .flat_map(|fields| {
+            fields
+                .filter_map(|n| n.parse::<u32>().ok())
+                .filter(|channel| (2..carried).contains(channel))
+                .collect::<Vec<_>>()
+        })
         .collect();
     Some((*read.iter().min()?, *read.iter().max()?))
 }

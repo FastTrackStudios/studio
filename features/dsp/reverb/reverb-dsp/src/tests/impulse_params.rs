@@ -3,11 +3,11 @@
 //! the async worker path is covered by `chain_reshape_worker_applies`),
 //! feedback recirculates at runtime.
 
-use reverb::AlgorithmType;
 use crate::algorithm::{ImpulseDirection, ImpulseParams, ImpulseTail, ReverbAlgorithm};
 use crate::algorithms::convolution::Convolution;
 use crate::chain::ReverbChain;
 use crate::ir::ImpulseReshaper;
+use reverb::AlgorithmType;
 
 use dsp_core::audio::{AudioConfig, Processor};
 use dsp_core::num;

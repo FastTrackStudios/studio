@@ -62,12 +62,7 @@ pub fn enqueue(sample: &Arc<StreamedSample>) {
         return;
     }
     // Claim a slot.
-    let idx = match HEAD.compare_exchange_weak(
-        head,
-        head.wrapping_add(1),
-        Ordering::AcqRel,
-        Ordering::Relaxed,
-    ) {
+    let idx = match HEAD.compare_exchange_weak(head, head.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed) {
         Ok(_) => head & MASK,
         Err(_) => {
             // Contended: another producer took the index. Re-check
@@ -112,12 +107,7 @@ fn dequeue() -> Option<Arc<StreamedSample>> {
             return None; // not stored yet — leave TAIL where it is
         }
         if TAIL
-            .compare_exchange_weak(
-                tail,
-                tail.wrapping_add(1),
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange_weak(tail, tail.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
         {
             continue; // another consumer took it; look again
@@ -234,12 +224,7 @@ fn dequeue_open() -> Option<Box<OpenJob>> {
             return None; // reserved but not stored yet — see `dequeue`
         }
         if OPEN_TAIL
-            .compare_exchange_weak(
-                tail,
-                tail.wrapping_add(1),
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            )
+            .compare_exchange_weak(tail, tail.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed)
             .is_err()
         {
             continue;
@@ -265,9 +250,7 @@ pub fn open_failed() -> usize {
 
 /// Open jobs still queued (distinct from the chunk-ring [`depth`]).
 pub fn open_depth() -> usize {
-    OPEN_HEAD
-        .load(Ordering::Relaxed)
-        .wrapping_sub(OPEN_TAIL.load(Ordering::Relaxed))
+    OPEN_HEAD.load(Ordering::Relaxed).wrapping_sub(OPEN_TAIL.load(Ordering::Relaxed))
 }
 
 /// Samples dropped because the ring was full — decoders falling behind.
@@ -277,6 +260,5 @@ pub fn dropped() -> usize {
 
 /// Queue depth right now (diagnostic).
 pub fn depth() -> usize {
-    HEAD.load(Ordering::Relaxed)
-        .wrapping_sub(TAIL.load(Ordering::Relaxed))
+    HEAD.load(Ordering::Relaxed).wrapping_sub(TAIL.load(Ordering::Relaxed))
 }

@@ -185,24 +185,78 @@ fn a_cleared_chart_leaves_no_typed_chart() {
 fn a_linked_chorus_and_its_own_bar_both_land_with_an_edit_to_the_content() {
     use chart_document::{ContentId, Override};
     let (mut ours, _) = two_copies();
-    let second = Section { id: SectionId(2), region: MarkId(5), note: None, key: None, bars: vec![], after: vec![], link: None };
-    ours.execute_all(&[edit(ChartDocumentAction::AddSection { after: Some(SectionId(1)), section: Section { bars: vec![Bar { id: BarId(20), events: vec![], meter: None, before: vec![] }], ..second } })])
-        .expect("a second section");
-    ours.execute_all(&[edit(ChartDocumentAction::LinkSection { section: SectionId(2), to: SectionId(1), content: ContentId(90) })]).expect("linked");
+    let second = Section {
+        id: SectionId(2),
+        region: MarkId(5),
+        note: None,
+        key: None,
+        bars: vec![],
+        after: vec![],
+        link: None,
+    };
+    ours.execute_all(&[edit(ChartDocumentAction::AddSection {
+        after: Some(SectionId(1)),
+        section: Section {
+            bars: vec![Bar {
+                id: BarId(20),
+                events: vec![],
+                meter: None,
+                before: vec![],
+            }],
+            ..second
+        },
+    })])
+    .expect("a second section");
+    ours.execute_all(&[edit(ChartDocumentAction::LinkSection {
+        section: SectionId(2),
+        to: SectionId(1),
+        content: ContentId(90),
+    })])
+    .expect("linked");
     let mut theirs = LoroProject::new(5);
     theirs.import_all(&[ours.snapshot()]).expect("the song");
     assert_eq!(typed(&theirs), typed(&ours), "contents and links stored and read back");
-    let own = Bar { id: BarId(40), events: vec![], meter: None, before: vec!["dyn f".into()] };
-    let overridden = theirs.execute_all(&[edit(ChartDocumentAction::SetOverride { section: SectionId(2), bar: 0, with: Some(own) })]).expect("their own bar 1");
-    let renamed = ours.execute_all(&[edit(ChartDocumentAction::SetChordSymbol { chord: ChordId(101), symbol: "Cadd9".into() })]).expect("the content's C");
+    let own = Bar {
+        id: BarId(40),
+        events: vec![],
+        meter: None,
+        before: vec!["dyn f".into()],
+    };
+    let overridden = theirs
+        .execute_all(&[edit(ChartDocumentAction::SetOverride {
+            section: SectionId(2),
+            bar: 0,
+            with: Some(own),
+        })])
+        .expect("their own bar 1");
+    let renamed = ours
+        .execute_all(&[edit(ChartDocumentAction::SetChordSymbol {
+            chord: ChordId(101),
+            symbol: "Cadd9".into(),
+        })])
+        .expect("the content's C");
     ours.import_all(&[overridden]).expect("theirs");
     theirs.import_all(&[renamed]).expect("ours");
     let merged = typed(&ours);
     assert_eq!(merged, typed(&theirs));
     let second = merged.section(SectionId(2)).expect("the second");
-    assert_eq!(second.link.as_ref().map(|l| l.overrides.clone()), Some(vec![Override { bar: 0, with: Bar { id: BarId(40), events: vec![], meter: None, before: vec!["dyn f".into()] } }]));
+    assert_eq!(
+        second.link.as_ref().map(|l| l.overrides.clone()),
+        Some(vec![Override {
+            bar: 0,
+            with: Bar {
+                id: BarId(40),
+                events: vec![],
+                meter: None,
+                before: vec!["dyn f".into()]
+            }
+        }])
+    );
     let bars = merged.bars_of(second);
-    assert!(bars[1].events.iter().any(|e| matches!(e, Event::Chord(c) if c.symbol == "Cadd9")), "the content's edit reaches the linked one");
+    assert!(
+        bars[1].events.iter().any(|e| matches!(e, Event::Chord(c) if c.symbol == "Cadd9")),
+        "the content's edit reaches the linked one"
+    );
 }
 
 fn text(text: &str) -> ProjectAction {
@@ -219,8 +273,12 @@ fn two_people_typing_in_the_charts_text_at_once_both_land() {
     ours.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG\nC\n")]).expect("the chart");
     let mut theirs = LoroProject::new(2);
     theirs.import_all(&[ours.snapshot()]).expect("the song");
-    let mine = ours.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG // D //\nC\n")]).expect("our bar");
-    let yours = theirs.execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG\nC // Em //\n")]).expect("their bar");
+    let mine = ours
+        .execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG // D //\nC\n")])
+        .expect("our bar");
+    let yours = theirs
+        .execute_all(&[text("Song\n#G 90bpm 4/4\n\nVS 2\nG\nC // Em //\n")])
+        .expect("their bar");
     ours.import_all(&[yours]).expect("theirs");
     theirs.import_all(&[mine]).expect("ours");
     let both = "Song\n#G 90bpm 4/4\n\nVS 2\nG // D //\nC // Em //\n";
@@ -238,9 +296,11 @@ fn undo_takes_back_your_own_typing_and_leaves_theirs() {
     let yours = theirs.execute_all(&[text("VS 2\nG\nC Em\n")]).expect("theirs");
     ours.import_all(&[yours]).expect("theirs");
     theirs.import_all(&[mine]).expect("ours");
-    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Undo)]).expect("our step");
+    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Undo)])
+        .expect("our step");
     assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG\nC Em\n"));
-    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Redo)]).expect("back");
+    ours.execute_all(&[ProjectAction::History(project::HistoryAction::Redo)])
+        .expect("back");
     assert_eq!(text_of(&ours).as_deref(), Some("VS 2\nG D\nC Em\n"));
 }
 
@@ -250,6 +310,7 @@ fn a_chart_with_no_text_reads_as_none_and_cleared_text_goes() {
     assert_eq!(text_of(&copy), None);
     copy.execute_all(&[text("VS 1\nG\n")]).expect("the chart");
     assert_eq!(text_of(&copy).as_deref(), Some("VS 1\nG\n"));
-    copy.execute_all(&[ProjectAction::SongChart(SongChartAction::ClearChart)]).expect("cleared");
+    copy.execute_all(&[ProjectAction::SongChart(SongChartAction::ClearChart)])
+        .expect("cleared");
     assert_eq!(text_of(&copy), None);
 }

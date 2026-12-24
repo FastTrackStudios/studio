@@ -474,7 +474,11 @@ impl TempoMap {
     pub fn bar_at_beats(&self, beats: Beats) -> BarPosition {
         let target = beats.0;
         if target <= 0.0 {
-            return BarPosition { bar: 1, beat: 1, fraction: 0.0 };
+            return BarPosition {
+                bar: 1,
+                beat: 1,
+                fraction: 0.0,
+            };
         }
         let mut cursor = Cursor::new(self.signature);
         let mut previous = 0.0;
@@ -506,9 +510,8 @@ impl TempoMap {
         let target_beats = f64::from((bar.beat - 1).max(0)) + bar.fraction.max(0.0);
         let mut cursor = Cursor::new(self.signature);
         let mut previous = 0.0;
-        let from_cursor = |cursor: &Cursor| {
-            f64::from(target_bar - cursor.bar) * cursor.bar_length + target_beats * cursor.beat_length - cursor.offset
-        };
+        let from_cursor =
+            |cursor: &Cursor| f64::from(target_bar - cursor.bar) * cursor.bar_length + target_beats * cursor.beat_length - cursor.offset;
         let mut done = None;
         self.for_each_meter_change(|change, signature| {
             let offset = target_beats * cursor.beat_length;

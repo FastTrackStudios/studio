@@ -7,13 +7,10 @@
 
 use std::cell::{Cell, RefCell};
 
-use app_shell::{
-    WindowId,
-    ui::Windows,
-};
-use dioxus::prelude::*;
 use crate::hosted::Hosted;
 use crate::screen::Platform;
+use app_shell::{WindowId, ui::Windows};
+use dioxus::prelude::*;
 
 thread_local! {
     // layout:allow(static) the windows' platforms, handed from `main` to the roots app-shell builds (fn pointers take no arguments)
@@ -39,12 +36,18 @@ pub fn run(platforms: Vec<Platform>, titles: Vec<String>, maximized: bool, first
     MAXIMIZED.with(|cell| cell.set(maximized));
     // A window that opens on Home opens titled as Home: the desktop's rules
     // place it as a normal window, not a session's full screen.
-    let on_home = platforms.first().is_some_and(|platform| platform.screenset == crate::launcher::LAUNCHER);
+    let on_home = platforms
+        .first()
+        .is_some_and(|platform| platform.screenset == crate::launcher::LAUNCHER);
     // The menu bar's shortcuts are the main window's keymap's.
     let keys = crate::keys::bindings(platforms.first().and_then(|platform| platform.keymaps.as_deref()), None);
     PLATFORMS.with(|all| *all.borrow_mut() = platforms);
     FIRST_FRAME.with(|first| *first.borrow_mut() = Some(first_frame));
-    let first = if on_home { crate::hosted::LAUNCHER_TITLE.to_owned() } else { titles.first().cloned().unwrap_or_else(|| "Studio".into()) };
+    let first = if on_home {
+        crate::hosted::LAUNCHER_TITLE.to_owned()
+    } else {
+        titles.first().cloned().unwrap_or_else(|| "Studio".into())
+    };
     TITLES.with(|all| *all.borrow_mut() = titles);
     let config = app_shell_native::Config {
         title: first,
@@ -119,8 +122,17 @@ fn main_window() -> Element {
         {
             // What the last frame cost, as the window's shell timed it.
             let micros = |counter: &std::sync::atomic::AtomicU64| counter.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000.0;
-            let (frame, encode, present) = (micros(&blitz_traits::LAST_FRAME_MICROS), micros(&blitz_traits::LAST_ENCODE_MICROS), micros(&blitz_traits::LAST_PRESENT_MICROS));
-            screen.presented((frame > 0.0).then(|| crate::meter::Cost { frame, resolve: (frame - encode - present).max(0.0), encode, present }));
+            let (frame, encode, present) = (
+                micros(&blitz_traits::LAST_FRAME_MICROS),
+                micros(&blitz_traits::LAST_ENCODE_MICROS),
+                micros(&blitz_traits::LAST_PRESENT_MICROS),
+            );
+            screen.presented((frame > 0.0).then(|| crate::meter::Cost {
+                frame,
+                resolve: (frame - encode - present).max(0.0),
+                encode,
+                present,
+            }));
         }
     });
     let title = title_of(0);

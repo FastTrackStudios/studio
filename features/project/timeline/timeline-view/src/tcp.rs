@@ -33,19 +33,43 @@ const INDENT: f32 = 10.0;
 /// The track panel's width: the pack's `tcp.row` as it drew it.
 #[must_use]
 pub fn panel_width(look: &Look) -> f32 {
-    look.pages.theme_of("tcp.row").and_then(|t| t.authored_size("tcp.row")).map_or(343.0, |(w, _)| w as f32)
+    look.pages
+        .theme_of("tcp.row")
+        .and_then(|t| t.authored_size("tcp.row"))
+        .map_or(343.0, |(w, _)| w as f32)
 }
 
 /// A row's height when nothing says otherwise: the pack's `tcp.row` as
 /// drawn, less the line under it.
 #[must_use]
 pub fn row_height(look: &Look) -> f32 {
-    look.pages.theme_of("tcp.row").and_then(|t| t.authored_size("tcp.row")).map_or(70.0, |(_, h)| h as f32)
+    look.pages
+        .theme_of("tcp.row")
+        .and_then(|t| t.authored_size("tcp.row"))
+        .map_or(70.0, |(_, h)| h as f32)
 }
 
 /// What a row's controls are called in a page (`@name`) and to a script
 /// (`data-control`): the same word.
-const CONTROLS: &[&str] = &["number", "name", "folder", "arm", "input", "monitor", "volume", "pan", "routing", "fx", "mute", "solo", "phase", "envelopes", "hits", "best-comp", "lanes"];
+const CONTROLS: &[&str] = &[
+    "number",
+    "name",
+    "folder",
+    "arm",
+    "input",
+    "monitor",
+    "volume",
+    "pan",
+    "routing",
+    "fx",
+    "mute",
+    "solo",
+    "phase",
+    "envelopes",
+    "hits",
+    "best-comp",
+    "lanes",
+];
 
 /// What a track's icon shows: a glyph on a tile in its colour (Logic's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,11 +264,32 @@ pub(crate) fn row_values(look: &Look, track: &Track, at: RowAt<'_>) -> Values {
 
 /// Where a row's hit areas are (`@number`, `@mute`…), as the pack's
 /// `tcp.row` puts them: what the arrangement publishes for its tools.
-pub(crate) fn row_targets(look: &Look, track: &Track, index: u32, height: f32, depth: u32, selected: bool,
-    ( collapsed, automation): ( bool, bool)) -> Vec<(String, kurbo::Rect)> {
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: None, hover: None,
-        automation };
-    look.pages.places("tcp.row", (f64::from(panel_width(look)), f64::from(height)), &row_values(look, track, at)).targets
+pub(crate) fn row_targets(
+    look: &Look,
+    track: &Track,
+    index: u32,
+    height: f32,
+    depth: u32,
+    selected: bool,
+    (collapsed, automation): (bool, bool),
+) -> Vec<(String, kurbo::Rect)> {
+    let at = RowAt {
+        index,
+        height,
+        depth,
+        selected,
+        collapsed,
+        renaming: None,
+        hover: None,
+        automation,
+    };
+    look.pages
+        .places(
+            "tcp.row",
+            (f64::from(panel_width(look)), f64::from(height)),
+            &row_values(look, track, at),
+        )
+        .targets
 }
 
 /// Where a row is and what it shows beyond its track.
@@ -320,8 +365,7 @@ pub fn TrackRow(
     /// A folder's editing tools: find its hits; comp its takes as proposed.
     #[props(default)]
     onhits: Option<EventHandler<()>>,
-    #[props(default)]
-    onbestcomp: Option<EventHandler<()>>,
+    #[props(default)] onbestcomp: Option<EventHandler<()>>,
     /// The envelope button: the track's volume and pan lanes shown.
     #[props(default)]
     onenvelopes: Option<EventHandler<()>>,
@@ -339,8 +383,16 @@ pub fn TrackRow(
     let mut hover = use_signal(|| None::<&'static str>);
     let mut choosing_input = use_signal(|| false);
     let width = panel_width(&look);
-    let at = RowAt { index, height, depth, selected, collapsed, renaming: renaming.as_deref(), hover: hover(),
-        automation: true };
+    let at = RowAt {
+        index,
+        height,
+        depth,
+        selected,
+        collapsed,
+        renaming: renaming.as_deref(),
+        hover: hover(),
+        automation: true,
+    };
     let values = row_values(&look, &track, at);
     let drawn = painted::draw(&look, "tcp.row", (width, height), &values, &format!("tcp{}", track.guid));
     let meter = drawn.slot("meter").map(|(at, ink)| (at, ink.to_owned()));
@@ -576,7 +628,9 @@ pub fn TrackPanel(
 
     // Project order, from the view model's rows. Shut folders: the
     // timeline's when there is one, the panel's own when not.
-    let folded = timeline.as_ref().map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
+    let folded = timeline
+        .as_ref()
+        .map_or_else(|| folders.read().clone(), |timeline| timeline.view.folded.clone());
     let (visible, depths) = mixer_view_model::visible(&strips, &folded);
 
     rsx! {
@@ -683,9 +737,23 @@ mod tests {
         let mut folder = plain.clone();
         folder.is_folder = true;
         for track in [&plain, &armed, &folder] {
-            for height in [12.0, 24.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0] {
+            for height in [
+                12.0, 24.0, 40.0, 57.0, 58.0, 64.0, 70.0, 93.0, 94.0, 119.0, 120.0, 121.0, 160.0, 300.0,
+            ] {
                 for depth in 0..=20 {
-                    each(track, RowAt { index: 0, height, depth, selected: false, collapsed: false, renaming: None, hover: None, automation: true });
+                    each(
+                        track,
+                        RowAt {
+                            index: 0,
+                            height,
+                            depth,
+                            selected: false,
+                            collapsed: false,
+                            renaming: None,
+                            hover: None,
+                            automation: true,
+                        },
+                    );
                 }
             }
         }
@@ -703,7 +771,10 @@ mod tests {
                     values = values.flag("row.icon", false);
                 }
                 let places = look.pages.places("tcp.row", (width, f64::from(at.height)), &values);
-                let said = format!("{} px, level {}, armed {}, folder {}", at.height, at.depth, track.armed, track.is_folder);
+                let said = format!(
+                    "{} px, level {}, armed {}, folder {}",
+                    at.height, at.depth, track.armed, track.is_folder
+                );
                 let button = places.target("envelopes");
                 assert_eq!(button.is_some(), at.height >= 58.0, "shown when there's a second line: {said}");
                 let Some(button) = button else { continue };
@@ -713,10 +784,17 @@ mod tests {
                 );
                 let icon = places.slots.iter().find(|(name, _, _)| name == "icon").map(|(_, icon, _)| *icon);
                 assert_eq!(icon.is_some(), with_icon, "the icon: {said}");
-                let others = places.targets.iter().filter(|(name, _)| name != "envelopes").map(|(name, other)| (name.as_str(), *other));
+                let others = places
+                    .targets
+                    .iter()
+                    .filter(|(name, _)| name != "envelopes")
+                    .map(|(name, other)| (name.as_str(), *other));
                 for (name, other) in others.chain(icon.map(|icon| ("the icon", icon))) {
                     let shared = button.intersect(other);
-                    assert!(shared.width() <= 0.0 || shared.height() <= 0.0, "over {name}: {button:?} and {other:?}, {said}");
+                    assert!(
+                        shared.width() <= 0.0 || shared.height() <= 0.0,
+                        "over {name}: {button:?} and {other:?}, {said}"
+                    );
                 }
                 assert_eq!(places.hit(button.center()), Some("envelopes"), "a press on it is its own: {said}");
             }
@@ -730,7 +808,11 @@ mod tests {
         track.armed = true;
         let input = |automation| {
             let targets = row_targets(&look, &track, 0, 70.0, 0, false, (false, automation));
-            targets.into_iter().find(|(name, _)| name == "input").map(|(_, at)| at).expect("an armed row's input")
+            targets
+                .into_iter()
+                .find(|(name, _)| name == "input")
+                .map(|(_, at)| at)
+                .expect("an armed row's input")
         };
         assert_eq!((input(false).x0, input(false).x1), (91.0, 286.0), "the whole line");
         assert_eq!((input(true).x0, input(true).x1), (91.0, 262.0), "short of the button");
@@ -751,10 +833,25 @@ mod tests {
         let part = ::theme::spec::part("tcp.row").expect("the spec's row");
         let look = ::theme::Look::fts();
         let track = Track::new(track::TrackId(1), 0, "Kick");
-        let values = row_values(&look, &track, RowAt { index: 0, height: 70.0, depth: 0, selected: false, collapsed: false, renaming: None, hover: None,
-                automation: true });
+        let values = row_values(
+            &look,
+            &track,
+            RowAt {
+                index: 0,
+                height: 70.0,
+                depth: 0,
+                selected: false,
+                collapsed: false,
+                renaming: None,
+                hover: None,
+                automation: true,
+            },
+        );
         for name in values.named() {
-            assert!(part.fields.contains(&name), "the row hands {name}, which the spec doesn't list for tcp.row");
+            assert!(
+                part.fields.contains(&name),
+                "the row hands {name}, which the spec doesn't list for tcp.row"
+            );
         }
     }
 }

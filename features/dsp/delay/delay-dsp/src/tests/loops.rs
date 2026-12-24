@@ -15,14 +15,25 @@ use crate::smear::Smear;
 use crate::taps::Placed;
 
 const RATE: f64 = 48_000.0;
-const CONFIG: AudioConfig = AudioConfig { sample_rate: RATE, max_buffer_size: 512 };
+const CONFIG: AudioConfig = AudioConfig {
+    sample_rate: RATE,
+    max_buffer_size: 512,
+};
 
 fn off() -> [Band; BANDS] {
     core::array::from_fn(Band::new)
 }
 
 fn band(shape: Shape, hz: f64, gain_db: f64, q: f64, slope: usize) -> Band {
-    Band { on: true, shape, hz, gain_db, q, slope, pan: 0.0 }
+    Band {
+        on: true,
+        shape,
+        hz,
+        gain_db,
+        q,
+        slope,
+        pan: 0.0,
+    }
 }
 
 /// How much of `hz` is in `sound`, as an impulse response's gain.
@@ -37,7 +48,11 @@ fn gain_at(sound: &[f64], hz: f64) -> f64 {
 /// How loud a tone at `hz` is in `sound`, 0 to 1 (its amplitude).
 fn tone(sound: &[f64], hz: f64) -> f64 {
     let n = sound.len() as f64;
-    let windowed: Vec<f64> = sound.iter().enumerate().map(|(k, x)| x * (1.0 - (TAU * k as f64 / n).cos())).collect();
+    let windowed: Vec<f64> = sound
+        .iter()
+        .enumerate()
+        .map(|(k, x)| x * (1.0 - (TAU * k as f64 / n).cos()))
+        .collect();
     gain_at(&windowed, hz) * 2.0 / n
 }
 
@@ -56,8 +71,14 @@ fn the_curve_a_panel_draws_is_what_the_filters_do() {
     for routing in [Routing::Serial, Routing::Parallel, Routing::PerChannel] {
         let mut bands = off();
         bands[0] = band(Shape::LowCut, 150.0, 0.0, 0.7, 3);
-        bands[1] = Band { pan: -0.4, ..band(Shape::Bell, 1_200.0, -9.0, 2.0, 1) };
-        bands[2] = Band { pan: 0.7, ..band(Shape::BandPass, 2_500.0, 0.0, 1.0, 2) };
+        bands[1] = Band {
+            pan: -0.4,
+            ..band(Shape::Bell, 1_200.0, -9.0, 2.0, 1)
+        };
+        bands[2] = Band {
+            pan: 0.7,
+            ..band(Shape::BandPass, 2_500.0, 0.0, 1.0, 2)
+        };
         bands[5] = band(Shape::HighShelf, 6_000.0, 5.0, 0.7, 0);
         cases.push((bands, routing));
     }
@@ -73,7 +94,11 @@ fn the_curve_a_panel_draws_is_what_the_filters_do() {
             for (hz, drawn) in hz.iter().zip(drawn) {
                 let played = 20.0 * gain_at(&heard, *hz).max(1e-10).log10();
                 if played.max(drawn) > -90.0 {
-                    assert!((played - drawn).abs() < 0.05, "{:?} {routing:?} side {ch} at {hz:.0} Hz: plays {played:.2} dB, draws {drawn:.2}", bands[2]);
+                    assert!(
+                        (played - drawn).abs() < 0.05,
+                        "{:?} {routing:?} side {ch} at {hz:.0} Hz: plays {played:.2} dB, draws {drawn:.2}",
+                        bands[2]
+                    );
                 }
             }
         }
@@ -85,10 +110,20 @@ fn a_cut_falls_by_its_slope_and_a_shelf_and_a_bell_reach_their_gain() {
     for (at, slope) in SLOPES.iter().enumerate() {
         for (shape, near, far) in [(Shape::HighCut, 800.0, 1_600.0), (Shape::LowCut, 125.0, 62.5)] {
             let mut bands = off();
-            bands[0] = band(shape, if shape == Shape::HighCut { 100.0 } else { 1_000.0 }, 0.0, delay::filters::DEFAULT_Q, at);
+            bands[0] = band(
+                shape,
+                if shape == Shape::HighCut { 100.0 } else { 1_000.0 },
+                0.0,
+                delay::filters::DEFAULT_Q,
+                at,
+            );
             let mut db = [0.0; 2];
             response(&bands, Routing::Serial, 0, RATE, &[near, far], &mut db);
-            assert!((db[0] - db[1] - f64::from(*slope)).abs() < 0.4, "{shape:?} {slope} dB: falls {:.1} an octave", db[0] - db[1]);
+            assert!(
+                (db[0] - db[1] - f64::from(*slope)).abs() < 0.4,
+                "{shape:?} {slope} dB: falls {:.1} an octave",
+                db[0] - db[1]
+            );
         }
         for (shape, hz) in [(Shape::LowShelf, 20.0), (Shape::HighShelf, 20_000.0), (Shape::Bell, 1_000.0)] {
             let mut bands = off();
@@ -169,7 +204,11 @@ fn burst(length: usize, hz: f64) -> Vec<f64> {
     (0..length)
         .map(|n| {
             let n = n as f64;
-            if n < 1_920.0 { (TAU * hz * n / RATE).sin() * 0.4 * (core::f64::consts::PI * n / 1_920.0).sin() } else { 0.0 }
+            if n < 1_920.0 {
+                (TAU * hz * n / RATE).sin() * 0.4 * (core::f64::consts::PI * n / 1_920.0).sin()
+            } else {
+                0.0
+            }
         })
         .collect()
 }
@@ -189,7 +228,9 @@ fn loudness(sound: &[f64]) -> f64 {
 fn every_repeat_is_filtered_once_more_than_the_last() {
     let sound = burst(60_000, 1_000.0);
     let mut plain = chain(DelayStyle::Clean, 200.0, 0.8, |_| {});
-    let mut cut = chain(DelayStyle::Clean, 200.0, 0.8, |c| c.in_loop.bands[0] = band(Shape::Bell, 1_000.0, -6.0, 0.3, 1));
+    let mut cut = chain(DelayStyle::Clean, 200.0, 0.8, |c| {
+        c.in_loop.bands[0] = band(Shape::Bell, 1_000.0, -6.0, 0.3, 1)
+    });
     let [plain, _] = play(&mut plain, [&sound, &sound]);
     let [cut, _] = play(&mut cut, [&sound, &sound]);
     for trip in 1..=4 {
@@ -202,7 +243,12 @@ fn every_repeat_is_filtered_once_more_than_the_last() {
 #[test]
 fn a_ping_pong_starts_on_its_side_and_only_crosses() {
     let sound = burst(48_000, 700.0);
-    for (style, starts_right) in [(DelayStyle::Clean, false), (DelayStyle::Clean, true), (DelayStyle::MultiTap, false), (DelayStyle::Filter, true)] {
+    for (style, starts_right) in [
+        (DelayStyle::Clean, false),
+        (DelayStyle::Clean, true),
+        (DelayStyle::MultiTap, false),
+        (DelayStyle::Filter, true),
+    ] {
         let mut chain = chain(style, 200.0, 0.7, |c| {
             c.in_loop.ping_pong = true;
             c.starts_right = starts_right;
@@ -215,7 +261,10 @@ fn a_ping_pong_starts_on_its_side_and_only_crosses() {
             // The multi-tap's quarters fill both sides between: its own
             // last tap is still louder on the side the loop is on.
             let clear = if style == DelayStyle::MultiTap { 0.95 } else { 0.05 };
-            assert!(near > 0.1 && far < near * clear || style == DelayStyle::MultiTap && trip > 0, "{style:?} repeat {trip}: {near:.3} on {on}, {far:.3} on the other");
+            assert!(
+                near > 0.1 && far < near * clear || style == DelayStyle::MultiTap && trip > 0,
+                "{style:?} repeat {trip}: {near:.3} on {on}, {far:.3} on the other"
+            );
         }
     }
 }
@@ -263,7 +312,10 @@ fn nothing_runs_away_at_twice_the_feedback() {
             });
             let heard = play(&mut chain, [&noise, &noise]);
             let peak = heard.iter().flatten().fold(0.0_f64, |p, x| p.max(x.abs()));
-            assert!(heard.iter().flatten().all(|x| x.is_finite()) && peak < 12.0, "{style:?} {routing:?} reaches {peak}");
+            assert!(
+                heard.iter().flatten().all(|x| x.is_finite()) && peak < 12.0,
+                "{style:?} {routing:?} reaches {peak}"
+            );
             if style != DelayStyle::Reverb {
                 assert!(loudness(&heard[0][96_000..]) > 1.0, "{style:?} {routing:?} died");
             }
@@ -297,7 +349,10 @@ fn a_frozen_loop_keeps_its_sound() {
         }
         let last = level(&play(&mut chain, [&hush, &hush]));
         let drift = 20.0 * (last / first).log10();
-        assert!(first > 0.5 && drift.abs() < 0.5, "ping-pong {ping_pong}: {first:.2} drifts {drift:.2} dB");
+        assert!(
+            first > 0.5 && drift.abs() < 0.5,
+            "ping-pong {ping_pong}: {first:.2} drifts {drift:.2} dB"
+        );
     }
 }
 
@@ -324,7 +379,11 @@ fn a_loop_ringing_by_itself_is_faded_out_once_its_input_is_silent() {
 
 /// The loudest frequency in `sound`, to a hundredth.
 fn loudest_hz(sound: &[f64]) -> f64 {
-    (0..350).map(|k| 100.0 * 1.01_f64.powi(k)).map(|hz| (tone(sound, hz), hz)).fold((0.0, 0.0), |best, now| if now.0 > best.0 { now } else { best }).1
+    (0..350)
+        .map(|k| 100.0 * 1.01_f64.powi(k))
+        .map(|hz| (tone(sound, hz), hz))
+        .fold((0.0, 0.0), |best, now| if now.0 > best.0 { now } else { best })
+        .1
 }
 
 /// The tone's frequency in `sound`, from its zero crossings.
@@ -351,7 +410,11 @@ fn a_shift_adds_up_in_the_loop_and_not_after_it() {
     let mut inside = chain(DelayStyle::Clean, 500.0, 0.9, |c| c.in_loop.pitch = 12.0);
     let [left, _] = play(&mut inside, [&sound, &sound]);
     for (trip, times) in [(1, 2.0), (2, 4.0), (3, 8.0)] {
-        assert!((middle(&left, trip) / times - 1.0).abs() < 0.04, "repeat {trip} is {} times the tone", middle(&left, trip));
+        assert!(
+            (middle(&left, trip) / times - 1.0).abs() < 0.04,
+            "repeat {trip} is {} times the tone",
+            middle(&left, trip)
+        );
     }
     let start = left.iter().position(|x| x.abs() > 0.03).unwrap() as f64 / 48.0;
     assert!((start - 500.0).abs() < 25.0, "the first repeat starts at {start} ms");
@@ -394,9 +457,24 @@ fn placed_taps_play_at_their_time_level_and_side() {
     let sound = burst(48_000, 900.0);
     let mut chain = chain(DelayStyle::Clean, 400.0, 0.5, |c| {
         c.taps.on = true;
-        c.taps.main = Placed { on: true, share: 1.0, level: 0.5, pan: 0.0 };
-        c.taps.placed[0] = Placed { on: true, share: 0.25, level: 1.0, pan: -1.0 };
-        c.taps.placed[6] = Placed { on: true, share: 0.6, level: 0.5, pan: 1.0 };
+        c.taps.main = Placed {
+            on: true,
+            share: 1.0,
+            level: 0.5,
+            pan: 0.0,
+        };
+        c.taps.placed[0] = Placed {
+            on: true,
+            share: 0.25,
+            level: 1.0,
+            pan: -1.0,
+        };
+        c.taps.placed[6] = Placed {
+            on: true,
+            share: 0.6,
+            level: 0.5,
+            pan: 1.0,
+        };
     });
     let one = loudness(part(&sound, 0.0));
     let [left, right] = play(&mut chain, [&sound, &sound]);
@@ -411,7 +489,10 @@ fn placed_taps_play_at_their_time_level_and_side() {
         (800.0, [0.25, 0.25]),
     ] {
         let heard = at(ms);
-        assert!((heard[0] - want[0]).abs() < 0.02 && (heard[1] - want[1]).abs() < 0.02, "at {ms} ms: {heard:?}, not {want:?}");
+        assert!(
+            (heard[0] - want[0]).abs() < 0.02 && (heard[1] - want[1]).abs() < 0.02,
+            "at {ms} ms: {heard:?}, not {want:?}"
+        );
     }
 }
 
@@ -421,7 +502,15 @@ fn placed_taps_play_at_their_time_level_and_side() {
 fn a_loop_set_back_to_nothing_steps_aside() {
     let mut fx = LoopFx::new();
     assert!(!fx.active(false));
-    fx.set(&Settings { cross: 0.5, pitch: 3.0, ..Settings::default() }, RATE, 200.0);
+    fx.set(
+        &Settings {
+            cross: 0.5,
+            pitch: 3.0,
+            ..Settings::default()
+        },
+        RATE,
+        200.0,
+    );
     assert!(fx.active(false));
     fx.set(&Settings::default(), RATE, 200.0);
     for _ in 0..4_800 {

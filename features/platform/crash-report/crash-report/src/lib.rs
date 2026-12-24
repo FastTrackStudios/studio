@@ -42,7 +42,9 @@ fn describe(info: &std::panic::PanicHookInfo<'_>, backtrace: &str) -> String {
         .map(|text| (*text).to_owned())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "(not a string)".to_owned());
-    let location = info.location().map_or_else(|| "unknown".to_owned(), |at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
+    let location = info
+        .location()
+        .map_or_else(|| "unknown".to_owned(), |at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
     let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
     let mut out = String::new();
     let _ = writeln!(out, "message: {message}");
@@ -68,15 +70,26 @@ pub fn stamp(at: std::time::SystemTime) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }
 
 /// The crash files in `folder` not sent yet, oldest first.
 fn unsent(folder: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
     let mut found: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(UNSENT) && !name.ends_with(SENT)))
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(UNSENT) && !name.ends_with(SENT))
+        })
         .collect();
     found.sort();
     found
@@ -84,7 +97,10 @@ fn unsent(folder: &Path) -> Vec<PathBuf> {
 
 /// `key: value` from the file's head ("" when it isn't there).
 fn field<'a>(report: &'a str, key: &str) -> &'a str {
-    report.lines().find_map(|line| line.strip_prefix(key).and_then(|rest| rest.strip_prefix(": "))).unwrap_or("")
+    report
+        .lines()
+        .find_map(|line| line.strip_prefix(key).and_then(|rest| rest.strip_prefix(": ")))
+        .unwrap_or("")
 }
 
 /// Each crash left in `folder` by an earlier launch, sent as a span when
@@ -133,7 +149,9 @@ pub fn build() -> String {
 /// and the build and device in each span's resource. Before any thread
 /// starts: it sets the environment.
 pub fn collector_from_bundle() {
-    let Some(endpoint) = bundle_value("StudioOtlpEndpoint").filter(|value| !value.trim().is_empty()) else { return };
+    let Some(endpoint) = bundle_value("StudioOtlpEndpoint").filter(|value| !value.trim().is_empty()) else {
+        return;
+    };
     if std::env::var_os("OTEL_EXPORTER_OTLP_ENDPOINT").is_none() {
         // SAFETY: called from `main` before any thread is started.
         unsafe { std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint) };
@@ -178,7 +196,11 @@ mod tests {
     #[test]
     fn a_panic_is_written_and_sent_once() {
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(folder.path().join("crash-20261210-030641.txt"), "message: boom\nlocation: src/a.rs:1:2\nthread: main\nbuild: 7\nversion: 0.1.0\nbacktrace:\n  0: here\n").unwrap();
+        std::fs::write(
+            folder.path().join("crash-20261210-030641.txt"),
+            "message: boom\nlocation: src/a.rs:1:2\nthread: main\nbuild: 7\nversion: 0.1.0\nbacktrace:\n  0: here\n",
+        )
+        .unwrap();
         std::fs::write(folder.path().join("crash-20261209-000000.sent.txt"), "message: old\n").unwrap();
         std::fs::write(folder.path().join("layout-log.txt"), "").unwrap();
         assert_eq!(report(folder.path(), false), 0, "kept while no collector answers");

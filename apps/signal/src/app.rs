@@ -92,7 +92,9 @@ pub fn main() -> ExitCode {
         && let Some(factory) = crate::factory::bundled()
     {
         match crate::factory::install(&factory, &signal_assembly::signal_home()) {
-            Ok(done) => tracing::info!(factory = %factory.display(), written = done.written, kept = done.kept, "signal: the factory library installed"),
+            Ok(done) => {
+                tracing::info!(factory = %factory.display(), written = done.written, kept = done.kept, "signal: the factory library installed")
+            }
             Err(why) => tracing::warn!(%why, "signal: the factory library wasn't installed"),
         }
     }
@@ -135,7 +137,15 @@ pub fn main() -> ExitCode {
         .flatten();
     let host = HostRef(desktop);
     match shot_to {
-        Some(out) => shot(host, &out, options.size, options.scale, options.as_playing, &options.clicks, &options.keys),
+        Some(out) => shot(
+            host,
+            &out,
+            options.size,
+            options.scale,
+            options.as_playing,
+            &options.clicks,
+            &options.keys,
+        ),
         None => {
             window(host, options.size);
             ExitCode::SUCCESS
@@ -155,7 +165,11 @@ fn link_agents(options: &Options, desktop: &Desktop) -> Option<device_link::link
         Mode::Device { session } => session.clone(),
         _ => None,
     };
-    let Some(relay) = options.relay.clone().or_else(|| followed.map(|host| host.split(':').next().unwrap_or_default().to_owned())) else {
+    let Some(relay) = options
+        .relay
+        .clone()
+        .or_else(|| followed.map(|host| host.split(':').next().unwrap_or_default().to_owned()))
+    else {
         tracing::warn!("signal: --agents needs a hub to link to (--relay, or the computer followed)");
         return None;
     };
@@ -163,7 +177,13 @@ fn link_agents(options: &Options, desktop: &Desktop) -> Option<device_link::link
         tracing::warn!("signal: --agents needs the show's pass (--session-pass)");
         return None;
     };
-    let name = options.device_name.clone().unwrap_or_else(|| if cfg!(target_os = "ios") { "Signal on the iPad".to_owned() } else { "Signal on the desktop".to_owned() });
+    let name = options.device_name.clone().unwrap_or_else(|| {
+        if cfg!(target_os = "ios") {
+            "Signal on the iPad".to_owned()
+        } else {
+            "Signal on the desktop".to_owned()
+        }
+    });
     signal_assembly::device::link(desktop.agents(), signal_assembly::device::Linking { relay, pass, access, name })
         .map_err(|why| tracing::warn!(%why, "signal: agents can't reach this window"))
         .ok()
@@ -336,7 +356,9 @@ impl Options {
         // A plain start follows the computer launch.json names (the iPad's
         // only way to); a mode given by flag wins.
         let mode = match (&self.mode, &launch.follow) {
-            (Mode::Standalone, Some(host)) if !host.trim().is_empty() => Mode::Device { session: Some(host.trim().to_owned()) },
+            (Mode::Standalone, Some(host)) if !host.trim().is_empty() => Mode::Device {
+                session: Some(host.trim().to_owned()),
+            },
             _ => self.mode.clone(),
         };
         Options {
@@ -375,8 +397,14 @@ fn open(options: &Options) -> Result<Rc<Desktop>, String> {
     let config = studio_config::load(&env, &platform, &read).map_err(|why| why.to_string())?;
     // The environment's folders, else `launch.json`'s, else the config's.
     let config = studio_config::Config {
-        songs: env("STUDIO_SONGS").map(PathBuf::from).or_else(|| options.songs.clone()).unwrap_or(config.songs),
-        setlists: env("STUDIO_SETLISTS").map(PathBuf::from).or_else(|| options.setlists.clone()).unwrap_or(config.setlists),
+        songs: env("STUDIO_SONGS")
+            .map(PathBuf::from)
+            .or_else(|| options.songs.clone())
+            .unwrap_or(config.songs),
+        setlists: env("STUDIO_SETLISTS")
+            .map(PathBuf::from)
+            .or_else(|| options.setlists.clone())
+            .unwrap_or(config.setlists),
         ..config
     };
     #[cfg(feature = "phone")]
@@ -525,7 +553,11 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, as_playing: boo
     let started = Instant::now();
     let now = || started.elapsed().as_secs_f64() * 1e3;
     let vdom = VirtualDom::new_with_props(SignalApp, signal_pages::SignalAppProps::new(host, f64::from(size.0)));
-    let vdom = if as_playing { vdom.with_root_context(signal_pages::ShownPlaying) } else { vdom };
+    let vdom = if as_playing {
+        vdom.with_root_context(signal_pages::ShownPlaying)
+    } else {
+        vdom
+    };
     // A headless window reports no size: the screen is told it.
     let vdom = vdom.with_root_context(signal_live_view::InitialWindow(f64::from(size.0), f64::from(size.1)));
     let mut window = headless_window::Headless::scaled(vdom, size, scale, now());
@@ -536,7 +568,10 @@ fn shot(host: HostRef, out: &Path, size: (u32, u32), scale: f32, as_playing: boo
         let _ = window.pixels();
         window.settle_until_quiet(now(), std::time::Duration::from_millis(300), std::time::Duration::from_secs(5));
         // `@X,Y`: a point (on a canvas, where no selector reaches).
-        let point = click.strip_prefix('@').and_then(|xy| xy.split_once(',')).and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
+        let point = click
+            .strip_prefix('@')
+            .and_then(|xy| xy.split_once(','))
+            .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)));
         let Some(at) = point.or_else(|| window.middle(click)) else {
             eprintln!("signal shot: nothing matches {click}");
             return ExitCode::FAILURE;
@@ -572,7 +607,8 @@ mod launch_tests {
 
     #[test]
     fn a_bare_start_takes_launch_json_and_flags_win() {
-        let launch = Launch::parse(r#"{"songs": "/lib/Songs", "setlists": "/lib/Setlists", "setlist": "recital", "load": true}"#).expect("a launch");
+        let launch =
+            Launch::parse(r#"{"songs": "/lib/Songs", "setlists": "/lib/Setlists", "setlist": "recital", "load": true}"#).expect("a launch");
         let bare = options(&[]).with_launch(&launch);
         assert_eq!(bare.setlist.as_deref(), Some("recital"));
         assert!(bare.load);

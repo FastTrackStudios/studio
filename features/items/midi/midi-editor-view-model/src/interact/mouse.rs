@@ -374,8 +374,7 @@ impl MouseMap {
     /// combination becomes dead, and a user who happens to be holding
     /// Shift gets nothing instead of the obvious thing.
     pub fn resolve(&self, context: Context, gesture: Gesture, mods: Mods) -> Action {
-        timeline_editing::mouse::lookup(&self.bindings, &context, gesture, ModKey::of(mods))
-            .unwrap_or(Action::None)
+        timeline_editing::mouse::lookup(&self.bindings, &context, gesture, ModKey::of(mods)).unwrap_or(Action::None)
     }
 
     /// [`Self::resolve`], with the armed tool given first refusal.
@@ -395,19 +394,11 @@ impl MouseMap {
     /// A tool claims plain gestures only. Claiming `Ctrl+drag` would
     /// silently take the pen override, the razor, or whatever the user
     /// had put there.
-    pub fn resolve_for(
-        &self,
-        context: Context,
-        gesture: Gesture,
-        mods: Mods,
-        tool: crate::Tool,
-    ) -> Action {
+    pub fn resolve_for(&self, context: Context, gesture: Gesture, mods: Mods, tool: crate::Tool) -> Action {
         // `run_action` declines `ActiveTool` so the gesture reaches the
         // tool-driven path. The map says *whose* gesture it is; the tool
         // says what it does.
-        if ModKey::of(mods) == ModKey::NONE
-            && timeline_editing::mouse::ToolClaims::claims(&tool, &context, gesture)
-        {
+        if ModKey::of(mods) == ModKey::NONE && timeline_editing::mouse::ToolClaims::claims(&tool, &context, gesture) {
             return Action::ActiveTool;
         }
         self.resolve(context, gesture, mods)
@@ -439,10 +430,7 @@ impl MouseMap {
 
     /// Every binding for one context, for a cheat-sheet UI.
     pub fn for_context(&self, context: Context) -> Vec<&Binding> {
-        self.bindings
-            .iter()
-            .filter(|b| b.context == context)
-            .collect()
+        self.bindings.iter().filter(|b| b.context == context).collect()
     }
 
     /// Defaults that follow REAPER's MIDI editor.
@@ -614,12 +602,7 @@ impl MouseMap {
         let mut m = Self::reaper_like();
         m.name = "Riffer (Ample)";
         m.set(C::PianoRoll, G::Click, ModKey::NONE, A::InsertNote);
-        m.set(
-            C::PianoRoll,
-            G::Drag,
-            ModKey::NONE,
-            A::InsertNoteDragToExtend,
-        );
+        m.set(C::PianoRoll, G::Drag, ModKey::NONE, A::InsertNoteDragToExtend);
         m.set(C::Note, G::Click, ModKey::NONE, A::SelectNote);
         m.set(C::Note, G::DoubleClick, ModKey::NONE, A::EraseNote);
         m.set(C::Note, G::Drag, ModKey::NONE, A::MoveNoteVertically);
@@ -691,8 +674,7 @@ impl MouseMap {
         // one nobody learns. Velocity is the Velocity tool's. Everything
         // else the REAPER map says about notes, edges, handles and the
         // strip is right.
-        map.bindings
-            .retain(|x| !(x.context == C::PianoRoll && x.gesture == G::Drag));
+        map.bindings.retain(|x| !(x.context == C::PianoRoll && x.gesture == G::Drag));
         for context in [C::Note, C::NoteEdge] {
             map.set(context, G::Drag, CT, Action::RazorCreate);
             map.set(context, G::Drag, SC, Action::RazorAddArea);
@@ -722,8 +704,7 @@ impl MouseMap {
         map
     }
 
-    pub const PRESETS: [&'static str; 5] =
-        ["FTS", "REAPER-like", "Drums", "Riffer (Ample)", "Lyrics"];
+    pub const PRESETS: [&'static str; 5] = ["FTS", "REAPER-like", "Drums", "Riffer (Ample)", "Lyrics"];
 
     pub fn preset(name: &str) -> Self {
         match name {

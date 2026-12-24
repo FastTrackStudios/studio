@@ -26,8 +26,8 @@ use light_patch::Trick;
 /// r[verify tricks.on-the-recipe]
 #[test]
 fn a_recipe_carries_its_tricks_and_they_survive_a_file() {
-    use light_patch::selection::Selection;
     use crate::recipe::{Recipe, RecipeApply};
+    use light_patch::selection::Selection;
 
     let mut recipe = Recipe::new(Selection::Group("Pars".into()), RecipeApply::Dimmer(1.0));
     recipe.tricks = vec![Trick::Block(2), Trick::Wings(2)];

@@ -121,7 +121,10 @@ impl CompHolds {
                             if kept.end <= a || kept.start >= b {
                                 Vec::from([(a, b)])
                             } else {
-                                [(a, kept.start), (kept.end, b)].into_iter().filter(|(x, y)| y - x > GRAIN).collect()
+                                [(a, kept.start), (kept.end, b)]
+                                    .into_iter()
+                                    .filter(|(x, y)| y - x > GRAIN)
+                                    .collect()
                             }
                         })
                         .collect();
@@ -138,15 +141,23 @@ impl CompHolds {
             CompHoldAction::KeepCompStretch { start, end, take } => {
                 check_stretch(*start, *end)?;
                 check_take(take)?;
-                next.kept = with(&self.kept, Kept {
-                    start: *start,
-                    end: *end,
-                    take: take.clone(),
-                });
+                next.kept = with(
+                    &self.kept,
+                    Kept {
+                        start: *start,
+                        end: *end,
+                        take: take.clone(),
+                    },
+                );
             }
             CompHoldAction::ReleaseCompStretch { start, end } => {
                 check_stretch(*start, *end)?;
-                let left: Vec<Kept> = self.kept.iter().filter(|kept| kept.end <= *start || kept.start >= *end).cloned().collect();
+                let left: Vec<Kept> = self
+                    .kept
+                    .iter()
+                    .filter(|kept| kept.end <= *start || kept.start >= *end)
+                    .cloned()
+                    .collect();
                 if left.len() == self.kept.len() {
                     return Err(CompHoldError::NothingKept { start: *start, end: *end });
                 }
@@ -166,7 +177,11 @@ impl CompHolds {
 /// `all` with `keep` in it: the kept stretches it overlaps taken out (the
 /// old `with`).
 fn with(all: &[Kept], keep: Kept) -> Vec<Kept> {
-    let mut out: Vec<Kept> = all.iter().filter(|kept| kept.end <= keep.start || kept.start >= keep.end).cloned().collect();
+    let mut out: Vec<Kept> = all
+        .iter()
+        .filter(|kept| kept.end <= keep.start || kept.start >= keep.end)
+        .cloned()
+        .collect();
     out.push(keep);
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
@@ -176,11 +191,19 @@ fn check_stretch(start: f64, end: f64) -> Result<(), CompHoldError> {
     if !start.is_finite() || !end.is_finite() {
         return Err(CompHoldError::NotATime);
     }
-    if end > start { Ok(()) } else { Err(CompHoldError::EmptyStretch { start, end }) }
+    if end > start {
+        Ok(())
+    } else {
+        Err(CompHoldError::EmptyStretch { start, end })
+    }
 }
 
 fn check_take(take: &Take) -> Result<(), CompHoldError> {
-    if take.0.trim().is_empty() { Err(CompHoldError::NoTake) } else { Ok(()) }
+    if take.0.trim().is_empty() {
+        Err(CompHoldError::NoTake)
+    } else {
+        Ok(())
+    }
 }
 
 /// Everything anyone can do to what a group's comp holds to. As JSON

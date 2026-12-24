@@ -1,8 +1,8 @@
 //! The title strip: Home, a tab for each rig open, and +; and the keys
 //! that go between them.
 
-use app_frame::look::{Accent, DIM, Grounds};
 use app_frame::frame::use_strip;
+use app_frame::look::{Accent, DIM, Grounds};
 use app_frame::tabs::{NewTab, TabFace};
 use app_frame::title::{TitleDrag, TitleSpace};
 use dioxus::prelude::*;
@@ -143,7 +143,13 @@ pub(crate) fn RigTabs(strip: Strip) -> Element {
 
 #[component]
 fn TabStrip(strip: Strip) -> Element {
-    let Strip { rigs, on_home, opens, one, ask } = strip;
+    let Strip {
+        rigs,
+        on_home,
+        opens,
+        one,
+        ask,
+    } = strip;
     let home = on_home();
     let rigs = rigs.read().clone();
     rsx! {
@@ -189,8 +195,15 @@ fn TabStrip(strip: Strip) -> Element {
 #[component]
 fn Heard(rig: OpenRig, on: bool, onpin: EventHandler<bool>) -> Element {
     let pinned = rig.pinned;
-    let (ink, ground) = (if on || pinned { ACCENT.ink } else { DIM }, if pinned { ACCENT.soft } else { "transparent" });
-    let title = if pinned { "Plays beside the others: press to stop that" } else { "Keep it playing beside the others" };
+    let (ink, ground) = (
+        if on || pinned { ACCENT.ink } else { DIM },
+        if pinned { ACCENT.soft } else { "transparent" },
+    );
+    let title = if pinned {
+        "Plays beside the others: press to stop that"
+    } else {
+        "Keep it playing beside the others"
+    };
     rsx! {
         div {
             role: "button",
@@ -239,7 +252,11 @@ mod tests {
     #[test]
     fn tab_goes_round_and_out_of_home() {
         let (rigs, ids) = three();
-        assert_eq!(asked("Tab", true, false, false, &rigs, false), Some(TabAsk::Show(ids[0])), "round the end");
+        assert_eq!(
+            asked("Tab", true, false, false, &rigs, false),
+            Some(TabAsk::Show(ids[0])),
+            "round the end"
+        );
         assert_eq!(asked("Tab", true, true, false, &rigs, false), Some(TabAsk::Show(ids[1])));
         assert_eq!(asked("Tab", true, false, false, &rigs, true), Some(TabAsk::Show(ids[0])));
         assert_eq!(asked("Tab", true, true, false, &rigs, true), Some(TabAsk::Show(ids[2])));

@@ -14,7 +14,9 @@ fn number(pool: &FramePool, reader: &mut dyn FrameReader, frame: u64) -> Result<
     reader.frame(frame, &writing)?;
     let handle = writing.finish(frame);
     let (width, height) = pool.size();
-    let number = pool.read(handle, |read| card::number_of(read.pixel(width / 2, height / 2))).expect("read back");
+    let number = pool
+        .read(handle, |read| card::number_of(read.pixel(width / 2, height / 2)))
+        .expect("read back");
     pool.release(handle);
     Ok(number)
 }
@@ -49,7 +51,10 @@ pub fn a_reader_goes_where_its_asked<D: VideoDecoder>(new: impl Fn() -> (D, Medi
     assert_eq!(number(&pool, reader.as_mut(), 17), Ok(17));
     assert_eq!(number(&pool, reader.as_mut(), 5), Ok(5), "back, out of order");
     assert_eq!(number(&pool, reader.as_mut(), 6), Ok(6));
-    assert_eq!(number(&pool, reader.as_mut(), frames), Err(DecodeError::PastTheEnd { frame: frames, frames }));
+    assert_eq!(
+        number(&pool, reader.as_mut(), frames),
+        Err(DecodeError::PastTheEnd { frame: frames, frames })
+    );
     // Two readers of one clip don't move each other.
     let mut other = decoder.open(&clip).expect("again");
     assert_eq!(number(&pool, other.as_mut(), 0), Ok(0));
@@ -83,7 +88,9 @@ pub fn frames_written_and_repeated_are_all_in_the_file<E: VideoEncoder>(new: imp
     let folder = Folder::new();
     let encoder = new();
     encoder.set_folder(&folder.0.to_string_lossy());
-    let mut file = encoder.create(&MediaId::from("written.mov"), 32, 18, video::FrameRate::PAL).expect("a file");
+    let mut file = encoder
+        .create(&MediaId::from("written.mov"), 32, 18, video::FrameRate::PAL)
+        .expect("a file");
     for frame in 0..10_u64 {
         let colour = card::numbered(frame).to_be_bytes();
         let pixels: Vec<u8> = (0..32 * 18).flat_map(|_| colour).collect();

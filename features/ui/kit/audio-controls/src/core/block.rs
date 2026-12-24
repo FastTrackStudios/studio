@@ -87,11 +87,7 @@ impl ParameterFormat {
                 let s = min + normalized * (max - min);
                 format!("{s:.2} s")
             }
-            Self::Float {
-                min,
-                max,
-                precision,
-            } => {
+            Self::Float { min, max, precision } => {
                 let val = min + normalized * (max - min);
                 format!("{val:.prec$}", prec = *precision as usize)
             }
@@ -289,11 +285,7 @@ pub struct BlockDefinition {
 impl BlockDefinition {
     /// Create a new block definition.
     #[must_use]
-    pub fn new(
-        type_id: impl Into<String>,
-        name: impl Into<String>,
-        category: BlockCategory,
-    ) -> Self {
+    pub fn new(type_id: impl Into<String>, name: impl Into<String>, category: BlockCategory) -> Self {
         let name_str = name.into();
         Self {
             type_id: type_id.into(),
@@ -301,12 +293,7 @@ impl BlockDefinition {
             category,
             parameters: Vec::new(),
             macro_control: MacroControl::new("macro", &name_str),
-            supported_form_factors: vec![
-                FormFactor::Fullscreen,
-                FormFactor::Square,
-                FormFactor::Series500,
-                FormFactor::Mini,
-            ],
+            supported_form_factors: vec![FormFactor::Fullscreen, FormFactor::Square, FormFactor::Series500, FormFactor::Mini],
             min_lod: LevelOfDetail::Mini,
         }
     }
@@ -345,10 +332,7 @@ impl BlockDefinition {
             LevelOfDetail::Mini => 0, // No individual params, only macro
         };
 
-        self.parameters
-            .iter()
-            .filter(|p| p.priority <= max_priority)
-            .collect()
+        self.parameters.iter().filter(|p| p.priority <= max_priority).collect()
     }
 }
 
@@ -379,11 +363,7 @@ impl BlockInstance {
     /// Create a new instance from a definition.
     #[must_use]
     pub fn from_definition(definition: &BlockDefinition, instance_id: impl Into<String>) -> Self {
-        let param_values = definition
-            .parameters
-            .iter()
-            .map(|p| (p.id.clone(), p.default))
-            .collect();
+        let param_values = definition.parameters.iter().map(|p| (p.id.clone(), p.default)).collect();
 
         Self {
             id: instance_id.into(),
@@ -400,8 +380,7 @@ impl BlockInstance {
 
     /// Set a parameter value.
     pub fn set_param(&mut self, param_id: &str, value: f32) {
-        self.param_values
-            .insert(param_id.to_string(), value.clamp(0.0, 1.0));
+        self.param_values.insert(param_id.to_string(), value.clamp(0.0, 1.0));
     }
 
     /// Get a parameter value.
@@ -430,26 +409,10 @@ pub mod definitions {
     #[must_use]
     pub fn drive() -> BlockDefinition {
         BlockDefinition::new("drive", "Drive", BlockCategory::Drive)
-            .with_parameter(
-                BlockParameter::gain("gain", "Gain", 0.0, 24.0)
-                    .with_priority(1)
-                    .with_default(0.3),
-            )
-            .with_parameter(
-                BlockParameter::percent("tone", "Tone")
-                    .with_priority(2)
-                    .with_default(0.5),
-            )
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(3)
-                    .with_default(1.0),
-            )
-            .with_parameter(
-                BlockParameter::percent("output", "Output")
-                    .with_priority(2)
-                    .with_default(0.5),
-            )
+            .with_parameter(BlockParameter::gain("gain", "Gain", 0.0, 24.0).with_priority(1).with_default(0.3))
+            .with_parameter(BlockParameter::percent("tone", "Tone").with_priority(2).with_default(0.5))
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(3).with_default(1.0))
+            .with_parameter(BlockParameter::percent("output", "Output").with_priority(2).with_default(0.5))
             .with_macro_mapping(
                 ParameterMapping::new("gain", "Gain")
                     .with_param_range(0.0, 0.8)
@@ -480,11 +443,7 @@ pub mod definitions {
                     .with_short_name("Vol")
                     .with_default(0.5),
             )
-            .with_parameter(
-                BlockParameter::percent("bass", "Bass")
-                    .with_priority(2)
-                    .with_default(0.5),
-            )
+            .with_parameter(BlockParameter::percent("bass", "Bass").with_priority(2).with_default(0.5))
             .with_parameter(
                 BlockParameter::percent("mid", "Middle")
                     .with_priority(2)
@@ -520,11 +479,7 @@ pub mod definitions {
                     .with_short_name("Mic")
                     .with_default(0.5),
             )
-            .with_parameter(
-                BlockParameter::percent("room", "Room")
-                    .with_priority(3)
-                    .with_default(0.3),
-            )
+            .with_parameter(BlockParameter::percent("room", "Room").with_priority(3).with_default(0.3))
             .with_parameter(
                 BlockParameter::frequency("low_cut", "Low Cut", 20.0, 500.0)
                     .with_priority(3)
@@ -554,11 +509,7 @@ pub mod definitions {
                     .with_short_name("FB")
                     .with_default(0.3),
             )
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(1)
-                    .with_default(0.3),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(1).with_default(0.3))
             .with_parameter(
                 BlockParameter::frequency("tone", "Tone", 200.0, 8000.0)
                     .with_priority(3)
@@ -587,11 +538,7 @@ pub mod definitions {
     #[must_use]
     pub fn reverb() -> BlockDefinition {
         BlockDefinition::new("reverb", "Reverb", BlockCategory::Reverb)
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(1)
-                    .with_default(0.3),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(1).with_default(0.3))
             .with_parameter(BlockParameter {
                 id: "decay".to_string(),
                 name: "Decay".to_string(),
@@ -599,10 +546,7 @@ pub mod definitions {
                 value: 0.4,
                 default: 0.4,
                 unit: "s".to_string(),
-                format: ParameterFormat::Seconds {
-                    min: 0.1,
-                    max: 10.0,
-                },
+                format: ParameterFormat::Seconds { min: 0.1, max: 10.0 },
                 priority: 1,
             })
             .with_parameter(
@@ -617,11 +561,7 @@ pub mod definitions {
                     .with_short_name("Damp")
                     .with_default(0.5),
             )
-            .with_parameter(
-                BlockParameter::percent("size", "Size")
-                    .with_priority(2)
-                    .with_default(0.5),
-            )
+            .with_parameter(BlockParameter::percent("size", "Size").with_priority(2).with_default(0.5))
             .with_macro_mapping(
                 ParameterMapping::new("mix", "Mix")
                     .with_param_range(0.0, 0.6)
@@ -683,11 +623,7 @@ pub mod definitions {
                     .with_short_name("Knee")
                     .with_default(0.25),
             )
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(3)
-                    .with_default(1.0),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(3).with_default(1.0))
             .with_macro_mapping(
                 ParameterMapping::new("threshold", "Threshold")
                     .with_param_range(0.2, 0.8)
@@ -819,11 +755,7 @@ pub mod definitions {
                     .with_short_name("Dly")
                     .with_default(0.5),
             )
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(1)
-                    .with_default(0.5),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(1).with_default(0.5))
             .with_macro_mapping(
                 ParameterMapping::new("mix", "Mix")
                     .with_param_range(0.0, 0.8)
@@ -867,11 +799,7 @@ pub mod definitions {
                 },
                 priority: 3,
             })
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(1)
-                    .with_default(0.5),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(1).with_default(0.5))
             .with_macro_mapping(
                 ParameterMapping::new("mix", "Mix")
                     .with_param_range(0.0, 0.8)
@@ -889,11 +817,7 @@ pub mod definitions {
                     .with_short_name("Drv")
                     .with_default(0.25),
             )
-            .with_parameter(
-                BlockParameter::percent("mix", "Mix")
-                    .with_priority(1)
-                    .with_default(1.0),
-            )
+            .with_parameter(BlockParameter::percent("mix", "Mix").with_priority(1).with_default(1.0))
             .with_parameter(
                 BlockParameter::gain("output", "Output", -24.0, 6.0)
                     .with_priority(2)

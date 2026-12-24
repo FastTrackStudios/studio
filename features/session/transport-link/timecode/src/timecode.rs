@@ -129,9 +129,7 @@ impl Timecode {
     #[must_use]
     pub fn advance(self, n: u32) -> Self {
         let per_second = self.rate.frames_per_second();
-        let hours_minutes = u32::from(self.hours)
-            .saturating_mul(60)
-            .saturating_add(u32::from(self.minutes));
+        let hours_minutes = u32::from(self.hours).saturating_mul(60).saturating_add(u32::from(self.minutes));
         let total = hours_minutes
             .saturating_mul(60)
             .saturating_add(u32::from(self.seconds))
@@ -180,10 +178,7 @@ impl Default for TimecodeState {
 impl TimecodeState {
     #[must_use]
     pub const fn new() -> Self {
-        Self {
-            last: None,
-            locked: false,
-        }
+        Self { last: None, locked: false }
     }
 
     pub const fn observe(&mut self, timecode: Timecode, now: Instant) {
@@ -204,8 +199,7 @@ impl TimecodeState {
     /// Frames arrived recently.
     #[must_use]
     pub fn is_playing_at(&self, now: Instant) -> bool {
-        self.last
-            .is_some_and(|(_, at)| now.saturating_duration_since(at) < LOST_AFTER)
+        self.last.is_some_and(|(_, at)| now.saturating_duration_since(at) < LOST_AFTER)
     }
 
     /// Had a lock, and the frames stopped.
@@ -227,9 +221,7 @@ impl SharedTimecode {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, TimecodeState> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -298,20 +290,18 @@ impl MtcDecoder {
                 let hours = n(6) | ((n(7) & 0x1) << 4);
                 let rate = FrameRate::from_code((n(7) >> 1) & 0x3);
                 self.nibbles = [None; 8];
-                Some(two_frames_on(Timecode::new(
-                    hours, minutes, seconds, frames, rate,
-                )))
+                Some(two_frames_on(Timecode::new(hours, minutes, seconds, frames, rate)))
             }
             [0xF0, 0x7F, _, 0x01, 0x01, hh, mm, ss, ff, 0xF7] => {
                 // A locate: what was half-collected is from before it.
                 self.nibbles = [None; 8];
                 Some(Timecode::new(
-                hh & 0x1F,
-                mm & 0x3F,
-                ss & 0x3F,
-                ff & 0x1F,
-                FrameRate::from_code((hh >> 5) & 0x3),
-            ))
+                    hh & 0x1F,
+                    mm & 0x3F,
+                    ss & 0x3F,
+                    ff & 0x1F,
+                    FrameRate::from_code((hh >> 5) & 0x3),
+                ))
             }
             _ => None,
         }
@@ -403,21 +393,7 @@ pub fn parse_artnet_timecode(packet: &[u8]) -> Option<Timecode> {
     // A slice pattern instead of indexing: it borrows out the eleven
     // bytes the packet needs and rejects anything shorter in the same
     // step, with no index that could be out of bounds.
-    let [
-        b0,
-        b1,
-        b2,
-        b3,
-        _,
-        _,
-        frames,
-        seconds,
-        minutes,
-        hours,
-        kind,
-        ..,
-    ] = *body
-    else {
+    let [b0, b1, b2, b3, _, _, frames, seconds, minutes, hours, kind, ..] = *body else {
         return None;
     };
     let op = u16::from_le_bytes([b0, b1]);
@@ -431,13 +407,7 @@ pub fn parse_artnet_timecode(packet: &[u8]) -> Option<Timecode> {
     if kind > 3 || frames > 29 || seconds > 59 || minutes > 59 || hours > 23 {
         return None;
     }
-    Some(Timecode::new(
-        hours,
-        minutes,
-        seconds,
-        frames,
-        FrameRate::from_code(kind),
-    ))
+    Some(Timecode::new(hours, minutes, seconds, frames, FrameRate::from_code(kind)))
 }
 
 /// Builds an `ArtTimeCode` packet — for tests, and for anything that
@@ -482,16 +452,14 @@ impl ArtNetTimecodeSource {
         let socket = std::net::UdpSocket::bind(addr)?;
         let state = SharedTimecode::default();
         let feed = state.clone();
-        let listener = std::thread::Builder::new()
-            .name("artnet-timecode".into())
-            .spawn(move || {
-                let mut buf = [0u8; 64];
-                while let Ok((n, _)) = socket.recv_from(&mut buf) {
-                    if let Some(t) = buf.get(..n).and_then(parse_artnet_timecode) {
-                        feed.observe(t);
-                    }
+        let listener = std::thread::Builder::new().name("artnet-timecode".into()).spawn(move || {
+            let mut buf = [0u8; 64];
+            while let Ok((n, _)) = socket.recv_from(&mut buf) {
+                if let Some(t) = buf.get(..n).and_then(parse_artnet_timecode) {
+                    feed.observe(t);
                 }
-            })?;
+            }
+        })?;
         Ok(Self {
             state,
             _listener: listener,
@@ -520,8 +488,7 @@ impl TransportSource for ArtNetTimecodeSource {
 
 /// The LTC sync word, bits 64..80 of every frame in transmission order.
 pub const LTC_SYNC: [bool; 16] = [
-    false, false, true, true, true, true, true, true, true, true, true, true, true, true, false,
-    true,
+    false, false, true, true, true, true, true, true, true, true, true, true, true, true, false, true,
 ];
 
 /// Decodes LTC from an audio sample stream.
@@ -622,11 +589,7 @@ impl LtcDecoder {
         self.bits.clear();
         // The first sync after a dropout tells us nothing about the
         // frame period; the period from it would be garbage.
-        let fps = if locked {
-            1.0 / frame_seconds
-        } else {
-            80.0 * self.period_fps()
-        };
+        let fps = if locked { 1.0 / frame_seconds } else { 80.0 * self.period_fps() };
         out.push(decode_ltc_bits(&bits, fps));
     }
 
@@ -770,10 +733,7 @@ impl LtcSource {
             None,
         )?;
         stream.play()?;
-        Ok(Self {
-            state,
-            _stream: stream,
-        })
+        Ok(Self { state, _stream: stream })
     }
 
     #[must_use]
@@ -855,10 +815,7 @@ mod tests {
         let quarters = quarter_frames(tc(0, 0, 1, 0, FrameRate::Film24));
         assert!(quarters[4..].iter().all(|qf| d.feed(qf).is_none()));
         assert!(quarters[..7].iter().all(|qf| d.feed(qf).is_none()));
-        assert_eq!(
-            d.feed(&quarters[7]),
-            Some(tc(0, 0, 1, 2, FrameRate::Film24))
-        );
+        assert_eq!(d.feed(&quarters[7]), Some(tc(0, 0, 1, 2, FrameRate::Film24)));
     }
 
     /// Drop-frame over ten minutes: every frame counted once, each
@@ -959,12 +916,7 @@ mod tests {
     /// r[verify song.transport.sources] - the LTC decoder on a synthesised stream
     #[test]
     fn ltc_decodes_a_synthesised_biphase_stream_at_every_rate() {
-        for rate in [
-            FrameRate::Film24,
-            FrameRate::Ebu25,
-            FrameRate::Smpte30,
-            FrameRate::DropFrame2997,
-        ] {
+        for rate in [FrameRate::Film24, FrameRate::Ebu25, FrameRate::Smpte30, FrameRate::DropFrame2997] {
             let sample_rate = 48_000.0;
             let start = tc(0, 12, 34, 5, rate);
             let frames: Vec<Timecode> = (0..6).map(|i| start.advance(i)).collect();

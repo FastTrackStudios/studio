@@ -40,7 +40,12 @@ impl Desktop {
             .and_then(|title| state.sheet.overrides.get(title))
             .cloned()
             .unwrap_or_default();
-        let Some(playing_name) = state.tabs.active().filter(|open| open.playing.is_some()).map(super::open::Open::name) else {
+        let Some(playing_name) = state
+            .tabs
+            .active()
+            .filter(|open| open.playing.is_some())
+            .map(super::open::Open::name)
+        else {
             return;
         };
         if let Some(wanted) = overrides.profile.clone().filter(|name| !name.eq_ignore_ascii_case(&playing_name)) {
@@ -112,9 +117,16 @@ impl Desktop {
     /// its scene `scene` (a patch id; none: song-wide): the change kept
     /// (as the FX row keeps one), then what the song overrides now.
     pub(super) fn song_override(&self, song: usize, scene: Option<String>, change: &OverrideChange) -> Result<Value, LiveError> {
-        let title = self.state.borrow().songs.get(song).map(|(_, title)| title.clone()).ok_or(LiveError::NoSetOpen)?;
+        let title = self
+            .state
+            .borrow()
+            .songs
+            .get(song)
+            .map(|(_, title)| title.clone())
+            .ok_or(LiveError::NoSetOpen)?;
         if let Some(edit) = override_edit(change, scene) {
-            self.edit_song_overrides(&title, &edit).map_err(|why| LiveError::BadProfile { why })?;
+            self.edit_song_overrides(&title, &edit)
+                .map_err(|why| LiveError::BadProfile { why })?;
             tracing::info!(song = %title, ?change, "signal: a song's overrides changed by an agent");
         }
         let overrides = self.state.borrow().sheet.overrides.get(&title).cloned().unwrap_or_default();
@@ -129,12 +141,38 @@ fn override_edit(change: &OverrideChange, scene: Option<String>) -> Option<Overr
     let owned = |name: &str| name.trim().to_owned();
     Some(match change {
         OverrideChange::List => return None,
-        OverrideChange::Set { block, param, value, .. } => OverrideEdit::Set { scope, block: owned(block), param: owned(param), value: *value },
-        OverrideChange::Bypass { block, on, .. } => OverrideEdit::Bypass { scope, block: owned(block), bypass: on.map(|on| !on) },
+        OverrideChange::Set { block, param, value, .. } => OverrideEdit::Set {
+            scope,
+            block: owned(block),
+            param: owned(param),
+            value: *value,
+        },
+        OverrideChange::Bypass { block, on, .. } => OverrideEdit::Bypass {
+            scope,
+            block: owned(block),
+            bypass: on.map(|on| !on),
+        },
         OverrideChange::Revert { block: None, .. } => OverrideEdit::RevertScope { scope },
-        OverrideChange::Revert { block: Some(block), param: None, .. } => OverrideEdit::RevertBlock { scope, block: owned(block) },
-        OverrideChange::Revert { block: Some(block), param: Some(param), .. } => OverrideEdit::RevertParam { scope, block: owned(block), param: owned(param) },
-        OverrideChange::Profile { profile } => OverrideEdit::SetProfile { profile: profile.as_deref().map(owned) },
+        OverrideChange::Revert {
+            block: Some(block),
+            param: None,
+            ..
+        } => OverrideEdit::RevertBlock {
+            scope,
+            block: owned(block),
+        },
+        OverrideChange::Revert {
+            block: Some(block),
+            param: Some(param),
+            ..
+        } => OverrideEdit::RevertParam {
+            scope,
+            block: owned(block),
+            param: owned(param),
+        },
+        OverrideChange::Profile { profile } => OverrideEdit::SetProfile {
+            profile: profile.as_deref().map(owned),
+        },
     })
 }
 
@@ -172,17 +210,58 @@ mod tests {
     #[test]
     fn an_agents_change_is_the_edit_the_fx_row_makes() {
         let scene = Some("time/dly".to_owned());
-        let set = OverrideChange::Set { scene: None, block: " dly1 ".into(), param: "mix".into(), value: 0.4 };
+        let set = OverrideChange::Set {
+            scene: None,
+            block: " dly1 ".into(),
+            param: "mix".into(),
+            value: 0.4,
+        };
         assert_eq!(
             override_edit(&set, scene.clone()),
-            Some(OverrideEdit::Set { scope: Scope::Scene("time/dly".into()), block: "dly1".into(), param: "mix".into(), value: 0.4 })
+            Some(OverrideEdit::Set {
+                scope: Scope::Scene("time/dly".into()),
+                block: "dly1".into(),
+                param: "mix".into(),
+                value: 0.4
+            })
         );
-        let on = OverrideChange::Bypass { scene: None, block: "dly1".into(), on: Some(true) };
-        assert_eq!(override_edit(&on, None), Some(OverrideEdit::Bypass { scope: Scope::Song, block: "dly1".into(), bypass: Some(false) }));
-        let all = OverrideChange::Revert { scene: None, block: None, param: None };
-        assert_eq!(override_edit(&all, scene.clone()), Some(OverrideEdit::RevertScope { scope: Scope::Scene("time/dly".into()) }));
-        let one = OverrideChange::Revert { scene: None, block: Some("dly1".into()), param: Some("mix".into()) };
-        assert_eq!(override_edit(&one, None), Some(OverrideEdit::RevertParam { scope: Scope::Song, block: "dly1".into(), param: "mix".into() }));
+        let on = OverrideChange::Bypass {
+            scene: None,
+            block: "dly1".into(),
+            on: Some(true),
+        };
+        assert_eq!(
+            override_edit(&on, None),
+            Some(OverrideEdit::Bypass {
+                scope: Scope::Song,
+                block: "dly1".into(),
+                bypass: Some(false)
+            })
+        );
+        let all = OverrideChange::Revert {
+            scene: None,
+            block: None,
+            param: None,
+        };
+        assert_eq!(
+            override_edit(&all, scene.clone()),
+            Some(OverrideEdit::RevertScope {
+                scope: Scope::Scene("time/dly".into())
+            })
+        );
+        let one = OverrideChange::Revert {
+            scene: None,
+            block: Some("dly1".into()),
+            param: Some("mix".into()),
+        };
+        assert_eq!(
+            override_edit(&one, None),
+            Some(OverrideEdit::RevertParam {
+                scope: Scope::Song,
+                block: "dly1".into(),
+                param: "mix".into()
+            })
+        );
         assert_eq!(override_edit(&OverrideChange::List, scene), None);
     }
 

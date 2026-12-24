@@ -1393,13 +1393,19 @@ fn envelope_time_routes_set_the_attack_and_release() {
     let s = env.kontakt_settings().expect("Kontakt's AHDSR");
     // velocity 4 at intensity −1: 25 steps; CC81 at 85: 596 ms
     assert_eq!(s.attack, 25);
-    assert_eq!(s.release, kontakt_ahdsr::routed_steps(15_000, 85.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate));
+    assert_eq!(
+        s.release,
+        kontakt_ahdsr::routed_steps(15_000, 85.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate)
+    );
     assert!((s.release as f32 / 1.5 - 596.1).abs() < 1.0, "{}", s.release);
     // CC81 down to 20 before the key-up: the release is read again
     cc81.set(20);
     env.reread_release(cc);
     let short = env.kontakt_settings().unwrap().release;
-    assert_eq!(short, kontakt_ahdsr::routed_steps(15_000, 20.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate));
+    assert_eq!(
+        short,
+        kontakt_ahdsr::routed_steps(15_000, 20.0 / 127.0, 1.0, kontakt_ahdsr::RELEASE_KNOB, rate)
+    );
     assert!(short < s.release);
 }
 
@@ -1500,7 +1506,12 @@ fn an_articulation_can_play_at_high_quality() {
     let normal = run(None);
     // mid-sample, both pass the DC through; the sinc's window differs from
     // the Lagrange's at the start (frames before 0 are silence)
-    assert!((high[1000] - normal[1000]).abs() < 0.02 * normal[1000].abs().max(1e-3), "{} {}", high[1000], normal[1000]);
+    assert!(
+        (high[1000] - normal[1000]).abs() < 0.02 * normal[1000].abs().max(1e-3),
+        "{} {}",
+        high[1000],
+        normal[1000]
+    );
     assert!(high[..40].iter().zip(&normal[..40]).any(|(h, n)| (h - n).abs() > 1e-4));
 }
 
@@ -1524,7 +1535,7 @@ fn a_zone_ignores_a_script_offset_at_or_past_its_start_range() {
     assert_eq!(engine.script_offset(0, at(444.0)), 21_312);
     assert_eq!(engine.script_offset(1, at(444.0)), 0);
     assert_eq!(engine.script_offset(2, at(500.0)), 24_000);
-    }
+}
 
 /// A flex envelope beside a Kontakt AHDSR multiplies its control steps,
 /// the product ramped one step late (KONTRA 7c3c77980's test): the first

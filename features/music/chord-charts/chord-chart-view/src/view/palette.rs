@@ -39,8 +39,8 @@
 //! editor_view::palette::register_catalog(chord_chart_view::view::palette_commands());
 //! ```
 
-use editor_view::palette::{CommandEntry, CommandKind};
 use chord_chart::chart::settings::DIRECTIVES;
+use editor_view::palette::{CommandEntry, CommandKind};
 
 /// Which group a directive belongs in.
 ///
@@ -166,18 +166,8 @@ mod tests {
     #[test]
     fn the_catalog_is_commands_only() {
         let labels: Vec<_> = palette_commands().iter().map(|c| c.label).collect();
-        for not_a_command in [
-            "Heading 1",
-            "Bulleted list",
-            "Wikilink",
-            "Quarter note",
-            "Verse",
-            "Bar line",
-        ] {
-            assert!(
-                !labels.contains(&not_a_command),
-                "{not_a_command} is not a Keyflow command"
-            );
+        for not_a_command in ["Heading 1", "Bulleted list", "Wikilink", "Quarter note", "Verse", "Bar line"] {
+            assert!(!labels.contains(&not_a_command), "{not_a_command} is not a Keyflow command");
         }
         assert!(labels.contains(&"Default duration"));
     }

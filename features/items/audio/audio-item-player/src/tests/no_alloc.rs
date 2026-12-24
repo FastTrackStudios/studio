@@ -9,8 +9,8 @@ use std::{
     thread,
 };
 
-use audio_item::AudioItem;
 use crate::{AudioItemPlayer, clip};
+use audio_item::AudioItem;
 use item::{Fade, ItemId};
 use media::Decoded;
 use processor::{Format, Rig};
@@ -93,7 +93,11 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
     let wave: Vec<f32> = (0..96_000).map(|n| ((n as f32) * 0.03).sin() * 0.5).collect();
     let media = Arc::new(Decoded::new(48_000, 48_000, vec![wave.clone(), wave]));
     let (controller, mut processor) = AudioItemPlayer::pair();
-    let format = Format { max_frames: 256, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: 256,
+        channels: 2,
+        events: 8,
+    };
     let mut rig = Rig::new(&processor, &format);
     let done = Arc::new(AtomicBool::new(false));
     // The first clips are published before any block runs: building six
@@ -126,7 +130,11 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
                     volume_scaling: curve::Scaling::Fader,
                     pan: vec![curve::Point::new(0.0, -0.5), curve::Point::new(0.5, 0.5)],
                     mute: vec![curve::Point::new(0.0, 0.0)],
-                    pitch: if i == 2 { vec![curve::Point::new(0.0, 0.0), curve::Point::new(0.5, 7.0)] } else { Vec::new() },
+                    pitch: if i == 2 {
+                        vec![curve::Point::new(0.0, 0.0), curve::Point::new(0.5, 7.0)]
+                    } else {
+                        Vec::new()
+                    },
                     takes: Vec::new(),
                 };
                 controller.play(
@@ -150,10 +158,22 @@ fn warped_reversed_looped_and_shifted_items_allocate_nothing_while_the_document_
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 let jump = if n % 500 == 499 { 7_000 } else { 0 };
-                input.push(TimelineEvent { offset: 0, position: Samples((n * 256 + jump) % 48_000), playing: true, bpm: 120.0, metronome: false, rate: 1.0, fraction: 0.0, looping: Default::default(), meter: Default::default(), });
+                input.push(TimelineEvent {
+                    offset: 0,
+                    position: Samples((n * 256 + jump) % 48_000),
+                    playing: true,
+                    bpm: 120.0,
+                    metronome: false,
+                    rate: 1.0,
+                    fraction: 0.0,
+                    looping: Default::default(),
+                    meter: Default::default(),
+                });
             }
             rig.run(&mut processor, &block);
-            peak = rig.output::<audio::Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+            peak = rig
+                .output::<audio::Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
             block = block.next();
         }
         peak
@@ -173,7 +193,11 @@ fn pitch_kept_at_a_correction_rate_allocates_nothing() {
     let keep = crate::KeepPitch::default();
     keep.set(true);
     let mut processor = processor.keeping_pitch(&keep);
-    let format = Format { max_frames: 256, channels: 2, events: 8 };
+    let format = Format {
+        max_frames: 256,
+        channels: 2,
+        events: 8,
+    };
     let mut rig = Rig::new(&processor, &format);
     let done = Arc::new(AtomicBool::new(false));
     let editor = {
@@ -182,7 +206,11 @@ fn pitch_kept_at_a_correction_rate_allocates_nothing() {
             let mut n = 0_u64;
             while !done.load(Ordering::Relaxed) {
                 let items = (0..1 + n % 20).map(|i| AudioItem::new("a.wav").item(ItemId(i), TrackId(1), i as f64 * 0.01, 0.9));
-                controller.play(items.filter_map(|item| clip(&item, rate, |_| Some(media.clone()))).collect::<Vec<_>>());
+                controller.play(
+                    items
+                        .filter_map(|item| clip(&item, rate, |_| Some(media.clone())))
+                        .collect::<Vec<_>>(),
+                );
                 n += 1;
             }
             n
@@ -199,11 +227,23 @@ fn pitch_kept_at_a_correction_rate_allocates_nothing() {
             rig.clear_inputs(256);
             if let Some(input) = rig.input::<Timeline>(0) {
                 let whole = place.floor();
-                input.push(TimelineEvent { offset: 0, position: Samples(whole as i64), playing: true, bpm: 120.0, metronome: false, rate: speed, fraction: place - whole, looping: Default::default(), meter: Default::default(), });
+                input.push(TimelineEvent {
+                    offset: 0,
+                    position: Samples(whole as i64),
+                    playing: true,
+                    bpm: 120.0,
+                    metronome: false,
+                    rate: speed,
+                    fraction: place - whole,
+                    looping: Default::default(),
+                    meter: Default::default(),
+                });
             }
             rig.run(&mut processor, &block);
             place += 256.0 * speed;
-            peak = rig.output::<audio::Audio>(0).map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
+            peak = rig
+                .output::<audio::Audio>(0)
+                .map_or(peak, |out| out.channel(0).iter().fold(peak, |peak, s| peak.max(s.abs())));
             block = block.next();
         }
         peak

@@ -250,12 +250,7 @@ fn reference(candidates: &[Candidate], wanted: Reference<'_>) -> Option<Vec<Stri
 /// `line_of` gives a time's nearest grid line, for hits with no note to
 /// belong to.
 #[must_use]
-pub fn rank(
-    candidates: &[Candidate],
-    written: &[Strike],
-    line_of: &dyn Fn(f64) -> f64,
-    held_to: Reference<'_>,
-) -> Vec<Ranked> {
+pub fn rank(candidates: &[Candidate], written: &[Strike], line_of: &dyn Fn(f64) -> f64, held_to: Reference<'_>) -> Vec<Ranked> {
     let reference = reference(candidates, held_to);
     let usual = median(
         candidates
@@ -290,11 +285,7 @@ pub fn rank(
             // No part: every take alike, judged on how it plays.
             let similar = reference.as_deref().map_or(1.0, |r| similarity(&c.hits, r));
             // Alike first: half alike is a quarter as good; then tight.
-            let score = if empty {
-                0.0
-            } else {
-                similar * similar * tight.mul_add(0.5, 0.5)
-            };
+            let score = if empty { 0.0 } else { similar * similar * tight.mul_add(0.5, 0.5) };
             Ranked {
                 take: c.take.clone(),
                 score,
@@ -307,11 +298,7 @@ pub fn rank(
             }
         })
         .collect();
-    out.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.take.cmp(&b.take))
-    });
+    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.take.cmp(&b.take)));
     out
 }
 
@@ -380,12 +367,7 @@ mod tests {
             take: "4".into(),
             hits: Vec::new(),
         };
-        let ranked = rank(
-            &[loose, dropped, tight, empty],
-            &written(),
-            &line,
-            Reference::Part,
-        );
+        let ranked = rank(&[loose, dropped, tight, empty], &written(), &line, Reference::Part);
         let order: Vec<&str> = ranked.iter().map(|r| r.take.as_str()).collect();
         assert_eq!(order, ["2", "1", "3", "4"], "{ranked:#?}");
         assert!(ranked[3].empty);
@@ -412,26 +394,18 @@ mod tests {
     fn with_nothing_written_the_grid_and_the_count_decide() {
         let on = Candidate {
             take: "1".into(),
-            hits: (0..8)
-                .map(|i| s("Snare", f64::from(i) * 0.125 + 0.002))
-                .collect(),
+            hits: (0..8).map(|i| s("Snare", f64::from(i) * 0.125 + 0.002)).collect(),
         };
         let same = Candidate {
             take: "2".into(),
-            hits: (0..8)
-                .map(|i| s("Snare", f64::from(i) * 0.125 + 0.002))
-                .collect(),
+            hits: (0..8).map(|i| s("Snare", f64::from(i) * 0.125 + 0.002)).collect(),
         };
         let extra = Candidate {
             take: "3".into(),
             hits: (0..12).map(|i| s("Snare", f64::from(i) * 0.09)).collect(),
         };
         let ranked = rank(&[extra, on, same], &[], &line, Reference::Part);
-        assert_eq!(
-            ranked.last().map(|r| r.take.as_str()),
-            Some("3"),
-            "{ranked:#?}"
-        );
+        assert_eq!(ranked.last().map(|r| r.take.as_str()), Some("3"), "{ranked:#?}");
     }
 
     /// One hit dead on proves less than a fill of eight played tight: a
@@ -445,20 +419,12 @@ mod tests {
         let fill = Candidate {
             take: "2".into(),
             hits: (0..8)
-                .map(|i| {
-                    s(
-                        "Tom 1",
-                        f64::from(i).mul_add(0.125, if i % 2 == 0 { 0.003 } else { -0.003 }),
-                    )
-                })
+                .map(|i| s("Tom 1", f64::from(i).mul_add(0.125, if i % 2 == 0 { 0.003 } else { -0.003 })))
                 .collect(),
         };
         let ranked = rank(&[lone, fill], &[], &line, Reference::Part);
         assert_eq!(ranked[0].take, "2", "{ranked:#?}");
-        assert!(
-            ranked[1].spread_ms < 0.5,
-            "its spread is still reported as measured"
-        );
+        assert!(ranked[1].spread_ms < 0.5, "its spread is still reported as measured");
     }
 
     /// Five takes of a groove and two of the drummer trying things — busy,
@@ -500,21 +466,11 @@ mod tests {
     #[test]
     fn a_comped_take_off_the_part_is_no_reference() {
         let part: Vec<Strike> = (0..4).map(|i| s("Snare", f64::from(i) * 0.25)).collect();
-        let take = |name: &str, hits: Vec<Strike>| Candidate {
-            take: name.into(),
-            hits,
-        };
-        let odd = take(
-            "odd",
-            (0..12).map(|i| s("Tom 2", f64::from(i) * 0.08)).collect(),
-        );
+        let take = |name: &str, hits: Vec<Strike>| Candidate { take: name.into(), hits };
+        let odd = take("odd", (0..12).map(|i| s("Tom 2", f64::from(i) * 0.08)).collect());
         let candidates = [take("a", part.clone()), take("b", part.clone()), odd];
         let ranked = rank(&candidates, &[], &line, Reference::Before("odd"));
-        assert_eq!(
-            ranked.last().map(|r| r.take.as_str()),
-            Some("odd"),
-            "{ranked:#?}"
-        );
+        assert_eq!(ranked.last().map(|r| r.take.as_str()), Some("odd"), "{ranked:#?}");
     }
 
     /// A take chosen by ear is the reference however unlike the others
@@ -523,18 +479,10 @@ mod tests {
     fn a_chosen_take_is_the_reference_whatever_the_others_play() {
         let part: Vec<Strike> = (0..4).map(|i| s("Snare", f64::from(i) * 0.25)).collect();
         let fill: Vec<Strike> = (0..12).map(|i| s("Tom 2", f64::from(i) * 0.08)).collect();
-        let take = |name: &str, hits: Vec<Strike>| Candidate {
-            take: name.into(),
-            hits,
-        };
+        let take = |name: &str, hits: Vec<Strike>| Candidate { take: name.into(), hits };
         let mut near = fill.clone();
         near.pop();
-        let candidates = [
-            take("a", part.clone()),
-            take("b", part),
-            take("chosen", fill),
-            take("near", near),
-        ];
+        let candidates = [take("a", part.clone()), take("b", part), take("chosen", fill), take("near", near)];
         let ranked = rank(&candidates, &[], &line, Reference::Chosen("chosen"));
         let order: Vec<&str> = ranked.iter().map(|r| r.take.as_str()).collect();
         assert_eq!(&order[..2], ["chosen", "near"], "{ranked:#?}");
@@ -549,15 +497,9 @@ mod tests {
         more.extend((0..4).map(|i| s("Tom 1", f64::from(i) * 0.25 + 0.1)));
         assert!((similarity(&more, &part) - 2.0 * 4.0 / 12.0).abs() < 1e-9);
         let behind: Vec<Strike> = part.iter().map(|h| s("Snare", h.t + 0.04)).collect();
-        assert!(
-            (similarity(&behind, &part) - 1.0).abs() < 1e-9,
-            "lined up first"
-        );
+        assert!((similarity(&behind, &part) - 1.0).abs() < 1e-9, "lined up first");
         let between: Vec<Strike> = part.iter().map(|h| s("Snare", h.t + 0.125)).collect();
-        assert!(
-            similarity(&between, &part) < 1e-9,
-            "the off-beats are not the beats"
-        );
+        assert!(similarity(&between, &part) < 1e-9, "the off-beats are not the beats");
     }
 
     #[test]
@@ -573,22 +515,10 @@ mod tests {
             empty,
         };
         let ranked = [r("2", 0.9, false), r("1", 0.5, false), r("4", 0.0, true)];
-        assert_eq!(
-            step(&ranked, Some("2"), 1).map(|r| r.take.as_str()),
-            Some("1")
-        );
-        assert_eq!(
-            step(&ranked, Some("1"), 1).map(|r| r.take.as_str()),
-            Some("2")
-        );
-        assert_eq!(
-            step(&ranked, Some("2"), -1).map(|r| r.take.as_str()),
-            Some("1")
-        );
+        assert_eq!(step(&ranked, Some("2"), 1).map(|r| r.take.as_str()), Some("1"));
+        assert_eq!(step(&ranked, Some("1"), 1).map(|r| r.take.as_str()), Some("2"));
+        assert_eq!(step(&ranked, Some("2"), -1).map(|r| r.take.as_str()), Some("1"));
         assert_eq!(step(&ranked, None, 1).map(|r| r.take.as_str()), Some("2"));
-        assert_eq!(
-            step(&ranked, Some("4"), 1).map(|r| r.take.as_str()),
-            Some("2")
-        );
+        assert_eq!(step(&ranked, Some("4"), 1).map(|r| r.take.as_str()), Some("2"));
     }
 }

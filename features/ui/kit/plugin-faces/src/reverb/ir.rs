@@ -21,14 +21,7 @@ const DIM: &str = "#8794a3";
 const LCD: &str = "#62ccf0";
 const LCD_DIM: &str = "#2f7a96";
 
-const FILES: &[&str] = &[
-    "Large Hall",
-    "Chamber",
-    "Steel Plate",
-    "Spring Tank",
-    "Stone Church",
-    "Studio A",
-];
+const FILES: &[&str] = &["Large Hall", "Chamber", "Steel Plate", "Spring Tank", "Stone Church", "Studio A"];
 const NAMES: &[&str] = &["Hall", "Chamber", "Plate", "Spring", "Church", "Studio"];
 
 /// The recorded impulse, mirrored about its axis.
@@ -36,36 +29,14 @@ fn impulse(b: &mut Builder<'_>, face: NodeId, x0: f64, x1: f64, mid: f64, amp: f
     let secs = 3.2;
     let px = |t: f64| x0 + (x1 - x0) * t / secs;
     // Axis and a quiet grid.
-    ui::line(
-        b,
-        face,
-        "axis",
-        &[(x0, mid), (x1, mid)],
-        0.8,
-        &ui::alpha(LCD, 0.45),
-    );
+    ui::line(b, face, "axis", &[(x0, mid), (x1, mid)], 0.8, &ui::alpha(LCD, 0.45));
     for i in 0..=8 {
         let t = f64::from(i) * 0.4;
         let x = px(t);
         ui::rule(b, face, x, mid - amp, 0.6, amp * 2.0, &ui::alpha(LCD, 0.08));
         if i % 2 == 0 {
-            let l = if i == 8 {
-                "3.2 s".to_string()
-            } else {
-                format!("{t:.1}")
-            };
-            ui::lit_text(
-                b,
-                face,
-                &l,
-                x - 20.0,
-                mid + amp + 9.0,
-                40.0,
-                6.5,
-                LCD_DIM,
-                TextAlign::Center,
-                600.0,
-            );
+            let l = if i == 8 { "3.2 s".to_string() } else { format!("{t:.1}") };
+            ui::lit_text(b, face, &l, x - 20.0, mid + amp + 9.0, 40.0, 6.5, LCD_DIM, TextAlign::Center, 600.0);
         }
     }
     // Pre-delay gap, marked.
@@ -98,22 +69,11 @@ fn impulse(b: &mut Builder<'_>, face: NodeId, x0: f64, x1: f64, mid: f64, amp: f
     }
     b.add(
         face,
-        ui::glowing(
-            ui::bars("impulse", &bars, 1.4, &ui::alpha(LCD, 0.75)),
-            LCD,
-            0.6,
-            3.0,
-        ),
+        ui::glowing(ui::bars("impulse", &bars, 1.4, &ui::alpha(LCD, 0.75)), LCD, 0.6, 3.0),
     );
     let lower: Vec<(f64, f64)> = upper.iter().map(|(x, y)| (*x, 2.0 * mid - y)).collect();
-    b.add(
-        face,
-        ui::glowing(ui::line_node("envelope", &upper, 1.0, LCD), LCD, 0.8, 2.0),
-    );
-    b.add(
-        face,
-        ui::glowing(ui::line_node("envelope", &lower, 1.0, LCD), LCD, 0.8, 2.0),
-    );
+    b.add(face, ui::glowing(ui::line_node("envelope", &upper, 1.0, LCD), LCD, 0.8, 2.0));
+    b.add(face, ui::glowing(ui::line_node("envelope", &lower, 1.0, LCD), LCD, 0.8, 2.0));
 }
 
 pub fn face() -> Face {
@@ -122,54 +82,14 @@ pub fn face() -> Face {
         let panel = ui::panel(b, root, "panel.brushed", "black", W, H, "ears");
 
         ui::plain(b, panel, "IR", 70.0, 34.0, 18.0, INK, 800.0);
-        ui::silk_left(
-            b,
-            panel,
-            "Convolution Reverberator",
-            94.0,
-            30.0,
-            7.5,
-            INK,
-            800.0,
-        );
-        ui::silk_left(
-            b,
-            panel,
-            "Sampled spaces · true stereo",
-            94.0,
-            42.0,
-            6.0,
-            DIM,
-            700.0,
-        );
+        ui::silk_left(b, panel, "Convolution Reverberator", 94.0, 30.0, 7.5, INK, 800.0);
+        ui::silk_left(b, panel, "Sampled spaces · true stereo", 94.0, 42.0, 6.0, DIM, 700.0);
 
         // ── The display ────────────────────────────────────────────────
         let (dx, dy, dw, dh) = (56.0, 56.0, 500.0, 148.0);
         let face = ui::display(b, panel, "Display", dx, dy, dw, dh, LCD, "glass");
-        ui::lit_text(
-            b,
-            face,
-            "IR",
-            12.0,
-            16.0,
-            22.0,
-            9.0,
-            LCD_DIM,
-            TextAlign::Left,
-            800.0,
-        );
-        ui::lit_readout(
-            b,
-            face,
-            "Impulse",
-            bind("ir/file"),
-            34.0,
-            16.0,
-            220.0,
-            12.0,
-            LCD,
-            TextAlign::Left,
-        );
+        ui::lit_text(b, face, "IR", 12.0, 16.0, 22.0, 9.0, LCD_DIM, TextAlign::Left, 800.0);
+        ui::lit_readout(b, face, "Impulse", bind("ir/file"), 34.0, 16.0, 220.0, 12.0, LCD, TextAlign::Left);
         ui::lit_text(
             b,
             face,
@@ -192,30 +112,8 @@ pub fn face() -> Face {
         let cw = (dw - 24.0) / cols.len() as f64;
         for (i, (label, addr)) in cols.iter().enumerate() {
             let x = 12.0 + cw * i as f64;
-            ui::lit_text(
-                b,
-                face,
-                label,
-                x,
-                121.0,
-                cw,
-                6.5,
-                LCD_DIM,
-                TextAlign::Left,
-                700.0,
-            );
-            ui::lit_readout(
-                b,
-                face,
-                label,
-                bind(addr),
-                x,
-                135.0,
-                cw - 6.0,
-                11.0,
-                LCD,
-                TextAlign::Left,
-            );
+            ui::lit_text(b, face, label, x, 121.0, cw, 6.5, LCD_DIM, TextAlign::Left, 700.0);
+            ui::lit_readout(b, face, label, bind(addr), x, 135.0, cw - 6.0, 11.0, LCD, TextAlign::Left);
             if i > 0 {
                 ui::rule(b, face, x - 7.0, 119.0, 1.0, 27.0, &ui::alpha(LCD, 0.2));
             }

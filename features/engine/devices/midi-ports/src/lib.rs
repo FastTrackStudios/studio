@@ -101,7 +101,10 @@ pub struct MidiPorts {
 /// Who sends the audio thread's messages when they're due.
 enum Sending {
     /// A thread of its own, looking every [`SENDER_REST`].
-    Thread { stop: Arc<AtomicBool>, thread: Option<JoinHandle<()>> },
+    Thread {
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    },
     /// Whoever calls [`MidiPorts::send_due`].
     Stepped(Mutex<Sender>),
 }
@@ -184,11 +187,20 @@ impl MidiPorts {
         let (keyboard, queue) = queues::input_queue(settings[KEYBOARD_SLOT].clone(), clock.clone(), dropped_in.clone(), arrived.clone());
         handing
             .to_audio
-            .push(queues::Handoff { slot: KEYBOARD_SLOT, queue })
+            .push(queues::Handoff {
+                slot: KEYBOARD_SLOT,
+                queue,
+            })
             .map_err(|_| driver_error("the audio thread's hand-over is full"))?;
         let keys = PortInfo::virtual_keyboard();
         let mut state = MidiState::default().plugged(keys.clone());
-        state.inputs.insert(keys.id.clone(), InputSettings { enabled: true, ..InputSettings::default() });
+        state.inputs.insert(
+            keys.id.clone(),
+            InputSettings {
+                enabled: true,
+                ..InputSettings::default()
+            },
+        );
         let dropped_out = Arc::new(AtomicU64::new(0));
         let (writer, outgoing) = queues::writer(dropped_out.clone());
         let outputs: Outputs = Arc::new(Mutex::new((0..OUTPUT_SLOTS).map(|_| None).collect()));
@@ -203,7 +215,10 @@ impl MidiPorts {
                 .name("midi out".into())
                 .spawn(move || send_when_due(sender, &looking, &clock))
                 .map_err(driver_error)?;
-            Sending::Thread { stop, thread: Some(thread) }
+            Sending::Thread {
+                stop,
+                thread: Some(thread),
+            }
         } else {
             Sending::Stepped(Mutex::new(sender))
         };
@@ -345,7 +360,12 @@ impl MidiPorts {
     pub fn rescan(&self) -> Result<(), MidiDeviceError> {
         let listed = self.list()?;
         let mut inner = lock(&self.inner);
-        let present: Vec<&PortId> = listed.inputs.iter().map(|(info, _)| &info.id).chain(listed.outputs.iter().map(|(info, _)| &info.id)).collect();
+        let present: Vec<&PortId> = listed
+            .inputs
+            .iter()
+            .map(|(info, _)| &info.id)
+            .chain(listed.outputs.iter().map(|(info, _)| &info.id))
+            .collect();
         // The virtual keyboard is never unplugged: no driver lists it.
         let gone: Vec<PortId> = inner
             .state
@@ -440,12 +460,21 @@ impl MidiPorts {
                 _ => {}
             }
         }
-        if problems.is_empty() { Ok(()) } else { Err(MidiDeviceError::Driver { why: problems.join("; ") }) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(MidiDeviceError::Driver { why: problems.join("; ") })
+        }
     }
 
     /// Open `port` into a new queue for `slot`, handed to the audio thread.
     fn open_input(&self, inner: &mut Inner, slot: usize, port: &dyn InputPort) -> Result<OpenInput, MidiDeviceError> {
-        let (mut arrivals, queue) = queues::input_queue(inner.settings[slot].clone(), self.clock.clone(), self.dropped_in.clone(), self.arrived.clone());
+        let (mut arrivals, queue) = queues::input_queue(
+            inner.settings[slot].clone(),
+            self.clock.clone(),
+            self.dropped_in.clone(),
+            self.arrived.clone(),
+        );
         let connection = port.open(&self.client, "studio in", Box::new(move |bytes| arrivals.arrive(bytes)))?;
         inner
             .handing
@@ -475,7 +504,13 @@ impl MidiDevice for MidiPorts {
             let mut inner = lock(&self.inner);
             inner.state = inner.state.apply(&action)?;
             // A note into the virtual keyboard: played, no port to open.
-            if let MidiDeviceAction::VirtualNote { note, velocity, channel, on } = action {
+            if let MidiDeviceAction::VirtualNote {
+                note,
+                velocity,
+                channel,
+                on,
+            } = action
+            {
                 inner.keyboard.arrive(&midi_device::note_message(note, velocity, channel, on));
                 return Ok(());
             }
@@ -490,7 +525,9 @@ impl MidiDevice for MidiPorts {
             inner.output_slots.get(&port).copied()
         };
         let mut outputs = lock(&self.outputs);
-        let connection = slot.and_then(|slot| outputs[slot].as_mut()).ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
+        let connection = slot
+            .and_then(|slot| outputs[slot].as_mut())
+            .ok_or_else(|| driver_error(format!("{} isn't open", port.0)))?;
         connection.send(&message)
     }
 }
@@ -503,10 +540,21 @@ fn free_slot(slots: &BTreeMap<PortId, usize>) -> Option<usize> {
 /// Each found port's [`PortInfo`] (its id by [`ids::assign`]) with what
 /// opens it, and the ids by the driver's handle.
 #[expect(clippy::type_complexity, reason = "the two halves of one listing, taken apart at once by `list`")]
-fn identify<P: ?Sized>(direction: Direction, ports: Vec<Found<P>>, before: &BTreeMap<String, PortId>) -> (Vec<(PortInfo, Box<P>)>, BTreeMap<String, PortId>) {
-    let keys: Vec<(&str, &str)> = ports.iter().map(|found| (found.handle.as_str(), found.naming.lasting.as_str())).collect();
+fn identify<P: ?Sized>(
+    direction: Direction,
+    ports: Vec<Found<P>>,
+    before: &BTreeMap<String, PortId>,
+) -> (Vec<(PortInfo, Box<P>)>, BTreeMap<String, PortId>) {
+    let keys: Vec<(&str, &str)> = ports
+        .iter()
+        .map(|found| (found.handle.as_str(), found.naming.lasting.as_str()))
+        .collect();
     let assigned = ids::assign(direction, &keys, before);
-    let present = keys.iter().map(|(handle, _)| (*handle).to_string()).zip(assigned.iter().cloned()).collect();
+    let present = keys
+        .iter()
+        .map(|(handle, _)| (*handle).to_string())
+        .zip(assigned.iter().cloned())
+        .collect();
     let listed = assigned
         .into_iter()
         .zip(ports)
@@ -560,7 +608,10 @@ mod tests {
     #[test]
     fn the_callback_s_and_the_audio_thread_s_work_allocates_nothing() {
         let clock = Clock::manual(0);
-        let on = settings::pack(midi_device::InputSettings { enabled: true, ..Default::default() });
+        let on = settings::pack(midi_device::InputSettings {
+            enabled: true,
+            ..Default::default()
+        });
         let (mut arrivals, queue) = queues::input_queue(Arc::new(AtomicU64::new(on)), clock.clone(), Arc::default(), Arc::default());
         let (reader, mut handing) = queues::reader();
         assert!(handing.to_audio.push(queues::Handoff { slot: 0, queue }).is_ok());
@@ -569,7 +620,11 @@ mod tests {
         let (_, mut node, _) = control.tap(live::Route { slot: None, channel: None }, live::Heard::Always).unwrap();
         let (mut writer, _outgoing) = queues::writer(Arc::default());
         midi_in.block(480, 48_000);
-        let format = processor::Format { max_frames: 480, channels: 2, events: 64 };
+        let format = processor::Format {
+            max_frames: 480,
+            channels: 2,
+            events: 64,
+        };
         let mut rig = processor::Rig::new(&node, &format);
         let block = time::Block::new(0, 480, time::SampleRate::constant(48_000));
         architect::rt::assert_no_alloc(|| {

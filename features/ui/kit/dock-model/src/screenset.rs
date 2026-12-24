@@ -212,18 +212,13 @@ impl Screenset {
     /// The layout made for `class` exactly.
     #[must_use]
     pub fn variant(&self, class: FormClass) -> Option<&Dockspace> {
-        self.variants
-            .iter()
-            .find(|v| v.class == class)
-            .map(|v| &v.space)
+        self.variants.iter().find(|v| v.class == class).map(|v| &v.space)
     }
 
     /// The layout to show on `class`: its own, else the nearest stand-in.
     #[must_use]
     pub fn for_class(&self, class: FormClass) -> Option<&Dockspace> {
-        std::iter::once(class)
-            .chain(class.fallbacks())
-            .find_map(|c| self.variant(c))
+        std::iter::once(class).chain(class.fallbacks()).find_map(|c| self.variant(c))
     }
 
     pub fn set_variant(&mut self, class: FormClass, space: Dockspace) {
@@ -276,11 +271,7 @@ impl Screensets {
         let at = match self.working.iter().position(|v| v.class == class) {
             Some(at) => at,
             None => {
-                let space = self
-                    .active_set()
-                    .and_then(|s| s.for_class(class))
-                    .cloned()
-                    .unwrap_or_default();
+                let space = self.active_set().and_then(|s| s.for_class(class)).cloned().unwrap_or_default();
                 self.working.push(Variant { class, space });
                 self.working.len() - 1
             }
@@ -393,7 +384,11 @@ mod tests {
     fn an_ultrawide_desk_window_is_wide() {
         assert_eq!(FormClass::desk_window(5120.0, 1440.0), FormClass::Wide, "32:9");
         assert_eq!(FormClass::desk_window(3840.0, 1080.0), FormClass::Wide, "32:9 at 1080");
-        assert_eq!(FormClass::desk_window(5120.0, 1400.0), FormClass::Wide, "old Studio's first display");
+        assert_eq!(
+            FormClass::desk_window(5120.0, 1400.0),
+            FormClass::Wide,
+            "old Studio's first display"
+        );
     }
 
     #[test]

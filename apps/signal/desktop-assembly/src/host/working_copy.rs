@@ -47,23 +47,34 @@ impl WorkingCopy {
     /// none), with the changes made to it and not saved.
     pub fn open(home: &Path, name: &str) -> Self {
         let library = signal_performance_store::profile_path_in(home, name);
-        let saved = signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
+        let saved =
+            signal_performance_store::load_profile(&library).unwrap_or_else(|_| signal_performance_store::starter_named(home, name));
         let kept = home.join(OPEN).join(format!("{name}.json"));
-        let was = std::fs::read(&kept).ok().and_then(|text| match serde_json::from_slice::<Kept>(&text) {
-            Ok(was) if was.profile.validate().is_ok() => Some(was),
-            Ok(_) => None,
-            Err(why) => {
-                tracing::warn!(path = %kept.display(), %why, "signal: a rig's unsaved changes don't read");
-                None
-            }
-        });
+        let was = std::fs::read(&kept)
+            .ok()
+            .and_then(|text| match serde_json::from_slice::<Kept>(&text) {
+                Ok(was) if was.profile.validate().is_ok() => Some(was),
+                Ok(_) => None,
+                Err(why) => {
+                    tracing::warn!(path = %kept.display(), %why, "signal: a rig's unsaved changes don't read");
+                    None
+                }
+            });
         let now = match was {
             Some(was) if was.unsaved => was.profile,
             Some(was) => playing_as(&saved, &was.profile),
             None => saved.clone(),
         };
         let unsaved = !same_rig(&now, &saved);
-        Self { library, kept: Some(kept), now: RefCell::new(now), saved: RefCell::new(saved), unsaved: Cell::new(unsaved), edited: Cell::default(), changed: Cell::default() }
+        Self {
+            library,
+            kept: Some(kept),
+            now: RefCell::new(now),
+            saved: RefCell::new(saved),
+            unsaved: Cell::new(unsaved),
+            edited: Cell::default(),
+            changed: Cell::default(),
+        }
     }
 
     /// The rig a song brought in its session.
@@ -140,7 +151,10 @@ impl WorkingCopy {
     fn write(&self) {
         self.edited.set(None);
         let Some(path) = &self.kept else { return };
-        let kept = Kept { unsaved: self.unsaved.get(), profile: self.now() };
+        let kept = Kept {
+            unsaved: self.unsaved.get(),
+            profile: self.now(),
+        };
         if let Err(why) = write_whole(path, &kept) {
             tracing::warn!(path = %path.display(), %why, "signal: a rig's changes weren't kept");
         }
@@ -204,7 +218,11 @@ fn playing_as(profile: &Profile, was: &Profile) -> Profile {
             stack.playing_patch = at;
         }
     }
-    if profile.stacks.iter().any(|stack| stack.id == was.playing.stack && stack.patches.iter().any(|patch| patch.id == was.playing.patch)) {
+    if profile
+        .stacks
+        .iter()
+        .any(|stack| stack.id == was.playing.stack && stack.patches.iter().any(|patch| patch.id == was.playing.patch))
+    {
         profile.playing = was.playing.clone();
     }
     profile
@@ -222,7 +240,8 @@ mod tests {
     fn home() -> tempfile::TempDir {
         let home = tempfile::tempdir().expect("a folder");
         let guitar = signal_performance_store::starter_named(home.path(), "Worship Guitar");
-        signal_performance_store::save_profile(signal_performance_store::profile_path_in(home.path(), "Worship Guitar"), &guitar).expect("saved");
+        signal_performance_store::save_profile(signal_performance_store::profile_path_in(home.path(), "Worship Guitar"), &guitar)
+            .expect("saved");
         home
     }
 
@@ -278,16 +297,24 @@ mod tests {
         let home = home();
         let copy = WorkingCopy::open(home.path(), "Worship Guitar");
         let mut profile = copy.now();
-        let stack = profile.stacks.iter_mut().find(|stack| stack.patches.len() > 1).expect("a stack of several patches");
+        let stack = profile
+            .stacks
+            .iter_mut()
+            .find(|stack| stack.patches.len() > 1)
+            .expect("a stack of several patches");
         stack.playing_patch = 1;
-        profile.playing = signal_performance::Playing { stack: stack.id.clone(), patch: stack.patches[1].id.clone() };
+        profile.playing = signal_performance::Playing {
+            stack: stack.id.clone(),
+            patch: stack.patches[1].id.clone(),
+        };
         copy.edit(&profile).expect("edited");
         assert!(!copy.has_changes(), "playing is no edit");
         drop(copy);
         // The library's changed under it: its sounds, on the patch played.
         let mut newer = library(home.path());
         newer.tempo_bpm = 99.0;
-        signal_performance_store::save_profile(signal_performance_store::profile_path_in(home.path(), "Worship Guitar"), &newer).expect("saved");
+        signal_performance_store::save_profile(signal_performance_store::profile_path_in(home.path(), "Worship Guitar"), &newer)
+            .expect("saved");
         let again = WorkingCopy::open(home.path(), "Worship Guitar").now();
         assert_eq!(again.playing, profile.playing);
         assert_eq!(again.tempo_bpm, 99.0);

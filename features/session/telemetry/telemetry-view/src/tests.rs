@@ -21,7 +21,11 @@ struct Held {
 
 impl Held {
     fn at(now: InForce) -> Held {
-        Held { now: Rc::new(Cell::new(now)), asked: Rc::default(), refuses: Rc::default() }
+        Held {
+            now: Rc::new(Cell::new(now)),
+            asked: Rc::default(),
+            refuses: Rc::default(),
+        }
     }
 
     fn keep(&self, on: bool) -> Result<(), String> {
@@ -99,7 +103,11 @@ fn the_notice_is_shown_once_and_either_answer_is_kept() {
 
 #[test]
 fn no_notice_when_it_was_answered_or_the_environment_decides() {
-    for now in [InForce::Choice(Consent::On), InForce::Choice(Consent::Off), InForce::Environment("DO_NOT_TRACK")] {
+    for now in [
+        InForce::Choice(Consent::On),
+        InForce::Choice(Consent::Off),
+        InForce::Environment("DO_NOT_TRACK"),
+    ] {
         assert!(window(&Held::at(now)).find(NOTICE).is_none(), "{now:?}");
     }
 }
@@ -110,7 +118,10 @@ fn a_notice_that_cant_be_answered_says_so_and_can_be_closed() {
     held.refuses.set(true);
     let mut window = window(&held);
     press(&mut window, "[data-telemetry-press=off]", 100.0);
-    assert!(window.find(NOTICE).is_some() && window.find(FAILED).is_some(), "still asking, and it says why");
+    assert!(
+        window.find(NOTICE).is_some() && window.find(FAILED).is_some(),
+        "still asking, and it says why"
+    );
     press(&mut window, "[data-telemetry-press=close]", 1000.0);
     assert!(window.find(NOTICE).is_none());
     assert_eq!(held.now.get(), InForce::Choice(Consent::Unasked), "asked again at the next start");
@@ -124,10 +135,16 @@ fn the_switch_in_the_sheet_keeps_the_choice_and_shows_it() {
     press(&mut window, "[data-settings-open]", 100.0);
     press(&mut window, SWITCH, 1000.0);
     assert_eq!(*held.asked.borrow(), [false]);
-    assert!(window.find("[data-settings-toggle=telemetry][data-settings-on=false]").is_some(), "shown off");
+    assert!(
+        window.find("[data-settings-toggle=telemetry][data-settings-on=false]").is_some(),
+        "shown off"
+    );
     held.refuses.set(true);
     press(&mut window, SWITCH, 2000.0);
-    assert!(window.find("[data-settings-toggle=telemetry][data-settings-on=false]").is_some(), "not kept: still off");
+    assert!(
+        window.find("[data-settings-toggle=telemetry][data-settings-on=false]").is_some(),
+        "not kept: still off"
+    );
     assert!(window.find(FAILED).is_some(), "and it says so");
     press(&mut window, "[data-telemetry-press=done]", 3000.0);
     assert!(window.find(SWITCH).is_none(), "put away");
@@ -138,7 +155,11 @@ fn a_switch_the_environment_decides_does_nothing() {
     let held = Held::at(InForce::Environment("FTS_TELEMETRY"));
     let mut window = window(&held);
     press(&mut window, "[data-settings-open]", 100.0);
-    assert!(window.find("[data-telemetry-decides=FTS_TELEMETRY][data-settings-on=false]").is_some());
+    assert!(
+        window
+            .find("[data-telemetry-decides=FTS_TELEMETRY][data-settings-on=false]")
+            .is_some()
+    );
     press(&mut window, SWITCH, 1000.0);
     assert!(held.asked.borrow().is_empty(), "nothing is written");
 }

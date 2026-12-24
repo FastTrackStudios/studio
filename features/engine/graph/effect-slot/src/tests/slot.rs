@@ -10,8 +10,8 @@ use std::{
     thread,
 };
 
-use audio::Audio;
 use crate::{EffectSlot, Unavailable};
+use audio::Audio;
 use midi::Midi;
 use processor::{Format, Inputs, Outputs, Port, Processor, Rig};
 use time::{Block, SampleRate};
@@ -36,7 +36,10 @@ struct Inverting {
 
 impl Inverting {
     fn new() -> Inverting {
-        Inverting { line: vec![[0.0; 2]; 64], at: 0 }
+        Inverting {
+            line: vec![[0.0; 2]; 64],
+            at: 0,
+        }
     }
 }
 
@@ -53,7 +56,9 @@ impl Processor for Inverting {
         64
     }
     fn process(&mut self, block: &Block, inputs: &Inputs<'_>, outputs: &mut Outputs<'_>) {
-        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else { return };
+        let (Some(input), Some(out)) = (inputs.get::<Audio>(0), outputs.get_mut::<Audio>(0)) else {
+            return;
+        };
         for k in 0..block.frames as usize {
             for c in 0..2 {
                 let old = self.line[self.at][c];
@@ -118,7 +123,10 @@ fn a_slot_is_its_effect_by_name_ports_and_latency_and_at_full_share_exactly_it()
     assert_eq!((slot.name(), slot.latency()), ("inverting", 64));
     // Its effect's ports, then the `timeline` its automation plays by.
     assert_eq!(&slot.ports()[..THROUGH.len()], THROUGH);
-    assert_eq!(slot.ports()[THROUGH.len()], processor::Port::input::<transport::Timeline>("timeline"));
+    assert_eq!(
+        slot.ports()[THROUGH.len()],
+        processor::Port::input::<transport::Timeline>("timeline")
+    );
     let left = run(&mut slot, 4, |_| {});
     for (n, sample) in left.iter().enumerate() {
         let expected = if n < 64 { 0.0 } else { -input(n - 64, 0) };
@@ -147,11 +155,25 @@ fn bypassing_fades_to_the_delayed_dry_sound_over_ten_milliseconds_with_no_step()
     for (k, sample) in left.iter().enumerate().skip(64) {
         let (wet, dry) = (-input(k - 64, 0), input(k - 64, 0));
         // The share on frame `k`: 1 until the bypass, then down a step a frame.
-        let share = if k < from { 1.0 } else { (1.0 - (k - from + 1) as f32 / FADE as f32).max(0.0) };
-        let expected = if share == 1.0 { wet } else if share == 0.0 { dry } else { wet * share + dry * (1.0 - share) };
+        let share = if k < from {
+            1.0
+        } else {
+            (1.0 - (k - from + 1) as f32 / FADE as f32).max(0.0)
+        };
+        let expected = if share == 1.0 {
+            wet
+        } else if share == 0.0 {
+            dry
+        } else {
+            wet * share + dry * (1.0 - share)
+        };
         assert!((sample - expected).abs() < 1e-4, "frame {k}: {sample} against {expected}");
     }
-    assert_eq!(left[from + FADE..], (from + FADE..12 * 256).map(|k| input(k - 64, 0)).collect::<Vec<_>>()[..], "then exactly dry");
+    assert_eq!(
+        left[from + FADE..],
+        (from + FADE..12 * 256).map(|k| input(k - 64, 0)).collect::<Vec<_>>()[..],
+        "then exactly dry"
+    );
     // No click: every frame above is the mix at a share that moved 1/480
     // from the frame before, never a jump from effect to dry.
 }
@@ -193,7 +215,10 @@ fn an_unavailable_effect_passes_its_sound_through_exactly() {
     }
     rig.run(&mut node, &Block::new(0, 256, RATE));
     assert_eq!(node.name(), "unavailable");
-    assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>());
+    assert_eq!(
+        rig.output::<Audio>(0).unwrap().channel(0),
+        (0..256).map(|n| input(n, 0)).collect::<Vec<_>>()
+    );
 }
 
 /// In place of a plug-in with a sidechain that a send keys: it has the
@@ -204,17 +229,30 @@ fn an_unavailable_effect_passes_its_sound_through_exactly() {
 fn a_keyed_stand_in_takes_its_key_and_passes_its_sound_through() {
     for midi_in in [false, true] {
         let mut node = Unavailable::keyed(midi_in);
-        let names: Vec<(&str, bool)> = node.ports().iter().map(|port| (port.name, port.direction == processor::Direction::Input)).collect();
+        let names: Vec<(&str, bool)> = node
+            .ports()
+            .iter()
+            .map(|port| (port.name, port.direction == processor::Direction::Input))
+            .collect();
         assert!(names.contains(&("key", true)) && names.contains(&("in", true)), "{names:?}");
         let mut rig = Rig::new(&node, &FORMAT);
         rig.clear_inputs(256);
-        let key = node.ports().iter().filter(|port| port.direction == processor::Direction::Input).position(|port| port.name == "key").unwrap();
+        let key = node
+            .ports()
+            .iter()
+            .filter(|port| port.direction == processor::Direction::Input)
+            .position(|port| port.name == "key")
+            .unwrap();
         for (k, sample) in rig.input::<Audio>(0).unwrap().channel_mut(0).iter_mut().enumerate() {
             *sample = input(k, 0);
         }
         rig.input::<Audio>(key).unwrap().channel_mut(0).fill(0.9);
         rig.run(&mut node, &Block::new(0, 256, RATE));
-        assert_eq!(rig.output::<Audio>(0).unwrap().channel(0), (0..256).map(|n| input(n, 0)).collect::<Vec<_>>(), "midi in: {midi_in}");
+        assert_eq!(
+            rig.output::<Audio>(0).unwrap().channel(0),
+            (0..256).map(|n| input(n, 0)).collect::<Vec<_>>(),
+            "midi in: {midi_in}"
+        );
     }
 }
 
@@ -275,8 +313,8 @@ fn a_slot_never_goes_ahead_when_its_effect_never_may() {
 mod automation {
     use std::sync::{Arc, Mutex};
 
-    use curve::{Point, Shape};
     use crate::{EffectSlot, HOSTED_STEP, Lanes};
+    use curve::{Point, Shape};
     use processor::{Inputs, Outputs, Port, Processor, Rig};
     use time::{Block, Samples};
     use transport::{Timeline, TimelineEvent};
@@ -369,9 +407,17 @@ mod automation {
         let expected: Vec<u64> = (0..=9).map(|k| k * u64::from(HOSTED_STEP)).chain([4_800]).collect();
         assert_eq!(frames, expected);
         for (frame, _, value) in &told {
-            assert_eq!(*value, curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(), "frame {frame}: the envelope's value on the step's frame");
+            assert_eq!(
+                *value,
+                curve::value_at(&ramp(), *frame as f64 / 48_000.0).unwrap(),
+                "frame {frame}: the envelope's value on the step's frame"
+            );
         }
-        assert_eq!(told.last().map(|(_, _, value)| *value), Some(1.0), "it ends on the last point's value");
+        assert_eq!(
+            told.last().map(|(_, _, value)| *value),
+            Some(1.0),
+            "it ends on the last point's value"
+        );
     }
 
     /// A jump is told on its point's frame, off the grid, as REAPER sends
@@ -379,15 +425,31 @@ mod automation {
     /// −175 dBFS from REAPER's render).
     #[test]
     fn stepped_a_jump_is_told_on_its_frame() {
-        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(0.01, 0.9)];
+        let step = vec![
+            Point {
+                shape: Shape::Square,
+                ..Point::new(0.0, 0.2)
+            },
+            Point::new(0.01, 0.9),
+        ];
         let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
-        assert_eq!(told, [(0, 1, 0.2), (480, 1, 0.9)], "the first value, then the jump on its frame (480)");
+        assert_eq!(
+            told,
+            [(0, 1, 0.2), (480, 1, 0.9)],
+            "the first value, then the jump on its frame (480)"
+        );
     }
 
     /// A point between frames is told on the first frame after it.
     #[test]
     fn stepped_a_point_between_frames_is_told_on_the_frame_after_it() {
-        let step = vec![Point { shape: Shape::Square, ..Point::new(0.0, 0.2) }, Point::new(700.4 / 48_000.0, 0.9)];
+        let step = vec![
+            Point {
+                shape: Shape::Square,
+                ..Point::new(0.0, 0.2)
+            },
+            Point::new(700.4 / 48_000.0, 0.9),
+        ];
         let told = told(Lanes::new([(1, step)]).stepped(HOSTED_STEP), 4);
         assert_eq!(told, [(0, 1, 0.2), (701, 1, 0.9)]);
     }
@@ -400,7 +462,14 @@ mod automation {
         let block = u64::from(FORMAT.max_frames);
         let told = told_after_stopped(Lanes::new([(3, ramp())]).stepped(HOSTED_STEP), 3, 2);
         let first_played = 3 * block;
-        assert_eq!(told.first().map(|(frame, _, value)| (*frame, *value)), Some((0, 0.0)), "told while stopped: {told:?}");
-        assert!(told.iter().any(|(frame, _, value)| *frame == first_played && *value == 0.0), "told again on the first frame played ({first_played}): {told:?}");
+        assert_eq!(
+            told.first().map(|(frame, _, value)| (*frame, *value)),
+            Some((0, 0.0)),
+            "told while stopped: {told:?}"
+        );
+        assert!(
+            told.iter().any(|(frame, _, value)| *frame == first_played && *value == 0.0),
+            "told again on the first frame played ({first_played}): {told:?}"
+        );
     }
 }

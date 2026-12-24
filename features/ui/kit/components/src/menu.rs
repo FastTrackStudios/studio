@@ -124,7 +124,11 @@ pub fn path_to(rows: &[MenuRow], n: usize) -> Vec<usize> {
 
 /// The first row of submenu `n` the keys can stop on.
 fn first_inside(rows: &[MenuRow], n: usize) -> Option<usize> {
-    flatten(rows).iter().enumerate().find(|(_, (row, parent))| *parent == Some(n) && row.reachable()).map(|(at, _)| at)
+    flatten(rows)
+        .iter()
+        .enumerate()
+        .find(|(_, (row, parent))| *parent == Some(n) && row.reachable())
+        .map(|(at, _)| at)
 }
 
 /// The row the keys move to from `from` (`down` or up) among the rows of
@@ -134,7 +138,12 @@ fn first_inside(rows: &[MenuRow], n: usize) -> Option<usize> {
 pub fn next_row(rows: &[MenuRow], from: Option<usize>, down: bool) -> Option<usize> {
     let flat = flatten(rows);
     let level = from.and_then(|from| flat.get(from)).and_then(|(_, parent)| *parent);
-    let pickable: Vec<usize> = flat.iter().enumerate().filter(|(_, (row, parent))| *parent == level && row.reachable()).map(|(n, _)| n).collect();
+    let pickable: Vec<usize> = flat
+        .iter()
+        .enumerate()
+        .filter(|(_, (row, parent))| *parent == level && row.reachable())
+        .map(|(n, _)| n)
+        .collect();
     let at = from.and_then(|from| pickable.iter().position(|n| *n == from));
     let next = match (at, down) {
         (None, true) => 0,
@@ -368,7 +377,17 @@ pub fn Menu(
 /// down to it; `at` where the list is in its layer. A submenu row draws its
 /// own rows beside it while it's open.
 #[component]
-fn MenuList(rows: Vec<MenuRow>, first: usize, chain: Vec<usize>, width: f64, at: (f64, f64), room: Option<(f64, f64)>, lit: Signal<Option<usize>>, open: Signal<Vec<usize>>, pick: EventHandler<usize>) -> Element {
+fn MenuList(
+    rows: Vec<MenuRow>,
+    first: usize,
+    chain: Vec<usize>,
+    width: f64,
+    at: (f64, f64),
+    room: Option<(f64, f64)>,
+    lit: Signal<Option<usize>>,
+    open: Signal<Vec<usize>>,
+    pick: EventHandler<usize>,
+) -> Element {
     let mut lit = lit;
     let mut open = open;
     let (mut next, mut down) = (first, LIST_EDGE);
@@ -483,15 +502,31 @@ mod tests {
     #[test]
     fn a_list_and_its_flyouts_are_kept_whole_in_their_room() {
         let size = (200.0, 150.0);
-        assert_eq!(within((700.0, 500.0), size, None), (700.0, 500.0), "no room said: where it was asked for");
-        assert_eq!(within((700.0, 500.0), size, Some((800.0, 600.0))), (600.0, 450.0), "moved left and up");
-        assert_eq!(within((10.0, 20.0), size, Some((100.0, 100.0))), (0.0, 0.0), "never past the top left");
+        assert_eq!(
+            within((700.0, 500.0), size, None),
+            (700.0, 500.0),
+            "no room said: where it was asked for"
+        );
+        assert_eq!(
+            within((700.0, 500.0), size, Some((800.0, 600.0))),
+            (600.0, 450.0),
+            "moved left and up"
+        );
+        assert_eq!(
+            within((10.0, 20.0), size, Some((100.0, 100.0))),
+            (0.0, 0.0),
+            "never past the top left"
+        );
         // Beside its row, on the right; on the left where there's no room; up
         // from the foot. Told from the row it hangs from.
         let room = Some((800.0, 600.0));
         assert_eq!(flyout((100.0, 50.0), 30.0, size, room), (186.0, -6.0));
         assert_eq!(flyout((590.0, 50.0), 30.0, size, room), (-186.0, -6.0));
-        assert_eq!(flyout((410.0, 50.0), 30.0, size, room), (-186.0, -6.0), "a few pixels short on the right is no room");
+        assert_eq!(
+            flyout((410.0, 50.0), 30.0, size, room),
+            (-186.0, -6.0),
+            "a few pixels short on the right is no room"
+        );
         assert_eq!(flyout((100.0, 450.0), 100.0, size, room), (186.0, -100.0), "its foot at the room's");
         assert_eq!(flyout((590.0, 50.0), 30.0, size, None), (186.0, -6.0));
         // Neither side has room: over its own list, whole all the same.
@@ -544,7 +579,15 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["No input<None", "MIDI<None", "Keys<Some(1)", "All channels<Some(2)", "Channel 1<Some(2)", "Pads<Some(1)", "Off<None"]
+            [
+                "No input<None",
+                "MIDI<None",
+                "Keys<Some(1)",
+                "All channels<Some(2)",
+                "Channel 1<Some(2)",
+                "Pads<Some(1)",
+                "Off<None"
+            ]
         );
         assert_eq!(path_to(&rows, 4), [1, 2], "Channel 1 is inside MIDI, then Keys");
         assert_eq!(path_to(&rows, 6), Vec::<usize>::new());

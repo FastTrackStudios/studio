@@ -76,14 +76,25 @@ fn node(t: &LoroTree, id: TreeID) -> Option<Node> {
         return None;
     }
     let m = t.get_meta(id).ok()?;
-    Some(Node { id, name: text(&m, "name"), dir: text(&m, "kind") == "dir", size: number(&m, "size").max(0) as u64, hash: text(&m, "hash") })
+    Some(Node {
+        id,
+        name: text(&m, "name"),
+        dir: text(&m, "kind") == "dir",
+        size: number(&m, "size").max(0) as u64,
+        hash: text(&m, "hash"),
+    })
 }
 
 /// A folder's entries (`None`: the top), as Drive lists them: by name, two
 /// of one name (made at once on two devices) the older first.
 pub fn children(doc: &LoroDoc, parent: Option<TreeID>) -> Vec<Node> {
     let t = tree(doc);
-    let mut out: Vec<Node> = t.children(parent_id(parent)).unwrap_or_default().into_iter().filter_map(|id| node(&t, id)).collect();
+    let mut out: Vec<Node> = t
+        .children(parent_id(parent))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| node(&t, id))
+        .collect();
     out.sort_by_key(|a| (!a.dir, a.name.to_lowercase(), a.id.to_string()));
     out
 }
@@ -113,7 +124,11 @@ pub fn files_in(doc: &LoroDoc, folder: &str) -> BTreeMap<String, String> {
         },
     };
     let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
-    children(doc, parent).into_iter().filter(|each| !each.dir).map(|each| (format!("{prefix}{}", each.name), each.hash)).collect()
+    children(doc, parent)
+        .into_iter()
+        .filter(|each| !each.dir)
+        .map(|each| (format!("{prefix}{}", each.name), each.hash))
+        .collect()
 }
 
 fn mime_of(name: &str) -> &'static str {
@@ -138,7 +153,9 @@ fn mime_of(name: &str) -> &'static str {
 /// through a file, is a conflict with nothing there.
 pub fn put_file(doc: &LoroDoc, path: &str, size: u64, hash: &str, base: Option<&str>, now_ms: i64) -> Result<(), Conflict> {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    let Some((name, folders)) = parts.split_last() else { return Err(Conflict { now: None }) };
+    let Some((name, folders)) = parts.split_last() else {
+        return Err(Conflict { now: None });
+    };
     if folders.first() == Some(&TRASH) {
         return Err(Conflict { now: None });
     }
@@ -191,8 +208,14 @@ pub fn hash_of(bytes: &[u8]) -> String {
 /// What changed in a folder between two of its listings ([`files_in`]):
 /// each path changed or new with its hash, and each gone.
 pub fn changed(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<(String, Option<String>)> {
-    let changed = after.iter().filter(|(path, hash)| before.get(*path) != Some(*hash)).map(|(path, hash)| (path.clone(), Some(hash.clone())));
-    let gone = before.keys().filter(|path| !after.contains_key(*path)).map(|path| (path.clone(), None));
+    let changed = after
+        .iter()
+        .filter(|(path, hash)| before.get(*path) != Some(*hash))
+        .map(|(path, hash)| (path.clone(), Some(hash.clone())));
+    let gone = before
+        .keys()
+        .filter(|path| !after.contains_key(*path))
+        .map(|path| (path.clone(), None));
     changed.chain(gone).collect()
 }
 
@@ -207,19 +230,37 @@ mod tests {
         let found = resolve(&doc, "Studio/Songs/A/A.session").unwrap();
         assert_eq!((found.size, found.hash.as_str(), found.dir), (3, "h1", false));
         assert!(resolve(&doc, "Studio/Songs").unwrap().dir);
-        assert_eq!(files_in(&doc, "Studio/Songs/A").into_iter().collect::<Vec<_>>(), [("Studio/Songs/A/A.session".to_owned(), "h1".to_owned())]);
+        assert_eq!(
+            files_in(&doc, "Studio/Songs/A").into_iter().collect::<Vec<_>>(),
+            [("Studio/Songs/A/A.session".to_owned(), "h1".to_owned())]
+        );
         put_file(&doc, "Studio/Songs/A/A.session", 4, "h2", Some("h1"), 2).unwrap();
         assert_eq!(resolve(&doc, "Studio/Songs/A/A.session").unwrap().hash, "h2");
-        assert_eq!(children(&doc, resolve(&doc, "Studio/Songs/A").map(|a| a.id)).len(), 1, "the same file, not a second");
+        assert_eq!(
+            children(&doc, resolve(&doc, "Studio/Songs/A").map(|a| a.id)).len(),
+            1,
+            "the same file, not a second"
+        );
     }
 
     #[test]
     fn a_write_over_another_version_is_refused_and_changes_nothing() {
         let doc = LoroDoc::new();
         put_file(&doc, "Studio/a.setlist", 1, "mine", None, 1).unwrap();
-        assert_eq!(put_file(&doc, "Studio/a.setlist", 1, "x", Some("stale"), 2), Err(Conflict { now: Some("mine".into()) }));
-        assert_eq!(put_file(&doc, "Studio/a.setlist", 1, "x", None, 2), Err(Conflict { now: Some("mine".into()) }), "it's there already");
-        assert_eq!(put_file(&doc, "Studio/b.setlist", 1, "x", Some("h"), 2), Err(Conflict { now: None }), "it isn't there");
+        assert_eq!(
+            put_file(&doc, "Studio/a.setlist", 1, "x", Some("stale"), 2),
+            Err(Conflict { now: Some("mine".into()) })
+        );
+        assert_eq!(
+            put_file(&doc, "Studio/a.setlist", 1, "x", None, 2),
+            Err(Conflict { now: Some("mine".into()) }),
+            "it's there already"
+        );
+        assert_eq!(
+            put_file(&doc, "Studio/b.setlist", 1, "x", Some("h"), 2),
+            Err(Conflict { now: None }),
+            "it isn't there"
+        );
         assert_eq!(put_file(&doc, "Trash/a", 1, "x", None, 2), Err(Conflict { now: None }));
         assert_eq!(resolve(&doc, "Studio/a.setlist").unwrap().hash, "mine");
         assert!(resolve(&doc, "Studio/b.setlist").is_none());

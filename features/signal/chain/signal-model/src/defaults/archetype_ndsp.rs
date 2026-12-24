@@ -59,11 +59,7 @@ fn parse_inventory(raw: &str) -> Vec<ParamRow> {
             let mut parts = line.splitn(3, '\t');
             let idx = parts.next()?.parse::<u32>().ok()?;
             let name = parts.next()?.trim().to_string();
-            let default_value = parts
-                .next()
-                .and_then(|v| v.parse::<f32>().ok())
-                .unwrap_or(0.5)
-                .clamp(0.0, 1.0);
+            let default_value = parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.5).clamp(0.0, 1.0);
             Some(ParamRow {
                 index: idx,
                 name,
@@ -91,29 +87,19 @@ fn build_template(
             let mut mappings = Vec::new();
             for param in params.iter().filter(|p| block.matches(&p.name)) {
                 if used_indices.insert(param.index) {
-                    mappings.push(ParamMapping::new(
-                        &param.name,
-                        param.index,
-                        param.default_value,
-                    ));
+                    mappings.push(ParamMapping::new(&param.name, param.index, param.default_value));
                 }
             }
 
             if !mappings.is_empty() {
-                vm = vm.with_block(
-                    VirtualBlock::new(block.id, block.label, block.block_type)
-                        .with_params(mappings),
-                );
+                vm = vm.with_block(VirtualBlock::new(block.id, block.label, block.block_type).with_params(mappings));
             }
         }
 
         def = def.with_module(vm);
     }
 
-    let unmapped: Vec<&ParamRow> = params
-        .iter()
-        .filter(|p| !used_indices.contains(&p.index))
-        .collect();
+    let unmapped: Vec<&ParamRow> = params.iter().filter(|p| !used_indices.contains(&p.index)).collect();
 
     assert!(
         unmapped.is_empty(),
@@ -125,30 +111,19 @@ fn build_template(
     def
 }
 
-const CORY_WONG_RAW: &str =
-    include_str!("ndsp_inventory/vst3-archetype-cory-wong-x-neural-dsp.txt");
-const JOHN_MAYER_RAW: &str =
-    include_str!("ndsp_inventory/vst3-archetype-john-mayer-x-neural-dsp.txt");
-const MISHA_MANSOOR_RAW: &str =
-    include_str!("ndsp_inventory/vst3-archetype-misha-mansoor-x-neural-dsp.txt");
+const CORY_WONG_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-cory-wong-x-neural-dsp.txt");
+const JOHN_MAYER_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-john-mayer-x-neural-dsp.txt");
+const MISHA_MANSOOR_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-misha-mansoor-x-neural-dsp.txt");
 const NOLLY_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-nolly-x-neural-dsp.txt");
 const PETRUCCI_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-petrucci-x-neural-dsp.txt");
 const RABEA_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-rabea-x-neural-dsp.txt");
-const TIM_HENSON_RAW: &str =
-    include_str!("ndsp_inventory/vst3-archetype-tim-henson-x-neural-dsp.txt");
+const TIM_HENSON_RAW: &str = include_str!("ndsp_inventory/vst3-archetype-tim-henson-x-neural-dsp.txt");
 
 const SOURCE_BLOCK: BlockSpec = BlockSpec {
     id: "source-controls",
     label: "Source Controls",
     block_type: BlockType::Input,
-    exact: &[
-        "Input Gain",
-        "Output Gain",
-        "Transpose",
-        "Preset Previous",
-        "Preset Next",
-        "Bypass",
-    ],
+    exact: &["Input Gain", "Output Gain", "Transpose", "Preset Previous", "Preset Next", "Bypass"],
     prefixes: &["Gate ", "Doubler "],
 };
 
@@ -1705,11 +1680,7 @@ const TIM_HENSON_MODULES: &[ModuleSpec] = &[
                 label: "Cab Left",
                 block_type: BlockType::Cabinet,
                 exact: &[],
-                prefixes: &[
-                    "Cab L ",
-                    "Cherubs Amp Cab Mic L Type",
-                    "Pink Amp Cab Mic L Type",
-                ],
+                prefixes: &["Cab L ", "Cherubs Amp Cab Mic L Type", "Pink Amp Cab Mic L Type"],
             },
             BlockSpec {
                 id: "room-left",
@@ -1723,11 +1694,7 @@ const TIM_HENSON_MODULES: &[ModuleSpec] = &[
                 label: "Cab Right",
                 block_type: BlockType::Cabinet,
                 exact: &[],
-                prefixes: &[
-                    "Cab R ",
-                    "Cherubs Amp Cab Mic R Type",
-                    "Pink Amp Cab Mic R Type",
-                ],
+                prefixes: &["Cab R ", "Cherubs Amp Cab Mic R Type", "Pink Amp Cab Mic R Type"],
             },
             BlockSpec {
                 id: "room-right",
@@ -1876,12 +1843,7 @@ const TIM_HENSON_MODULES: &[ModuleSpec] = &[
 
 #[must_use]
 pub fn archetype_cory_wong_x() -> PluginBlockDef {
-    build_template(
-        "VST3: Archetype Cory Wong X (Neural DSP)",
-        2233,
-        CORY_WONG_RAW,
-        CORY_MODULES,
-    )
+    build_template("VST3: Archetype Cory Wong X (Neural DSP)", 2233, CORY_WONG_RAW, CORY_MODULES)
 }
 
 #[must_use]
@@ -1906,32 +1868,17 @@ pub fn archetype_misha_mansoor_x() -> PluginBlockDef {
 
 #[must_use]
 pub fn archetype_nolly_x() -> PluginBlockDef {
-    build_template(
-        "VST3: Archetype Nolly X (Neural DSP)",
-        2244,
-        NOLLY_RAW,
-        NOLLY_MODULES,
-    )
+    build_template("VST3: Archetype Nolly X (Neural DSP)", 2244, NOLLY_RAW, NOLLY_MODULES)
 }
 
 #[must_use]
 pub fn archetype_petrucci_x() -> PluginBlockDef {
-    build_template(
-        "VST3: Archetype Petrucci X (Neural DSP)",
-        2239,
-        PETRUCCI_RAW,
-        PETRUCCI_MODULES,
-    )
+    build_template("VST3: Archetype Petrucci X (Neural DSP)", 2239, PETRUCCI_RAW, PETRUCCI_MODULES)
 }
 
 #[must_use]
 pub fn archetype_rabea_x() -> PluginBlockDef {
-    build_template(
-        "VST3: Archetype Rabea X (Neural DSP)",
-        2278,
-        RABEA_RAW,
-        RABEA_MODULES,
-    )
+    build_template("VST3: Archetype Rabea X (Neural DSP)", 2278, RABEA_RAW, RABEA_MODULES)
 }
 
 #[must_use]
@@ -1997,16 +1944,9 @@ pub fn detect_archetype_plugin_in_rfxchain(rfxchain: &str) -> Option<String> {
 /// Keys are suitable for `seed_id(key)` and match `signal-storage` NDSP module seeding.
 #[must_use]
 pub fn archetype_module_seed_keys(plugin_name: &str) -> Option<Vec<String>> {
-    let def = archetype_x_templates()
-        .into_iter()
-        .find(|d| d.plugin_name == plugin_name)?;
+    let def = archetype_x_templates().into_iter().find(|d| d.plugin_name == plugin_name)?;
     let prefix = format!("ndsp-{}", archetype_seed_slug(plugin_name));
-    Some(
-        def.modules
-            .iter()
-            .map(|m| format!("{prefix}-module-{}", m.id))
-            .collect(),
-    )
+    Some(def.modules.iter().map(|m| format!("{prefix}-module-{}", m.id)).collect())
 }
 
 #[cfg(test)]

@@ -212,7 +212,10 @@ fn redact_values(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     while at < text.len() {
-        let hit = MARKERS.iter().filter_map(|marker| lower[at..].find(marker).map(|found| (found, marker.len()))).min();
+        let hit = MARKERS
+            .iter()
+            .filter_map(|marker| lower[at..].find(marker).map(|found| (found, marker.len())))
+            .min();
         let Some((found, length)) = hit else { break };
         let value_start = at + found + length;
         out.push_str(&text[at..value_start]);
@@ -234,7 +237,9 @@ fn redact_emails(text: &str) -> String {
     let mut word = String::new();
     let flush = |word: &mut String, out: &mut String| {
         let core = word.trim_matches(|c: char| matches!(c, '<' | '>' | '(' | ')' | '[' | ']' | '"' | '\'' | ',' | ';' | '.'));
-        let looks_like_email = core.split_once('@').is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.') && !domain.contains('@') && !domain.ends_with('.'));
+        let looks_like_email = core
+            .split_once('@')
+            .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.') && !domain.contains('@') && !domain.ends_with('.'));
         if looks_like_email {
             out.push_str(&word.replace(core, "<email>"));
         } else {
@@ -268,13 +273,31 @@ mod tests {
     fn it_takes_personal_data_out_of_text() {
         let home = Some("/home/ada");
         assert_eq!(scrub("panicked at /home/ada/work/x.rs:3", home), "panicked at ~/work/x.rs:3");
-        assert_eq!(scrub("at /Users/grace/.cargo/registry/src/y.rs:9", None), "at ~/.cargo/registry/src/y.rs:9", "any user's folder, home known or not");
+        assert_eq!(
+            scrub("at /Users/grace/.cargo/registry/src/y.rs:9", None),
+            "at ~/.cargo/registry/src/y.rs:9",
+            "any user's folder, home known or not"
+        );
         assert_eq!(scrub(r"C:\Users\Linus\AppData\x.rs", None), r"~\AppData\x.rs");
-        assert_eq!(scrub("/nix/store/abc-rust/lib.rs and /run/media/Development/x", None), "/nix/store/abc-rust/lib.rs and /run/media/Development/x", "no user, nothing changed");
-        assert_eq!(scrub("mail ada@example.com, or (grace@mail.example.org).", None), "mail <email>, or (<email>).");
-        assert_eq!(scrub("a @ b and user@localhost stay", None), "a @ b and user@localhost stay", "not addresses");
+        assert_eq!(
+            scrub("/nix/store/abc-rust/lib.rs and /run/media/Development/x", None),
+            "/nix/store/abc-rust/lib.rs and /run/media/Development/x",
+            "no user, nothing changed"
+        );
+        assert_eq!(
+            scrub("mail ada@example.com, or (grace@mail.example.org).", None),
+            "mail <email>, or (<email>)."
+        );
+        assert_eq!(
+            scrub("a @ b and user@localhost stay", None),
+            "a @ b and user@localhost stay",
+            "not addresses"
+        );
         assert_eq!(scrub("GET /x?token=abc123&y=1 failed", None), "GET /x?token=<redacted>&y=1 failed");
-        assert_eq!(scrub("Authorization: Bearer s3cr3t-value end", None), "Authorization: Bearer <redacted> end");
+        assert_eq!(
+            scrub("Authorization: Bearer s3cr3t-value end", None),
+            "Authorization: Bearer <redacted> end"
+        );
         assert_eq!(scrub("X-Ingest-Key: abc123def", None), "X-Ingest-Key: <redacted>");
         assert_eq!(scrub("password=hunter2", None), "password=<redacted>");
         assert_eq!(scrub("key= ", None), "key= ", "nothing after the marker, nothing to hide");
@@ -286,13 +309,19 @@ mod tests {
     fn the_choice_is_kept_and_unasked_runs_the_notice() {
         let dir = scratch("consent");
         assert_eq!(Consent::read(&dir), Consent::Unasked, "no file yet");
-        assert!(Consent::Unasked.needs_notice() && Consent::Unasked.allows_export(), "unasked: runs, and shows the notice");
+        assert!(
+            Consent::Unasked.needs_notice() && Consent::Unasked.allows_export(),
+            "unasked: runs, and shows the notice"
+        );
         Consent::write(&dir, false).unwrap();
         assert_eq!(Consent::read(&dir), Consent::Off);
         assert!(!Consent::Off.allows_export() && !Consent::Off.needs_notice());
         Consent::write(&dir, true).unwrap();
         assert_eq!(Consent::read(&dir), Consent::On);
-        assert!(Consent::On.allows_export() && !Consent::On.needs_notice(), "saying yes answers the notice");
+        assert!(
+            Consent::On.allows_export() && !Consent::On.needs_notice(),
+            "saying yes answers the notice"
+        );
         std::fs::write(dir.join("telemetry"), "garbage").unwrap();
         assert_eq!(Consent::read(&dir), Consent::Unasked, "anything else is no answer");
         let _ = std::fs::remove_dir_all(&dir);
@@ -303,15 +332,38 @@ mod tests {
         let dir = scratch("in-force");
         let none = |_: &str| None;
         assert_eq!(InForce::from(none, Some(&dir)), InForce::Choice(Consent::Unasked));
-        assert_eq!(InForce::from(none, None), InForce::Choice(Consent::Unasked), "no folder: never answered");
+        assert_eq!(
+            InForce::from(none, None),
+            InForce::Choice(Consent::Unasked),
+            "no folder: never answered"
+        );
         Consent::write(&dir, true).unwrap();
-        for (name, value) in [("OTEL_SDK_DISABLED", " TRUE "), ("DO_NOT_TRACK", "1"), ("DO_NOT_TRACK", "true"), ("FTS_TELEMETRY", "off"), ("FTS_TELEMETRY", "No")] {
+        for (name, value) in [
+            ("OTEL_SDK_DISABLED", " TRUE "),
+            ("DO_NOT_TRACK", "1"),
+            ("DO_NOT_TRACK", "true"),
+            ("FTS_TELEMETRY", "off"),
+            ("FTS_TELEMETRY", "No"),
+        ] {
             let var = |asked: &str| (asked == name).then(|| value.to_owned());
-            assert_eq!(InForce::from(var, Some(&dir)), InForce::Environment(name), "{name}={value} over a yes");
+            assert_eq!(
+                InForce::from(var, Some(&dir)),
+                InForce::Environment(name),
+                "{name}={value} over a yes"
+            );
         }
-        for (name, value) in [("OTEL_SDK_DISABLED", "false"), ("DO_NOT_TRACK", "0"), ("FTS_TELEMETRY", "on"), ("FTS_TELEMETRY", "")] {
+        for (name, value) in [
+            ("OTEL_SDK_DISABLED", "false"),
+            ("DO_NOT_TRACK", "0"),
+            ("FTS_TELEMETRY", "on"),
+            ("FTS_TELEMETRY", ""),
+        ] {
             let var = |asked: &str| (asked == name).then(|| value.to_owned());
-            assert_eq!(InForce::from(var, Some(&dir)), InForce::Choice(Consent::On), "{name}={value} decides nothing");
+            assert_eq!(
+                InForce::from(var, Some(&dir)),
+                InForce::Choice(Consent::On),
+                "{name}={value} decides nothing"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -356,13 +408,33 @@ mod tests {
 
     #[test]
     fn the_config_folder_is_the_platforms_unless_told() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
-        assert_eq!(config_dir_from(env(&[("FTS_CONFIG_DIR", "/x")]), "linux"), Some(PathBuf::from("/x")));
-        assert_eq!(config_dir_from(env(&[("HOME", "/h")]), "linux"), Some(PathBuf::from("/h/.config/fasttrackstudio")));
-        assert_eq!(config_dir_from(env(&[("XDG_CONFIG_HOME", "/c"), ("HOME", "/h")]), "linux"), Some(PathBuf::from("/c/fasttrackstudio")));
-        assert_eq!(config_dir_from(env(&[("HOME", "/Users/h")]), "macos"), Some(PathBuf::from("/Users/h/Library/Application Support/FastTrackStudio")));
-        assert_eq!(config_dir_from(env(&[("HOME", "/var/c")]), "ios"), Some(PathBuf::from("/var/c/Library/Application Support/FastTrackStudio")));
-        assert_eq!(config_dir_from(env(&[("APPDATA", r"C:\a")]), "windows"), Some(PathBuf::from(r"C:\a").join("FastTrackStudio")));
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+        };
+        assert_eq!(
+            config_dir_from(env(&[("FTS_CONFIG_DIR", "/x")]), "linux"),
+            Some(PathBuf::from("/x"))
+        );
+        assert_eq!(
+            config_dir_from(env(&[("HOME", "/h")]), "linux"),
+            Some(PathBuf::from("/h/.config/fasttrackstudio"))
+        );
+        assert_eq!(
+            config_dir_from(env(&[("XDG_CONFIG_HOME", "/c"), ("HOME", "/h")]), "linux"),
+            Some(PathBuf::from("/c/fasttrackstudio"))
+        );
+        assert_eq!(
+            config_dir_from(env(&[("HOME", "/Users/h")]), "macos"),
+            Some(PathBuf::from("/Users/h/Library/Application Support/FastTrackStudio"))
+        );
+        assert_eq!(
+            config_dir_from(env(&[("HOME", "/var/c")]), "ios"),
+            Some(PathBuf::from("/var/c/Library/Application Support/FastTrackStudio"))
+        );
+        assert_eq!(
+            config_dir_from(env(&[("APPDATA", r"C:\a")]), "windows"),
+            Some(PathBuf::from(r"C:\a").join("FastTrackStudio"))
+        );
         assert_eq!(config_dir_from(env(&[]), "linux"), None);
     }
 }
