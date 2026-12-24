@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! ruler=open | menu=clock|note|timebase|count-in | status=audio|midi|sync
-//! settings=audio|midi | transport=play|stop | at=<seconds>
+//! settings=audio|midi|privacy | transport=play|stop | at=<seconds>
 //! ```
 //!
 //! A word not given is the window's default (the ruler condensed, nothing
@@ -64,6 +64,7 @@ pub fn states(asked: &str) -> States {
                 states.settings = match value.as_str() {
                     "audio" => Some(Section::Audio),
                     "midi" => Some(Section::Midi),
+                    "privacy" => Some(Section::Privacy),
                     _ => None,
                 }
             }
@@ -172,6 +173,7 @@ mod tests {
         assert_eq!(states("status=audio").status, Some(Panel::Audio));
         assert_eq!(states(" status = MIDI ").status, Some(Panel::Midi));
         assert_eq!(states("settings=midi").settings, Some(Section::Midi));
+        assert_eq!(states("settings=privacy").settings, Some(Section::Privacy));
         let playing = states("setlist=abc,tab=session,ruler=open,transport=play,at=20.5");
         assert_eq!(
             playing,

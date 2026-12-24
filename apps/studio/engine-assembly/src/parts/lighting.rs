@@ -923,6 +923,52 @@ pub(crate) fn steady_channels(rig: &show_import::pairing::Rig<'_>) -> Vec<(u16, 
     steady
 }
 
+/// The rig's moving heads as the wire has them, for the outlet to keep
+/// (`dmx_outlet::heads`): each at each of its addresses.
+pub(crate) fn wire_heads(stage: &show_cook::Stage, kept_out: &std::collections::BTreeMap<fixture::ChanId, f32>) -> Vec<dmx_outlet::heads::Head> {
+    use dmx_outlet::heads::{Axis, Head};
+    use fixture::Attribute as A;
+    let mut heads = Vec::new();
+    for (chan, patched) in stage.table.iter() {
+        let map = &patched.map;
+        for address in patched.addresses() {
+            let at = |offset: u16| address.start_channel.saturating_sub(1).saturating_add(offset);
+            let axis = |coarse, fine, turns_deg: f32| {
+                map.offset_of(&coarse).map(|coarse| Axis {
+                    coarse: at(coarse),
+                    fine: map.offset_of(&fine).map(at),
+                    turns_deg,
+                })
+            };
+            // As `dmx-encode` has them turn.
+            let axes = [
+                axis(A::Pan, A::PanFine, 540.0),
+                axis(A::Tilt, A::TiltFine, 270.0),
+            ];
+            if axes == [None, None] {
+                continue;
+            }
+            // Its light: its dimmer, else its emitters, else its shutter.
+            let light = |is: &dyn Fn(&A) -> bool| -> Vec<u16> { map.channels.iter().filter(|(_, a)| is(a)).map(|(o, _)| at(*o)).collect() };
+            let light = [
+                light(&|a| *a == A::Dimmer),
+                light(&|a| matches!(a, A::ColorAdd { .. })),
+                light(&|a| *a == A::Strobe),
+            ]
+            .into_iter()
+            .find(|channels| !channels.is_empty())
+            .unwrap_or_default();
+            heads.push(Head {
+                universe: address.universe,
+                axes,
+                light,
+                kept_out: kept_out.get(&chan).copied(),
+            });
+        }
+    }
+    heads
+}
+
 /// Every patched fixture's footprint in `sent` as bytes to hold: strobes
 /// closed (a frozen stage doesn't flash), each intensity marked.
 fn freeze_bytes(rig: &show_import::pairing::Rig<'_>, sent: &dmx_outlet::Lights) -> Vec<Frozen> {

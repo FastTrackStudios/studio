@@ -20,6 +20,7 @@ mod courtesy;
 mod cue_notes;
 pub mod cursor;
 pub mod engine_helpers;
+mod grace;
 pub mod layout_state;
 pub mod lyric_lane;
 pub mod measure_layout;

@@ -131,6 +131,8 @@ pub struct RhythmBuildResult {
     pub note_pitch_stacks: Vec<Vec<(i32, Accidental)>>,
     /// The beams written by hand: the first and last entry of each.
     pub beams: Vec<(usize, usize)>,
+    /// The entries that have grace notes before them, and those.
+    pub graces: Vec<(usize, super::grace::GraceNotes)>,
 }
 
 /// How much of the beat before an internal push the anticipation is carved
@@ -585,6 +587,8 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
             // Primary pitch + any polyphony stack (octave doublings /
             // double-stops). All resolved through the active clef.
             if let Some(octave) = segment.octave {
+                // They come first: an accidental on one holds for the note.
+                let graces = super::grace::heads(segment, data, &mut bar_accidentals);
                 let (line, _) = melody_pitch_to_line_for_clef_and_key(&segment.pitch, octave, data.clef, data.key_signature);
                 let acc = bar_accidentals.display(&segment.pitch, line, data.key_signature, tied_in);
                 result.note_pitches.push(Some((line, acc)));
@@ -605,6 +609,11 @@ fn extract_from_melody(data: &MeasureMelodyData) -> RhythmBuildResult {
                     let (eline, _) = melody_pitch_to_line_for_clef_and_key(extra_pitch, oct, data.clef, data.key_signature);
                     let eacc = bar_accidentals.display(extra_pitch, eline, data.key_signature, tied_in);
                     stack.push((eline, eacc));
+                }
+                if !graces.is_empty() {
+                    let note: Vec<_> = std::iter::once((line, acc)).chain(stack.iter().copied()).collect();
+                    let graces = super::grace::GraceNotes::before(segment, graces, &note);
+                    result.graces.push((seg_idx, graces));
                 }
                 result.note_pitch_stacks.push(stack);
             } else {
