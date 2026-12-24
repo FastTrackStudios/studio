@@ -7,6 +7,8 @@ use audio_item::AudioItem;
 use comping::LaneId;
 use item::{Fade, Item, ItemAction, ItemId};
 
+use crate::takes::SOURCE;
+
 /// How much of a slice's start a stretch leaves as it was, seconds: its
 /// attack (`STRETCH_KEEP`, `stretch.rs:132`).
 pub const STRETCH_KEEP: f64 = 0.030;
@@ -18,6 +20,9 @@ pub const TAIL_LEAST_RATE: f64 = 0.1;
 /// (`STRETCH_BODY`, `stretch.rs:241`).
 pub const STRETCH_BODY: f64 = 0.030;
 
+/// How far before its recording's start a slice's may be and still be of
+/// it, seconds: what rounding leaves.
+const REACH: f64 = 1e-6;
 /// Two times this close are one, seconds.
 const GRAIN: f64 = 1e-9;
 
@@ -123,6 +128,78 @@ pub fn copies(source: &Item, lane: LaneId, placed: &Placed, guide: &[Item], new_
             ItemAction::AddItem { item }
         })
         .collect()
+}
+
+/// `source` (another track's source lane) cut as `slices` are cut from
+/// `whole`, onto `lane`: each slice's stretch of the recording, played
+/// where, as fast and with the fades the slice does. What of it `source`
+/// hasn't got is left out; what it has before `whole` starts or after it
+/// ends goes on from the first slice or the last.
+pub fn alike(
+    slices: &[Item],
+    whole: &[Item],
+    source: &[Item],
+    lane: LaneId,
+    guide: &[Item],
+    new_id: &mut dyn FnMut() -> ItemId,
+) -> Vec<ItemAction> {
+    let mut out = Vec::new();
+    let begins = whole.iter().map(|item| item.position).fold(f64::INFINITY, f64::min);
+    let ends = whole.iter().map(Item::end).fold(0.0, f64::max);
+    let first = slices.iter().map(|item| item.position).fold(f64::INFINITY, f64::min);
+    let last = slices.iter().map(Item::end).fold(0.0, f64::max);
+    for slice in slices {
+        // Where in the song that was recorded, and how much of it goes by
+        // in a second of the slice.
+        let content = |whole: &Item| (slice.offset - whole.offset, whole.length * whole.rate);
+        let Some(cut_from) = whole
+            .iter()
+            .filter(|whole| whole.data.get(SOURCE) == slice.data.get(SOURCE))
+            .filter(|whole| (-REACH..content(whole).1).contains(&content(whole).0))
+            .min_by(|a, b| {
+                let far = |whole: &Item| (whole.timeline_time(slice.offset) - slice.position).abs();
+                far(a).total_cmp(&far(b))
+            })
+        else {
+            continue;
+        };
+        let from = cut_from.timeline_time(slice.offset);
+        let began = from;
+        let speed = slice.rate / cut_from.rate;
+        let to = from + slice.length * speed;
+        // The kit's own ends are no cuts: a mic that rings on is heard on.
+        let as_was = (speed - 1.0).abs() <= GRAIN;
+        let from = if as_was && slice.position <= first && from <= begins + REACH {
+            (from - slice.position).max(0.0)
+        } else {
+            from
+        };
+        let to = if as_was && slice.end() >= last && to >= ends - REACH {
+            f64::INFINITY
+        } else {
+            to
+        };
+        for mine in source.iter().filter(|mine| mine.position < to - GRAIN && mine.end() > from + GRAIN) {
+            let (start, end) = (mine.position.max(from), mine.end().min(to));
+            let mut item = cut_down(mine, mine.content_time(start), (end - start) / speed, mine.rate * speed);
+            item.id = new_id();
+            item.lane = Some(lane);
+            item.position = slice.position + (start - began) / speed;
+            let fade_in = if start > from {
+                mine.fade_in.seconds
+            } else {
+                slice.fade_in.seconds
+            };
+            let fade_out = if end < to { mine.fade_out.seconds } else { slice.fade_out.seconds };
+            (item.fade_in, item.fade_out) = fitted(fade_in, fade_out, item.length);
+            item.muted = slice.muted;
+            if (speed - 1.0).abs() > GRAIN {
+                keep_in_phase(&mut item, mine, guide);
+            }
+            out.push(ItemAction::AddItem { item });
+        }
+    }
+    out
 }
 
 /// `item`, drawn out from `source`, told to turn its phases as the item of `guide` (one

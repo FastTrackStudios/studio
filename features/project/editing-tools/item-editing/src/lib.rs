@@ -31,6 +31,7 @@ use track::TrackId;
 
 mod carried;
 mod edited;
+mod kits;
 mod plan;
 mod reach;
 #[cfg(test)]

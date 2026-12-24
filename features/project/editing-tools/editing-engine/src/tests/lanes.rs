@@ -230,3 +230,109 @@ fn a_stretch_of_a_backwards_recording_is_not_put_back() {
     let refused = EditingEngine::new(Memory::with([])).edit(song, revert);
     assert!(matches!(refused, Err(RequestError::Refused { .. })), "{refused:?}");
 }
+
+#[test]
+fn a_mic_that_joins_an_edited_kit_is_cut_as_the_kit_is() {
+    let (kit, room) = (TrackId(1), TrackId(2));
+    let laned = |lanes: Option<EditLanes>, track| GroupTrack {
+        lanes,
+        ..GroupTrack::new(track, [])
+    };
+    let lanes = EditLanes {
+        source: LaneId(1),
+        edit: LaneId(2),
+    };
+    let mut before = song(
+        Item {
+            lane: Some(lanes.source),
+            takes: Vec::new(),
+            ..item()
+        },
+        Some(lanes),
+    );
+    let group = before.group(GROUP).unwrap().clone();
+    // Cut at 5 s and 8 s: the middle piece 50 ms early and drawn out to
+    // what follows it, that left out of the end.
+    let slice = |id, position, length, offset, rate| Item {
+        lane: Some(lanes.edit),
+        takes: Vec::new(),
+        offset,
+        rate,
+        ..Item::new(ItemId(id), kit, "audio", position, length)
+    };
+    let slices = [
+        slice(10, 2.0, 2.95, 1.0, 1.0),
+        slice(11, 4.95, 3.75, 4.0, 0.8),
+        slice(12, 8.7, 1.0, 7.0, 1.0),
+    ]
+    .map(|slice| Item {
+        data: data("a.wav"),
+        ..slice
+    });
+    // The room starts 1 s later than the kit and its file is another.
+    let late = Item {
+        offset: 0.5,
+        data: data("room.wav"),
+        ..Item::new(ItemId(2), room, "audio", 3.0, 9.0)
+    };
+    let held = before.items.all().to_vec();
+    before.items = Items::from_items(held.into_iter().chain(slices).chain([late]));
+    before.tracks = Tracks::from_tracks([Track::new(kit, "Kick In"), Track::new(room, "Room")]);
+    let tracks = vec![laned(Some(lanes), kit), laned(None, room)];
+    before.editing = before
+        .editing
+        .apply(&EditingAction::SetGroupTracks { id: group.id, tracks })
+        .unwrap();
+    let (after, _) = set_up(&before, &BTreeMap::new(), false);
+    let joined = &after.group(GROUP).unwrap().tracks[1];
+    let cut: Vec<_> = after
+        .edit_items(joined)
+        .iter()
+        .map(|i| (i.position, i.length, i.offset, i.rate))
+        .collect();
+    // 1 s into the kit's first piece the room starts; the rest is the same
+    // moments of the room's own file: 5 s into the song is 2.5 s into it.
+    let expected = [(3.0, 1.95, 0.5, 1.0), (4.95, 3.75, 2.5, 0.8), (8.7, 1.0, 5.5, 1.0)];
+    assert_eq!(cut.len(), expected.len(), "{cut:?}");
+    for (is, should) in cut.iter().zip(expected) {
+        for (a, b) in [(is.0, should.0), (is.1, should.1), (is.2, should.2), (is.3, should.3)] {
+            assert!((a - b).abs() < 1e-9, "{is:?}, not {should:?}");
+        }
+    }
+    // The kit's own slices are as they were, and a reset lays both whole.
+    assert_eq!(after.edit_items(&after.group(GROUP).unwrap().tracks[0]).len(), 3);
+    let (whole, _) = set_up(&before, &BTreeMap::new(), true);
+    let lengths: Vec<f64> = whole
+        .group(GROUP)
+        .unwrap()
+        .tracks
+        .iter()
+        .map(|t| whole.edit_items(t)[0].length)
+        .collect();
+    assert_eq!(lengths, [10.0, 9.0]);
+}
+
+#[test]
+fn a_mic_that_joins_a_kit_not_cut_yet_is_whole_though_it_rings_on() {
+    let lanes = EditLanes {
+        source: LaneId(1),
+        edit: LaneId(2),
+    };
+    let (laned, _) = set_up(&song(item(), None), &BTreeMap::new(), false);
+    let kit = laned.group(GROUP).unwrap().tracks[0].clone();
+    assert_eq!(kit.lanes, Some(lanes));
+    // From 1 s before the kit to 3 s after it.
+    let room = Item {
+        offset: 4.0,
+        data: data("room.wav"),
+        ..Item::new(ItemId(50), TrackId(2), "audio", 1.0, 14.0)
+    };
+    let mut joined = laned.clone();
+    joined.items = Items::from_items(laned.items.all().iter().cloned().chain([room]));
+    joined.tracks = Tracks::from_tracks([Track::new(TRACK, "Kick In"), Track::new(TrackId(2), "Room")]);
+    let tracks = vec![kit, GroupTrack::new(TrackId(2), [])];
+    joined.editing = laned.editing.apply(&EditingAction::SetGroupTracks { id: GROUP, tracks }).unwrap();
+    let (after, _) = set_up(&joined, &BTreeMap::new(), false);
+    let mic = &after.group(GROUP).unwrap().tracks[1];
+    assert_eq!(shape(&after.edit_items(mic)), [(1.0, 15.0, 4.0, "room.wav")]);
+}

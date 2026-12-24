@@ -3,13 +3,14 @@
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 use comping::Choice;
+use editing::EditGroup;
 use item::{Fade, FadeEnd, FadeShape, Item, ItemAction, ItemId, KindValue};
 use project::{ProjectState, lanes::Owner};
 use track::TrackId;
 
-use crate::carried;
 use crate::edited::{SHORTEST, gain_of};
 use crate::{ArrangeError, ArrangeRequest, Edited, FOUND, FOUND_GAIN, On, Outcome, from_db, reached};
+use crate::{carried, kits};
 
 type Done = Result<(), ArrangeError>;
 
@@ -100,12 +101,17 @@ fn split(project: &ProjectState, to: &mut Edited, on: &On, at: &[f64]) -> Done {
 /// # Errors
 /// What the item contract refuses.
 pub fn cut(to: &mut Edited, items: &[Item], at: &[f64]) -> Result<u32, ArrangeError> {
+    cut_each(to, items, |_| at.to_vec())
+}
+
+/// [`cut`], each item at places of its own, as many for every one.
+fn cut_each(to: &mut Edited, items: &[Item], at: impl Fn(&Item) -> Vec<f64>) -> Result<u32, ArrangeError> {
     let mut groups: BTreeMap<(u32, usize), u32> = BTreeMap::new();
     let mut cuts = 0;
     for item in items {
         let mut piece = item.id;
-        for (n, at) in at.iter().enumerate() {
-            let Some(later) = to.split(piece, *at)? else { continue };
+        for (n, at) in at(item).into_iter().enumerate() {
+            let Some(later) = to.split(piece, at)? else { continue };
             cuts += 1;
             if let Some(group) = item.group {
                 let group = *groups.entry((group, n)).or_insert_with(|| to.fresh_group());
@@ -295,57 +301,101 @@ fn no_comps(project: &ProjectState, tracks: &[TrackId]) -> Done {
 fn remove(project: &ProjectState, to: &mut Edited, on: &On, close: bool) -> Done {
     let items = reached(project, on)?;
     let (from, until) = on.span();
+    let asked = on.from.is_some() && on.to.is_some();
+    let mut taken = if asked {
+        vec![(from, until)]
+    } else {
+        merged(items.iter().map(|item| (item.position.max(from), item.end().min(until))).collect())
+    };
+    let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).collect();
     if close {
-        let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).collect();
-        tracks.dedup();
         no_comps(project, &tracks)?;
     }
+    tracks.extend(on.tracks.iter().copied());
+    // Closed up, a group's source lane loses what its edit lane does.
+    let tracks = kits::with_groups(project, &tracks, &items);
+    let mut kits: Vec<(&EditGroup, Vec<kits::Gone>)> = Vec::new();
+    for kit in kits::whole(project, &tracks).filter(|_| close) {
+        if !items.iter().any(|item| kits::is_on(kit.group, item)) {
+            continue;
+        }
+        let gone: Option<Vec<kits::Gone>> = taken.iter().map(|span| kit.gone(*span, asked)).collect();
+        // What plays there is of another place: only what plays goes.
+        let Some(gone) = gone else { continue };
+        unlocked(project, &kit, taken.first().map_or(from, |first| first.0))?;
+        kits.push((kit.group, gone));
+    }
+    // Slices alone are taken out from the start of one to the start of the
+    // next, not to where they have faded out under it.
+    if let ([(group, gone)], false) = (&kits[..], asked)
+        && items.iter().all(|item| kits::is_on(group, item))
+    {
+        taken = gone.iter().map(kits::Gone::span).collect();
+    }
+    let kit_of = |item: &Item| kits.iter().find(|(group, _)| kits::is_on(group, item));
     // Only the stretch: cut at its ends, what's inside goes.
-    let mut gone: Vec<Item> = Vec::new();
-    for item in &items {
+    let mut gone: Vec<ItemId> = Vec::new();
+    for item in items.iter().filter(|item| kit_of(item).is_none()) {
         let mut inside = item.id;
-        if item.position < from
-            && let Some(later) = to.split(inside, from)?
-        {
-            inside = later;
+        if item.position < from {
+            match to.split(inside, from)? {
+                Some(later) => inside = later,
+                // It ends there: none of it is in the stretch.
+                None if item.position < from - SHORTEST => continue,
+                None => {}
+            }
         }
         to.split(inside, until)?;
-        gone.extend(to.item(inside));
+        gone.push(inside);
     }
-    for item in &gone {
-        to.make(ItemAction::RemoveItem { id: item.id })?;
-        to.report.made.retain(|made| *made != item.id);
+    for item in project.items.all().iter().filter(|item| !item.locked) {
+        if let Some((group, stretches)) = kit_of(item) {
+            gone.extend(kits::cut_out(to, group, item, stretches)?);
+        }
+    }
+    for id in gone {
+        to.make(ItemAction::RemoveItem { id })?;
+        to.report.made.retain(|made| *made != id);
     }
     if close {
-        let taken = if on.from.is_some() && on.to.is_some() {
-            vec![(from, until)]
-        } else {
-            merged(gone.iter().map(|item| (item.position, item.end())).collect())
-        };
-        let mut tracks: Vec<TrackId> = items.iter().map(|item| item.track).chain(on.tracks.iter().copied()).collect();
-        tracks.sort_unstable();
-        tracks.dedup();
         to.carried = carried::closed(project, &tracks, &taken);
+        to.carried.extend(kits::closed(project, &kits));
         let rows: Vec<(TrackId, Option<comping::LaneId>)> = items.iter().map(|item| (item.track, item.lane)).collect();
-        let later: Vec<Item> = to
-            .items
-            .all()
-            .iter()
-            .filter(|item| rows.contains(&(item.track, item.lane)))
-            .cloned()
-            .collect();
+        let later: Vec<Item> = to.items.all().iter().filter(|item| !item.locked).cloned().collect();
         for item in later {
-            let by: f64 = taken.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum();
-            if by > 0.0 && !item.locked {
+            let by: f64 = match kit_of(&item) {
+                Some((group, stretches)) => kits::earlier(group, stretches, &item),
+                None if rows.contains(&(item.track, item.lane)) => {
+                    taken.iter().map(|(start, end)| (item.position.min(*end) - start).max(0.0)).sum()
+                }
+                None => 0.0,
+            };
+            if by > 0.0 {
+                // The few ms a slice starts before its hit have no place
+                // before the song's start.
+                if by > item.position + 1e-6 {
+                    to.trim(item.id, by, item.end())?;
+                }
                 to.make(ItemAction::MoveItem {
                     id: item.id,
                     track: item.track,
-                    position: item.position - by,
+                    position: (item.position - by).max(0.0),
                 })?;
             }
         }
     }
     Ok(())
+}
+
+/// Refused where an item of `kit` after `at` is locked: it would stay while
+/// what is cut from it moves.
+fn unlocked(project: &ProjectState, kit: &kits::Kit<'_>, at: f64) -> Done {
+    match kit.locked(project, at) {
+        Some(track) => Err(ArrangeError::NothingToDo {
+            why: format!("an item on {track} is locked: unlock it before moving time"),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Stretches of time, those that touch made one.
@@ -369,22 +419,31 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         tracks.to_vec()
     };
     no_comps(project, &tracks)?;
+    let mut seams: Vec<(&EditGroup, kits::Seam)> = Vec::new();
+    for kit in kits::whole(project, &tracks) {
+        if let Some(seam) = kit.seam(at) {
+            unlocked(project, &kit, at)?;
+            seams.push((kit.group, seam));
+        }
+    }
+    let place = |item: &Item| kits::place(&seams, item, at);
     let across: Vec<Item> = project
         .items
         .all()
         .iter()
-        .filter(|item| tracks.contains(&item.track) && item.end() > at && !item.locked)
+        .filter(|item| tracks.contains(&item.track) && item.end() > place(item) && !item.locked)
+        .filter(|item| !kits::fades_over(&seams, item, place(item)))
         .cloned()
         .collect();
     if across.is_empty() {
         return Err(nothing("nothing there or later to move on"));
     }
-    cut(to, &across, &[at])?;
+    cut_each(to, &across, |item| vec![place(item)])?;
     let later: Vec<Item> = to
         .items
         .all()
         .iter()
-        .filter(|item| tracks.contains(&item.track) && item.position >= at - SHORTEST && !item.locked)
+        .filter(|item| tracks.contains(&item.track) && item.position >= place(item) - SHORTEST && !item.locked)
         .cloned()
         .collect();
     for item in later {
@@ -395,6 +454,7 @@ fn insert_time(project: &ProjectState, to: &mut Edited, at: f64, seconds: f64, t
         })?;
     }
     to.carried = carried::opened(project, &tracks, at, seconds);
+    to.carried.extend(kits::opened(project, &seams, seconds));
     Ok(())
 }
 

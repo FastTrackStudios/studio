@@ -53,6 +53,7 @@ use editing::{
     request::{BenchFrom, Fix, FixTo},
     service::read_document,
 };
+use item::KindValue;
 use jobs::{JobId, Jobs as _, JobsRef};
 use media::MediaStoreRef;
 use slip_dsp::{
@@ -363,8 +364,12 @@ impl EditingEngine {
             EditRequest::Revert {
                 place, hold, keep_manual, ..
             } => {
-                let spans = song.spans(place)?;
                 cut::forwards(song, &group)?;
+                let spans: Vec<Span> = song
+                    .spans(place)?
+                    .into_iter()
+                    .map(|span| cut::between_hits(song, &group, span))
+                    .collect();
                 let mut outcome = EditOutcome {
                     items: cut::revert(song, &group, &spans, group.settings.xfade_ms / 1000.0, &mut ids),
                     ..EditOutcome::default()
@@ -613,11 +618,11 @@ impl EditingEngine {
             }
         };
         if !outcome.notes.is_empty() {
-            outcome.items.extend(written(song, &outcome.notes, &mut ids));
-            outcome.report.notes.push(format!(
-                "{} notes written as a new MIDI item on each track named",
-                outcome.notes.len()
-            ));
+            outcome.items.extend(written(song, &group, &outcome.notes, &mut ids));
+            outcome
+                .report
+                .notes
+                .push(format!("{} notes written as a MIDI item on each track named", outcome.notes.len()));
         }
         work.step()?;
         timed(&mut outcome.report, "total", started);
@@ -625,32 +630,54 @@ impl EditingEngine {
     }
 }
 
-/// Generated notes as a new MIDI item on each track they're for, from the
+/// Says on a MIDI item which edit group's hits it was written from.
+const WRITTEN_FROM: &str = "written_from";
+
+/// Generated notes as a MIDI item on each track they're for, from the
 /// song's start (positions in the project's beats, 960 ticks a quarter).
-fn written(song: &Song, notes: &[editing::GeneratedNote], ids: &mut Ids) -> Vec<item::ItemAction> {
+/// One written there from this group before is written again: its notes of
+/// these pitches are replaced, the others stay.
+fn written(song: &Song, group: &EditGroup, notes: &[editing::GeneratedNote], ids: &mut Ids) -> Vec<item::ItemAction> {
     let ticks = |at: f64| (song.tempo.beats_at(time::Seconds(at)).0 * midi_item::TICKS_PER_QUARTER as f64).round() as i64;
+    let mark = KindValue::Number(group.id.0 as f64);
     let mut by_track: BTreeMap<track::TrackId, Vec<&editing::GeneratedNote>> = BTreeMap::new();
     for note in notes {
         by_track.entry(note.track).or_default().push(note);
     }
-    by_track
-        .into_iter()
-        .map(|(track, notes)| {
-            let mut content = midi_item::MidiItem::new();
-            for (n, note) in notes.iter().enumerate() {
-                let start = ticks(note.at).max(0);
-                let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
-                content.notes.insert(
-                    midi_item::NoteId(n as u64 + 1),
-                    midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)),
-                );
-            }
-            let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
-            item::ItemAction::AddItem {
-                item: content.item(ids.take(), track, 0.0, end),
-            }
-        })
-        .collect()
+    let mut out = Vec::new();
+    for (track, notes) in by_track {
+        let before: Vec<&item::Item> = song
+            .items
+            .on(track)
+            .filter(|item| item.data.get(WRITTEN_FROM) == Some(&mark))
+            .collect();
+        out.extend(before.iter().map(|item| item::ItemAction::RemoveItem { id: item.id }));
+        let first = before.first();
+        let mut content = first
+            .filter(|item| item.position == 0.0 && item.offset == 0.0)
+            .and_then(|item| midi_item::MidiItem::of(item))
+            .unwrap_or_default();
+        let again: BTreeSet<u8> = notes.iter().map(|note| note.pitch.min(127)).collect();
+        content.notes.retain(|_, note| !again.contains(&note.pitch));
+        let kept: BTreeSet<midi_item::NoteId> = content.notes.keys().copied().collect();
+        content.notation.retain(|id, _| kept.contains(id));
+        let next = kept.last().map_or(0, |id| id.0) + 1;
+        for (id, note) in (next..).zip(&notes) {
+            let start = ticks(note.at).max(0);
+            let length = (ticks(note.at + note.length.max(0.001)) - start).max(1);
+            content.notes.insert(
+                midi_item::NoteId(id),
+                midi_item::Note::new(start, length, note.pitch.min(127), note.velocity.clamp(1, 127)),
+            );
+        }
+        let end = notes.iter().map(|n| n.at + n.length).fold(0.0, f64::max) + 1.0;
+        let end = first.map_or(end, |item| end.max(item.end()));
+        let id = first.map_or_else(|| ids.take(), |item| item.id);
+        let mut item = content.item(id, track, 0.0, end);
+        item.data.insert(WRITTEN_FROM.to_string(), mark.clone());
+        out.push(item::ItemAction::AddItem { item });
+    }
+    out
 }
 
 /// Each class's events evened out toward their median, as gain changes on
