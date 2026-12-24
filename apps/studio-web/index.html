@@ -72,8 +72,11 @@
                 // sight below, inside the window.
                 const FIELD = "input, textarea, [contenteditable]", finger = matchMedia("(pointer: coarse)"), focus = HTMLElement.prototype.focus;
                 HTMLElement.prototype.focus = function (how) { focus.call(this, finger.matches && !hub() ? { ...how, preventScroll: true } : how); };
+                // Not an editor's text: the keyboard moves the page before Safari sends
+                // the tap's press, which then lands beside the text and takes the focus
+                // away. There the press itself brings it, and says where the caret goes.
                 addEventListener("touchend", (event) => {
-                    const field = held === undefined && event.target.closest?.(FIELD);
+                    const field = held === undefined && event.target.closest?.("input, textarea");
                     if (field && field !== document.activeElement) field.focus();
                 }, { passive: true, capture: true });
                 // The keyboard up, the window is what it leaves: the body holds what is

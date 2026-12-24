@@ -78,7 +78,10 @@ impl ChartLayoutEngine {
         // itself. A bare chord snippet (`Cmaj7 | …`) stays header-free and tight;
         // a titled chart (`Vienna - Billy Joel`) shows its header in the inline
         // render too, now including the count-in snippet.
-        if chart.metadata.title.is_some() {
+        // A phone's column is a chart's page, not a snippet: one nobody has named
+        // yet has its tempo there, as its printed page does.
+        let untitled = self.config.section_labels_over_staff && chart.opening_tempo().is_some();
+        if chart.metadata.title.is_some() || untitled {
             let has_pushed_first_chord = chart_first_chord_is_pushed(chart);
             // Countdown labels into the downbeat (`-1, 0` for a 2-bar count-in).
             let count_in_labels = engine_helpers::count_in_countdown_labels(count_in_measures);

@@ -93,6 +93,7 @@ carrier-fake = { path = "features/session/carriers/carrier-fake" }
 changes = { path = "features/control/changes/changes" }
 chart-document = { path = "features/music/chord-charts/chart-document" }
 chart-document-text = { path = "features/music/chord-charts/chart-document-text" }
+chart-playback = { path = "features/music/chord-charts/chart-playback" }
 deesser = { path = "features/dsp/dynamics/deesser" }
 deesser-dsp = { path = "features/dsp/dynamics/deesser-dsp" }
 deesser-engine = { path = "features/dsp/dynamics/deesser-engine" }
@@ -873,7 +874,8 @@ accesskit_unix = { git = "https://www.github.com/FastTrackStudios/blitz", rev = 
 # presented frame) plus a rasterizer per window device, on fts/shared-encodings.
 anyrender_vello = { git = "https://github.com/FastTrackStudios/vendor", rev = "2365ad99a4ef4e7520c57f485f7c74ad7f135eb4" }
 anyrender_vello_hybrid = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
-winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+# Branch `fix/uikit-return-key`: the on-screen keyboard's Return is Enter.
+winit-uikit = { git = "https://github.com/FastTrackStudios/vendor", rev = "bd0c41059c579213627327c99b3a28f2d78b166b" }
 wgpu-hal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 raw-window-metal = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 
@@ -894,4 +896,4 @@ dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", re
 [patch."https://github.com/DioxusLabs/dioxus"]
 dioxus-native = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
 dioxus-native-dom = { git = "https://www.github.com/FastTrackStudios/vendor", rev = "eff750dccd9c04276fedb10a4b7711cb7d5b3f0c" }
-dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", tag = "v0.7.1" }
+dioxus-vdom = { git = "https://github.com/FastTrackStudios/vendor", rev = "ab4fbe366ecc0a7c78df847f8b320e0216a77616" }

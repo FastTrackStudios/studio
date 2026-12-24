@@ -56,7 +56,7 @@ ${edge("strong", 74.7, 141.5, 157.5, 37.6)}${edge("strong", 265.3, 141.5, 182.5,
 <text class="kf-flow-node" x="56" y="170" text-anchor="middle">Simple Text</text>
 <text class="kf-flow-node" x="284" y="170" text-anchor="middle">DAW Session</text>
 </svg></div>
-<div class="kf-cta"><a class="kf-button kf-button-primary" href="${editor}" data-open>Open the editor</a><a class="kf-button" href="${guide}">Read the guide</a></div>
+<div class="kf-cta"><a class="kf-button kf-button-primary" href="${editor}#new" data-open>Open the editor</a><a class="kf-button" href="${guide}">Read the guide</a></div>
 <p class="kf-note">No Account Required</p>
 </div>
 <div class="kf-window" role="img" aria-label="A chart typed as text on one side, engraved as a page on the other.">

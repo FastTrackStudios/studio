@@ -23,7 +23,7 @@ use track::{Track, TrackAction, TrackId};
 use transport::{Transport, TransportAction};
 
 const BLOCK: u32 = 512;
-const RATE: SampleRate = SampleRate::constant(48_000);
+pub(super) const RATE: SampleRate = SampleRate::constant(48_000);
 const FORMAT: Format = Format {
     max_frames: BLOCK,
     channels: 2,
@@ -51,7 +51,7 @@ fn by_frame(moved: bool) -> Vec<(u64, MidiEvent)> {
     ]
 }
 
-fn engine_with(effect: &str, state: Option<String>) -> Engine {
+pub(super) fn engine_with(effect: &str, state: Option<String>) -> Engine {
     let engine = studio_parts::start(Config {
         output: Output::Offline,
         block_frames: BLOCK,
@@ -82,13 +82,13 @@ fn engine_with(effect: &str, state: Option<String>) -> Engine {
 }
 
 /// The left channel of a rendered WAV file.
-fn left(wav: Vec<u8>) -> Vec<f32> {
+pub(super) fn left(wav: Vec<u8>) -> Vec<f32> {
     let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).expect("a WAV file");
     reader.samples::<f32>().step_by(2).map(|sample| sample.expect("a sample")).collect()
 }
 
 /// Start playing from 0 with the metronome off.
-fn play(engine: &Engine) {
+pub(super) fn play(engine: &Engine) {
     engine.transport.execute(TransportAction::SetMetronome { on: false }).unwrap();
     engine.transport.execute(TransportAction::Seek { seconds: 0.0 }).unwrap();
     engine.transport.execute(TransportAction::Play).unwrap();
@@ -96,7 +96,7 @@ fn play(engine: &Engine) {
 
 /// `instrument` run by hand in blocks of 512 for `frames`, handed `events`
 /// on their frames; its left channel.
-fn by_hand(instrument: &mut dyn Processor, events: &[(u64, MidiEvent)], frames: u64) -> Vec<f32> {
+pub(super) fn by_hand(instrument: &mut dyn Processor, events: &[(u64, MidiEvent)], frames: u64) -> Vec<f32> {
     let mut rig = Rig::new(instrument, &FORMAT);
     let mut block = Block::new(0, BLOCK, RATE);
     let mut out = Vec::new();
@@ -227,13 +227,13 @@ fn an_edit_to_a_note_is_heard_from_the_next_block() {
 /// A folder holding `sine.wav` (a second of 220 Hz) and `library.styx`, one
 /// sustain zone across the keyboard rooted at middle C: the sampler's own
 /// test instrument, made here.
-struct Sine {
+pub(super) struct Sine {
     _dir: tempfile::TempDir,
-    spec: PathBuf,
+    pub(super) spec: PathBuf,
 }
 
 impl Sine {
-    fn new() -> Sine {
+    pub(super) fn new() -> Sine {
         let dir = tempfile::tempdir().expect("a temp dir");
         let spec = dir.path().join("library.styx");
         write_sine(&dir.path().join("sine.wav"));
@@ -245,7 +245,7 @@ impl Sine {
         Sine { _dir: dir, spec }
     }
 
-    fn sampler(&self) -> Box<dyn Processor> {
+    pub(super) fn sampler(&self) -> Box<dyn Processor> {
         let mut bank = sampler_bank::SamplerBank::new(RATE.hz());
         bank.load_instrument("slot", &self.spec, self.spec.parent(), "", "").unwrap();
         bank.preload_instrument("slot").unwrap();
