@@ -65,6 +65,26 @@ fn cut_alike(song: &Song) {
 }
 
 #[test]
+fn a_mic_playing_items_of_no_lane_beside_an_empty_comp_is_cut_with_the_rest() {
+    use comping::{CompId, CompingAction, Lane, LaneId};
+    let Kit { mut song, media, .. } = kit();
+    let comping = song.lanes.entry(TrackId(3)).or_default();
+    for action in [
+        CompingAction::AddLane { lane: Lane::new(LaneId(1), "C1"), at: None },
+        CompingAction::CreateComp { id: CompId(1), name: "Comp".into() },
+    ] {
+        *comping = comping.apply(&action).unwrap();
+    }
+    let engine = EditingEngine::new(media);
+    let (song, ..) = run(&engine, &song, EditRequest::SetUpLanes { group: GROUP, reset: false });
+    assert!(song.on_lane(TrackId(3), None).is_empty(), "nothing left to play uncut");
+    let detect: EditRequest = serde_json::from_value(serde_json::json!({"action": "detect", "group": GROUP.0})).unwrap();
+    let (song, ..) = run(&engine, &song, detect);
+    let (edited, ..) = run(&engine, &song, asked(on(Target::Grid)));
+    cut_alike(&edited);
+}
+
+#[test]
 fn the_timing_is_what_was_played_and_an_edit_brings_it_in() {
     let (song, _, _, engine) = prepared();
     let before = judge(&engine, &song, on(Target::Grid));

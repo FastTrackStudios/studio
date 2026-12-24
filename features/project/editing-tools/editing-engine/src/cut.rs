@@ -497,7 +497,7 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
                 lane
             }
         };
-        let held = if let Some(laid) = comped {
+        let mut held = if let Some(laid) = comped {
             laid
         } else if existing.is_empty() {
             song.on_lane(track.track, None)
@@ -510,6 +510,16 @@ pub fn set_up_lanes(song: &Song, group: &EditGroup, reset: bool, ids: &mut Ids) 
         } else {
             song.on_lane(track.track, Some(source))
         };
+        // Items in no lane sound whatever lane plays: they are cut with the
+        // rest, or they would stay behind when it moves.
+        if !existing.is_empty() {
+            for mut loose in song.on_lane(track.track, None) {
+                out.items.push(ItemAction::SetItemLane { id: loose.id, lane: Some(source) });
+                loose.lane = Some(source);
+                held.push(loose);
+            }
+            held.sort_by(|a, b| a.position.total_cmp(&b.position));
+        }
         let edit = fresh("Edit", &mut out);
         out.items.extend(copy_onto(edit, &held, ids));
         out.comping.push((track.track, CompingAction::PlayLane { lane: edit }));
