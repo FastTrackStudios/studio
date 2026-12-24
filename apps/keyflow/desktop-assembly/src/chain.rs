@@ -246,7 +246,8 @@ pub fn go_round(transport: &TransportController, looped: Option<(f64, f64)>) {
 pub fn clip_of(item: &Item, media: &Arc<Decoded>, rate: SampleRate) -> Option<Clip> {
     let seconds = media.frames() as f64 / f64::from(media.info.rate);
     let item = Item {
-        length: item.length.min((seconds - item.offset).max(0.0)),
+        // Played slower it lasts longer.
+        length: item.length.min((seconds - item.offset).max(0.0) / item.rate),
         ..item.clone()
     };
     audio_item_player::clip(&item, rate, |_| Some(media.clone()))
