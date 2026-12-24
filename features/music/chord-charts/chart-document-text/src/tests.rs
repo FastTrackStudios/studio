@@ -508,6 +508,9 @@ fn a_chart_nobody_has_named_begins_with_its_key_line() {
         ("", Some("G"), Some(92.0), (3, 4))
     );
     assert!(written(&read).starts_with("#G 92bpm 3/4\n"), "{}", written(&read));
-    // A letter alone is a song's name.
-    assert_eq!(bound("A\n#G 92bpm 3/4\n\nVS 1\nG\n").document.header.title, "A");
+    // A letter alone is a song's name, and so is a fraction no meter is.
+    for name in ["A", "24/7"] {
+        let header = bound(&format!("{name}\n#G 92bpm 3/4\n\nVS 1\nG\n")).document.header;
+        assert_eq!((header.title.as_str(), header.meter), (name, (3, 4)));
+    }
 }

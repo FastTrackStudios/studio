@@ -252,6 +252,7 @@ use std::sync::Arc;
 
 use crate::spec::{ArticulationKind, Cc1Layer};
 use crate::{PlayerPatch, VoiceConfig};
+pub use cache::InSteps;
 use cache::{EvictStats, PreloadStats, SampleCache, SampleData};
 pub use dispatch::KeyswitchState;
 use filter::BiquadFilter;

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::SampleEngine;
-use super::cache::{PreloadStats, SampleCache};
+use super::cache::{InSteps, PreloadStats, SampleCache};
 use crate::PlayerPatch;
 
 /// The samples a zoned patch's notes play, decoded only as asked for and held
@@ -48,6 +48,13 @@ impl NoteSamples {
                 ..PreloadStats::default()
             },
         }
+    }
+
+    /// The sample `note` plays at `velocity`, to be decoded a little at a time
+    /// while blocks are due. `None`: it is in already, or there is none.
+    #[must_use]
+    pub fn in_steps(&self, note: u8, velocity: u8) -> Option<InSteps> {
+        self.cache.hold_16_bit_in_steps(&self.path(note, velocity)?)
     }
 
     /// Bytes of decoded sound held.

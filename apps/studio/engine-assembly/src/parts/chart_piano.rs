@@ -15,7 +15,8 @@ impl Engine {
     /// Play the song's chart on `piano` from now, or not at all: a track of
     /// its own in what is heard, never in the project, so nothing is saved.
     pub fn play_chart(&self, piano: Option<ChartPiano>) {
-        let project = self.project.state();
-        self.mix.lock().unwrap_or_else(PoisonError::into_inner).play_chart(piano, &project);
+        // The mix first: an edit followed between the two would be undone in what is heard.
+        let mut mix = self.mix.lock().unwrap_or_else(PoisonError::into_inner);
+        mix.play_chart(piano, &self.project.state());
     }
 }

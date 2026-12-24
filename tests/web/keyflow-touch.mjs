@@ -71,6 +71,9 @@ const run = async ([name, width, height]) => {
     if (phone) {
       const at = await scroll(), went = await still("a chart", [[width / 2, height * 0.6, 0, -height * 0.4], [width / 2, height - 12, 0, -height * 0.4]]);
       check("the chart scrolls inside it", !went[0] && (await scroll())[1] > at[1], `${went} ${at} ${await scroll()}`); check("a drag on the transport goes nowhere", went[1]);
+      // A finger's first pixel goes any way: the swipe is still the chart's.
+      const crooked = await scroll(); await ev("window.__was = false"); await touch("touchStart", [[width / 2, height * 0.4]]); await touch("touchMove", [[width / 2 + 2, height * 0.4]]); const first = await ev("window.__was"); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2 + 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(700);
+      check("a swipe that starts crooked scrolls all the same", !first && (await scroll())[1] < crooked[1], `${first} ${crooked} ${await scroll()}`);
       await touch("touchStart", [[width / 2, height * 0.4]]); for (let i = 1; i <= 8; i++) { await touch("touchMove", [[width / 2, height * (0.4 + i * 0.06)]]); await wait(12); } await touch("touchEnd", []); await wait(900);
     }
     if (phone) { await shot("0-reading"); await on('[data-phone="edit"]'); } else { const b = await bar(2); await tap(b.x + b.w * 0.6, b.cy); }
@@ -134,12 +137,14 @@ const run = async ([name, width, height]) => {
       const seen = await hold(b.x + b.w * 0.6, b.y + b.h / 2, 0, -36, async () => { await shot("6-loupe"); return ev(`document.querySelector('[data-touch="loupe"]')?.dataset.note ?? ""`); });
       check("held, the loupe names the note", /^[A-G]/.test(seen), seen); check("and it's put", (await count("note")) > one, String(await count("note")));
       await wait(200); await shot("7-put"); check("the loupe is gone", !(await rect('[data-touch="loupe"]')));
-      let n = await names("note"); await key("piano"); await wait(300);
+      let n = await names("note"); const tallness = (await rect('[data-touch-bar="Notes"]')).h; await key("piano"); await wait(300);
       check("the piano is there", !!(await rect('[data-touch-bar="piano"]')));
+      if (name === "phone") check("the piano stands in the keys' place", Math.abs((await rect('[data-touch-bar="Notes"]')).h - tallness) < 1);
       const k = await ev(`(() => { const p = document.querySelector('[data-touch-bar="piano"]').getBoundingClientRect(); return [...document.querySelectorAll("[data-key]")].filter((e) => { const r = e.getBoundingClientRect(); return r.x > p.x + 60 && r.right < p.right - 60 && r.height > 80; }).slice(0, 3).map((e) => e.dataset.key); })()`);
       const press = async (m) => { const r = await rect(`[data-key="${m}"]`); await tap(r.cx, r.y + r.h - 16); await drawn(); };
       await press(k[0]); await press(k[1]); await wait(200); check("piano keys put notes", (await names("note")) !== n); n = await count("note");
       await key("joins"); await press(k[2]); await wait(200); check("and join a chord", (await count("note")) > n, `${n} ${await count("note")}`); await shot("8-piano");
+      if (name === "phone") await key("piano");
       await key("open-3:2"); await shot("9-tuplets"); await key("note.triplet"); check("the triplet is lit", await lit("note.triplet"));
     });
     await step("notes carried", async () => {
