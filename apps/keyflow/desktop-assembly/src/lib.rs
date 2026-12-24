@@ -60,11 +60,16 @@ pub use keyboards::keyboards;
 const RATE: u32 = 48_000;
 const BLOCK: u32 = 256;
 
-/// Where the piano is: `KEYFLOW_PIANO`, else the content folder's.
+/// Where the piano is: `KEYFLOW_PIANO`, else the content folder's; in a
+/// phone's app, beside the program (scripts/bundle/ios.sh puts it there).
 #[must_use]
 pub fn piano_pack() -> PathBuf {
     std::env::var_os("KEYFLOW_PIANO").map_or_else(
         || {
+            if cfg!(target_os = "ios") {
+                let program = std::env::current_exe().unwrap_or_default();
+                return program.with_file_name("piano").join("Salamander Grand.signalpack");
+            }
             dirs::data_dir()
                 .unwrap_or_default()
                 .join("FastTrackStudio/content/Salamander Grand.signalpack")
@@ -114,6 +119,11 @@ pub fn piano(pack: &Path) -> Piano {
         mix.clone(),
     );
     let strikes = chain.strikes();
+    // Heard with the ring switch on silent, as any player is.
+    #[cfg(target_os = "ios")]
+    if let Err(why) = audio_session::AudioSession::activate(&audio_session_ios::IosAudioSession, audio_session::Use::Playing) {
+        tracing::warn!(%why, "keyflow: the audio session wasn't set");
+    }
     let (card, chain) = match open(chain, rate) {
         Ok(card) => (Some(card), None),
         Err((why, chain)) => {
@@ -150,11 +160,10 @@ fn load(pack: PathBuf, sampler: SamplerController, silent: Arc<Mutex<Option<Stri
         if !pack.is_file() {
             return said(Some(format!("No piano: put the Salamander Grand pack at {}", pack.display())));
         }
-        let mut bytes = match std::fs::read(&pack) {
+        let bytes = match std::fs::read(&pack) {
             Ok(bytes) => bytes,
             Err(why) => return said(Some(format!("The piano didn't load: {why}"))),
         };
-        chain::in_tune(&mut bytes);
         let mut bank = SamplerBank::new(RATE);
         let loaded = sampler_dsp::pack_registry::install(&pack.to_string_lossy(), bytes)
             .map_err(Into::into)

@@ -82,6 +82,8 @@ drum-trigger-engine.workspace = true
 synth-engine.workspace = true
 synth-dsp.workspace = true
 sampler-engine.workspace = true
+# An instrument that didn't load is said in the log.
+tracing.workspace = true
 sampler-bank.workspace = true
 nam-engine.workspace = true
 amp-sim-engine.workspace = true
