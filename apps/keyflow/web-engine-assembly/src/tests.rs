@@ -19,18 +19,23 @@ const RATE: u32 = 48_000;
 /// A render quantum.
 const QUANTUM: u32 = 128;
 
-/// The piano pack, where the desktop looks (`KEYFLOW_PIANO`, else the content folder).
-fn piano_pack() -> Option<Vec<u8>> {
-    let path = std::env::var_os("KEYFLOW_PIANO").map(std::path::PathBuf::from).unwrap_or_else(|| {
-        std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-            .join(".local/share/FastTrackStudio/content/Salamander Grand.signalpack")
-    });
-    let bytes = std::fs::read(&path).ok();
+/// The piano pack, where the desktop looks (`KEYFLOW_PIANO`, else the content
+/// folder, Linux's or a Mac's).
+pub(crate) fn piano_pack() -> Option<Vec<u8>> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let content = |data: &str| home.join(data).join("FastTrackStudio/content/Salamander Grand.signalpack");
+    let places = match std::env::var_os("KEYFLOW_PIANO") {
+        Some(named) => vec![named.into()],
+        None => vec![content(".local/share"), content("Library/Application Support")],
+    };
+    let bytes = places.iter().find_map(|place| std::fs::read(place).ok());
     if bytes.is_none() {
-        eprintln!("skipped: no piano at {}", path.display());
+        eprintln!("skipped: no piano at {places:?}");
     }
     bytes
 }
+
+mod pitches;
 
 /// What the window tells the worklet of `heard`.
 fn follow_of(heard: &Heard) -> Follow {
