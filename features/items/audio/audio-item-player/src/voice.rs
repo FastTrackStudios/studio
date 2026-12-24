@@ -104,6 +104,8 @@ pub struct Voice {
     /// The coordinate's content frame 0, and which way it runs.
     base: f64,
     direction: f64,
+    /// Content frames it reads before the one it plays.
+    reach_back: i64,
     state: Mutex<State>,
 }
 
@@ -130,6 +132,7 @@ impl Voice {
             per_frame: 1.0 / frames_per_second,
             base,
             direction,
+            reach_back: Config::for_sample_rate(frames_per_second).reach_back() as i64,
             state: Mutex::new(State {
                 stretcher: Stretcher::new(Config::for_sample_rate(frames_per_second)),
                 next: None,
@@ -152,6 +155,15 @@ impl Voice {
     /// Whether it plays what a voice for these would.
     pub fn plays(&self, warp: &Warp, semitones: f64, with_rate: bool) -> bool {
         self.warp == *warp && self.semitones == semitones && self.with_rate == with_rate
+    }
+
+    /// The first content frame it reads to start at item frame `k`: before
+    /// the one it plays, for the vocoder hears what leads up to it. A
+    /// reversed one, whose window has nothing above its first frame, reads
+    /// from the frame it plays.
+    pub fn reads_from(&self, k: f64) -> i64 {
+        let at = self.warp.at(k).floor() as i64;
+        if self.warp.reversed.is_some() { at } else { at.saturating_sub(self.reach_back).max(0) }
     }
 
     /// The coordinate item frame `k` plays.

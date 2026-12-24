@@ -397,8 +397,7 @@ fn noise(frames: usize) -> Arc<Decoded> {
 }
 
 /// The media as the vocoder reads it straight: frame `at` of the item's
-/// content coordinate, `base + direction × at`; silence before `floor`
-/// (the item's first content frame: what's before isn't the item's).
+/// content coordinate, `base + direction × at`; silence before `floor`.
 struct Direct {
     media: Arc<Decoded>,
     base: i64,
@@ -443,7 +442,7 @@ fn a_kept_pitch_rate_and_a_pitch_shift_play_what_the_vocoder_plays_called_direct
         let mut player = Player::new();
         player.controller.play(clips(&[kept(9_600.0, rate, semitones)], &media));
         let (left, right) = player.run(9_600);
-        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+        let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 0, ceiling: i64::MAX };
         let (l, r) = vocoder(&mut direct, 4_800.0, rate, (semitones / 12.0).exp2() as f32, 9_600);
         assert_eq!((left, right), (l, r), "rate {rate}, {semitones} semitones: sample for sample");
     }
@@ -575,7 +574,7 @@ fn a_jump_into_a_vocoder_clip_plays_what_the_vocoder_started_there_plays() {
     player.run(1_024);
     player.at = 6_400;
     let (left, _) = player.run(4_096);
-    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+    let mut direct = Direct { media: media.clone(), base: 0, direction: 1, floor: 0, ceiling: i64::MAX };
     let (l, _) = vocoder(&mut direct, 4_800.0 + 6_400.0 * 1.5, 1.5, 1.0, 4_096);
     assert_eq!(left, l);
 }
@@ -703,7 +702,7 @@ fn a_pitch_envelope_plays_through_the_vocoder_its_value_taken_each_chunk() {
     let mut player = Player::new();
     player.controller.play(clips_with(&[item], &media, &[(ItemId(1), curves.clone())].into_iter().collect()));
     let (left, _) = player.run(9_600);
-    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 4_800, ceiling: i64::MAX };
+    let mut source = Direct { media: media.clone(), base: 0, direction: 1, floor: 0, ceiling: i64::MAX };
     let transpose = |k: usize| ((curve::value_at(&curves.pitch, k as f64 / 48_000.0).unwrap() / 12.0).exp2()) as f32;
     let mut stretcher = stretch_dsp::pv::Stretcher::new(stretch_dsp::pv::Config::for_sample_rate(48_000.0));
     stretcher.seek(4_800.0, 1.0, transpose(0), &mut source);
@@ -728,6 +727,21 @@ fn an_items_media_lines_up_with_the_timeline_as_reaper_rounds_it() {
     let against = ((offset - position) * 48_000.0).round() as i64;
     assert_eq!(crate::first_frame(&item, RATE), start + against);
     assert_ne!(start + against, (offset * 48_000.0).round() as i64, "rounded apart, it's a frame off");
+}
+
+#[test]
+fn a_stretched_item_cut_from_a_ring_starts_in_it_with_no_click() {
+    // A low drum's ring, an item cut from the middle of it and drawn out:
+    // its first frame is the ring's there, and no step in it is sharper
+    // than the ring's own by more than a little.
+    let ring: Vec<f32> = (0..96_000).map(|n| (0.4 * (-f64::from(n) / 30_000.0).exp() * (std::f64::consts::TAU * 61.0 * f64::from(n) / 48_000.0).sin()) as f32).collect();
+    let sharpest = |x: &[f32]| x.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max);
+    let media = Arc::new(Decoded::new(48_000, 48_000, vec![ring.clone(), ring.clone()]));
+    let mut player = Player::new();
+    player.controller.play(clips(&[kept(4_800.0, 0.75, 0.0)], &media));
+    let (left, _) = player.run(4_700);
+    assert!((left[0] - ring[4_800]).abs() < 0.08, "{} against {}", left[0], ring[4_800]);
+    assert!(sharpest(&left) < 2.0 * sharpest(&ring), "{} against {}", sharpest(&left), sharpest(&ring));
 }
 
 #[test]

@@ -87,6 +87,14 @@ impl Config {
             overlap: 4,
         }
     }
+
+    /// How far before the input frame it plays a stretcher reads, at most
+    /// (on a [`seek`](Stretcher::seek)): half a frame, and the hop before
+    /// it that the first phases' advance is measured over.
+    #[must_use]
+    pub const fn reach_back(&self) -> usize {
+        self.frame / 2 + self.frame / self.overlap
+    }
 }
 
 /// How far an onset must lift the spectrum (the share of the frame's

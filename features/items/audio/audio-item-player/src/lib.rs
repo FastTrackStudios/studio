@@ -254,10 +254,9 @@ enum Feed<'a> {
 }
 
 /// A clip's frames as its voice reads them: by content frame, looped or
-/// silent outside its media; before the clip's first frame (below it
-/// forward, above it reversed), silent too unless it loops (the vocoder
-/// reads half a frame or more around where it plays, and what's before
-/// the item isn't the item's, nor in its window).
+/// silent outside its media; a reversed clip's silent above its first
+/// frame too unless it loops (the vocoder reads half a frame or more
+/// around where it plays, and that isn't in its window).
 struct ClipFrames<'a> {
     clip: &'a Clip,
     feed: Feed<'a>,
@@ -277,14 +276,17 @@ impl<'a> ClipFrames<'a> {
         ClipFrames { clip, feed, guide }
     }
 
-    /// The content frames the clip's own are within: from its first
-    /// frame on, the way it plays.
+    /// The content frames a voice may read: all of the recording, what
+    /// leads up to the clip's first frame too (none of it plays, but a
+    /// vocoder started on silence hears an edge there and rings with it: a
+    /// click a few milliseconds in). A reversed clip's from its first frame
+    /// down, for its window holds nothing above it.
     fn bounds(&self) -> (i64, i64) {
         let reversed = matches!(&self.clip.how, How::Vocoder(voice) if voice.warp.reversed.is_some());
         match (self.clip.looped, reversed) {
             (true, _) => (i64::MIN, i64::MAX),
             (false, true) => (i64::MIN, self.clip.from),
-            (false, false) => (self.clip.from, i64::MAX),
+            (false, false) => (0, i64::MAX),
         }
     }
 
@@ -420,7 +422,7 @@ impl Clip {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
         if let Ok(at) = u64::try_from(at) {
             window.offer(pass, distance, at);
@@ -832,7 +834,7 @@ impl Landing {
         let at = match &self.how {
             How::Straight => self.from + k,
             How::Varispeed(warp) => warp.at(k as f64).floor() as i64,
-            How::Vocoder(voice) => voice.warp.at(k as f64).floor() as i64,
+            How::Vocoder(voice) => voice.reads_from(k as f64),
         };
         u64::try_from(at).ok()
     }
