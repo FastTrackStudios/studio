@@ -20,7 +20,6 @@ mod cue_notes;
 pub mod cursor;
 pub mod engine_helpers;
 pub mod layout_state;
-mod line;
 pub mod lyric_lane;
 pub mod measure_layout;
 pub mod measure_pass;
@@ -81,7 +80,6 @@ pub use collision::{ChordCollisionContext, resolve_chord_positions};
 
 pub(crate) use system_breaking::is_dense_rhythm;
 
-pub use line::KeptLines;
 pub use along::{BarAlong, ChartAlong};
 use annotations::volta_at;
 use section_plan::{key_signature_fifths, prevailing_fifths_at};
@@ -371,20 +369,6 @@ impl ChartLayoutEngine {
 
     /// Layout a chart in the specified mode.
     pub fn layout_chart(&self, chart: &Chart, mode: &LayoutMode) -> ChartLayoutResult {
-        self.lay_out(chart, mode, None)
-    }
-
-    /// [`Self::layout_chart_with_config`], the lines an edit left alone taken
-    /// from `kept` (the last layout this was called for with it) and this
-    /// layout's left in it. The same drawing as from nothing.
-    pub fn layout_chart_keeping(&self, chart: &Arc<Chart>, mode: &LayoutMode, config: &ChartLayoutConfig, kept: &mut KeptLines) -> ChartLayoutResult {
-        kept.begin(chart, config, mode);
-        let laid = self.laying_out_by(config).lay_out(chart, mode, Some(kept));
-        kept.end(laid.beat_positions.last().map_or(0, |beat| beat.system + 1));
-        laid
-    }
-
-    fn lay_out(&self, chart: &Chart, mode: &LayoutMode, kept: Option<&mut KeptLines>) -> ChartLayoutResult {
         // A chart with a header and no music still engraves. Everything
         // downstream — the title header included — hangs off a system,
         // and a chart with no sections produces no systems, so it used
@@ -414,8 +398,8 @@ impl ChartLayoutEngine {
         };
 
         match mode {
-            LayoutMode::Paginated { page_width, page_height } => temp_engine.layout_paginated(chart, *page_width, *page_height, kept),
-            LayoutMode::ContinuousScroll { width } => temp_engine.layout_continuous(chart, *width, kept),
+            LayoutMode::Paginated { page_width, page_height } => temp_engine.layout_paginated(chart, *page_width, *page_height),
+            LayoutMode::ContinuousScroll { width } => temp_engine.layout_continuous(chart, *width),
             LayoutMode::Snippet { page_width } => {
                 // Use tighter margins for snippets
                 temp_engine.layout_snippet(chart, *page_width)
@@ -453,7 +437,7 @@ impl ChartLayoutEngine {
         // Layout with the provided page width (constrain measure widths to this)
         // Use a tall page height to fit all content vertically
         let layout_width = if page_width > 0.0 { page_width } else { 612.0 }; // Default to letter width
-        let mut result = measure_engine.layout_paginated(chart, layout_width, 10000.0, None);
+        let mut result = measure_engine.layout_paginated(chart, layout_width, 10000.0);
 
         // Step 2: Compute actual content bounds by examining children
         // Skip the first child which is page background (white rect in snippet mode)
@@ -608,17 +592,14 @@ impl ChartLayoutEngine {
     ];
 
     pub fn layout_chart_with_config(&self, chart: &Chart, mode: &LayoutMode, config: &ChartLayoutConfig) -> ChartLayoutResult {
-        self.laying_out_by(config).layout_chart(chart, mode)
-    }
-
-    /// This engine, laying out by `config`.
-    fn laying_out_by(&self, config: &ChartLayoutConfig) -> ChartLayoutEngine {
-        ChartLayoutEngine {
+        // Create a temporary engine with the custom config
+        let temp_engine = ChartLayoutEngine {
             config: config.clone(),
             style: Arc::clone(&self.style),
             text_font_data: self.text_font_data.clone(),
             symbol_font_data: self.symbol_font_data.clone(),
-        }
+        };
+        temp_engine.layout_chart(chart, mode)
     }
 
     /// The chart with one empty measure, for a chart that has none.

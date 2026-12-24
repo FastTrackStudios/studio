@@ -103,7 +103,7 @@ pub(super) struct LineSpan {
 }
 
 /// The curves still open at the end of a line.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Carried {
     ties: Vec<OpenTie>,
     /// Its height, once it has left the line it started on.

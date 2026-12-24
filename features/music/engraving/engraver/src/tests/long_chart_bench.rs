@@ -62,3 +62,18 @@ fn an_edit_in_a_long_chart() {
         report("draw", drawn);
     }
 }
+
+/// One layout after another, for a profiler:
+/// `perf record --call-graph dwarf <the test binary> laid_out_over_and_over --ignored`.
+#[test]
+#[ignore = "profile: run explicitly under a profiler"]
+fn laid_out_over_and_over() {
+    let style: &'static crate::style::MStyle = Box::leak(Box::new(crate::style::MStyle::new()));
+    let engine = crate::fonts::ChartFontBundle::shared().unwrap().create_layout_engine(style);
+    let chart = keyflow_lang::text::chart::parse_chart(&long(60)).unwrap();
+    for _ in 0..200 {
+        // The settings made anew, as the app makes them for each edit.
+        let config = ChartLayoutConfig::master_rhythm().with_page_offsets(true);
+        black_box(engine.layout_chart_with_config(&chart, &LayoutMode::paginated_a4(), &config));
+    }
+}
