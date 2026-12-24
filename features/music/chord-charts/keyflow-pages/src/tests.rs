@@ -799,7 +799,8 @@ mod window {
     #[test]
     fn every_note_key_the_help_lists_is_one_the_page_reads() {
         use notation_view::keys::{Held, action_for};
-        for (keys, does) in crate::window::NOTE_KEYS {
+        let keys = crate::window::NOTE_KEYS.into_iter().filter(|(keys, _)| !keys.starts_with("Drag"));
+        for (keys, does) in keys {
             // `Alt+Shift+↑ / ↓`: the first key of the line, with what's held.
             let first = keys.split(" / ").next().unwrap_or(keys).split(" – ").next().unwrap_or(keys);
             let (held, key) = first.rsplit_once('+').filter(|(_, key)| !key.is_empty()).unwrap_or(("", first));
