@@ -32,8 +32,8 @@ pub struct Waiting {
 /// One signed-in account's songs on one Drive. Clones share what they hold.
 #[derive(Clone)]
 pub struct Account<D> {
-    drive: D,
-    org: OrgId,
+    pub(crate) drive: D,
+    pub(crate) org: OrgId,
     held: Rc<RefCell<BTreeMap<DocPath, Held>>>,
 }
 

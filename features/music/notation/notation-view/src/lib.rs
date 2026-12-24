@@ -30,6 +30,7 @@
 
 pub mod engraving;
 pub mod gesture;
+pub mod ink;
 pub mod keys;
 pub mod modes;
 pub mod picks;
@@ -321,6 +322,15 @@ pub fn EngravedPage(
     /// what an app shows everyone else.
     #[props(default)]
     onpoint: Option<EventHandler<Option<(u32, f64, f64)>>>,
+    /// The reader's own marks over the chart, drawn on their bars.
+    #[props(default)]
+    annotations: annotations::Annotations,
+    /// The pen they're making marks with: every press on the page is its.
+    #[props(default)]
+    pen: Option<ink::Pen>,
+    /// Told each mark made and each rubbed out.
+    #[props(default)]
+    onannotate: Option<EventHandler<annotations::AnnotationAction>>,
     /// What's said while nothing is written yet; none: "No chart for this
     /// song." (Keyflow's new chart says how to start one.)
     #[props(default)]
@@ -639,13 +649,17 @@ pub fn EngravedPage(
     let pointing = geometry.clone();
     let releasing = (tools.clone(), geometry.clone());
     let doubling = (tools.clone(), geometry.clone());
+    let marked_up = ink::placed(&annotations, &page, &geometry);
+    let marking = (page.clone(), geometry.clone());
     // The bar playing and the beat sounding in it, lit in the playback
     // blue, and where the page scrolls to keep them in view.
     let now = playing::playing(&page, &geometry, playhead);
+    let singing = shown.as_ref().map(|shown| playing::sung(&page, &shown.engraved.words, playhead)).unwrap_or_default();
     let tops: Rc<[f64]> = shown.as_ref().map(|shown| shown.engraved.pages.iter().map(|page| page.top).collect()).unwrap_or_default();
-    let follow = now.map(|now| match tops.iter().rev().find(|top| **top <= now.bar_rect.y) {
-        Some(top) if whole_pages => (*top as i64, 0),
-        _ => (now.bar_rect.y as i64, now.bar_rect.h as i64),
+    let turned_to = if whole_pages { playing::page_shown(&page, &geometry, &tops, playhead) } else { None };
+    let follow = now.map(|now| match turned_to {
+        Some(top) => (top as i64, 0),
+        None => (now.bar_rect.y as i64, now.bar_rect.h as i64),
     });
     // A button held on the page: it doesn't scroll away from under a press
     // (which selects, and seeks) or a drag, and what is pressed is in view.
@@ -833,6 +847,9 @@ pub fn EngravedPage(
                             Cursor { rect: beat.rect }
                         }
                     }
+                    for (n, rect) in singing.into_iter().enumerate() {
+                        Sung { key: "sung-{n}", rect }
+                    }
                     tool_host::Marks { marks }
                     ShadowNote { shadow }
                     Lasso { lasso }
@@ -977,6 +994,22 @@ pub fn EngravedPage(
                             }
                             let effects = releasing.0.host.borrow_mut().input(&releasing.1, &Raw::Up { at: Point { x: c.x, y: c.y }, held: held_of(&event.modifiers()) });
                             apply(effects.commit);
+                        },
+                    }
+                    ink::InkLayer {
+                        marks: marked_up,
+                        size: (geometry.size.0, geometry.size.1),
+                        pen,
+                        onmark: move |(drawn, words): (Vec<(f64, f64)>, Option<String>)| {
+                            let mark = pen.and_then(|pen| ink::mark(&marking.0, &marking.1, pen, &drawn, words.as_deref()));
+                            if let (Some(mark), Some(onannotate)) = (mark, onannotate) {
+                                onannotate.call(annotations::AnnotationAction::Draw { mark });
+                            }
+                        },
+                        onact: move |action| {
+                            if let Some(onannotate) = onannotate {
+                                onannotate.call(action);
+                            }
                         },
                     }
                 }
@@ -1494,6 +1527,14 @@ fn Lit(rect: Rect) -> Element {
 fn Cursor(rect: Rect) -> Element {
     let look = ::theme::current::use_look();
     lit(&look, "notation.beat", rect, "beat", BEAT_ALPHA)
+}
+
+/// A word being sung (`notation.word`): drawn again only when the next is.
+#[component]
+fn Sung(rect: Rect) -> Element {
+    let look = ::theme::current::use_look();
+    let rect = Rect { x: rect.x - 2.0, y: rect.y - 1.0, w: rect.w + 4.0, h: rect.h + 2.0 };
+    lit(&look, "notation.word", rect, "word", BEAT_ALPHA)
 }
 
 /// The playback blue (old Studio's chart cursor), for a look that draws

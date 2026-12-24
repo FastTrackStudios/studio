@@ -19,6 +19,7 @@
 //! Every button and key is an [`actions::Action`], one list.
 
 pub mod actions;
+pub mod annotate;
 pub mod arrangement;
 pub mod chart;
 pub mod handout;
@@ -33,6 +34,7 @@ pub mod notes;
 pub mod palette;
 pub mod phone;
 pub mod playback;
+pub mod practise;
 pub mod parts;
 pub mod remote;
 pub mod retime;
