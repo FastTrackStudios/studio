@@ -536,8 +536,11 @@ fn the_slice_tool_cuts_every_mic_a_little_before_the_hit_its_near() {
     let split = |id: u64, at: f64, new: u64| ItemAction::SplitItem { id: ItemId(id), at, new_id: ItemId(new) };
     let mut hand = cutter(EditTool::Slice);
     assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 50.0, Button::Left))), [split(1, 7.0, 32), split(11, 7.0, 33), split(21, 7.0, 34)]);
-    // Near no hit it's over: a press on a hit takes the hit; beside it, the
-    // cut goes before its attack.
+    // On a hit, or beside it, the cut goes before its attack; its row still
+    // takes hold of the hit.
+    assert_eq!(cuts(hand.input(&place, &press(200.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
+    assert!(matches!(hand.input(&place, &press(200.0, RULER + HIT_ROW + 4.0, Button::Left)), Out::Preview { actions, .. } if matches!(actions[..], [Act::Pick(_)])));
+    hand.input(&place, &let_go(200.0, RULER + HIT_ROW + 4.0));
     assert_eq!(cuts(hand.input(&place, &press(206.0, HEAD + 250.0, Button::Left)))[0], split(0, 1.995, 32));
     assert_eq!(cuts(hand.input(&place, &press(700.0, HEAD + 350.0, Button::Left))), [split(31, 7.0, 32)], "the one edited alone");
 }

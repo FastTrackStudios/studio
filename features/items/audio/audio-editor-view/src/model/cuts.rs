@@ -20,6 +20,9 @@ const ATTACK: f64 = 0.030;
 /// The longest gap the slice after reaches back over; a longer one, the
 /// slice before is drawn out.
 const REACH: f64 = 0.060;
+/// The most of a slice that's drawn out when nothing says where its last hit
+/// is, s.
+const RING: f64 = 1.0;
 /// The slowest anything is drawn out.
 const SLOWEST: f64 = 0.5;
 
@@ -253,9 +256,11 @@ pub fn faded(mics: &Mics, edge: Edge, width: f64) -> Vec<ItemAction> {
 
 /// Each gap between two slices from `from` to `to`, filled on every mic: a
 /// short one by the slice after reaching back into the ring before its hit,
-/// a longer one by the slice before drawn out past its attack.
+/// a longer one by the ring of the last of `hits` before it drawn out, one
+/// longer than that can cover by the slice before playing on as recorded.
+/// No hit moves.
 #[must_use]
-pub fn filled(mics: &Mics, (from, to): (f64, f64), ids: &mut Ids) -> Vec<ItemAction> {
+pub fn filled(mics: &Mics, hits: &[f64], (from, to): (f64, f64), ids: &mut Ids) -> Vec<ItemAction> {
     let mut gaps: Vec<(f64, f64)> = mics
         .iter()
         .flat_map(|items| items.windows(2))
@@ -268,7 +273,7 @@ pub fn filled(mics: &Mics, (from, to): (f64, f64), ids: &mut Ids) -> Vec<ItemAct
     let mut now: Vec<Vec<Item>> = mics.iter().map(|items| items.to_vec()).collect();
     let mut out = Vec::new();
     for gap in gaps {
-        let actions = fill(&now.iter().map(Vec::as_slice).collect::<Vec<_>>(), gap, ids);
+        let actions = fill(&now.iter().map(Vec::as_slice).collect::<Vec<_>>(), hits, gap, ids);
         for items in &mut now {
             done(items, &actions);
         }
@@ -291,7 +296,7 @@ fn done(items: &mut Vec<Item>, actions: &[ItemAction]) {
     *items = rest;
 }
 
-fn fill(mics: &Mics, (end, start): (f64, f64), ids: &mut Ids) -> Vec<ItemAction> {
+fn fill(mics: &Mics, hits: &[f64], (end, start): (f64, f64), ids: &mut Ids) -> Vec<ItemAction> {
     let gap = start - end;
     let edge = Edge { ends: Some(end), starts: Some(start) };
     let sides: Vec<(&Item, &Item)> = mics.iter().map(|items| edge.sides(items)).filter_map(|(left, right)| left.zip(right)).collect();
@@ -304,10 +309,18 @@ fn fill(mics: &Mics, (end, start): (f64, f64), ids: &mut Ids) -> Vec<ItemAction>
         }
         return out;
     }
-    // The same stretch of every mic, or they'd drift apart.
-    let tail = sides.iter().map(|(left, _)| left.length - left.fade_in.seconds.max(ATTACK)).fold(f64::INFINITY, f64::min);
+    // The same stretch of every mic, or they'd drift apart; and only what
+    // rings after the last hit, or it would move.
+    let hit = hits.iter().copied().filter(|hit| *hit < end - SAME).fold(end - RING, f64::max);
+    let from = sides.iter().map(|(left, _)| left.position + left.fade_in.seconds).fold(hit, f64::max) + ATTACK;
+    let tail = end - from;
     let rate = tail / (tail + gap);
-    if !tail.is_finite() || tail <= LEAST || rate < SLOWEST {
+    if tail <= LEAST || rate < SLOWEST {
+        for (left, right) in sides {
+            let (a, b) = (Bounds::of(left), Bounds::of(right));
+            Bounds { end: start + SEAM, fades: (a.fades.0, SEAM), ..a }.put(left, &mut out);
+            Bounds { fades: (SEAM, b.fades.1), ..b }.put(right, &mut out);
+        }
         return out;
     }
     for (left, right) in sides {

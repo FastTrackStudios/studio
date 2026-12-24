@@ -500,7 +500,11 @@ pub fn AudioEditor(
                 }
                 AudioKey::DeleteHits => return offered.call(Offer::Remove),
                 AudioKey::LockHits => return offered.call(Offer::Lock),
-                AudioKey::Tool(tool) => return send.call(Edit::View(AudioEditorAction::SetEditTool { tool })),
+                AudioKey::Tool(tool) => {
+                    // In hand at once: the next press can come before the page is drawn.
+                    scene.borrow_mut().tool = tool;
+                    return send.call(Edit::View(AudioEditorAction::SetEditTool { tool }));
+                }
                 AudioKey::SliceHere => {
                     let actions = {
                         let scene = scene.borrow();
@@ -760,10 +764,6 @@ pub fn AudioEditor(
             div {
                 style: "flex:none; height:{BAR}px; padding:0 8px; display:flex; align-items:center; gap:2px; border-bottom:1px solid {chrome.border.css()};",
                 div { "data-audio-name": "{name}", style: "flex:none; padding:0 10px 0 4px; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; color:{chrome.text_bright.css()};", "{name}" }
-                if edited {
-                    Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Playing })) }
-                    Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })) }
-                }
                 for (tool, icon) in [
                     (EditTool::Pointer, icon::POINTER),
                     (EditTool::Slice, icon::SLICE),
@@ -783,6 +783,11 @@ pub fn AudioEditor(
                 Press { name: "Fill the gaps", icon: icon::FILL, off: !cuts, onpress: move |()| press_key.call(AudioKey::FillGaps) }
                 Gap {}
                 Press { name: "Find hits", word: if busy { "Finding\u{2026}" } else { "Find hits" }, off: busy, onpress: move |()| find.call(()) }
+                if edited {
+                    Gap {}
+                    Press { name: "Edited", word: "Edited", on: side() == Side::Playing, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Playing })) }
+                    Press { name: "Recorded", word: "Recorded", on: side() == Side::Recorded, onpress: move |()| send.call(Edit::View(AudioEditorAction::ShowSide { side: Side::Recorded })) }
+                }
                 div { style: "flex:1 1 0; min-width:0;" }
                 Press { name: "Follow the playhead", icon: icon::FOLLOW, on: following, onpress: move |()| send.call(Edit::View(AudioEditorAction::SetFollow { on: !following })) }
                 Gap {}

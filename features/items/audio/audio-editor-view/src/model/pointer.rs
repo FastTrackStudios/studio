@@ -226,7 +226,8 @@ impl Scene {
     #[must_use]
     pub fn filled(&self, row: usize, span: (f64, f64)) -> Vec<ItemAction> {
         let Some((_, items)) = &self.audio else { return Vec::new() };
-        cuts::filled(&self.mics(row), span, &mut Ids::after(items))
+        let hits: Vec<f64> = self.marks.iter().map(|mark| mark.at).collect();
+        cuts::filled(&self.mics(row), &hits, span, &mut Ids::after(items))
     }
 
     /// The edge under the pointer, near enough to take hold of.
@@ -369,7 +370,10 @@ impl Hand {
         let scene = self.scene.borrow();
         let Some((camera, _)) = scene.camera() else { return Out::Nothing };
         let adds = held.shift || held.ctrl || held.meta;
-        if let Some(mark) = scene.hit_at(at, 0.0) {
+        let taken = || self.taken(&scene, &camera, at, held).filter(|_| clicks == 1);
+        // A cutting tool has the lanes to itself: a hit is taken by its row.
+        let cut = if scene.tool == EditTool::Pointer { None } else { taken() };
+        if let Some(mark) = scene.hit_at(at, 0.0).filter(|_| cut.is_none()) {
             let one = mark.id.clone();
             // The second press of two: the first did what there is to do.
             if clicks > 1 {
@@ -391,9 +395,7 @@ impl Hand {
             self.holding = Some(Holding::Carry { from: at, one, moved: false });
             return Out::Preview { actions: vec![Act::Pick(picked)], readout: None };
         }
-        if clicks == 1
-            && let Some(out) = self.taken(&scene, &camera, at, held)
-        {
+        if let Some(out) = cut.or_else(taken) {
             return match out {
                 Taken::Cut(actions) => Out::Commit(vec![Act::Edit(Edit::Items(actions))]),
                 Taken::Held(cutting) => {
