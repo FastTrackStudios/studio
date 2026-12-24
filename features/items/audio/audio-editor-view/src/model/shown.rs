@@ -58,13 +58,19 @@ fn name_of(project: &ProjectState, track: TrackId) -> &str {
     project.tracks.get(track).map_or("", |track| track.name.as_str())
 }
 
-/// The kit `track` is in, or is: the nearest folder named as one.
+/// The kit `track` is in, or is: the nearest folder named as one, or as one
+/// percussion instrument (its mics are one performance; a whole percussion
+/// folder is many, recorded one after another).
 #[must_use]
 pub fn kit_of(project: &ProjectState, track: TrackId) -> Option<TrackId> {
-    let preset = classes::presets::drums();
-    std::iter::once(track).chain(folders(project, track)).find(|at| {
-        classes::is_group_folder(&preset, name_of(project, *at)) && project.tracks.all().iter().any(|track| track.parent == Some(*at))
-    })
+    let (drums, percussion) = (classes::presets::drums(), classes::presets::percussion());
+    let near = || {
+        std::iter::once(track)
+            .chain(folders(project, track))
+            .filter(|at| project.tracks.all().iter().any(|track| track.parent == Some(*at)))
+    };
+    let kit = near().find(|at| classes::is_group_folder(&drums, name_of(project, *at)));
+    kit.or_else(|| near().find(|at| classes::class_of_name(&percussion, name_of(project, *at)).is_some()))
 }
 
 /// The tracks inside `folder` that hold audio, in the project's order.
@@ -254,18 +260,27 @@ pub fn sounding(project: &ProjectState, group: Option<EditGroupId>) -> Side {
     if recorded { Side::Recorded } else { Side::Playing }
 }
 
-/// Every track of `group` playing that side.
+/// Every track of `group` heard on that side: an audition, so comparing
+/// makes no undo step and keeps redo.
 #[must_use]
-pub fn turned_to(group: &EditGroup, side: Side) -> Vec<LaneAction> {
+pub fn turned_to(project: &ProjectState, group: &EditGroup, side: Side) -> Vec<LaneAction> {
     group
         .tracks
         .iter()
         .filter_map(|held| {
             let lanes = held.lanes?;
-            let lane = if side == Side::Recorded { lanes.source } else { lanes.edit };
+            let owner = Owner::Track(held.track);
+            let lane = match side {
+                Side::Recorded => Some(lanes.source),
+                // What it has chosen; its edit, when that's the recording.
+                Side::Playing => {
+                    let chosen = project.compings.get(owner).and_then(Comping::choice);
+                    (chosen == Some(Choice::Lane(lanes.source))).then_some(lanes.edit)
+                }
+            };
             Some(LaneAction {
-                owner: Owner::Track(held.track),
-                action: CompingAction::PlayLane { lane },
+                owner,
+                action: CompingAction::AuditionLane { lane },
             })
         })
         .collect()

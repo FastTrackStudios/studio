@@ -173,7 +173,9 @@ pub fn toggle(text: &str, chart: &Chart, score: &Score, bars: &[usize]) -> Toggl
         left += changed.len() - if written.is_some() { fit.len() } else { 0 };
     }
     Toggled {
-        said: left_said(left, bars.len(), values),
+        // The page draws chords held whole beats as beat slashes either way.
+        said: left_said(left, bars.len(), values)
+            .or_else(|| (values && written.is_some()).then(|| "In note values: 1 to 7 on a beat strikes a kick there".to_owned())),
         text: written,
     }
 }
@@ -267,7 +269,7 @@ mod tests {
     fn slashes_become_a_rhythm_and_go_back() {
         let (text, chart, score) = read("| G // D // | C / F /// |");
         let there = toggle(&text, &chart, &score, &[0, 1]);
-        assert_eq!(there.said, None);
+        assert!(there.said.is_some_and(|said| said.contains("kick")));
         let there = there.text.expect("written");
         assert!(there.contains("G_2 D_2") && there.contains("C_4 F_2."), "{there}");
         let (chart, _) = crate::text::chart::parse_document(&there).expect("reads");

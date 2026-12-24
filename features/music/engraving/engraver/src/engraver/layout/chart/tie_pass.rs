@@ -5,6 +5,7 @@
 use crate::engraver::layout::context::LayoutContext;
 use crate::engraver::layout::segment::SegmentType;
 use crate::engraver::layout::tlayout::note::glyphs;
+use crate::engraver::layout::tlayout::note_marks::GHOST_ROOM;
 use crate::engraver::layout::tlayout::{
     ArticulationConfig, ArticulationContext, ArticulationInput, ArticulationType, SlurDirection, SlurEndpoint, SlurObstacle, SlurTieConfig,
     layout_articulation, layout_slur_with_obstacles, layout_tie,
@@ -19,13 +20,13 @@ use super::types::{MeasureMelodyData, melody_pitch_to_line_for_clef};
 
 /// How wide Leland's fermata is, in spaces.
 const FERMATA_WIDTH_SP: f64 = 2.488;
-/// How wide a notehead is, in spaces: where a stem up stands.
+/// How wide a notehead is, in spaces.
 const HEAD_WIDTH_SP: f64 = 1.18;
 
 /// A ghost note's parentheses, one pair round each of its heads (`ys`),
 /// their left edge at `x`.
 fn parentheses(x: f64, ys: impl Iterator<Item = f64>, spatium: f64) -> Vec<PaintCommand> {
-    let left = x - 0.5 * spatium;
+    let left = x - GHOST_ROOM * spatium;
     let right = x + (HEAD_WIDTH_SP + 0.2) * spatium;
     let glyph = |glyph, x, y| PaintCommand::glyph(glyph, kurbo::Point::new(x, y), spatium, peniko::Color::BLACK);
     ys.flat_map(|y| {
@@ -35,20 +36,6 @@ fn parentheses(x: f64, ys: impl Iterator<Item = f64>, spatium: f64) -> Vec<Paint
         ]
     })
     .collect()
-}
-
-/// A tremolo's strokes (`glyph`, centred on its point) through the stem of
-/// the note whose heads start at `x` and reach from `top` to `bottom`; over
-/// or under the head of a note that has no stem.
-fn tremolo(glyph: char, x: f64, (top, bottom): (f64, f64), stem_up: bool, stemmed: bool, spatium: f64) -> Vec<PaintCommand> {
-    let stem = match (stemmed, stem_up) {
-        (false, _) => HEAD_WIDTH_SP / 2.0,
-        (true, true) => HEAD_WIDTH_SP - 0.06,
-        (true, false) => 0.06,
-    };
-    let y = if stem_up { top - 2.0 * spatium } else { bottom + 2.0 * spatium };
-    let at = kurbo::Point::new(x + stem * spatium, y);
-    vec![PaintCommand::glyph(glyph, at, spatium, peniko::Color::BLACK)]
 }
 
 impl ChartLayoutEngine {
@@ -492,16 +479,12 @@ impl ChartLayoutEngine {
             let x = cs.x + 0.65 * spatium;
             let stem_up = measure_result.entry_stem_up.get(i).copied().flatten().unwrap_or(main > 0.0);
             let above = !stem_up;
-            let stemmed = measure_result.entry_stem_up.get(i).copied().flatten().is_some();
             for mark in &seg.articulations {
                 let commands = match mark.as_str() {
                     "ghost" => {
                         let heads = std::iter::once(main).chain(seg.extra_pitches.iter().map(|(p, o)| y_of(p, o.unwrap_or(oct))));
                         parentheses(cs.x, heads, spatium)
                     }
-                    "tremolo1" => tremolo('\u{E220}', cs.x, (top, bottom), stem_up, stemmed, spatium),
-                    "tremolo2" => tremolo('\u{E221}', cs.x, (top, bottom), stem_up, stemmed, spatium),
-                    "tremolo3" => tremolo('\u{E222}', cs.x, (top, bottom), stem_up, stemmed, spatium),
                     _ => continue,
                 };
                 measure_result.scene.add_child(SceneNode::anonymous_leaf(commands));

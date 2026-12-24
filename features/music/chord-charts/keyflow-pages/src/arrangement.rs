@@ -207,6 +207,17 @@ pub fn docked(layout: Layout, width: f64) -> Layout {
     shown
 }
 
+/// A docked `layout` edited by finger in a window `width` px wide: in a
+/// narrow one the palette's room is the chart's, whose foot has its keys.
+#[must_use]
+pub fn by_finger(layout: Layout, width: f64) -> Layout {
+    let mut shown = layout;
+    if width < LANDSCAPE_UNDER {
+        hide(&mut shown, Slot::Left);
+    }
+    shown
+}
+
 /// The layout as shown in a window `height` px tall: a short one has no
 /// status line.
 #[must_use]
@@ -441,6 +452,14 @@ mod tests {
             // At most one sidebar at these widths.
             assert!(!(shown.left.showing().is_some() && shown.right.showing().is_some()), "{width}");
         }
+    }
+
+    #[test]
+    fn a_tablet_edited_by_touch_gives_the_palettes_room_to_the_chart() {
+        let upright = by_finger(docked(chart_layout(), 820.0), 820.0);
+        assert_eq!(chart_width(&upright, 820.0), 820.0);
+        let wide = docked(chart_layout(), 1180.0);
+        assert_eq!(by_finger(wide, 1180.0), wide, "on its side there is room for both");
     }
 
     #[test]

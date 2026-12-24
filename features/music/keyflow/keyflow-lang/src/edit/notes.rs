@@ -16,7 +16,7 @@ use chord_chart::chart::melody::{beams, tuplets};
 use chord_chart::core::TupletRatio;
 
 use super::input::{Outcome, Pos, Score};
-use super::music::{Bar, CHORD, Duration, Event, EventKind, MARKS, Pitch, Value};
+use super::music::{Bar, CHORD, Duration, Event, EventKind, GRACES, MARKS, Pitch, Value};
 
 /// One selected note, rest or notehead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -76,6 +76,8 @@ pub enum Change {
     Delete,
     /// Given an articulation ([`MARKS`]), or rid of it when all have it.
     Mark(u8),
+    /// Given a grace note a step below each, or rid of it when all have one.
+    Grace,
     /// A tremolo of one stroke through the stem more than they all have:
     /// one, two, three, then none.
     Tremolo,
@@ -159,11 +161,17 @@ pub fn settle(score: &Score, picks: &mut Vec<Pick>) {
     *picks = kept;
 }
 
-/// `pick` added to `picks`, or taken out when it is there (Ctrl+click).
+/// `pick` added to `picks`, or taken out when it is there (Ctrl+click): a
+/// note of a chord picked whole leaves the others picked.
 pub fn toggle(score: &Score, picks: &mut Vec<Pick>, pick: Pick) {
     let Some(pick) = settled(score, pick) else { return };
     if let Some(i) = picks.iter().position(|p| *p == pick) {
         picks.remove(i);
+    } else if let Some(i) = picks.iter().position(|p| p.covers(pick)) {
+        picks.remove(i);
+        let notes = event_of(score, pick).map_or(0, |event| event.notes().len());
+        let others = (0u8..).take(notes).map(Some).filter(|head| *head != pick.head);
+        picks.extend(others.map(|head| Pick { head, ..pick }));
     } else {
         picks.push(pick);
     }
@@ -269,6 +277,14 @@ pub fn within(score: &Score, pick: Pick, up: bool) -> Option<Pick> {
     })
 }
 
+/// What → and ← select of what is at `pick`: a chord's top note, anything
+/// else whole.
+#[must_use]
+pub fn top(score: &Score, pick: Pick) -> Pick {
+    let whole = Pick { head: None, ..pick };
+    within(score, whole, true).unwrap_or(whole)
+}
+
 /// What is selected, as MuseScore's status bar says it: one thing by name,
 /// more by how many.
 #[must_use]
@@ -357,18 +373,25 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
     let key = score.key;
     let altered = move |p: Pitch| key[p.step().rem_euclid(7) as usize];
     match change {
-        Change::Steps(by) => repitch(score, picks, |p| {
+        Change::Steps(by) => repitch(score, picks, true, |p, _| {
             let to = Pitch::from_step(p.step() + by);
             Pitch::new(to.letter, altered(to), to.octave)
         }),
-        Change::Semitone(up) => repitch(score, picks, |p| semitone(p, up, altered)),
-        Change::Octave(up) => repitch(score, picks, |p| p.octave_shift(up)),
-        Change::Respell => repitch(score, picks, Pitch::respelled),
+        Change::Semitone(up) => repitch(score, picks, true, |p, staying| {
+            let mut to = semitone(p, up, altered);
+            // Past the chord's other notes, to the next pitch that's free.
+            while staying.contains(&to.midi()) {
+                to = semitone(to, up, altered);
+            }
+            to
+        }),
+        Change::Octave(up) => repitch(score, picks, true, |p, _| p.octave_shift(up)),
+        Change::Respell => repitch(score, picks, false, |p, _| p.respelled()),
         Change::Accidental(alter) => {
             let all = picked_notes(score, picks)
                 .iter()
                 .all(|p| p.alter == alter && (alter != 0 || p.natural || altered(*p) != 0));
-            repitch(score, picks, |p| {
+            repitch(score, picks, false, |p, _| {
                 if all {
                     Pitch::new(p.letter, altered(p), p.octave)
                 } else {
@@ -407,6 +430,7 @@ fn apply(score: &mut Score, picks: &mut Vec<Pick>, change: Change) -> Result<Out
         Change::Tie => tie(score, picks),
         Change::Delete => delete(score, picks),
         Change::Mark(mark) => mark_all(score, picks, mark),
+        Change::Grace => grace(score, picks),
         Change::Tremolo => tremolo(score, picks),
         Change::Tuplet(notes) => divide(score, picks, notes),
         Change::Slur => slur(score, picks),
@@ -562,9 +586,29 @@ fn at(score: &Score, (voice, bar, i): Address) -> &Event {
     &score.voice_bars(voice)[bar].events[i]
 }
 
-/// The notes picked given the pitch `to` makes of theirs, and with them the
-/// notes they are tied to: a tied note is one note.
-fn repitch(score: &mut Score, picks: &mut [Pick], to: impl Fn(Pitch) -> Pitch) -> Result<Outcome, String> {
+/// The pitches that stay when the notes `moved` move: those of the chord at
+/// `address`, and of the chords it is tied to with notes that move too.
+fn staying(score: &Score, moved: &BTreeMap<Address, Vec<usize>>, address: Address) -> Vec<i32> {
+    let tied = |forward: bool| {
+        std::iter::successors(Some(address), move |from| {
+            let next = neighbour(score, *from, forward)?;
+            let first = if forward { *from } else { next };
+            at(score, first).tie.then_some(next)
+        })
+    };
+    tied(false)
+        .chain(tied(true))
+        .filter_map(|address| Some((at(score, address).notes(), moved.get(&address)?)))
+        .flat_map(|(notes, heads)| notes.into_iter().enumerate().filter(move |(h, _)| !heads.contains(h)))
+        .map(|(_, note)| note.midi())
+        .collect()
+}
+
+/// The notes picked given the pitch `to` makes of theirs (and of the pitches
+/// [`staying`] in their chord), and with them the notes they are tied to: a
+/// tied note is one note. With `graces`, the grace notes before them too,
+/// whose place is by the note's lowest.
+fn repitch(score: &mut Score, picks: &mut [Pick], graces: bool, to: impl Fn(Pitch, &[i32]) -> Pitch) -> Result<Outcome, String> {
     let mut heads: BTreeSet<(Address, usize)> = BTreeSet::new();
     let mut open: Vec<(Address, usize)> = Vec::new();
     for pick in picks.iter() {
@@ -593,17 +637,20 @@ fn repitch(score: &mut Score, picks: &mut [Pick], to: impl Fn(Pitch) -> Pitch) -
     for (address, h) in heads {
         events.entry(address).or_default().push(h);
     }
+    let staying: BTreeMap<Address, Vec<i32>> = events.keys().map(|on| (*on, staying(score, &events, *on))).collect();
     let mut changed = BTreeSet::new();
     for ((voice, bar, i), moved) in events {
         editable(score, voice, bar)?;
         let event = &mut score.line_mut(voice)[bar].events[i];
         let mut notes: Vec<(usize, Pitch)> = event.notes().into_iter().enumerate().collect();
-        for (h, note) in &mut notes {
-            if moved.contains(h) {
-                *note = to(*note);
-                if !(0..=127).contains(&note.midi()) || note.octave < 0 {
-                    return Err("That is as far as a note goes".to_owned());
-                }
+        let others = staying[&(voice, bar, i)].as_slice();
+        let none: &[i32] = &[];
+        let before = event.grace.iter_mut().flatten().filter(|_| graces && moved.contains(&0));
+        let heads = notes.iter_mut().filter(|(h, _)| moved.contains(h));
+        for (note, others) in heads.map(|(_, note)| (note, others)).chain(before.map(|note| (note, none))) {
+            *note = to(*note, others);
+            if !(0..=127).contains(&note.midi()) || note.octave < 0 {
+                return Err("That is as far as a note goes".to_owned());
             }
         }
         notes.sort_by_key(|(_, p)| (p.midi(), p.step()));
@@ -904,13 +951,44 @@ pub fn copy(score: &Score, picks: &[Pick]) -> Result<Phrase, String> {
     Ok(phrase)
 }
 
-/// `phrase` written from `at` on, over what is there, and selected in place
-/// of `picks`: a line of one voice into `voice`, more into their own.
+/// Whether `line` written at `at` would break the tuplet that place is
+/// inside: not at its start, nor notes of its own ratio that fit in it.
+fn breaks_tuplet(score: &Score, voice: u8, at: Pos, line: &[Event]) -> bool {
+    let bar = score.voice_bars(voice).get(at.bar);
+    let Some((from, to, ratio)) = bar.and_then(|bar| bar.tuplet_at(at.tick)) else {
+        return false;
+    };
+    let ticks: u32 = line.iter().map(|event| event.duration.ticks()).sum();
+    let fits = at.tick + ticks <= to && line.iter().all(|event| event.duration.tuplet == Some(ratio));
+    at.tick != from && !fits
+}
+
+/// The rest sounding through `at` in `voice` made two that meet there: a
+/// range of notes starts and ends where one does.
+fn part_rest(score: &mut Score, voice: u8, at: Pos) {
+    let Some(bar) = score.line_mut(voice).get_mut(at.bar) else { return };
+    let Some(i) = bar.index_at(at.tick) else { return };
+    let (start, rest) = (bar.starts()[i], bar.events[i]);
+    if start == at.tick || rest.kind != EventKind::Rest || rest.marks != 0 || rest.duration.tuplet.is_some() {
+        return;
+    }
+    let ticks = [at.tick - start, start + rest.duration.ticks() - at.tick];
+    let parts = ticks.into_iter().flat_map(Duration::split).map(Event::rest);
+    bar.events.splice(i..=i, parts);
+}
+
+/// `phrase` written from `at` on, over what is there, and all of it, its
+/// rests too, selected in place of `picks`: a line of one voice into
+/// `voice`, more into their own.
 pub fn paste(score: &mut Score, picks: &mut Vec<Pick>, voice: u8, at: Pos, phrase: &Phrase) -> Outcome {
     let (was, mut changed, mut cut) = (score.clone(), BTreeSet::new(), false);
     let mut pasted = Vec::new();
     for (own, line) in &phrase.voices {
         let into = if phrase.voices.len() == 1 { voice } else { *own };
+        if breaks_tuplet(score, into, at, line) {
+            *score = was;
+            return Outcome::refuse("That place is inside a tuplet");
+        }
         match lay(score, into, at, line) {
             Ok(laid) => {
                 changed.extend(laid.changed);
@@ -929,11 +1007,12 @@ pub fn paste(score: &mut Score, picks: &mut Vec<Pick>, voice: u8, at: Pos, phras
     untie(score, &mut changed);
     let mut changed = changed.into_iter().collect();
     mend_slurs(&was, score, &mut changed);
-    *picks = pasted
-        .into_iter()
-        .flat_map(|(voice, end)| spanned(score, voice, at, end))
-        .filter(|p| event_of(score, *p).is_some_and(|event| event.pitch().is_some()))
-        .collect();
+    // Its rests may have been grouped with those around it.
+    for (voice, end) in &pasted {
+        part_rest(score, *voice, at);
+        part_rest(score, *voice, *end);
+    }
+    *picks = pasted.into_iter().flat_map(|(voice, end)| spanned(score, voice, at, end)).collect();
     settle(score, picks);
     Outcome {
         refused: cut.then(|| "Cut at the end of the chart".to_owned()),
@@ -1072,7 +1151,8 @@ pub(super) fn tied_on(score: &Score, pick: Pick) -> Pick {
 
 /// Where the note at `pick` ends, those it is tied through with it: the
 /// next bar's start for a bar's end, unless it is the last.
-pub(super) fn end_of(score: &Score, pick: Pick) -> Pos {
+#[must_use]
+pub fn end_of(score: &Score, pick: Pick) -> Pos {
     let last = tied_on(score, pick);
     let end = last.tick + event_of(score, last).map_or(0, |event| event.duration.ticks());
     let bars = score.voice_bars(pick.voice);
@@ -1404,15 +1484,54 @@ fn tremolo(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
     ))
 }
 
-/// The notes picked given articulation `mark`, or rid of it.
+/// The bits of the marks called `names` ([`MARKS`]).
+fn bits(names: &[&str]) -> u16 {
+    let of = |name: &&str| MARKS.iter().position(|mark| mark == name).map_or(0, |i| 1_u16 << i);
+    names.iter().map(of).fold(0, |all, bit| all | bit)
+}
+
+/// The notes picked given a grace note a step below, in the key, or rid of
+/// their grace notes when all have some written.
+fn grace(score: &mut Score, picks: &[Pick]) -> Result<Outcome, String> {
+    let notes = marked_notes(score, picks, "grace note")?;
+    let (bit, key) = (bits(&["grace"]), score.key);
+    let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
+    for (voice, bar, i) in &notes {
+        let event = &mut score.line_mut(*voice)[*bar].events[*i];
+        if !on {
+            event.marks &= !bit;
+            event.grace = [None; 2];
+        } else if event.marks & bit == 0
+            && let Some(note) = event.pitch()
+        {
+            let below = Pitch::from_step(note.step() - 1);
+            if below.octave < 0 {
+                return Err("That is as far as a note goes".to_owned());
+            }
+            let alter = key[below.step().rem_euclid(7) as usize];
+            event.marks = (event.marks & !bits(&GRACES)) | bit;
+            event.grace = [Some(Pitch::new(below.letter, alter, below.octave)), None];
+        }
+    }
+    Ok(Outcome::bars(
+        notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect(),
+    ))
+}
+
+/// The notes picked given articulation `mark`, or rid of it; of [`GRACES`], a
+/// note has one.
 fn mark_all(score: &mut Score, picks: &[Pick], mark: u8) -> Result<Outcome, String> {
     let name = MARKS.get(usize::from(mark)).ok_or("There is no such mark")?;
     let notes = marked_notes(score, picks, name)?;
     let bit = 1u16 << mark;
+    let instead = if GRACES.contains(name) { bits(&GRACES) } else { 0 };
     let on = !notes.iter().all(|a| at(score, *a).marks & bit != 0);
     for (voice, bar, i) in &notes {
         let event = &mut score.line_mut(*voice)[*bar].events[*i];
-        event.marks = if on { event.marks | bit } else { event.marks & !bit };
+        event.marks = if on { (event.marks & !instead) | bit } else { event.marks & !bit };
+        if instead & !bit != 0 {
+            event.grace = [None; 2];
+        }
     }
     Ok(Outcome::bars(
         notes.iter().map(|a| a.1).collect::<BTreeSet<_>>().into_iter().collect(),

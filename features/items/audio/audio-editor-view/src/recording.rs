@@ -25,6 +25,8 @@ fn key_of(parts: impl std::hash::Hash) -> u64 {
 pub struct Recording {
     id: MediaId,
     channels: ChannelMode,
+    /// It starts again where it ends, as often as it's played on.
+    looped: bool,
     store: PeakStoreRef,
     peaks: RefCell<Option<Arc<MediaPeaks>>>,
     samples: Option<Rc<RefCell<Samples>>>,
@@ -32,6 +34,27 @@ pub struct Recording {
 
 /// How low and high a stretch goes.
 type Reach = (f32, f32);
+
+/// Seconds of a recording, from and until.
+type Stretch = (f64, f64);
+
+/// What a recording `long` seconds long plays from `from` until `until`
+/// when it starts again at its end: one stretch of it, or its end and then
+/// its start. Longer than all of it, all of it.
+fn lapped((from, until): Stretch, long: f64) -> (Stretch, Option<Stretch>) {
+    let wide = until - from;
+    if wide >= long {
+        return ((0.0, long), None);
+    }
+    // One a hair before the start rounds to the very end: that's the start.
+    let start = Some(from.rem_euclid(long)).filter(|start| *start < long).unwrap_or(0.0);
+    let end = start + wide;
+    if end <= long {
+        ((start, end), None)
+    } else {
+        ((start, long), Some((0.0, end - long)))
+    }
+}
 
 const NOWHERE: Reach = (f32::INFINITY, f32::NEG_INFINITY);
 
@@ -41,10 +64,11 @@ fn wider(a: Reach, b: Reach) -> Reach {
 
 impl Recording {
     #[must_use]
-    pub fn new(id: MediaId, channels: ChannelMode, store: PeakStoreRef, samples: Option<Rc<RefCell<Samples>>>) -> Recording {
+    pub fn new(id: MediaId, channels: ChannelMode, looped: bool, store: PeakStoreRef, samples: Option<Rc<RefCell<Samples>>>) -> Recording {
         Recording {
             id,
             channels,
+            looped,
             store,
             peaks: RefCell::new(None),
             samples,
@@ -124,8 +148,49 @@ impl Recording {
         highs.get((highs.len() * 49 / 50).min(highs.len().saturating_sub(1))).copied()
     }
 
-    /// Each of `out`, over the seconds of the recording `covers` gives it.
-    fn fill(&self, out: &mut [Reach], covers: impl Fn(usize) -> (f64, f64)) -> Read {
+    /// How long it is, s, and whether that's exact: its peaks say to a
+    /// window, which laps would add up.
+    fn length(&self, peaks: &MediaPeaks) -> (f64, bool) {
+        let read = self.samples.as_ref().map(|samples| samples.borrow_mut().length(&self.id));
+        if let Some(Ok(Some(length))) = read {
+            return (length, true);
+        }
+        let frames = peaks
+            .levels
+            .iter()
+            .map(|level| level.count() as f64 * f64::from(level.samples_per_peak))
+            .fold(f64::INFINITY, f64::min);
+        let length = if frames.is_finite() {
+            frames / f64::from(peaks.rate.max(1))
+        } else {
+            0.0
+        };
+        // One that can't be read never says more; one on its way will.
+        (length, !matches!(read, Some(Err(_))))
+    }
+
+    /// How low and high frames `from` until `until` go: from its samples
+    /// when `fine`, `read` said rough when they aren't here.
+    fn reach(&self, peaks: &MediaPeaks, (from, until): Stretch, fine: bool, read: &mut Read) -> Reach {
+        let sampled = if fine {
+            // One missing: the rest of these are too, or soon will be.
+            let sampled = if *read == Read::Whole { self.sampled(from, until) } else { None };
+            if sampled.is_none() {
+                *read = Read::Rough;
+            }
+            sampled
+        } else {
+            None
+        };
+        // Nothing sampled there (past its end, a file that can't be read): its peaks.
+        sampled
+            .filter(|reach| reach.0 <= reach.1)
+            .unwrap_or_else(|| self.peaked(peaks, from, until))
+    }
+
+    /// Each of `out`, over the seconds of the recording `covers` gives it,
+    /// as if it never ended when it's looped.
+    fn fill(&self, out: &mut [Reach], covers: impl Fn(usize) -> Stretch) -> Read {
         let Some(peaks) = self.peaks() else { return Read::Nothing };
         let rate = f64::from(peaks.rate);
         let finest = peaks
@@ -134,30 +199,29 @@ impl Recording {
             .map(|level| level.samples_per_peak)
             .min()
             .map_or(f64::INFINITY, f64::from);
+        // An empty one has nothing to start again.
+        let lap = self.looped.then(|| self.length(&peaks)).filter(|(long, _)| *long * rate >= 1.0);
+        let parts = |stretch: Stretch| lap.map_or((stretch, None), |(long, _)| lapped(stretch, long));
         let mut read = Read::Whole;
         for (column, out) in out.iter_mut().enumerate() {
-            let (from, until) = covers(column);
-            let (from, until) = (from * rate, until * rate);
-            let fine = if until - from < finest && self.samples.is_some() {
-                // One missing: the rest of these are too, or soon will be.
-                let sampled = if read == Read::Whole { self.sampled(from, until) } else { None };
-                if sampled.is_none() {
-                    read = Read::Rough;
-                }
-                sampled
-            } else {
-                None
-            };
-            // Nothing sampled there (past its end, a file that can't be read): its peaks.
-            let reach = fine
-                .filter(|reach| reach.0 <= reach.1)
-                .unwrap_or_else(|| self.peaked(&peaks, from, until));
+            let stretch = covers(column);
+            let fine = (stretch.1 - stretch.0) * rate < finest && self.samples.is_some();
+            let (first, rest) = parts(stretch);
+            let reach = std::iter::once(first)
+                .chain(rest)
+                .map(|(from, until)| self.reach(&peaks, (from * rate, until * rate), fine, &mut read))
+                .fold(NOWHERE, wider);
             *out = if reach.0 > reach.1 { (0.0, 0.0) } else { reach };
         }
         if read == Read::Rough {
-            self.ask_ahead(covers(0).0 * rate, covers(out.len().saturating_sub(1)).1 * rate);
+            let (a, b) = (covers(0), covers(out.len().saturating_sub(1)));
+            let (first, rest) = parts((a.0.min(b.0), a.1.max(b.1)));
+            for (from, until) in std::iter::once(first).chain(rest) {
+                self.ask_ahead(from * rate, until * rate);
+            }
         }
-        read
+        // Its laps are a little off until its length is known.
+        if lap.is_some_and(|(_, exact)| !exact) { Read::Rough } else { read }
     }
 
     /// Every tile from frame `from` to `until`, asked for.
@@ -174,7 +238,7 @@ impl Recording {
 
 impl Trace for Recording {
     fn key(&self) -> u64 {
-        key_of((&self.id.0, self.channels as u8))
+        key_of((&self.id.0, self.channels as u8, self.looped))
     }
 
     fn sample(&self) -> f64 {
@@ -227,5 +291,56 @@ impl Trace for Warped {
 
     fn loudness(&self) -> Option<f32> {
         self.recording.loudness()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What each of `count` columns `step` wide covers of a recording a
+    /// second long, the first at `from`.
+    fn columns(from: f64, step: f64, count: usize) -> Vec<(Stretch, Option<Stretch>)> {
+        (0..count)
+            .map(|column| lapped((from + column as f64 * step, from + (column + 1) as f64 * step), 1.0))
+            .collect()
+    }
+
+    #[test]
+    fn a_looped_recordings_columns_start_again_at_its_end() {
+        assert_eq!(
+            columns(0.5, 0.25, 6),
+            [
+                ((0.5, 0.75), None),
+                ((0.75, 1.0), None),
+                ((0.0, 0.25), None),
+                ((0.25, 0.5), None),
+                ((0.5, 0.75), None),
+                ((0.75, 1.0), None)
+            ]
+        );
+        // Laps on, and before its start.
+        assert_eq!(columns(7.25, 0.5, 1), [((0.25, 0.75), None)]);
+        assert_eq!(columns(-0.25, 0.25, 2), [((0.75, 1.0), None), ((0.0, 0.25), None)]);
+    }
+
+    #[test]
+    fn a_column_over_the_seam_is_its_end_and_its_start() {
+        assert_eq!(
+            columns(0.875, 0.25, 2),
+            [((0.875, 1.0), Some((0.0, 0.125))), ((0.125, 0.375), None)]
+        );
+        assert_eq!(columns(2.75, 0.5, 1), [((0.75, 1.0), Some((0.0, 0.25)))]);
+    }
+
+    #[test]
+    fn a_column_wider_than_the_recording_is_all_of_it() {
+        assert_eq!(columns(0.25, 1.0, 1), [((0.0, 1.0), None)]);
+        assert_eq!(columns(5.5, 40.0, 1), [((0.0, 1.0), None)]);
+    }
+
+    #[test]
+    fn a_hair_before_the_start_is_the_start() {
+        assert_eq!(lapped((-1e-18, 0.25), 1.0).0.0, 0.0);
     }
 }

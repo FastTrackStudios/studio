@@ -27,9 +27,10 @@ pub fn symbol_in(score: &Score, bar: usize, ticks: &Range<u32>) -> Option<(Pos, 
         })
 }
 
-/// The chord symbol at `at` taken out: the chord before it in its bar
-/// carries on, or with none before it there is a rest.
+/// The chord symbol at `at` taken out: the chord before it carries on, in
+/// its bar or from the bar before, or with none before it there is a rest.
 pub fn take(score: &mut Score, at: Pos) -> Outcome {
+    let sounding = into_bar(score, at.bar);
     let line = match line_of(score, at.bar) {
         Ok(line) => line,
         Err(why) => return Outcome::refuse(why),
@@ -45,7 +46,8 @@ pub fn take(score: &mut Score, at: Pos) -> Outcome {
         line.events[i].slot = Slot::Hold;
     } else {
         let end = next_written(line, at.tick);
-        line.overwrite(at.tick, end - at.tick, &Slot::Rest);
+        let slot = sounding.filter(|_| before.is_none()).map_or(Slot::Rest, Slot::Chord);
+        line.overwrite(at.tick, end - at.tick, &slot);
     }
     Outcome::bars(vec![at.bar])
 }
@@ -70,16 +72,34 @@ pub fn carry(score: &mut Score, from: Pos, to: Pos) -> Outcome {
     let Some((_, token)) = symbol_in(score, from.bar, &(from.tick..from.tick + 1)) else {
         return Outcome::refuse("No chord there");
     };
-    let taken = take(score, from);
-    if taken.refused.is_some() {
-        return taken;
+    // Moved to a bar before, it is what carries on into its old bar.
+    let earlier = to.bar < from.bar;
+    let put_there = |score: &mut Score| put(score, to, &token);
+    let first = if earlier { put_there(score) } else { take(score, from) };
+    if first.refused.is_some() {
+        return first;
     }
-    let mut out = put(score, to, &token);
+    let mut out = if earlier { take(score, from) } else { put_there(score) };
+    if earlier && out.refused.is_none() {
+        out.changed.push(to.bar);
+        out.changed.sort_unstable();
+        return out;
+    }
     if out.refused.is_none() && from.bar != to.bar {
         out.changed.push(from.bar);
         out.changed.sort_unstable();
     }
     out
+}
+
+/// The chord sounding as `bar` begins, from the bar before: its name, with
+/// no push or accent of its own.
+fn into_bar(score: &Score, bar: usize) -> Option<String> {
+    let line = score.chords.get(written_bar(score, bar.checked_sub(1)?))?;
+    match &line.events.iter().rev().find(|event| event.slot != Slot::Hold)?.slot {
+        Slot::Chord(token) => Some(token.trim_start_matches(['\'', '"', '>']).to_owned()),
+        _ => None,
+    }
 }
 
 /// Bar `bar`'s chord symbols, or why they can't be edited.

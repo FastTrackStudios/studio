@@ -4,6 +4,7 @@
 
 use crate::patches::{PatchesControl, PatchesProcessor, build};
 use audio::Audio;
+use midi::{Midi, MidiEvent};
 use processor::{Format, Rig};
 use signal::HEARD_FRAMES;
 use signal::{Patches, PatchesError};
@@ -228,4 +229,36 @@ fn a_panic_that_fails_is_still_let_go_of() {
         }
     });
     assert!((heard[heard.len() - 1] - 0.5).abs() < 1e-6);
+}
+
+/// Notes reach a block that listens, on their frame; a block that missed one
+/// ending (bypassed meanwhile) doesn't hold it for ever.
+#[test]
+fn a_blocks_midi_is_the_rigs() {
+    let (control, mut rig) = rig(vec![("a", chain(&[("k", "keyed")]))], "a");
+    let mut buffers = Rig::new(&rig, &FORMAT);
+    let mut run = |n: u64, event: Option<MidiEvent>| {
+        for channel in buffers.input::<Audio>(0).expect("an input").channels_mut() {
+            channel[..128].fill(0.5);
+        }
+        let midi = buffers.input::<Midi>(1).expect("the rig takes MIDI");
+        midi.clear();
+        if let Some(event) = event {
+            midi.push(event);
+        }
+        buffers.run(&mut rig, &Block::new(n * 128, 128, making().rate));
+        buffers.output::<Audio>(0).expect("an output").channel(0)[..128].to_vec()
+    };
+    let note = |offset, status| MidiEvent {
+        offset,
+        bytes: [status, 60, 100],
+    };
+    assert!(run(0, None).iter().all(|sample| *sample == 0.0));
+    let started = run(1, Some(note(40, 0x90)));
+    assert_eq!((started[39], started[40] > 0.0), (0.0, true), "on its frame");
+    assert!(run(2, None).iter().all(|sample| *sample > 0.0), "still held");
+    assert!(control.bypass("a", "k", true));
+    run(3, Some(note(0, 0x80)));
+    assert!(control.bypass("a", "k", false));
+    assert!(run(4, None).iter().all(|sample| *sample == 0.0), "let go of");
 }

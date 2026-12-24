@@ -270,6 +270,17 @@ fn first_setlist(library: &Library, today: i64) -> Option<setlist::SetlistId> {
         .map(|card| card.id.clone())
 }
 
+/// Whether the Session set's pages are a thumb's at `width`.
+fn session_touched(width: f64) -> bool {
+    #[cfg(feature = "session-pages")]
+    return crate::session_touched::is_touched(width);
+    #[cfg(not(feature = "session-pages"))]
+    {
+        let _ = width;
+        false
+    }
+}
+
 /// The page, once its library is open.
 #[component]
 pub fn Studio(ready: Ready) -> Element {
@@ -543,7 +554,11 @@ pub fn Studio(ready: Ready) -> Element {
             let Some(playing) = position.read().song.clone() else { return };
             let here = at.peek().clone();
             let shows = library::setlist_of(&here.stack).is_some_and(|id| id.0 == playing.setlist);
-            if shows && matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics)) && here.song != playing.song {
+            if shows
+                && (matches!(here.tab(), Some(Tab::Chart | Tab::Lyrics))
+                    || (session_touched(*width.peek()) && here.set() == Some(launcher_model::navigation::TabSet::Session)))
+                && here.song != playing.song
+            {
                 go.clone()(Where {
                     song: playing.song,
                     ..here
@@ -598,6 +613,27 @@ pub fn Studio(ready: Ready) -> Element {
             });
         })
     };
+    // Another song of the set, from a thumb's pages: playing on if it was.
+    #[cfg(feature = "session-pages")]
+    let open_song = {
+        let (go, act, player) = (go.clone(), act.clone(), player.clone());
+        EventHandler::new(move |n: usize| {
+            let here = at.peek().clone();
+            let Some(id) = library::setlist_of(&here.stack) else { return };
+            if player.position().playing {
+                act.clone()(ShowAction::PlayFrom {
+                    song: SongOf { setlist: id.0, song: n },
+                    seconds: 0.0,
+                });
+            }
+            go.clone()(Where { song: n, ..here });
+        })
+    };
+    #[cfg(feature = "session-pages")]
+    let levels: crate::session_view::Levels = use_hook(|| {
+        let players = players.clone();
+        Rc::new(move || players.engine().map(|engine| engine.levels()).unwrap_or_default())
+    });
     let on_does = {
         let (mut go, act, listen) = (go.clone(), act.clone(), listen.clone());
         move |does: Does| {
@@ -686,27 +722,39 @@ pub fn Studio(ready: Ready) -> Element {
                 });
                 let keep = file.filter(|_| writes).map(keep_session.clone());
                 let song = SongOf { setlist: id.0, song: n };
+                let touched = crate::session_touched::is_touched(width());
                 let played = crate::session_view::Played {
                     player: player.clone(),
                     forward: forward.clone(),
                     keep,
+                    levels: Some(levels.clone()),
                 };
+                let set_mode = {
+                    let players = players.clone();
+                    EventHandler::new(move |picked: DeviceMode| {
+                        players.set_mode(picked);
+                        mode.set(picked);
+                    })
+                };
+                let touch = touched.then(|| crate::session_touched::Touched {
+                    width: width(),
+                    songs: order.read().as_ref().map(crate::session_touched::set_songs).unwrap_or_default(),
+                    on_open: open_song,
+                    mode: mode(),
+                    on_mode: set_mode,
+                });
                 let props = crate::session_view::SessionViewsProps {
                     tab,
                     project: read.project.clone(),
                     song,
                     played,
+                    touch,
                 };
-                let players = players.clone();
                 rsx! {
                     div { style: "position:absolute; inset:0;",
                         crate::split::Split { chunk: crate::split::Chunk::Session(props) }
-                        launcher_view::ModeSwitch {
-                            mode: mode(),
-                            on_mode: move |picked: DeviceMode| {
-                                players.set_mode(picked);
-                                mode.set(picked);
-                            },
+                        if !touched {
+                            launcher_view::ModeSwitch { mode: mode(), on_mode: set_mode }
                         }
                     }
                 }
@@ -779,7 +827,7 @@ pub fn Studio(ready: Ready) -> Element {
         progress_view::ProgressBar { project, playhead, on_seek: seek, height: "2.25rem".to_owned(), compact: true }
     });
     let launcher = move |foot: bool| {
-        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, foot } }
+        rsx! { launcher_view::LauncherPage { home: listed, at, order, session, song, width, page, on_does, playing, guide, progress, foot, touch: session_touched(width()).then_some(launcher_view::TouchTabs { records: false }) } }
     };
     // Ignition is its own window, its pages with their own foot; the other
     // apps are Home's.

@@ -45,10 +45,15 @@ pub struct Heard {
     /// Loudness beside it, in decibels.
     pub loudness: Vec<f32>,
     /// The tracker's own frames, [`FRAME_SECONDS`] apart.
-    pub(crate) frames_16ms: Vec<F0Frame>,
+    pub frames_16ms: Vec<F0Frame>,
 }
 
 impl Heard {
+    /// Which way of hearing this is: raise it with any change (here, in the
+    /// marks or in the tracker) that hears a recording differently. What was
+    /// heard before and kept is then heard again.
+    pub const VERSION: u32 = 1;
+
     /// Hear `samples` (one voice, mixed to one channel) at `rate`. Takes a
     /// few seconds for a few minutes: never on the audio thread.
     pub fn listen(samples: &[f32], rate: f64) -> Heard {

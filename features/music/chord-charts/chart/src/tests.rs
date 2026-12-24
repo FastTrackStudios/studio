@@ -364,3 +364,13 @@ fn a_chord_may_be_typed_with_its_marks() {
         assert!(!crate::is_chord(not), "{not}");
     }
 }
+
+#[test]
+fn a_degree_may_be_flat_or_sharp() {
+    for chord in ["b7", "#4dim", "'b3maj7", "4/b7"] {
+        assert!(crate::is_chord(chord), "{chord}");
+    }
+    for not in ["b", "#", "b8", "bm", "#G"] {
+        assert!(!crate::is_chord(not), "{not}");
+    }
+}
